@@ -150,7 +150,7 @@ export async function buildOsrmGraph(opts: BuildOsrmGraphOptions): Promise<Build
   const trafficCsvPath = join(graphDir, OSRM_TRAFFIC_FILENAME);
   ensureTrafficCsv(trafficCsvPath);
   const trafficHash = createHash("sha256").update(readFileSync(trafficCsvPath)).digest("hex");
-  const newHash = `${opts.image}|${profile}|${await hashPbf(sourcePbf)}|traffic:${trafficHash}`;
+  const newHash = `transfer-v2|${opts.image}|${profile}|${await hashPbf(sourcePbf)}|traffic:${trafficHash}`;
   const hashPath = join(graphDir, PBF_HASH_FILE);
   const graphPath = join(graphDir, OSRM_GRAPH_BASENAME);
   if (existsSync(hashPath) && existsSync(join(graphDir, OSRM_CUSTOMIZED_FILENAME))) {

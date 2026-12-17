@@ -144,6 +144,7 @@ export {
   readCandidateManifest,
   verifyCandidateManifest,
 } from "./motis-candidate";
+export * from "./osm-pbf-header";
 export { inspectDataExecutionAdmission } from "./peer-admission";
 export * from "./prepared-evidence";
 export {

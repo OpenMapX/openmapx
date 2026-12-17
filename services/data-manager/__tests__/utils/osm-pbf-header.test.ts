@@ -1,8 +1,8 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { readOsmPbfHeader, tryReadOsmPbfHeader } from "@openmapx/core/build-artifacts";
 import { afterEach, describe, expect, it } from "vitest";
-import { readOsmPbfHeader, tryReadOsmPbfHeader } from "../../src/utils/osm-pbf-header.js";
 
 // Written by libosmium (pyosmium) from the traffic-engine fixture, with the
 // replication header Geofabrik sets on its extracts.

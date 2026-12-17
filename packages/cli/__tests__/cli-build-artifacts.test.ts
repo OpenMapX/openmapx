@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -15,6 +15,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { capturePreparedBuildEvidence, osmBuildSource } from "@openmapx/core/build-artifacts";
 import { services } from "@openmapx/core/server";
 import { applyHardlinkPlan } from "@openmapx/hardlinks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -95,7 +96,48 @@ function osrmRecord(): BuildRecord {
   };
 }
 
-function seedOsrmBuild(root: string): void {
+async function applyOsrmPin(root: string) {
+  const registry = new services.ServiceRegistry({ rootDir: root });
+  await registry.load();
+  // Only the image is relevant here. linkOsrmBuild exercises the real consumer plan.
+  const selected = registry
+    .list()
+    .map((entry) => ({ ...entry, manifest: { ...entry.manifest, consumes: [] } }));
+  await services.commitConfigurationGeneration({
+    infraDir: join(root, "infra/docker"),
+    services: selected,
+    input: {
+      domain: "maps.example.test",
+      selectedRoots: ["osrm"],
+      serviceConfigs: [],
+      serviceSecrets: [],
+    },
+    allowMissingSelected: true,
+  });
+}
+
+async function recordGraph(root: string, builtAt = osrmRecord().builtAt) {
+  const record = await capturePreparedBuildEvidence({
+    dataRoot: dataDir(root),
+    record: {
+      ...osrmRecord(),
+      builtAt,
+      schemaVersion: 2,
+      sourceFingerprints: [{ id: "a".repeat(64), sha256: "b".repeat(64), sizeBytes: 3 }],
+      artifactFingerprint: "0".repeat(64),
+      bbox: [5, 47, 15, 55],
+      sources: [osmBuildSource("2026-10-01T00:00:00.000Z")],
+      formatVersion: OSRM_IMAGE,
+      publisher: {
+        instance: services.ensureInstanceId(join(root, "infra/docker")),
+        release: "local",
+      },
+    },
+  });
+  writeBuildRecord(record, root);
+}
+
+async function seedOsrmBuild(root: string) {
   const graph = join(dataDir(root), "osrm-graph");
   mkdirSync(join(graph, "region.osrm.cells.d"), { recursive: true });
   writeFileSync(join(graph, "region.osrm"), "GRAPH");
@@ -104,7 +146,8 @@ function seedOsrmBuild(root: string): void {
   writeFileSync(join(graph, "region.osrm.cells.d", "part"), "CELLS");
   writeFileSync(join(graph, "segment-speeds.csv"), "");
   writeFileSync(join(graph, "region.osm.pbf"), "PBF");
-  writeBuildRecord(osrmRecord(), root);
+  await Promise.all([applyOsrmPin(root), applyOsrmPin(serveHost)]);
+  await recordGraph(root);
 }
 
 const noneRunning = async () => [];
@@ -141,10 +184,7 @@ async function linkOsrmBuild(root: string): Promise<void> {
 /** Exports the build host's OSRM graph with `graph` as its main file. */
 async function osrmBundle(name: string, graph: string): Promise<string> {
   writeFileSync(join(dataDir(buildHost), "osrm-graph/region.osrm"), graph);
-  writeBuildRecord(
-    { ...osrmRecord(), builtAt: `2026-10-0${graph.at(-1)}T00:00:00.000Z` },
-    buildHost,
-  );
+  await recordGraph(buildHost, `2026-10-0${graph.at(-1)}T00:00:00.000Z`);
   const bundle = join(tmp, `${name}.tar`);
   await exportBuildBundle({
     runningServices: noneRunning,
@@ -242,10 +282,86 @@ describe("build provenance", () => {
 });
 
 describe("build bundles", () => {
+  it("keeps both generations when OSRM verification or confirmation fails", async () => {
+    await seedOsrmBuild(buildHost);
+    const target = { rootDir: serveHost, runningServices: noneRunning };
+    for (const n of [1, 2]) {
+      const bundle = await osrmBundle(`v${n}`, `GRAPH ${n}`);
+      const sha256 = createHash("sha256").update(readFileSync(bundle)).digest("hex");
+      await importBuildBundle({ ...target, bundle, sha256 });
+    }
+    const bundle = await osrmBundle("v3", "GRAPH 3");
+    const digest = createHash("sha256").update(readFileSync(bundle)).digest("hex");
+    const unchanged = () => {
+      expect(served(serveHost)).toBe("GRAPH 2");
+      expect(kept(serveHost)).toBe("GRAPH 1");
+    };
+    const confirm = vi.fn(async () => false);
+    await expect(
+      importBuildBundle({ ...target, bundle, confirm, sha256: "0".repeat(64) }),
+    ).rejects.toThrow(/SHA-256 does not match/);
+    expect(confirm).not.toHaveBeenCalled();
+    unchanged();
+    await expect(importBuildBundle({ ...target, bundle, confirm, sha256: digest })).rejects.toThrow(
+      /not confirmed/,
+    );
+    expect(confirm).toHaveBeenCalledWith(
+      expect.objectContaining({ formatVersion: OSRM_IMAGE, bbox: [5, 47, 15, 55] }),
+      digest,
+    );
+    unchanged();
+
+    const unpacked = join(tmp, "unpacked");
+    mkdirSync(unpacked);
+    execFileSync("tar", ["-xf", bundle, "-C", unpacked]);
+    const path = join(unpacked, BUNDLE_MANIFEST_PATH);
+    const manifest = JSON.parse(readFileSync(path, "utf8"));
+    const { statfsSync } = await import("node:fs");
+    vi.mocked(statfsSync).mockReturnValueOnce({
+      ...statfsSync(tmp, { bigint: true }),
+      bsize: 1n,
+      bavail: 64n * 1024n * 1024n + BigInt(manifest.requiredBytes) - 1n,
+    });
+    await expect(importBuildBundle({ ...target, bundle })).rejects.toThrow(/Not enough free space/);
+    unchanged();
+    for (const [patch, refusal] of [
+      [{ formatVersion: "unsupported" }, /Unsupported OSRM graph format/],
+      [
+        {
+          sources: undefined,
+          publisher: undefined,
+          formatVersion: undefined,
+          bbox: undefined,
+          requiredBytes: undefined,
+        },
+        /Missing OSRM transfer metadata/,
+      ],
+      [{ requiredBytes: 1 }, /space requirement/],
+    ] as const) {
+      writeFileSync(path, JSON.stringify({ ...manifest, ...patch }));
+      const altered = join(tmp, "altered.tar");
+      execFileSync(
+        "tar",
+        ["--no-xattrs", "-cf", altered, "-C", unpacked, BUNDLE_MANIFEST_DIR, "osrm-graph"],
+        { env: { ...process.env, COPYFILE_DISABLE: "1" } },
+      );
+      await expect(importBuildBundle({ ...target, bundle: altered })).rejects.toThrow(refusal);
+      unchanged();
+    }
+    // A checkout with the original manifest does not undo the applied image change.
+    writeServiceManifest(serveHost, "osrm", "ghcr.io/project-osrm/osrm-backend", DIGEST_B);
+    await applyOsrmPin(serveHost);
+    writeServiceManifest(serveHost, "osrm", "ghcr.io/project-osrm/osrm-backend", DIGEST_A);
+    await expect(importBuildBundle({ ...target, bundle })).rejects.toThrow(
+      /different runtime images/,
+    );
+    unchanged();
+  }, 60000);
+
   it.each(["import", "export"] as const)(
     "refuses a live target owner before CLI %s publication",
     async (action) => {
-      seedOsrmBuild(buildHost);
+      await seedOsrmBuild(buildHost);
       const bundle = join(tmp, "owned.tar");
       await exportBuildBundle({
         runningServices: noneRunning,
@@ -318,24 +434,8 @@ describe("build bundles", () => {
     60000,
   );
   it("retains imported source provenance with fresh local output identities", async () => {
-    seedOsrmBuild(buildHost);
-    const { artifactFingerprint } = await import("@openmapx/core/build-artifacts");
-    const initial = await exportBuildBundle({
-      runningServices: noneRunning,
-      serviceId: "osrm",
-      bundle: join(tmp, "first.tar"),
-      rootDir: buildHost,
-    });
+    await seedOsrmBuild(buildHost);
     const sourceFingerprints = [{ id: "a".repeat(64), sha256: "b".repeat(64), sizeBytes: 3 }];
-    writeBuildRecord(
-      {
-        ...osrmRecord(),
-        schemaVersion: 2,
-        sourceFingerprints,
-        artifactFingerprint: artifactFingerprint(initial.files),
-      },
-      buildHost,
-    );
     const path = join(tmp, "v2.tar");
     await exportBuildBundle({
       runningServices: noneRunning,
@@ -361,7 +461,7 @@ describe("build bundles", () => {
   }, 60000);
 
   it("round-trips a build to another host, dropping staged inputs and recording provenance", async () => {
-    seedOsrmBuild(buildHost);
+    await seedOsrmBuild(buildHost);
     const bundle = join(tmp, "osrm.tar");
     const exported = await exportBuildBundle({
       runningServices: noneRunning,
@@ -370,6 +470,9 @@ describe("build bundles", () => {
       rootDir: buildHost,
     });
 
+    expect(exported.archiveSha256).toBe(
+      createHash("sha256").update(readFileSync(bundle)).digest("hex"),
+    );
     expect(exported.files.map((file) => file.path)).toEqual([
       "osrm-graph/region.osrm",
       "osrm-graph/region.osrm.cells",
@@ -399,8 +502,10 @@ describe("build bundles", () => {
   }, 60000);
 
   it("refuses a bundle built for a different runtime image", async () => {
-    seedOsrmBuild(buildHost);
+    await seedOsrmBuild(buildHost);
     const otherServe = makeHost("serve-other", DIGEST_B);
+    await applyOsrmPin(otherServe);
+    writeServiceManifest(otherServe, "osrm", "ghcr.io/project-osrm/osrm-backend", DIGEST_A);
     const bundle = join(tmp, "osrm.tar");
     await exportBuildBundle({
       runningServices: noneRunning,
@@ -416,7 +521,7 @@ describe("build bundles", () => {
   });
 
   it("refuses to swap while a consumer is running", async () => {
-    seedOsrmBuild(buildHost);
+    await seedOsrmBuild(buildHost);
     const bundle = join(tmp, "osrm.tar");
     await exportBuildBundle({
       runningServices: noneRunning,
@@ -435,7 +540,7 @@ describe("build bundles", () => {
   });
 
   it("rejects a bundle whose contents no longer match its manifest", async () => {
-    seedOsrmBuild(buildHost);
+    await seedOsrmBuild(buildHost);
     const bundle = join(tmp, "osrm.tar");
     await exportBuildBundle({
       runningServices: noneRunning,
@@ -461,7 +566,7 @@ describe("build bundles", () => {
   });
 
   it("rejects extra entries the manifest does not list", async () => {
-    seedOsrmBuild(buildHost);
+    await seedOsrmBuild(buildHost);
     const bundle = join(tmp, "osrm.tar");
     await exportBuildBundle({
       runningServices: noneRunning,
@@ -522,7 +627,7 @@ describe("build bundles", () => {
   });
 
   it("resolves a relative bundle path against the invoking directory", async () => {
-    seedOsrmBuild(buildHost);
+    await seedOsrmBuild(buildHost);
     const previous = process.env.INIT_CWD;
     process.env.INIT_CWD = tmp;
     try {
@@ -586,7 +691,7 @@ describe("build bundles", () => {
   });
 
   it("exports a graph after the build linked it into its consumer, and nothing linked elsewhere", async () => {
-    seedOsrmBuild(buildHost);
+    await seedOsrmBuild(buildHost);
     await linkOsrmBuild(buildHost);
     const exported = await exportBuildBundle({
       runningServices: noneRunning,
@@ -605,16 +710,6 @@ describe("build bundles", () => {
 
     // A link outside the consumer targets could carry another file's content out.
     // With a retained digest the refusal comes under the export's target lease.
-    const { artifactFingerprint } = await import("@openmapx/core/build-artifacts");
-    writeBuildRecord(
-      {
-        ...osrmRecord(),
-        schemaVersion: 2,
-        sourceFingerprints: [],
-        artifactFingerprint: artifactFingerprint(exported.files),
-      },
-      buildHost,
-    );
     linkSync(
       join(dataDir(buildHost), "osrm-graph/region.osrm.cells"),
       join(dataDir(buildHost), "elsewhere"),
@@ -638,7 +733,7 @@ describe("build bundles", () => {
   }, 60000);
 
   it("keeps one previous generation and rolls back to it and forward again", async () => {
-    seedOsrmBuild(buildHost);
+    await seedOsrmBuild(buildHost);
     const first = await osrmBundle("first", "GRAPH 1"),
       second = await osrmBundle("second", "GRAPH 2"),
       third = await osrmBundle("third", "GRAPH 3");
@@ -681,7 +776,7 @@ describe("build bundles", () => {
   }, 120000);
 
   it("refuses an import before unpacking when the data filesystem cannot hold it", async () => {
-    seedOsrmBuild(buildHost);
+    await seedOsrmBuild(buildHost);
     const bundle = await osrmBundle("first", "GRAPH 1");
     const { statfsSync } = await import("node:fs");
     const actual = statfsSync(tmp, { bigint: true });
@@ -693,7 +788,7 @@ describe("build bundles", () => {
   }, 60000);
 
   it("checks free inodes only where the filesystem counts them", async () => {
-    seedOsrmBuild(buildHost);
+    await seedOsrmBuild(buildHost);
     const bundle = await osrmBundle("first", "GRAPH 1");
     const { statfsSync } = await import("node:fs");
     const actual = statfsSync(tmp, { bigint: true });
@@ -708,7 +803,7 @@ describe("build bundles", () => {
   }, 60000);
 
   it("moves the kept generation back when its publication fails before any move", async () => {
-    seedOsrmBuild(buildHost);
+    await seedOsrmBuild(buildHost);
     for (const [name, graph] of [
       ["first", "GRAPH 1"],
       ["second", "GRAPH 2"],
@@ -735,7 +830,7 @@ describe("build bundles", () => {
   }, 60000);
 
   it("refuses to roll back to a kept generation whose files changed, and keeps it", async () => {
-    seedOsrmBuild(buildHost);
+    await seedOsrmBuild(buildHost);
     const first = await osrmBundle("first", "GRAPH 1"),
       second = await osrmBundle("second", "GRAPH 2");
     for (const bundle of [first, second])
@@ -751,7 +846,7 @@ describe("build bundles", () => {
   }, 60000);
 
   it("refuses symlinks inside an artifact", async () => {
-    seedOsrmBuild(buildHost);
+    await seedOsrmBuild(buildHost);
     symlinkSync("/etc/passwd", join(dataDir(buildHost), "osrm-graph", "link"));
     await expect(
       exportBuildBundle({

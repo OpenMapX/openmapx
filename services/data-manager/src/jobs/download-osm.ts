@@ -1,11 +1,15 @@
 import { mkdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { type DataFileIdentity, hashDataFile } from "@openmapx/core/build-artifacts";
+import {
+  type DataFileIdentity,
+  hashDataFile,
+  type OsmPbfHeader,
+  tryReadOsmPbfHeader,
+} from "@openmapx/core/build-artifacts";
 import { execa } from "execa";
 import { jobChildLogger } from "../logger.js";
 import type { DatasetMetadata, StateStore } from "../state.js";
-import { type OsmPbfHeader, tryReadOsmPbfHeader } from "../utils/osm-pbf-header.js";
 import {
   type CurlAtomicOptions,
   type CurlAtomicResult,

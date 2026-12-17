@@ -143,6 +143,9 @@ export async function capturePreparedBuildEvidence(options: {
     schemaVersion: 2,
     sourceFingerprints,
     artifactFingerprint: artifactFingerprint(files),
+    ...(options.record.service === "osrm"
+      ? { requiredBytes: 2 * files.reduce((total, file) => total + file.sizeBytes, 0) }
+      : {}),
   }) as BuildRecordV2;
   const evidence = preparedBuildEvidenceSchema.parse({
     schemaVersion: 1,

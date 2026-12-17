@@ -19,6 +19,7 @@ import {
   buildArtifactSpec,
   buildRecordSchema,
   DEFAULT_ARTIFACT_ARCHIVE_LIMITS,
+  osrmTransferMetadata,
   runtimeImageMismatches as sharedRuntimeImageMismatches,
   type ValidatedBuildBundle,
   validateBuildBundle,
@@ -109,18 +110,18 @@ export function readBuildRecord(
  * Where a build came from: the selected release, and the commit of the
  * checkout whose CLI ran it. The operations agent's bundled CLI is not the
  * checkout's code, so it records the release alone and runs no git in the
- * checkout. Both are informational; one that cannot be read is left out.
+ * checkout. A transferable graph must distinguish a local checkout from an unreadable release.
  */
 export async function buildProvenance(
   rootDir?: string,
-  options: { bundled?: boolean } = {},
+  options: { bundled?: boolean; strictRelease?: boolean } = {},
 ): Promise<Pick<BuildRecord, "revision" | "release">> {
   const paths = repoPaths(rootDir);
   let release: string | undefined;
   try {
     release = services.readAppliedRelease(paths.infraDir)?.manifest.release;
-  } catch {
-    release = undefined;
+  } catch (error) {
+    if (options.strictRelease) throw error;
   }
   let revision: string | undefined;
   if (!(options.bundled ?? runsFromAgentBundle())) {
@@ -144,7 +145,9 @@ export interface ExportBuildBundleOptions {
   bundle: string;
   rootDir?: string;
 }
-export async function exportBuildBundle(opts: ExportBuildBundleOptions): Promise<BundleManifest> {
+export async function exportBuildBundle(
+  opts: ExportBuildBundleOptions,
+): Promise<BundleManifest & { archiveSha256: string }> {
   const dataRoot = dataRootFor(opts.rootDir);
   const record = readBuildRecord(opts.serviceId, opts.rootDir);
   if (!record)
@@ -159,12 +162,14 @@ export async function exportBuildBundle(opts: ExportBuildBundleOptions): Promise
     existsSync(join(dataRoot, "motis/live/data"))
   )
     throw Error("The MOTIS build record names no MOTIS image that imported this data");
+  if (record.service !== opts.serviceId) throw Error("Build record names a different service");
+  if (opts.serviceId === "osrm") osrmTransferMetadata(record);
   const runningServices =
     opts.runningServices ?? ((ids: string[]) => runningComposeServicesStrict(ids, opts.rootDir));
   const compatible = async () => {
     if ((await runningServices(buildArtifactSpec(opts.serviceId).consumers)).length)
       throw Error("Prepared data consumers must be stopped before exporting");
-    if ((await runtimeImageMismatches(record.runtimeImages, opts.rootDir)).length)
+    if ((await runtimeImageMismatches(record, opts.rootDir)).length)
       throw Error("Prepared data runtime images differ from this host");
   };
   await compatible();
@@ -241,7 +246,7 @@ export async function exportBuildBundle(opts: ExportBuildBundleOptions): Promise
       owner.signal,
     );
     await settleCliReadOnlyExport(owner);
-    return written.manifest;
+    return { ...written.manifest, archiveSha256: written.archiveSha256 };
   } catch (error) {
     target?.destroy();
     // A refused export changed no managed file: release the target for a retry.
@@ -252,10 +257,45 @@ export async function exportBuildBundle(opts: ExportBuildBundleOptions): Promise
   }
 }
 
-export async function runtimeImageMismatches(images: Record<string, string>, rootDir?: string) {
-  return sharedRuntimeImageMismatches(images, repoPaths(rootDir).root);
+/** OSRM is a third-party image, pinned by the applied Compose generation,
+ * outside the release manifest's five first-party images. */
+export function appliedOsrmImage(infraDir: string) {
+  const revision = services.currentConfigurationGeneration(infraDir);
+  if (!revision || !services.readAppliedComposeServiceIds(infraDir, revision).includes("osrm"))
+    return undefined;
+  const image = services.configurationImageReference(
+    readFileSync(services.configurationGenerationComposeFile(infraDir, revision), "utf8"),
+    "osrm",
+  );
+  if (!/@sha256:[a-f0-9]{64}$/.test(image)) throw Error("OSRM requires a digest-pinned image");
+  return image;
+}
+
+async function runtimeImageMismatches(record: BuildRecord | BuildRecordV2, rootDir?: string) {
+  const paths = repoPaths(rootDir);
+  if (record.service !== "osrm")
+    return sharedRuntimeImageMismatches(record.runtimeImages, paths.root);
+  const local = appliedOsrmImage(paths.infraDir);
+  if (!local) throw Error("Select OSRM and apply the configuration before transferring a graph");
+  const bundle = record.runtimeImages.osrm;
+  if (
+    !bundle ||
+    Object.keys(record.runtimeImages).length !== 1 ||
+    Object.keys(record.toolImages).length
+  )
+    throw Error("Invalid OSRM runtime or tool image bindings");
+  if (local !== bundle) return [{ service: "osrm", local, bundle }];
+  if (
+    record.schemaVersion === 2 &&
+    record.formatVersion !== undefined &&
+    record.formatVersion !== local
+  )
+    throw Error("Unsupported OSRM graph format for the applied engine image");
+  return [];
 }
 export interface ImportBuildBundleOptions {
+  sha256?: string;
+  confirm?: (metadata: ReturnType<typeof osrmTransferMetadata>, digest: string) => Promise<boolean>;
   bundle: string;
   rootDir?: string;
   runningServices: (ids: string[]) => Promise<string[]>;
@@ -272,26 +312,31 @@ const IMPORT_SPACE_MARGIN = 64n * 1024n * 1024n;
 export async function importBuildBundle(opts: ImportBuildBundleOptions): Promise<BundleManifest> {
   const dataRoot = dataRootFor(opts.rootDir);
   mkdirSync(dataRoot, { recursive: true });
-  return publishPreparedData(opts, (stagingRoot) => {
+  if (opts.sha256 !== undefined && !/^[a-f0-9]{64}$/i.test(opts.sha256))
+    throw Error("--sha256 requires exactly 64 hexadecimal digits");
+  return publishPreparedData(opts, async (stagingRoot) => {
     mkdirSync(stagingRoot, { mode: 0o700 });
-    return validateBuildBundle({
+    const bundle = await validateBuildBundle({
       source:
         opts.bundle === "-" ? process.stdin : createReadStream(resolveInvocationPath(opts.bundle)),
       stagingRoot,
       limits: DEFAULT_ARTIFACT_ARCHIVE_LIMITS,
       signal: cliAcquisitionOptions().signal ?? new AbortController().signal,
       // Refuse before unpacking: the current data stays as the previous generation.
-      reservePayload: ({ expandedBytes, entries }) => {
+      reservePayload: ({ expandedBytes, entries, requiredBytes = expandedBytes }) => {
         const space = statfsSync(dataRoot, { bigint: true }),
           available = space.bavail * space.bsize;
         // A filesystem without inode counts (btrfs) reports none free.
         const inodesShort = space.files > 0n && space.ffree < BigInt(entries + 64);
-        if (available < BigInt(expandedBytes) + IMPORT_SPACE_MARGIN || inodesShort)
+        if (available < BigInt(requiredBytes) + IMPORT_SPACE_MARGIN || inodesShort)
           throw Error(
-            `Not enough free space on the data filesystem: the unpacked bundle needs ${formatBytes(expandedBytes)} plus ${formatBytes(Number(IMPORT_SPACE_MARGIN))} and ${entries + 64} inodes; ${formatBytes(Number(available))} and ${space.ffree} inodes are free. The current data is kept as the previous generation, so the import frees nothing before it completes.`,
+            `Not enough free space on the data filesystem: the import needs ${formatBytes(requiredBytes)} plus ${formatBytes(Number(IMPORT_SPACE_MARGIN))} and ${entries + 64} inodes; ${formatBytes(Number(available))} and ${space.ffree} inodes are free. The current data is kept as the previous generation, so the import frees nothing before it completes.`,
           );
       },
     });
+    if (opts.sha256 !== undefined && opts.sha256.toLowerCase() !== bundle.archiveSha256)
+      throw Error("Bundle SHA-256 does not match the supplied digest");
+    return bundle;
   });
 }
 export interface RollbackBuildOptions {
@@ -311,7 +356,7 @@ export async function rollbackBuild(opts: RollbackBuildOptions): Promise<BundleM
   });
 }
 async function publishPreparedData(
-  opts: { rootDir?: string; runningServices: (ids: string[]) => Promise<string[]> },
+  opts: Pick<ImportBuildBundleOptions, "rootDir" | "runningServices" | "confirm">,
   prepare: (stagingRoot: string) => Promise<ValidatedBuildBundle>,
   /** A rollback moves the retained generation into staging only once it owns the target. */
   retained?: { adopt: (stageId: string) => void; abandon: (stageId: string) => void },
@@ -327,8 +372,11 @@ async function publishPreparedData(
     const bundle = await prepare(stagingRoot);
     const { manifest } = bundle,
       spec = buildArtifactSpec(manifest.service);
+    // A previous local generation can predate transferable graphs.
+    const preview =
+      !retained && manifest.service === "osrm" ? osrmTransferMetadata(manifest) : undefined;
     const compatible = async () => {
-      const mismatches = await runtimeImageMismatches(manifest.runtimeImages, opts.rootDir);
+      const mismatches = await runtimeImageMismatches(manifest, opts.rootDir);
       if (mismatches.length)
         throw Error(
           `Bundle was built for different runtime images (${mismatches.map((m) => `${m.service}: bundle ${m.bundle}, this host ${m.local}`).join("; ")}). Build and serve from the same OpenMapX revision.`,
@@ -340,6 +388,8 @@ async function publishPreparedData(
         );
     };
     await compatible();
+    if (preview && opts.confirm && !(await opts.confirm(preview, bundle.archiveSha256)))
+      throw Error("OSRM import was not confirmed. No data was changed.");
     const motisDestination = async (signal?: AbortSignal) => {
       const revision = services.currentConfigurationGeneration(paths.infraDir);
       if (!revision) throw Error("MOTIS import requires a generated destination configuration");

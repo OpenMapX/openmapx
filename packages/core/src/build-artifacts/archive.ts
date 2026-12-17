@@ -66,6 +66,7 @@ export type ValidatedBuildBundle = {
  * disk/inode quota from these values instead of reserving the policy ceiling. */
 export interface ArtifactPayloadReservation {
   readonly expandedBytes: number;
+  readonly requiredBytes?: number;
   readonly entries: number;
   readonly manifestBytes: number;
 }
@@ -401,6 +402,9 @@ export async function validateBuildBundle(options: {
         await options.reservePayload?.(
           Object.freeze({
             expandedBytes: total,
+            ...(manifest.schemaVersion === 2 && manifest.service === "osrm"
+              ? { requiredBytes: manifest.requiredBytes }
+              : {}),
             entries: manifest.directories.length + manifest.files.length + 1,
             manifestBytes: bytes.length,
           }),

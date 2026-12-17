@@ -1,4 +1,5 @@
 import { mkdirSync } from "node:fs";
+import { createInterface } from "node:readline/promises";
 import type { DatasetMetadata } from "@openmapx/core/data-manager-contracts";
 import * as dm from "@openmapx/core/data-manager-sdk";
 import type { Command } from "commander";
@@ -231,6 +232,7 @@ export function registerDataCommands(program: Command): void {
           bundle,
           runningServices: runningComposeServicesStrict,
         });
+        log.info(`SHA-256: ${manifest.archiveSha256}`);
         const bytes = manifest.files.reduce((sum, file) => sum + file.sizeBytes, 0);
         log.ok(
           `Exported ${serviceId} (${manifest.files.length} files, ${formatBytes(bytes)}, region ${manifest.region ?? "unknown"}) → ${bundle === "-" ? "stdout" : bundle}`,
@@ -246,11 +248,44 @@ export function registerDataCommands(program: Command): void {
     .description(
       "Verify and journal-publish prepared data under its original target lease, then apply the current configuration's hardlinks without starting consumers; the replaced data is kept as the previous generation (`-` reads stdin)",
     )
-    .action(async (bundle: string) => {
+    .option("--sha256 <hex>", "Verify the bundle against the publisher's SHA-256")
+    .option("--yes", "Confirm OSRM publication without prompting")
+    .action(async (bundle: string, options: { sha256?: string; yes?: boolean }) => {
       let manifest: Awaited<ReturnType<typeof importBuildBundle>>;
       try {
         manifest = await importBuildBundle({
           bundle,
+          sha256: options.sha256,
+          confirm: async (metadata, digest) => {
+            log.info(
+              `OSRM driving graph from ${metadata.publisher.instance} (release ${metadata.publisher.release})`,
+            );
+            for (const source of metadata.sources)
+              log.info(
+                `${source.id} — ${source.attribution} (${source.licence}) ${source.url} — data as of ${source.dataTimestamp}`,
+              );
+            log.info(`Bounds (west, south, east, north): ${metadata.bbox.join(", ")}`);
+            log.info(`Graph format: ${metadata.formatVersion}`);
+            log.info(`Graph and one retained generation: ${metadata.requiredBytes} bytes`);
+            log.info(`SHA-256: ${digest}`);
+            if (!options.sha256)
+              log.warn(
+                "No publisher digest supplied. Verify this SHA-256 through a trusted channel.",
+              );
+            if (options.yes) return true;
+            if (!process.stdin.isTTY || !process.stdout.isTTY)
+              throw Error("OSRM import requires a terminal or --yes");
+            const prompt = createInterface({ input: process.stdin, output: process.stdout });
+            try {
+              return (
+                (await prompt.question("Publish this OSRM graph? Type yes to continue: "))
+                  .trim()
+                  .toLowerCase() === "yes"
+              );
+            } finally {
+              prompt.close();
+            }
+          },
           runningServices: runningComposeServicesStrict,
         });
       } catch (err) {
