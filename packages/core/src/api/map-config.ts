@@ -10,7 +10,7 @@ export const mapConfigSchema = z
   .object({
     hostedBasemapProvider: hostedBasemapProviderSchema,
     maptilerConfigured: z.boolean(),
-    selfHostedTilesUrl: z.enum(["", "/tiles/data/openmapx.json"]),
+    selfHostedTilesUrl: z.enum(["", "/tiles/data/openmapx.json", "/tiles/data/world.json"]),
     /** Present only for opted-in managed basemaps with a known extract. */
     fallbackCoverage: z
       .array(datasetMetadataSchema.shape.osmBoundary.unwrap())

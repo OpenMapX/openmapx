@@ -33,7 +33,7 @@ import { buildOtpGraph } from "./otp-graph";
 import { log } from "./output";
 import { repoPaths } from "./paths";
 import { buildPeliasData } from "./pelias-data";
-import { buildTileMbtiles } from "./tile-mbtiles";
+import { buildTileMbtiles, tileserverBasemapMode } from "./tile-mbtiles";
 
 /**
  * Builds stage into `<dir>.next` and swap at the end, but the consumers still
@@ -370,6 +370,11 @@ function planServiceBuildsWithRegistry(
       ? registry
           .list()
           .filter((service) => service.manifest.buildCommand)
+          .filter(
+            (service) =>
+              service.manifest.id !== "tileserver" ||
+              tileserverBasemapMode(process.env) !== "openfreemap",
+          )
           .map((service) => service.manifest.id)
           .sort(compareBuildOrder)
       : dedupe(opts.serviceIds ?? []);
@@ -452,6 +457,13 @@ export async function buildServices(
     try {
       assertCliExecutionAvailable();
       await assertCliControlForward();
+      if (
+        item.id === "tileserver" &&
+        tileserverBasemapMode(process.env) === "openfreemap" &&
+        !opts.region &&
+        !process.env.TILESERVER_REGION?.trim()
+      )
+        throw Error("For optional street detail specify --region or TILESERVER_REGION");
       const resolvedRegion = resolveBuildRegion(item.id, opts.region);
       if (resolvedRegion.sourceEnv) {
         log.dim(

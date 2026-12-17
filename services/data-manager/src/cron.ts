@@ -1,6 +1,7 @@
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as durableDelay } from "node:timers/promises";
+import { manageWorld, worldHealth } from "@openmapx/cli/openfreemap";
 import {
   type DataExecutionStatus,
   DEFAULT_CATALOG_BRANCH,
@@ -713,6 +714,29 @@ export function setupCron(options: CronSetupOptions): CronHandles {
     TRAFFIC_PREDICTED_CRON_DEFAULT,
   );
 
+  const shutdown = new AbortController();
+  const world =
+    process.env.TILESERVER_BASEMAP?.trim().toLowerCase() === "openfreemap"
+      ? startJob(
+          {
+            name: "openfreemap-world",
+            expression: pickCronExpression(undefined, "OPENFREEMAP_REFRESH_CRON", "0 3 1 * *"),
+            run: async () => {
+              log.info(
+                await manageWorld(options.dataDir, "refresh", {
+                  signal: shutdown.signal,
+                  health: worldHealth("container"),
+                }),
+              );
+            },
+            onReject: { level: "error", message: "OpenFreeMap refresh failed" },
+            scheduled: "OpenFreeMap automatic replacement scheduled",
+            disabled: "OpenFreeMap automatic replacement disabled",
+          },
+          log,
+        )
+      : null;
+
   const schedule: Record<keyof CronJobs, ScheduledJob> = {
     syncCron: {
       name: "transitous-sync",
@@ -848,6 +872,8 @@ export function setupCron(options: CronSetupOptions): CronHandles {
   };
 
   function stop(): void {
+    shutdown.abort();
+    world?.stop();
     void trafficLive
       .closeWriter()
       .catch((err) => log.warn("traffic-live: writer shutdown failed", { err }));

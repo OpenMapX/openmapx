@@ -65,3 +65,12 @@ describe("hosted vector assets", () => {
     ]);
   });
 });
+
+it("credits the local world source without selecting a hosted provider", () => {
+  const env = buildClientEnv(
+    { ...config, selfHostedTilesUrl: "/tiles/data/world.json", selfHostedGlyphsUrl: "/tiles" },
+    {},
+  );
+  expect(env.basemapProvider).toBe("selfhosted");
+  expect(baseMapVectorCredits(env).map((x) => x.name)).toContain("OpenFreeMap");
+});

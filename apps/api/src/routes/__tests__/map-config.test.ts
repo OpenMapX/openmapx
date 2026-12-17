@@ -95,6 +95,22 @@ describe("public map configuration", () => {
       },
     ]);
   }
+  it("keeps worldwide tiles local through regional coverage and outages", async () => {
+    vi.stubEnv("TILESERVER_BASEMAP", "openfreemap");
+    vi.stubEnv("MAPTILER_API_KEY", "secret");
+    state.rows = [{ key: "basemap.hostedFallback", value: true }];
+    await localExtract();
+    for (const local of [true, false]) {
+      state.local = local;
+      const config = (await request()).json();
+      expect(config).toMatchObject({
+        selfHostedTilesUrl: "/tiles/data/world.json",
+        selfHostedGlyphsUrl: "/tiles",
+        maptilerConfigured: false,
+      });
+      expect(config).not.toHaveProperty("fallbackCoverage");
+    }
+  });
   it("closes fallback on failed or expired discovery and recovers without discarding query coverage", async () => {
     state.rows = [{ key: "basemap.hostedFallback", value: true }];
     await localExtract();

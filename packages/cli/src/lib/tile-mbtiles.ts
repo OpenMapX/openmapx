@@ -61,13 +61,13 @@ async function defaultRunner(
   });
 }
 
-/** The basemap build mode from `TILESERVER_BASEMAP`: unset or `build` builds it, `hosted` skips it. */
-export function tileserverBasemapMode(env: NodeJS.ProcessEnv): "build" | "hosted" {
+/** Only build mode generates a regional basemap alongside street detail. */
+export function tileserverBasemapMode(env: NodeJS.ProcessEnv): "build" | "hosted" | "openfreemap" {
   const value = env[TILESERVER_BASEMAP_ENV]?.trim().toLowerCase() ?? "";
   if (value === "" || value === "build") return "build";
-  if (value === "hosted") return "hosted";
+  if (value === "hosted" || value === "openfreemap") return value;
   throw new Error(
-    `${TILESERVER_BASEMAP_ENV} must be "build" or "hosted", not ${JSON.stringify(env[TILESERVER_BASEMAP_ENV])}.`,
+    `${TILESERVER_BASEMAP_ENV} must be "build", "hosted" or "openfreemap", not ${JSON.stringify(env[TILESERVER_BASEMAP_ENV])}.`,
   );
 }
 
@@ -172,6 +172,8 @@ export async function buildTileMbtiles(
   const osmDir = join(dataDir, "osm");
   const outputDir = resolve(dataDir, TILE_MBTILES_DIR);
   const basemap = tileserverBasemapMode(process.env);
+  if (basemap === "openfreemap" && existsSync(join(outputDir, TILE_MBTILES_FILENAME)))
+    throw Error("Archive or remove the regional basemap before building street detail");
   const sourcePbf = resolveOsmPbf(dataDir, opts.region, "TileServer MBTiles");
   const javaToolOptions =
     opts.javaToolOptions ||

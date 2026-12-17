@@ -17,6 +17,8 @@
     "expose": [4000],
     "user": "${UID:?UID must be set, run openmapx compose render}:${GID:?GID must be set, run openmapx compose render}",
     "environment": {
+      "TILESERVER_BASEMAP": "${TILESERVER_BASEMAP:-build}",
+      "OPENFREEMAP_REFRESH_CRON": "${OPENFREEMAP_REFRESH_CRON:-}",
       "HOME": "/tmp",
       "DATA_DIR": "/data",
       "CATALOG_PINS_DIR": "/var/lib/openmapx/catalog-pins",

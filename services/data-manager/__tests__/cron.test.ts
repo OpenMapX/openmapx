@@ -384,6 +384,32 @@ describe("setupCron", () => {
     });
   });
 
+  it("schedules monthly world replacement only in world mode and honors overrides", () => {
+    try {
+      for (const [mode, cron, expected] of [
+        ["build", "", null],
+        ["openfreemap", "", "0 3 1 * *"],
+        ["openfreemap", "off", null],
+        ["openfreemap", "0 2 * * 2", "0 2 * * 2"],
+      ] as const) {
+        vi.stubEnv("TILESERVER_BASEMAP", mode);
+        vi.stubEnv("OPENFREEMAP_REFRESH_CRON", cron);
+        const handles = setupCron({
+          dataDir,
+          countries: [],
+          store: {} as never,
+          singleFlight: makeController(),
+          logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        });
+        expect(
+          scheduledJobs.find((job) => job.name === "openfreemap-world")?.getPattern() ?? null,
+        ).toBe(expected);
+        handles.stop();
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
   it("leaves all three regional jobs unscheduled without a transit selection", () => {
     const info = vi.fn();
     const handles = setupCron({

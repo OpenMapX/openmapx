@@ -17,6 +17,10 @@
     "tag": "v5.7.0",
     "digest": "sha256:24d0364e1d40da0ae3fb3269f617c26e36a883ad4b7454e5c4064a8795bfc807",
     "expose": [8080],
+    "environment": {
+      "NODE_OPTIONS": "--require=/data/reload.cjs",
+      "TILESERVER_BASEMAP": "${TILESERVER_BASEMAP:-build}"
+    },
     "command": ["--public_url", "https://${DOMAIN:-localhost}/tiles/", "--ignore-missing-files"],
     "memory": "2g",
     "restart": "unless-stopped"
@@ -51,6 +55,16 @@
     }
   ],
   "bindMounts": [
+    {
+      "source": "@infra:data/openfreemap/live",
+      "target": "/data/world",
+      "readOnly": true
+    },
+    {
+      "source": "config/reload.cjs",
+      "target": "/data/reload.cjs",
+      "readOnly": true
+    },
     {
       "source": "config/config.json",
       "target": "/data/config.json"

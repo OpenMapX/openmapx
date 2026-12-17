@@ -303,6 +303,14 @@ describe("buildTileMbtiles", () => {
     ]);
   });
 
+  it("protects the existing regional archive when adding world detail", async () => {
+    process.env[TILESERVER_BASEMAP_ENV] = "openfreemap";
+    mkdirSync(join(dataDir, TILE_MBTILES_DIR), { recursive: true });
+    writeFileSync(join(dataDir, TILE_MBTILES_DIR, TILE_MBTILES_FILENAME), "OLD");
+    await expect(
+      buildTileMbtiles({ rootDir: tmp, image: IMAGE, region: "de", runner: writingRunner([]) }),
+    ).rejects.toThrow(/regional basemap/);
+  });
   it("refuses an unknown basemap mode before starting any container", async () => {
     writeFileSync(join(dataDir, "osm", "europe-germany.osm.pbf"), "PBF");
     process.env[TILESERVER_BASEMAP_ENV] = "maybe";

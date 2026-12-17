@@ -83,11 +83,12 @@ export function baseMapCreditsHtml(env: ClientEnv): string[] {
  * - OpenMapTiles — our style derives from OSM Bright, whose design is CC-BY 4.0
  *   and requires a visible "© OpenMapTiles" credit; the tile schema is theirs too.
  * - MapTiler — only when the deployment renders MapTiler's hosted `v3-openmaptiles`
- *   tiles. OpenFreeMap is credited for its hosted vectors; local tiles omit both.
+ *   tiles. Credit OpenFreeMap for both hosted and downloaded vectors.
  */
 export function baseMapVectorCredits(env: ClientEnv): Attribution[] {
   const credits = [OSM_ATTRIBUTION, OPENMAPTILES_ATTRIBUTION];
-  if (!usesSelfHostedTiles(env)) {
+  if (env.tilesUrl === "/tiles/data/world.json") credits.push(OPENFREEMAP_ATTRIBUTION);
+  else if (!usesSelfHostedTiles(env)) {
     credits.push(
       env.basemapProvider === "openfreemap" ? OPENFREEMAP_ATTRIBUTION : MAPTILER_ATTRIBUTION,
     );
