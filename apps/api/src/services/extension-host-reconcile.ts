@@ -382,6 +382,8 @@ export async function reconcileHostExtension({ id, transactionId, deltas }: Targ
       return { jobId, afterCommit };
     });
     for (const finish of result.afterCommit) await finish();
+    // Stable repair may reuse a completed reload. Purge needs no reload at all.
+    await resolveAttention(`extension-reinstall:${id}`);
     return result.jobId;
   } catch (error) {
     if (submitted) throw new UnconfirmedExtensionChange("Extension projection unconfirmed");

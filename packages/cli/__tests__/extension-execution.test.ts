@@ -928,6 +928,33 @@ it("refuses a replayed purge if erasures appeared or a checkout was replaced", a
   expect(read()).toBeNull();
 }, 60000);
 
+it("keeps every private transaction byte intact when recovery is refused without a parent", async () => {
+  await executeExtensionChange({ ...install, setFile: [`token=${secret}`] });
+  const old = read()?.next;
+  if (!old?.settingsRef) throw Error();
+  services.writeExtensionValues(
+    infra,
+    old.manifest,
+    `txn1_${"2".repeat(24)}`,
+    services.readExtensionValues(infra, old),
+  );
+  const directory = join(infra, "state/extension-settings", id);
+  const snapshot = () =>
+    readdirSync(directory)
+      .sort()
+      .map((file) => [file, readFileSync(join(directory, file))]);
+  const before = snapshot();
+  expect(before).toHaveLength(2);
+  rmSync(join(services.agentStatePaths(infra).extensions, `${id}.json`));
+  vi.mocked(sendHostExtension).mockRejectedValueOnce(Error("reinstall"));
+  await expect(recover()).rejects.toThrow("reinstall");
+  expect(sendHostExtension).toHaveBeenLastCalledWith({
+    action: "preflight",
+    target: { id, operation: "recover" },
+  });
+  expect(snapshot()).toEqual(before);
+}, 60000);
+
 it("sweeps interrupted private staging while preserving the live transaction", async () => {
   await executeExtensionChange({ ...install, setFile: [`token=${secret}`] });
   const old = read()?.next;

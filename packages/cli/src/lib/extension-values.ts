@@ -41,6 +41,21 @@ export function dormantSecret(
   };
 }
 
+export function assertDormantRecipient(
+  next: Pick<Decision, "sourceTrust" | "sourceUrl" | "catalogUrl">,
+  hidden: Extract<Values[number], { dormant: true }>,
+  entry: NonNullable<Decision["manifest"]["config"]>[number],
+) {
+  if (
+    !entry.generated ||
+    !services.hostOwnsSetting(entry) ||
+    hidden.trust !== next.sourceTrust ||
+    hidden.publisher !== services.publisherKey(next.sourceUrl, next.catalogUrl) ||
+    !isDeepStrictEqual(new Set(hidden.targets), new Set(entry.targets))
+  )
+    throw new DormantSecretError(hidden.key);
+}
+
 export async function stageHostValues(
   infra: string,
   record: services.ExtensionRecord,
@@ -82,14 +97,7 @@ export async function stageHostValues(
   for (const [key, hidden] of dormant) {
     const entry = config.find((c) => c.key === key);
     if (!entry || (pending.action === "settings" && !Object.hasOwn(supplied, key))) continue;
-    if (
-      !entry.generated ||
-      !services.hostOwnsSetting(entry) ||
-      hidden.trust !== next.sourceTrust ||
-      hidden.publisher !== services.publisherKey(next.sourceUrl, next.catalogUrl) ||
-      !isDeepStrictEqual(new Set(hidden.targets), new Set(entry.targets))
-    )
-      throw new DormantSecretError(key);
+    assertDormantRecipient(next, hidden, entry);
     old.set(key, { key, sealed: hidden.sealed });
     dormant.delete(key);
   }

@@ -421,21 +421,28 @@ export function deleteExtensionRecord(infraDir: string, id: string, expected: st
   fsyncTrustedDirectory(dirname(file));
 }
 
-/** Called under the backup store lock, including after interrupted staging or settlement. */
-export function sweepExtensionValues(infraDir: string, id: string, completedPurge?: string) {
+/** Only a completed purge or an undone fresh install can discard every value. */
+export function sweepExtensionValues(infraDir: string, id: string, discardedTransaction?: string) {
+  const record = readExtensionRecord(infraDir, id);
+  // A missing parent is not proof that surviving private values are obsolete.
+  if (!record) return;
+  const { pending, previous, next } = record;
+  if (
+    discardedTransaction &&
+    (pending?.transactionId !== discardedTransaction ||
+      !(
+        pending.action === "purge" ||
+        (pending.action === "install" && pending.phase === "prepared" && !previous)
+      ))
+  )
+    throw invalid();
   const directory = privateDirectory(infraDir, id);
   if (!existsSync(directory)) return;
   assertOwnDirectory(dirname(directory), process.geteuid?.() ?? 0);
   assertOwnDirectory(directory, process.geteuid?.() ?? 0);
-  const record = readExtensionRecord(infraDir, id);
-  if (
-    completedPurge &&
-    (record?.pending?.action !== "purge" || record.pending.transactionId !== completedPurge)
-  )
-    throw invalid();
-  const live = completedPurge
+  const live = discardedTransaction
     ? []
-    : [record?.previous?.settingsRef, record?.next.settingsRef, record?.pending?.deltaRef];
+    : [previous?.settingsRef, next.settingsRef, pending?.deltaRef];
   for (const file of readdirSync(directory)) {
     const match = /^(txn1_[a-f0-9]{24})\.json(\.tmp-\d+-[a-f0-9-]+)?$/.exec(file);
     if (match && (match[2] || !live.includes(match[1])))

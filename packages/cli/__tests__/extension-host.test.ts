@@ -144,6 +144,50 @@ describe("operator admission through the installed API", () => {
     await expect(previewHostExtension({ id })).rejects.toThrow(/original recipients/);
     expect(mocks.repository).not.toHaveBeenCalled();
   });
+  it("refuses a generated key omitted for one release and redirected before inspection", async () => {
+    const source = { sourceTrust: "community", sourceUrl: "https://example.test/extension.json" };
+    const manifest = {
+      ...preview.extension,
+      platform: "1.0",
+      version: "2.0.0",
+      services: [{ repo: "https://github.com/example/server.git", service: "other" }],
+    };
+    mocks.record.mockReturnValue({
+      next: { ...source, state: "enabled", manifest, dormantGenerated: ["token"] },
+    });
+    mocks.values.mockReturnValueOnce([
+      {
+        key: "token",
+        dormant: true,
+        publisher: source.sourceUrl,
+        trust: source.sourceTrust,
+        targets: [{ component: "service:server", key: "TOKEN" }],
+      },
+    ]);
+    mocks.run.mockResolvedValueOnce({
+      exitCode: 0,
+      stdout: JSON.stringify({
+        outcome: "resolved",
+        ...source,
+        installedVersion: "2.0.0",
+        manifest: {
+          ...manifest,
+          version: "3.0.0",
+          config: [
+            {
+              key: "token",
+              secret: true,
+              generated: true,
+              targets: [{ component: "service:other", key: "TOKEN" }],
+            },
+          ],
+        },
+      }),
+    });
+    await expect(previewHostExtension({ id })).rejects.toThrow(/stays dormant.*original.*purge/);
+    expect(mocks.repository).not.toHaveBeenCalled();
+    expect(mocks.run).toHaveBeenCalledTimes(1);
+  });
   it.each([
     ["generated on", false, true, "service", "service"],
     ["generated off", true, false, "service", "service"],

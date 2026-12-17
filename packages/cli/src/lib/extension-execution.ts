@@ -132,9 +132,13 @@ async function undo(infra: string, record: Intent, signal: AbortSignal) {
   if (installing || pending.revision) await store.dropResources(record, true);
   await restoreRuntime(record, signal);
   if (installing) await store.settle(record, "release");
-  if (previous) stable(infra, keepGenerated(infra, record, previous));
-  else services.deleteExtensionRecord(infra, id, pending.transactionId);
-  services.sweepExtensionValues(infra, id);
+  if (previous) {
+    stable(infra, keepGenerated(infra, record, previous));
+    services.sweepExtensionValues(infra, id);
+  } else {
+    services.sweepExtensionValues(infra, id, pending.transactionId);
+    services.deleteExtensionRecord(infra, id, pending.transactionId);
+  }
 }
 async function finish(
   infra: string,
@@ -246,8 +250,10 @@ async function begin(
   const { id, action } = input;
   const { infraDir: infra } = repoPaths();
   if (action === "recover") {
-    if (old) await reconcileStableExtension(infra, old.next);
-    else await sendHostExtension({ action: "preflight", target: { id, operation: "recover" } });
+    if (old) {
+      await reconcileStableExtension(infra, old.next);
+      services.sweepExtensionValues(infra, id);
+    } else await sendHostExtension({ action: "preflight", target: { id, operation: "recover" } });
     return;
   }
   const prior = old?.next;
@@ -457,7 +463,6 @@ export async function executeExtensionChange(
           services.fingerprintJson(initial) !== services.fingerprintJson(old)
         )
           throw new ExtensionChangeError("Review the extension again");
-        services.sweepExtensionValues(infra, id);
         const pending = old?.pending;
         const offline = action === "disable" && input.offline;
         if (offline && input.deselect?.length)
@@ -494,10 +499,7 @@ export async function executeExtensionChange(
           await begin(input, old, review, signal);
         } catch (error) {
           const live = services.readExtensionRecord(infra, id);
-          if (!live?.pending) {
-            services.sweepExtensionValues(infra, id);
-            throw error;
-          }
+          if (!live?.pending) throw error;
           if (!replay && live.pending.phase === "prepared" && !hostEffectUnreported(error)) {
             try {
               await undo(infra, { ...live, pending: live.pending }, signal);

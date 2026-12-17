@@ -19,6 +19,7 @@ import { CommunityRepositoryStore } from "./community-repositories";
 import { appendControlAudit } from "./control-audit";
 import { cliProcessOptions } from "./execution-deadline";
 import { dockerHostPathProbe } from "./extension-resources";
+import { assertDormantRecipient, DormantSecretError } from "./extension-values";
 import { hostOnlyRefusal } from "./host-only";
 import {
   installedCommandContainer,
@@ -339,11 +340,18 @@ export async function reviewHostExtension(target: AdminExtensionPreviewRequest) 
   if (resolved.outcome !== "resolved") throw new HostExtensionError(REFUSALS.unavailable);
   try {
     const parent = services.readExtensionRecord(repoPaths().infraDir, resolved.manifest.id);
+    const values = new Map<string, ReturnType<typeof services.readExtensionValues>[number]>();
     if (parent) {
       const problem =
         services.extensionSettingUpdateProblem(parent.next.manifest, resolved.manifest) ??
         services.keptGeneratedSettingProblem(parent.next, resolved)?.message;
       if (problem) throw new HostExtensionError(problem);
+      for (const value of services.readExtensionValues(repoPaths().infraDir, parent.next, true)) {
+        if ("dormant" in value) {
+          const entry = resolved.manifest.config?.find((c) => c.key === value.key);
+          if (entry) assertDormantRecipient(resolved, value, entry);
+        } else values.set(value.key, value);
+      }
     }
     const options = cliProcessOptions(180_000);
     const timeout = AbortSignal.timeout(options.timeout ?? 180_000);
@@ -396,11 +404,6 @@ export async function reviewHostExtension(target: AdminExtensionPreviewRequest) 
       throw new HostExtensionError(REFUSALS.review);
     if (parent) {
       // Only the operator can observe whether a private value is set.
-      const values = new Map(
-        services
-          .readExtensionValues(repoPaths().infraDir, parent.next)
-          .map((value) => [value.key, value]),
-      );
       for (const setting of preview.settings) {
         const value = values.get(setting.key);
         if (services.hostOwnsSetting(setting))
@@ -416,6 +419,7 @@ export async function reviewHostExtension(target: AdminExtensionPreviewRequest) 
     };
   } catch (error) {
     if (error instanceof HostExtensionError) throw error;
+    if (error instanceof DormantSecretError) throw new HostExtensionError(error.message);
     throw new HostExtensionError(REFUSALS.unavailable);
   }
 }

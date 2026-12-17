@@ -169,10 +169,15 @@ export async function missingHostExtensionParents() {
 
 /** A missing decision holds only its owner. The API and safe mode must remain available. */
 export async function reportMissingExtensionParents() {
-  const { raiseAttention } = await import("./attention");
-  for (const id of await missingHostExtensionParents()) {
+  const { listAttentionKeys, raiseAttention, resolveAttention } = await import("./attention");
+  const prefix = "extension-reinstall:";
+  const missing = new Set(await missingHostExtensionParents());
+  for (const key of await listAttentionKeys(prefix)) {
+    if (!missing.has(key.slice(prefix.length))) await resolveAttention(key);
+  }
+  for (const id of missing) {
     await raiseAttention({
-      key: `extension-reinstall:${id}`,
+      key: prefix + id,
       source: "extensions",
       severity: "critical",
       title: `Extension "${id}" has no host record`,

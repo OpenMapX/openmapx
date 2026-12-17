@@ -283,8 +283,20 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       rmSync(x.childPath);
       rmSync(join(services.agentStatePaths(infra).extensions, `${x.id}.json`));
       expect(await check()).toEqual({ outcome: "refused", reason: "reinstall" });
+      const { listAttentionKeys } = await import("./attention");
+      const key = `extension-reinstall:${x.id}`;
+      await gate.reportMissingExtensionParents();
+      expect(await listAttentionKeys(key)).toEqual([key]);
       x.checkout();
       x.write();
+      await x.reconcile();
+      expect(await listAttentionKeys(key)).toEqual([]);
+      rmSync(join(services.agentStatePaths(infra).extensions, `${x.id}.json`));
+      await gate.reportMissingExtensionParents();
+      expect(await listAttentionKeys(key)).toEqual([key]);
+      x.write();
+      await gate.reportMissingExtensionParents();
+      expect(await listAttentionKeys(key)).toEqual([]);
       expect(await gate.missingHostExtensionParents()).not.toContain(x.id);
     });
     it("disables a set-aside service, verifies its bytes and refreshes the final selection and removal", async () => {
@@ -924,12 +936,20 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           x.publish(action, retained, wrong);
           await expect(x.reconcile(wrong)).rejects.toThrow(/decision/);
         }
+        const { listAttentionKeys } = await import("./attention");
+        const key = `extension-reinstall:${x.id}`;
+        if (action === "purge") {
+          rmSync(join(services.agentStatePaths(infra).extensions, `${x.id}.json`));
+          await gate.reportMissingExtensionParents();
+          expect(await listAttentionKeys(key)).toEqual([key]);
+        }
         x.publish(action, retained, decision);
         if (action === "purge")
           expect(await api.admitRecordedPurge(x.id, decision.transactionId)).toEqual(
             retainedClaims,
           );
         await x.reconcile(decision);
+        expect(await listAttentionKeys(key)).toEqual([]);
         if (action === "purge")
           expect(await api.admitRecordedPurge(x.id, decision.transactionId)).toEqual([]);
         await x.reconcile(decision);
