@@ -1,9 +1,19 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ZodError } from "zod";
 import { executionRowAdmitSchema, journalExecutionAdmitSchema } from ".";
 import { controlDigest } from "./control-records";
@@ -20,6 +30,11 @@ import {
   openControlInstallation,
   provisionControlDirectories,
 } from "./private-records";
+
+vi.mock("node:fs", async (original) => {
+  const actual = await original<typeof import("node:fs")>();
+  return { ...actual, openSync: vi.fn(actual.openSync) };
+});
 
 const rowsDir = new URL("./__fixtures__/execution-rows-v1/", import.meta.url);
 const journalDir = new URL("./__fixtures__/journal-v1/", import.meta.url);
@@ -43,6 +58,7 @@ function sha256SumsOf(directory: URL): string {
 const roots: string[] = [];
 const opened: AnchoredDirectory[] = [];
 afterEach(() => {
+  vi.mocked(openSync).mockReset();
   for (const directory of opened.splice(0)) directory.close();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
@@ -92,6 +108,34 @@ describe("execution rows version 1", () => {
     ]);
     expect(row?.progress.phase).toBe("held");
     expect(row?.progress.children).toHaveLength(1);
+  });
+
+  it.each([1, 2])(
+    "retries at most once after replacement between open and fstat (%i replacements)",
+    async (replacements) => {
+      const { rows, root } = privateRootWithText(fixture(rowsDir, "row.json"), ROW_KEY);
+      const replacement = join(root, "replacement");
+      const later = fixture(rowsDir, "row-later.json");
+      const fs = await vi.importActual<typeof import("node:fs")>("node:fs");
+      let opened = 0;
+      vi.mocked(openSync).mockImplementation((path, flags, mode) => {
+        const fd = fs.openSync(path, flags, mode);
+        if (String(path).endsWith(`/${ROW_KEY}.json`) && ++opened <= replacements) {
+          writeFileSync(replacement, later, { mode: 0o600 });
+          renameSync(replacement, path);
+        }
+        return fd;
+      });
+      if (replacements === 1)
+        expect(await rows.read(ROW_KEY)).toMatchObject({ laterRowField: { a: 1 } });
+      else await expect(rows.read(ROW_KEY)).rejects.toThrow("Regular file changed during read");
+    },
+  );
+
+  it("still refuses a row with an extra hardlink", async () => {
+    const { rows, root } = privateRootWithText(fixture(rowsDir, "row.json"), ROW_KEY);
+    linkSync(join(root, "executions", `${ROW_KEY}.json`), join(root, "extra"));
+    await expect(rows.read(ROW_KEY)).rejects.toThrow("Unsafe or oversized regular file");
   });
 
   it("reads an execution row a later release wrote and keeps its unknown fields when the progress changes", async () => {

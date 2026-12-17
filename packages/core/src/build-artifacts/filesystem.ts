@@ -25,6 +25,12 @@ export const identity = (s: BigIntStats): FileIdentity => ({
   ino: String(s.ino),
 });
 export const sameInode = (a: FileIdentity, b: FileIdentity) => a.dev === b.dev && a.ino === b.ino;
+/** The opened inode lost its name, distinct from an in-place edit or an unsafe file. */
+export class RegularFileReplaced extends Error {
+  constructor() {
+    super("Regular file changed during read");
+  }
+}
 /** How long a writer guard waits for another live holder before refusing.
  * Holders keep a guard only for a few small synchronous reads and writes
  * (single milliseconds), but a role inspecting maintenance takes them well
@@ -167,12 +173,14 @@ export class AnchoredDirectory {
       const before = fstatSync(fd, { bigint: true });
       if (
         !before.isFile() ||
-        before.nlink !== 1n ||
+        before.nlink > 1n ||
         before.uid !== BigInt(process.getuid?.() ?? -1) ||
         (before.mode & BigInt(privateMode ? 0o077 : 0o022)) !== 0n ||
         before.size > BigInt(maximum)
       )
         throw Error("Unsafe or oversized regular file");
+      // An atomic rename after open can detach the old inode before even this first stat.
+      if (before.nlink === 0n) throw new RegularFileReplaced();
       const buffer = Buffer.alloc(Number(before.size) + 1);
       let count = 0;
       while (count < buffer.length) {
@@ -183,11 +191,15 @@ export class AnchoredDirectory {
       const bytes = buffer.subarray(0, count);
       const after = fstatSync(fd, { bigint: true });
       if (
+        after.nlink === 0n ||
+        !sameInode(identity(before), identity(lstatSync(path, { bigint: true })))
+      )
+        throw new RegularFileReplaced();
+      if (
         BigInt(bytes.length) !== before.size ||
         before.size !== after.size ||
         before.mtimeNs !== after.mtimeNs ||
-        before.ctimeNs !== after.ctimeNs ||
-        !sameInode(identity(before), identity(lstatSync(path, { bigint: true })))
+        before.ctimeNs !== after.ctimeNs
       )
         throw Error("Regular file changed during read");
       this.check();
