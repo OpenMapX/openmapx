@@ -154,6 +154,7 @@ describe("Gate C — host authority", () => {
       "api ./state/ops-agent/custom-integrations",
       "api ./state/ops-agent/integrations",
       "api ./state/ops-agent/community",
+      "api ./state/ops-agent/extensions",
       "traefik ./state/ops-agent/configuration/current/traefik/traefik.yml",
       "traefik ./state/ops-agent/traefik/dynamic",
     ]);

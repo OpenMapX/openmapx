@@ -48,6 +48,17 @@ import { initServiceRegistry } from "./service-registry";
 type Target = Extract<HostExtensionRequest, { action: "reconcile" }>["target"];
 type Transaction = ReturnType<typeof extensionDataDatabase>;
 
+// Reconcile records the operator's original action, including on delivery after a restart.
+const HOST_AUDIT = {
+  install: "extension.install",
+  update: "extension.update",
+  enable: "extension.enable",
+  disable: "extension.disable",
+  remove: "extension.remove",
+  purge: "extension.purge",
+  settings: "extension.settings.update",
+} as const;
+
 async function checkActivation({ next, pending }: services.ExtensionRecord) {
   if (next.state !== "enabled") return;
   await preflightExtensionInstall(next);
@@ -250,7 +261,7 @@ export async function reconcileHostExtension({ id, transactionId, deltas }: Targ
         await writeAuditLog(
           {
             actorId: null,
-            action: action === "settings" ? "extension.settings.update" : `extension.${action}`,
+            action: HOST_AUDIT[action],
             targetId: id,
             details: { origin: HOST_EXTENSION_ORIGIN, operationId: transactionId, jobId },
           },
