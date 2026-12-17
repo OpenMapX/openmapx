@@ -412,12 +412,14 @@ export {
 export {
   type ExtensionDecision,
   type ExtensionRecord,
+  hostOnlyGeneratedKeys,
   integrationSettingProjection,
   readExtensionRecord,
   readExtensionValues,
   restoreExtensionValues,
   stableExtensionRecords,
   writeExtensionRecord,
+  writeExtensionValues,
 } from "./extension-records";
 export {
   checkedExtensionInspections,

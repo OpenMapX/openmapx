@@ -39,6 +39,8 @@ const REFUSALS = {
   "erasures-pending":
     "This extension has pending erasure requests. Resolve them before removing it with --keep-data.",
   "not-retained": "There is no retained data to purge for this extension.",
+  "inventory-repair":
+    "Repair the missing extension inventory before retrying this settings change.",
   recovery: "An earlier change needs recovery. Check Admin → Activity for the job.",
   unavailable:
     "The installed API could not verify the extension request. Check the API and operations agent.",

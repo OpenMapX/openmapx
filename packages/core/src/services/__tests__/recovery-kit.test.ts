@@ -1075,6 +1075,52 @@ describe("host extension recovery", () => {
     restoreExtensionValues(restored, kit.entries);
     expect(readExtensionValues(restored, parent.next)).toEqual(values);
   });
+  it("allows settings to change only the transaction and private reference", async () => {
+    const infra = await infraWithKeysJournalAndGeneration();
+    const previous = { ...parent.next, state: "enabled" as const };
+    const transactionId = `txn1_${"b".repeat(24)}`;
+    const next = { ...previous, transactionId, settingsRef: transactionId };
+    const edit: ExtensionRecord = {
+      ...parent,
+      previous,
+      next,
+      pending: {
+        action: "settings",
+        phase: "published",
+        transactionId,
+        selectionBefore: { roots: [], source: "file" },
+        addedRoots: [],
+        runningBefore: [],
+        resourcesBefore: { roles: [], schemas: [], volumes: [], networks: [] },
+      },
+    };
+    writeExtensionRecord(infra, edit);
+    const changes: Partial<ExtensionRecord["next"]>[] = [
+      { manifest: { ...next.manifest, version: "2.0.0" } },
+      { state: "disabled" },
+      { sourceTrust: "verified" },
+      { sourceUrl: "https://example.org/replaced.json" },
+      { catalogUrl: "https://example.org/catalog.json" },
+      { approvedGrants: { "demo-server": ["gpu"] } },
+      {
+        repositories: {
+          ["a".repeat(16)]: { transactionId, commit: "b".repeat(40), digest: "c".repeat(64) },
+        },
+      },
+      {
+        integrations: {
+          "map-demo": { transactionId: `itx1_${"b".repeat(24)}`, digest: "d".repeat(64) },
+        },
+      },
+      { retainedClaims: [] },
+    ];
+    for (const change of changes)
+      expect(() =>
+        writeExtensionRecord(infra, { ...edit, next: { ...next, ...change } }),
+      ).toThrow();
+    expect(readExtensionRecord(infra, id)).toEqual(edit);
+  });
+
   it("keeps the previous complete decision on interrupted replace and refuses pending snapshots", async () => {
     const infra = await infraWithKeysJournalAndGeneration();
     writeExtensionRecord(infra, parent);

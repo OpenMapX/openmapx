@@ -24,6 +24,7 @@ import {
 } from "./extension-host-decision";
 import {
   HOST_EXTENSION_ORIGIN,
+  HostExtensionRefusal,
   lockExtension,
   lockedExtensionState,
   UnconfirmedExtensionChange,
@@ -37,6 +38,7 @@ import {
 } from "./extension-name-claims";
 import { preflightExtensionInstall } from "./extension-preview";
 import {
+  deleteExtensionSettings,
   extensionSettingProblems,
   extensionSettingValueProblems,
   stageExtensionSettings,
@@ -243,6 +245,21 @@ export async function reconcileHostExtension({ id, transactionId, deltas }: Targ
           refuseDecision();
       }
       const children = verifiedChildren(next);
+      if (action === "settings") {
+        // Child pins survive both a lost projection and a new edit. Only
+        // the locked parent can tell us which transaction was applied.
+        if (!current?.lastOperationId) throw new HostExtensionRefusal("inventory-repair");
+        // Even a self-consistent previous/next pair must describe the
+        // installed version, including its enabled state and child pins.
+        if (
+          !(await projectionMatches(
+            tx,
+            { ...next, transactionId: current.lastOperationId },
+            children,
+          ))
+        )
+          refuseDecision();
+      }
       await checkActivation(record);
       // The inventory commits atomically. A surviving pinned child with
       // no parent is a repair, even if audit retention removed the receipt.
@@ -261,6 +278,11 @@ export async function reconcileHostExtension({ id, transactionId, deltas }: Targ
         const applyEdits =
           !duplicate && (action === "install" || action === "update" || action === "settings");
         repaired = await projectInstalled(tx, next, children, deltas, applyEdits);
+        if (applyEdits || repaired) {
+          const transferred = services.hostOnlyGeneratedKeys(record);
+          if (transferred.length && !next.settingsRef) refuseDecision();
+          await deleteExtensionSettings(tx, id, transferred);
+        }
       }
       if (action !== "purge") {
         const [job] = await tx

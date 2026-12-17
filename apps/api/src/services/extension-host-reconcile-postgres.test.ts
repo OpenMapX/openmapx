@@ -93,6 +93,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
             properties: {
               label: { type: "string" },
               token: { type: "string", "x-openmapx-secret": true },
+              oldToken: { type: "string", "x-openmapx-secret": true },
             },
           },
         }),
@@ -333,8 +334,12 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           ],
         },
       ];
-      x.publish("install", null, x.next);
       const { encrypt, secretAad } = await import("./secrets");
+      x.next.settingsRef = x.next.transactionId;
+      services.writeExtensionValues(infra, x.next.manifest, x.next.settingsRef, [
+        { key: "private", sealed: encrypt("private", secretAad.extensionSetting(x.id, "private")) },
+      ]);
+      x.publish("install", null, x.next);
       const send = (key: string) =>
         api.reconcileHostExtension({
           ...x.target,
@@ -363,6 +368,105 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           .from(extensionSetting)
           .where(eq(extensionSetting.extensionId, x.id)),
       ).toEqual([{ key: "mixed" }]);
+    });
+
+    it("moves a generated mixed secret into private storage while retaining a dropped key", async () => {
+      const x = setup("maps-transfer");
+      const { service } = addService(x);
+      const server = { component: `service:${service}`, key: "SHARED" };
+      const token = { component: `integration:${x.integrationId}`, key: "token" };
+      const mixed = { key: "mixed", secret: true, generated: true, targets: [server, token] };
+      x.next.manifest.config = [
+        mixed,
+        { ...mixed, key: "old", targets: [{ ...token, key: "oldToken" }] },
+      ];
+      const { encrypt, secretAad } = await import("./secrets");
+      const value = {
+        key: "mixed",
+        sealed: encrypt("original", secretAad.extensionSetting(x.id, "mixed")),
+      };
+      x.next.settingsRef = x.next.transactionId;
+      services.writeExtensionValues(infra, x.next.manifest, x.next.settingsRef, [value]);
+      x.publish("install", null, x.next);
+      await api.reconcileHostExtension({ ...x.target, deltas: [value] });
+      const rows = () =>
+        db.select().from(extensionSetting).where(eq(extensionSetting.extensionId, x.id));
+      const before = await rows();
+      expect(before.map((r) => r.key).sort()).toEqual(["mixed", "old"]);
+      const transactionId = `txn1_${"b".repeat(24)}`;
+      const update = {
+        ...x.next,
+        transactionId,
+        settingsRef: transactionId,
+        manifest: {
+          ...x.next.manifest,
+          version: "2.0.0",
+          config: [{ ...mixed, targets: [server] }],
+        },
+      };
+      expect(() => x.publish("update", x.next, { ...update, settingsRef: null })).toThrow(
+        /private copy/,
+      );
+      expect(() => x.publish("update", x.next, update)).toThrow();
+      expect(await rows()).toHaveLength(2);
+      services.writeExtensionValues(infra, update.manifest, transactionId, [value]);
+      x.publish("update", x.next, update);
+      const request = { id: x.id, transactionId, deltas: [] };
+      await api.reconcileHostExtension(request);
+      await api.reconcileHostExtension(request);
+      expect(await rows()).toEqual(before.filter((r) => r.key === "old"));
+      expect(services.readExtensionValues(infra, update)).toEqual([value]);
+    });
+
+    it("rejects a settings decision even when both host versions agree on a different activation", async () => {
+      const x = setup("maps-forged");
+      x.publish("install", null, x.next);
+      await x.reconcile();
+      const other = { ...x.next, manifest: { ...x.next.manifest, version: "2.0.0" } };
+      const edit = { ...other, transactionId: `txn1_${"b".repeat(24)}` };
+      x.publish("settings", other, edit);
+      state.critical.set(x.id, { reason: "critical" });
+      await expect(x.reconcile(edit)).rejects.toThrow(/decision/);
+      expect(await x.loads()).toBe(false);
+      state.critical.delete(x.id);
+      expect(
+        await db.select().from(installedExtension).where(eq(installedExtension.id, x.id)),
+      ).toMatchObject([{ installedVersion: "1.0.0", lastOperationId: x.next.transactionId }]);
+    });
+
+    it("refuses an ambiguous settings edit until inventory repair, then applies it once", async () => {
+      const x = setup("maps-lost");
+      x.publish("install", null, x.next);
+      await x.reconcile();
+      await db.delete(installedExtension).where(eq(installedExtension.id, x.id));
+      const edit = { ...x.next, transactionId: `txn1_${"b".repeat(24)}` };
+      const deliver = () =>
+        api.reconcileHostExtension({
+          id: x.id,
+          transactionId: edit.transactionId,
+          deltas: [{ key: "label", value: "edited" }],
+        });
+      const settings = () =>
+        db.select().from(extensionSetting).where(eq(extensionSetting.extensionId, x.id));
+      x.publish("settings", x.next, edit);
+      await expect(deliver()).rejects.toMatchObject({ reason: "inventory-repair" });
+      expect(await settings()).toMatchObject([{ value: "original" }]);
+      expect(
+        await db.select().from(installedExtension).where(eq(installedExtension.id, x.id)),
+      ).toHaveLength(0);
+      x.write();
+      await x.reconcile();
+      x.publish("settings", x.next, edit);
+      await deliver();
+      expect(await settings()).toMatchObject([{ value: "edited" }]);
+      await db
+        .update(extensionSetting)
+        .set({ value: "admin" })
+        .where(eq(extensionSetting.extensionId, x.id));
+      await deliver();
+      expect(await settings()).toMatchObject([{ value: "admin" }]);
+      const audit = await db.select().from(adminAuditLog).where(eq(adminAuditLog.targetId, x.id));
+      expect(audit.filter((row) => row.action === "extension.settings.update")).toHaveLength(1);
     });
 
     it("checks critical advisories between commit and reload, but only warns for a settled version and its edits", async () => {

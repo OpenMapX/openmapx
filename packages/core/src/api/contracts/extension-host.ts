@@ -141,6 +141,7 @@ export const hostExtensionResponseSchema = z.discriminatedUnion("outcome", [
       "erasures-pending",
       "not-retained",
       "recovery",
+      "inventory-repair",
     ]),
   }),
 ]);

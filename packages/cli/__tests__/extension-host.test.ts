@@ -582,4 +582,11 @@ it("restores only recorded extensions through the healthy installed API and keep
     target: { id, transactionId, deltas },
   });
   expect(JSON.stringify([argv, mocks.audit.mock.calls])).not.toContain(token);
+  mocks.run.mockResolvedValue({
+    stdout: JSON.stringify({ outcome: "refused", reason: "inventory-repair" }),
+    exitCode: 0,
+  });
+  await expect(reconcileRestoredExtensions(infra)).rejects.toThrow(
+    /Repair the missing extension inventory/,
+  );
 });

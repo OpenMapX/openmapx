@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import {
   extensionLocatorSchema,
   extensionManifestSchema,
@@ -96,7 +97,15 @@ const recordSchema = z
       case "disable":
         return next.state === "disabled";
       case "settings":
-        return next.state !== "retained" && next.state === previous?.state;
+        return (
+          previous !== null &&
+          next.state !== "retained" &&
+          isDeepStrictEqual(next, {
+            ...previous,
+            transactionId: next.transactionId,
+            settingsRef: next.settingsRef,
+          })
+        );
       case "install":
         return (!previous || previous.state === "retained") && next.state === "enabled";
       case "enable":
@@ -121,6 +130,16 @@ function ensureDirectory(directory: string) {
 /** Called by the host under the extension lease. The rename is the decision point. */
 export function writeExtensionRecord(infraDir: string, record: ExtensionRecord) {
   const value = recordSchema.parse(record);
+  // Publishing transfers these keys out of SQL. The API cannot read the
+  // private store, so the writer must verify the synced copy first.
+  if (value.pending?.phase !== "prepared" && value.next.state !== "retained") {
+    const keys = hostOnlyGeneratedKeys(value);
+    if (keys.length) {
+      const saved = readExtensionValues(infraDir, value.next);
+      if (keys.some((key) => !saved.some((item) => item.key === key && "sealed" in item)))
+        throw new Error("Missing private copy of a generated extension setting");
+    }
+  }
   const bytes = JSON.stringify(value);
   if (Buffer.byteLength(bytes) > maxBytes) throw invalid();
   ensureDirectory(agentStatePaths(infraDir).extensions);
@@ -181,6 +200,19 @@ export function integrationSettingProjection(manifest: ExtensionDecision["manife
     return targets.length ? [{ ...entry, targets }] : [];
   });
   return { ...manifest, services: [], config };
+}
+
+/** A declared host-only key has moved. An undeclared key stays dormant in SQL. */
+export function hostOnlyGeneratedKeys({ previous, next }: ExtensionRecord) {
+  const { config } = integrationSettingProjection(next.manifest);
+  return (next.manifest.config ?? [])
+    .filter(
+      (entry) =>
+        !config.some((c) => c.key === entry.key) &&
+        (entry.generated ||
+          previous?.manifest.config?.some((c) => c.key === entry.key && c.generated)),
+    )
+    .map((entry) => entry.key);
 }
 
 function checkedValues(manifest: ExtensionDecision["manifest"], input: unknown) {
