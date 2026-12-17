@@ -169,7 +169,6 @@ export function verifyExtensionChildren(
   return {
     services: checked,
     manifests,
-
     schemas,
     pendingServiceRepoRows,
     pendingIntegrationRows,

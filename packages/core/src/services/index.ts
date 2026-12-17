@@ -379,7 +379,6 @@ export {
   embeddedBuiltInIntegrationManifests,
   embeddedBuiltInServiceManifests,
 } from "./embedded-built-in-services";
-export { verifyExtensionChildren } from "./extension-children";
 export {
   EXTENSION_ROLE_PROVISION_TIMEOUT_MS,
   EXTENSION_ROLE_REMOVE_TIMEOUT_MS,

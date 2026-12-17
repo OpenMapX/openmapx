@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { services } from "@openmapx/core/server";
+import { verifyExtensionChildren } from "@openmapx/core/services/extension-children";
 import { execa } from "execa";
 import { restoreExtensionRoleHelper } from "../commands/backup-restore-instance";
 import { stackContainers } from "../release-helper/plan";
@@ -91,7 +92,7 @@ export function extensionComponents(infraDir: string, signal: AbortSignal) {
     return inventory.records;
   };
   function verify(next: Decision) {
-    return services.verifyExtensionChildren(
+    return verifyExtensionChildren(
       next,
       paths.community,
       paths.customIntegrations,

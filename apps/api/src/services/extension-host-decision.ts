@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { findRepoRoot, services } from "@openmapx/core/server";
+import { verifyExtensionChildren } from "@openmapx/core/services/extension-children";
 import {
   extensionManifestRequirement,
   incompatibleRequirements,
@@ -49,13 +50,7 @@ export function verifiedChildren(next: services.ExtensionDecision) {
       ? DEPLOYED_INTEGRATION_RECORDS_DIR
       : services.integrationRecordsDirectory(infra),
   );
-  const children = services.verifyExtensionChildren(
-    next,
-    community,
-    custom,
-    records,
-    refuseDecision,
-  );
+  const children = verifyExtensionChildren(next, community, custom, records, refuseDecision);
   return { ...children, claims: extensionNameClaims(next, children.manifests) };
 }
 

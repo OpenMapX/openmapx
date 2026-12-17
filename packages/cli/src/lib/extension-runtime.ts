@@ -344,9 +344,10 @@ export async function refreshConsumers(record: Intent, signal: AbortSignal) {
       readFileSync(services.configurationGenerationComposeFile(infraDir, revision), "utf8"),
       serviceId,
     );
-    const expected = services.readGenerationImageIds(infraDir, pending.revisionBefore ?? revision)[
-      serviceId
-    ];
+    const expected: string | undefined = services.readGenerationImageIds(
+      infraDir,
+      pending.revisionBefore ?? revision,
+    )[serviceId];
     const inventory = (await effects.inventory(infraDir)).filter((c) => c.serviceId === serviceId);
     if (
       !expected ||

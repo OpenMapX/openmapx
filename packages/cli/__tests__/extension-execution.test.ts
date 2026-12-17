@@ -814,6 +814,25 @@ it("refuses a replayed purge if erasures appeared or a checkout was replaced", a
   vi.mocked(sendHostExtension).mockRejectedValueOnce(Error("erasures pending"));
   await expect(recover()).rejects.toThrow(/erasures pending/);
   expect(read()?.pending?.action).toBe("purge");
+  const mounts = join(services.agentStatePaths(infra).directory, "anonymous-volumes", id);
+  mkdirSync(mounts, { recursive: true });
+  writeFileSync(join(mounts, "anonymous"), "");
+  effects.docker.mockImplementation(async (_file, args: string[]) => ({
+    stdout:
+      args[0] === "ps"
+        ? "outside-container"
+        : args.includes("label=com.docker.volume.anonymous")
+          ? "anonymous"
+          : args[1] === "inspect"
+            ? JSON.stringify({ "com.docker.volume.anonymous": "" })
+            : "",
+    exitCode: 0,
+    stderr: "",
+  }));
+  await expect(recover()).rejects.toThrow(/attached/);
+  expect(read()?.pending?.action).toBe("purge");
+  expect(effects.role).not.toHaveBeenCalled();
+  effects.docker.mockImplementation(async () => ({ stdout: "", exitCode: 0, stderr: "" }));
   const [hash] = Object.keys(read()?.next.repositories ?? {});
   if (!hash) throw Error();
   const path = join(services.agentStatePaths(infra).community, hash);
@@ -968,4 +987,38 @@ it("refuses a PostgreSQL engine hold before starting an extension", async () => 
   await expect(executeExtensionChange(install)).rejects.toThrow(/engine hold/);
   expect(effects.up).not.toHaveBeenCalled();
   expect(read()).toBeNull();
+}, 60000);
+
+it("rechecks the full integration constraints on a transferred setting", async () => {
+  await executeExtensionChange(install);
+  const old = read();
+  await offer("2.0.0");
+  const review = vi.mocked(reviewHostExtension).getMockImplementation();
+  if (!review) throw Error();
+  vi.mocked(reviewHostExtension).mockImplementationOnce(async (...args) => ({
+    ...(await review(...args)),
+    schemas: new Map([[client, { configSchema: { properties: { region: { enum: ["eu"] } } } }]]),
+    transfers: [{ key: "zone", value: "obsolete" }],
+  }));
+  await expect(executeExtensionChange(update)).rejects.toThrow(/Invalid extension setting/);
+  expect(read()).toEqual(old);
+  expect(effects.backup).not.toHaveBeenCalled();
+}, 60000);
+
+it("does not inject settings into a retired provider or a replacement owner", async () => {
+  await executeExtensionChange({ ...install, setFile: [`token=${secret}`] });
+  const { overlayHostValues } = await import("../src/lib/extension-overlay");
+  const { loadedRegistry } = await import("../src/lib/extension-runtime");
+  const loaded = (await loadedRegistry()).get(svc);
+  if (!loaded) throw Error();
+  for (const inventory of [[], [{ ...loaded, extension: { id: "other", approvedGrants: [] } }]]) {
+    const input = {
+      domain: "example.test",
+      selectedRoots: [svc],
+      serviceConfigs: [],
+      serviceSecrets: [],
+    };
+    overlayHostValues(infra, input, inventory);
+    expect(input.serviceSecrets).toEqual([]);
+  }
 }, 60000);
