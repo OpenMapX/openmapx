@@ -573,8 +573,6 @@ export interface SafeFetchRequestOptions {
    * entered that URL, and a self-hosted receiver commonly runs on the LAN.
    */
   allowPrivateHosts?: string[];
-  /** Built-in engine exceptions include the scheme and port, and never permit metadata services. */
-  engineOrigins?: readonly string[];
   /**
    * Restrict redirect targets to these hosts. Pass this whenever the request
    * carries a credential header — otherwise a 302 from an otherwise-trusted
@@ -627,7 +625,10 @@ export type SafeFetchStatusOptions = Omit<
   | "method"
   | "parseJson"
   | "truncate"
->;
+> & {
+  /** Built-in engine exceptions include the scheme and port, and never permit metadata services. */
+  engineOrigins?: readonly string[];
+};
 
 export interface SafeStatusResponse {
   status: number;
@@ -662,7 +663,7 @@ function isDeclaredPrivateHost(hostname: string, allowPrivateHosts: string[]): b
 
 // Allow only ordinary public, LAN and loopback addresses for configured
 // engines. Check every answer, including IPv4-mapped IPv6 on a fresh socket.
-const engineLan = blockList(
+const ENGINE_LAN_IPV4 = blockList(
   [
     ["10.0.0.0", 8],
     ["127.0.0.0", 8],
@@ -671,18 +672,22 @@ const engineLan = blockList(
   ],
   "ipv4",
 );
-engineLan.addAddress("::1", "ipv6");
-engineLan.addSubnet("fc00::", 7, "ipv6");
-const metadata = new BlockList();
-metadata.addAddress("fd00:ec2::254", "ipv6");
-metadata.addAddress("168.63.129.16");
+const ENGINE_LAN_IPV6 = blockList(
+  [
+    ["::1", 128],
+    ["fc00::", 7],
+  ],
+  "ipv6",
+);
+const METADATA_IPV6 = blockList([["fd00:ec2::254", 128]], "ipv6");
+const METADATA_IPV4 = blockList([["168.63.129.16", 32]], "ipv4");
 
 export function engineAddressClass(address: string) {
   const family = isIP(address);
   if (family !== 4 && family !== 6) return "blocked";
   const type = family === 4 ? "ipv4" : "ipv6";
-  if (metadata.check(address, type)) return "blocked";
-  if (engineLan.check(address, type)) return "lan";
+  if (METADATA_IPV4.check(address, type) || METADATA_IPV6.check(address, type)) return "blocked";
+  if (ENGINE_LAN_IPV4.check(address, type) || ENGINE_LAN_IPV6.check(address, type)) return "lan";
   return normalizeGloballyRoutableAddress(address, family) ? "public" : "blocked";
 }
 
@@ -739,6 +744,7 @@ async function consumeSafeFetchResponse<T>(
   url: string,
   opts: SafeFetchJsonOptions & { returnRedirects?: boolean },
   consume: (context: SafeFetchResponseContext) => Promise<T>,
+  engineOrigins?: readonly string[],
 ): Promise<T> {
   const timeoutMs = opts.timeoutMs ?? 15_000;
   const maxRedirects = opts.maxRedirects ?? 5;
@@ -749,12 +755,7 @@ async function consumeSafeFetchResponse<T>(
     ? AbortSignal.any([opts.signal, timeoutSignal])
     : timeoutSignal;
 
-  await resolveFetchConnectionAddresses(
-    url,
-    allowPrivateHosts,
-    operationSignal,
-    opts.engineOrigins,
-  );
+  await resolveFetchConnectionAddresses(url, allowPrivateHosts, operationSignal, engineOrigins);
   const { hostname } = new URL(url);
   const pinnedTransport = createPinnedFetchTransport();
   let response: Response | undefined;
@@ -844,7 +845,7 @@ async function consumeSafeFetchResponse<T>(
       validateRedirectUrl: (nextUrl) => {
         const next = nextUrl.hostname;
         if (
-          !opts.engineOrigins?.includes(nextUrl.origin) &&
+          !engineOrigins?.includes(nextUrl.origin) &&
           !isDeclaredPrivateHost(next, allowPrivateHosts)
         ) {
           validatePublicUrl(nextUrl.toString());
@@ -858,7 +859,7 @@ async function consumeSafeFetchResponse<T>(
           nextUrl.toString(),
           allowPrivateHosts,
           operationSignal,
-          opts.engineOrigins,
+          engineOrigins,
         ),
     });
 
@@ -869,7 +870,7 @@ async function consumeSafeFetchResponse<T>(
         finalUrl,
         allowPrivateHosts,
         operationSignal,
-        opts.engineOrigins,
+        engineOrigins,
       );
     }
 
@@ -927,11 +928,16 @@ export async function safeFetchStatus(
   url: string,
   opts: SafeFetchStatusOptions = {},
 ): Promise<SafeStatusResponse> {
-  return consumeSafeFetchResponse(url, opts, async ({ response, finalUrl }) => ({
-    status: response.status,
-    headers: response.headers,
-    finalUrl,
-  }));
+  return consumeSafeFetchResponse(
+    url,
+    opts,
+    async ({ response, finalUrl }) => ({
+      status: response.status,
+      headers: response.headers,
+      finalUrl,
+    }),
+    opts.engineOrigins,
+  );
 }
 
 export type SafePostErrorCode = "timeout" | "refused" | "dns";
