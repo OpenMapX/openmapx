@@ -114,13 +114,77 @@ describe("business duplicate evidence", () => {
     expect(rows[0]?.ids).toEqual({ osm: "way/1" });
   });
 
-  it("merges valid shared identity despite conflicting addresses and provider IDs", () => {
+  it("merges a shared OSM identity despite conflicting addresses and provider IDs", () => {
     const rows = merge([
-      branch("maptiler:a", { ids: { wikidata: "Q100" }, provider: "geocoding-maptiler" }),
-      branch("maptiler:b", { ids: { wikidata: "Q100" }, sublabel: "REWE, Street B 2, Berlin" }),
+      branch("maptiler:a", { ids: { osm: "node/1" }, provider: "geocoding-maptiler" }),
+      branch("maptiler:b", { ids: { osm: "node/1" }, sublabel: "REWE, Street B 2, Berlin" }),
     ]);
     expect(rows).toHaveLength(1);
-    expect(rows[0]?.ids).toEqual({ wikidata: "Q100" });
+    expect(rows[0]?.ids).toEqual({ osm: "node/1" });
+  });
+
+  it.each([80, 400])("keeps branches of the same chain %i m apart", (metres) => {
+    const nearby: [number, number] = [BERLIN[0], BERLIN[1] + metres / 111_195];
+    expect(
+      merge([
+        branch("osm:node/1", { sublabel: "Berlin" }),
+        branch("overture:2", { sublabel: "Berlin", coordinates: nearby }),
+      ]),
+    ).toHaveLength(2);
+  });
+
+  it.each([
+    ["wikidata", "Q100"],
+    ["instagram", "rewe"],
+  ] as const)("does not join different outlets by %s", (scheme, value) => {
+    const ids = { [scheme]: value };
+    expect(
+      merge([
+        branch("osm:node/1", { ids }),
+        branch("overture:2", { ids, sublabel: "REWE, Friedrichstraße 2, Berlin" }),
+      ]),
+    ).toHaveLength(2);
+  });
+
+  it("keeps opposite shops with disjoint phone numbers even if the geocoder gives both the same address", () => {
+    const first = { ...branch("osm:node/1"), phone: "+49 30 123456" };
+    const opposite = {
+      ...branch("overture:2", { coordinates: [13.405, 52.52015] }),
+      phone: "030 987654",
+    };
+    expect(merge([first, opposite])).toHaveLength(2);
+    const samePhone = { ...opposite, phone: "030 123456" };
+    expect(merge([first, samePhone])).toHaveLength(1);
+  });
+
+  it("recognises the same GERS feature across namespaces before comparing the names", () => {
+    const gers = "540af3e8-50fa-4ce4-af4a-0fbe932f1e60";
+    const records = [
+      branch("osm:node/1", { ids: { gers } }),
+      branch(`overture:${gers}`, { label: "New owner", ids: { overture: gers } }),
+    ];
+    expect(merge(records)).toHaveLength(1);
+  });
+
+  it("does not extend business address matches to a kilometre", () => {
+    expect(
+      merge([branch("osm:node/1"), branch("overture:2", { coordinates: [13.405, 52.5236] })]),
+    ).toHaveLength(2);
+  });
+
+  it("does not treat a popular brand as a landmark when neither outlet has a category", () => {
+    const brand = {
+      rawCategory: undefined,
+      sublabel: "Berlin",
+      fame: 0.9,
+      ids: { wikidata: "Q100" },
+    };
+    expect(
+      merge([
+        branch("osm:node/1", brand),
+        branch("overture:2", { ...brand, coordinates: [13.405, 52.52072] }),
+      ]),
+    ).toHaveLength(2);
   });
 
   it("does not let business fame override contradictory addresses", () => {
@@ -815,6 +879,7 @@ describe("search suggestion primitives", () => {
 });
 
 describe("retained suggestion contributor receipts", () => {
+  const gers = "540af3e8-50fa-4ce4-af4a-0fbe932f1e60";
   const a = { sourceId: "a", name: "A" };
   const b = { sourceId: "b", name: "B" };
   const row = (
@@ -826,7 +891,7 @@ describe("retained suggestion contributor receipts", () => {
     label: "Landmark",
     coordinates: BERLIN,
     type: "poi",
-    ids: { wikidata: "Q1" },
+    ids: { overture: gers },
     provider,
     contributors,
     ...extra,
@@ -843,11 +908,11 @@ describe("retained suggestion contributor receipts", () => {
     const [result] = mergeAutocompleteSuggestions(
       [
         row("a", [a], { importance: 1 }),
-        row("b", [b], { importance: 0, ids: { wikidata: "Q1", osm: "node/1" } }),
+        row("b", [b], { importance: 0, ids: { overture: gers, osm: "node/1" } }),
       ],
       { query: "Landmark" },
     );
-    expect(result?.ids).toEqual({ wikidata: "Q1", osm: "node/1" });
+    expect(result?.ids).toEqual({ overture: gers, osm: "node/1" });
     expect(result?.contributors).toEqual([a, b]);
   });
 });

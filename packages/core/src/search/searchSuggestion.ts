@@ -4,20 +4,25 @@ import {
   type snapshotContributors,
 } from "@openmapx/mobility-core/contributors";
 import { isTransitRawCategory } from "../hooks/transit/transitEligibility";
+import {
+  type ConflationPoint,
+  DEFAULT_CONFLATION_THRESHOLDS,
+  scoreConflationPair,
+} from "../places/poiConflation";
 import type { AutocompleteResult } from "../types/geocoding";
 import type { LngLat } from "../types/geometry";
-import type { Ids } from "../types/identified";
 import type { SearchMatchKind } from "../types/searchSuggestion";
 import { haversineDistance } from "../utils/coordinates";
+import { parsePhones } from "../utils/geo-server";
 
 const AIRPORT_RAW_CATEGORY = "aeroway/aerodrome";
 
 const UNKNOWN_PROXIMITY_METERS = Number.MAX_SAFE_INTEGER;
 /**
- * Spatial bound for corroborated duplicates and non-business destinations. Wide
+ * Spatial bound for mixed rows and non-POI destinations. Wide
  * enough that a station record from a rail operator, the OSM station node and
  * a timetable stop (which can sit several hundred metres apart on a large
- * station) collapse. Ordinary POIs also need entity evidence below.
+ * station) collapse. POI pairs instead use the conflation windows.
  */
 const SAME_PLACE_MAX_METERS = 1_000;
 /**
@@ -637,9 +642,14 @@ export function compareSearchSuggestions(
   return a.id.localeCompare(b.id);
 }
 
-function hasSharedIdentity(a?: Ids, b?: Ids): boolean {
-  if (!a || !b) return false;
-  return Object.entries(a).some(([namespace, value]) => value !== "" && b[namespace] === value);
+// A POI's external references can describe a whole brand or social account.
+// Only element, feature and airport identifiers can bypass spatial evidence.
+function hasSharedPoiIdentity(a: AutocompleteResult, b: AutocompleteResult): boolean {
+  const gers = a.ids?.overture ?? a.ids?.gers;
+  if (gers && (gers === b.ids?.overture || gers === b.ids?.gers)) return true;
+  return ["osm", "icao", "iata"].some((scheme) =>
+    Boolean(a.ids?.[scheme] && a.ids[scheme] === b.ids?.[scheme]),
+  );
 }
 
 /**
@@ -670,16 +680,18 @@ function isLandmarkCategory(category: string): boolean {
 }
 
 function needsEntityEvidence(a: AutocompleteResult, b: AutocompleteResult): boolean {
-  if (transitKind(a) === "transit" || transitKind(b) === "transit") return false;
-  if (a.type !== "poi" && b.type !== "poi") return false;
   // Unknown POIs may be businesses. A known shop/hotel/etc. never inherits
   // the catalog exemption from the other row's fame or Wikidata item.
   const categories = [categoryKey(a), categoryKey(b)].filter(Boolean);
   if (categories.some((category) => !isLandmarkCategory(category))) return true;
+  // A secondary Wikidata reference can be a chain. For two POIs only
+  // a catalog record's own Wikidata ID establishes landmark context.
+  const poiPair = a.type === "poi" && b.type === "poi";
   const catalogued = [a, b].some(
     (item) =>
       Boolean(item.ids?.icao || item.ids?.iata) ||
-      (Boolean(item.ids?.wikidata) && (item.fame ?? 0) > 0),
+      ((poiPair ? item.id.startsWith("wikidata:") : Boolean(item.ids?.wikidata)) &&
+        (item.fame ?? 0) > 0),
   );
   return categories.length === 0 && !catalogued;
 }
@@ -696,12 +708,16 @@ function sourceDomain(item: AutocompleteResult): string | undefined {
  * City/postcode-only context is insufficient. Missing or differently formatted
  * addresses need an explicit shared identity rather than a spatial guess.
  */
-function concreteAddressKey(item: AutocompleteResult): string | undefined {
-  let address = matchKey(item.sublabel ?? "");
+function concreteAddressKey(
+  item: AutocompleteResult,
+  text = item.sublabel ?? "",
+): string | undefined {
+  if (!text) return undefined;
+  let address = matchKey(text);
   const label = matchKey(item.label);
   if (label && address.startsWith(`${label} `)) address = address.slice(label.length + 1);
   const tokens = words(address);
-  const parts = (item.sublabel ?? "").split(",").map(matchKey);
+  const parts = text.split(",").map(matchKey);
   if (parts[0] === label) parts.shift();
   let street = parts[0] ?? "";
   if (label && street.startsWith(`${label} `)) street = street.slice(label.length + 1);
@@ -722,20 +738,16 @@ function concreteAddressKey(item: AutocompleteResult): string | undefined {
   return address;
 }
 
-function hasContradictoryEntityEvidence(a: AutocompleteResult, b: AutocompleteResult): boolean {
-  // Apply contradictions before landmark/catalog spatial reconciliation too.
+function hasConflictingWikidata(a: AutocompleteResult, b: AutocompleteResult): boolean {
   // Primary Wikidata row IDs are entity identities even without an ids payload.
   const wikidata = (item: AutocompleteResult) =>
     item.ids?.wikidata ?? (item.id.startsWith("wikidata:") ? item.id.slice(9) : undefined);
   const aEntity = wikidata(a);
   const bEntity = wikidata(b);
-  if (aEntity && bEntity && aEntity !== bEntity) return true;
-  const aAddress = concreteAddressKey(a);
-  const bAddress = concreteAddressKey(b);
-  return aAddress !== undefined && bAddress !== undefined && aAddress !== bAddress;
+  return Boolean(aEntity && bEntity && aEntity !== bEntity);
 }
 
-function hasCorroboratedEntityLocation(a: AutocompleteResult, b: AutocompleteResult): boolean {
+function compatibleBusinessSources(a: AutocompleteResult, b: AutocompleteResult): boolean {
   // Two records in one source can be distinct tenants at exactly the same
   // address. Different record IDs do not prove distinct entities, but also
   // do not independently corroborate a heuristic merge. Shared IDs win above.
@@ -745,25 +757,58 @@ function hasCorroboratedEntityLocation(a: AutocompleteResult, b: AutocompleteRes
   // Different OSM nodes/ways can represent one entity, so inequality is not a veto.
   const aCategory = categoryKey(a);
   const bCategory = categoryKey(b);
-  if (aCategory && bCategory && aCategory !== bCategory) return false;
-  const address = concreteAddressKey(a);
-  return address !== undefined && address === concreteAddressKey(b);
+  return !aCategory || !bCategory || aCategory === bCategory;
 }
 
-function hasSameCanonicalLocation(a: AutocompleteResult, b: AutocompleteResult): boolean {
+function suggestionPoint(item: AutocompleteResult, [lng, lat]: LngLat): ConflationPoint {
+  // A richer POI may carry a phone. Autocomplete does not require one.
+  return {
+    id: item.id,
+    name: item.label,
+    lat,
+    lng,
+    category: categoryKey(item) || undefined,
+    addressKey:
+      concreteAddressKey(item) ??
+      (item.address ? concreteAddressKey(item, item.address) : undefined),
+    phones: "phone" in item && typeof item.phone === "string" ? parsePhones(item.phone) : undefined,
+  };
+}
+
+function sameSuggestion(a: AutocompleteResult, b: AutocompleteResult): boolean {
+  if (a.id === b.id) return true;
+  const kinds = new Set([transitKind(a), transitKind(b)]);
+  const poiPair = a.type === "poi" && b.type === "poi" && !kinds.has("transit");
+  const shared = poiPair
+    ? hasSharedPoiIdentity(a, b)
+    : Object.entries(a.ids ?? {}).some(
+        ([scheme, value]) => value !== "" && b.ids?.[scheme] === value,
+      );
+  if (shared) return true;
   if (!a.coordinates || !b.coordinates) return false;
-  if (normalizeSearchTerm(a.label) !== normalizeSearchTerm(b.label)) return false;
+  if (!poiPair && normalizeSearchTerm(a.label) !== normalizeSearchTerm(b.label)) return false;
   // A station named after the square it serves is a different destination
   // from the square; merging them hid the station for "alexanderplatz".
-  const kinds = new Set([transitKind(a), transitKind(b)]);
   if (kinds.has("transit") && kinds.has("other")) return false;
-  if (
-    !kinds.has("transit") &&
-    (a.type === "poi" || b.type === "poi") &&
-    hasContradictoryEntityEvidence(a, b)
-  )
-    return false;
-  if (needsEntityEvidence(a, b) && !hasCorroboratedEntityLocation(a, b)) return false;
+  if (!kinds.has("transit") && (a.type === "poi" || b.type === "poi")) {
+    if (hasConflictingWikidata(a, b)) return false;
+    const business = needsEntityEvidence(a, b);
+    if (business && !compatibleBusinessSources(a, b)) return false;
+    if (poiPair) {
+      const match = scoreConflationPair(
+        suggestionPoint(a, a.coordinates),
+        suggestionPoint(b, b.coordinates),
+        DEFAULT_CONFLATION_THRESHOLDS,
+      );
+      // Name and proximity alone can also describe two branches in the soft window.
+      return match !== null && (!business || match.method !== "spatial-name");
+    }
+    // A mixed POI and area/address pair still needs the old location evidence.
+    const left = concreteAddressKey(a);
+    const right = concreteAddressKey(b);
+    if (left && right && left !== right) return false;
+    if (business && (!left || left !== right)) return false;
+  }
   const maxMeters = isCityFromTwoSources(a, b) ? SAME_CITY_MAX_METERS : SAME_PLACE_MAX_METERS;
   return haversineDistance(a.coordinates, b.coordinates) < maxMeters;
 }
@@ -779,10 +824,6 @@ function isCityFromTwoSources(a: AutocompleteResult, b: AutocompleteResult): boo
     b.type === "region" &&
     Boolean(a.ids?.wikidata) !== Boolean(b.ids?.wikidata)
   );
-}
-
-function sameSuggestion(a: AutocompleteResult, b: AutocompleteResult): boolean {
-  return a.id === b.id || hasSharedIdentity(a.ids, b.ids) || hasSameCanonicalLocation(a, b);
 }
 
 function providerIds(item: AutocompleteResult): string[] {

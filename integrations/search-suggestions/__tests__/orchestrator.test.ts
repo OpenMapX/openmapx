@@ -49,6 +49,49 @@ function context(providers: SearchSuggestionProvider[]) {
 }
 
 describe("search suggestion fan-out", () => {
+  it("combines two observations of a restaurant and credits both retained IDs", async () => {
+    const osm = { sourceId: "osm", name: "OpenStreetMap" };
+    const overture = { sourceId: "overture", name: "Overture Maps" };
+    const restaurant = {
+      ...suggestion("osm", "name", "Trattoria Roma"),
+      id: "osm:node/42",
+      ids: { osm: "node/42" },
+      label: "Trattoria Roma",
+      rawCategory: "amenity/restaurant",
+      sublabel: "Main Street 7, Berlin",
+    };
+    const gers = "540af3e8-50fa-4ce4-af4a-0fbe932f1e60";
+    const second: SearchSuggestion = {
+      ...restaurant,
+      sublabel: undefined,
+      address: restaurant.sublabel,
+      provider: "overture",
+      id: `overture:${gers}`,
+      ids: { overture: gers },
+      label: "Trattoria Roma Berlin",
+      coordinates: [8.03, 50.0001],
+    };
+    const ctx = context([
+      provider("osm", { suggestions: [restaurant], attributions: [osm], freshnessSeconds: 300 }),
+      provider("overture", {
+        suggestions: [second],
+        attributions: [overture],
+        freshnessSeconds: 300,
+      }),
+    ]);
+    const result = await createSearchSuggestionsOrchestrator(ctx).search({
+      query: "Trattoria Roma",
+      lang: "en",
+      limit: 8,
+    });
+    expect(result.suggestions).toHaveLength(1);
+    expect(result.suggestions[0]).toMatchObject({
+      ids: { osm: "node/42", overture: gers },
+      fieldContributors: { "ids.osm": [osm], "ids.overture": [overture] },
+    });
+    expect(result.attributions).toEqual(expect.arrayContaining([osm, overture]));
+  });
+
   it("ranks authoritative, alias, then generated matches", async () => {
     const rows = [
       suggestion("generated", "generated_acronym", "FRA"),
