@@ -44,6 +44,10 @@ describe("MOTIS geocoder attribution", () => {
       fetchFixtureHttpClient((url, init) => fetch(url, init)),
     );
     const [result] = await motisGeocodingService.autocomplete("bushof", "de");
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      "http://motis:8080/api/v1/health",
+      expect.objectContaining({ redirect: "error" }),
+    );
     expect(result?.sourceIds).toEqual(["motis"]);
   });
 

@@ -151,7 +151,15 @@ describe("integration HTTP private-host policy", () => {
       new Map(),
       {},
     );
-    expect(policy.allowPrivateHosts).toContain("configured-private");
+    if (
+      id.startsWith("routing-") ||
+      id.endsWith("-motis") ||
+      id === "transit-otp" ||
+      (id.startsWith("geocoding") && id !== "geocoding-entur")
+    ) {
+      expect(policy.engineOrigins).toEqual(["https://configured-private:8443"]);
+      expect(policy.allowPrivateHosts).toEqual([]);
+    } else expect(policy.allowPrivateHosts).toContain("configured-private");
     expect(policy.allowPrivateHosts).not.toContain("unrelated-private");
   });
 
@@ -171,15 +179,13 @@ describe("integration HTTP private-host policy", () => {
     ["scooter-sharing", "TRANSITOUS_URL"],
     ["routing", "DATA_MANAGER_URL"],
   ])("retains the operator endpoint for %s / %s", (id, key) => {
-    expect(
-      integrationHttpPolicy(
-        { ...integration, id, manifest: manifest(id), isBuiltIn: true },
-        new Map(),
-        {
-          [key]: "https://configured-private:4000",
-        },
-      ).allowPrivateHosts,
-    ).toContain("configured-private");
+    const policy = integrationHttpPolicy(
+      { ...integration, id, manifest: manifest(id), isBuiltIn: true },
+      new Map(),
+      { [key]: "https://configured-private:4000" },
+    );
+    if (id === "routing") expect(policy.allowPrivateHosts).toEqual(["configured-private"]);
+    else expect(policy.engineOrigins).toEqual(["https://configured-private:4000"]);
   });
 
   it.each([
@@ -205,7 +211,22 @@ describe("integration HTTP private-host policy", () => {
     },
   );
 
-  it.each(["routing", "transit-otp"])("retains the explicit local default for %s", (id) => {
+  it("grants no implicit localhost access to unconfigured OTP", () => {
+    const otp = {
+      ...integration,
+      id: "transit-otp",
+      manifest: manifest("transit-otp"),
+      isBuiltIn: true,
+    };
+    expect(integrationHttpPolicy(otp, new Map(), {})).toMatchObject({
+      allowPrivateHosts: [],
+      engineOrigins: [],
+    });
+    expect(endpointSources(otp)).toBeUndefined();
+  });
+
+  it("retains the local Data Manager default for routing", () => {
+    const id = "routing";
     expect(
       integrationHttpPolicy({ ...integration, id, isBuiltIn: true }, new Map(), {})
         .allowPrivateHosts,
@@ -304,6 +325,9 @@ describe("remote engine configuration", () => {
     "http://172.32.0.1",
     "http://[2001:db8::1]",
     "http://169.254.169.254",
+    "https://169.254.169.254",
+    "https://[fd00:ec2::254]",
+    "https://[fe80::1]",
     "https://user:secret@example.com",
   ])("refuses an unsafe URL at save and activation for %s", (endpoint) => {
     expect(engineConfigurationError(osrm, { endpoint })).toMatch(/HTTPS|credentials/);
@@ -326,10 +350,12 @@ describe("remote engine configuration", () => {
       expect(policy.allowPrivateHosts).toEqual(["local-photon"]);
       expect(policy.authorization).toBeUndefined();
       setPhotonServices({ photon: null, tachyon: "http://local-tachyon" });
-      expect(policy.allowPrivateHosts).toEqual(["local-tachyon", "remote.example"]);
+      expect(policy.allowPrivateHosts).toEqual(["local-tachyon"]);
+      expect(policy.engineOrigins).toEqual(["https://remote.example"]);
       expect(policy.authorization?.origin).toBe("https://remote.example");
       setPhotonServices({ photon: "http://replacement", tachyon: null });
       expect(policy.allowPrivateHosts).toEqual(["replacement"]);
+      expect(policy.engineOrigins).toEqual([]);
       expect(policy.authorization).toBeUndefined();
     } finally {
       setPhotonServices(null);

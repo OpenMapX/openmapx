@@ -69,6 +69,7 @@ async function isMotisLocalReachable(): Promise<boolean> {
       timeoutMs: 2000,
       contentTypes: ["application/json", "text/plain"],
       maxBytes: 65536,
+      redirect: "error",
       discardErrorBody: true,
     });
     return res.status >= 200 && res.status < 300;

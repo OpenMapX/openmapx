@@ -1,4 +1,5 @@
-import { BlockList, isIP } from "node:net";
+import { isIP } from "node:net";
+import { engineAddressClass } from "@openmapx/core/http/safe-download";
 import { isPlatformEndpointId, PLATFORM_ENDPOINTS } from "@openmapx/core/utils/platform-endpoints";
 import {
   type IntegrationManifest,
@@ -6,28 +7,18 @@ import {
   resolveIntegrationPlatformEndpoint,
 } from "@openmapx/integration-framework";
 
-const local = new BlockList();
-for (const [prefix, bits] of [
-  ["127.0.0.0", 8],
-  ["10.0.0.0", 8],
-  ["172.16.0.0", 12],
-  ["192.168.0.0", 16],
-] as const)
-  local.addSubnet(prefix, bits);
-local.addAddress("::1", "ipv6");
-local.addSubnet("fc00::", 7, "ipv6");
-
 // Only literal LAN addresses can opt out of TLS. Never infer trust from a DNS suffix.
 export function engineUrlError(value: string): string | null {
   const url = URL.parse(value);
   if (!url || url.username || url.password || url.hostname.includes("*"))
     return "Invalid engine endpoint. Remove URL credentials and use Endpoint authorization.";
   const host = url.hostname.replace(/^\[|\]$/g, "");
+  const address = isIP(host) ? engineAddressClass(host) : undefined;
+  if (address === "blocked")
+    return "Reserved or metadata addresses cannot be engine endpoints, even with HTTPS.";
   if (
     url.protocol === "https:" ||
-    (url.protocol === "http:" &&
-      (host === "localhost" ||
-        (isIP(host) && local.check(host, isIP(host) === 6 ? "ipv6" : "ipv4"))))
+    (url.protocol === "http:" && (host === "localhost" || address === "lan"))
   )
     return null;
   return "Engine endpoints require HTTPS except on localhost, loopback or private IP addresses.";
@@ -37,18 +28,19 @@ export interface EngineIntegration {
   id: string;
   isBuiltIn: boolean;
   config: Record<string, unknown>;
-  manifest?: Pick<IntegrationManifest, "endpointConfigKeys" | "configSchema" | "healthCheck">;
+  manifest?: Pick<IntegrationManifest, "endpointConfigKeys" | "configSchema" | "requires">;
 }
 
 export function endpointKeys(integration: EngineIntegration) {
   const keys = new Map(Object.entries(integration.manifest?.endpointConfigKeys ?? {}));
-  if (integration.id === "routing-brouter") keys.set("brouter", "endpoint");
-  if (integration.id === "transit-otp") keys.set("otp", "endpoint");
-  // Sharing integrations declare operator endpoints through their health probes.
-  const checks = integration.manifest?.healthCheck;
-  for (const probe of Array.isArray(checks) ? checks : [checks]) {
-    const id = probe?.urlTemplate?.match(/^\$\{endpoint:(motis|transitous)\}/)?.[1];
-    if (id && !keys.has(id)) keys.set(id, "");
+  for (const { service } of integration.manifest?.requires ?? []) {
+    // Standalone engines aren't platform endpoints. Sharing integrations use
+    // the same MOTIS service and operator fallback without URL settings.
+    if (service === "brouter" || service === "otp") keys.set(service, "endpoint");
+    if (service === "motis" && !keys.has(service)) {
+      keys.set(service, "");
+      keys.set("transitous", "");
+    }
   }
   return keys;
 }
@@ -56,13 +48,42 @@ export function endpointKeys(integration: EngineIntegration) {
 type ActiveIntegration = EngineIntegration & {
   resolvedServices?: Record<string, { enabled: boolean; url: string }>;
 };
-function resolveEngine(integration: ActiveIntegration, id: string) {
-  if (!isPlatformEndpointId(id)) return;
-  return resolveIntegrationPlatformEndpoint(
-    { manifest: { ...integration.manifest, id: integration.id }, config: integration.config },
-    (key) => integration.resolvedServices?.[key],
-    id,
-  );
+export function resolveEngine(
+  integration: ActiveIntegration,
+  id: string,
+  env: Record<string, string | undefined> = process.env,
+) {
+  const service = (key: string) => integration.resolvedServices?.[key];
+  if (isPlatformEndpointId(id))
+    return resolveIntegrationPlatformEndpoint(
+      { manifest: { ...integration.manifest, id: integration.id }, config: integration.config },
+      service,
+      id,
+      env,
+    );
+  const local = service(id);
+  if (local?.enabled) return { url: local.url, source: "service" as const };
+  const url = integration.config.endpoint;
+  if (typeof url === "string" && url.trim()) return { url: url.trim(), source: "setting" as const };
+  return null;
+}
+
+export function motisOriginError(
+  integration: ActiveIntegration,
+  env: Record<string, string | undefined> = process.env,
+) {
+  if (
+    !integration.isBuiltIn ||
+    !integration.config.endpointAuthorization ||
+    !integration.manifest?.endpointConfigKeys?.motis
+  )
+    return null;
+  const primary = resolveEngine(integration, "motis", env);
+  if (!primary || primary.source === "service") return null;
+  const fallback = resolveEngine(integration, "transitous", env);
+  if (fallback && URL.parse(primary.url)?.origin === URL.parse(fallback.url)?.origin)
+    return "MOTIS and Transitous require separate origins when Endpoint authorization is set.";
+  return null;
 }
 
 /** Optional engine credentials never make a working keyless installation unconfigured. */
@@ -84,17 +105,8 @@ export function requiredCredentials<T extends { key: string }>(
 export function endpointSources(integration: ActiveIntegration) {
   if (!integration.isBuiltIn || !integration.manifest) return;
   const sources: Record<string, "service" | "setting" | "operator" | "default"> = {};
-  for (const [id, key] of endpointKeys(integration)) {
-    const service = integration.resolvedServices?.[id];
-    const source = isPlatformEndpointId(id)
-      ? resolveEngine(integration, id)?.source
-      : service?.enabled
-        ? "service"
-        : integration.config[key]
-          ? "setting"
-          : id === "otp"
-            ? "default"
-            : undefined;
+  for (const id of endpointKeys(integration).keys()) {
+    const source = resolveEngine(integration, id)?.source;
     if (source) sources[id] = source;
   }
   return Object.keys(sources).length ? sources : undefined;
@@ -113,20 +125,7 @@ export function engineConfigurationError(
       if (error) return error;
     }
   }
-  return null;
-}
-
-export function configuredEngine(
-  integration: EngineIntegration,
-  id: string,
-  key: string,
-  env: Record<string, string | undefined>,
-) {
-  const value = key && integration.config[key];
-  return (
-    (typeof value === "string" && value.trim()) ||
-    (isPlatformEndpointId(id) ? env[PLATFORM_ENDPOINTS[id].envVar]?.trim() : undefined)
-  );
+  return motisOriginError({ ...integration, config: { ...integration.config, ...changes } });
 }
 
 // Compose supplies some public defaults as environment variables, too.

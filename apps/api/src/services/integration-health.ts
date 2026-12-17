@@ -22,8 +22,10 @@ import {
   engineAuthorization,
   engineUrlError,
   isDefaultOrigin,
+  motisOriginError,
   validAuthorization,
 } from "../utils/engine-endpoints";
+import { ownedHealthService } from "../utils/integration-http-policy";
 import { getSecretFields } from "../utils/validate-config-body";
 import { recordHealthResult } from "./health-history";
 import { serviceUrl } from "./service-registry";
@@ -196,6 +198,7 @@ interface ProbeEndpoint {
    * instance: the deployment's choice, which may be internal.
    */
   trusted: boolean;
+  engine: boolean;
   authorization?: string;
   secrets: string[];
 }
@@ -432,12 +435,12 @@ async function executeSingleHealthCheck(
         return "";
       }
       const remote = endpoint.source === "setting" || endpoint.source === "operator";
-      if (remote && endpointId !== "overpass") {
+      if (integration.isBuiltIn && remote && endpointId !== "overpass") {
         const token = integration.config.endpointAuthorization;
         const error =
           typeof token === "string" && token && !validAuthorization(token)
             ? "Invalid Endpoint authorization header"
-            : engineUrlError(endpoint.url);
+            : (engineUrlError(endpoint.url) ?? motisOriginError(integration));
         if (error) {
           endpointMisuse = error;
           return "";
@@ -449,9 +452,13 @@ async function executeSingleHealthCheck(
       try {
         resolvedEndpoint = {
           origin: new URL(base).origin,
-          trusted: endpoint.source !== "default" && !isDefaultOrigin(endpointId, endpoint.url),
+          trusted:
+            integration.isBuiltIn &&
+            endpoint.source !== "default" &&
+            !isDefaultOrigin(endpointId, endpoint.url),
+          engine: integration.isBuiltIn && remote && endpointId !== "overpass",
           authorization:
-            endpointId === "overpass"
+            endpointId === "overpass" && integration.isBuiltIn
               ? withoutCredentials.authorization
               : remote
                 ? engineAuthorization(integration, endpointId, endpoint.url)
@@ -466,13 +473,15 @@ async function executeSingleHealthCheck(
     }
     if (key.startsWith("service:")) {
       const serviceId = key.slice("service:".length);
-      const url = serviceUrl(serviceId);
+      const url = integration.isBuiltIn
+        ? serviceUrl(serviceId)
+        : ownedHealthService(integration, serviceId);
       if (!url) {
         unsatisfiedService = unsatisfiedService ?? serviceId;
         return "";
       }
       try {
-        serviceHosts.add(new URL(url).host);
+        serviceHosts.add(new URL(url).origin);
       } catch {
         // serviceUrl returns a well-formed URL; ignore theoretical parse failure
       }
@@ -545,7 +554,7 @@ async function executeSingleHealthCheck(
       endpointMisuse = endpointMisuse ?? "the probe URL leaves the endpoint's origin";
     } else {
       credentialHeader = endpoint.authorization ?? credentialHeader;
-      if (endpoint.trusted) serviceHosts.add(new URL(checkUrl).host);
+      if (endpoint.trusted) serviceHosts.add(new URL(checkUrl).origin);
     }
   }
 
@@ -598,7 +607,7 @@ async function executeSingleHealthCheck(
   // guard by also referencing a service elsewhere in the template.
   let hostExempt = false;
   try {
-    hostExempt = serviceHosts.has(new URL(checkUrl).host);
+    hostExempt = serviceHosts.has(new URL(checkUrl).origin);
   } catch {
     hostExempt = false;
   }
@@ -627,6 +636,7 @@ async function executeSingleHealthCheck(
       : "external";
 
   if (publicOverpassHost(checkUrl)) overpassProbe = true;
+  const engineOrigin = hostExempt && endpoint?.engine ? endpoint.origin : undefined;
   const runProbe = async (): Promise<RawHttpProbeOutcome> => {
     const start = Date.now();
     try {
@@ -640,7 +650,8 @@ async function executeSingleHealthCheck(
         ...(overpassProbe ? { maxRedirects: 0 } : {}),
         allowedRedirectOrigin:
           Object.keys(interpolatedHeaders).length > 0 ? new URL(checkUrl).origin : undefined,
-        allowPrivateHosts: hostExempt ? [new URL(checkUrl).hostname] : [],
+        allowPrivateHosts: hostExempt && !engineOrigin ? [new URL(checkUrl).hostname] : [],
+        engineOrigins: engineOrigin ? [engineOrigin] : undefined,
       });
       return { ok: true, status: res.status, responseTime: Date.now() - start };
     } catch (error) {
@@ -655,7 +666,13 @@ async function executeSingleHealthCheck(
     const sortedHeaders = Object.entries(interpolatedHeaders)
       .map(([k, v]) => [k.toLowerCase(), v] as const)
       .sort(([a], [b]) => a.localeCompare(b));
-    const dedupKey = JSON.stringify([checkUrl, sortedHeaders, hostExempt, overpassProbe]);
+    const dedupKey = JSON.stringify([
+      checkUrl,
+      sortedHeaders,
+      hostExempt,
+      engineOrigin,
+      overpassProbe,
+    ]);
     let shared = inFlightProbes.get(dedupKey);
     if (!shared) {
       shared = runProbe();

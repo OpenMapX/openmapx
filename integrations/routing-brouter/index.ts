@@ -18,6 +18,7 @@ export function setup(ctx: IntegrationContext): void {
       timeoutMs: 5000,
       contentTypes: ["text/plain", "text/html", "application/json"],
       maxBytes: 65536,
+      redirect: "error",
       discardErrorBody: true,
     });
     // A live BRouter may report missing coordinates on this parameter-free probe.

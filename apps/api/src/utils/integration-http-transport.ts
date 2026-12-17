@@ -11,6 +11,7 @@ const DEFAULT_MAX_REDIRECTS = 8;
 /** Host-created policy; integration request options cannot expand this list. */
 export interface IntegrationHttpPolicy {
   configurationError?: string;
+  engineOrigins?: readonly string[];
   allowPrivateHosts?: readonly string[];
   authorization?: { origin: string; value: string };
 }
@@ -35,6 +36,7 @@ export async function assertIntegrationHttpDestination(
       url,
       [...(policy.allowPrivateHosts ?? [])],
       signal,
+      policy.engineOrigins,
     );
   } catch (error) {
     signal?.throwIfAborted();
@@ -104,8 +106,10 @@ export async function fetchIntegrationResponse(
             throw new Error("integration HTTP redirect limit exceeded");
           }
           if (
-            policy.allowPrivateHosts?.includes(next.hostname) &&
-            !policy.allowPrivateHosts.includes(previous.hostname)
+            (policy.allowPrivateHosts?.includes(next.hostname) ||
+              policy.engineOrigins?.includes(next.origin)) &&
+            !policy.allowPrivateHosts?.includes(previous.hostname) &&
+            !policy.engineOrigins?.includes(previous.origin)
           ) {
             throw new HttpDestinationError();
           }

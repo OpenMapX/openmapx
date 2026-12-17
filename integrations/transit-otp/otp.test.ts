@@ -101,6 +101,22 @@ const request = {
 };
 afterEach(() => vi.unstubAllGlobals());
 describe("self-hosted generated OTP planning", () => {
+  it.each([undefined, "", "  "])(
+    "stays unconfigured without a service or endpoint (%s)",
+    async (endpoint) => {
+      const http = fakeHttpClient();
+      const ctx = createMockIntegrationContext({
+        id: "transit-otp",
+        manifest,
+        config: { endpoint },
+        http,
+      });
+      setup(ctx);
+      expect(await nth(ctx.registered.healthChecks, 0)()).toEqual({ status: "unconfigured" });
+      expect(ctx.registered.transit).toHaveLength(0);
+      expect(http.calls).toHaveLength(0);
+    },
+  );
   it("registers without network, maps modern validated data and credits its source", async () => {
     vi.stubGlobal(
       "fetch",
