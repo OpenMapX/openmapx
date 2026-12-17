@@ -610,8 +610,8 @@ it("binds one same-slot identity across actual filesystem processes", async () =
     for (const result of results)
       if (result.ok) expect(result.child).toEqual(bound);
       else {
-        // A peer can replace the row during an optimistic read before the
-        // writer guard. The fresh bind below must recover the exact winner.
+        // A peer can replace the row even during the optimistic read's retry.
+        // Never accept a generic unsafe-file refusal as evidence of contention.
         expect(result.error).toMatch(/busy|writer|^Error: Regular file changed during read$/);
       }
     expect(

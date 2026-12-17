@@ -10,7 +10,12 @@ import { leaseTargetsSchema } from "../ops/lease-records";
 import { OPS_JOB_JOURNAL_FILE, OPS_JOB_JOURNAL_VERSION } from "../services/agent-state";
 import { dataControlDelegationSchema } from "../services/data-manager/contracts/executions";
 import { retainedDataDatabaseTimestamp } from "./data-database-time";
-import { AnchoredDirectory, acquireGuardDirectory, identity } from "./filesystem";
+import {
+  AnchoredDirectory,
+  acquireGuardDirectory,
+  identity,
+  RegularFileReplaced,
+} from "./filesystem";
 import {
   type ControlChildPhase,
   type ControlChildReservation,
@@ -265,7 +270,16 @@ export function fileExecutionRows(privateRoot: AnchoredDirectory): ExecutionRows
     }
   };
   return {
-    read: async (key) => read(key),
+    async read(key) {
+      try {
+        return read(key);
+      } catch (error) {
+        // A peer can publish between open and either stat. Reopen once with
+        // all checks intact. Never replay a guarded update or its callback.
+        if (!(error instanceof RegularFileReplaced)) throw error;
+        return read(key);
+      }
+    },
     async admit(input) {
       const row = executionRowAdmitSchema.parse(input) as ExecutionRow;
       return guarded(row.admission.execution.operationKey, () => {
