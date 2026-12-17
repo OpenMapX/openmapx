@@ -3,7 +3,7 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import type { OfflineMapPackageManifest, OfflinePackageCompatibility } from "@openmapx/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OfflinePackageApi } from "./packageApi";
-import { OfflinePackageApiError } from "./packageApi";
+import { createOfflinePackageApi, OfflinePackageApiError } from "./packageApi";
 import {
   downloadOfflinePackage,
   hasActiveOfflinePackageDownload,
@@ -126,6 +126,22 @@ async function failure(task: () => Promise<unknown>): Promise<Error> {
 }
 
 describe("downloadOfflinePackage", () => {
+  it("fetches only the local archive, never hosted vector tiles", async () => {
+    const bytes = new TextEncoder().encode("abcdef");
+    const current = manifest(bytes);
+    const fetchArchive = vi.fn(async (_url: string) =>
+      response(bytes, 200, { etag: current.archive.etag }),
+    );
+    vi.stubGlobal("fetch", fetchArchive);
+    await downloadOfflinePackage(
+      createOfflinePackageApi(),
+      new MemoryOfflinePackageStorage(),
+      current,
+      { name: "Local" },
+    );
+    expect(fetchArchive.mock.calls.map(([url]) => url)).toEqual([current.archive.url]);
+  });
+
   it("streams, verifies, and atomically finalizes a fresh archive", async () => {
     const bytes = new TextEncoder().encode("abcdef");
     const current = manifest(bytes);

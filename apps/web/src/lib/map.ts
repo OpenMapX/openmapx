@@ -107,6 +107,12 @@ export function usesSelfHostedTiles(env: ClientEnv): boolean {
   return Boolean(env.tilesUrl);
 }
 
+export function hostedVectorTileJson(env: ClientEnv, provider: ClientEnv["basemapProvider"]) {
+  return provider === "openfreemap"
+    ? "https://tiles.openfreemap.org/planet"
+    : apiRoute(env, "/api/maptiler/tiles/v3-openmaptiles/tiles.json");
+}
+
 export async function loadOpenMapXStyle(
   env: ClientEnv,
   variant: MapStyleVariant = "light",
@@ -122,12 +128,7 @@ export async function loadOpenMapXStyle(
   }
   const style = await res.json();
 
-  const tilesUrl =
-    env.tilesUrl ||
-    (env.basemapProvider === "openfreemap"
-      ? "https://tiles.openfreemap.org/planet"
-      : apiRoute(env, "/api/maptiler/tiles/v3-openmaptiles/tiles.json"));
-  style.sources.openmaptiles.url = tilesUrl;
+  style.sources.openmaptiles.url = env.tilesUrl || hostedVectorTileJson(env, env.basemapProvider);
   // Attribution is contributed via `useMapAttributions` (per-Attribution
   // side-channel sources) so MapLibre's substring dedup works cleanly across
   // layers. The upstream MapTiler tilejson bakes a bundled "© MapTiler © OSM"

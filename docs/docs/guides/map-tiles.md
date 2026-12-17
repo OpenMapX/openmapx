@@ -17,6 +17,18 @@ Explicit `NEXT_PUBLIC_TILES_URL` or discovered local base tiles take precedence 
 
 OpenMapX supplies its own light and dark styles and sprites. Keep the map credits visible, including OpenStreetMap, OpenMapTiles and the selected provider. Review terrain, imagery, [search](./geocoders.md) and other external requests separately.
 
+## Show a map beyond your local extract
+
+If you host a region such as Germany, the main map can use a hosted provider elsewhere. This is off by default. In **Admin → Settings → Map**, choose **Hosted vector basemap**, enable **Use hosted tiles outside local coverage**, save and reload the map. No deployment change is needed.
+
+The main map, the car map and the mobile shell use this setting. Embedded maps, share previews, minimaps and offline packages continue to use local tiles only.
+
+Keep the managed archive (zooms 0–14) aligned with the current OpenStreetMap extract. OpenMapX cannot verify that a separately built archive matches it. The API refreshes the boundary every ten minutes. If a refresh fails, the boundary expires or a ring crosses the antimeridian without being split there, new map loads stay local until a usable boundary is available. An open map keeps the boundary it loaded. Reload after changing extracts. A custom TileJSON URL overriding the managed source or a missing key for explicitly selected MapTiler also keeps the map local.
+
+Each vector tile comes from one source. Only tiles wholly inside the boundary stay local. The hosted provider supplies every outside or crossing tile, including the part inside the extract. For a very small region almost everything may be hosted. Local tiles appear only at high zoom well inside the boundary. Above zoom 14 the map enlarges zoom 14 tiles and keeps their original source. Local street detail ends at the boundary.
+
+The first hosted tile also triggers a request for the provider’s TileJSON metadata. Tile coordinates reveal roughly where people look. OpenFreeMap receives the browser’s IP address directly. MapTiler requests go through the API and count toward your quota. The hosted provider appears in the map credits alongside OpenStreetMap and OpenMapTiles while its tiles are visible.
+
 ## Build local tiles {/* #tileserver-gl-inputs */}
 
 Start with a working [installation](../install/getting-started.md) and Data Manager. Reserve space for the OpenStreetMap extract, build workspace, active tiles and replacements. For a larger build host, see [Preparing data](../install/preparing-data.md). To keep a hosted base map and add only street detail, [choose that mode first](#street-detail).

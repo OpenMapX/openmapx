@@ -6658,7 +6658,11 @@
       "basemap": {
         "provider": {
           "label": "Hosted vector basemap",
-          "description": "Used only when self-hosted tiles are not configured or enabled. Auto uses MapTiler with a configured key, otherwise OpenFreeMap. Reload the map after saving."
+          "description": "Auto uses MapTiler with a configured key, otherwise OpenFreeMap. Local tiles take priority. Reload the map after saving."
+        },
+        "hostedFallback": {
+          "label": "Use hosted tiles outside local coverage",
+          "description": "The selected provider supplies tiles outside or crossing the local boundary. With a tiny extract, almost all tiles are hosted. Only close-up views well inside use local tiles. Coordinates reveal the area viewed. OpenFreeMap receives your IP address. MapTiler requests go through the server. Reload after saving."
         }
       },
       "maptiler": {

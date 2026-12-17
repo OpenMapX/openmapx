@@ -60,7 +60,7 @@ export default function PrivacyContentDe({
           mb: 4,
         }}
       >
-        Zuletzt aktualisiert: 14. Dezember 2026
+        Zuletzt aktualisiert: 17. Dezember 2026
       </Typography>
       <Section title={T.controller}>
         <Typography>
@@ -736,6 +736,15 @@ export default function PrivacyContentDe({
 
         <Typography variant="subtitle1" sx={{ fontWeight: 600, mt: 3, mb: 1 }}>
           Kernkartenanzeige
+        </Typography>
+        <Typography variant="body2" sx={{ mb: 1 }}>
+          Wenn der Betreiber externe Kacheln aktiviert, laden die Hauptkarte und die Karte im Auto
+          Kacheln außerhalb und am Rand des lokalen Gebiets vom ausgewählten Anbieter aus der
+          folgenden Tabelle. Bei einem sehr kleinen lokalen Kartenausschnitt werden fast alle
+          Kacheln vom externen Anbieter abgerufen, selbst wenn Sie genau diesen Ausschnitt ansehen.
+          Bei der ersten solchen Kachel werden auch die Kachelmetadaten (TileJSON) abgerufen. Die
+          Kachelkoordinaten verraten ungefähr, welchen Bereich Sie ansehen. Solange diese Kacheln
+          sichtbar sind, nennen die Quellenangaben auf der Karte den Anbieter.
         </Typography>
         <ServiceTable
           rows={[

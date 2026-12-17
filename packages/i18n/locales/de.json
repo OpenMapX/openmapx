@@ -6658,7 +6658,11 @@
       "basemap": {
         "provider": {
           "label": "Gehostete Vektor-Grundkarte",
-          "description": "Wird nur verwendet, wenn selbst gehostete Kacheln nicht eingerichtet oder aktiviert sind. „Automatisch“ nutzt MapTiler mit eingerichtetem Schlüssel, sonst OpenFreeMap. Laden Sie die Karte nach dem Speichern neu."
+          "description": "Automatisch verwendet MapTiler mit einem konfigurierten Schlüssel, sonst OpenFreeMap. Lokale Kacheln haben Vorrang. Nach dem Speichern die Karte neu laden."
+        },
+        "hostedFallback": {
+          "label": "Externe Kacheln außerhalb der lokalen Abdeckung verwenden",
+          "description": "Der gewählte Anbieter liefert Kacheln außerhalb und am Rand des lokalen Gebiets. Bei kleinen Gebieten kommen fast alle Kacheln von dort. Nur stark vergrößerte Ansichten weit im Inneren nutzen lokale Kacheln. Koordinaten zeigen den betrachteten Bereich. OpenFreeMap erhält Ihre IP-Adresse. MapTiler-Anfragen laufen über den Server. Nach dem Speichern neu laden."
         }
       },
       "maptiler": {

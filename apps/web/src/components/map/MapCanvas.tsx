@@ -17,7 +17,7 @@ import {
 import { MAP_LINK_PARAMS } from "@openmapx/core/map-link-params";
 import type * as maplibregl from "maplibre-gl";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMap } from "@/integration-api/map/MapContext";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
 import {
@@ -25,7 +25,9 @@ import {
   type NativeBasemapCandidate,
 } from "@/integration-api/overlay/nativeBasemap";
 import { attributedRasterRequestTransform } from "@/integration-api/overlay/rasterResponseProtocol";
+import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
+import { createBasemapFallback } from "@/lib/basemapFallback";
 import { loadMaptilerStyle, loadOpenMapXStyle, type MapStyleVariant } from "@/lib/map";
 import { initializeMapClickModes } from "@/lib/mapClickModes";
 import { loadMapLibreRuntime, type MapLibreRuntime } from "@/lib/maplibreRuntime";
@@ -56,6 +58,7 @@ async function loadStyleForViewport(
   variant: MapStyleVariant,
   mapStyle: string,
   maplibre: MapLibreRuntime,
+  fallback: ReturnType<typeof createBasemapFallback>,
 ): Promise<NativeBasemapCandidate> {
   const { env } = acquisition;
   if (env.styleProvider !== "openmapx") {
@@ -80,7 +83,12 @@ async function loadStyleForViewport(
     { apiBaseUrl: env.apiUrl },
   );
   if (selected.offline && resolver) registerOfflinePmtilesProtocol(maplibre, resolver);
-  return acquisition.bind(withoutNativeBuildingExtrusions(selected.style), selected.offline);
+  const candidate = acquisition.bind(
+    withoutNativeBuildingExtrusions(selected.style),
+    selected.offline,
+  );
+  fallback?.apply(candidate);
+  return candidate;
 }
 
 export function MapCanvas({
@@ -93,6 +101,10 @@ export function MapCanvas({
   const containerRef = useRef<HTMLDivElement>(null);
   const { mapRef, mapReady, notifyMapReady, notifyStyleReload } = useMap();
   const env = useEnv();
+  const fallback = useMemo(() => createBasemapFallback(env), [env]);
+  useRenderedMapAttributions("basemap-fallback", [], Boolean(fallback), {
+    resolveTileCoverageContributors: () => fallback?.contributors(mapRef.current) ?? [],
+  });
   const locale = useLocale();
   const showLocalScript = useSettingsStore((s) => s.showLocalScript);
   const t = useTranslations("map");
@@ -136,6 +148,7 @@ export function MapCanvas({
     let destroyed = false;
     let attemptFailed = false;
     let activeMap: maplibregl.Map | undefined;
+    let cleanupBasemap: (() => void) | undefined;
     let cleanupConnectivity: (() => void) | undefined;
     let cleanupContextLost: (() => void) | undefined;
     const isActive = () => !destroyed && attempt === attemptRef.current;
@@ -152,6 +165,8 @@ export function MapCanvas({
         activeMap.remove();
         activeMap = undefined;
       }
+      cleanupBasemap?.();
+      cleanupBasemap = undefined;
       setOfflinePackageActive(false);
     };
     setStatus("loading");
@@ -171,6 +186,7 @@ export function MapCanvas({
         currentStyle.variant,
         currentStyle.mapStyle,
         maplibreRuntime as MapLibreRuntime,
+        fallback,
       );
       const maplibregl = maplibreRuntime as unknown as typeof import("maplibre-gl");
 
@@ -184,6 +200,7 @@ export function MapCanvas({
       // popup/custom owners through integration-api/overlay/mapAttributionStore.
       // Every style we load has its source-level `attribution` stripped (see
       // lib/map.ts), so no credit is lost by turning the control off.
+      cleanupBasemap = fallback?.register(maplibregl);
       const map = new maplibregl.Map({
         container: containerRef.current,
         style: viewportStyle.style,
@@ -206,6 +223,7 @@ export function MapCanvas({
           currentStyle.variant,
           currentStyle.mapStyle,
           maplibregl,
+          fallback,
         )
           .then((next) => {
             if (!isActive() || request !== styleRequestRef.current) return;
@@ -359,6 +377,7 @@ export function MapCanvas({
     };
   }, [
     env,
+    fallback,
     carSurface,
     onSurfaceError,
     mapRef,
@@ -444,7 +463,7 @@ export function MapCanvas({
     const acquisition = captureNativeBasemapRequest(env);
     loadMapLibreRuntime()
       .then((module) =>
-        loadStyleForViewport(acquisition, variant, mapStyle, module as MapLibreRuntime),
+        loadStyleForViewport(acquisition, variant, mapStyle, module as MapLibreRuntime, fallback),
       )
       .then((s) => {
         if (request !== styleRequestRef.current || mapRef.current !== map) return;
@@ -456,7 +475,7 @@ export function MapCanvas({
         if (request !== styleRequestRef.current) return;
         console.error("Failed to swap map style", err);
       });
-  }, [env, mapStyle, variant, mapRef, mapReady]);
+  }, [env, fallback, mapStyle, variant, mapRef, mapReady]);
 
   // Update map label language and local-script display when locale or settings change
   useEffect(() => {

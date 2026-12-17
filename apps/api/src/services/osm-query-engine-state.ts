@@ -98,6 +98,22 @@ export function recomputeOsmQueryEngineState(): void {
 let extractCoverage: readonly CoveragePolygon[] | undefined;
 let motisCoverage: readonly CoveragePolygon[] | undefined;
 let coverageReadFailed = false;
+export const COVERAGE_REFRESH_MS = 10 * 60_000;
+let coverageVersion = 0;
+let basemapExpiresAt = 0;
+
+// Unlike query engines, the basemap must never authorize external requests
+// from a failed or expired reading. Unsplit dateline rings are ambiguous to
+// the planar polygon test, including when a hole spans the seam.
+export function freshBasemapCoverage() {
+  return !coverageReadFailed && Date.now() < basemapExpiresAt ? extractCoverage : undefined;
+}
+
+function crossesDateline(polygon: CoveragePolygon) {
+  return [...polygon.outer, ...polygon.exclusions].some((ring) =>
+    ring.some(([lon], i) => Math.abs(lon - (ring.at(i - 1)?.[0] ?? lon)) > 180),
+  );
+}
 
 /**
  * The boundary of the record data-manager marks as the current extract.
@@ -122,10 +138,12 @@ export async function refreshOsmQueryEngineCoverage(
   log: { warn(error: unknown, message: string): void },
   read: () => Promise<readonly ListedDataset[]> = fetchDataManagerDatasets,
 ): Promise<void> {
+  const version = ++coverageVersion;
   let datasets: readonly ListedDataset[];
   try {
     datasets = await read();
   } catch (error) {
+    if (version !== coverageVersion) return;
     if (!coverageReadFailed)
       log.warn(
         error,
@@ -134,8 +152,13 @@ export async function refreshOsmQueryEngineCoverage(
     coverageReadFailed = true;
     return;
   }
+  if (version !== coverageVersion) return;
   coverageReadFailed = false;
   extractCoverage = osmExtractCoverage(datasets);
+  basemapExpiresAt =
+    extractCoverage && !extractCoverage.some(crossesDateline)
+      ? Date.now() + COVERAGE_REFRESH_MS
+      : 0;
   motisCoverage = osmExtractCoverage(datasets, "motisCurrent");
   recomputeOsmQueryEngineState();
 }

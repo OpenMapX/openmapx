@@ -60,7 +60,7 @@ export default function PrivacyContent({
           mb: 4,
         }}
       >
-        Last updated: December 14, 2026
+        Last updated: December 17, 2026
       </Typography>
       <Section title={T.controller}>
         <Typography>
@@ -691,6 +691,14 @@ export default function PrivacyContent({
 
         <Typography variant="subtitle1" sx={{ fontWeight: 600, mt: 3, mb: 1 }}>
           Core Map Rendering
+        </Typography>
+        <Typography variant="body2" sx={{ mb: 1 }}>
+          If the operator enables hosted tiles outside local coverage, the main map and car map
+          request tiles outside or crossing the local boundary from the selected provider below.
+          With a very small local extract, the map requests nearly every tile from the hosted
+          provider, even when you are viewing the extract itself. The first such tile also triggers
+          a request for the provider’s tile metadata (TileJSON). Tile coordinates reveal roughly
+          where you are looking. The map credits name the provider while its tiles are visible.
         </Typography>
         <ServiceTable
           rows={[

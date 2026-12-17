@@ -33,7 +33,9 @@ The data manager [downloads and prepares regional data](../install/preparing-dat
 
 ## Where data goes {/* #where-data-comes-from */}
 
-For [OpenFreeMap tiles and glyphs](../guides/map-tiles.md), the browser contacts the provider directly. Search, directions, live updates and photos may each contact different providers. Even a local engine may have a hosted fallback. Review your [integrations](../guides/integration-directory.mdx), source policy and privacy page before using personal locations.
+For [OpenFreeMap tiles and glyphs](../guides/map-tiles.md), the browser contacts the provider directly. With [hosted tiles outside local coverage](../guides/map-tiles.md#show-a-map-beyond-your-local-extract) enabled, the main map requests the provider’s TileJSON metadata on first use and sends coordinates for tiles outside or crossing the local boundary. These reveal the approximate view to OpenFreeMap directly or to MapTiler through the API.
+
+Search, directions, live updates and photos may each contact different providers. Even a local engine may have a hosted fallback. Review your [integrations](../guides/integration-directory.mdx), source policy and privacy page before using personal locations.
 
 Install only [community extensions](../administration/community-extensions.md) you trust. Server code runs inside the API with access to instance data. Browser code has the page's access in the browser and the mobile web view. Container services receive the grants you approve.
 
