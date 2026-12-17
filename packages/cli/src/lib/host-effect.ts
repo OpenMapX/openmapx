@@ -13,6 +13,7 @@ import {
   createControlRootOperationKey,
   type ExecutionRef,
   executionFingerprint,
+  executionRefSchema,
 } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { runsInAgent } from "./agent-integrations";
@@ -323,6 +324,33 @@ export async function withServiceLease<T>(
   }
   await settleHostRoot(leases, held.leaseId, owner, input.kind, "committed");
   return result;
+}
+
+/** The backup-store lock excludes the original writer. Keep its target fenced
+ * through the restart and its verification, including if recovery itself dies. */
+export async function recoverServiceLease(
+  infraDir: string,
+  leaseId: string,
+  serviceId: string,
+  recover: () => Promise<void>,
+) {
+  const leases = agentStoreLeases(infraDir, "host-cli");
+  const lease = await leases.read(leaseId);
+  // A normal release or explicit operator resolution ends this backup's authority.
+  if (!lease) return;
+  if (
+    lease.ownerKind !== "backup.create" ||
+    lease.owner.executor !== "host-cli" ||
+    lease.targets.length !== 1 ||
+    lease.targets[0] !== serviceId ||
+    lease.children.length !== 0 ||
+    !["held", "recovery_required", "settled"].includes(lease.state)
+  )
+    throw Error("Unexpected backup service lease");
+  if (lease.state === "settled") return leases.release({ leaseId });
+  const owner = executionRefSchema.parse(lease.owner);
+  await heldLeases.run({ leaseId, owner, targets: lease.targets }, recover);
+  await settleHostRoot(leases, leaseId, owner, lease.ownerKind, "contained", true);
 }
 
 /** Every registered service, for effects that may touch any container. */

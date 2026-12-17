@@ -11,7 +11,9 @@ import {
   listRunningServices,
 } from "./backup-common";
 import { RestoreTestBusyError, withRestoreTestLock } from "./backup-restore-test";
+import { forgetBackupService, readBackupService, recoverBackupServices } from "./backup-service";
 import { databaseClientExec } from "./database-session";
+import { recoverServiceLease } from "./host-effect";
 import { log } from "./output";
 import { repoPaths } from "./paths";
 
@@ -69,7 +71,10 @@ const MAINTENANCE_LEASE_KINDS = [
 ];
 
 /** The host's current leases, or "busy" while a restore, an update or maintenance is open. */
-export function hostLeases(infraDir: string): "busy" | { targets: string[] }[] {
+export function hostLeases(
+  infraDir: string,
+  recovering?: string,
+): "busy" | { targets: string[] }[] {
   // The restore progress file still fences a rebuild between leased steps.
   try {
     services.assertNoRestoreInProgress(infraDir);
@@ -80,13 +85,31 @@ export function hostLeases(infraDir: string): "busy" | { targets: string[] }[] {
   if (services.openReleaseUpdate(infraDir)) return "busy";
   const store = openLeaseStore({ directory: leaseStoreDirectory(infraDir), purpose: "host-cli" });
   const leases = store.list();
-  return leases.some(({ ownerKind }) => MAINTENANCE_LEASE_KINDS.includes(ownerKind))
+  return leases.some(
+    ({ ownerKind, leaseId }) =>
+      MAINTENANCE_LEASE_KINDS.includes(ownerKind) &&
+      !(ownerKind === "backup.create" && leaseId === recovering),
+  )
     ? "busy"
     : leases;
 }
 
+/** Only the next store lock holder can resume an interrupted archive. The
+ * health timer still sees the backup lease until the service is running. */
+export async function recoverBackupUnderLock(infraDir: string) {
+  const pending = readBackupService(infraDir);
+  if (!pending) return true;
+  if (hostLeases(infraDir, pending.leaseId) === "busy") return false;
+  await recoverServiceLease(infraDir, pending.leaseId, pending.backup.services[0], () =>
+    recoverBackupServices(ctxFromRepo(infraDir), pending),
+  );
+  forgetBackupService(infraDir);
+  return true;
+}
+
 async function hostBusy(infraDir: string, discover: DiscoverServices): Promise<boolean> {
   if (services.extensionRecords(infraDir).some((record) => record.pending)) return true;
+  if (!(await recoverBackupUnderLock(infraDir))) return true;
   const leases = hostLeases(infraDir);
   if (leases === "busy") return true;
   if (leases.length === 0) return false;
