@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import {
   EXTENSION_SECRET_SETTING_VALUE_MAX_LENGTH,
   EXTENSION_SETTING_VALUE_MAX_LENGTH,
@@ -18,6 +19,30 @@ type Entry = NonNullable<Decision["manifest"]["config"]>[number];
 export type SettingInputs = { set?: string[]; setFile?: string[] };
 const hostKey = (e: Entry) =>
   e.targets.some((t) => "capability" in t || t.component.startsWith("service:"));
+export class DormantSecretError extends Error {
+  constructor(key: string) {
+    super(
+      `The generated secret "${key}" stays dormant. Use a release from the same source with the original generated declaration and recipients, or purge the extension's data.`,
+    );
+  }
+}
+
+export function dormantSecret(
+  decision: Decision,
+  item: Extract<Values[number], { sealed: unknown }>,
+) {
+  const declaration = decision.manifest.config?.find((c) => c.key === item.key && c.generated);
+  if (!declaration) throw Error("Missing generated secret declaration");
+  return {
+    key: item.key,
+    sealed: item.sealed,
+    dormant: true as const,
+    publisher: services.publisherKey(decision.sourceUrl, decision.catalogUrl),
+    trust: decision.sourceTrust,
+    targets: declaration.targets,
+  };
+}
+
 export async function stageHostValues(
   infra: string,
   record: services.ExtensionRecord,
@@ -37,17 +62,35 @@ export async function stageHostValues(
   const old = new Map(stored.filter((v) => !("dormant" in v)).map((v) => [v.key, v]));
   const dormant = new Map<string, Extract<Values[number], { dormant: true }>>();
   for (const item of stored) {
-    if (!("sealed" in item)) continue;
-    const generated = previous?.manifest.config?.some((e) => e.key === item.key && e.generated);
-    if (!("dormant" in item) && !generated) continue;
-    if (previous?.sourceUrl !== next.sourceUrl || previous?.catalogUrl !== next.catalogUrl)
-      throw Error("A generated extension setting belongs to another source");
+    if (!previous || !("sealed" in item)) continue;
     const entry = config.find((e) => e.key === item.key);
     if ("dormant" in item) dormant.set(item.key, item);
-    else if (!entry?.generated || !hostKey(entry)) {
-      dormant.set(item.key, { ...item, dormant: true });
-      old.delete(item.key);
+    else if (previous.manifest.config?.some((e) => e.key === item.key && e.generated)) {
+      if (
+        previous.sourceTrust !== next.sourceTrust ||
+        services.publisherKey(previous.sourceUrl, previous.catalogUrl) !==
+          services.publisherKey(next.sourceUrl, next.catalogUrl)
+      )
+        throw new DormantSecretError(item.key);
+      if (!entry?.generated || !hostKey(entry)) {
+        dormant.set(item.key, dormantSecret(previous, item));
+        old.delete(item.key);
+      }
     }
+  }
+  for (const [key, hidden] of dormant) {
+    const entry = config.find((c) => c.key === key);
+    if (!entry || (pending.action === "settings" && !Object.hasOwn(supplied, key))) continue;
+    if (
+      !entry.generated ||
+      !hostKey(entry) ||
+      hidden.trust !== next.sourceTrust ||
+      hidden.publisher !== services.publisherKey(next.sourceUrl, next.catalogUrl) ||
+      !isDeepStrictEqual(new Set(hidden.targets), new Set(entry.targets))
+    )
+      throw new DormantSecretError(key);
+    old.set(key, { key, sealed: hidden.sealed });
+    dormant.delete(key);
   }
   const manifests = new Map([...inspected].map(([id, s]) => [id, s.manifest]));
   const saved: Values = [],
@@ -78,13 +121,6 @@ export async function stageHostValues(
     );
     let value = old.get(key) ?? transfers.find((v) => v.key === key);
     let text = Object.hasOwn(supplied, key) ? supplied[key] : undefined;
-    const hidden = dormant.get(key);
-    if (hidden && entry.generated) {
-      if (!host || integration)
-        throw Error("Cannot transfer a dormant generated secret to an integration");
-      value = { key, sealed: hidden.sealed };
-      dormant.delete(key);
-    }
     if (value && "sealed" in value !== !!entry.secret) value = undefined;
     if (!value && host && text === undefined) {
       if (entry.generated) text = randomBytes(services.GENERATED_SECRET_BYTES).toString("hex");

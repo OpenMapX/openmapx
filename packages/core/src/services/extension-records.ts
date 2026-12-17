@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
+  canonicalExtensionLocator,
   extensionLocatorSchema,
   extensionManifestSchema,
 } from "@openmapx/extension-contracts/extension";
@@ -289,10 +290,26 @@ export function hostOnlyGeneratedKeys({ previous, next }: ExtensionRecord) {
     .map((entry) => entry.key);
 }
 
+/** Catalogs may move a manifest between releases. Direct installs have only the manifest URL. */
+export function publisherKey(sourceUrl?: string, catalogUrl?: string): string {
+  if (catalogUrl !== undefined) return `catalog:${canonicalExtensionLocator(catalogUrl)}`;
+  return sourceUrl === undefined ? "local" : canonicalExtensionLocator(sourceUrl);
+}
+
 // Dormant secrets stay in the same private transaction, even if a later
 // manifest uses the name for an unrelated active setting.
 const privateValues = z
-  .array(z.union([values.element, values.element.options[1].extend({ dormant: z.literal(true) })]))
+  .array(
+    z.union([
+      values.element,
+      values.element.options[1].extend({
+        dormant: z.literal(true),
+        publisher: z.string().min(1).max(8192),
+        trust: decision.shape.sourceTrust,
+        targets: extensionManifestSchema.shape.config.unwrap().element.shape.targets,
+      }),
+    ]),
+  )
   .max(512);
 
 function checkedValues(
@@ -316,6 +333,7 @@ function checkedValues(
       throw new Error("Extension settings do not match the manifest");
     keys.add(slot);
   }
+  if (dormant.some((key) => !keys.has(`dormant:${key}`))) throw invalid();
   return parsed;
 }
 

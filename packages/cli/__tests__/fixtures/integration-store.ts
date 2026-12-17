@@ -62,7 +62,12 @@ export function fixture(options: { downloadError?: Error } = {}): Fixture {
 export async function artifact(
   f: Fixture,
   id: string,
-  options: { region?: string; strings?: Record<string, string>; description?: string } = {},
+  options: {
+    region?: string;
+    strings?: Record<string, string>;
+    description?: string;
+    password?: boolean;
+  } = {},
 ) {
   const source = mkdtempSync(join(tmpdir(), "openmapx-integration-source-"));
   roots.push(source);
@@ -70,6 +75,17 @@ export async function artifact(
     join(source, "manifest.json"),
     JSON.stringify({
       ...manifest(id, options.region),
+      ...(options.password
+        ? {
+            configSchema: {
+              type: "object",
+              properties: {
+                region: { enum: ["eu"] },
+                password: { type: "string", "x-openmapx-secret": true },
+              },
+            },
+          }
+        : {}),
       ...(options.description ? { description: options.description } : {}),
     }),
   );

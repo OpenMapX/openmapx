@@ -22,7 +22,7 @@ import {
   repairOwnedServices,
   restoreRuntime,
 } from "./extension-runtime";
-import { type SettingInputs, stageHostValues } from "./extension-values";
+import { dormantSecret, type SettingInputs, stageHostValues } from "./extension-values";
 import { hostEffectUnreported, registeredServiceIds, withHostTargets } from "./host-effect";
 import { hostOnlyRefusal } from "./host-only";
 import { openUpdateRefusal } from "./open-update-guard";
@@ -74,13 +74,13 @@ function keepGenerated(infra: string, record: Intent, previous: services.Extensi
   const prior = services.readExtensionValues(infra, previous, true);
   const added = services
     .readExtensionValues(infra, record.next)
-    .filter(
-      (item) =>
-        "sealed" in item &&
-        record.next.manifest.config?.some((c) => c.key === item.key && c.generated) &&
-        !prior.some((v) => v.key === item.key && "sealed" in v),
-    )
-    .map((v) => ({ ...v, dormant: true as const }));
+    .flatMap((item) =>
+      "sealed" in item &&
+      record.next.manifest.config?.some((c) => c.key === item.key && c.generated) &&
+      !prior.some((v) => v.key === item.key && "sealed" in v)
+        ? [dormantSecret(record.next, item)]
+        : [],
+    );
   if (!added.length) return previous;
   const dormantGenerated = [...(previous.dormantGenerated ?? []), ...added.map((v) => v.key)];
   const settingsRef = transaction();
@@ -95,7 +95,11 @@ function keepGenerated(infra: string, record: Intent, previous: services.Extensi
 }
 async function reconcile(infra: string, { next, id, pending }: Intent) {
   const deltas = pending.deltaRef
-    ? services.readExtensionValues(infra, { ...next, settingsRef: pending.deltaRef })
+    ? services.readExtensionValues(infra, {
+        ...next,
+        settingsRef: pending.deltaRef,
+        dormantGenerated: undefined,
+      })
     : [];
   await sendHostExtension({
     action: "reconcile",

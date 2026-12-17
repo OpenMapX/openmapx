@@ -215,7 +215,7 @@ async function offer(version: string, role = false, dependent?: "selection" | "c
     version,
   );
   const commit = git("rev-parse", "HEAD");
-  const pin = await artifact(f, client, { description: version });
+  const pin = await artifact(f, client, { description: version, password: true });
   const extension: services.ExtensionDecision["manifest"] = {
     id,
     name: id,
@@ -732,11 +732,13 @@ it("keeps a generated service key through a dropped declaration and a later rein
   expect(token()).toBeUndefined();
   expect(read()?.next.dormantGenerated).toEqual(["token"]);
   await offer("2.1.0");
-  await executeExtensionChange(update);
+  await expect(executeExtensionChange(update)).rejects.toThrow(/dormant.*original.*purge/);
   expect(token()).toBeUndefined();
   expect(read()?.next.dormantGenerated).toEqual(["token"]);
-  await executeExtensionChange({ id, action: "settings", setFile: [`token=${secret}`] });
-  expect(token()).toBe("private-test-value");
+  await expect(
+    executeExtensionChange({ id, action: "settings", setFile: [`token=${secret}`] }),
+  ).rejects.toThrow();
+  expect(token()).toBeUndefined();
   expect(read()?.next.dormantGenerated).toEqual(["token"]);
   await offer("3.0.0");
   generated();
@@ -1080,6 +1082,16 @@ it("never delivers a dormant generated secret to SQL or to another source", asyn
   await executeExtensionChange(install);
   await offer("2.0.0");
   change("ordinary");
+  await expect(executeExtensionChange(update)).rejects.toThrow(/dormant/);
+  const review = vi.mocked(reviewHostExtension).getMockImplementation();
+  if (!review) throw Error();
+  vi.mocked(reviewHostExtension).mockImplementationOnce(async (...args) => {
+    const result = await review(...args);
+    result.resolved.manifest.config = result.resolved.manifest.config?.filter(
+      (c) => c.key !== "token",
+    );
+    return result;
+  });
   await executeExtensionChange(update);
   expect(read()?.next.dormantGenerated).toEqual(["token"]);
   const prior = read();
@@ -1092,7 +1104,7 @@ it("never delivers a dormant generated secret to SQL or to another source", asyn
   );
   await offer("3.0.0");
   change("foreign");
-  await expect(executeExtensionChange(update)).rejects.toThrow(/another source/);
+  await expect(executeExtensionChange(update)).rejects.toThrow(/same source/);
   change("mixed");
   await expect(executeExtensionChange(update)).rejects.toThrow(/dormant/);
   expect(read()).toEqual(prior);
@@ -1265,6 +1277,74 @@ it.each(["selection", "compose"] as const)(
     await recover();
     expect(read()).toMatchObject({ pending: null, next: { state: "disabled" } });
     expect(services.readDesiredSelection(infra).roots).toEqual([]);
+  },
+  60000,
+);
+
+it.each(["retry", "follow-up", "added recipient"])(
+  "binds an interrupted generated key to the original recipients on %s",
+  async (scenario) => {
+    await executeExtensionChange(install);
+    function generate(mixed: boolean, reverse = false) {
+      const review = vi.mocked(reviewHostExtension).getMockImplementation();
+      if (!review) throw Error();
+      vi.mocked(reviewHostExtension).mockImplementationOnce(async (...args) => {
+        const result = await review(...args);
+        const token = result.resolved.manifest.config?.find((c) => c.key === "token");
+        if (!token) throw Error();
+        token.generated = true;
+        token.targets = [{ component: `service:${svc}`, key: "TOKEN" }];
+        if (mixed) token.targets.push({ component: `integration:${client}`, key: "password" });
+        if (reverse) token.targets.reverse();
+        return result;
+      });
+    }
+    await offer("2.0.0");
+    generate(scenario !== "added recipient");
+    const token = () =>
+      services.readAppliedConfiguration(infra).serviceSecrets.find((s) => s.serviceId === svc)
+        ?.values.TOKEN;
+    let used: unknown;
+    effects.up.mockImplementationOnce(async () => {
+      running = true;
+      used = token();
+      throw killed();
+    });
+    await expect(executeExtensionChange(update)).rejects.toThrow(/resolve/);
+    expect(used).toMatch(/^[a-f0-9]{64}$/);
+    await expect(recover()).rejects.toThrow(/undone/);
+    await recover();
+    const stable = read();
+    if (!stable) throw Error();
+    const hidden = services
+      .readExtensionValues(infra, stable.next, true)
+      .find((s) => "dormant" in s);
+    if (!hidden || !("dormant" in hidden)) throw Error();
+    expect(hidden.targets).toHaveLength(scenario === "added recipient" ? 1 : 2);
+    if (scenario !== "retry") await offer("2.0.1");
+    generate(true, scenario === "follow-up");
+    if (scenario === "added recipient") {
+      await expect(executeExtensionChange(update)).rejects.toThrow(
+        /stays dormant.*original.*purge/,
+      );
+      expect(read()).toEqual(stable);
+      expect(services.readExtensionValues(infra, stable.next, true)).toContainEqual(hidden);
+      await executeExtensionChange({ id, action: "remove" });
+      await executeExtensionChange({ id, action: "purge", confirmed: true });
+      expect(read()).toBeNull();
+      expect(readdirSync(join(infra, "state/extension-settings", id))).toEqual([]);
+      return;
+    }
+    vi.mocked(sendHostExtension).mockImplementationOnce(async (request) => {
+      if (request.action !== "reconcile") throw Error();
+      expect(request.target.deltas.filter((d) => d.key === "token")).toEqual([
+        { key: "token", sealed: hidden.sealed },
+      ]);
+      return { outcome: "reconciled" };
+    });
+    await executeExtensionChange(update);
+    expect(token()).toBe(used);
+    expect(read()?.next.dormantGenerated).toBeUndefined();
   },
   60000,
 );

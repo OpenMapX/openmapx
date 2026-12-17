@@ -421,6 +421,7 @@ export {
   extensionRecords,
   hostOnlyGeneratedKeys,
   integrationSettingProjection,
+  publisherKey,
   readExtensionRecord,
   readExtensionValues,
   restoreExtensionValues,
