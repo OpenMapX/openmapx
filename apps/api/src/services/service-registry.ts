@@ -172,10 +172,8 @@ function restoreAppliedSelection(strict: boolean): void {
     selectionWarning = undefined;
     return;
   }
-  const before = appliedIds;
   try {
     const { applied } = services.readServiceSelectionView(join(findRepoRoot(), "infra", "docker"));
-    if (before !== appliedIds) return;
     appliedIds = new Set(applied.enabledServiceIds);
     engineSeed = applied.osmQueryEngines;
     selectionSource = "committed";

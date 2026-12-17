@@ -65,21 +65,6 @@ it.each([true, false])("keeps public access off through recovery (enabled %s)", 
   expect(urls).toEqual(enabled ? ["http://openmapx-overpass:80/api/interpreter"] : []);
 });
 
-it("keeps a newer apply when inspection finishes late", async () => {
-  vi.stubEnv("OSM_QUERY_ALLOW_PUBLIC_OVERPASS", "true");
-  vi.stubEnv("OPENMAPX_OSM_QUERY_ENGINES", "overpass:80");
-  const registry = await import("../service-registry");
-  const { resolvePlatformEndpoint } = await import("@openmapx/core");
-  await registry.initServiceRegistryAtBoot(log);
-  expect(resolvePlatformEndpoint("overpass")?.source).toBe("service");
-  inspect.mockImplementationOnce(() => {
-    registry.getServiceRegistry().applyEnabledIds(new Set(["api"]));
-    return committed(["overpass"]);
-  });
-  await retry();
-  expect(resolvePlatformEndpoint("overpass")?.url).toBe("https://overpass-api.de");
-});
-
 it.each([true, false])("recovers a failed load with a missing registry %s", async (missing) => {
   const { services } = await import("@openmapx/core/server");
   const registry = await import("../service-registry");

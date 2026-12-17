@@ -348,6 +348,43 @@ describe("configuration generations", () => {
     expect(read().desired.roots).toEqual(["alpha", "api"]);
   });
 
+  it("repairs the selection before rollback if invalidation fails before pointer replacement", async () => {
+    const { infraDir } = checkout();
+    const commit = (selectedRoots: string[]) =>
+      commitConfigurationGeneration({ infraDir, services, input: input({ selectedRoots }) });
+    writeServiceSelectionFile(infraDir, ["alpha", "beta"]);
+    const first = await commit(["alpha", "beta"]);
+    // The data plan is invalidated after applied.json and before the rename.
+    const plan = join(infraDir, "state/data-manager/applied/plan.json");
+    rmSync(plan);
+    mkdirSync(plan);
+    await expect(commit(["alpha", "beta"])).rejects.toMatchObject({
+      result: { outcome: "not_committed" },
+    });
+    expect(readServiceSelectionView(infraDir)).toMatchObject({
+      applied: { revisionId: first.revisionId, enabledServiceIds: ["alpha", "beta"] },
+      desired: { roots: ["alpha", "beta"] },
+    });
+    // A process death in the same window skips the writer's error handler.
+    rmSync(join(infraDir, "state/api/selection/applied.json"));
+    await initializeConfigurationGenerations(infraDir);
+    const recovered = readServiceSelectionView(infraDir);
+    expect(recovered.applied.revisionId).toBe(first.revisionId);
+    rmSync(plan, { recursive: true });
+    const previous = recovered.desired.roots.filter((id) => id !== "beta");
+    writeServiceSelectionFile(infraDir, previous);
+    // The failed install has removed beta's repository by the time rollback renders.
+    const rollback = await commitConfigurationGeneration({
+      infraDir,
+      services: [service("alpha")],
+      input: input({ selectedRoots: previous }),
+    });
+    expect(readServiceSelectionView(infraDir)).toMatchObject({
+      applied: { revisionId: rollback.revisionId, enabledServiceIds: ["alpha"] },
+      desired: { roots: ["alpha"] },
+    });
+  });
+
   it("only exposes the applied plan to Data Manager across commits and rollback", async () => {
     const { infraDir } = checkout();
     const manager = service("data-manager");

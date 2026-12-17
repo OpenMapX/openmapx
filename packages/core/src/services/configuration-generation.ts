@@ -72,6 +72,7 @@ import {
   readConfigurationGenerationBase,
   readDeploymentSetting,
   readOwnedStateFile,
+  readServiceSelectionView,
   SERVICE_SELECTION_FILE,
   STACK_PROJECT,
   writeServiceSelectionFile,
@@ -388,6 +389,7 @@ export async function withConfigurationGenerationWriter<T>(
   infraDir: string,
   run: (writer: ConfigurationGenerationWriter) => Promise<T>,
   signal?: AbortSignal,
+  selectionEnv?: CommitConfigurationOptions["env"],
 ): Promise<T> {
   let release: (() => void) | undefined;
   let committed: CommittedConfiguration | undefined;
@@ -401,6 +403,7 @@ export async function withConfigurationGenerationWriter<T>(
     const ownWriter: ConfigurationGenerationWriter = {
       commit: (options) => {
         if (!active || pending) throw new Error("Configuration writer is not available");
+        selectionEnv = options.env ?? selectionEnv;
         pending = commitOwnedConfigurationGeneration({
           ...options,
           infraDir,
@@ -482,6 +485,15 @@ export async function withConfigurationGenerationWriter<T>(
         error instanceof Error
           ? error
           : new Error("Configuration generation failed", { cause: error });
+    }
+  }
+  if (failure && release) {
+    // A failed switch can leave either side of the rename current. Repair
+    // before unlocking so rollback can read the selection it must undo.
+    try {
+      repairSelectionView(infraDir, selectionEnv);
+    } catch {
+      // Preserve the original commit evidence. Startup retries the repair.
     }
   }
   const followUpFailed = failure !== undefined;
@@ -1013,6 +1025,22 @@ export function readAppliedComposeServiceIds(
   expectedRevisionId: string,
 ): string[] {
   return readAppliedComposeSelection(infraDir, expectedRevisionId).enabledServiceIds;
+}
+
+/** Called only under the generation writer, including after an interrupted switch. */
+function repairSelectionView(infraDir: string, env?: CommitConfigurationOptions["env"]) {
+  const revisionId = currentConfigurationGeneration(infraDir);
+  if (!revisionId) return;
+  try {
+    if (readServiceSelectionView(infraDir).applied.revisionId === revisionId) return;
+  } catch {
+    // The pair is absent or incomplete.
+  }
+  publishAppliedSelection(
+    infraDir,
+    { revisionId, ...readAppliedComposeSelection(infraDir, revisionId) },
+    env,
+  );
 }
 
 function readAppliedComposeSelection(infraDir: string, expectedRevisionId: string) {
@@ -1550,9 +1578,10 @@ export function inspectAppliedConfiguration(
  * generations. The applied generation is never pruned.
  */
 export async function initializeConfigurationGenerations(infraDir: string): Promise<void> {
-  return withConfigurationGenerationWriter(infraDir, () =>
-    initializeOwnedConfigurationGenerations(infraDir),
-  );
+  return withConfigurationGenerationWriter(infraDir, async () => {
+    await initializeOwnedConfigurationGenerations(infraDir);
+    repairSelectionView(infraDir);
+  });
 }
 
 const RETAINED_GENERATIONS = `${CONFIGURATION_DIRECTORY}/.owned-service-generations.json`;
@@ -2193,7 +2222,7 @@ export async function makeGenerationCurrent(
   } = {},
 ): Promise<{ previousRevisionId: string | null; routesRestored: boolean }> {
   let switched: string[] | undefined;
-  const result = await withConfigurationGenerationWriter(infraDir, async () => {
+  const switchGeneration = async () => {
     // Switching would start an old generation and overwrite the kit's selection.
     assertNoRestoreInProgress(infraDir);
     // Validates the name and that the generation is still retained under generations/.
@@ -2237,7 +2266,13 @@ export async function makeGenerationCurrent(
     if (dynamic)
       writeTraefikDynamicDirectory(infraDir, dynamic.files, dynamic.routes, operatorDynamic);
     return { previousRevisionId, routesRestored: dynamic !== null };
-  }).catch((error: unknown) => {
+  };
+  const result = await withConfigurationGenerationWriter(
+    infraDir,
+    switchGeneration,
+    undefined,
+    options.env,
+  ).catch((error: unknown) => {
     if (!switched) throw error;
     throw new ConfigurationGenerationError(
       {

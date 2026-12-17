@@ -97,6 +97,8 @@ async function main(): Promise<void> {
       join(paths.infraDir, ".env"),
     );
     if (environmentProblem) process.stderr.write(`${environmentProblem}\n`);
+    // Repair an interrupted publication before resolving potentially stale roots.
+    await initializeTrustedConfigurationRuntime(paths.infraDir);
     // The operator's selection can name installed community services as well
     // as built-in ones.
     const startAuthority = await createTrustedConfigurationAuthorityLoader({
@@ -163,7 +165,6 @@ async function main(): Promise<void> {
       ],
     });
     if (controlStartup.reason) console.error(controlStartup.reason);
-    await initializeTrustedConfigurationRuntime(paths.infraDir);
     const authorityLoader = createTrustedConfigurationAuthorityLoader({
       ...authorityOptions,
       builtInServices,
