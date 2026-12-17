@@ -1719,7 +1719,7 @@ case_upgrade_with_incompatible_extension() {
   step "Case: update with an extension the new release cannot run"
   local release digest deadline item
   install_release_one
-  if node -e 'process.exit(require("./scripts/ci/extension-acceptance.json").extensions[process.argv[1]]?.previous ? 0 : 1)' "$UPDATE_SMOKE_INCOMPATIBLE_EXTENSION"; then
+  if [[ "${UPDATE_SMOKE_REVIEWED_EXTENSION:-}" == 1 ]] && node -e 'process.exit(require("./scripts/ci/extension-acceptance.json").extensions[process.argv[1]]?.previous ? 0 : 1)' "$UPDATE_SMOKE_INCOMPATIBLE_EXTENSION"; then
     reviewed_extension_update "$UPDATE_SMOKE_INCOMPATIBLE_EXTENSION"
   else
     install_case_extension "$UPDATE_SMOKE_INCOMPATIBLE_EXTENSION" --set instanceId=smoke.example.org
@@ -1743,6 +1743,16 @@ case_upgrade_with_incompatible_extension() {
   [[ "$(installed_extension_field "$extension_id" enabled)" == true ]] ||
     fail "The hold changed the operator decision"
   assert_services_healthy "${extension_services[@]}"
+  admin_api GET /api/admin/integrations | node -e '
+    const fs = require("node:fs");
+    const parent = JSON.parse(fs.readFileSync(process.argv[1]));
+    const live = JSON.parse(fs.readFileSync(0));
+    const ids = Object.keys(parent.next.integrations);
+    if ((!ids.length && require("./scripts/ci/extension-acceptance.json").extensions[parent.id]) || !ids.every(id => live.some(row =>
+      row.id === id && row.enabled === false &&
+      (row.loadState === "incompatible" || (row.loadState === "failed" && row.loadErrorPhase === "platform"))
+    ))) process.exit(1);
+  ' "$infra/state/ops-agent/extensions/$extension_id.json" || fail "Incompatible integrations were not held back"
   openmapx ext disable "$extension_id"
   assert_services_removed "${extension_services[@]}"
   assert_extension_volumes_kept

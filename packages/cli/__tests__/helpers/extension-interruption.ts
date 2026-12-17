@@ -27,22 +27,78 @@ async function exercise() {
     console.log("Restored 1.0.0");
     return;
   }
+  async function artifactFor(child: string) {
+    const source = join(infraDir, child);
+    const outFile = join(infraDir, `${child}.tar.gz`);
+    fs.mkdirSync(source, { recursive: true });
+    fs.writeFileSync(
+      join(source, "manifest.json"),
+      JSON.stringify({
+        id: child,
+        name: child,
+        version: "1.0.0",
+        domains: ["map-overlay"],
+        quality: "community",
+        platform: "1.0",
+      }),
+    );
+    await packageIntegration({ rootDir: root, source, outFile });
+    const artifact = "https://example.test/client.tar.gz";
+    const sha256 = services.sha256Hex(fs.readFileSync(outFile));
+    const store = new IntegrationStore({
+      rootDir: root,
+      uid: process.geteuid?.() ?? 0,
+      builtInIds: () => new Set(),
+      download: async ({ destination }) => fs.copyFileSync(outFile, destination),
+    });
+    return { store, artifact, sha256 };
+  }
   const previous: services.ExtensionDecision = {
     manifest: {
       id,
       name: id,
       platform: "1.0",
       version: "1.0.0",
-      services: [{ repo: "https://example.test/one.git", service: "test-provider" }],
     },
     transactionId: `txn1_${"1".repeat(24)}`,
     state: "enabled",
     sourceTrust: "community",
+    sourceUrl: "https://example.test/extension.json",
     approvedGrants: {},
     settingsRef: null,
     integrations: {},
     repositories: {},
   };
+  const disable = process.argv[2] === "disable" || process.argv[2] === "consumer";
+  if (!disable) {
+    const original = "test-original-client";
+    const stable = services.readExtensionRecord(infraDir, id);
+    if (stable) Object.assign(previous, stable.next);
+    else {
+      const { store, artifact, sha256 } = await artifactFor(original);
+      const transactionId = `itx1_${"4".repeat(24)}`;
+      await store.publish(
+        {
+          extensionId: id,
+          integrationId: original,
+          source: { kind: "artifact", url: artifact, sha256 },
+        },
+        AbortSignal.timeout(30000),
+        transactionId,
+      );
+      await store.settle({ integrationId: original, transactionId, outcome: "commit" });
+      const files = services.readIntegrationRecords(infraDir).records.get(original)?.files;
+      if (!files) throw Error("Missing original child");
+      previous.integrations[original] = {
+        transactionId,
+        digest: services.sha256Hex(Buffer.from(services.fingerprintJson(files))),
+      };
+      previous.manifest.integrations = [{ id: original, artifact, sha256 }];
+    }
+  } else
+    previous.manifest.services = [
+      { repo: "https://example.test/one.git", service: "test-provider" },
+    ];
   services.writeExtensionRecord(infraDir, {
     id,
     version: 1,
@@ -52,13 +108,17 @@ async function exercise() {
   });
   const transactionId = `txn1_${"2".repeat(24)}`;
   const registry = await loadedRegistry();
-  const disable = process.argv[2] === "disable" || process.argv[2] === "consumer";
   const publish = disable || process.argv[2] === "publish";
   const record: services.ExtensionRecord = {
     id,
     version: 1,
     previous,
-    next: { ...previous, transactionId, manifest: { ...previous.manifest, version: "2.0.0" } },
+    next: {
+      ...previous,
+      integrations: { ...previous.integrations },
+      transactionId,
+      manifest: { ...previous.manifest, version: "2.0.0" },
+    },
     pending: {
       transactionId,
       phase: "prepared",
@@ -85,23 +145,7 @@ async function exercise() {
       async () => {
         if (!publish) return prepareExtensionBackup(record, registry);
         // The parent pins the child transaction before the store renames its tree.
-        const source = join(infraDir, "fixture");
-        const outFile = join(infraDir, "client.tar.gz");
-        fs.mkdirSync(source);
-        fs.writeFileSync(
-          join(source, "manifest.json"),
-          JSON.stringify({
-            id: child,
-            name: child,
-            version: "1.0.0",
-            domains: ["map-overlay"],
-            quality: "community",
-            platform: "1.0",
-          }),
-        );
-        await packageIntegration({ rootDir: root, source, outFile });
-        const artifact = "https://example.test/client.tar.gz";
-        const sha256 = services.sha256Hex(fs.readFileSync(outFile));
+        const { store, artifact, sha256 } = await artifactFor(child);
         const childId = `itx1_${"3".repeat(24)}`;
         if (disable) {
           delete record.next.manifest.services;
@@ -114,15 +158,12 @@ async function exercise() {
           record.pending.revisionBefore = revision;
           if (process.argv[2] === "consumer") record.pending.consumers = ["data-manager"];
         }
-        record.next.manifest.integrations = [{ id: child, artifact, sha256 }];
+        record.next.manifest.integrations = [
+          ...(previous.manifest.integrations ?? []),
+          { id: child, artifact, sha256 },
+        ];
         record.next.integrations[child] = { transactionId: childId, digest: "0".repeat(64) };
         services.writeExtensionRecord(infraDir, record);
-        const store = new IntegrationStore({
-          rootDir: root,
-          uid: process.geteuid?.() ?? 0,
-          builtInIds: () => new Set(),
-          download: async ({ destination }) => fs.copyFileSync(outFile, destination),
-        });
         await store.publish(
           {
             extensionId: id,

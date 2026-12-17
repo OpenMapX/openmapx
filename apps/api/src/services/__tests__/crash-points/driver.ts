@@ -1306,6 +1306,12 @@ export class CrashHost {
     return `${existsSync(file) ? readFileSync(file, "utf8") : ""}${live}`;
   }
 
+  async extensionProjection() {
+    return this.queryDatabase(
+      "SELECT last_operation_id, installed_version, enabled::text FROM installed_extension WHERE id='test-interruption'",
+      {},
+    );
+  }
   async extensionAuditCount() {
     const rows = await this.queryDatabase(
       "SELECT count(*) FROM admin_audit_log WHERE action='extension.disable' AND target_id='test-interruption'",
