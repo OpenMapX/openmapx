@@ -114,6 +114,7 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
     locale,
     // Rows are asked for only while someone can see them or an Enter waits on them.
     suggesting: isFocused || submission.pending,
+    submitted: submission.pending,
     mapCenter,
     mapZoom,
     nearbyMode,
@@ -145,11 +146,11 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
     onChoose: (row) => handleSelectAny(row),
   });
 
-  const { settled } = suggestions;
+  const { settled, submitReady } = suggestions;
   const { settlePending } = submission;
   useEffect(() => {
-    if (settled) settlePending();
-  }, [settled, settlePending]);
+    if (submitReady) settlePending();
+  }, [submitReady, settlePending]);
 
   // Mobile: when the search is focused, the bar takes over the full viewport
   // Pure CSS transition — same component,same focus/dropdown state,
@@ -239,7 +240,7 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
     anchor,
     rankedSuggestions: suggestions.rankedSuggestions,
     syntheticResult: suggestions.syntheticResult,
-    settled,
+    settled: submitReady,
     mapCenter,
     mapZoom,
     geocodeQuery: suggestions.geocodeQuery,

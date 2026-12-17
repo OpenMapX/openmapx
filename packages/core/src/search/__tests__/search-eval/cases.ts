@@ -1028,7 +1028,6 @@ export const EVAL_CASES: EvalCase[] = [
       ],
     },
     expect: [{ within: 1, label: "wolkenlos", near: [9.9672, 53.5622], nearKm: 0.2 }],
-    knownGap: "places saved to a list are not a search source; only labelled places are",
   },
   {
     id: "aachen-recent",

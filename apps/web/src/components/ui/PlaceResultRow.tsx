@@ -18,6 +18,7 @@ import {
   proxyImageUrl,
   resultDistanceMetres,
   safeHref,
+  useOpeningHoursStore,
   useSettingsStore,
 } from "@openmapx/core";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
@@ -163,6 +164,8 @@ export function PlaceResultRow({
   const tcat = useTranslations("category");
   const units = useSettingsStore((s) => s.units);
   const ohText = useOpeningHoursText();
+  const openNow = useOpeningHoursStore((s) => s.openingHoursFilter === "open_now");
+  const hoursText = useTranslations("openingHours");
   const distanceMetres = resultDistanceMetres(distanceReference, place.coordinates);
   const attributes = selectResultAttributes(place.osmTags);
   const tagLabel = place.category
@@ -326,7 +329,11 @@ export function PlaceResultRow({
                   </Typography>
                 );
               }
-              return null;
+              return openNow ? (
+                <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                  {hoursText("unconfirmed")}
+                </Typography>
+              ) : null;
             })()}
           </>
         )}

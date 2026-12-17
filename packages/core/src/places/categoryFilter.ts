@@ -20,10 +20,10 @@ export function applyHoursFilter(
   }
   if (filter === "open_now") {
     return results.filter((p) => {
-      if (p.openingHoursInfo?.status?.isOpen !== undefined) {
-        return p.openingHoursInfo.status.isOpen === true;
-      }
-      return p.isOpen === true;
+      // Unknown schedules also carry isOpen: false. Only a confirmed
+      // closure should hide the row. The list labels uncertainty separately.
+      const status = p.openingHoursInfo?.status;
+      return status?.isUnknown || (status?.isOpen ?? p.isOpen) !== false;
     });
   }
   if (filter === "open_at") {

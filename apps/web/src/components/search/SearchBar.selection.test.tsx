@@ -76,7 +76,6 @@ type Answers = Partial<Record<string, unknown>>;
 const EMPTY_ANSWERS: Record<string, unknown> = {
   "/api/integrations/geocoding/autocomplete": [],
   "/api/integrations/geocoding/geocode": [],
-  "/api/integrations/geocoding/geocode/country": { countryCode: null },
   "/api/integrations/search-suggestions/search": {
     suggestions: [],
     attributions: [],
@@ -412,6 +411,41 @@ const CASES: SelectionCase[] = [
 ];
 
 describe("choosing a search suggestion", () => {
+  it("only requests the forward geocode on submit and opens its answer with AI off", async () => {
+    const geocode = "/api/integrations/geocoding/geocode";
+    answerWith({
+      [geocode]: [
+        {
+          id: "osm:node/9",
+          label: "Hamburg",
+          type: "region",
+          coordinates: [10, 53.55],
+          confidence: 1,
+        },
+      ],
+    });
+    const requests = vi.spyOn(globalThis, "fetch");
+    render(
+      <IntegrationRegistryContext.Provider value={new IntegrationRegistry([])}>
+        <IntegrationDisclosuresProvider value={[]}>
+          <SearchBar />
+        </IntegrationDisclosuresProvider>
+      </IntegrationRegistryContext.Provider>,
+      { wrapper: createQueryWrapper() },
+    );
+    const input = screen.getByLabelText("search.ariaLabel");
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "Hamburg" } });
+    const lookups = () => requests.mock.calls.filter(([url]) => String(url).includes(geocode));
+    await waitFor(() =>
+      expect(requests.mock.calls.some(([url]) => String(url).includes("/autocomplete"))).toBe(true),
+    );
+    expect(lookups()).toHaveLength(0);
+    fireEvent.submit(input.closest("form") as HTMLFormElement);
+    await waitFor(() => expect(usePlaceStore.getState().selectedPlace?.id).toBe("osm:node/9"));
+    expect(lookups()).toHaveLength(1);
+  });
+
   it.each(CASES)(
     "acts on a $branch row",
     async ({

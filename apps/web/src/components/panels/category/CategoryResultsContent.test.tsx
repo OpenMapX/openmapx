@@ -689,20 +689,26 @@ describe("category place hours", () => {
         status: { isOpen: false, isUnknown: true, text: "Mo-Fr 09:00-17:00; PH off" },
       },
     } as CategoryPlace;
-    act(() => useCategorySearchStore.setState({ activeCategory: "cafes" }));
+    act(() => {
+      useCategorySearchStore.setState({ activeCategory: "cafes" });
+      useOpeningHoursStore.getState().setOpeningHoursFilter("open_now");
+    });
     mockUseExploreReachResults.mockReturnValue({
-      filtered: [place],
+      filtered: [place, { id: "missing-hours", name: "Café Missing", coordinates: [13.401, 52.5] }],
       isLoading: false,
       isError: false,
       error: null,
       partial: false,
       truncated: false,
-      total: 1,
+      total: 2,
       relaxed: [],
       isTransitCategory: false,
     });
 
     renderPanel(vi.fn());
+    expect(screen.getByRole("button", { name: /Café Missing/ })).toHaveTextContent(
+      "openingHours.unconfirmed",
+    );
     const result = screen.getByRole("button", { name: /Café Maybe/ });
     expect(result).toHaveTextContent("openingHours.unconfirmed");
     expect(result).not.toHaveTextContent("Mo-Fr 09:00-17:00; PH off");

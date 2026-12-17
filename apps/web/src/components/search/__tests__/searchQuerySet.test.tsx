@@ -42,8 +42,6 @@ const LIVE_API = process.env.OPENMAPX_SEARCH_EVAL_API?.trim() || null;
 const REPORT_PATH = process.env.OPENMAPX_SEARCH_EVAL_REPORT?.trim() || null;
 /** Every stand-in response arrives this long after its request, in virtual time. */
 const FIXTURE_LATENCY_MS = 300;
-/** The `/geocode` prefetch waits 400 ms after the text settles; a search ends after it. */
-const GEOCODE_DEBOUNCE_MS = 400;
 const LIVE_TIMEOUT_MS = 15_000;
 const FIXTURE_BASE = "http://search-eval.invalid";
 const FIXTURE_DIR = join(
@@ -97,6 +95,7 @@ vi.mock("@openmapx/core", async (importOriginal) => {
     ...actual,
     useChipTranslations: () => ({ data: session.chipTranslations[session.lang] ?? {} }),
     useDataSources: () => ({ data: undefined }),
+    useSavedOwner: () => "owner",
     useLabeledPlaces: () => ({ data: session.labeledPlaces }),
   };
 });
@@ -160,10 +159,6 @@ function fixtureTransport(evalCase: EvalCase): Transport {
     "/api/integrations/search-suggestions/search": { suggestions: fixture.aggregate },
     "/api/integrations/poi-search/brand-suggest": { matches: fixture.brands },
     "/api/integrations/poi-search/preset-suggest": { matches: fixture.presets },
-    // Not recorded: the country only steers the brand ranking already captured,
-    // and the forward geocode is an Enter prefetch that shows no rows.
-    "/api/integrations/geocoding/geocode/country": { countryCode: null },
-    "/api/integrations/geocoding/geocode": [],
   };
   return {
     baseUrl: FIXTURE_BASE,
@@ -267,9 +262,24 @@ async function measure(evalCase: EvalCase, transport: Transport): Promise<Measur
 
   session.lang = evalCase.lang;
   session.labeledPlaces = evalCase.local?.labeledPlaces ?? [];
-  useRecentSearchStore.setState({ entries: evalCase.local?.recents ?? [] });
+  useRecentSearchStore.setState({ entries: evalCase.local?.recents ?? [], destinations: [] });
 
   const queryClient = createTestQueryClient();
+  if (evalCase.local?.savedPlaces) {
+    queryClient.setQueryDefaults(["savedListPlaces"], { gcTime: Infinity });
+    queryClient.setQueryData(
+      ["savedListPlaces", "owner", "list"],
+      evalCase.local.savedPlaces.map(({ name, address, coordinates: [lng, lat] }, i) => ({
+        id: String(i),
+        listId: "list",
+        name,
+        address,
+        lng,
+        lat,
+        placeId: null,
+      })),
+    );
+  }
   const { result, rerender, unmount } = renderHook(
     ({ query }: { query: string }) =>
       useSuggestionRows({
@@ -297,12 +307,7 @@ async function measure(evalCase: EvalCase, transport: Transport): Promise<Measur
     if (firstUsefulMs === null && usefulNow(rows, evalCase)) firstUsefulMs = elapsed;
     if (settledMs === null && settled) settledMs = elapsed;
     const inFlight = requests.some((r) => r.endMs === undefined);
-    const quiet = settledMs !== null && !inFlight && elapsed >= GEOCODE_DEBOUNCE_MS;
-    if (
-      (quiet && (LIVE_API || elapsed >= GEOCODE_DEBOUNCE_MS + FIXTURE_LATENCY_MS)) ||
-      elapsed > deadline
-    )
-      break;
+    if ((settledMs !== null && !inFlight) || elapsed > deadline) break;
     if (LIVE_API) {
       await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
     } else {
@@ -415,8 +420,44 @@ describe(`search query set (${LIVE_API ? `live: ${LIVE_API}` : "recorded fixture
         // for something it was not recorded with.
         expect(measurement.settledMs).not.toBeNull();
         expect(measurement.aborted).toBe(0);
+        expect(measurement.requests).toBeLessThanOrEqual(4);
+        if (evalCase.local?.savedPlaces) expect(measurement.firstUsefulMs).toBe(0);
       },
       LIVE_API ? LIVE_TIMEOUT_MS + 5_000 : undefined,
     );
   }
+  it.skipIf(LIVE_API)("aborts all superseded requests before the next debounce", async () => {
+    const signals: AbortSignal[] = [];
+    configureApiClient({ baseUrl: FIXTURE_BASE, credentials: "omit" });
+    globalThis.fetch = vi.fn(
+      (_input, init) =>
+        new Promise<Response>((_, reject) => {
+          const signal = init?.signal;
+          signals.push(signal);
+          signal.addEventListener("abort", () => reject(signal.reason));
+        }),
+    );
+    const { rerender, unmount } = renderHook(
+      (query: string) =>
+        useSuggestionRows({
+          query,
+          locale: "en",
+          suggesting: true,
+          mapCenter: [13.4, 52.5],
+          mapZoom: 12,
+          nearbyMode: false,
+          stopSearch: false,
+        }),
+      { wrapper: createQueryWrapper(), initialProps: "coffee" },
+    );
+    expect(signals).toHaveLength(4);
+    expect(signals.every((signal) => !signal.aborted)).toBe(true);
+    rerender("coffees");
+    expect(signals).toHaveLength(4);
+    expect(signals.every((signal) => signal.aborted)).toBe(true);
+    await act(async () => vi.advanceTimersByTimeAsync(160));
+    expect(signals).toHaveLength(8);
+    unmount();
+    expect(signals.every((signal) => signal.aborted)).toBe(true);
+  });
 });

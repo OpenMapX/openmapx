@@ -6,6 +6,7 @@ import type {
   LngLat,
   Place,
   PlaceSelection,
+  SavedPlace,
   SearchResult,
 } from "@openmapx/core";
 import {
@@ -23,6 +24,7 @@ import {
 } from "@openmapx/mobility-core/contributors";
 import type { TransitStop } from "@openmapx/mobility-core/transit";
 import { savedPlaceToPlace } from "@/lib/openSavedPlace";
+import { savedRecord } from "./localSuggestions";
 
 /** A selection's record in the search history: the text and the destination it named. */
 export interface SearchHistoryEntry {
@@ -114,22 +116,26 @@ function flightTo(type: string, coordinates: LngLat): LngLat | undefined {
 
 /** The action a chosen suggestion row starts. */
 export function resolveSearchAction(
-  row: AutocompleteResult,
+  row: AutocompleteResult & { [savedRecord]?: SavedPlace | LabeledPlace },
   context: SearchActionContext,
 ): SearchAction {
+  if (row.type === "recent_search" && !row.coordinates)
+    return { kind: "run-recent", text: row.label };
   if (context.stopSearch) {
-    if (row.type === "recent_search") return { kind: "run-recent", text: row.label };
     return row.coordinates
       ? { kind: "pick-stop", coordinates: row.coordinates, label: row.label }
       : { kind: "none" };
   }
-  if (row.type === "recent_search") return { kind: "run-recent", text: row.label };
   if (row.type === "text_search") return { kind: "search-area", text: context.query };
 
   const history: SearchHistoryEntry | undefined = context.recordHistory
     ? {
         search: row.label,
-        destination: { id: row.id, label: row.label.slice(0, 160), coordinates: row.coordinates },
+        destination: {
+          id: row.placeId ?? row.id,
+          label: row.label.slice(0, 160),
+          coordinates: row.coordinates,
+        },
       }
     : undefined;
   const select = (target: SearchTarget): SearchAction => ({
@@ -139,6 +145,25 @@ export function resolveSearchAction(
     target,
   });
 
+  if (row[savedRecord]) {
+    return select({
+      kind: "place",
+      flyTo: row.coordinates,
+      place: savedPlaceToPlace(row[savedRecord]),
+    });
+  }
+  if (row.type === "recent_search" && row.coordinates) {
+    return select({
+      kind: "place",
+      flyTo: row.coordinates,
+      place: createPlace({
+        ...idsFromPrimaryOrCoords(row.id, row.coordinates),
+        name: row.label,
+        address: "",
+        coordinates: row.coordinates,
+      }),
+    });
+  }
   if (row.type === "labeled_place" && row.coordinates) {
     const identity = idsFromPrimaryOrCoords(row.placeId ?? row.id, row.coordinates);
     return select({

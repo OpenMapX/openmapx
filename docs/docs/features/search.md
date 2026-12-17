@@ -7,6 +7,10 @@ description: Search by name, address, category, code or coordinates and check wh
 
 Type in the search bar and choose a suggestion to open the [place panel](./places.md). Check the town and street if several results share a name. Pressing Enter can open a clear match or search the area for branches of a chain.
 
+Matching [saved places](./saved-places.md) already on this device, labels, recent destinations and past searches can appear while the map is still waiting for suggestions. Choose a recent destination to return to its pin. Choose a past search to run it again. These suggestions work with AI search turned off.
+
+As you type, the map asks providers for suggestions and cancels outdated requests when you edit the text. If suggestions do not give a clear match, pressing Enter can request a full address lookup.
+
 ## What you can search for
 
 | Try                                  | What to expect                                                                                 |
@@ -17,7 +21,7 @@ Type in the search bar and choose a suggestion to open the [place panel](./place
 | A station, stop code or airport code | Matches from available transit and airport sources. Check the full name as codes can overlap.  |
 | **Home**, **Work** or a custom label | Your [labeled places](./saved-places.md) when signed in.                                       |
 
-<span id="keeping-distinct-places-in-the-list" />Missing opening hours, addresses or category tags can leave places out. For more results, try a simpler term, move the map closer or remove a filter. A chain may have several nearby branches, and a station and its entrance can appear separately.
+<span id="keeping-distinct-places-in-the-list" />In category results, **Open now** hides places known to be closed. If the hours are unconfirmed, check with the place before you go. Missing addresses or category tags can leave places out. For more results, try a simpler term, move the map closer or remove a filter. A chain may have several nearby branches, and a station and its entrance can appear separately.
 
 ## Search in a sentence {/* #natural-language-search */}
 
@@ -44,8 +48,8 @@ If permission was denied, check the microphone setting and, on iOS, speech recog
 
 ## Clear recent searches
 
-Search history is on by default on this device. Focus the empty search box and choose **Recent searches → Clear history**. To clear the list and stop adding searches, turn off **Settings → Search history**. If you also enabled [recent map data](./offline-maps.md#recent-map-data), clear that cache separately.
+Search history is on by default. Recent destinations and search terms stay on this device. Focus the empty search box and choose **Recent searches → Clear history**. To clear the list and stop adding searches, turn off **Settings → Search history**. If you also enabled [recent map data](./offline-maps.md#recent-map-data), clear that cache separately.
 
 ## When names fail but coordinates work
 
-Name search needs a configured provider. A map that displays streets can still lack address search. If every name fails, tell the operator which area and query you tried. Operators can [check credentials and provider order](../guides/geocoders.md).
+Finding new places by name needs a configured provider. A map that displays streets can still lack address search. If every name fails, tell the operator which area and query you tried. Operators can [check credentials and provider order](../guides/geocoders.md).
