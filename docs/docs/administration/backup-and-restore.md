@@ -103,7 +103,7 @@ To change the schedule, edit the existing `infra/docker/.env` as the deployment 
 | `BACKUPS_KEEP_OFF_HOST`    | `14`    | Keep 1 to 1,000 daily copies on the [off-host target](#off-host-copies-and-encryption).                                                     |
 | `BACKUPS_VERIFY_WEEKLY`    | `true`  | [Test the database](#test-the-database) from the newest eligible local instance backup once a week. Set to `false` to skip automatic tests. |
 
-The timer reads the file on each invocation and refuses an invalid value before it changes anything. Pause it before making changes if a backup would interrupt service. Lowering `BACKUPS_KEEP_LOCAL` deletes older local backups on the next check. Lowering `BACKUPS_KEEP_OFF_HOST` can delete older copies on the next off-host retention run. From the instance directory, [apply the host settings](../install/configuration.md#settings-and-their-variables) with `openmapx services start api`. A restart keeps the old environment. Check the values and the next run in **System → Backups**.
+The timer checks the file after recovering any interrupted archive. An invalid value blocks scheduled backups, retention and restore tests. Pause it before making changes if a backup would interrupt service. Lowering `BACKUPS_KEEP_LOCAL` deletes older local backups on the next check. Lowering `BACKUPS_KEEP_OFF_HOST` can delete older copies on the next off-host retention run. From the instance directory, [apply the host settings](../install/configuration.md#settings-and-their-variables) with `openmapx services start api`. A restart keeps the old environment. Check the values and the next run in **System → Backups**.
 
 A new instance waits for the first scheduled time at or after database setup. After downtime, OpenMapX catches up only the most recent missed backup. Restarting the API, creating the first account or deleting an account does not change the setup time.
 
@@ -151,9 +151,9 @@ If you use cron instead, add this line to the deployment account’s crontab. Ad
 */5 * * * * cd /home/openmapx/openmapx && /usr/local/bin/openmapx backup run-due
 ```
 
-After the first due time, check **System → Backups** for the completed backup and [verify it](#creating-a-backup). For systemd logs, run `sudo journalctl -u openmapx-backup.service`. A successful timer invocation can mean there was nothing due. The command defers all its work for a busy store, a stopped database, an open update or a restore in progress. Resolve a persistent conflict with `openmapx control status` and check `openmapx services status` before restarting any service.
+After the first due time, check **System → Backups** for the completed backup and [verify it](#creating-a-backup). For systemd logs, run `sudo journalctl -u openmapx-backup.service`. A successful timer invocation can mean there was nothing due. The command defers work for a busy store, an open update or a restore in progress. A stopped database defers the daily backup, retention and restore test. Resolve a persistent conflict with `openmapx control status` and check `openmapx services status` before restarting any service.
 
-The host records one attempt per scheduled time. After an interruption, let the next check inspect the recorded attempt, or run `openmapx backup run-due` yourself. If a service lease remains, first [check the interrupted operation](../install/upgrading.md#operations-whose-outcome-is-unknown). A failed attempt is not retried that day. Inspect any existing backup under that name and [take a manual backup](#creating-a-backup) if necessary.
+The host records one attempt per scheduled time. After an interruption, let the next check [recover the service](#listing-and-inspecting-backups) and inspect the recorded attempt, or run `openmapx backup run-due` yourself. A failed attempt is not retried that day. Inspect any existing backup under that name and [take a manual backup](#creating-a-backup) if necessary.
 
 ### Count retention
 
@@ -180,7 +180,7 @@ To inspect the impact, run `openmapx backup list --json` on the host and check t
 Use `openmapx backup list --json` for inventory. Investigate **Needs attention** if you have no recent restorable instance backup, a failed test, or a copy or prune failure.
 
 - **Busy or insufficient space**. Wait for the named job and check free space. Creation reserves roughly 1.2 times the latest backup of the same scope above the critical reserve. The store refuses new backups at 512 snapshots or more than 530 total entries. Check for manual backups and import leftovers.
-- **Interrupted creation**. Inspect service status and the backup list before retrying. A complete backup can survive a failed restart. A partial directory can remain if cleanup failed. Check that the helper bearing the `openmapx.backup-writer` label has stopped before removing partial files. Preserve the source volume.
+- **Interrupted creation**. After an interrupted archive, the next `openmapx backup create` or timer check restarts only the service the backup stopped. To recover now, run `openmapx backup run-due`. This also runs any scheduled work that is due. Check `openmapx services status` and the backup list. If a lease remains, [check the interrupted operation](../install/upgrading.md#operations-whose-outcome-is-unknown). A complete backup or a partial directory can remain. Check that the helper bearing the `openmapx.backup-writer` label has stopped before removing partial files. Preserve the source volume.
 - **Corrupt**. Check the manifest, missing files and permissions. Never restore an unverified replacement.
 - **Foreign or incompatible keys**. Check the originating instance ID, host key files and their permissions. Such imports still expire, but do not count toward local backup health, replacements or weekly tests. You can test them manually. Managed off-host copying requires a matching identity and both readable matching keys.
 

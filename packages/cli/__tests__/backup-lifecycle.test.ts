@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import filesystem, {
   chmodSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -36,6 +37,7 @@ import {
   tarVolumeToFile,
 } from "../src/commands/backup-processes";
 import { readBackupManifest } from "../src/lib/backup-common";
+import { hostLeases, runDueBackup } from "../src/lib/backup-schedule";
 import { databaseClientExec } from "../src/lib/database-session";
 import { currentHostLease, withHostTargets } from "../src/lib/host-effect";
 import { copyFormatOneFixture, formatOneManifest } from "./helpers/backup-manifest";
@@ -394,6 +396,66 @@ it("dumps first, then stops, archives and starts each tar service before the nex
   ]);
   expect(held()).toEqual([]);
 });
+
+it.each([true, false])(
+  "recovers an interrupted archive before the next backup or timer check (running=%s)",
+  async (initial) => {
+    dumpAndTwoTarServices();
+    const normal = vi.mocked(execa).getMockImplementation();
+    if (!normal) throw Error("Missing Docker fixture");
+    const running = new Set(initial ? ["dawarich"] : []);
+    vi.mocked(execa).mockImplementation(((cmd: string, args: string[], options: unknown) => {
+      if (args.includes("ps"))
+        return Promise.resolve({
+          exitCode: 0,
+          stdout: JSON.stringify([...running].map((Service) => ({ Service, State: "running" }))),
+          stderr: "",
+        });
+      if (args.includes("stop")) running.delete(args.at(-1) ?? "");
+      if (args.includes("start")) running.add(args.at(-1) ?? "");
+      return Reflect.apply(normal, undefined, [cmd, args, options]);
+    }) as never);
+
+    const state = join(infraDir(), "state");
+    const snapshot = join(root, "crash");
+    vi.mocked(tarVolumeToFile).mockImplementationOnce(async () => {
+      expect(running.size).toBe(0);
+      expect(events).toEqual(initial ? ["stop:dawarich"] : []);
+      cpSync(state, snapshot, { recursive: true });
+      throw Error("interrupted");
+    });
+    const locked = <T>(run: () => Promise<T>) => coreServices.withBackupStoreLock(infraDir(), run);
+    mkdirSync(join(infraDir(), "backups"), { recursive: true });
+    await expect(
+      locked(() => createBackup({ name: "lost", serviceIds: ["dawarich", "traefik"] })),
+    ).rejects.toThrow("interrupted");
+
+    // Replay the disk and Docker state at SIGKILL, before the in-process restart.
+    for (const manual of [true, false]) {
+      cpSync(snapshot, state, { recursive: true });
+      running.clear();
+      steps.length = 0;
+      expect(hostLeases(infraDir())).toBe("busy");
+      if (manual) {
+        await locked(() => createBackup({ name: "next", serviceIds: ["traefik"] }));
+      } else {
+        // The timer can recover even when the stopped database defers the daily slot.
+        await runDueBackup(root, {
+          create: createBackup,
+          discover: discoverBackupableServices,
+          remove: vi.fn(),
+          restoreTest: async () => null,
+        });
+      }
+      expect(steps).toEqual([
+        ...(initial ? ["start:dawarich[dawarich]"] : []),
+        ...(manual ? ["archive:traefik[traefik]"] : []),
+      ]);
+      expect([...running]).toEqual(initial ? ["dawarich"] : []);
+      expect(held()).toEqual([]);
+    }
+  },
+);
 
 it("restarts the failed service while still holding its lease and stops no other", async () => {
   dumpAndTwoTarServices();

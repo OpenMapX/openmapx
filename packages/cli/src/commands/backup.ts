@@ -66,7 +66,13 @@ import {
   runRestoreTest,
   withRestoreTestLock,
 } from "../lib/backup-restore-test";
-import { runDueBackup } from "../lib/backup-schedule";
+import { recoverBackupUnderLock, runDueBackup } from "../lib/backup-schedule";
+import {
+  backupIntent,
+  forgetBackupService,
+  recordBackupService,
+  recoverBackupServices,
+} from "../lib/backup-service";
 import { completeCliCommand } from "../lib/control-context";
 import { assertCliExecutionAvailable, cliProcessOptions } from "../lib/execution-deadline";
 import { currentHostLease, withHostTargets, withServiceLease } from "../lib/host-effect";
@@ -476,6 +482,8 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
   const infraDir = repoPaths(opts.rootDir).infraDir;
   const refusal = openUpdateRefusal(infraDir, "backup create");
   if (refusal) throw new BackupPreflightError(refusal);
+  if (!hostUpdate && !opts.underExtensionLease && !(await recoverBackupUnderLock(infraDir)))
+    throw new BackupPreflightError("Cannot recover the interrupted backup during maintenance");
   const scope: BackupScope = opts.serviceIds ? "services" : "instance";
   // Validate policy before creating files or stopping services.
   const retentionDays = backupRetentionDays(infraDir);
@@ -747,6 +755,7 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
         try {
           const running = await listRunningServices(ctx);
           assertForward();
+          if (!opts.underExtensionLease) recordBackupService(infraDir, name, svc.id, running);
           if (running.has(svc.id)) {
             log.dim(`  stopping ${svc.id}…`);
             // A refused/lost stop acknowledgement may still have stopped it.
@@ -824,6 +833,7 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
           },
           archiveService,
         );
+        forgetBackupService(infraDir);
       }
     }
 
@@ -950,13 +960,17 @@ export async function prepareExtensionBackup(
   const services = extensionBackupServiceIds(registry.enabled(), id);
   const options = extensionBackupOptions(id, services);
   const held = currentHostLease();
-  if (!options.serviceIds.every((service) => held?.targets.includes(service)))
+  if (!held || !options.serviceIds.every((service) => held.targets.includes(service)))
     throw new BackupPreflightError("Missing extension backup lease");
   const { infraDir } = repoPaths();
-  pending.runningBefore = [...(await listRunningServices(ctxFromRepo()))].filter((service) =>
-    held?.targets.includes(service),
+  const intent = backupIntent(
+    options.name,
+    services,
+    await listRunningServices(ctxFromRepo()),
+    held.targets,
   );
-  pending.backup = { name: options.name, services, complete: false };
+  pending.runningBefore = intent.runningBefore;
+  pending.backup = intent.backup;
   if (publishIntent) await publishIntent();
   else coreServices.writeExtensionRecord(infraDir, record);
   await createBackup({ ...options, underExtensionLease: true });
@@ -970,16 +984,7 @@ export async function recoverExtensionBackup(id: string) {
   const record = coreServices.readExtensionRecord(infraDir, id);
   const pending = record?.pending;
   if (!record?.previous || !pending?.backup || pending.backup.complete) return false;
-  const ctx = ctxFromRepo();
-  const running = await listRunningServices(ctx);
-  for (const service of pending.backup.services) {
-    if (!pending.runningBefore.includes(service) || running.has(service)) continue;
-    if (!currentHostLease()?.targets.includes(service))
-      throw new Error("Missing extension recovery lease");
-    await dockerCompose(ctx, ["start", service]);
-    if (!(await listRunningServices(ctx)).has(service))
-      throw new Error("Extension backup target did not restart");
-  }
+  await recoverBackupServices(ctxFromRepo(), pending);
   coreServices.writeExtensionRecord(infraDir, {
     ...record,
     next: record.previous,
