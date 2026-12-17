@@ -520,11 +520,12 @@ function lookupValues(file: string, name: string): string[] {
 }
 
 const DERIVED_ACTIONS: Record<string, (file: string) => string[]> = {
-  // The host handles resolve, preview, reconcile, install and update separately before change().
+  // The host handles resolve, preview, preflight, reconcile, install and update separately before change().
   "apps/api/src/services/extension-host-admission.ts `extension.${request.action}` as const": () =>
     zodLiterals(hostExtensionRequestSchema, "action")
       .filter(
-        (action) => !["resolve", "preview", "reconcile", "install", "update"].includes(action),
+        (action) =>
+          !["resolve", "preview", "preflight", "reconcile", "install", "update"].includes(action),
       )
       .map((action) => `extension.${action}`),
   "apps/api/src/services/extension-host-reconcile.ts HOST_AUDIT[action]": (file) =>
