@@ -5,7 +5,9 @@ import {
   hashDataFile,
   inspectDataFile,
   osmArtifactId,
+  osmBuildSource,
   sameDataFile,
+  tryReadOsmPbfHeader,
 } from "@openmapx/core/build-artifacts";
 import {
   compareServiceBuildOrder,
@@ -15,6 +17,7 @@ import {
 } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import {
+  appliedOsrmImage,
   BUILD_ARTIFACTS,
   type BuildRecord,
   buildProvenance,
@@ -135,7 +138,7 @@ function requireService(registry: coreServices.ServiceRegistry, id: string): Loa
 
 const BUILT_IN_SERVICE_BUILD_HANDLERS: Record<string, ServiceBuildHandler> = {
   async osrm({ rootDir, region, service }) {
-    const image = serviceImage(service);
+    const image = appliedOsrmImage(repoPaths(rootDir).infraDir) ?? serviceImage(service);
     log.info(`Building OSRM graph with ${image}`);
     const result = await buildOsrmGraph({ rootDir, region, image });
     // A skipped build keeps the record of the build that actually wrote it.
@@ -216,7 +219,7 @@ async function recordBuild(
 ): Promise<void> {
   assertCliExecutionAvailable();
   await assertCliControlForward();
-  const provenance = await buildProvenance(rootDir);
+  const provenance = await buildProvenance(rootDir, { strictRelease: serviceId === "osrm" });
   assertCliExecutionAvailable();
   await assertCliControlForward();
   const record: BuildRecord = {
@@ -263,11 +266,22 @@ async function recordBuild(
     sourceFingerprints = [
       { id: osmArtifactId(basename(input.path)), sha256, sizeBytes: evidence.sizeBytes },
     ];
+  const header = serviceId === "osrm" ? tryReadOsmPbfHeader(input.path) : undefined;
   const version2 = await capturePreparedBuildEvidence({
     dataRoot,
     record: {
       ...record,
       schemaVersion: 2,
+      ...(header && {
+        bbox: header.bbox,
+        sources: header.timestamp ? [osmBuildSource(header.timestamp)] : undefined,
+        // The MLD builder and server share an image. Pin the graph to that exact build.
+        formatVersion: artifact.runtimeImages.osrm,
+        publisher: {
+          instance: coreServices.ensureInstanceId(repoPaths(rootDir).infraDir),
+          release: provenance.release ?? "local",
+        },
+      }),
       sourceFingerprints,
       artifactFingerprint: "0".repeat(64),
     },

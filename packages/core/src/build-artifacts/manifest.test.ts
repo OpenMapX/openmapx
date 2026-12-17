@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { artifactFingerprint, parseBundleManifest } from "./manifest";
+import {
+  artifactFingerprint,
+  buildRecordSchema,
+  osmBuildSource,
+  osrmTransferMetadata,
+  parseBundleManifest,
+} from "./manifest";
 
 const manifest = {
   schemaVersion: 1,
@@ -12,6 +18,37 @@ const manifest = {
   files: [],
 };
 describe("manifest shape and immutable content identity", () => {
+  it("round-trips OSRM transfer evidence and requires the product's OSM credit", () => {
+    const local = {
+      schemaVersion: 2,
+      service: "osrm",
+      builtAt: manifest.builtAt,
+      runtimeImages: manifest.runtimeImages,
+      toolImages: {},
+      sourceFingerprints: [{ id: "pbf", sha256: "a".repeat(64), sizeBytes: 4 }],
+      artifactFingerprint: artifactFingerprint([]),
+    };
+    const source = osmBuildSource("2026-10-01T00:00:00.000Z");
+    const metadata = {
+      sources: [source],
+      bbox: [-3, 40, 1, 44],
+      formatVersion: "image:1",
+      requiredBytes: 42,
+      publisher: { instance: "3a64fe2c-0364-4a14-85f9-ab2794335d7a", release: "abc123-1-1" },
+    };
+    const record = { ...local, ...metadata };
+    expect(
+      osrmTransferMetadata(buildRecordSchema.parse(JSON.parse(JSON.stringify(record)))),
+    ).toEqual(metadata);
+    expect(() => osrmTransferMetadata(buildRecordSchema.parse(local))).toThrow(
+      /Missing OSRM transfer metadata/,
+    );
+    expect(() =>
+      osrmTransferMetadata(
+        buildRecordSchema.parse({ ...record, sources: [{ ...source, licence: "CC0-1.0" }] }),
+      ),
+    ).toThrow(/source credit/);
+  });
   it("preserves v1 provenance without inventing source hashes", () => {
     const m = parseBundleManifest(
       JSON.stringify({ ...manifest, sourcePbf: { name: "source.pbf", sizeBytes: 1 } }),

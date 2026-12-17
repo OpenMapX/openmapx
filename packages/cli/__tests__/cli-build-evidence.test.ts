@@ -41,7 +41,12 @@ it("records the actual default builder's source hash and local output evidence",
         container: { image: "example.test/osrm", tag: "1" },
       }),
     );
-    writeFileSync(join(root, "infra/docker/data/osm/europe-germany.osm.pbf"), "source fixture");
+    // Raw OSMHeader with zigzag nanodegrees (-1, 2, 4, -3) and replication second 1.
+    const pbf = Buffer.from(
+      "0000000d0a094f534d486561646572181f0a1d0a1808ffa7d6b9071080d0acf30e1880a0d9e61d20fff782ad16800201",
+      "hex",
+    );
+    writeFileSync(join(root, "infra/docker/data/osm/europe-germany.osm.pbf"), pbf);
     const { buildServices } = await import("../src/lib/service-builds");
     await buildServices({
       rootDir: root,
@@ -58,7 +63,21 @@ it("records the actual default builder's source hash and local output evidence",
     expect(record).toMatchObject({
       schemaVersion: 2,
       service: "osrm",
-      sourceFingerprints: [{ sha256: createHash("sha256").update("source fixture").digest("hex") }],
+      bbox: [-1, -3, 2, 4],
+      sources: [
+        {
+          id: "openstreetmap",
+          licence: "ODbL-1.0",
+          attribution: "© OpenStreetMap contributors",
+          url: "https://www.openstreetmap.org/copyright",
+          dataTimestamp: "1970-01-01T00:00:01.000Z",
+        },
+      ],
+      publisher: { instance: expect.any(String), release: "local" },
+      formatVersion: record.runtimeImages.osrm,
+      requiredBytes:
+        2 * evidence.files.reduce((sum: number, f: { sizeBytes: number }) => sum + f.sizeBytes, 0),
+      sourceFingerprints: [{ sha256: createHash("sha256").update(pbf).digest("hex") }],
     });
     expect(evidence.record).toEqual(record);
     expect(evidence.files.map((f: { path: string }) => f.path)).toContain(

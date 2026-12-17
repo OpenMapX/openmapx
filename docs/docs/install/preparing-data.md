@@ -79,21 +79,29 @@ On the host, run `openmapx data generate-api-keys`. It adds missing keys to `inf
 
 ## Building on another host
 
-Move prepared data between instances with host commands. Use matching releases and runtime images and stop all consumers on both hosts. Build and export on the larger host. Export works on a build that is already linked into its consumers.
+To move an OSRM driving graph, select OSRM and apply the configuration on both instances. Use the same pinned OSRM image and stop OSRM on both hosts. On the build host, use an OpenStreetMap extract that includes a replication timestamp and bounding box, such as a Geofabrik download. Rebuild older graphs before exporting them. The graph can stay linked into its consumer.
 
 ```bash
 openmapx services build osrm --region europe/monaco
 openmapx data export osrm monaco.tar
 ```
 
-Transfer `monaco.tar` to the serving instance directory. With Data Manager running and consumers stopped, run `openmapx data import monaco.tar`, then start the consumers named in its output. Import uses the current configuration without pulling images or starting consumers.
+Transfer `monaco.tar` to the serving instance directory. Send the SHA-256 printed by export through a separate trusted channel. The publisher ID and release in the bundle describe who built it. They are unsigned, so anyone who can replace the bundle can change those fields too.
 
-Import refuses the bundle before anything changes when:
+On the serving host, keep Data Manager running and OSRM stopped. Replace `<hex>` with the 64 hexadecimal digits you received separately.
 
-- a file is truncated, altered, added or missing compared with the checksummed manifest;
-- the bundle was built for different runtime images than this host uses;
-- a consumer is running;
-- the data filesystem has less free space than the unpacked bundle plus a small margin. The command names both sizes.
+```bash
+openmapx data import monaco.tar --sha256 <hex>
+```
+
+Review the publisher instance and release (`local` for a checkout without a pinned release), OpenStreetMap credit and data time, geographic bounds, graph format, space requirement and SHA-256. Type `yes` to publish, then run `openmapx services start osrm`. Import applies the current configuration without pulling images or starting consumers. For unattended imports or a bundle read from standard input (`-`), pass `--yes` with `--sha256`. Without `--sha256`, you must compare the displayed digest yourself before confirming.
+
+Import leaves both the current and previous generations in place if any of these checks fail.
+
+- The supplied SHA-256 must match the complete bundle. The files must match the checksummed manifest.
+- The graph must include the transfer metadata and match the OSRM image in the applied configuration. This exact image pin identifies the graph format.
+- Consumers must be stopped.
+- The data filesystem needs free space for twice the unpacked graph size (the graph and one retained generation) plus 64 MiB. Other services need the unpacked bundle size plus 64 MiB.
 
 ### Keep and restore the previous data
 

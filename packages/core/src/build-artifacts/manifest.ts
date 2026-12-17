@@ -1,5 +1,8 @@
+import { isDeepStrictEqual } from "node:util";
+import { OPENSTREETMAP_ATTRIBUTION } from "@openmapx/mobility-core/attribution";
 import { z } from "zod";
 import { ServiceRegistry } from "../services/registry";
+import { RELEASE_ID_PATTERN } from "../services/release-manifest";
 import { serviceContainerImageReference } from "../services/types";
 import { artifactFingerprint, safeArtifactPath } from "./artifact-path";
 import { portableMotisRecipeSchema } from "./motis-portable";
@@ -44,7 +47,9 @@ export interface BuildRecord {
   runtimeImages: Record<string, string>;
   toolImages: Record<string, string>;
 }
-export interface BuildRecordV2 extends Omit<BuildRecord, "schemaVersion"> {
+export interface BuildRecordV2
+  extends Omit<BuildRecord, "schemaVersion">,
+    Partial<z.infer<typeof transferMetadata>> {
   schemaVersion: 2;
   sourceFingerprints: Array<{ id: string; sha256: string; sizeBytes: number }>;
   artifactFingerprint: string;
@@ -76,7 +81,56 @@ const common = {
   runtimeImages: images,
   toolImages: images,
 };
+const longitude = z.number().min(-180).max(180);
+const latitude = z.number().min(-90).max(90);
+const transferMetadata = z.object({
+  sources: z
+    .array(
+      z.strictObject({
+        id: string,
+        licence: string,
+        attribution: string,
+        url: z.url(),
+        dataTimestamp: z.iso.datetime(),
+      }),
+    )
+    .min(1)
+    .max(256),
+  bbox: z
+    .tuple([longitude, latitude, longitude, latitude])
+    .refine(([west, south, east, north]) => west < east && south < north),
+  formatVersion: string,
+  requiredBytes: size.positive(),
+  publisher: z.strictObject({ instance: z.uuid(), release: z.string().regex(RELEASE_ID_PATTERN) }),
+});
+
+/** The same data credit a locally built graph carries in the product. */
+export function osmBuildSource(dataTimestamp: string) {
+  const { sourceId, name, url, licensing } = OPENSTREETMAP_ATTRIBUTION;
+  const licence = licensing?.bindings.find((binding) => binding.scope === "data")?.license;
+  if (!url || licence?.kind !== "spdx") throw Error("Missing OpenStreetMap data credit");
+  return { id: sourceId, licence: licence.expression, attribution: name, url, dataTimestamp };
+}
+
+/** Local builds can lack a PBF timestamp or bounds. Only complete records travel. */
+export function osrmTransferMetadata(record: BuildRecord | BuildRecordV2) {
+  const parsed = transferMetadata.safeParse(record);
+  if (record.schemaVersion !== 2 || !parsed.success || record.sourceFingerprints.length !== 1)
+    throw Error(
+      "Missing OSRM transfer metadata. Rebuild from an OSM extract with a replication timestamp and bounding box.",
+    );
+  const [source] = parsed.data.sources;
+  if (
+    !source ||
+    parsed.data.sources.length !== 1 ||
+    !isDeepStrictEqual(source, osmBuildSource(source.dataTimestamp))
+  )
+    throw Error("OSRM source credit does not match OpenStreetMap");
+  return parsed.data;
+}
+
 const v2 = {
+  ...transferMetadata.partial().shape,
   sourceFingerprints: z.array(z.strictObject({ id: string, sha256: digest, sizeBytes: size })),
   artifactFingerprint: digest,
   credentialRequirements: z.array(string).optional(),
@@ -130,6 +184,12 @@ export function parseBundleManifest(text: string): BundleManifest {
       new Set(m.credentialRequirements).size !== (m.credentialRequirements?.length ?? 0)
     )
       throw Error("Duplicate source or credential ID");
+    if (
+      m.service === "osrm" &&
+      m.requiredBytes !== undefined &&
+      m.requiredBytes !== 2 * m.files.reduce((total, file) => total + file.sizeBytes, 0)
+    )
+      throw Error("OSRM space requirement differs from the graph size and one retained generation");
     if (m.artifactFingerprint !== artifactFingerprint(m.files))
       throw Error("Bundle artifact fingerprint failed verification");
     if ((m.runtimeMaterialization || m.credentialRequirements) && m.service !== "motis")

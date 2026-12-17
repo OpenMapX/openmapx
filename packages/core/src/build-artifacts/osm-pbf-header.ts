@@ -9,6 +9,8 @@ import { inflateSync } from "node:zlib";
 export interface OsmPbfHeader {
   /** ISO time the data is current to (`osmosis_replication_timestamp`). */
   timestamp?: string;
+  /** West, south, east and north in degrees. */
+  bbox?: [number, number, number, number];
   /** The diff feed that continues this file (`osmosis_replication_base_url`), https only. */
   replicationUrl?: string;
 }
@@ -112,7 +114,7 @@ function headerBlockBytes(blob: Uint8Array): Uint8Array {
 }
 
 /**
- * Read the replication timestamp and diff feed from an OSM PBF's header
+ * Read the bounds, replication timestamp and diff feed from an OSM PBF's header
  * block, the file's first blob. Only that blob is read, so this is cheap on
  * a planet file. Throws when the file does not start with a header block.
  */
@@ -135,7 +137,31 @@ export function readOsmPbfHeader(path: string): OsmPbfHeader {
 
   const header: OsmPbfHeader = {};
   for (const field of fields(block)) {
-    if (field.number === 32 && typeof field.value === "number" && field.value > 0) {
+    if (field.number === 1 && field.value instanceof Uint8Array) {
+      // HeaderBBox stores left, right, top, bottom as zigzag sint64 nanodegrees.
+      const bounds = new Map<number, number>();
+      for (const { number, value } of fields(field.value)) {
+        if (typeof value !== "number") continue;
+        bounds.set(number, (value % 2 ? -(value + 1) : value) / 2e9);
+      }
+      const west = bounds.get(1),
+        east = bounds.get(2),
+        north = bounds.get(3),
+        south = bounds.get(4);
+      if (
+        west !== undefined &&
+        east !== undefined &&
+        north !== undefined &&
+        south !== undefined &&
+        -180 <= west &&
+        west < east &&
+        east <= 180 &&
+        -90 <= south &&
+        south < north &&
+        north <= 90
+      )
+        header.bbox = [west, south, east, north];
+    } else if (field.number === 32 && typeof field.value === "number" && field.value > 0) {
       const at = new Date(field.value * 1000);
       if (!Number.isNaN(at.getTime())) header.timestamp = at.toISOString();
     } else if (field.number === 34) {
