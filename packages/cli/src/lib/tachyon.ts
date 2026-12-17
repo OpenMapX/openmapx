@@ -1,0 +1,192 @@
+import {
+  chmodSync,
+  closeSync,
+  linkSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readSync,
+  renameSync,
+  rmSync,
+} from "node:fs";
+import { join } from "node:path";
+import { z } from "zod";
+import { assertCliExecutionAvailable } from "./execution-deadline";
+import { openUpdateRefusal } from "./open-update-guard";
+import { formatBytes, log } from "./output";
+import { sha256File } from "./sha256-file";
+import { downloadTachyonIndex, tachyonCatalog } from "./tachyon-registry";
+
+const codePattern = /^(?:[a-z]{2}|world)$/;
+// Keep in sync with the conditional register credits on the Tachyon source.
+// A new supplier requires a terms and attribution review before installation.
+const registers: Record<string, RegExp> = {
+  at: /^Österreichisches Adressregister, BEV \(CC BY 4\.0\)(?:, [0-9.-]+)?$/,
+  be: /^BeST Address, BOSA \/ Regions of Belgium \(Open Data \/ CC0\)$/,
+  ch: /^Amtliches Gebäudeadressverzeichnis, swisstopo \(Open Data\)$/,
+  cz: /^RÚIAN Address Register, ČÚZK \(Open Data\)$/,
+  fr: /^Base Adresse Nationale, IGN\/Etalab \(Licence Ouverte 2\.0\)$/,
+  lu: /^BD-Adresses \(CACLR\), ACT Luxembourg \(CC0\)$/,
+};
+
+function regular(path: string) {
+  const file = lstatSync(path, { throwIfNoEntry: false });
+  if (file && !file.isFile()) throw Error(`Expected a regular file at ${path}`);
+  return file;
+}
+
+// Read only the bounded JSON Meta section shared by v3 and v4. Tachyon
+// validates the search tables itself on reload and keeps its last good mapping.
+function inspect(path: string, code: string) {
+  if (!regular(path)) throw Error(`Missing index: ${path}`);
+  const fd = openSync(path, "r");
+  try {
+    function read(offset: number, length: number) {
+      const buf = Buffer.alloc(length);
+      if (readSync(fd, buf, 0, length, offset) !== length) throw Error(`Truncated index: ${path}`);
+      return buf;
+    }
+    const header = read(0, 16);
+    const version = header.readUInt8(7);
+    const count = Number(header.readBigUInt64LE(8));
+    if (header.toString("utf8", 0, 7) !== "TACHYON" || ![3, 4].includes(version) || count > 128)
+      throw Error(`Unsupported index: ${path}`);
+    const sections = read(16, count * 24);
+    for (let i = 0; i < sections.length; i += 24) {
+      if (sections.readBigUInt64LE(i) !== 1n) continue;
+      const offset = Number(sections.readBigUInt64LE(i + 8));
+      const size = Number(sections.readBigUInt64LE(i + 16));
+      if (!Number.isSafeInteger(offset) || size > 4 * 1024 * 1024) break;
+      const meta = z
+        .object({
+          cc: z.literal(code),
+          entries: z.int().positive(),
+          data_date: z.string().regex(/^(?:\d{4}-\d{2}-\d{2})?$/),
+          sources: z.array(z.string()),
+          rev: z.number().optional(),
+        })
+        .parse(JSON.parse(read(offset, size).toString()));
+      if (version === 4 && meta.rev !== 1 && meta.rev !== 2)
+        throw Error(`Unsupported v4 layout in ${path}`);
+      return { ...meta, version };
+    }
+    throw Error(`Missing or oversized index metadata: ${path}`);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+export function tachyonStatus(infraDir: string) {
+  const dir = join(infraDir, "data", "tachyon");
+  const files = lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()
+    ? readdirSync(dir)
+        .filter((file) => file.endsWith(".idx") || file.endsWith(".idx.previous"))
+        .sort()
+    : [];
+  if (!files.length) log.info("No Tachyon indexes on disk.");
+  let failed = false;
+  for (const file of files) {
+    const code = file.split(".")[0];
+    if (!code || !codePattern.test(code)) continue;
+    try {
+      const meta = inspect(join(dir, file), code);
+      log.info(
+        `${file}  v${meta.version}  ${meta.data_date || "undated"}  ${meta.entries} entries  ${JSON.stringify(meta.sources)}`,
+      );
+    } catch (error) {
+      log.err(`${file}: ${(error as Error).message}`);
+      failed = true;
+    }
+  }
+  return !failed;
+}
+
+export async function changeTachyon(
+  infraDir: string,
+  action: "download" | "rollback",
+  requested: string[],
+) {
+  const codes = [...new Set(requested.map((code) => code.toLowerCase()))];
+  if (!codes.length || codes.some((code) => !codePattern.test(code)))
+    throw Error("Use two-letter country codes or world");
+  const root = join(infraDir, "data");
+  const dir = join(root, "tachyon");
+  for (const path of [root, dir]) {
+    const stat = lstatSync(path, { throwIfNoEntry: false });
+    if (!stat) {
+      mkdirSync(path, { mode: 0o755 });
+      chmodSync(path, 0o755);
+    } else if (!stat.isDirectory()) throw Error(`Expected a directory at ${path}`);
+  }
+  // An exclusive, same-filesystem staging directory serializes host writers.
+  const stage = join(dir, ".update");
+  mkdirSync(stage, { mode: 0o700 });
+  let keepStage = false;
+  try {
+    const pending: string[] = [];
+    if (action === "download") {
+      for (const index of await tachyonCatalog(codes)) {
+        const active = join(dir, index.name);
+        const current = regular(active);
+        if (current?.size === index.bytes && (await sha256File(active)) === index.sha256) {
+          log.info(`${index.name} is current (${index.date})`);
+          continue;
+        }
+        const path = join(stage, index.name);
+        log.info(`Downloading ${index.name} (${formatBytes(index.bytes)}, ${index.date})`);
+        await downloadTachyonIndex(index, path);
+        const meta = inspect(path, index.code);
+        if (meta.version !== 4 || meta.rev !== 2 || meta.data_date !== index.date)
+          throw Error(`Unexpected format or date for ${index.name}`);
+        if (
+          !meta.sources.includes("OpenStreetMap (ODbL) via a Photon dump") ||
+          meta.sources.some(
+            (s) =>
+              s !== "OpenStreetMap (ODbL) via a Photon dump" && !registers[index.code]?.test(s),
+          )
+        )
+          throw Error(
+            `Unrecognized Tachyon sources for ${index.name}. Build from a Photon dump instead.`,
+          );
+        chmodSync(path, 0o644);
+        if (current) linkSync(active, join(stage, `${index.name}.previous`));
+        regular(`${active}.previous`);
+        pending.push(index.name);
+      }
+    } else {
+      for (const code of codes) {
+        const name = `${code}.idx`;
+        regular(join(dir, name));
+        inspect(join(dir, `${name}.previous`), code);
+        pending.push(name);
+      }
+    }
+    if (!pending.length) return;
+    assertCliExecutionAvailable();
+    const refusal = openUpdateRefusal(infraDir, `data tachyon ${action}`);
+    if (refusal) throw Error(refusal);
+    // All downloads verified before changing any live path. Each rename
+    // replaces one whole file without writing through an existing mmap.
+    for (const name of pending) {
+      const live = join(dir, name);
+      const backup = `${live}.previous`;
+      const staged = join(stage, name);
+      if (action === "rollback") renameSync(backup, live);
+      else {
+        const replacing = regular(`${staged}.previous`);
+        renameSync(staged, live);
+        // Keep both generations recoverable if saving the backup fails.
+        if (replacing) {
+          keepStage = true;
+          renameSync(`${staged}.previous`, backup);
+          keepStage = false;
+        }
+      }
+      log.ok(`Installed ${name}`);
+    }
+    log.info("Check /health for loaded dates and reloadFailed after the next 30-second scan.");
+  } finally {
+    if (!keepStage) rmSync(stage, { recursive: true, force: true });
+  }
+}

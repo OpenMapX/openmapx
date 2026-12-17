@@ -14,12 +14,20 @@
   },
   "container": {
     "image": "ghcr.io/marselnenaj/tachyon",
-    "tag": "0.1.29",
-    "digest": "sha256:793a4223b1f2f142f994b7e2e0c27fa5222a5650da5e7e27d2aa2d8624f89a2a",
+    "tag": "0.2.6",
+    "digest": "sha256:2009bed12d1a44afde3aa814675af2a521158ca3cc3794dee245a8dac08e4dd4",
     "expose": [8789],
     "memory": "2g",
     "restart": "unless-stopped",
-    "capDrop": ["ALL"]
+    "capDrop": ["ALL"],
+    "healthcheck": {
+      "type": "exec",
+      "command": ["/tachyon", "healthcheck"],
+      "interval": "30s",
+      "timeout": "3s",
+      "startPeriod": "30s",
+      "retries": 3
+    }
   },
   "provides": ["geocoder"],
   "bindMounts": [

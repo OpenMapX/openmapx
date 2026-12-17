@@ -33,6 +33,8 @@ import {
 import { cliAcquisitionOptions, constrainCliDataManagerTransport } from "../lib/execution-deadline";
 import { applyGeneratedHardlinks, logAppliedHardlinks } from "../lib/hardlinks";
 import { formatBytes, log, routeLogsToStderr, table } from "../lib/output";
+import { repoPaths } from "../lib/paths";
+import { changeTachyon, tachyonStatus } from "../lib/tachyon";
 import { generateTransitousApiKeys } from "../lib/transitous-api-keys";
 import { renderComposeForRepo } from "./compose";
 
@@ -182,6 +184,31 @@ function dataManagerHint(): void {
 
 export function registerDataCommands(program: Command): void {
   const data = program.command("data").description("Manage source data");
+
+  const tachyon = data.command("tachyon").description("Manage local Tachyon indexes");
+  tachyon
+    .command("status")
+    .description("Show installed and previous indexes on disk")
+    .action(() => {
+      if (!tachyonStatus(repoPaths().infraDir)) completeCliCommand(1);
+    });
+  for (const action of ["download", "rollback"] as const) {
+    tachyon
+      .command(`${action} <indexes...>`)
+      .description(
+        action === "download"
+          ? "Install or refresh country codes and optional world places (e.g. de nl world)"
+          : "Restore previous files for the given codes",
+      )
+      .action(async (indexes: string[]) => {
+        try {
+          await changeTachyon(repoPaths().infraDir, action, indexes);
+        } catch (error) {
+          log.err((error as Error).message);
+          completeCliCommand(1);
+        }
+      });
+  }
 
   data
     .command("download <kind> [region]")

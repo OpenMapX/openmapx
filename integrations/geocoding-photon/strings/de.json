@@ -15,7 +15,7 @@
     "tachyon": {
       "purpose": "Lokale Suche, Autovervollständigung und Rückwärtsgeokodierung mit Tachyon",
       "dataSent": "Suchtext oder Koordinaten, optional Kartenmitte und Zoomstufe, Standortgewichtung, Ergebnislimit und Sprache",
-      "dataReceived": "GeoJSON-Objekte mit Namen, Anschriften, Koordinaten und verfügbaren OSM-Kennungen und Tags"
+      "dataReceived": "Namen, Anschriften, Koordinaten und verfügbare OSM-Tags und Kennungen. Vorgefertigte Indizes können Daten aus nationalen Adressregistern enthalten."
     }
   }
 }

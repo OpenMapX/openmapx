@@ -47,6 +47,8 @@ const REFUSED_WHILE_UPDATE_OPEN: Record<string, (options: Record<string, unknown
   "extensions update": () => true,
   "integrations install": () => true,
   "integrations remove": () => true,
+  "data tachyon download": () => true,
+  "data tachyon rollback": () => true,
   "data import": () => true,
   "data update": () => true,
   "data link": () => true,

@@ -196,6 +196,8 @@ const refused = [
   ["services", "build-all"],
   ["integrations", "install", "./community"],
   ["integrations", "remove", "community"],
+  ["data", "tachyon", "download", "de"],
+  ["data", "tachyon", "rollback", "de"],
   ["data", "import", "-"],
   ["data", "update"],
   ["data", "link"],
