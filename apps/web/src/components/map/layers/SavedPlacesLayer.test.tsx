@@ -206,6 +206,20 @@ it("opens the saved place from a marker and filters its selected symbol", () => 
   expect(fake.state.filters.get("saved-places-layer")).toEqual(["!=", ["get", "id"], "saved"]);
 });
 
+it("filters the same marker for an Overture selection sharing the saved restaurant's OSM ID", () => {
+  places = [{ ...originalPlaces[0], placeId: "osm:node/123" }];
+  usePlaceStore.getState().setSelectedPlace({
+    id: "overture:gers",
+    primaryScheme: "overture",
+    ids: { overture: "gers", osm: "node/123" },
+    name: "Restaurant",
+    address: "",
+    coordinates: [8, 50],
+  });
+  render(<SavedPlacesLayer />);
+  expect(fake.state.filters.get("saved-places-layer")).toEqual(["!=", ["get", "id"], "saved"]);
+});
+
 it("offers the shared accessible hover pin and pointer cursor", () => {
   const view = render(<SavedPlacesLayer />);
   paintMarker();

@@ -68,7 +68,7 @@ export function matchesSavedPlace(
   const stored = durablePlaceIds(row.placeId, row.ids);
   return Object.keys(ids).length || Object.keys(stored).length
     ? Object.entries(ids).some(([scheme, value]) => stored[scheme] === value)
-    : savedRowKey(row) === savedPlaceKey(place);
+    : savedRowKey({ lat: row.lat, lng: row.lng, placeId: null }) === savedPlaceKey(place);
 }
 
 /** The id to store for a place: its own when durable, otherwise none. */

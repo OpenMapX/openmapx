@@ -15,8 +15,8 @@ const DUPLICATE_DEGREES = 1e-5;
 /**
  * Which incoming places to import into a list and at which sort order. A place
  * is a duplicate when the list, or an earlier place in the same batch, holds one
- * with the same name within 1e-5° in both latitude and longitude, or one for the
- * same durable place id. Accepted places are numbered after the list's highest
+ * sharing a durable ID. If either row lacks an ID, compare the name and
+ * coordinates within 1e-5° in both latitude and longitude. Accepted places are numbered after the list's highest
  * order, in batch order.
  */
 export function planSavedImport<T extends PlacedName>(
@@ -54,6 +54,7 @@ export function planSavedImport<T extends PlacedName>(
       for (let dy = -1; dy <= 1 && !duplicate; dy++) {
         duplicate = (cells.get(cellKey(place.name, x + dx, y + dy)) || []).some(
           (other) =>
+            (!place.placeId || !other.placeId) &&
             Math.abs(other.lat - place.lat) <= DUPLICATE_DEGREES &&
             Math.abs(other.lng - place.lng) <= DUPLICATE_DEGREES,
         );

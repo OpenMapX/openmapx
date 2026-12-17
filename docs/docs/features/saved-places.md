@@ -22,7 +22,7 @@ Offline, the browser may display the last saved copy while checking your session
 
 ## Importing places
 
-In **Saved → Lists**, choose **Import** and select one or more files. To add places to a particular list, open that list and choose **Import places…** from its overflow (⋮) menu. Review each detected list, edit its name, and choose a new list or an existing destination before importing. Existing places with the same name and nearly identical coordinates are skipped as duplicates.
+In **Saved → Lists**, choose **Import** and select one or more files. To add places to a particular list, open that list and choose **Import places…** from its overflow (⋮) menu. Review each detected list, edit its name, and choose a new list or an existing destination before importing. OpenMapX skips places that share a provider identifier. If either place lacks an identifier, it checks for the same name and nearly identical coordinates.
 
 Supported formats are:
 
