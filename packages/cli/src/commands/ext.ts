@@ -42,6 +42,11 @@ function selector(idOrUrl: string): AdminExtensionPreviewRequest {
 
 function hostRefusal(error: unknown) {
   if (error instanceof ExtensionChangeError) return terminalText(error.operatorMessage);
+  if (error instanceof services.LockBusyError) {
+    const lock = services.backupStoreLockPath(repoPaths().infraDir);
+    if (error.path === lock || error.path === `${lock}.reclaim`)
+      return "The backup store is locked. Run openmapx control status. Wait for the holder to finish. Only if you have verified that the holder is gone, run openmapx control clear --lock backups and retry.";
+  }
   return error instanceof HostExtensionError ||
     error instanceof ExtensionSelectionError ||
     error instanceof DormantSecretError

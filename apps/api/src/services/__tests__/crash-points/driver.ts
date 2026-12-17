@@ -1306,6 +1306,9 @@ export class CrashHost {
     return `${existsSync(file) ? readFileSync(file, "utf8") : ""}${live}`;
   }
 
+  extensionRecord() {
+    return services.readExtensionRecord(this.infraDir, "test-interruption");
+  }
   async extensionProjection() {
     return this.queryDatabase(
       "SELECT last_operation_id, installed_version, enabled::text FROM installed_extension WHERE id='test-interruption'",

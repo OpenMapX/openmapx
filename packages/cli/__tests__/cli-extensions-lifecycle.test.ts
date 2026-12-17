@@ -1,6 +1,7 @@
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { repoPaths, services } from "@openmapx/core/server";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -241,6 +242,19 @@ describe("extension commands on the host", () => {
       expect(process.exitCode).toBe(1);
     },
   );
+
+  it("explains a busy backup lock without printing untrusted holder text", async () => {
+    const lock = services.backupStoreLockPath(repoPaths().infraDir);
+    executeExtensionChange.mockRejectedValueOnce(
+      new services.LockBusyError(lock, undefined, "SECRET_SENTINEL"),
+    );
+    await host(["ext", "recover", "maps"]);
+    expect(process.exitCode).toBe(1);
+    expect(stderr()).toContain("openmapx control status");
+    expect(stderr()).toContain("Only if you have verified that the holder is gone");
+    expect(stderr()).toContain("openmapx control clear --lock backups");
+    expect(stderr()).not.toContain("SECRET_SENTINEL");
+  });
 
   it.each(actions)("%s keeps any other failure's text to itself", async (_label, args) => {
     executeExtensionChange.mockRejectedValueOnce(

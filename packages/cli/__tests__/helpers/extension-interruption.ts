@@ -143,7 +143,14 @@ async function exercise() {
     withHostTargets(
       { kind: "extension.update", targets: registry.list().map((s) => s.manifest.id) },
       async () => {
-        if (!publish) return prepareExtensionBackup(record, registry);
+        if (!publish) {
+          // Use an already running fixture container with a backed-up volume
+          // as the extension's backup target. Only this registry sees the owner.
+          const target = registry.get("traefik");
+          if (!target) throw Error("Missing backup target");
+          target.extension = { id, approvedGrants: [] };
+          return prepareExtensionBackup(record, registry);
+        }
         // The parent pins the child transaction before the store renames its tree.
         const { store, artifact, sha256 } = await artifactFor(child);
         const childId = `itx1_${"3".repeat(24)}`;
