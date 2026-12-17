@@ -180,6 +180,26 @@ async function projectRemoval(
   return { integrations, changed: purge ? claims.length > 0 : installed };
 }
 
+/** Repeat the deletion checks before the host drops any resource, including on replay. */
+export async function admitRecordedPurge(id: string, transactionId: string) {
+  return pool.begin(async (client) => {
+    const tx = extensionDataDatabase(client);
+    await lockExtension(tx, id);
+    const record = hostDecision(id, transactionId);
+    if (record.pending?.action !== "purge" || (await lockedExtensionState(tx, id, "purge")).active)
+      refuseDecision();
+    verifiedChildren(record.next);
+    const [installed] = await tx
+      .select()
+      .from(installedExtension)
+      .where(eq(installedExtension.id, id))
+      .for("update");
+    const { changed } = await projectRemoval(tx, record, !!installed);
+    // No claims remain after a committed purge. A lost reply must never cause another local deletion.
+    return changed ? (record.next.retainedClaims ?? []) : [];
+  });
+}
+
 /** Stable records repair inventory. Only an outstanding host decision may edit settings. */
 export async function reconcileHostExtension({ id, transactionId, deltas }: Target) {
   // This command mutates extension state even when its only job is a reload.

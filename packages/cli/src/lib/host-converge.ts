@@ -575,6 +575,7 @@ async function convergeUnderLease(
   held: { operationKey: string; deadlineAt: number },
 ): Promise<ConvergeRun> {
   const { infraDir, revisionId, signal } = input;
+  services.stableExtensionRecords(infraDir);
   const rootDir = dirname(dirname(infraDir));
   // An update or a configuration change may have taken place before the lease.
   const open = deps.openUpdate(infraDir);

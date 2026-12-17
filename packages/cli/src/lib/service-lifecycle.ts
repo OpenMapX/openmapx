@@ -640,7 +640,11 @@ export async function runCliServiceLifecycle(options: {
 export async function leasedServiceStart(
   registry: InstanceType<typeof services.ServiceRegistry>,
   ids: string[],
-  options: { action: "start" | "update"; noDeps?: boolean },
+  options: {
+    action: "start" | "update";
+    noDeps?: boolean;
+    beforeDependencies?: (ids: string[]) => void;
+  },
   deadlineAt: () => number,
   beforeDockerEffect: (revision: string, conflict: string, signal?: AbortSignal) => Promise<void>,
 ) {
@@ -653,7 +657,7 @@ export async function leasedServiceStart(
    * which a start or recreate starts first.
    */
   const assertNativeCreation = async (): Promise<Dependencies> => {
-    if (options.action === "update" && options.noDeps) return { healthy: [], started: [] };
+    if (options.noDeps) return { healthy: [], started: [] };
     const rendered = await dockerCompose(["config", "--format", "json"]);
     if (rendered.exitCode !== 0)
       throw new ServiceLifecycleCommandError(1, "Service creation dependencies unavailable");
@@ -670,6 +674,7 @@ export async function leasedServiceStart(
         1,
         "Coordinator maintenance required before service creation",
       );
+    options.beforeDependencies?.(closure);
     return dependencies;
   };
   /**

@@ -169,7 +169,7 @@ export async function renderCandidate(input: {
     release,
     env,
   };
-  overlayHostValues(infraDir, configuration.input, undefined, env);
+  overlayHostValues(infraDir, configuration.input, services, undefined, env);
   const referenceOf = (id: string): string => {
     const service = services.find((entry) => entry.manifest.id === id);
     if (!service) throw new Error(`Rendered service ${id} is not registered`);

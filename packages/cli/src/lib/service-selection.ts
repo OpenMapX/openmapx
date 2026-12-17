@@ -136,6 +136,7 @@ async function editSelectedServices(
 ): Promise<ServiceSelectionState> {
   const release = await coreServices.acquireConfigurationOwnership(repoPaths(rootDir).infraDir);
   try {
+    coreServices.stableExtensionRecords(repoPaths(rootDir).infraDir);
     const selected = edit(selectedRootsForEdit(rootDir));
     writeServiceSelection({ selected }, rootDir);
     return { selected };

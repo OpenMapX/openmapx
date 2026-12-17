@@ -771,7 +771,13 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           await expect(x.reconcile(wrong)).rejects.toThrow(/decision/);
         }
         x.publish(action, retained, decision);
+        if (action === "purge")
+          expect(await api.admitRecordedPurge(x.id, decision.transactionId)).toEqual(
+            retainedClaims,
+          );
         await x.reconcile(decision);
+        if (action === "purge")
+          expect(await api.admitRecordedPurge(x.id, decision.transactionId)).toEqual([]);
         await x.reconcile(decision);
         expect(await claimsOf(x.id)).toEqual(action === "install" ? retainedClaims : []);
         expect(await x.loads()).toBe(action === "install");

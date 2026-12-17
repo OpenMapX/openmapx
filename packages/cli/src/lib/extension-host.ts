@@ -239,6 +239,7 @@ async function inspectLocally(
   resolved: Resolved,
   stagingRoot: string,
   signal: AbortSignal,
+  schemas: Map<string, { configSchema?: Record<string, unknown> }>,
 ): Promise<HostExtensionInspections> {
   const { store, integrations } = extensionStores();
   const { manifest } = resolved;
@@ -282,6 +283,7 @@ async function inspectLocally(
     if (!checked.valid || checked.integrationId !== id || !checked.manifest)
       throw new HostExtensionError(REFUSALS.review);
     const { backend, frontend, configSchema } = checked.manifest;
+    schemas.set(id, { configSchema: configSchema as Record<string, unknown> | undefined });
     const hasEntry = (section: unknown) =>
       typeof (section as { entry?: unknown } | null)?.entry === "string";
     // Review checks declared recipients, their types and secret markers. Only
@@ -336,10 +338,11 @@ export async function reviewHostExtension(
     const signal = options.cancelSignal
       ? AbortSignal.any([options.cancelSignal, timeout])
       : timeout;
+    const schemas = new Map<string, { configSchema?: Record<string, unknown> }>();
     const inspections = await withInstalledCommandSignals(signal, async (cancelSignal) => {
       const scratch = mkdtempSync(join(realpathSync(tmpdir()), "openmapx-preview-"));
       try {
-        return await inspectLocally(resolved, scratch, cancelSignal);
+        return await inspectLocally(resolved, scratch, cancelSignal, schemas);
       } finally {
         rmSync(scratch, { recursive: true, force: true });
       }
@@ -380,7 +383,7 @@ export async function reviewHostExtension(
       (preview.confirmation !== null && preview.confirmation !== expected)
     )
       throw new HostExtensionError(REFUSALS.review);
-    return { preview, resolved, inspections, inspected, transfers: result.transfers };
+    return { preview, resolved, inspections, inspected, schemas, transfers: result.transfers };
   } catch (error) {
     if (error instanceof HostExtensionError) throw error;
     throw new HostExtensionError(REFUSALS.unavailable);

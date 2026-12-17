@@ -364,12 +364,18 @@ export class IntegrationStore {
   private restorePrevious(record: IntegrationRecord, pending: IntegrationPending): void {
     const target = this.target(record.integrationId);
     const backup = this.backupPath(record.integrationId, pending.transactionId);
-    if (existsSync(backup)) {
-      rmSync(target, { recursive: true, force: true });
-      renameSync(backup, target);
-    } else if (!pending.replaced) {
-      rmSync(target, { recursive: true, force: true });
-    }
+    const verify = (path: string, side: IntegrationInstallation) => {
+      if (!lstatSync(path).isDirectory() || !coreServices.verifyIntegrationFiles(path, side.files))
+        throw Error(OWNERSHIP_REJECTED);
+    };
+    if (existsSync(backup) || !pending.replaced) {
+      if (!pending.replaced && existsSync(backup)) throw Error(OWNERSHIP_REJECTED);
+      if (pending.previous && pending.replaced && pending.next.extensionId)
+        verify(backup, pending.previous);
+      if (lstatSync(target, { throwIfNoEntry: false })) verify(target, pending.next);
+      retireChild(target, pending.transactionId);
+      if (pending.replaced) renameSync(backup, target);
+    } else if (pending.previous && pending.next.extensionId) verify(target, pending.previous);
     syncDirectory(this.custom);
     if (pending.previous === null) {
       this.deleteRecord(record.integrationId);

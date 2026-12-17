@@ -199,7 +199,7 @@ export function createExtensionResources(options: ExtensionResourcesOptions) {
   });
 
   const removeVolumes = async (
-    operation: { extensionId: string; keep?: readonly string[] },
+    operation: { extensionId: string; keep?: readonly string[]; checkOnly?: boolean },
     signal: AbortSignal,
   ) => {
     const result = {
@@ -238,7 +238,12 @@ export function createExtensionResources(options: ExtensionResourcesOptions) {
       for (const name of recorded) {
         if (!DOCKER_OBJECT_NAME.test(name)) throw new Error("Invalid recorded mount");
         if (!existing.has(name)) {
-          await rm(join(directory, name), { force: true });
+          if (
+            operation.checkOnly &&
+            lines(await docker(["volume", "ls", "--format", "{{.Name}}"], signal)).includes(name)
+          )
+            throw Error("A recorded mount was replaced");
+          if (!operation.checkOnly) await rm(join(directory, name), { force: true });
           continue;
         }
         let labels: string;
@@ -255,10 +260,11 @@ export function createExtensionResources(options: ExtensionResourcesOptions) {
             signal,
           );
           if (lines(listed).includes(name)) throw error;
-          await rm(join(directory, name), { force: true });
+          if (!operation.checkOnly) await rm(join(directory, name), { force: true });
           continue;
         }
         if (anonymous(labels)) names.add(name);
+        else if (operation.checkOnly) throw Error("A recorded mount was replaced");
       }
     }
     for (const name of names) {
@@ -277,6 +283,7 @@ export function createExtensionResources(options: ExtensionResourcesOptions) {
         result.inUse.push(name);
         continue;
       }
+      if (operation.checkOnly) continue;
       await docker(["volume", "rm", name], signal, DOCKER_REMOVE_TIMEOUT_MS);
       if (directory && recorded.includes(name)) await rm(join(directory, name), { force: true });
       result.removed.push(name);
@@ -285,7 +292,7 @@ export function createExtensionResources(options: ExtensionResourcesOptions) {
   };
 
   const removeNetworks = async (
-    operation: { extensionId: string; keep?: readonly string[] },
+    operation: { extensionId: string; keep?: readonly string[]; checkOnly?: boolean },
     signal: AbortSignal,
   ) => {
     const result = { removed: [] as string[], inUse: [] as string[] };
@@ -299,11 +306,15 @@ export function createExtensionResources(options: ExtensionResourcesOptions) {
       )
         .trim()
         .split(/ (?=\d+$)/);
-      if (!ownedLabels(labels, operation.extensionId) || !/^\d+$/.test(containers)) continue;
+      if (!ownedLabels(labels, operation.extensionId) || !/^\d+$/.test(containers)) {
+        if (operation.checkOnly) throw Error("An extension network was replaced");
+        continue;
+      }
       if (Number(containers) > 0) {
         result.inUse.push(name);
         continue;
       }
+      if (operation.checkOnly) continue;
       await docker(["network", "rm", name], signal, DOCKER_REMOVE_TIMEOUT_MS);
       result.removed.push(name);
     }

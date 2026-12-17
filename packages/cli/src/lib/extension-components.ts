@@ -6,6 +6,7 @@ import { execa } from "execa";
 import { restoreExtensionRoleHelper } from "../commands/backup-restore-instance";
 import { stackContainers } from "../release-helper/plan";
 import { helperDocker } from "../release-helper/render";
+import { ctxFromRepo, listRunningServices } from "./backup-common";
 import { communityRepositoryId } from "./community-repositories";
 import { extensionStores, type reviewHostExtension } from "./extension-host";
 import { createExtensionResources, rememberExtensionMounts } from "./extension-resources";
@@ -90,69 +91,16 @@ export function extensionComponents(infraDir: string, signal: AbortSignal) {
     return inventory.records;
   };
   function verify(next: Decision) {
-    const id = next.manifest.id;
-    const absent = next.state === "retained";
-    for (const [hash, pin] of Object.entries(next.repositories)) {
-      const child = repository(hash);
-      const dir = join(paths.community, hash);
-      if (absent) {
-        if (child || existsSync(dir)) throw mismatch();
-        continue;
-      }
-      if (
-        !child ||
-        child.extensionId !== id ||
-        !child.url ||
-        communityRepositoryId(child.url) !== hash ||
-        next.manifest.services?.some(
-          (s) =>
-            communityRepositoryId(s.repo) === hash &&
-            (s.repo !== child.url ||
-              digest(child.approvedGrants[s.service] ?? []) !==
-                digest(next.approvedGrants[s.service] ?? [])),
-        ) ||
-        child.commit !== pin.commit ||
-        digest(child.manifests) !== pin.digest ||
-        (child.pending &&
-          (child.pending.transactionId !== pin.transactionId ||
-            child.pending.phase !== "published"))
-      )
+    return services.verifyExtensionChildren(
+      next,
+      paths.community,
+      paths.customIntegrations,
+      services.readIntegrationRecords(infraDir),
+      () => {
         throw mismatch();
-      try {
-        services.verifyRecordedRepository(dir, { ...child, pending: null });
-      } catch (error) {
-        if (
-          next.state !== "disabled" ||
-          !(error instanceof services.RecordedRepositoryIncompatible)
-        )
-          throw error;
-      }
-    }
-    const installed = integrations();
-    for (const [component, pin] of Object.entries(next.integrations)) {
-      const child = installed.get(component);
-      const dir = join(paths.customIntegrations, component);
-      const entry = next.manifest.integrations?.find((i) => i.id === component);
-      if (absent) {
-        if (child || existsSync(dir)) throw mismatch();
-        continue;
-      }
-      if (
-        !child ||
-        child.extensionId !== id ||
-        !entry ||
-        child.status !== "ok" ||
-        child.source?.kind !== "artifact" ||
-        child.source.url !== services.canonicalExtensionLocator(entry.artifact) ||
-        child.source.sha256 !== entry.sha256 ||
-        digest(child.files) !== pin.digest ||
-        (child.pending &&
-          (child.pending.transactionId !== pin.transactionId ||
-            child.pending.phase !== "published")) ||
-        !services.verifyIntegrationFiles(dir, child.files)
-      )
-        throw mismatch();
-    }
+      },
+      true,
+    );
   }
   async function publish(record: Intent) {
     const { id, next, pending } = record;
@@ -226,10 +174,6 @@ export function extensionComponents(infraDir: string, signal: AbortSignal) {
       )
         throw mismatch();
     }
-    if (outcome === "rollback") {
-      await stores.store.recover();
-      await stores.integrations.recover();
-    }
     if (outcome !== "release")
       for (const [integrationId, pin] of Object.entries(next.integrations))
         await stores.integrations.settle({
@@ -300,6 +244,8 @@ export function extensionComponents(infraDir: string, signal: AbortSignal) {
     );
     const networks = await resources.labelled("network", id, signal);
     const grants = [];
+    const schemas: string[] = [];
+    const newSchemaGrants = [];
     for (const role of review?.preview.databaseRoles ?? []) {
       const current = services.parseRoleInspection(
         await roles.run(["inspect", role.name], {
@@ -315,12 +261,21 @@ export function extensionComponents(infraDir: string, signal: AbortSignal) {
       const grant = services.recordedRoleGrant(infraDir, id, role.name);
       if (!grant) throw mismatch();
       grants.push(grant);
+      const added: string[] = [];
+      for (const schema of new Set([...grant.schemas, ...role.createSchemas])) {
+        const state = (await roles.run(["inspect-schema", role.name, id, schema])).trim();
+        if (state === "owned") schemas.push(schema);
+        else if (state !== "absent") throw Error("Cannot establish ownership of a retained schema");
+        else if (!grant.schemas.includes(schema)) added.push(schema);
+      }
+      if (added.length) newSchemaGrants.push({ role: role.name, schemas: added });
     }
     return {
       volumes,
       networks,
       roles: grants.map((g) => g.role),
-      schemas: grants.flatMap((g) => g.schemas),
+      schemas,
+      newSchemaGrants,
       grants,
     };
   }
@@ -356,12 +311,30 @@ export function extensionComponents(infraDir: string, signal: AbortSignal) {
         )
           throw mismatch();
       }
-      const ids = new Set(next.manifest.services?.map((s) => s.service));
+      const ids = new Set([
+        ...(next.manifest.services?.map((s) => s.service) ?? []),
+        ...(next.retainedClaims ?? []).filter((c) => c.kind === "service").map((c) => c.name),
+      ]);
       if ((await stackContainers(infraDir)).some((c) => ids.has(c.serviceId)))
         throw Error("An extension container is still present");
-      for (const name of existing.volumes)
-        if (await helperDocker(["ps", "-a", "--filter", `volume=${name}`, "-q"]))
-          throw Error("An extension volume is still attached");
+      const check = { extensionId: id, checkOnly: true };
+      const volumes = await resources.removeVolumes(check, signal);
+      if (
+        volumes.inUse.length ||
+        volumes.platformOwned.length ||
+        (await resources.removeNetworks(check, signal)).inUse.length
+      )
+        throw Error("An extension resource is still attached or reserved");
+      for (const name of names ?? []) {
+        const owner = services.parseRoleInspection(
+          await roles.run(["inspect", name], {
+            timeoutMs: services.EXTENSION_ROLE_PROVISION_TIMEOUT_MS,
+          }),
+        );
+        if (owner.state !== "absent" && (owner.state !== "tagged" || owner.extensionId !== id))
+          throw mismatch();
+      }
+      await removeNetworks(id);
     }
     const removed = await services.removeExtensionDatabaseRoles(
       infraDir,
@@ -370,6 +343,13 @@ export function extensionComponents(infraDir: string, signal: AbortSignal) {
     );
     if (removed.refused.length) throw mismatch();
     if (undo && before.grants?.length) {
+      for (const grant of before.newSchemaGrants ?? []) {
+        for (const schema of grant.schemas) {
+          const result = (await roles.run(["remove-schema", grant.role, id, schema])).trim();
+          if (result !== "absent" && result !== "owned")
+            throw Error("Schema ownership changed. Retained the schema for inspection.");
+        }
+      }
       const restored = await services.restoreRoleGrants(infraDir, id, roles, before.grants);
       if (restored.refused.length) throw mismatch();
     }
@@ -379,7 +359,7 @@ export function extensionComponents(infraDir: string, signal: AbortSignal) {
       signal,
     );
     if (result.inUse.length || result.platformOwned.length) throw mismatch();
-    await removeNetworks(id, undo ? before.networks : []);
+    if (undo) await removeNetworks(id, before.networks);
   }
   async function removeNetworks(id: string, keep: string[] = []) {
     if ((await resources.removeNetworks({ extensionId: id, keep }, signal)).inUse.length)
@@ -387,7 +367,20 @@ export function extensionComponents(infraDir: string, signal: AbortSignal) {
   }
   async function removeContainers(record: Intent, undo = false) {
     const names = new Set(record.next.manifest.services?.map((s) => s.service));
+    const running =
+      undo && record.pending.dependencies?.length
+        ? await listRunningServices(ctxFromRepo())
+        : undefined;
     for (const c of await stackContainers(infraDir)) {
+      if (
+        undo &&
+        record.pending.dependencies?.includes(c.serviceId) &&
+        !record.pending.runningBefore.includes(c.serviceId) &&
+        running?.has(c.serviceId)
+      ) {
+        if (!c.containerId) throw mismatch();
+        await helperDocker(["container", "stop", c.containerId]);
+      }
       if (!names.has(c.serviceId)) continue;
       if (!c.containerId || builtIns.has(c.serviceId)) throw mismatch();
       if (undo && c.revisionId !== record.pending.revision) continue;

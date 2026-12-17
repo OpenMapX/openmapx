@@ -273,6 +273,38 @@ SQL
   exit "$status"
 }
 
+# Before changing grants on a retained role, distinguish previously existing
+# schemas from those a new grant lets its service create. Recheck both the
+# tag and actual owner in the deletion transaction.
+schema() {
+  [ "$#" -eq 4 ] || answer invalid
+  local operation="$1" role="$2" extension="$3" name="$4"
+  valid_role "$role" || answer invalid
+  valid_extension_id "$extension" || answer invalid
+  [[ $name =~ $SCHEMA_PATTERN ]] || answer invalid
+  if is_reserved "$name"; then answer invalid; fi
+  run_psql 20s 10s -v ext_role="$role" -v ext_id="$extension" -v ext_schema="$name" -v operation="$operation" 2>/dev/null <<'SQL'
+SELECT CASE
+  WHEN n.oid IS NULL THEN 'absent'
+  WHEN r.rolname = :'ext_role' AND starts_with(tag,'openmapx:extension=' || :'ext_id' || ';schemas=')
+    AND (:'operation' = 'inspect-schema' OR :'ext_schema' = ANY(string_to_array(split_part(tag,';schemas=',2),',')))
+    THEN 'owned'
+  ELSE 'foreign'
+  END AS verdict
+FROM (VALUES (1)) one LEFT JOIN pg_catalog.pg_namespace n ON n.nspname = :'ext_schema'
+LEFT JOIN pg_catalog.pg_roles r ON r.oid = n.nspowner
+CROSS JOIN LATERAL (SELECT pg_catalog.shobj_description(r.oid,'pg_authid') AS tag) t
+\gset
+SELECT :'verdict' = 'owned' AND :'operation' = 'remove-schema' AS dropping
+\gset
+\if :dropping
+SELECT format('DROP SCHEMA %I CASCADE', :'ext_schema')
+\gexec
+\endif
+\echo :verdict
+SQL
+}
+
 inspect() {
   [ "$#" -eq 1 ] || answer invalid
   local role="$1"
@@ -304,5 +336,6 @@ case "$verb" in
   provision) provision "$@" ;;
   remove) remove "$@" ;;
   inspect) inspect "$@" ;;
+  inspect-schema | remove-schema) schema "$verb" "$@" ;;
   *) answer invalid ;;
 esac

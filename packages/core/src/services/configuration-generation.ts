@@ -65,6 +65,7 @@ import {
   CONFIGURATION_GENERATIONS,
   CURRENT_CONFIGURATION,
   configurationGenerationBasePath,
+  type DesiredSelection,
   GENERATED_COMPOSE_FILE,
   GENERATED_HARDLINK_PLAN_FILE,
   invalidateAppliedSelection,
@@ -73,6 +74,7 @@ import {
   readDeploymentSetting,
   readOwnedStateFile,
   readServiceSelectionView,
+  removeServiceSelectionFile,
   SERVICE_SELECTION_FILE,
   STACK_PROJECT,
   writeServiceSelectionFile,
@@ -2217,7 +2219,9 @@ export async function makeGenerationCurrent(
   revisionId: string,
   options: {
     expectedCurrentRevisionId?: string | null;
-    /** The deployment's settings, for a process whose own environment is not the deployment's; omitted, this process's. */
+    /** Preserve separately saved roots while repairing a switch under an existing writer. */
+    desiredSelection?: DesiredSelection;
+    writer?: ConfigurationGenerationWriter;
     env?: Readonly<Record<string, string | undefined>>;
   } = {},
 ): Promise<{ previousRevisionId: string | null; routesRestored: boolean }> {
@@ -2257,7 +2261,8 @@ export async function makeGenerationCurrent(
     }
     await publishDataPlan(infraDir, revisionId);
     if (!parseServiceIdList((options.env ?? process.env)[SERVICE_SELECTION_ENV]))
-      writeServiceSelectionFile(infraDir, roots);
+      if (options.desiredSelection?.source === "default") removeServiceSelectionFile(infraDir);
+      else writeServiceSelectionFile(infraDir, options.desiredSelection?.roots ?? roots);
     publishAppliedSelection(
       infraDir,
       { revisionId, ...readAppliedComposeSelection(infraDir, revisionId) },
@@ -2267,11 +2272,10 @@ export async function makeGenerationCurrent(
       writeTraefikDynamicDirectory(infraDir, dynamic.files, dynamic.routes, operatorDynamic);
     return { previousRevisionId, routesRestored: dynamic !== null };
   };
-  const result = await withConfigurationGenerationWriter(
-    infraDir,
-    switchGeneration,
-    undefined,
-    options.env,
+  if (options.writer) assertConfigurationGenerationWriter(options.writer);
+  const result = await (options.writer
+    ? switchGeneration()
+    : withConfigurationGenerationWriter(infraDir, switchGeneration, undefined, options.env)
   ).catch((error: unknown) => {
     if (!switched) throw error;
     throw new ConfigurationGenerationError(

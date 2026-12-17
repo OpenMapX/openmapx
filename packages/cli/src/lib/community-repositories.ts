@@ -299,12 +299,21 @@ export class CommunityRepositoryStore {
   ): void {
     const checkout = this.checkout(record.repository);
     const backup = this.backupPath(record.repository, pending.transactionId);
-    if (existsSync(backup)) {
-      rmSync(checkout, { recursive: true, force: true });
-      renameSync(backup, checkout);
-    } else if (pending.previous === null) {
-      rmSync(checkout, { recursive: true, force: true });
-    }
+    const verify = (path: string, side: typeof pending.previous) => {
+      if (!side || !lstatSync(path).isDirectory()) throw Error(PUBLISH_REJECTED);
+      try {
+        coreServices.verifyRecordedRepository(path, { ...record, ...side, pending: null });
+      } catch (error) {
+        if (!(error instanceof coreServices.RecordedRepositoryIncompatible)) throw error;
+      }
+    };
+    if (existsSync(backup) || !pending.previous) {
+      if (pending.previous) verify(backup, pending.previous);
+      else if (existsSync(backup)) throw Error(PUBLISH_REJECTED);
+      if (lstatSync(checkout, { throwIfNoEntry: false })) verify(checkout, pending.next);
+      retireChild(checkout, pending.transactionId);
+      if (pending.previous) renameSync(backup, checkout);
+    } else verify(checkout, pending.previous);
     syncDirectory(this.community);
     const previous = pending.previous ?? {
       url: null,
@@ -549,7 +558,7 @@ export class CommunityRepositoryStore {
           } catch {
             // The checkout may now be one the authority snapshot refuses;
             // recovery retries before the next operation.
-            this.needsRecovery = true;
+            this.needsRecovery = transactionId === undefined;
           }
         }
         throw error;

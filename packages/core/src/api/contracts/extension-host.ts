@@ -12,6 +12,7 @@ import {
   adminExtensionInstallRequestSchema,
   adminExtensionPreviewRequestSchema,
 } from "./extension-admin/preview";
+import { EXTENSION_SETTING_VALUE_MAX_LENGTH } from "./extension-admin/settings";
 
 // A review can carry fields from the trusted integration registry (4 MiB),
 // community manifests (768 KiB), repository paths and observation metadata.
@@ -63,7 +64,7 @@ const key = z.string().max(64).regex(EXTENSION_CONFIG_KEY_PATTERN);
 export const hostExtensionValues = z
   .array(
     z.union([
-      z.strictObject({ key, value: z.string().max(16384) }),
+      z.strictObject({ key, value: z.string().max(EXTENSION_SETTING_VALUE_MAX_LENGTH) }),
       z.strictObject({
         key,
         sealed: z.strictObject({

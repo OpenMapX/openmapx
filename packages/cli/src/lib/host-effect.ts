@@ -41,8 +41,14 @@ function exitOutcome(code: number): Outcome {
 /** A process killed, timed out or cut off from the daemon did not report how
  * far it got, nor did a hardlink plan data-manager never answered for. */
 export function hostEffectUnreported(error: unknown): boolean {
-  const value = error as { signal?: unknown; timedOut?: unknown; isTerminated?: unknown };
+  const value = error as {
+    exitCode?: number;
+    signal?: unknown;
+    timedOut?: unknown;
+    isTerminated?: unknown;
+  };
   return (
+    (typeof value?.exitCode === "number" && exitOutcome(value.exitCode) === "unknown") ||
     Boolean(value?.signal) ||
     value?.timedOut === true ||
     value?.isTerminated === true ||

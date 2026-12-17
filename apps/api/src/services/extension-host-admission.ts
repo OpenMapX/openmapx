@@ -404,6 +404,13 @@ export async function admitHostExtension(
     if (admitted.action === "preflight") {
       const { id, operation } = admitted.target;
       await refuseWhileUpdateOpen("extension.install", HOST_EXTENSION_ORIGIN);
+      if (operation === "purge" && admitted.target.transactionId) {
+        const { admitRecordedPurge } = await import("./extension-host-reconcile");
+        return {
+          outcome: "admitted",
+          claims: await admitRecordedPurge(id, admitted.target.transactionId),
+        };
+      }
       if (operation === "resume" || (operation === "disable" && admitted.target.transactionId)) {
         const { hostDecision, checkPendingActivation } = await import("./extension-host-decision");
         if (!admitted.target.transactionId) throw new HostExtensionRefusal("invalid");

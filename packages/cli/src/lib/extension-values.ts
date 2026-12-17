@@ -1,4 +1,9 @@
 import { randomBytes } from "node:crypto";
+import {
+  EXTENSION_SECRET_SETTING_VALUE_MAX_LENGTH,
+  EXTENSION_SETTING_VALUE_MAX_LENGTH,
+} from "@openmapx/core/api-contracts";
+import { validateConfigBody } from "@openmapx/core/configuration-values";
 import { services } from "@openmapx/core/server";
 import {
   collectSettings,
@@ -19,6 +24,7 @@ export async function stageHostValues(
   inputs: SettingInputs,
   inspected: ReadonlyMap<string, { manifest: services.ServiceManifest }>,
   transfers: Values = [],
+  integrations: ReadonlyMap<string, { configSchema?: Record<string, unknown> }> = new Map(),
 ) {
   const { id, previous, next, pending } = record;
   if (!pending) throw Error("Expected an extension decision");
@@ -48,7 +54,7 @@ export async function stageHostValues(
         .map((t) => t.serviceId),
     );
     pending.changedServices = [...changed];
-    pending.consumers = pending.consumers?.filter((c) => changed.has(c));
+
     pending.addedRoots = [];
   }
   for (const entry of config) {
@@ -66,7 +72,10 @@ export async function stageHostValues(
     }
     if (text !== undefined) {
       if (
-        text.length > 16384 ||
+        text.length >
+          (entry.secret
+            ? EXTENSION_SECRET_SETTING_VALUE_MAX_LENGTH
+            : EXTENSION_SETTING_VALUE_MAX_LENGTH) ||
         text.includes("\0") ||
         (!text && (entry.secret || entry.default !== ""))
       )
@@ -85,6 +94,26 @@ export async function stageHostValues(
     if (!value && services.entryRequired(next.manifest, entry, manifests))
       throw Error("A required extension setting is missing");
     if (!value) continue;
+    if ("value" in value && value.value) {
+      if (value.value.length > EXTENSION_SETTING_VALUE_MAX_LENGTH)
+        throw Error("Invalid extension setting");
+      for (const target of entry.targets) {
+        const component = services.componentTarget(target);
+        if (!component) continue;
+        const schema =
+          component.kind === "service"
+            ? manifests.get(component.id)?.configSchema
+            : integrations.get(component.id)?.configSchema;
+        if (
+          schema &&
+          validateConfigBody({ [component.key]: value.value }, schema as Record<string, unknown>, {
+            rejectEnabled: false,
+            rejectSecrets: true,
+          }).errors.length
+        )
+          throw Error("Invalid extension setting");
+      }
+    }
     for (const target of services.settingServiceTargets(id, entry.targets)) {
       if (process.env[services.serviceConfigEnvName(target.serviceId, target.key)] !== undefined)
         throw Error("A managed extension setting has an environment override");

@@ -78,6 +78,7 @@ const recordSchema = z
         superseded: transactionId.optional(),
         consumers: ids.optional(),
         changedServices: ids.optional(),
+        dependencies: ids.optional(),
         fence: z
           .strictObject({
             id: z.uuid(),
@@ -99,6 +100,10 @@ const recordSchema = z
           roles: names,
           schemas: names,
           grants: z.array(roleGrantSchema).max(1024).optional(),
+          newSchemaGrants: z
+            .array(roleGrantSchema.pick({ role: true, schemas: true }))
+            .max(1024)
+            .optional(),
         }),
       })
       .nullable(),
@@ -216,7 +221,9 @@ export function extensionRecords(infraDir: string) {
 export function stableExtensionRecords(infraDir: string) {
   return extensionRecords(infraDir).map((record) => {
     if (record.pending)
-      throw new Error("Extension change in progress. Finish recovery before backing up.");
+      throw new Error(
+        "Extension change in progress. Finish recovery before backing up or changing services.",
+      );
     return record.next;
   });
 }
@@ -224,14 +231,11 @@ export function stableExtensionRecords(infraDir: string) {
 // The API never mounts these files. Only the settings for the referenced
 // transaction enter the private recovery kit; orphaned staged files do not.
 export const EXTENSION_SETTINGS_KIT_PATH = "extension-settings.json";
+function privateDirectory(infraDir: string, id: string) {
+  return join(infraDir, "state", "extension-settings", componentIdSchema.parse(id));
+}
 function privatePath(infraDir: string, id: string, ref: string) {
-  return join(
-    infraDir,
-    "state",
-    "extension-settings",
-    componentIdSchema.parse(id),
-    `${transactionId.parse(ref)}.json`,
-  );
+  return join(privateDirectory(infraDir, id), `${transactionId.parse(ref)}.json`);
 }
 /** Only integration targets are projected into SQL, even for a shared key. */
 export function integrationSettingProjection(manifest: ExtensionDecision["manifest"]) {
@@ -355,13 +359,27 @@ export function deleteExtensionRecord(infraDir: string, id: string, expected: st
   fsyncTrustedDirectory(dirname(file));
 }
 
-export function forgetExtensionValues(infraDir: string, id: string, ref: string) {
-  const file = privatePath(infraDir, id, ref);
-  if (!existsSync(file)) return;
-  assertOwnDirectory(dirname(dirname(file)), process.geteuid?.() ?? 0);
-  assertOwnDirectory(dirname(file), process.geteuid?.() ?? 0);
-  rmSync(file, { force: true });
-  fsyncTrustedDirectory(dirname(file));
+/** Called under the backup store lock, including after interrupted staging or settlement. */
+export function sweepExtensionValues(infraDir: string, id: string, completedPurge?: string) {
+  const directory = privateDirectory(infraDir, id);
+  if (!existsSync(directory)) return;
+  assertOwnDirectory(dirname(directory), process.geteuid?.() ?? 0);
+  assertOwnDirectory(directory, process.geteuid?.() ?? 0);
+  const record = readExtensionRecord(infraDir, id);
+  if (
+    completedPurge &&
+    (record?.pending?.action !== "purge" || record.pending.transactionId !== completedPurge)
+  )
+    throw invalid();
+  const live = completedPurge
+    ? []
+    : [record?.previous?.settingsRef, record?.next.settingsRef, record?.pending?.deltaRef];
+  for (const file of readdirSync(directory)) {
+    const match = /^(txn1_[a-f0-9]{24})\.json(\.tmp-\d+-[a-f0-9-]+)?$/.exec(file);
+    if (match && (match[2] || !live.includes(match[1])))
+      rmSync(join(directory, file), { force: true });
+  }
+  fsyncTrustedDirectory(directory);
 }
 
 export function settingServiceTargets(

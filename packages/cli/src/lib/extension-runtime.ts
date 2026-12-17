@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { services } from "@openmapx/core/server";
+import { parse } from "yaml";
 import { renderComposeWithWriter } from "../commands/compose";
 import { inspectListedContainers } from "../release-helper/render";
 import { type Intent, inspectHostVolumes } from "./extension-components";
@@ -66,6 +67,11 @@ export async function renderExtension(record: Intent, signal: AbortSignal) {
         services.currentConfigurationGeneration(infraDir) === pending.revision
       ) {
         if (!equal(live, roots)) throw changed();
+        await services.makeGenerationCurrent(infraDir, pending.revision, {
+          writer,
+          expectedCurrentRevisionId: pending.revision,
+          desiredSelection: services.readDesiredSelection(infraDir),
+        });
         return pending.revision;
       }
       current(infraDir, pending.revisionBefore);
@@ -86,6 +92,15 @@ export async function renderExtension(record: Intent, signal: AbortSignal) {
     },
     signal,
   );
+  if (pending.revisionBefore && pending.consumers === undefined) {
+    const before = pending.revisionBefore;
+    pending.consumers = Object.keys(services.PLATFORM_CAPABILITY_CONSUMERS).filter(
+      (id) =>
+        pending.runningBefore.includes(id) &&
+        consumerInputs(infraDir, before, id) !== consumerInputs(infraDir, revision, id),
+    );
+    services.writeExtensionRecord(infraDir, record);
+  }
   await effects.applyLinks(repoPaths().root, revision);
   if (next.state !== "enabled") return;
   const targets = registry
@@ -96,7 +111,24 @@ export async function renderExtension(record: Intent, signal: AbortSignal) {
         (!pending.changedServices || pending.changedServices.includes(s.manifest.id)),
     )
     .map((s) => s.manifest.id);
-  await startAndWait(registry, targets, revision, signal);
+  await startAndWait(registry, targets, revision, signal, record);
+}
+
+function consumerInputs(infra: string, revision: string, id: string) {
+  const compose = parse(
+    readFileSync(services.configurationGenerationComposeFile(infra, revision), "utf8"),
+  );
+  const endpoints = compose.services?.[id]?.environment?.[services.CAPABILITY_ENDPOINTS_ENV];
+  const tokens =
+    services
+      .readGenerationConfiguration(infra, revision)
+      .serviceSecrets.find((s) => s.serviceId === id)?.values ?? {};
+  return services.fingerprintJson({
+    endpoints,
+    tokens: Object.fromEntries(
+      Object.entries(tokens).filter(([key]) => key.startsWith(services.CAPABILITY_SECRET_PREFIX)),
+    ),
+  });
 }
 
 async function startAndWait(
@@ -104,6 +136,7 @@ async function startAndWait(
   ids: string[],
   revision: string,
   signal: AbortSignal,
+  intent?: Intent,
 ) {
   if (!ids.length) return;
   const { infraDir } = repoPaths();
@@ -122,7 +155,19 @@ async function startAndWait(
   const { start } = await leasedServiceStart(
     registry,
     ids,
-    { action: "start" },
+    {
+      action: "start",
+      // Rollback restores only services from the saved running set.
+      noDeps: !intent,
+      beforeDependencies:
+        intent?.pending.phase === "prepared"
+          ? (dependencies) => {
+              if (dependencies.some((id) => !lease.targets.includes(id))) throw changed();
+              intent.pending.dependencies = dependencies.filter((id) => !ids.includes(id));
+              services.writeExtensionRecord(infraDir, intent);
+            }
+          : undefined,
+    },
     () => lease.owner.deadlineAt,
     async () => {
       signal.throwIfAborted();
@@ -130,6 +175,17 @@ async function startAndWait(
     },
   );
   await start(revision, signal);
+  await verifyRunning(registry, ids, revision, signal);
+}
+
+async function verifyRunning(
+  registry: Awaited<ReturnType<typeof loadedRegistry>>,
+  ids: string[],
+  revision: string,
+  signal: AbortSignal,
+) {
+  if (!ids.length) return;
+  const { infraDir } = repoPaths();
   await services.waitForExtensionServicesHealthy(
     ids.map((id) => ({ id, hasHealthcheck: !!registry.get(id)?.manifest.container.healthcheck })),
     {
@@ -147,6 +203,40 @@ async function startAndWait(
     },
   );
   current(infraDir, revision);
+  const containers = await effects.inventory(infraDir);
+  const images = services.readGenerationImageIds(infraDir, revision);
+  for (const id of ids) {
+    const live = containers.filter((c) => c.serviceId === id);
+    const reference = services.configurationImageReference(
+      readFileSync(services.configurationGenerationComposeFile(infraDir, revision), "utf8"),
+      id,
+    );
+    const expected = images[id] ?? (await effects.imageIdOf(reference));
+    if (
+      !expected ||
+      live.length !== 1 ||
+      live[0]?.imageId !== expected ||
+      live[0]?.revisionId !== revision
+    )
+      throw Error("The running extension image does not match the reviewed generation");
+  }
+}
+
+export function assertRecoveryBase(record: Intent) {
+  const { infraDir } = repoPaths();
+  const { pending } = record;
+  const revision = services.currentConfigurationGeneration(infraDir);
+  if (
+    pending.revisionBefore &&
+    revision !== pending.revisionBefore &&
+    revision !== pending.revision
+  )
+    throw changed();
+  const desired = services.readDesiredSelection(infraDir);
+  const before = pending.selectionBefore;
+  if (desired.source === before.source && equal(desired.roots, before.roots)) return;
+  if (!pending.revision || desired.source !== "file" || !equal(desired.roots, plannedRoots(record)))
+    throw changed();
 }
 
 export async function restoreRuntime(record: Intent, signal: AbortSignal) {
@@ -154,19 +244,19 @@ export async function restoreRuntime(record: Intent, signal: AbortSignal) {
   const { pending } = record;
   const before = pending.revisionBefore;
   if (!before || !pending.revision) return;
-  const revision = services.currentConfigurationGeneration(infraDir);
-  if (revision !== before && revision !== pending.revision) throw changed();
-  await services.withConfigurationGenerationWriter(infraDir, async () => {
-    const desired = selectedRootsForEdit();
-    if (!equal(desired, plannedRoots(record)) && !equal(desired, pending.selectionBefore.roots))
-      throw changed();
-    if (pending.selectionBefore.source === "default") services.removeServiceSelectionFile(infraDir);
-    else writeServiceSelection({ selected: pending.selectionBefore.roots });
+  await services.withConfigurationGenerationWriter(infraDir, async (writer) => {
+    assertRecoveryBase(record);
+    await services.makeGenerationCurrent(infraDir, before, {
+      writer,
+      expectedCurrentRevisionId: services.currentConfigurationGeneration(infraDir),
+      desiredSelection: pending.selectionBefore,
+    });
   });
-  await services.makeGenerationCurrent(infraDir, before, { expectedCurrentRevisionId: revision });
   await effects.applyLinks(root, before);
   const registry = await loadedRegistry();
-  applyServiceSelection(registry);
+  applyServiceSelection(registry, {
+    explicitIds: services.readGenerationConfiguration(infraDir, before).selectedRoots,
+  });
   await startAndWait(
     registry,
     registry
@@ -174,6 +264,36 @@ export async function restoreRuntime(record: Intent, signal: AbortSignal) {
       .filter((s) => s.extension?.id === record.id && pending.runningBefore.includes(s.manifest.id))
       .map((s) => s.manifest.id),
     before,
+    signal,
+  );
+}
+
+/** The consumer fence may have outlived a service start. Check the owner again on replay. */
+export async function repairOwnedServices(record: Intent, signal: AbortSignal) {
+  if (record.next.state !== "enabled") return;
+  const { infraDir } = repoPaths();
+  const revision = record.pending.revision;
+  current(infraDir, revision);
+  const registry = await loadedRegistry();
+  applyServiceSelection(registry, {
+    explicitIds: services.readGenerationConfiguration(infraDir, revision).selectedRoots,
+  });
+  const ids = registry
+    .enabled()
+    .filter((s) => s.extension?.id === record.id)
+    .map((s) => s.manifest.id);
+  const inventory = await effects.inventory(infraDir);
+  const missing = ids.filter(
+    (id) =>
+      !inventory.some(
+        (c) => c.serviceId === id && c.state === "running" && c.revisionId === revision,
+      ),
+  );
+  if (missing.length) await startAndWait(registry, missing, revision, signal, record);
+  await verifyRunning(
+    registry,
+    ids.filter((id) => !missing.includes(id)),
+    revision,
     signal,
   );
 }
@@ -215,42 +335,50 @@ export async function refreshConsumers(record: Intent, signal: AbortSignal) {
     services.writeExtensionRecord(infraDir, record);
     return refreshConsumers(record, signal);
   }
-  if (fence.phase === "prepared") {
-    await releaseDataAdmission.verify({ rootDir: root, updateId, manifestDigest });
-    for (const serviceId of pending.consumers) {
-      current(infraDir, revision);
-      const reference = services.configurationImageReference(
-        readFileSync(services.configurationGenerationComposeFile(infraDir, revision), "utf8"),
-        serviceId,
-      );
-      const expected = services.readGenerationImageIds(
-        infraDir,
-        pending.revisionBefore ?? revision,
-      )[serviceId];
-      const inventory = (await effects.inventory(infraDir)).filter(
-        (c) => c.serviceId === serviceId,
-      );
-      if (
-        !expected ||
-        inventory.length > 1 ||
-        (inventory.length && inventory[0]?.imageId !== expected) ||
-        (await effects.imageIdOf(reference)) !== expected
-      )
-        throw Error("Consumer image changed");
-      if (inventory[0]?.revisionId !== revision || inventory[0]?.state !== "running")
-        await effects.recreate({ infraDir, revisionId: revision, serviceId, signal });
-      else await waitForRecreatedService(serviceId, signal);
-      const after = (await effects.inventory(infraDir)).filter((c) => c.serviceId === serviceId);
-      if (
-        after.length !== 1 ||
-        after[0]?.imageId !== expected ||
-        after[0].state !== "running" ||
-        (await effects.drift(infraDir, revision, after))[serviceId] !== "current"
-      )
-        throw Error("Consumer refresh unconfirmed");
-    }
-    fence.phase = "applied";
-    services.writeExtensionRecord(infraDir, record);
+  const repairing = fence.phase === "prepared";
+  if (repairing) await releaseDataAdmission.verify({ rootDir: root, updateId, manifestDigest });
+  else await releaseDataAdmission.settle({ rootDir: root, updateId, outcome: "applied" });
+  for (const serviceId of pending.consumers) {
+    current(infraDir, revision);
+    const reference = services.configurationImageReference(
+      readFileSync(services.configurationGenerationComposeFile(infraDir, revision), "utf8"),
+      serviceId,
+    );
+    const expected = services.readGenerationImageIds(infraDir, pending.revisionBefore ?? revision)[
+      serviceId
+    ];
+    const inventory = (await effects.inventory(infraDir)).filter((c) => c.serviceId === serviceId);
+    if (
+      !expected ||
+      inventory.length > 1 ||
+      (inventory.length && inventory[0]?.imageId !== expected) ||
+      (await effects.imageIdOf(reference)) !== expected
+    )
+      throw Error("Consumer image changed");
+    const stale =
+      inventory[0]?.revisionId !== revision ||
+      inventory[0]?.state !== "running" ||
+      (await effects.drift(infraDir, revision, inventory))[serviceId] !== "current";
+    if (stale) {
+      if (!repairing) {
+        delete pending.fence;
+        services.writeExtensionRecord(infraDir, record);
+        return refreshConsumers(record, signal);
+      }
+      await effects.recreate({ infraDir, revisionId: revision, serviceId, signal });
+    } else await waitForRecreatedService(serviceId, signal);
+    const after = (await effects.inventory(infraDir)).filter((c) => c.serviceId === serviceId);
+    if (
+      after.length !== 1 ||
+      after[0]?.imageId !== expected ||
+      after[0].state !== "running" ||
+      after[0].revisionId !== revision ||
+      (await effects.drift(infraDir, revision, after))[serviceId] !== "current"
+    )
+      throw Error("Consumer refresh unconfirmed");
   }
+  if (!repairing) return;
+  fence.phase = "applied";
+  services.writeExtensionRecord(infraDir, record);
   await releaseDataAdmission.settle({ rootDir: root, updateId, outcome: "applied" });
 }
