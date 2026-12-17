@@ -1138,15 +1138,16 @@ rehearsal_assert_restored() {
 
   step "Check the secrets and the host backup policy"
   assert_secret_setting
-  copies="$(wait_for_target_listing)"
-  [[ " $copies " == *" $scheduled_backup "* && " $copies " == *" $manual_backup "* ]] ||
-    fail "the target's listing with the vault's credentials lacks S or M: $copies"
   grep -Fxq "BACKUP_RECIPIENTS=$age_recipient" "$new_dir/infra/docker/.env" ||
     fail "the restored host does not have the rehearsal's export key"
   grep -Fxq "RETENTION_BACKUP_DAYS=$retention_days" "$new_dir/infra/docker/.env" ||
     fail "the restored host does not have the rehearsal's backup age limit"
+  # The first watchdog run publishes the restored instance ID used to list copies.
   assert_backup_policy
   assert_backup_schedule "$scheduled_time"
+  copies="$(wait_for_target_listing)"
+  [[ " $copies " == *" $scheduled_backup "* && " $copies " == *" $manual_backup "* ]] ||
+    fail "the target's listing with the vault's credentials lacks S or M: $copies"
 
   step "Check the rewritten user and groups"
   [[ "$(sed -n 's/^UID=//p' "$new_dir/infra/docker/.env")" == "$(id -u)" ]] ||

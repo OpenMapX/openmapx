@@ -466,8 +466,13 @@ apply_backup_policy
     ]);
     expect(script).toContain("  apply_backup_policy\n  rehearsal_configure_target");
     expect(script.match(/^ {2}assert_backup_policy$/gm)).toHaveLength(2);
-    expect(script).toContain('grep -Fxq "RETENTION_BACKUP_DAYS=$retention_days"');
-    expect(script).toContain('grep -Fxq "BACKUP_RECIPIENTS=$age_recipient"');
+    const restored = script.slice(script.indexOf("rehearsal_assert_restored()"));
+    const listing = restored.indexOf('copies="$(wait_for_target_listing)"');
+    expect(listing).toBeGreaterThan(0);
+    const beforeListing = restored.slice(0, listing);
+    expect(beforeListing).toContain('grep -Fxq "RETENTION_BACKUP_DAYS=$retention_days"');
+    expect(beforeListing).toContain('grep -Fxq "BACKUP_RECIPIENTS=$age_recipient"');
+    expect(beforeListing).toContain("  assert_backup_policy\n");
     expect(script.slice(script.indexOf("rehearsal_main()"))).toMatch(
       /rehearsal_restore_instance\s+rehearsal_assert_restored\s+rehearsal_export_restored_backup\n/,
     );
