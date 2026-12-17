@@ -1,4 +1,4 @@
-import { closeSync, constants, fstatSync, openSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { agentStatePaths } from "./agent-state";
 import {
@@ -8,12 +8,20 @@ import {
 } from "./built-in-service-source";
 import { assertTrustedConfigurationSchema } from "./configuration-schema";
 import { embeddedBuiltInIntegrationManifests } from "./embedded-built-in-services";
-import { acceptedManifestDigests, readIntegrationRecords, sha256Hex } from "./integration-records";
+import {
+  acceptedManifestDigests,
+  MAX_INTEGRATION_MANIFEST_BYTES,
+  readIntegrationManifest,
+  readIntegrationRecords,
+  sha256Hex,
+} from "./integration-records";
 
 const FAILED = "Trusted integration registry rejected";
 const MAX_MANIFESTS = 256;
+
 /** The largest integration manifest the operations agent reads. */
-export const MAX_INTEGRATION_MANIFEST_BYTES = 128 * 1024;
+export { MAX_INTEGRATION_MANIFEST_BYTES };
+
 const MAX_TOTAL_BYTES = 4 * 1024 * 1024;
 const ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
@@ -33,18 +41,6 @@ function parseSchema(
   return { id: record.id, schema: schema as Record<string, unknown> };
 }
 
-/** A regular file of at most `maxBytes`, opened without following a symbolic link. */
-function readManifestFile(path: string, maxBytes: number): Buffer {
-  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  try {
-    const stats = fstatSync(fd);
-    if (!stats.isFile() || stats.size < 2 || stats.size > maxBytes) throw new Error();
-    return readFileSync(fd);
-  } finally {
-    closeSync(fd);
-  }
-}
-
 /**
  * Throws unless the operations agent would load `directory` as the installed
  * integration `id`: its `manifest.json` a regular file of at most 128 KiB, in
@@ -52,10 +48,7 @@ function readManifestFile(path: string, maxBytes: number): Buffer {
  * installer runs it on what it is about to install.
  */
 export function assertTrustedIntegrationDirectory(directory: string, id: string): void {
-  parseSchema(
-    readManifestFile(join(directory, "manifest.json"), MAX_INTEGRATION_MANIFEST_BYTES),
-    id,
-  );
+  parseSchema(readIntegrationManifest(directory), id);
 }
 
 export interface LoadTrustedIntegrationSchemasOptions {
@@ -144,7 +137,7 @@ export function loadTrustedIntegrationAuthority(
     let bytes: Buffer;
     try {
       options.beforeInstalledManifestRead?.(integrationId, path);
-      bytes = readManifestFile(path, MAX_INTEGRATION_MANIFEST_BYTES);
+      bytes = readIntegrationManifest(join(custom, integrationId));
     } catch {
       problems.push({ integrationId, problem: `Its manifest.json is missing. ${REINSTALL}` });
       continue;

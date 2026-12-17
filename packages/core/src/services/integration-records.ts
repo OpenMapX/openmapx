@@ -12,6 +12,7 @@ import {
 import { join } from "node:path";
 import { COMPONENT_ID_PATTERN } from "../component-id";
 import { agentStatePaths } from "./agent-state";
+import { readRegularFileBytes } from "./built-in-service-source";
 import { canonicalExtensionLocator } from "./extension-schema";
 
 /**
@@ -23,6 +24,13 @@ import { canonicalExtensionLocator } from "./extension-schema";
  */
 
 export const INTEGRATION_RECORD_VERSION = 1;
+export const MAX_INTEGRATION_MANIFEST_BYTES = 128 * 1024;
+
+export function readIntegrationManifest(directory: string): Buffer {
+  if (!lstatSync(directory).isDirectory()) throw new Error("Invalid integration directory");
+  return readRegularFileBytes(join(directory, "manifest.json"), MAX_INTEGRATION_MANIFEST_BYTES);
+}
+
 /** A record holds three file lists while a transaction is pending. */
 const MAX_RECORD_BYTES = 4 * 1024 * 1024;
 const MAX_RECORDS = 256;
@@ -365,15 +373,7 @@ export function installedIntegrationInventory(reading: IntegrationRecordsReading
       const accepted = acceptedManifestDigests(record);
       let actual: string | null = null;
       try {
-        const fd = openSync(
-          join(join(custom, record.integrationId), "manifest.json"),
-          constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-        );
-        try {
-          if (fstatSync(fd).isFile()) actual = sha256Hex(readFileSync(fd));
-        } finally {
-          closeSync(fd);
-        }
+        actual = sha256Hex(readIntegrationManifest(join(custom, record.integrationId)));
       } catch {
         actual = null;
       }

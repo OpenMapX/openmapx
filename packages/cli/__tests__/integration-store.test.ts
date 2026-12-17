@@ -5,7 +5,9 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -685,6 +687,34 @@ describe("integration store", () => {
         signal,
       ),
     ).resolves.toMatchObject({ valid: false, problems: [expect.stringContaining("No uploaded")] });
+  });
+
+  it("refuses a redirected directory and oversized manifest even with a matching digest", async () => {
+    const f = fixture();
+    const id = "weather-radar";
+    const source = await artifact(f, id);
+    await f.store.publish(
+      { kind: "catalogIntegration.publish", integrationId: id, source },
+      signal,
+    );
+    const infraDir = join(f.root, "infra", "docker");
+    const custom = services.agentStatePaths(infraDir).customIntegrations;
+    const directory = join(custom, id);
+    const moved = join(f.root, "moved");
+    renameSync(directory, moved);
+    symlinkSync(moved, directory);
+    expect((await f.store.list()).integrations[0]?.status).toBe("needs_reinstall");
+    rmSync(directory);
+    renameSync(moved, directory);
+    const oversized = Buffer.alloc(services.MAX_INTEGRATION_MANIFEST_BYTES + 1, 32);
+    writeFileSync(join(directory, "manifest.json"), oversized);
+    const reading = services.readIntegrationRecords(infraDir);
+    const file = reading.records.get(id)?.files.find((entry) => entry.path === "manifest.json");
+    if (!file) throw new Error("Missing test record");
+    file.sha256 = sha256(oversized);
+    expect(services.installedIntegrationInventory(reading, custom).integrations[0]?.status).toBe(
+      "needs_reinstall",
+    );
   });
 
   it("reports a changed manifest and unrecorded directories", async () => {
