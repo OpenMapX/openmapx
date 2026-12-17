@@ -89,7 +89,7 @@ OpenMapX manages provider order, health, metrics, peer discovery, the attributio
 
 The host warns after 10 seconds in `setup()`. Import and setup must finish within 60 seconds combined. Defer network work until a provider call or scheduled task. Provider calls have deadlines and logs carry the integration ID. Handle cancellation explicitly because deadlines cannot interrupt synchronous JavaScript.
 
-To refuse invalid settings before Admin saves them, export `validateConfig(changes, config)` from your backend entry. Check only the keys in `changes`. The second argument contains the current configuration with the changes applied. Throw to refuse the save, without including values in errors. The host gives the check three seconds and shows a generic refusal. This check runs only for a loaded backend when Admin sets configuration, credentials or integration-only extension settings. Also check required values in `setup` for installations, resets and changes made while unloaded.
+To refuse invalid settings before Admin saves them, export `validateConfig(changes, config)` from your backend entry. Check only the keys in `changes`. The second argument contains the current configuration with the changes applied. Throw to refuse the save, without including values in errors. The host waits three seconds for the check and then shows a generic refusal. The wait cannot interrupt synchronous JavaScript, and a check that timed out keeps running, so return quickly and avoid network calls. This check runs only for a loaded backend when Admin sets configuration, credentials or integration-only extension settings. Also check required values in `setup` for installations, resets and changes made while unloaded.
 
 ### Declining a request and validating payloads
 

@@ -1518,6 +1518,27 @@ describe("initIntegrations — loader", () => {
       expect(g.__omxInstalledCheckedConfig).toMatchObject({ region: "eu" });
     });
 
+    it("refuses settings when the installed check never settles", async () => {
+      writeInstalled(
+        "stalled",
+        `
+        export function setup() {}
+        export function validateConfig() { return new Promise(() => {}); }
+      `,
+      );
+      await initIntegrations(makeApp(), [installed()]);
+      const loaded = getIntegration("stalled");
+      if (!loaded) throw Error("not discovered");
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        const refusal = integrationConfigRefusal(loaded, { region: "eu" });
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(await refusal).toBe("The installed integration refused these settings");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     const HOSTILE_PROXY =
       "new Proxy(Object.freeze({}), { get() { throw new Error('trap'); }, has() { throw new Error('trap'); }, getPrototypeOf() { throw new Error('trap'); }, getOwnPropertyDescriptor() { throw new Error('trap'); }, ownKeys() { throw new Error('trap'); } })";
 

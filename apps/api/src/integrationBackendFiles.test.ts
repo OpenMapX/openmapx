@@ -93,6 +93,8 @@ it("accounts for built-in backend access to host privileges", () => {
   if (!host) throw Error("Missing HostIntegrationContext");
   const privileges = new Set(host.members.map((member) => member.name?.getText(sourceFile)));
   expect(new Set(Object.values(inventory).flatMap(Object.keys))).toEqual(privileges);
+  // An approximation: computed keys, destructuring assignments and access
+  // through a shared helper other than the ones named below are not seen.
   const actual: Record<string, Set<string>> = {};
   for (const file of globSync("*/**/*.{ts,mts,js,mjs}", {
     cwd: root,
