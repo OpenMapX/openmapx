@@ -686,7 +686,6 @@ describe("activity generation", () => {
       ["listAdminActivityJobs", "get", "/api/admin/jobs"],
       ["getAdminActivityJob", "get", "/api/admin/jobs/{id}"],
       ["cancelAdminActivityJob", "post", "/api/admin/jobs/{id}/cancel"],
-      ["retryAdminActivityJobRecovery", "post", "/api/admin/jobs/{id}/retry-recovery"],
       ["getAdminActivityJobStreamMetrics", "get", "/api/admin/jobs/stream-metrics"],
       ["streamAdminActivityJobEvents", "get", "/api/admin/jobs/{id}/events"],
     ];

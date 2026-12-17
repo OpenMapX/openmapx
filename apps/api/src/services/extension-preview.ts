@@ -1,19 +1,11 @@
-/**
- * The install review: everything an administrator approves when installing or
- * updating an extension, the problems that keep it from installing here, and
- * the confirmation fingerprint that binds an install to what was reviewed.
- * The preview route and the install job build it from the same inputs: the
- * extension manifest, the inspected repositories and integration archives,
- * and the instance's registry and stored settings.
- */
-import { randomUUID } from "node:crypto";
+import { join } from "node:path";
 import {
   type AdminExtensionInstallPreview,
   type ApprovedGrants,
   approvedGrantsSchema,
   type HostExtensionInspections,
 } from "@openmapx/core/api-contracts";
-import { services as coreServices } from "@openmapx/core/server";
+import { services as coreServices, findRepoRoot } from "@openmapx/core/server";
 import { serviceRefError } from "@openmapx/extension-contracts/extension";
 import {
   extensionManifestRequirement,
@@ -26,16 +18,10 @@ import {
   hostPathProblems,
   planDatabaseRoles,
 } from "@openmapx/extension-contracts/service";
-import { inspectIntegration } from "./agent-integrations";
-import {
-  hashUrl,
-  inspectServiceRepository,
-  type RepositoryInspection,
-} from "./community-repositories";
 import { assertComponentOwnership } from "./extension-component-ownership";
 import { criticalAdvisoryFor } from "./extension-critical-advisory";
 import { ExtensionPreflightError, REVOCATION_UNVERIFIED_MESSAGE } from "./extension-errors";
-import { normalizeExtensionInstallPayload } from "./extension-install-payload";
+import { normalizeExtensionSource } from "./extension-manifest";
 import {
   assertExtensionIdRoutable,
   assertNamesClaimable,
@@ -45,15 +31,12 @@ import {
 } from "./extension-name-claims";
 import {
   describeExtensionSettings,
-  type ExtensionSettingValue,
   extensionSettingProblems,
   installedExtensionManifest,
   readExtensionSettingRows,
 } from "./extension-settings";
 import { installedExtensionRecord } from "./extension-state";
 import { assertCommitPinnedServices, getKillSwitch } from "./extension-store";
-import type { JobContext } from "./job-runner";
-import { createDurableOpsKey } from "./ops-client";
 import { getServiceRegistry } from "./service-registry";
 
 type ExtensionManifest = coreServices.ExtensionManifest;
@@ -69,14 +52,9 @@ export interface InstallExtensionOptions {
   /** Winning catalog document. Absent for direct installs. */
   catalogUrl?: string;
   sourceTrust: ExtensionTrust;
-  actorId?: string;
-  /** The `confirmation` of the review the administrator confirmed. */
-  confirmation?: string;
-  /** Values the administrator entered; secret ones arrive sealed for their row. */
-  settings?: ExtensionSettingValue[];
   /**
    * The catalogue entry's changelog link, shown when the manifest has none.
-   * Display data only: it is neither confirmed nor carried into the job.
+   * Display data only. It is not part of the confirmation.
    */
   catalogChangelog?: string;
 }
@@ -86,47 +64,9 @@ export type ExtensionInstallChanges = NonNullable<ExtensionInstallPreview["chang
 
 const { MAX_COMMUNITY_SERVICES } = coreServices;
 
-function changesSummary(
-  changes: ExtensionInstallChanges,
-  secretRecipientKeys: readonly string[],
-): string {
-  const code = [
-    ...(changes.addedCode.backend ? ["code that runs in the API"] : []),
-    ...(changes.addedCode.web ? ["code that runs in the browser"] : []),
-  ];
-  const parts = [
-    ...changes.grants
-      .filter((entry) => entry.added.length > 0)
-      .map((entry) => `grants for "${entry.serviceId}": ${entry.added.join(", ")}`),
-    ...(changes.addedHostPorts.length > 0
-      ? [`host ports: ${changes.addedHostPorts.join(", ")}`]
-      : []),
-    ...(changes.addedRequiredSettings.length > 0
-      ? [`required settings: ${changes.addedRequiredSettings.join(", ")}`]
-      : []),
-    ...(changes.addedIntegrations.length > 0
-      ? [`integrations: ${changes.addedIntegrations.join(", ")}`]
-      : []),
-    ...(code.length > 0 ? [code.join(" and ")] : []),
-    ...(secretRecipientKeys.length ? [`secret recipients: ${secretRecipientKeys.join(", ")}`] : []),
-  ];
-  return parts.join("; ");
-}
-
 const { fingerprintJson, extensionHostPorts: hostPorts } = coreServices;
 /** An update that asks for more than was approved, submitted without a fresh review. */
-export class ExtensionReviewRequiredError extends ExtensionPreflightError {
-  constructor(
-    readonly changes: ExtensionInstallChanges,
-    secretRecipientKeys: readonly string[],
-  ) {
-    super(
-      `This update asks for more than was approved and needs a fresh review and explicit confirmation (${changesSummary(changes, secretRecipientKeys)})`,
-    );
-  }
-}
-
-/** What an inspected integration archive contributes to the review. */
+type RepositoryInspection = { missingHostPaths: string[] | null };
 export interface IntegrationInspection {
   id: string;
   sha256: string;
@@ -138,6 +78,7 @@ export interface IntegrationInspection {
 /** The instance state a review is compared against. */
 export interface ReviewState {
   installed: boolean;
+  settingProblem: string | null;
   secretRecipientKeys: string[];
   /** The manifest of the installed version; null for a first install. */
   installedManifest: ExtensionManifest | null;
@@ -149,28 +90,14 @@ export interface ReviewState {
 }
 
 export function normalizedInstallOptions(opts: InstallExtensionOptions): InstallExtensionOptions {
-  return normalizeExtensionInstallPayload({
+  return normalizeExtensionSource({
     manifest: opts.manifest,
     sourceUrl: opts.sourceUrl,
     catalogUrl: opts.catalogUrl,
     sourceTrust: opts.sourceTrust,
-    actorId: opts.actorId,
-    confirmation: opts.confirmation,
-    settings: opts.settings,
   });
 }
 
-/** The services the extension declares from one repository; only these are inspected and installed. */
-export function declaredServiceIds(opts: InstallExtensionOptions, repo: string): string[] {
-  return (opts.manifest.services ?? [])
-    .filter((component) => component.repo === repo)
-    .map((component) => component.service);
-}
-
-/**
- * Revocation is authoritative at execution time, not at queue time. A denial
- * published while the job waited must still stop the install.
- */
 export async function assertNotRevoked(
   extensionId: string,
   version: string | undefined,
@@ -226,8 +153,7 @@ export async function preflightExtensionInstall(
       "EXTENSION_PLATFORM_UNSUPPORTED",
     );
   }
-  // The job runs on the manifest its payload carries, so the rule the store
-  // applies when it resolves a verified manifest is applied again here.
+  // Recheck the store’s commit pins against the manifest supplied for review.
   if (opts.sourceTrust === "verified") assertCommitPinnedServices(manifest);
   const components = coreServices.extensionComponentSummary(manifest);
   const seen = new Set<string>();
@@ -258,124 +184,12 @@ export async function preflightExtensionInstall(
   return { manifest, components };
 }
 
-/**
- * Have the operations agent fetch and validate every service repository the
- * extension names. An inspection pins each ref to an exact commit; installing
- * fetches that commit again, so a mutable ref cannot change what is installed.
- */
-export async function inspectExtensionServiceRepos(
-  opts: InstallExtensionOptions,
-  scope: { namespace: string; identity: string },
-  signal?: AbortSignal,
-): Promise<Map<string, RepositoryInspection>> {
-  const inspections = new Map<string, RepositoryInspection>();
-  for (const component of opts.manifest.services ?? []) {
-    if (inspections.has(component.repo)) continue;
-    const inspection = await inspectServiceRepository(
-      {
-        url: component.repo,
-        ...(component.ref ? { ref: component.ref } : {}),
-        serviceIds: declaredServiceIds(opts, component.repo),
-      },
-      {
-        operationKey: createDurableOpsKey(scope.namespace, `${scope.identity}:${component.repo}`),
-        signal,
-      },
-    );
-    if (!inspection.valid) {
-      throw new ExtensionPreflightError(
-        `Service repository ${inspection.url} was rejected: ${inspection.problems.join("; ")}`,
-        "EXTENSION_REPOSITORY_REJECTED",
-      );
-    }
-    inspections.set(component.repo, inspection);
-  }
-  return inspections;
-}
-
 function hasEntry(section: unknown): boolean {
   return (
     !!section &&
     typeof section === "object" &&
     typeof (section as { entry?: unknown }).entry === "string"
   );
-}
-
-/** Have the operations agent fetch and validate every integration archive, without installing it. */
-export async function inspectExtensionIntegrations(
-  opts: InstallExtensionOptions,
-  scope: { namespace: string; identity: string; ctx?: JobContext },
-  signal?: AbortSignal,
-): Promise<Map<string, IntegrationInspection>> {
-  const inspections = new Map<string, IntegrationInspection>();
-  for (const integration of opts.manifest.integrations ?? []) {
-    const result = await inspectIntegration(
-      { kind: "artifact", url: integration.artifact, sha256: integration.sha256 },
-      {
-        ...(scope.ctx ? { ctx: scope.ctx } : {}),
-        operationKey: createDurableOpsKey(scope.namespace, `${scope.identity}:${integration.id}`),
-        signal,
-      },
-    );
-    if (!result.valid || !result.manifest) {
-      throw new ExtensionPreflightError(
-        `Integration archive ${integration.id} was rejected: ${result.problems.join("; ") || "it is not valid"}`,
-        "EXTENSION_INTEGRATION_REJECTED",
-      );
-    }
-    if (result.integrationId !== integration.id) {
-      throw new ExtensionPreflightError(
-        `Integration archive declares "${result.integrationId}" but the manifest declared "${integration.id}"`,
-        "EXTENSION_INTEGRATION_REJECTED",
-      );
-    }
-    const manifest = result.manifest as Record<string, unknown>;
-    inspections.set(integration.id, {
-      id: integration.id,
-      sha256: integration.sha256,
-      backend: hasEntry(manifest.backend),
-      web: hasEntry(manifest.frontend),
-      ...(manifest.configSchema && typeof manifest.configSchema === "object"
-        ? { configSchema: manifest.configSchema as Record<string, unknown> }
-        : {}),
-    });
-  }
-  return inspections;
-}
-
-/** The inspected manifest of every declared service, by id, in manifest order. */
-export function inspectedServices(
-  opts: InstallExtensionOptions,
-  inspections: ReadonlyMap<string, RepositoryInspection>,
-): Map<string, { manifest: ServiceManifest; commit: string; optional: boolean }> {
-  const services = new Map<
-    string,
-    { manifest: ServiceManifest; commit: string; optional: boolean }
-  >();
-  for (const component of opts.manifest.services ?? []) {
-    const inspection = inspections.get(component.repo);
-    if (!inspection) {
-      throw new ExtensionPreflightError(
-        `Extension service "${component.service}" has no inspected repository`,
-        "EXTENSION_MANIFEST_INVALID",
-      );
-    }
-    const service = inspection.services.find(
-      (candidate) => candidate.manifest.id === component.service,
-    );
-    if (!service) {
-      throw new ExtensionPreflightError(
-        `Extension service "${component.service}" was not found in its validated repository`,
-        "EXTENSION_MANIFEST_INVALID",
-      );
-    }
-    services.set(component.service, {
-      manifest: service.manifest,
-      commit: inspection.commit,
-      optional: component.optional === true,
-    });
-  }
-  return services;
 }
 
 /** The grants the review approves: per declared service, its derived grants. */
@@ -391,13 +205,37 @@ function hostPortKey(port: { host: number; protocol: string; bindAddress: string
   return `${port.host}/${port.protocol}/${port.bindAddress}`;
 }
 
+// SQL keeps dropped generated values. A dormant host key can also have an
+// old integration projection. Its private recipient check controls reuse.
+export function settingUpdateProblem(
+  previous: ExtensionManifest | null,
+  next: ExtensionManifest,
+  stored: readonly { key: string; generated: boolean }[],
+  dormant: readonly string[] = [],
+) {
+  return coreServices.extensionSettingUpdateProblem(
+    previous,
+    next,
+    new Set(
+      stored.filter((row) => row.generated && !dormant.includes(row.key)).map((row) => row.key),
+    ),
+  );
+}
+
 /**
  * The instance state the review of `manifest` is compared against. The
  * registered services matter only to an extension that brings services.
  */
-export async function readReviewState(manifest: ExtensionManifest): Promise<ReviewState> {
+export async function readReviewState(
+  manifest: ExtensionManifest,
+  source?: InstallExtensionOptions,
+): Promise<ReviewState> {
   const installedManifest = await installedExtensionManifest(manifest.id);
   const stored = await readExtensionSettingRows(manifest.id);
+  const parent = coreServices.readExtensionRecord(
+    join(findRepoRoot(), "infra", "docker"),
+    manifest.id,
+  )?.next;
   const secret = new Map(
     (manifest.config ?? []).map((entry) => [entry.key, entry.secret === true]),
   );
@@ -416,6 +254,16 @@ export async function readReviewState(manifest: ExtensionManifest): Promise<Revi
   }
   return {
     installed: installedManifest !== null,
+    settingProblem:
+      settingUpdateProblem(
+        installedManifest ?? parent?.manifest ?? null,
+        manifest,
+        stored,
+        parent?.dormantGenerated,
+      ) ??
+      (parent && source
+        ? (coreServices.keptGeneratedSettingProblem(parent, source, stored)?.message ?? null)
+        : null),
     secretRecipientKeys: (manifest.config ?? [])
       .filter((setting) => {
         if (!setting.secret) return false;
@@ -451,7 +299,7 @@ function reviewChanges(
   const addedHostPorts: string[] = [];
   for (const [id, { manifest }] of services) {
     const before = registered.get(id);
-    // The agent's record is authoritative: what the registry reports it approved.
+    // The registry reads the approvals from the host record.
     const approved = new Set<string>(
       before?.extension?.id === opts.manifest.id ? before.extension.approvedGrants : [],
     );
@@ -645,6 +493,8 @@ async function reviewProblems(
   state: ReviewState,
 ): Promise<string[]> {
   const problems: string[] = [];
+  const change = state.settingProblem;
+  if (change) problems.push(change);
   const manifests = new Map([...services].map(([id, { manifest }]) => [id, manifest]));
   for (const [id, manifest] of manifests) {
     const fields = coreServices.configurationFieldLimitProblem(manifest);
@@ -688,20 +538,6 @@ async function reviewProblems(
   );
   for (const path of [...missing].sort())
     problems.push(`Host path ${path} does not exist on the host; create it before installing`);
-  // A path nobody looked for is not a path that exists.
-  const unchecked = new Set(
-    [...inspections.values()]
-      .filter((inspection) => inspection.missingHostPaths === null)
-      .flatMap((inspection) =>
-        inspection.services.flatMap(
-          ({ manifest }) => manifest.requests?.hostPaths?.map((path) => path.source) ?? [],
-        ),
-      ),
-  );
-  for (const path of [...unchecked].sort())
-    problems.push(
-      `Host path ${path} was not checked, because the operations agent is from an earlier release; review the install again once it is updated`,
-    );
   for (const check of [
     () => assertNamesClaimable(opts.manifest.id, extensionNameClaims(opts, manifests)),
     () =>
@@ -788,8 +624,8 @@ export async function reviewExtensionInstall(
   inspections: ReadonlyMap<string, RepositoryInspection>,
   integrations: ReadonlyMap<string, IntegrationInspection>,
   state: ReviewState,
+  inspected: ReturnType<typeof coreServices.checkedExtensionInspections>["inspected"],
 ): Promise<ExtensionInstallPreview> {
-  const inspected = inspectedServices(opts, inspections);
   const components = coreServices.extensionReviewComponents(inspected, integrations, inspections);
   const manifests = new Map([...inspected].map(([id, { manifest }]) => [id, manifest]));
   const settings = describeExtensionSettings(opts.manifest, manifests, state.storedSettingKeys);
@@ -822,78 +658,24 @@ export async function reviewExtensionInstall(
   };
 }
 
-/** Fetch and inspect exact snapshots and build the review, without installing or starting anything. */
-export async function previewExtensionInstall(
-  opts: InstallExtensionOptions,
-): Promise<ExtensionInstallPreview> {
-  return (await reviewExtensionInstallRequest(opts)).preview;
-}
-
-/**
- * The review, with the inspected fields its settings are projected onto: an
- * install or update checks the entered values against them before it queues,
- * as the job checks them again.
- */
 export async function reviewExtensionInstallRequest(
   opts: InstallExtensionOptions,
-  local?: HostExtensionInspections,
-): Promise<{
-  preview: ExtensionInstallPreview;
-  targets: {
-    services: Map<string, ServiceManifest>;
-    integrations: Map<string, { configSchema?: Record<string, unknown> }>;
-  };
-}> {
+  local: HostExtensionInspections,
+) {
   const normalized = normalizedInstallOptions(opts);
   await preflightExtensionInstall(normalized);
   await assertNotRevoked(normalized.manifest.id, normalized.manifest.version);
-  const identity = randomUUID();
-  const checked = local ? coreServices.checkedExtensionInspections(normalized, local) : undefined;
-  const inspections = checked
-    ? new Map(
-        [...checked.repositories].map(([url, repo]) => [
-          url,
-          {
-            ...repo,
-            repository: hashUrl(url),
-            valid: true,
-            problems: [],
-            services: repo.services.map(({ manifest, path }) => ({
-              path,
-              manifest: manifest as unknown as ServiceManifest,
-            })),
-          },
-        ]),
-      )
-    : await inspectExtensionServiceRepos(normalized, {
-        namespace: "extension.preview.inspect",
-        identity,
-      });
-  const integrations =
-    checked?.integrations ??
-    (await inspectExtensionIntegrations(normalized, {
-      namespace: "extension.preview.integration",
-      identity,
-    }));
-  const preview = await reviewExtensionInstall(
-    // The normalized options are the job's; the changelog fallback is shown only.
-    opts.catalogChangelog ? { ...normalized, catalogChangelog: opts.catalogChangelog } : normalized,
-    inspections,
-    integrations,
-    await readReviewState(normalized.manifest),
+  const { repositories, integrations, inspected } = coreServices.checkedExtensionInspections(
+    normalized,
+    local,
   );
   return {
-    preview,
-    targets: {
-      services: new Map(
-        [...inspectedServices(normalized, inspections)].map(([id, { manifest }]) => [id, manifest]),
-      ),
-      integrations: new Map(
-        [...integrations].map(([id, { configSchema }]) => [
-          id,
-          configSchema ? { configSchema } : {},
-        ]),
-      ),
-    },
+    preview: await reviewExtensionInstall(
+      { ...normalized, catalogChangelog: opts.catalogChangelog },
+      repositories,
+      integrations,
+      await readReviewState(normalized.manifest, normalized),
+      inspected,
+    ),
   };
 }

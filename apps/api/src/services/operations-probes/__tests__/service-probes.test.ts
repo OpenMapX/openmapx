@@ -570,7 +570,7 @@ describe("OPERATIONS_ITEM_TEXT", () => {
         source: "data-manager",
       }),
       OPERATIONS_ITEM_TEXT["job-recovery-required"]({
-        type: "service.apply",
+        type: "data.operation.run",
         jobId: "j2",
         source: "application",
       }),
@@ -623,10 +623,10 @@ describe("OPERATIONS_ITEM_TEXT", () => {
     );
     expect(
       OPERATIONS_ITEM_TEXT["job-recovery-required"]({
-        type: "service.apply",
+        type: "data.operation.run",
         jobId: "j",
         source: "application",
       }).title,
-    ).toBe("A job needs recovery: service.apply");
+    ).toBe("A job needs recovery: data.operation.run");
   });
 });

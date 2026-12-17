@@ -198,9 +198,13 @@ let installedIntegrationResolver:
   | (() => Promise<readonly AgentInstalledIntegration[] | null>)
   | null = null;
 
+let loadExtension: ((id: string, integrationId: string) => Promise<boolean>) | undefined;
+
 export function setInstalledIntegrationResolver(
   fn: (() => Promise<readonly AgentInstalledIntegration[] | null>) | null,
+  gate?: typeof loadExtension,
 ): void {
+  loadExtension = gate;
   installedIntegrationResolver = fn;
 }
 
@@ -707,26 +711,20 @@ export interface IntegrationIncompatibility {
  * The integration ids whose extension an operator disabled. `null` restores
  * the default, which reads `installed_extension.enabled`.
  */
-let disabledExtensionResolver:
-  | ((activatingExtensionId?: string) => Promise<ReadonlySet<string>>)
-  | null = null;
+let disabledExtensionResolver: (() => Promise<ReadonlySet<string>>) | null = null;
 
 export function setDisabledExtensionResolver(
-  fn: ((activatingExtensionId?: string) => Promise<ReadonlySet<string>>) | null,
+  fn: (() => Promise<ReadonlySet<string>>) | null,
 ): void {
   disabledExtensionResolver = fn;
 }
 
 /**
  * Whether this release can run an installed manifest: `null` when it can. It
- * is called once for each installed manifest of a generation, with the
- * extension a job is activating in it, if any. `null` restores the default,
+ * is called once for each installed manifest of a generation. `null` restores the default,
  * the manifest's `platform` against `PLATFORM_VERSION`.
  */
-type CompatibilityResolver = (
-  manifest: IntegrationManifest,
-  activatingExtensionId?: string,
-) => IntegrationIncompatibility | null;
+type CompatibilityResolver = (manifest: IntegrationManifest) => IntegrationIncompatibility | null;
 let compatibilityResolver: CompatibilityResolver | null = null;
 
 export function setCompatibilityResolver(fn: CompatibilityResolver | null): void {
@@ -780,7 +778,7 @@ function withinGateDeadline<T>(read: () => Promise<T>): Promise<T> {
  */
 async function readInstalledLoadGates(
   sorted: DiscoveredManifest[],
-  options: { retry: boolean; activatingExtensionId?: string },
+  options: { retry: boolean },
 ): Promise<ReadonlyMap<string, InstalledLoadGate>> {
   const installed = sorted.filter(
     ({ manifest, isBuiltIn }) =>
@@ -794,23 +792,34 @@ async function readInstalledLoadGates(
   }
   const read = async () => {
     const disabled = await withinGateDeadline(() =>
-      disabledExtensionResolver
-        ? disabledExtensionResolver(options.activatingExtensionId)
-        : disabledExtensionIntegrationIds(undefined, options.activatingExtensionId),
+      disabledExtensionResolver ? disabledExtensionResolver() : disabledExtensionIntegrationIds(),
     );
     const incompatibility = compatibilityResolver ?? platformIncompatibility;
     const result = new Map<string, InstalledLoadGate>();
-    for (const { manifest: raw, directory } of installed) {
+    for (const { manifest: raw, directory, extensionId } of installed) {
       const manifest = raw as IntegrationManifest;
       if (disabled.has(manifest.id)) {
         result.set(directory, { loadState: "disabled" });
         continue;
       }
-      const refused = incompatibility(manifest, options.activatingExtensionId);
+      const refused = incompatibility(manifest);
       if (refused)
         result.set(directory, {
           loadState: "incompatible",
           loadError: { phase: "import", message: incompatibilityMessage(refused) },
+        });
+      else if (
+        extensionId &&
+        !(await withinGateDeadline(async () => {
+          return loadExtension?.(extensionId, manifest.id) ?? false;
+        }))
+      )
+        result.set(directory, {
+          loadState: "failed",
+          loadError: {
+            phase: "platform",
+            message: `Extension state is unconfirmed. Run openmapx ext recover ${extensionId} on the host and restart serve-only API processes.`,
+          },
         });
     }
     return result;
@@ -2154,29 +2163,21 @@ export interface StagedIntegrationGeneration {
  *
  * `prepareActivation` runs after the staged generation's setup and before any
  * request can see it; a refusal discards the generation and the current one
- * keeps serving. `commitActivation` runs after the swap. A failure after
+ * keeps serving. A failure after
  * `prepareActivation` resolved also leaves the current generation serving.
  */
 export async function reloadIntegrations(
   context?: AdministrativeConfigurationReadContext,
-  activatingExtensionId?: string,
-  commitActivation?: (result: ReloadResult) => Promise<void>,
+
   prepareActivation?: (staged: StagedIntegrationGeneration) => Promise<void>,
 ): Promise<ReloadResult> {
-  if (context || activatingExtensionId || commitActivation || prepareActivation) {
+  if (context || prepareActivation) {
     if (context) assertAdministrativeConfigurationRead(context);
-    // Give each candidate its own pass so coalescing cannot replace its
-    // configuration snapshot or its temporarily enabled extension owner.
+    // Give each candidate a pass with its own configuration snapshot.
     while (activeReload) await activeReload.catch(() => undefined);
-    // Keep competing passes out until the validated owner is enabled in storage.
-    activeReload = doReloadIntegrations(context, activatingExtensionId, prepareActivation)
-      .then(async (result) => {
-        await commitActivation?.(result);
-        return result;
-      })
-      .finally(() => {
-        activeReload = null;
-      });
+    activeReload = doReloadIntegrations(context, prepareActivation).finally(() => {
+      activeReload = null;
+    });
     return activeReload;
   }
   if (!activeReload) {
@@ -2204,7 +2205,6 @@ export async function reloadIntegrations(
  */
 async function doReloadIntegrations(
   context?: AdministrativeConfigurationReadContext,
-  activatingExtensionId?: string,
   prepareActivation?: (staged: StagedIntegrationGeneration) => Promise<void>,
 ): Promise<ReloadResult> {
   const generationId = randomUUID();
@@ -2258,7 +2258,7 @@ async function doReloadIntegrations(
       _fastify.log.debug("Service registry unavailable during reload");
     }
 
-    const gates = await readInstalledLoadGates(sorted, { retry: false, activatingExtensionId });
+    const gates = await readInstalledLoadGates(sorted, { retry: false });
     const { configOf, orders: stagedProviderOrders } = await prepareGenerationConfig(
       sorted,
       context

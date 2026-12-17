@@ -1,12 +1,9 @@
 import type { ServerResponse } from "node:http";
-import type { OpsOperation, OpsResultFor } from "@openmapx/core/ops";
-import { executeAdminJobOperation } from "../services/admin-job-ops";
-import type { JobContext } from "../services/job-runner";
+import type { OpsResultFor } from "@openmapx/core/ops";
 import {
   type ApiOpsClient,
   ApiOpsError,
   createApiOpsClient,
-  executeAndWait,
   followOpsEvents,
   submitOpsOperationWithRecovery,
   waitForOpsResult,
@@ -17,13 +14,6 @@ export { dockerComposePs, type PsEntry } from "./stack-status";
 interface OpsDependencies {
   client?: ApiOpsClient;
   signal?: AbortSignal;
-}
-
-interface AsyncOpsDependencies extends OpsDependencies {
-  ctx?: JobContext;
-  operationKey?: string;
-  signal?: AbortSignal;
-  expectedConfigurationRevisionId?: string;
 }
 
 let sharedClient: ApiOpsClient | undefined;
@@ -42,64 +32,6 @@ export async function dockerStatus(
   return submitted.value;
 }
 
-export type DockerComposeAction = "recreate-isolated" | "remove" | "pull";
-
-function typedAction(
-  serviceId: string,
-  action: DockerComposeAction,
-  expectedConfigurationRevisionId?: string,
-): OpsOperation | null {
-  if (!serviceId) return null;
-  switch (action) {
-    case "recreate-isolated":
-      return expectedConfigurationRevisionId
-        ? { kind: "service.recreateIsolated", serviceId, expectedConfigurationRevisionId }
-        : null;
-    case "remove":
-      return { kind: "service.remove", serviceId };
-    case "pull":
-      return expectedConfigurationRevisionId
-        ? { kind: "service.pull", serviceId, expectedConfigurationRevisionId }
-        : null;
-  }
-}
-
-export async function dockerComposeAction(
-  serviceId: string,
-  action: DockerComposeAction,
-  options: AsyncOpsDependencies = {},
-): Promise<{ exitCode: number; stdout: string; stderr: string; retainedVolumes?: string[] }> {
-  const operation = typedAction(serviceId, action, options.expectedConfigurationRevisionId);
-  if (!operation || !options.operationKey) {
-    return {
-      exitCode: 1,
-      stdout: "",
-      stderr: "A durable operation identity is required for this request.",
-    };
-  }
-  if (options.ctx) {
-    const result = await executeAdminJobOperation(options.ctx, operation, "extension.lifecycle", {
-      operationKey: options.operationKey,
-    });
-    if (action === "remove" && result && "retainedVolumes" in result && result.retainedVolumes)
-      return { exitCode: 0, stdout: "", stderr: "", retainedVolumes: result.retainedVolumes };
-    return { exitCode: 0, stdout: "", stderr: "" };
-  }
-  try {
-    await executeAndWait(client(options), operation, options.operationKey, {
-      signal: options.signal,
-    });
-    return { exitCode: 0, stdout: "", stderr: "" };
-  } catch (error) {
-    const errorClass = error instanceof ApiOpsError ? error.errorClass : "runtime";
-    return {
-      exitCode: 1,
-      stdout: "",
-      stderr: `Operations request failed (${errorClass}).`,
-    };
-  }
-}
-
 export async function dockerComposeLogSnapshot(
   serviceId: string,
   tail: number,
@@ -116,7 +48,12 @@ export async function dockerComposeLogSnapshot(
 export async function dockerComposeLogs(
   serviceId: string,
   out: ServerResponse,
-  options: AsyncOpsDependencies & { tail: number; follow?: boolean; maxDurationSeconds?: number },
+  options: OpsDependencies & {
+    operationKey?: string;
+    tail: number;
+    follow?: boolean;
+    maxDurationSeconds?: number;
+  },
 ): Promise<void> {
   if (!options.operationKey) throw new ApiOpsError("validation");
   if (out.destroyed || out.writableEnded || options.signal?.aborted) return;

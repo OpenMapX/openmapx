@@ -59,7 +59,6 @@ export {
   executionEffectStarted,
   executionReceipt,
   fixedCliArguments,
-  inspectConfigurationPreEffectRefusal,
   inspectRemoteDelegation,
   type LeaseChildRef,
   leaseChildRefSchema,
@@ -70,7 +69,6 @@ export {
   readFixedCliSpawnIntent,
   restoreAdmittedControlExecution,
   retainAdmittedControlExecution,
-  retainConfigurationPreEffectRefusal,
   retainControlChildEvidence,
   retainControlEffectReceipt,
   retainedControlParent,
@@ -82,7 +80,6 @@ export {
   verifyFixedCliControlPeer,
   verifyLocalArtifactTargetRootRelease,
   verifyLocalControlPeer,
-  verifyMaintenanceCoordinatorPrerequisite,
 } from "./execution-record";
 export {
   assertExecutionRowCapacity,
@@ -98,8 +95,6 @@ export {
 } from "./execution-rows";
 export { AnchoredDirectory } from "./filesystem";
 export {
-  assertFixedConfigurationMaintenancePlan,
-  buildFixedConfigurationMaintenancePlan,
   type FixedConfigurationMaintenancePlan,
   fixedChildAddress,
   fixedConfigurationMaintenancePlanSchema,

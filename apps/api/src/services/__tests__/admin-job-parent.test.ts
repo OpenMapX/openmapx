@@ -1,16 +1,12 @@
 import { randomUUID } from "node:crypto";
-import {
-  CONFIGURATION_MAINTENANCE_BUDGET_MS,
-  opsExecutionBudget,
-  RELEASE_MAINTENANCE_BUDGET_MS,
-} from "@openmapx/core/ops";
+import { opsExecutionBudget, RELEASE_MAINTENANCE_BUDGET_MS } from "@openmapx/core/ops";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { prepareApiJobRoot } from "../admin-job-parent";
 import type { JobContext } from "../job-runner";
 
 const now = 1_800_000_000_000;
-const step = "configuration-maintenance-step";
-const job = (jobType: JobContext["jobType"] = "configuration.apply"): JobContext => ({
+const step = "admin-job.release.resolve";
+const job = (jobType: JobContext["jobType"] = "system.update"): JobContext => ({
   jobId: randomUUID(),
   jobType,
   execution: { owner: randomUUID(), version: 1 },
@@ -29,17 +25,6 @@ describe("the API's maintenance root deadline", () => {
   afterEach(() => {
     vi.useRealTimers();
   });
-
-  it.each(["configuration.apply"] as const)(
-    "limits %s to a configuration maintenance, including a request for a longer deadline",
-    (type) => {
-      const root = prepareApiJobRoot(job(type), "configurationMaintenance.prepare", step, {
-        budgetMs: RELEASE_MAINTENANCE_BUDGET_MS,
-      });
-      expect(root.parent.deadlineAt - now).toBe(CONFIGURATION_MAINTENANCE_BUDGET_MS);
-      expect(root.requestedDeadlineAt).toBe(root.parent.deadlineAt);
-    },
-  );
 
   it("bounds an update check's parent by its manifest resolve and inspection", () => {
     const ctx = job("system.update");
@@ -67,7 +52,7 @@ describe("the API's maintenance root deadline", () => {
       },
     };
     expect(
-      prepareApiJobRoot(ctx, "configurationMaintenance.prepare", step, {
+      prepareApiJobRoot(ctx, "release.resolve", step, {
         budgetMs: RELEASE_MAINTENANCE_BUDGET_MS,
       }).requestedDeadlineAt,
     ).toBe(now + 2 * 3_600_000);

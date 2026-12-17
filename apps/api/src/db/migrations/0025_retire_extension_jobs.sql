@@ -1,0 +1,3 @@
+DELETE FROM "admin_job" WHERE type IN ('extension.install', 'extension.enable', 'extension.disable', 'extension.remove', 'extension.purge', 'service.apply');--> statement-breakpoint
+ALTER TABLE "admin_job" DROP CONSTRAINT "admin_job_type_check";--> statement-breakpoint
+ALTER TABLE "admin_job" ADD CONSTRAINT "admin_job_type_check" CHECK ("admin_job"."type" IN ('backup.copy.run', 'backup.schedule.run', 'configuration.apply', 'configuration.migration.apply', 'configuration.migration.preview', 'credential.import', 'data.operation.run', 'integration.binding.apply', 'integration.reload', 'service.restart', 'system.diagnostics.collect', 'system.update'));

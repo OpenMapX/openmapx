@@ -2,7 +2,7 @@ import {
   extensionManifestRequirement,
   incompatibleRequirements,
 } from "@openmapx/extension-contracts/platform";
-import { and, eq, ne } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db } from "../db";
 import { installedExtension, installedExtensionComponent } from "../db/installed-extension-schema";
 
@@ -15,7 +15,6 @@ import { installedExtension, installedExtensionComponent } from "../db/installed
  */
 export async function disabledExtensionIntegrationIds(
   database: typeof db = db,
-  activatingExtensionId?: string,
 ): Promise<ReadonlySet<string>> {
   const rows = await database
     .select({
@@ -30,12 +29,7 @@ export async function disabledExtensionIntegrationIds(
       installedExtension,
       eq(installedExtension.id, installedExtensionComponent.extensionId),
     )
-    .where(
-      and(
-        eq(installedExtensionComponent.kind, "integration"),
-        activatingExtensionId ? ne(installedExtension.id, activatingExtensionId) : undefined,
-      ),
-    );
+    .where(eq(installedExtensionComponent.kind, "integration"));
   return new Set(
     rows
       .filter(

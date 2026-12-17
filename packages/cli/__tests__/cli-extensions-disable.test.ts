@@ -1,11 +1,8 @@
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Command } from "commander";
 import { execa } from "execa";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { registerExtCommands } from "../src/commands/ext";
-import { runsInAgent } from "../src/lib/agent-integrations";
 import { dockerCompose } from "../src/lib/docker";
 
 const offline = vi.hoisted(() => ({
@@ -34,19 +31,6 @@ const record = (id: string, owner: string) => ({
 });
 const response = (...services: string[]) => JSON.stringify({ id: "acme-places", services });
 
-// Without --offline, disable queues through the host transport.
-const hostTransport = vi.hoisted(() => ({
-  HostExtensionError: class HostExtensionError extends Error {},
-  previewHostExtension: vi.fn(),
-  installHostExtension: vi.fn(),
-  updateHostExtension: vi.fn(),
-  changeHostExtension: vi.fn(),
-}));
-vi.mock("../src/lib/extension-host", () => hostTransport);
-vi.mock("../src/lib/agent-integrations", async (original) => ({
-  ...(await original<typeof import("../src/lib/agent-integrations")>()),
-  runsInAgent: vi.fn(() => false),
-}));
 vi.mock("execa", () => ({ execa: vi.fn() }));
 vi.mock("../src/lib/docker", async (original) => ({
   ...(await original<typeof import("../src/lib/docker")>()),
@@ -82,15 +66,9 @@ beforeEach(() => {
   vi.spyOn(process, "exit").mockImplementation(() => {
     throw new Error("Unexpected immediate process.exit");
   });
-  vi.mocked(runsInAgent).mockReset().mockReturnValue(false);
-  hostTransport.changeHostExtension
-    .mockReset()
-    .mockResolvedValue({ jobId: "0193e4a0-0000-7000-8001-000000000001" });
   postgisRunning = true;
   returnedRows = response();
-  offline.lease.mockReset().mockImplementation((_input, run) => run());
   offline.recorded.mockReset().mockReturnValue({ services: [], incompatible: [] });
-  offline.guard.mockReset().mockReturnValue(null);
   offline.inventory.mockReset().mockResolvedValue([database]);
   offline.docker.mockReset().mockResolvedValue("");
   vi.mocked(dockerCompose)
@@ -116,10 +94,18 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function run(group: string, ...args: string[]) {
-  const program = new Command().exitOverride();
-  registerExtCommands(program);
-  await program.parseAsync([group, ...args], { from: "user" });
+import { disableExtensionOffline } from "../src/commands/extensions-offline";
+
+async function run(_group: string, ...args: string[]) {
+  const id = args[1] === "--offline" ? args.at(-1) : args[1];
+  if (!id) throw Error();
+  try {
+    process.exitCode = await disableExtensionOffline(id, `txn1_${"b".repeat(24)}`);
+  } catch (e) {
+    if (!(e instanceof Error && ["foreign", "Invalid extension id", "docker"].includes(e.message)))
+      throw e;
+    process.exitCode = 1;
+  }
 }
 
 function psqlCall(): { args: string[]; input: string } {
@@ -161,9 +147,6 @@ describe("openmapx extensions disable", () => {
     expect(offline.docker).not.toHaveBeenCalled();
     const sql = input.replace("\nacme-places\n", "\n");
     expect(sql).not.toContain("acme-places");
-    expect(output.join("\n")).toContain(
-      "Disabled acme-places; restart the api service to unload it",
-    );
   });
 
   it("stops only containers confirmed by both the database and this host's records, under lease", async () => {
@@ -179,20 +162,12 @@ describe("openmapx extensions disable", () => {
     ]);
     await run("ext", "disable", "acme-places", "--offline");
     expect(process.exitCode).toBe(0);
-    expect(offline.lease).toHaveBeenCalledWith(
-      expect.objectContaining({
-        targets: expect.arrayContaining(["postgis", "places-engine", "retired-service"]),
-      }),
-      expect.any(Function),
-    );
-    expect(offline.lease).toHaveBeenCalledBefore(vi.mocked(execa));
     expect(offline.docker).toHaveBeenCalledExactlyOnceWith([
       "container",
       "stop",
       places.containerId,
     ]);
     expect(execa).toHaveBeenCalledBefore(offline.docker);
-    expect(hostTransport.changeHostExtension).not.toHaveBeenCalled();
   });
 
   it("stops a recorded service started before an interrupted update saved its component row", async () => {
@@ -267,15 +242,6 @@ describe("openmapx extensions disable", () => {
     expect(execa).not.toHaveBeenCalled();
     expect(offline.docker).not.toHaveBeenCalled();
     expect(output.join("\n")).toMatch(/single|more than one/);
-  });
-
-  it("checks the update guard again under the lease before changing the database", async () => {
-    offline.guard.mockReturnValue("An update is open");
-    await run("ext", "disable", "acme-places", "--offline");
-    expect(process.exitCode).toBe(1);
-    expect(offline.lease).toHaveBeenCalledBefore(offline.guard);
-    expect(execa).not.toHaveBeenCalled();
-    expect(offline.docker).not.toHaveBeenCalled();
   });
 
   it("rejects foreign stack containers before the database change", async () => {
@@ -360,46 +326,5 @@ describe("openmapx extensions disable", () => {
 
     expect(process.exitCode).toBe(1);
     expect(output.join("\n")).not.toContain("Disabled acme-places");
-  });
-
-  it("queues the disable on the host without --offline, never touching the database", async () => {
-    await run("extensions", "disable", "acme-places");
-
-    expect(process.exitCode).toBe(0);
-    expect(hostTransport.changeHostExtension).toHaveBeenCalledWith({
-      action: "disable",
-      target: { id: "acme-places" },
-    });
-    expect(execa).not.toHaveBeenCalled();
-    expect(dockerCompose).not.toHaveBeenCalled();
-  });
-
-  it("refuses --offline inside the operations agent before it looks at the database", async () => {
-    vi.mocked(runsInAgent).mockReturnValue(true);
-    vi.mocked(process.exit).mockImplementation((code) => {
-      throw new Error(`exit:${code ?? 0}`);
-    });
-
-    await expect(run("extensions", "disable", "acme-places", "--offline")).rejects.toThrow(
-      "exit:1",
-    );
-
-    expect(output.join("\n")).toContain(
-      "openmapx ext disable runs on the host only, never in the operations agent.",
-    );
-    expect(dockerCompose).not.toHaveBeenCalled();
-    expect(execa).not.toHaveBeenCalled();
-    expect(hostTransport.changeHostExtension).not.toHaveBeenCalled();
-  });
-
-  it("keeps ext as an alias of extensions", async () => {
-    await run("ext", "disable", "acme-places", "--offline");
-
-    expect(process.exitCode).toBe(0);
-    expect(psqlCall().input).toContain("acme-places");
-    const program = new Command();
-    registerExtCommands(program);
-    const group = program.commands.find((command) => command.name() === "extensions");
-    expect(group?.aliases()).toEqual(["ext"]);
   });
 });

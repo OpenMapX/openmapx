@@ -15,7 +15,7 @@ const {
   managedCapabilityTokens,
   managedComponentValues,
   managedSettingTargets,
-  pendingExtensionSettingRows,
+
   saveExtensionSettings,
   sealExtensionSettings,
   stageExtensionSettings,
@@ -631,49 +631,6 @@ describe("projecting extension settings", () => {
     });
   });
 
-  it("projects the values an install job holds back within that job only", async () => {
-    const { currentExtensionSettingRows, withExtensionBeingInstalled } = await import(
-      "../extension-setting-rows"
-    );
-    const noInstalledRows = {
-      select: () => ({ from: () => ({ where: async () => [] }) }),
-    } as never;
-    const [instance] = rows;
-    if (!instance) throw new Error("no rows");
-    const held = row("instanceId", instance.targets, "next.example.org", false);
-    const read = () =>
-      currentExtensionSettingRows(rows, noInstalledRows).then((current) =>
-        current.filter((entry) => entry.key === "instanceId").map((entry) => entry.value),
-      );
-    expect(await read()).toEqual(["maps.example.org"]);
-    expect(
-      await withExtensionBeingInstalled({ manifest, pendingRows: [held] }, async () => read()),
-    ).toEqual(["next.example.org"]);
-    expect(await read()).toEqual(["maps.example.org"]);
-  });
-
-  it("ends the stand-in manifest with the job, also for timers the job started", async () => {
-    const { installedExtensionManifests, withExtensionBeingInstalled } = await import(
-      "../extension-setting-rows"
-    );
-    const nothingInstalled = {
-      select: () => ({ from: () => ({ where: async () => [] }) }),
-    } as never;
-    const ids = async () => [...(await installedExtensionManifests(nothingInstalled)).keys()];
-    let later: Promise<string[]> | undefined;
-    const fired = new Promise<void>((resolve) => {
-      withExtensionBeingInstalled({ manifest, pendingRows: [] }, async () => {
-        expect(await ids()).toEqual(["demo-ext"]);
-        setTimeout(() => {
-          later = ids();
-          resolve();
-        }, 5);
-      });
-    });
-    await fired;
-    expect(await later).toEqual([]);
-  });
-
   it("leaves a managed secret out of a service that no longer declares it as a secret field", async () => {
     const removed = row(
       "relayToken",
@@ -934,48 +891,5 @@ describe("staging optional extension settings", () => {
     await saveExtensionSettings(optionalManifest, [], ["logLevel", "crowdLicense"], db.tx);
     expect(db.byKey("logLevel")?.value).toBe("info");
     expect(db.byKey("crowdLicense")).toBeUndefined();
-  });
-
-  it("does not fail pendingExtensionSettingRows when an update clears an optional setting", async () => {
-    const db = inMemorySettingTx([
-      row(
-        "crowdLicense",
-        [{ component: "service:ingest", key: "CROWD_LICENSE" }],
-        "CC-BY-4.0",
-        false,
-      ),
-    ]);
-    await expect(
-      pendingExtensionSettingRows(optionalManifest, [{ key: "crowdLicense", value: "" }], db.tx),
-    ).resolves.toEqual([]);
-  });
-
-  it("hides cleared optional settings during an active install scope", async () => {
-    const { currentExtensionSettingRows, withExtensionBeingInstalled } = await import(
-      "../extension-setting-rows"
-    );
-    const noInstalledRows = {
-      select: () => ({ from: () => ({ where: async () => [] }) }),
-    } as never;
-    const stored = [
-      row(
-        "crowdLicense",
-        [{ component: "service:ingest", key: "CROWD_LICENSE" }],
-        "CC-BY-4.0",
-        false,
-      ),
-    ];
-    const read = () =>
-      currentExtensionSettingRows(stored, noInstalledRows).then((current) =>
-        current.map((entry) => entry.key),
-      );
-    expect(await read()).toEqual(["crowdLicense"]);
-    expect(
-      await withExtensionBeingInstalled(
-        { manifest: optionalManifest, pendingRows: [], clearedKeys: new Set(["crowdLicense"]) },
-        async () => read(),
-      ),
-    ).toEqual([]);
-    expect(await read()).toEqual(["crowdLicense"]);
   });
 });

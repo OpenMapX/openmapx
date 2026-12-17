@@ -16,13 +16,7 @@ import { type OpsJobJournal, openOpsJobJournal, type PersistedOpsJob } from "./j
 import type { OpsResourceClaimer } from "./policy";
 import { persistedJob } from "./test-fixtures/persisted-job";
 
-const pullResult = {
-  changed: true as const,
-  revisionId: `cfg1_${"a".repeat(43)}`,
-  imageReference: "example/redis:1",
-  imageId: `sha256:${"b".repeat(64)}`,
-  releaseSelectionDigest: null,
-};
+const followResult = { lines: 1, truncated: false };
 
 const apiToken = Buffer.alloc(32, 31).toString("base64url");
 const dataManagerToken = Buffer.alloc(32, 32).toString("base64url");
@@ -76,9 +70,10 @@ function persisted(
 describe("reviewed durable admission boundary", () => {
   it("retains recovery-required tombstones beyond TTL and capacity to prevent silent rerun", async () => {
     const operation = {
-      kind: "service.pull",
+      kind: "service.logs.follow",
       serviceId: "redis",
-      expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+      tail: 1,
+      maxDurationSeconds: 30,
     } as const;
     const tombstone = persisted(operation, {
       operationId: "job1_recoveryTombstone0",
@@ -87,7 +82,7 @@ describe("reviewed durable admission boundary", () => {
       errorClass: "recovery_required",
       terminalAt: new Date(baseTime).toISOString(),
     });
-    const dispatch = vi.fn(async () => pullResult);
+    const dispatch = vi.fn(async () => followResult);
     const app = await buildOpsAgentServer({
       tokens: { api: apiToken, "data-manager": dataManagerToken },
       resourceClaimer: allow,
@@ -131,16 +126,16 @@ describe("reviewed durable admission boundary", () => {
       records: () => [],
       foreignRecords: () => [],
       replace: async (records) => {
-        if (sourceReference?.kind === "extensionVolumes.remove") {
+        if (sourceReference?.kind === "service.logs.follow") {
           try {
-            sourceReference.keep?.splice(0, 1, "openmapx_other");
+            sourceReference.serviceId = "other";
           } catch {
             // A server-owned frozen operation is intentionally immutable.
           }
         }
         const operation = records[0]?.operation;
-        if (operation?.kind === "extensionVolumes.remove") {
-          persistedKeep = structuredClone(operation.keep);
+        if (operation?.kind === "service.logs.follow") {
+          persistedKeep = [operation.serviceId];
         }
       },
     };
@@ -153,7 +148,7 @@ describe("reviewed durable admission boundary", () => {
           return {
             operation: structuredClone(operation),
             fingerprint,
-            source: "trusted-data",
+            source: "registry",
             capability: { revisionId: "volumes-revision-1", values: {} },
           };
         },
@@ -161,9 +156,9 @@ describe("reviewed durable admission boundary", () => {
       journal,
       now: () => new Date(baseTime),
       dispatch: async (operation) => {
-        if (operation.kind === "extensionVolumes.remove") {
-          dispatched.push([...(operation.keep ?? [])]);
-          return { removed: [], inUse: [], platformOwned: [] };
+        if (operation.kind === "service.logs.follow") {
+          dispatched.push([operation.serviceId]);
+          return { lines: 1, truncated: false };
         }
         throw new Error("unexpected operation");
       },
@@ -173,7 +168,7 @@ describe("reviewed durable admission boundary", () => {
       url: "/v1/operations",
       headers: auth(),
       payload: request(
-        { kind: "extensionVolumes.remove", extensionId: "maps", keep: ["openmapx_redis"] },
+        { kind: "service.logs.follow", serviceId: "redis", tail: 20, maxDurationSeconds: 30 },
         "ops1_ownedSnapshot000",
         key("opk1_ownedSnapshot000"),
       ),
@@ -182,8 +177,8 @@ describe("reviewed durable admission boundary", () => {
     for (let attempt = 0; attempt < 100 && dispatched.length === 0; attempt += 1) {
       await new Promise((resolve) => setTimeout(resolve, 1));
     }
-    expect(persistedKeep).toEqual(["openmapx_redis"]);
-    expect(dispatched).toEqual([["openmapx_redis"]]);
+    expect(persistedKeep).toEqual(["redis"]);
+    expect(dispatched).toEqual([["redis"]]);
     await app.close();
   });
 
@@ -197,7 +192,7 @@ describe("reviewed durable admission boundary", () => {
         if (writes === 2) throw new Error("disk unavailable");
       },
     };
-    const dispatch = vi.fn(async () => pullResult);
+    const dispatch = vi.fn(async () => followResult);
     const app = await buildOpsAgentServer({
       tokens: { api: apiToken, "data-manager": dataManagerToken },
       resourceClaimer: allow,
@@ -206,9 +201,10 @@ describe("reviewed durable admission boundary", () => {
       dispatch,
     });
     const operation = {
-      kind: "service.pull",
+      kind: "service.logs.follow",
       serviceId: "redis",
-      expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+      tail: 1,
+      maxDurationSeconds: 30,
     } as const;
     const first = await app.inject({
       method: "POST",
@@ -234,12 +230,14 @@ describe("reviewed durable admission boundary", () => {
     const journal: OpsJobJournal = {
       records: () => [],
       foreignRecords: () => [],
-      replace: async () => {
-        writes += 1;
-        // Admission, its execution row, the running state and the effect
-        // start are written; the settlement, the terminal write and its
-        // fallback fail.
-        if (writes >= 5) throw new Error("disk unavailable");
+      replace: async (records) => {
+        if (
+          records.some((row) => row.state === "succeeded" || row.state === "failed") ||
+          writes > 0
+        ) {
+          writes++;
+          throw Error("disk unavailable");
+        }
       },
     };
     const app = await buildOpsAgentServer({
@@ -247,12 +245,13 @@ describe("reviewed durable admission boundary", () => {
       resourceClaimer: allow,
       journal,
       now: () => new Date(baseTime),
-      dispatch: async () => pullResult,
+      dispatch: async () => followResult,
     });
     const operation = {
-      kind: "service.pull",
+      kind: "service.logs.follow",
       serviceId: "redis",
-      expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+      tail: 1,
+      maxDurationSeconds: 30,
     } as const;
     const admitted = await app.inject({
       method: "POST",
@@ -308,7 +307,11 @@ describe("reviewed durable admission boundary", () => {
       replace: async (records) => {
         if (
           blockAdmission &&
-          records.some((record) => record.operation.kind === "service.remove")
+          records.some(
+            (record) =>
+              record.operation.kind === "service.logs.follow" &&
+              record.operation.serviceId === "motis",
+          )
         ) {
           blockAdmission = false;
           entered();
@@ -325,8 +328,11 @@ describe("reviewed durable admission boundary", () => {
       journal,
       now: () => new Date(baseTime),
       dispatch: async (operation) => {
-        if (operation.kind === "service.pull") await firstBlocked;
-        return operation.kind === "service.pull" ? pullResult : { changed: true };
+        if (operation.kind === "service.logs.follow" && operation.serviceId !== "motis")
+          await firstBlocked;
+        return operation.kind === "service.logs.follow"
+          ? followResult
+          : { lines: 1, truncated: false };
       },
     });
     let admissionTimer: ReturnType<typeof setTimeout> | undefined;
@@ -338,9 +344,10 @@ describe("reviewed durable admission boundary", () => {
         headers: auth(),
         payload: request(
           {
-            kind: "service.pull",
+            kind: "service.logs.follow",
             serviceId: "redis",
-            expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+            tail: 1,
+            maxDurationSeconds: 30,
           },
           "ops1_interleaveFirst00",
           key("opk1_interleaveFirst00"),
@@ -354,7 +361,7 @@ describe("reviewed durable admission boundary", () => {
           url: "/v1/operations",
           headers: auth(),
           payload: request(
-            { kind: "service.remove", serviceId: "motis" },
+            { kind: "service.logs.follow", serviceId: "motis", tail: 1, maxDurationSeconds: 30 },
             "ops1_interleaveSecond0",
             key("opk1_interleaveSecond0"),
           ),
@@ -390,8 +397,8 @@ describe("reviewed durable admission boundary", () => {
           { timeout: 3000 },
         )
         .toEqual([
-          { kind: "service.pull", state: "succeeded", errorClass: undefined },
-          { kind: "service.remove", state: "succeeded", errorClass: undefined },
+          { kind: "service.logs.follow", state: "succeeded", errorClass: undefined },
+          { kind: "service.logs.follow", state: "succeeded", errorClass: undefined },
         ]);
     } finally {
       if (admissionTimer !== undefined) clearTimeout(admissionTimer);
@@ -413,7 +420,7 @@ describe("reviewed durable admission boundary", () => {
     const blocked = new Promise<void>((resolve) => (release = resolve));
     const dispatch = vi.fn(async () => {
       await blocked;
-      return { changed: true };
+      return { lines: 1, truncated: false };
     });
     const app = await buildOpsAgentServer({
       tokens: { api: apiToken, "data-manager": dataManagerToken },
@@ -422,9 +429,10 @@ describe("reviewed durable admission boundary", () => {
       dispatch,
     });
     const operation = {
-      kind: "service.pull",
+      kind: "service.logs.follow",
       serviceId: "redis",
-      expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+      tail: 1,
+      maxDurationSeconds: 30,
     } as const;
     const [first, second] = await Promise.all([
       app.inject({
@@ -487,9 +495,10 @@ describe("reviewed durable admission boundary", () => {
       "timed_out",
     ] as const;
     const operation = {
-      kind: "service.pull",
+      kind: "service.logs.follow",
       serviceId: "redis",
-      expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+      tail: 1,
+      maxDurationSeconds: 30,
     } as const;
     const records = states.map((state, index) =>
       persisted(operation, {
@@ -497,7 +506,7 @@ describe("reviewed durable admission boundary", () => {
         operationKey: key(`opk1_retainedState${index}0000`),
         state,
         ...(state === "succeeded"
-          ? { result: { changed: true }, terminalAt: new Date(baseTime).toISOString() }
+          ? { result: { lines: 1, truncated: false }, terminalAt: new Date(baseTime).toISOString() }
           : state === "failed" || state === "timed_out"
             ? {
                 errorClass: state === "timed_out" ? ("timeout" as const) : ("runtime" as const),
@@ -536,15 +545,16 @@ describe("reviewed durable admission boundary", () => {
     const path = join(root, "journal", "jobs.json");
     const before = await openOpsJobJournal(path);
     const operation = {
-      kind: "service.pull",
+      kind: "service.logs.follow",
       serviceId: "redis",
-      expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+      tail: 1,
+      maxDurationSeconds: 30,
     } as const;
     await before.replace([persisted(operation)]);
     const journal = await openOpsJobJournal(path, {
       now: () => new Date(baseTime + 1_000),
     });
-    const dispatch = vi.fn(async () => pullResult);
+    const dispatch = vi.fn(async () => followResult);
     const app = await buildOpsAgentServer({
       tokens: { api: apiToken, "data-manager": dataManagerToken },
       resourceClaimer: allow,
@@ -592,9 +602,10 @@ describe("reviewed durable admission boundary", () => {
     const bytes = Buffer.alloc(18, 7);
     const collisionId = `job1_${bytes.toString("base64url")}`;
     const operation = {
-      kind: "service.pull",
+      kind: "service.logs.follow",
       serviceId: "redis",
-      expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+      tail: 1,
+      maxDurationSeconds: 30,
     } as const;
     const existing = persisted(operation, {
       operationId: collisionId,
@@ -631,7 +642,7 @@ describe("reviewed durable admission boundary", () => {
     const mutable = {
       operation: { kind: "docker.status" } as OpsOperation,
       fingerprint: opsOperationFingerprint({ kind: "docker.status" }),
-      source: "trusted-data" as const,
+      source: "registry" as const,
       capability: { revisionId: "revision-1", values: { target: "original" } },
     };
     const claimer: OpsResourceClaimer = {
@@ -704,7 +715,7 @@ describe("reviewed durable admission boundary", () => {
           ? ({
               operation,
               fingerprint,
-              source: "trusted-data",
+              source: "registry",
               capability: { revisionId: "hostile", values: hostile },
             } as never)
           : {
@@ -821,15 +832,16 @@ describe("reviewed durable admission boundary", () => {
 
 describe("asynchronous operation slots", () => {
   const pullOperation = {
-    kind: "service.pull",
+    kind: "service.logs.follow",
     serviceId: "redis",
-    expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+    tail: 1,
+    maxDurationSeconds: 30,
   } as const;
   const releasingClaimer = (release: () => Promise<void>): OpsResourceClaimer => ({
     claim: async (operation, fingerprint) => ({
       operation,
       fingerprint,
-      source: "trusted-data" as const,
+      source: "registry" as const,
       capability: { revisionId: "registry-v1", values: {} },
       admission: {
         rollback: async () => undefined,
@@ -870,7 +882,7 @@ describe("asynchronous operation slots", () => {
       }),
       maxConcurrency: 4,
       now: () => new Date(baseTime),
-      dispatch: async () => pullResult,
+      dispatch: async () => followResult,
     });
     for (const label of [
       "slotLeak0000000000a",
@@ -898,7 +910,7 @@ describe("asynchronous operation slots", () => {
       dispatch: async () => {
         calls += 1;
         if (calls > 1) await blocked;
-        return pullResult;
+        return followResult;
       },
     });
     const first = await submit(app, "slotOnce0000000000a");
@@ -913,7 +925,7 @@ describe("asynchronous operation slots", () => {
 });
 
 describe("operation context for agent replacement", () => {
-  it("counts the other unfinished operations the agent is running", async () => {
+  it("excludes a log observer from replacement drain", async () => {
     let releaseFirst: () => void = () => {};
     const firstRunning = new Promise<void>((resolve) => {
       releaseFirst = resolve;
@@ -930,9 +942,9 @@ describe("operation context for agent replacement", () => {
       journal,
       now: () => new Date(baseTime),
       dispatch: async (operation, _runtime, context) => {
-        if (operation.kind === "service.remove") {
+        if (operation.kind === "service.logs.follow") {
           await firstRunning;
-          return { changed: true };
+          return { lines: 1, truncated: false };
         }
         counts.push(context.otherActiveOperations?.() ?? -1);
         return { releaseId: "release-2" };
@@ -944,7 +956,7 @@ describe("operation context for agent replacement", () => {
         url: "/v1/operations",
         headers: auth(),
         payload: request(
-          { kind: "service.remove", serviceId: "redis" },
+          { kind: "service.logs.follow", serviceId: "redis", tail: 1, maxDurationSeconds: 30 },
           "ops1_activeRestart0000",
           key("opk1_activeRestart0000"),
         ),
@@ -964,7 +976,7 @@ describe("operation context for agent replacement", () => {
       for (let attempt = 0; attempt < 100 && counts.length === 0; attempt += 1) {
         await new Promise((resolve) => setTimeout(resolve, 1));
       }
-      expect(counts).toEqual([1]);
+      expect(counts).toEqual([0]);
     } finally {
       releaseFirst();
       await app.close();

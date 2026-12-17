@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createMigratedPostgresContainer } from "../../../apps/api/src/test/postgres-fixture";
 import { heldTargets } from "../../core/src/build-artifacts/__fixtures__/held-targets";
 import { disableExtensionOffline } from "../src/commands/extensions-offline";
+import { withHostTargets } from "../src/lib/host-effect";
 
 const host = vi.hoisted(() => ({ psql: vi.fn(), stop: vi.fn() }));
 vi.mock("@openmapx/core/server", async (original) => {
@@ -91,13 +92,24 @@ describe.runIf(process.env.OPENMAPX_RUN_DATABASE_TESTS === "1")("offline extensi
       ]);
       expect(
         await sql`SELECT actor_user_id,details FROM admin_audit_log WHERE action='extension.disable' AND target_id='demo'`,
-      ).toEqual([{ actor_user_id: null, details: { origin: "host", offline: true } }]);
+      ).toEqual([
+        {
+          actor_user_id: null,
+          details: { origin: "host", offline: true, operationId: `txn1_${"b".repeat(24)}` },
+        },
+      ]);
     });
-    expect(await disableExtensionOffline("demo")).toBe(0);
+    expect(
+      await withHostTargets(
+        { kind: "extension.disable", targets: ["api", "postgis", "demo-service"] },
+        () => disableExtensionOffline("demo", `txn1_${"b".repeat(24)}`),
+      ),
+    ).toBe(0);
     expect(host.stop).toHaveBeenCalledExactlyOnceWith(["container", "stop", "b".repeat(64)]);
     expect(heldTargets(join(root, "infra/docker"))).toEqual([]);
-    expect(await disableExtensionOffline("missing")).toBe(1);
+    expect(await disableExtensionOffline("missing", `txn1_${"b".repeat(24)}`)).toBe(1);
     expect(host.stop).toHaveBeenCalledTimes(1);
+    expect(await disableExtensionOffline("demo", `txn1_${"b".repeat(24)}`)).toBe(0);
     expect(
       await sql`SELECT target_id FROM admin_audit_log WHERE action='extension.disable'`,
     ).toEqual([{ target_id: "demo" }]);

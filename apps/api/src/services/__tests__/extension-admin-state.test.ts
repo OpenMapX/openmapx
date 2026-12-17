@@ -137,7 +137,7 @@ describe("admitEnable", () => {
     await expect(admitEnable("maps")).resolves.toEqual({});
   });
 
-  it("keeps the refusals of an extension that is not installed, enabled, incompatible or busy", async () => {
+  it("keeps the refusals of an extension that is not installed, enabled or incompatible", async () => {
     await expect(admitEnable("missing")).resolves.toMatchObject({
       refusal: { status: 404, body: { code: "EXTENSION_NOT_INSTALLED" } },
     });
@@ -149,10 +149,6 @@ describe("admitEnable", () => {
       refusal: { status: 409, body: { code: "EXTENSION_PLATFORM_UNSUPPORTED" } },
     });
     state.requirements.clear();
-    state.active.add("maps");
-    await expect(admitEnable("maps")).resolves.toMatchObject({
-      refusal: { status: 409, body: { code: "EXTENSION_JOB_ACTIVE" } },
-    });
   });
 });
 

@@ -19,7 +19,7 @@ import {
   readCommunityServices,
 } from "./community-service-inventory";
 import {
-  activeExtensionJobIds,
+  changingExtensionIds,
   installedExtensionManifests,
   installedExtensionRecord,
   serializeExtensionChecks,
@@ -205,17 +205,8 @@ export function releaseHeldBack(extensionId: string): void {
     if (entry.extensionId === extensionId) heldBack.delete(integrationId);
 }
 
-/**
- * For the integration loader: why an installed integration is held back, or
- * null. An extension a job is activating is never held back: the job checked
- * its compatibility itself.
- */
-export function heldBackIncompatibility(
-  integrationId: string,
-  activatingExtensionId?: string,
-): Incompatibility | null {
-  const entry = heldBack.get(integrationId);
-  return entry && entry.extensionId !== activatingExtensionId ? entry.problem : null;
+export function heldBackIncompatibility(integrationId: string): Incompatibility | null {
+  return heldBack.get(integrationId)?.problem ?? null;
 }
 
 const ENVIRONMENT_SELECTION_ATTENTION_KEY = "extension-selection-retired";
@@ -322,7 +313,7 @@ async function reconcileNow(): Promise<ExtensionReconciliation> {
       for (const service of inspection.result.services)
         if (service.containerId) leftContainers.add(service.serviceId);
     } else result.retry = true;
-    const changing = await activeExtensionJobIds();
+    const changing = changingExtensionIds();
     const installed = new Set<string>();
     let reload = false;
     // Only this release's own verdict holds code back; the revocation feed never does.

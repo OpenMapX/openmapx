@@ -289,19 +289,6 @@ describe("owned service cleanup", () => {
       "retained log",
     ]);
     expect(host.calls).toContainEqual(["logs", "--tail=20", host.row.Id]);
-    for (const kind of [
-      "service.start",
-      "service.recreate",
-      "service.recreateIsolated",
-      "service.pull",
-    ] as const)
-      await expect(
-        host.claimer.claim(
-          { kind, serviceId: "motis", expectedConfigurationRevisionId: host.initial.revisionId },
-          "a".repeat(64),
-          signal(),
-        ),
-      ).resolves.toBeNull();
   });
 
   it.each([

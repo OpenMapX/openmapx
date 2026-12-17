@@ -1,12 +1,5 @@
+import { beginControlEffect } from "@openmapx/core/build-artifacts";
 import {
-  assertArtifactTargetLeaseForward,
-  beginControlEffect,
-  retainConfigurationPreEffectRefusal,
-} from "@openmapx/core/build-artifacts";
-import {
-  type ConfigurationApplyResult,
-  configurationApplyResultSchema,
-  isTrustedConfigurationApplyOperation,
   OPS_KIND_POLICIES,
   OPS_MAX_EVENT_MESSAGE_BYTES,
   type OpsErrorClass,
@@ -19,12 +12,9 @@ import {
   processDiagnosticsSchema,
 } from "@openmapx/core/ops";
 import { blocksAgentReplacement } from "./agent-container";
-import { isReportedProcessFailure } from "./docker-runtime";
 import { executionFor, type JobRecord, type JobTable } from "./job-table";
-import { assertManagedCliConfigurationPreflight } from "./maintenance-source";
 import { safeProcessDiagnostic } from "./process-output";
 import { type OpsExecutionContext, OpsExecutionFailure, type OpsRuntime } from "./runtime";
-import { completesAfterCancel, LEASED_KINDS } from "./settlement";
 
 export type OpsAuditResult =
   | "success"
@@ -63,7 +53,7 @@ export function createJobRunner(options: {
   table: JobTable;
   runtime: OpsRuntime;
   dispatchJob: (job: JobRecord, context: OpsExecutionContext) => Promise<unknown>;
-  reportedFailures: Set<string>;
+
   classify: (error: unknown) => { errorClass: OpsErrorClass };
   literalProductionRuntime: boolean;
   audit: OpsAudit;
@@ -148,44 +138,13 @@ export function createJobRunner(options: {
     timedOut: boolean,
   ): Promise<void> => {
     const terminalAt = now().getTime();
-    if (isTrustedConfigurationApplyOperation(job.operation)) {
-      // Public status remains running until the terminal event is published.
-      const result = configurationApplyResultSchema.parse(
-        parseBoundedOpsResult(job.operation.kind, rawResult),
-      );
-      table.configurationResultsSettling.add(job.operationId);
-      try {
-        await table.transition(job, "succeeded", { result, errorClass: undefined, terminalAt });
-      } catch (error) {
-        throw Object.assign(new Error("Configuration result write failed"), {
-          cause: error,
-          configurationEvidence: result,
-        });
-      }
-      audit(
-        job.role,
-        job.operation.kind,
-        job.resourceId,
-        timedOut ? "late_completion" : "success",
-        startedAt,
-      );
-    } else if (table.stickyRecoveryRequired.has(job.operationId)) {
+    if (table.stickyRecoveryRequired.has(job.operationId)) {
       await table.transition(job, "failed", {
         result: undefined,
         errorClass: "recovery_required",
         terminalAt,
       });
       audit(job.role, job.operation.kind, job.resourceId, "error", startedAt, "recovery_required");
-    } else if (
-      (timedOut || job.state === "termination_pending") &&
-      completesAfterCancel(job, rawResult)
-    ) {
-      // These fixed leaf handlers return only after their host call
-      // settles. Cancellation cannot erase a validated commit receipt
-      // from an already-started call; no new forward phase is allowed.
-      const result = parseBoundedOpsResult(job.operation.kind, rawResult);
-      await table.transition(job, "succeeded", { result, errorClass: undefined, terminalAt });
-      audit(job.role, job.operation.kind, job.resourceId, "late_completion", startedAt);
     } else if (timedOut) {
       await table.transition(job, "timed_out", { errorClass: "timeout", terminalAt });
       audit(job.role, job.operation.kind, job.resourceId, "late_completion", startedAt, "timeout");
@@ -220,13 +179,6 @@ export function createJobRunner(options: {
       return;
     }
     const errorClass = timedOut ? ("timeout" as const) : options.classify(error).errorClass;
-    if (
-      !timedOut &&
-      LEASED_KINDS.has(job.operation.kind) &&
-      (isReportedProcessFailure(error) ||
-        isReportedProcessFailure((error as { cause?: unknown } | undefined)?.cause))
-    )
-      options.reportedFailures.add(job.operationId);
     let failureResult: OpsFailureResult | undefined;
     if (error instanceof OpsExecutionFailure) {
       const safe = opsFailureResultSchema.parse(error.failureResult);
@@ -307,24 +259,6 @@ export function createJobRunner(options: {
         }
         const authority = table.authorities.get(job.operationId);
         if (authority) {
-          const lease = table.leases.get(job.operationId);
-          if (lease) await assertArtifactTargetLeaseForward(lease);
-          if (options.literalProductionRuntime) {
-            try {
-              await assertManagedCliConfigurationPreflight(
-                options.runtime,
-                job.operation,
-                contextFor(job, controller.signal, claim),
-              );
-            } catch (error) {
-              if (
-                error instanceof OpsExecutionFailure &&
-                error.errorClass === "configuration_prerequisite"
-              )
-                await retainConfigurationPreEffectRefusal(authority);
-              throw error;
-            }
-          }
           await beginControlEffect(authority);
         }
         return await options.dispatchJob(job, contextFor(job, controller.signal, claim));
@@ -334,44 +268,13 @@ export function createJobRunner(options: {
           clearTimeout(timer);
           try {
             await settleResult(job, rawResult, startedAt, timedOut);
-          } catch (error) {
-            const configurationEvidence = (
-              error as { configurationEvidence?: ConfigurationApplyResult }
-            ).configurationEvidence;
-            if (configurationEvidence) {
-              // Journal failure must not erase observed pointer-commit evidence.
-              // Retain it in memory; restart may still require reconciliation if
-              // this final record cannot be made durable. Do not release an
-              // uncheckpointed claim or retry the configuration mutation.
-              const retained = { ...configurationEvidence, cleanupFailed: true };
-              await table
-                .transition(job, "succeeded", {
-                  result: retained,
-                  errorClass: undefined,
-                  terminalAt: now().getTime(),
-                })
-                .catch(() => {
-                  job.state = "succeeded";
-                  job.result = retained;
-                  job.errorClass = undefined;
-                  job.terminalAt = now().getTime();
-                });
-            } else {
-              await settleFallback(job);
-              audit(job.role, job.operation.kind, job.resourceId, "error", startedAt, "runtime");
-            }
+          } catch (_error) {
+            await settleFallback(job);
+            audit(job.role, job.operation.kind, job.resourceId, "error", startedAt, "runtime");
           } finally {
-            try {
-              if (
-                table.configurationResultsSettling.delete(job.operationId) &&
-                job.state === "succeeded"
-              )
-                table.pushState(job, "succeeded");
-            } finally {
-              // The slot is returned even when terminal bookkeeping throws.
-              table.activeControllers.delete(job.operationId);
-              table.active -= 1;
-            }
+            // The slot is returned even when terminal bookkeeping throws.
+            table.activeControllers.delete(job.operationId);
+            table.active -= 1;
           }
         },
         async (error) => {

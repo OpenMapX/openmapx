@@ -59,12 +59,7 @@ function assertClaimIds(extensionId: string, claims: readonly NameClaim[]): void
       assertExtensionIdRoutable(claim.name);
 }
 
-/** Catalogs may move a manifest between releases. Direct installs have only the manifest URL. */
-export function publisherKey(sourceUrl?: string, catalogUrl?: string): string {
-  if (catalogUrl !== undefined)
-    return `catalog:${coreServices.canonicalExtensionLocator(catalogUrl)}`;
-  return sourceUrl === undefined ? "local" : coreServices.canonicalExtensionLocator(sourceUrl);
-}
+export const publisherKey = coreServices.publisherKey;
 
 function claimOrder(left: NameClaim, right: NameClaim): number {
   if (left.kind !== right.kind) return left.kind < right.kind ? -1 : 1;

@@ -5,7 +5,6 @@ import {
   BACKUP_STREAM_UNREAD_TTL_MS,
   BackupClaims,
 } from "./backup-claims";
-import { endReadClaimsForPreparedUpdate } from "./maintenance-runtime";
 
 const noop = () => {};
 let claims: BackupClaims;
@@ -61,36 +60,5 @@ describe("backup read claims", () => {
     });
     claims.cancel("all", "update");
     expect(claimedWhenCancelled).toBe(false);
-  });
-});
-
-describe("read claims at a configuration maintenance's prepare", () => {
-  const release = { state: "prepared" as const, steps: [{ phase: "release-handoff" }] };
-  const configuration = {
-    state: "prepared" as const,
-    steps: [{ phase: "configuration-render" }],
-  };
-
-  it("ends every read claim with reason update at a release-mode prepare", () => {
-    const cancel = vi.fn();
-    claims.claim("b1", cancel);
-    endReadClaimsForPreparedUpdate(release as never, claims);
-    expect(cancel).toHaveBeenCalledWith("update");
-    expect(claims.isClaimed("b1")).toBe(false);
-  });
-
-  it("leaves read claims alone at a configuration-mode prepare", () => {
-    const cancel = vi.fn();
-    claims.claim("b1", cancel);
-    endReadClaimsForPreparedUpdate(configuration as never, claims);
-    expect(cancel).not.toHaveBeenCalled();
-    expect(claims.isClaimed("b1")).toBe(true);
-  });
-
-  it("leaves read claims alone when a release-mode prepare was refused", () => {
-    const cancel = vi.fn();
-    claims.claim("b1", cancel);
-    endReadClaimsForPreparedUpdate({ ...release, state: "settled" } as never, claims);
-    expect(cancel).not.toHaveBeenCalled();
   });
 });

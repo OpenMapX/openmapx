@@ -1,21 +1,8 @@
-import {
-  canonicalExtensionLocator,
-  extensionLocatorSchema,
-} from "@openmapx/extension-contracts/extension";
-import {
-  approvedGrantsSchema,
-  DATABASE_ROLE_NAME_PATTERN,
-  DATABASE_SCHEMA_NAME_PATTERN,
-  HOST_PATH_MAX_LENGTH,
-  HOST_PATH_PATTERN,
-} from "@openmapx/extension-contracts/grants";
-import { MAX_DATABASE_ROLE_SCHEMAS } from "@openmapx/extension-contracts/service";
 import { BACKUP_FORMAT_VERSION } from "../services/backup-format";
 import { backupLabelsSchema } from "../services/backup-labels";
 import { backupRecipientsSchema } from "../services/backup-recipients";
 import { RELEASE_PINNED_SERVICE_IDS } from "../services/core-service-ids";
 
-import { platformConfigurationSchema } from "../services/platform-configuration";
 import {
   RELEASE_REFUSAL_CODES,
   RELEASE_RELATIONS,
@@ -36,21 +23,7 @@ import {
   receivedBackupRestoreTestSkipSchema,
 } from "./backup-prune";
 import { parseBusyHolder } from "./busy-holder";
-import {
-  configurationGenerationRevisionSchema,
-  configurationHardlinksApplyOperationSchema,
-  serviceIdSchema,
-  serviceRecreateIsolatedOperationSchema,
-  serviceRecreateOperationSchema,
-  serviceSelectionApplyOperationSchema,
-  stableIdSchema,
-  stackRenderOperationSchema,
-} from "./configuration-operation-records";
-import { preparedConfigurationRecordSchema } from "./configuration-preparation-records";
-import {
-  configurationApplyResultSchema,
-  missingServiceSettingsSchema,
-} from "./configuration-result-records";
+import { serviceIdSchema, stableIdSchema } from "./configuration-operation-records";
 import {
   DIAGNOSTIC_CHECK_ID_PATTERN,
   DIAGNOSTIC_CHECK_MESSAGE_MAX_LENGTH,
@@ -61,17 +34,8 @@ import {
 } from "./diagnostic-checks";
 import { ignoringUnknownKeys } from "./ignore-unknown-keys";
 import { type OpsSettlement, opsSettlementSchema } from "./journal-settlement";
-import {
-  RELEASE_MAINTENANCE_BUDGET_MS,
-  releaseProgressStatusSchema,
-  releaseUpdateStatusSchema,
-} from "./release-helper-records";
+import { releaseProgressStatusSchema, releaseUpdateStatusSchema } from "./release-helper-records";
 import { engineHoldSchema, releaseRootHoldSchema } from "./release-holds";
-import {
-  configurationPayloadDigest,
-  parseTrustedConfigurationPayload,
-  trustedConfigurationPayloadSchema,
-} from "./trusted-config";
 
 export { configurationGenerationRevisionSchema } from "./configuration-operation-records";
 export {
@@ -84,25 +48,11 @@ export {
 } from "./release-holds";
 
 import z from "zod/v4";
-import {
-  configurationMaintenanceApplySchema,
-  configurationMaintenanceInspectSchema,
-  configurationMaintenancePrepareSchema,
-  configurationMaintenanceSettleSchema,
-} from "./configuration-maintenance";
-import {
-  maintenanceRecordSchema,
-  maintenanceStepOutcomeSchema,
-} from "./configuration-maintenance-record";
-import {
-  configurationHardlinksPreviewSchema,
-  configurationSourcesInspectionSchema,
-  coordinatorModeSchema,
-} from "./configuration-preparation-records";
+import { configurationSourcesInspectionSchema } from "./configuration-preparation-records";
 import { opsFailureResultSchema, processDiagnosticsSchema } from "./job-evidence";
-import { servicePullOperationSchema, servicePullResultSchema } from "./service-operation-records";
-import { hardlinkApplySummarySchema, serviceActionsSchema } from "./service-results";
+import { serviceActionsSchema } from "./service-results";
 
+const serviceIdListSchema = z.array(serviceIdSchema).max(256);
 export const OPS_PROTOCOL_VERSION = 1 as const;
 export const OPS_MAX_LOG_TAIL = 1_000;
 export const OPS_MAX_EVENT_MESSAGE_BYTES = 4_096;
@@ -126,25 +76,7 @@ export const OPS_OPERATION_KINDS = [
   "stack.status",
   "services.inspect",
   "services.stats",
-  "stack.render",
-  "configuration.inspect",
-  "configuration.hardlinks.inspect",
   "configuration.sources.inspect",
-  "configuration.hardlinks.preview",
-  "configuration.hardlinks.apply",
-  "configurationMaintenance.prepare",
-  "configurationMaintenance.inspect",
-  "configurationMaintenance.apply",
-  "configurationMaintenance.settle",
-  "configuration.failure.inspect",
-  "configuration.candidate.retain",
-  "configuration.candidate.read",
-  "configuration.candidate.discard",
-  "service.start",
-  "service.recreate",
-  "service.recreateIsolated",
-  "service.pull",
-  "service.remove",
   "service.logs",
   "service.logs.follow",
   "release.resolve",
@@ -155,20 +87,6 @@ export const OPS_OPERATION_KINDS = [
   "system.diagnostics",
   "system.inspect",
   "host.storage.inspect",
-  "serviceRepository.inspect",
-  "serviceRepository.publish",
-  "serviceRepository.settle",
-  "serviceRepository.remove",
-  "extensionDatabase.provision",
-  "extensionDatabase.remove",
-  "extensionVolumes.inspect",
-  "extensionVolumes.remove",
-  "extensionNetworks.remove",
-  "catalogIntegration.inspect",
-  "catalogIntegration.publish",
-  "catalogIntegration.settle",
-  "catalogIntegration.remove",
-  "serviceSelection.apply",
   "postgis.capacity.inspect",
 ] as const;
 
@@ -199,39 +117,13 @@ const asyncEffect = (
   emitsEvents = true,
 ): OpsKindPolicy => ({ role, execution: "async", timeoutMs, maxResultBytes, emitsEvents });
 
-// A render may need a full image pull before inspecting retained volumes.
-const RENDER_TIMEOUT_MS = 15 * 60_000 + 120_000;
-// Leave settlement time after the whole lifecycle command deadline.
-const LIFECYCLE_TIMEOUT_MS = 10 * 60_000 + 30_000;
-
 export const OPS_KIND_POLICIES = {
   "docker.status": sync("api", 5_000),
   "stack.status": sync("api", 15_000, 256 * 1024),
   "services.inspect": sync("api", 15_000, 512 * 1024),
   // `docker stats --no-stream` samples for about two seconds before it answers.
-  "services.stats": sync("api", 20_000, 64 * 1024),
-  "configuration.inspect": sync("api", 15_000),
-  "configuration.hardlinks.inspect": sync("api", 15_000, 1024 * 1024),
   "configuration.sources.inspect": sync("api", 15_000, 128 * 1024),
-  "configuration.hardlinks.preview": sync("api", 15_000, 32 * 1024),
-  "configuration.hardlinks.apply": asyncEffect("api", 10 * 60_000),
-  // A release root runs under this maintenance for up to 26 hours; a
-  // configuration-mode maintenance requests one hour. Never lowered: every
-  // later agent re-validates a root an earlier agent admitted against it.
-  "configurationMaintenance.prepare": asyncEffect("api", RELEASE_MAINTENANCE_BUDGET_MS, 65536),
-  "configurationMaintenance.inspect": sync("api", 15_000, 65536),
-  "configurationMaintenance.apply": asyncEffect("api", 3600_000, 65536),
-  "configurationMaintenance.settle": asyncEffect("api", 60_000, 65536),
-  "configuration.failure.inspect": sync("api", 15_000),
-  "configuration.candidate.retain": sync("api", 15_000),
-  "configuration.candidate.read": sync("api", 15_000, OPS_MAX_RESULT_BYTES),
-  "configuration.candidate.discard": sync("api", 15_000),
-  "stack.render": asyncEffect("api", RENDER_TIMEOUT_MS),
-  "service.start": asyncEffect("api", LIFECYCLE_TIMEOUT_MS),
-  "service.recreate": asyncEffect("api", LIFECYCLE_TIMEOUT_MS),
-  "service.recreateIsolated": asyncEffect("api", LIFECYCLE_TIMEOUT_MS),
-  "service.pull": asyncEffect("api", 15 * 60_000),
-  "service.remove": asyncEffect("api", LIFECYCLE_TIMEOUT_MS),
+  "services.stats": sync("api", 20_000, 64 * 1024),
   "service.logs": sync("api", 30_000, 1024 * 1024),
   "service.logs.follow": asyncEffect("api", 15 * 60_000, 64 * 1024),
   // Checking for a release and reading updates. Downloading, applying,
@@ -249,20 +141,6 @@ export const OPS_KIND_POLICIES = {
   "system.diagnostics": asyncEffect("api", 10 * 60_000, 1024 * 1024),
   "system.inspect": sync("api", 30_000, 256 * 1024),
   "host.storage.inspect": sync("api", 15_000, 16 * 1024),
-  "serviceRepository.inspect": asyncEffect("api", 5 * 60_000, 1024 * 1024),
-  "serviceRepository.publish": asyncEffect("api", 10 * 60_000),
-  "serviceRepository.settle": asyncEffect("api", 5 * 60_000),
-  "serviceRepository.remove": asyncEffect("api", 5 * 60_000),
-  "extensionDatabase.provision": asyncEffect("api", 2 * 60_000),
-  "extensionDatabase.remove": asyncEffect("api", 10 * 60_000),
-  "extensionVolumes.inspect": sync("api", 30_000),
-  "extensionVolumes.remove": asyncEffect("api", 10 * 60_000),
-  "extensionNetworks.remove": asyncEffect("api", 2 * 60_000),
-  "catalogIntegration.inspect": asyncEffect("api", 5 * 60_000, 256 * 1024),
-  "catalogIntegration.publish": asyncEffect("api", 10 * 60_000),
-  "catalogIntegration.settle": asyncEffect("api", 5 * 60_000),
-  "catalogIntegration.remove": asyncEffect("api", 5 * 60_000),
-  "serviceSelection.apply": asyncEffect("api", RENDER_TIMEOUT_MS),
   "postgis.capacity.inspect": sync("data-manager", 30_000),
 } as const satisfies Record<OpsOperationKind, OpsKindPolicy>;
 
@@ -270,15 +148,7 @@ export const OPS_KIND_POLICIES = {
 export function opsKindRequiresControlAuthority(kind: OpsOperationKind): boolean {
   return (
     OPS_KIND_POLICIES[kind].execution === "async" &&
-    ![
-      "service.logs.follow",
-      "system.diagnostics",
-      "serviceRepository.inspect",
-      "catalogIntegration.inspect",
-      // These run under the maintenance's own lease and record.
-      "configurationMaintenance.apply",
-      "configurationMaintenance.settle",
-    ].includes(kind)
+    !["service.logs.follow", "system.diagnostics"].includes(kind)
   );
 }
 const operationKindSchema = z.enum(OPS_OPERATION_KINDS);
@@ -298,136 +168,13 @@ const operationKeySchema = z.string().regex(/^opk1_[A-Za-z0-9_-]{16,64}$/);
 const operationIdSchema = z.string().regex(/^job1_[A-Za-z0-9_-]{16,64}$/);
 const timestampSchema = z.string().datetime({ offset: true });
 
-// Community service repositories. The ops-agent owns their checkouts in its
-// community store, as `<repository>`, where the repository id is the first 16
-// hex digits of the SHA-256 of the canonical URL.
-const repositoryIdSchema = z.string().regex(/^[a-f0-9]{16}$/);
-const gitCommitSchema = z.string().regex(/^[a-f0-9]{40}$/);
-// The canonical form of an allowed Git URL: https on the default port, without
-// credentials, query or fragment. The agent checks the host allowlist again
-// before it fetches anything.
-const gitRepositoryUrlSchema = z
-  .string()
-  .max(2_048)
-  .regex(/^https:\/\/[a-z0-9.-]+\/[^\s?#]+$/);
-const gitRefSchema = z
-  .string()
-  .min(1)
-  .max(255)
-  .regex(/^[A-Za-z0-9][A-Za-z0-9._/-]*$/);
-const repositoryTransactionIdSchema = z.string().regex(/^txn1_[a-f0-9]{24}$/);
-const serviceIdListSchema = z.array(serviceIdSchema).max(256);
-/** A name Docker gives a volume. */
-const dockerVolumeNameSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$/);
-/** The most volumes the agent lists for one extension. */
-const MAX_EXTENSION_VOLUMES = 256;
-// The services an extension declares from one repository, at most as many as
-// one repository may provide.
-const repositoryServiceIdsSchema = z.array(serviceIdSchema).min(1).max(64);
-// What the API needs to undo an interrupted extension change, kept by the agent
-// with the pending repository transaction so it survives an API restart.
-const repositoryRecoverySchema = z.strictObject({
-  selectionBefore: serviceIdListSchema.nullable(),
-  touchedServiceIds: serviceIdListSchema,
-  previouslyEnabledServiceIds: serviceIdListSchema,
-});
-// A service manifest as read from a checkout. Its receiver validates it with
-// the service manifest rules; the result size limit bounds it here.
-const serviceManifestObjectSchema = z.record(z.string().max(256), z.unknown());
-
-// Installed integrations. The ops-agent owns `<integration store>/<id>` and
-// records the SHA-256 of every file it installed there.
-const sha256Schema = z.string().regex(/^[a-f0-9]{64}$/);
-const integrationTransactionIdSchema = z.string().regex(/^itx1_[a-f0-9]{24}$/);
-// An HTTPS artifact pinned by its SHA-256, or an archive the operator staged
-// in the agent's state directory, named by its SHA-256.
-export const integrationSourceSchema = z.discriminatedUnion("kind", [
-  z.strictObject({
-    kind: z.literal("artifact"),
-    url: extensionLocatorSchema.transform(canonicalExtensionLocator),
-    sha256: sha256Schema,
-  }),
-  z.strictObject({ kind: z.literal("upload"), sha256: sha256Schema }),
-]);
 const kindOnly = <T extends OpsOperationKind>(kind: T) => z.strictObject({ kind: z.literal(kind) });
-const serviceOperation = <T extends OpsOperationKind>(kind: T) =>
-  z.strictObject({ kind: z.literal(kind), serviceId: serviceIdSchema });
-
-export const serviceRepositoryInspectionSchema = z.strictObject({
-  kind: z.literal("serviceRepository.inspect"),
-  url: gitRepositoryUrlSchema,
-  ref: gitRefSchema.optional(),
-  // Only these services are read and validated; others in the repository
-  // are skipped.
-  serviceIds: repositoryServiceIdsSchema.optional(),
-});
-export const catalogIntegrationInspectionSchema = z.strictObject({
-  kind: z.literal("catalogIntegration.inspect"),
-  source: integrationSourceSchema,
-});
-
 export const opsOperationSchema = z.discriminatedUnion("kind", [
   kindOnly("docker.status"),
   kindOnly("stack.status"),
   kindOnly("services.inspect"),
   kindOnly("services.stats"),
-  kindOnly("configuration.inspect"),
   kindOnly("configuration.sources.inspect"),
-  configurationMaintenancePrepareSchema,
-  configurationMaintenanceInspectSchema,
-  configurationMaintenanceApplySchema,
-  configurationMaintenanceSettleSchema,
-  z.strictObject({
-    kind: z.literal("configuration.hardlinks.preview"),
-    candidateId: z.uuid(),
-    revisionId: configurationGenerationRevisionSchema,
-    expectedCurrentRevisionId: configurationGenerationRevisionSchema.nullable(),
-    expectedSourceRevision: z.uuid(),
-    coordinatorMode: coordinatorModeSchema,
-  }),
-  configurationHardlinksApplyOperationSchema,
-  stackRenderOperationSchema,
-  // The hardlink plan of the named, applied configuration generation. Fails if
-  // another generation has been applied since. Data-manager applies it: only
-  // its mounts confine the links and prunes to the data root.
-  z.strictObject({
-    kind: z.literal("configuration.hardlinks.inspect"),
-    revisionId: configurationGenerationRevisionSchema,
-  }),
-  // A prepared candidate the API keeps in the agent's own state until it is
-  // applied or discarded. Retaining the same operation key again with a
-  // different record is a conflict.
-  z.strictObject({
-    kind: z.literal("configuration.candidate.retain"),
-    record: preparedConfigurationRecordSchema,
-  }),
-  z.strictObject({
-    kind: z.literal("configuration.candidate.read"),
-    lookup: z.union([
-      z.strictObject({ operationKey: operationKeySchema }),
-      z.strictObject({ candidateId: z.uuid() }),
-    ]),
-  }),
-  z.strictObject({
-    kind: z.literal("configuration.candidate.discard"),
-    operationKey: operationKeySchema,
-  }),
-  // Why a configuration apply was not committed, when the operator can act
-  // on it (an override render may not use), as one line for the admin panel.
-  // A separate operation, so the apply result itself stays as before.
-  z.strictObject({
-    kind: z.literal("configuration.failure.inspect"),
-    attemptedRevisionId: configurationGenerationRevisionSchema,
-  }),
-  z.strictObject({
-    kind: z.literal("service.start"),
-    serviceId: serviceIdSchema,
-    expectedConfigurationRevisionId: configurationGenerationRevisionSchema,
-  }),
-  serviceRecreateOperationSchema,
-  serviceRecreateIsolatedOperationSchema,
-  servicePullOperationSchema,
-  serviceOperation("service.remove"),
   z.strictObject({
     kind: z.literal("service.logs"),
     serviceId: serviceIdSchema,
@@ -455,110 +202,9 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
   kindOnly("system.diagnostics"),
   kindOnly("system.inspect"),
   kindOnly("host.storage.inspect"),
-  // Clones a repository into staging, validates its services and discards the
-  // clone. Validation problems are part of the result, not a failure.
-  serviceRepositoryInspectionSchema,
-  // Installs the exact commit as the repository's checkout. The previous
-  // checkout is kept until the transaction is settled.
-  z
-    .strictObject({
-      kind: z.literal("serviceRepository.publish"),
-      url: gitRepositoryUrlSchema,
-      commit: gitCommitSchema,
-      // The ref the commit was inspected at, for hosts that refuse to fetch an
-      // unadvertised commit; it must still resolve to `commit`.
-      ref: gitRefSchema.optional(),
-      extensionId: serviceIdSchema,
-      recovery: repositoryRecoverySchema,
-      // The services the extension declares from this repository; only these
-      // are installed.
-      serviceIds: repositoryServiceIdsSchema,
-      // What the administrator approved, which must equal what each declared
-      // manifest requests.
-      approvedGrants: approvedGrantsSchema,
-    })
-    .refine(
-      ({ serviceIds, approvedGrants }) =>
-        new Set(serviceIds).size === serviceIds.length &&
-        Object.keys(approvedGrants).every((id) => serviceIds.includes(id)),
-    ),
-  z.strictObject({
-    kind: z.literal("serviceRepository.settle"),
-    repository: repositoryIdSchema,
-    transactionId: repositoryTransactionIdSchema,
-    // `rollback` restores the previous checkout and keeps the recovery note;
-    // `release` drops the note once the API has restored what it describes.
-    outcome: z.enum(["commit", "rollback", "release"]),
-  }),
-  z.strictObject({
-    kind: z.literal("serviceRepository.remove"),
-    repository: repositoryIdSchema,
-    extensionId: serviceIdSchema,
-  }),
-  // The resources of one extension. No input names a privilege, a schema, a
-  // volume or a network to act on: the agent reads them from its records and
-  // from Docker labels, so nothing the admin did not approve can be asked for.
-  // A volume name only ever narrows what is removed (`keep`).
-  z.strictObject({ kind: z.literal("extensionDatabase.provision"), extensionId: serviceIdSchema }),
-  z.strictObject({
-    kind: z.literal("extensionDatabase.remove"),
-    extensionId: serviceIdSchema,
-    roles: z.array(z.string().regex(DATABASE_ROLE_NAME_PATTERN)).min(1).max(64).optional(),
-  }),
-  // The extension's labelled volumes, read-only: what exists before a change,
-  // and which of the volumes its services declare (`volumes`, by the name the
-  // manifest gives them) already carry another extension's label.
-  z.strictObject({
-    kind: z.literal("extensionVolumes.inspect"),
-    extensionId: serviceIdSchema,
-    volumes: z.array(dockerVolumeNameSchema).max(MAX_EXTENSION_VOLUMES).optional(),
-  }),
-  z.strictObject({
-    kind: z.literal("extensionVolumes.remove"),
-    extensionId: serviceIdSchema,
-    /** Labelled volumes to leave in place: those that existed before the change being undone. */
-    keep: z.array(dockerVolumeNameSchema).max(MAX_EXTENSION_VOLUMES).optional(),
-  }),
-  z.strictObject({ kind: z.literal("extensionNetworks.remove"), extensionId: serviceIdSchema }),
-  // Fetches an integration archive into staging, validates it and discards it.
-  // Validation problems are part of the result, not a failure.
-  catalogIntegrationInspectionSchema,
-  // A package keeps the previous copy until settlement. Without extensionId,
-  // the host CLI commits at publication. The API and CLI share the api
-  // principal, so ownership alone cannot authenticate a host request.
-  z.strictObject({
-    kind: z.literal("catalogIntegration.publish"),
-    integrationId: serviceIdSchema,
-    source: integrationSourceSchema,
-    extensionId: serviceIdSchema.optional(),
-  }),
-  z.strictObject({
-    kind: z.literal("catalogIntegration.settle"),
-    integrationId: serviceIdSchema,
-    transactionId: integrationTransactionIdSchema,
-    outcome: z.enum(["commit", "rollback"]),
-  }),
-  z.strictObject({
-    kind: z.literal("catalogIntegration.remove"),
-    integrationId: serviceIdSchema,
-    extensionId: serviceIdSchema.optional(),
-  }),
-  serviceSelectionApplyOperationSchema,
   kindOnly("postgis.capacity.inspect"),
 ]);
 export type OpsOperation = z.infer<typeof opsOperationSchema>;
-export type TrustedConfigurationApplyOperation = Extract<
-  OpsOperation,
-  {
-    kind: "stack.render" | "serviceSelection.apply";
-  }
->;
-export function isTrustedConfigurationApplyOperation(
-  operation: OpsOperation,
-): operation is TrustedConfigurationApplyOperation {
-  return ["stack.render", "serviceSelection.apply"].includes(operation.kind);
-}
-
 const opsRequestSchema = z.strictObject({
   version: z.literal(OPS_PROTOCOL_VERSION),
   requestId: requestIdSchema,
@@ -566,8 +212,6 @@ const opsRequestSchema = z.strictObject({
   issuedAt: timestampSchema,
   expiresAt: timestampSchema,
   operation: opsOperationSchema,
-  // Only a configuration apply carries one; its operation names the digest.
-  payload: trustedConfigurationPayloadSchema.optional(),
   execution: z
     .strictObject({ requestedDeadlineAt: z.number().int().nonnegative().safe() })
     .optional(),
@@ -652,19 +296,6 @@ export function parseOpsRequest(input: unknown, options: { role: OpsRole }): Ops
     throw new OpsContractError("authorization", "Operation is not permitted for this role");
   const parsed = opsRequestSchema.safeParse(input);
   if (!parsed.success) throw new OpsContractError("validation", "Invalid operations request");
-  const operation = parsed.data.operation;
-  if (isTrustedConfigurationApplyOperation(operation)) {
-    let digest: string | undefined;
-    try {
-      if (parsed.data.payload)
-        digest = configurationPayloadDigest(parseTrustedConfigurationPayload(parsed.data.payload));
-    } catch {
-      digest = undefined;
-    }
-    if (digest !== operation.payloadDigest)
-      throw new OpsContractError("validation", "Invalid operations request");
-  } else if (parsed.data.payload !== undefined)
-    throw new OpsContractError("validation", "Invalid operations request");
   return parsed.data;
 }
 
@@ -673,9 +304,7 @@ export interface OpsResourcePolicy {
   allowGlobal?: (kind: OpsOperationKind) => PolicyResult;
   allowService?: (kind: OpsOperationKind, serviceId: string) => PolicyResult;
   allowBackup?: (kind: "backup.export.open", backupId: string) => PolicyResult;
-  allowTrustedRevision?: (kind: OpsOperationKind, revisionId: string) => PolicyResult;
 }
-const NEVER_MANAGE = new Set(["ops-agent", "traefik"]);
 async function allowed(value: PolicyResult | undefined): Promise<boolean> {
   return value === undefined ? false : await value;
 }
@@ -685,26 +314,16 @@ export async function authorizeOpsResources(
   policy: OpsResourcePolicy = {},
 ): Promise<boolean> {
   if ("serviceId" in operation) {
-    if (
-      (NEVER_MANAGE.has(operation.serviceId) &&
-        operation.kind !== "service.logs" &&
-        operation.kind !== "service.logs.follow") ||
-      !(await allowed(policy.allowService?.(operation.kind, operation.serviceId)))
-    )
-      return false;
+    if (!(await allowed(policy.allowService?.(operation.kind, operation.serviceId)))) return false;
   }
   switch (operation.kind) {
     case "backup.export.open":
       return allowed(policy.allowBackup?.(operation.kind, operation.backupId));
-    case "stack.render":
-    case "serviceSelection.apply":
-      return allowed(policy.allowTrustedRevision?.(operation.kind, operation.revisionId));
     default:
       return "serviceId" in operation ? true : allowed(policy.allowGlobal?.(operation.kind));
   }
 }
 
-const changed = z.strictObject({ changed: z.boolean() });
 const serviceRuntimeState = z.enum([
   "running",
   "stopped",
@@ -858,35 +477,12 @@ export {
   missingServiceSettingsSchema,
 } from "./configuration-result-records";
 
-const revision = configurationApplyResultSchema;
 const systemCoreServiceId = z.enum(RELEASE_PINNED_SERVICE_IDS);
 const dockerImageId = z.string().regex(/^sha256:[a-f0-9]{64}$/);
 const pinnedImageReference = z
   .string()
   .max(512)
   .regex(/^[a-z0-9][a-z0-9._:/-]*@sha256:[a-f0-9]{64}$/);
-const databaseRoleNameSchema = z.string().regex(DATABASE_ROLE_NAME_PATTERN);
-const refusedDatabaseRolesSchema = z
-  .array(
-    z.strictObject({
-      role: databaseRoleNameSchema,
-      reason: z.enum(["foreign-owner", "invalid"]),
-    }),
-  )
-  .max(64);
-// `busy`: another session held a lock on the role's objects for the helper's
-// whole wait (a backup's dump, say); nothing was changed, and a later
-// removal can succeed. `elsewhere`: the role still owns objects in another
-// database, such as the previous database a restore kept; nothing was
-// changed, and a removal succeeds once that database is dropped.
-const refusedDatabaseRoleRemovalsSchema = z
-  .array(
-    z.strictObject({
-      role: databaseRoleNameSchema,
-      reason: z.enum(["foreign-owner", "invalid", "busy", "elsewhere"]),
-    }),
-  )
-  .max(64);
 // The checked release's extension protocols and the installed components it
 // could not run. Both are absent when no release is checked or it publishes no
 // protocol numbers (a channel build): unknown, never "compatible".
@@ -964,20 +560,6 @@ const releaseInspectionSchema = z.strictObject({
   currentImagesBytes: z.number().int().nonnegative().safe().optional(),
   ...availableExtensionCompatibilityShape,
 });
-const serviceRepositoryInspectResultSchema = z.strictObject({
-  url: gitRepositoryUrlSchema,
-  repository: repositoryIdSchema,
-  commit: gitCommitSchema,
-  valid: z.boolean(),
-  problems: z.array(z.string().max(1_024)).max(64),
-  // The requested host directories Docker could not find. Compose does not
-  // create the source of a bind mount in its long syntax, so the start
-  // would fail; the install refuses such a service before it changes anything.
-  missingHostPaths: z.array(z.string().regex(HOST_PATH_PATTERN).max(HOST_PATH_MAX_LENGTH)).max(64),
-  services: z
-    .array(z.strictObject({ path: z.string().max(512), manifest: serviceManifestObjectSchema }))
-    .max(64),
-});
 
 export {
   DIAGNOSTIC_CHECK_ID_PATTERN,
@@ -993,6 +575,7 @@ export const OPS_RESULT_SCHEMAS = {
     reachable: z.boolean(),
     version: z.string().max(128).optional(),
   }),
+  "configuration.sources.inspect": configurationSourcesInspectionSchema,
   "services.inspect": z.strictObject({
     /** Retired containers still present or with unverifiable ownership. */
     retiredContainerIds: serviceIdListSchema.optional(),
@@ -1051,59 +634,6 @@ export const OPS_RESULT_SCHEMAS = {
         }),
       )
       .max(MAX_STACK_SERVICES),
-  }),
-  "configuration.hardlinks.inspect": z.strictObject({
-    revisionId: configurationGenerationRevisionSchema,
-    plan: z
-      .array(
-        z.strictObject({
-          source: z.string().min(1).max(1_024),
-          target: z.string().min(1).max(1_024),
-          consumerService: serviceIdSchema,
-          dataType: z.string().min(1).max(128),
-          instance: z.string().min(1).max(128).optional(),
-          targetFilename: z.string().min(1).max(255).optional(),
-        }),
-      )
-      .max(256),
-  }),
-  "configuration.sources.inspect": configurationSourcesInspectionSchema,
-  "configuration.hardlinks.preview": configurationHardlinksPreviewSchema,
-  "configuration.hardlinks.apply": hardlinkApplySummarySchema,
-  "configurationMaintenance.prepare": maintenanceRecordSchema,
-  "configurationMaintenance.inspect": maintenanceRecordSchema,
-  // `generation` is the generation step's result when this run applied it.
-  "configurationMaintenance.apply": z.strictObject({
-    outcome: z.union([
-      maintenanceStepOutcomeSchema.exclude(["failed_without_effect"]),
-      z.literal("running"),
-    ]),
-    record: maintenanceRecordSchema,
-    generation: configurationApplyResultSchema.nullable(),
-  }),
-  "configurationMaintenance.settle": maintenanceRecordSchema,
-  "configuration.candidate.retain": z.strictObject({ retained: z.literal(true) }),
-  "configuration.candidate.read": z.strictObject({
-    record: preparedConfigurationRecordSchema.nullable(),
-  }),
-  "configuration.candidate.discard": z.strictObject({ removed: z.boolean() }),
-  "configuration.failure.inspect": z.strictObject({
-    attemptedRevisionId: configurationGenerationRevisionSchema,
-    problem: z.string().min(1).max(4_096).nullable(),
-    /** The enabled services' required settings that had no value, when that was the failure. */
-    missingSettings: missingServiceSettingsSchema.nullable(),
-  }),
-  "configuration.inspect": z.strictObject({
-    revisionId: configurationGenerationRevisionSchema.nullable(),
-    platform: platformConfigurationSchema.optional(),
-  }),
-  "stack.render": revision,
-  "service.start": changed,
-  "service.recreate": changed,
-  "service.recreateIsolated": changed,
-  "service.pull": servicePullResultSchema,
-  "service.remove": changed.extend({
-    retainedVolumes: z.array(dockerVolumeNameSchema).max(MAX_EXTENSION_VOLUMES).optional(),
   }),
   "service.logs": z.strictObject({
     lines: z
@@ -1260,86 +790,6 @@ export const OPS_RESULT_SCHEMAS = {
       ),
   }),
   "host.storage.inspect": storageStatusSchema,
-  "serviceRepository.inspect": serviceRepositoryInspectResultSchema,
-  "serviceRepository.publish": z.strictObject({
-    repository: repositoryIdSchema,
-    commit: gitCommitSchema,
-    transactionId: repositoryTransactionIdSchema,
-    serviceIds: serviceIdListSchema,
-  }),
-  "serviceRepository.settle": z.strictObject({
-    repository: repositoryIdSchema,
-    outcome: z.enum(["commit", "rollback", "release"]),
-    changed: z.boolean(),
-  }),
-  "serviceRepository.remove": z.strictObject({
-    repository: repositoryIdSchema,
-    removed: z.boolean(),
-  }),
-  // A refusal an operator must read is a successful result with a non-empty
-  // list: a failed operation reaches the API only as its error class.
-  "extensionDatabase.provision": z.strictObject({
-    roles: z
-      .array(
-        z.strictObject({
-          name: databaseRoleNameSchema,
-          created: z.boolean(),
-          schemas: z
-            .array(z.string().regex(DATABASE_SCHEMA_NAME_PATTERN))
-            .max(MAX_DATABASE_ROLE_SCHEMAS),
-        }),
-      )
-      .max(8),
-    refused: refusedDatabaseRolesSchema,
-  }),
-  "extensionDatabase.remove": z.strictObject({
-    removedRoles: z.array(databaseRoleNameSchema).max(64),
-    removedSchemas: z.array(z.string().regex(DATABASE_SCHEMA_NAME_PATTERN)).max(64),
-    refused: refusedDatabaseRoleRemovalsSchema,
-  }),
-  "extensionVolumes.inspect": z.strictObject({
-    /** Docker's names of the volumes labelled for the extension in the stack's project. */
-    labelled: z.array(dockerVolumeNameSchema).max(MAX_EXTENSION_VOLUMES),
-    /**
-     * Declared volumes that exist with another extension's label; a null
-     * `extensionId` is a label that names no extension id.
-     */
-    foreign: z
-      .array(
-        z.strictObject({ volume: dockerVolumeNameSchema, extensionId: serviceIdSchema.nullable() }),
-      )
-      .max(MAX_EXTENSION_VOLUMES),
-  }),
-  "extensionVolumes.remove": z.strictObject({
-    removed: z.array(z.string().max(255)).max(256),
-    inUse: z.array(z.string().max(255)).max(256),
-    platformOwned: z.array(z.string().max(255)).max(256),
-  }),
-  "extensionNetworks.remove": z.strictObject({
-    removed: z.array(z.string().max(255)).max(256),
-    inUse: z.array(z.string().max(255)).max(256),
-  }),
-  "catalogIntegration.inspect": z.strictObject({
-    integrationId: serviceIdSchema.nullable(),
-    valid: z.boolean(),
-    problems: z.array(z.string().max(1_024)).max(64),
-    manifest: serviceManifestObjectSchema.nullable(),
-  }),
-  "catalogIntegration.publish": z.strictObject({
-    integrationId: serviceIdSchema,
-    transactionId: integrationTransactionIdSchema,
-    manifestSha256: sha256Schema,
-  }),
-  "catalogIntegration.settle": z.strictObject({
-    integrationId: serviceIdSchema,
-    outcome: z.enum(["commit", "rollback"]),
-    changed: z.boolean(),
-  }),
-  "catalogIntegration.remove": z.strictObject({
-    integrationId: serviceIdSchema,
-    removed: z.boolean(),
-  }),
-  "serviceSelection.apply": revision,
   "postgis.capacity.inspect": z.strictObject({ availableBytes: z.number().int().nonnegative() }),
 } as const satisfies Record<OpsOperationKind, z.ZodType>;
 
@@ -1413,9 +863,6 @@ const receivedResultSchemas = {
   }),
   "backup.list": OPS_RESULT_SCHEMAS["backup.list"].extend({
     restoreTests: z.array(receivedBackupRestoreTestResult).max(BACKUP_RESTORE_TESTS_MAX).optional(),
-  }),
-  "serviceRepository.inspect": serviceRepositoryInspectResultSchema.extend({
-    missingHostPaths: serviceRepositoryInspectResultSchema.shape.missingHostPaths.optional(),
   }),
 } as const satisfies Record<OpsOperationKind, z.ZodType>;
 export const OPS_RECEIVED_RESULT_SCHEMAS = Object.fromEntries(
@@ -1778,10 +1225,5 @@ export function redactedOpsError(
 export function opsResourceId(operation: OpsOperation): string {
   if ("serviceId" in operation) return operation.serviceId;
   if ("backupId" in operation && operation.backupId) return operation.backupId;
-  if ("candidateId" in operation && operation.candidateId) return operation.candidateId;
-  if ("repository" in operation) return operation.repository;
-  if ("extensionId" in operation && operation.extensionId) return operation.extensionId;
-  if ("integrationId" in operation) return operation.integrationId;
-  if ("revisionId" in operation) return operation.revisionId;
   return operation.kind;
 }

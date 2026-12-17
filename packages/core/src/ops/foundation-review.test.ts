@@ -11,55 +11,38 @@ import {
   parseOpsJobStatusForKind,
   parseOpsResult,
 } from "./contract";
-import { RELEASE_MAINTENANCE_BUDGET_MS } from "./release-helper-records";
 
 const requiredKinds = [
-  "service.logs.follow",
-  "service.remove",
-  "serviceRepository.inspect",
-  "serviceRepository.publish",
-  "serviceRepository.settle",
-  "serviceRepository.remove",
-  "extensionDatabase.provision",
-  "extensionDatabase.remove",
-  "extensionVolumes.remove",
-  "extensionNetworks.remove",
-  "catalogIntegration.inspect",
-  "catalogIntegration.publish",
-  "catalogIntegration.settle",
-  "catalogIntegration.remove",
-  "serviceSelection.apply",
-  "release.status",
+  "docker.status",
+  "stack.status",
+  "services.inspect",
   "services.stats",
+  "configuration.sources.inspect",
+  "service.logs",
+  "service.logs.follow",
+  "release.resolve",
+  "release.inspect",
+  "release.status",
+  "backup.list",
+  "backup.export.open",
+  "system.diagnostics",
+  "system.inspect",
+  "host.storage.inspect",
+  "postgis.capacity.inspect",
 ] as const;
 
 describe("reviewed ops foundation contract", () => {
   it("covers every discovered API authority effect with an owner and execution budget", () => {
     for (const kind of requiredKinds) expect(OPS_OPERATION_KINDS).toContain(kind);
     expect(Object.keys(OPS_KIND_POLICIES).sort()).toEqual([...OPS_OPERATION_KINDS].sort());
-    // Exact existing long-running owners, plus the release root's maintenance,
-    // the approved ownership-only maintenance hour and a backup's create.
-    // Every other kind retains the original 30 minute cap.
-    const extendedBudgets: Record<string, number> = {
-      "configurationMaintenance.prepare": RELEASE_MAINTENANCE_BUDGET_MS,
-      "configurationMaintenance.apply": 3600_000,
-    };
-    for (const [kind, timeoutMs] of Object.entries(extendedBudgets))
-      expect(OPS_KIND_POLICIES[kind as keyof typeof OPS_KIND_POLICIES].timeoutMs).toBe(timeoutMs);
     for (const [kind, policy] of Object.entries(OPS_KIND_POLICIES)) {
       expect(policy.role === "api" || policy.role === "data-manager").toBe(true);
       expect(policy.execution === "sync" || policy.execution === "async").toBe(true);
       expect(policy.timeoutMs).toBeGreaterThan(0);
-      expect(policy.timeoutMs, kind).toBeLessThanOrEqual(extendedBudgets[kind] ?? 30 * 60_000);
+      expect(policy.timeoutMs, kind).toBeLessThanOrEqual(30 * 60_000);
       expect(policy.maxResultBytes).toBeGreaterThan(0);
       expect(policy.maxResultBytes).toBeLessThanOrEqual(1024 * 1024);
     }
-    expect(OPS_KIND_POLICIES["configurationMaintenance.prepare"]).toMatchObject({
-      role: "api",
-      execution: "async",
-      timeoutMs: RELEASE_MAINTENANCE_BUDGET_MS,
-    });
-    expect(OPS_KIND_POLICIES["configurationMaintenance.apply"].timeoutMs).toBe(60 * 60_000);
     expect(OPS_KIND_POLICIES["release.status"]).toMatchObject({
       role: "api",
       execution: "sync",
@@ -82,15 +65,7 @@ describe("reviewed ops foundation contract", () => {
       timeoutMs: 30_000,
       maxResultBytes: 64 * 1024,
     });
-    for (const kind of [
-      "service.logs.follow",
-      "service.pull",
-      "service.remove",
-      "serviceRepository.inspect",
-      "serviceRepository.publish",
-      "catalogIntegration.inspect",
-      "catalogIntegration.publish",
-    ] as const) {
+    for (const kind of ["service.logs.follow", "release.resolve", "system.diagnostics"] as const) {
       expect(OPS_KIND_POLICIES[kind].execution).toBe("async");
     }
   });
@@ -121,8 +96,13 @@ describe("reviewed ops foundation contract", () => {
       version: "29.0.0",
     });
     expect(() => parseOpsResult("docker.status", { output: "raw", secret: "x" })).toThrow();
-    expect(parseOpsResult("service.remove", { changed: true })).toEqual({ changed: true });
-    expect(() => parseOpsResult("service.remove", { changed: true, output: "raw" })).toThrow();
+    expect(parseOpsResult("service.logs.follow", { lines: 1, truncated: false })).toEqual({
+      lines: 1,
+      truncated: false,
+    });
+    expect(() =>
+      parseOpsResult("service.logs.follow", { lines: 1, truncated: false, output: "raw" }),
+    ).toThrow();
     const bounded = { lines: ["é"], truncated: false };
     const exactBytes = Buffer.byteLength(JSON.stringify(bounded), "utf8");
     expect(parseBoundedOpsResult("service.logs", bounded, exactBytes)).toEqual(bounded);
@@ -138,13 +118,13 @@ describe("reviewed ops foundation contract", () => {
         fingerprint: "a".repeat(64),
         operationId: "job1_0123456789abcdef",
         operationKey: "opk1_0123456789abcdef",
-        kind: "service.pull",
+        kind: "service.logs.follow",
         resourceId: "motis",
         state: "running",
         submittedAt: "2026-08-23T18:00:00.000Z",
         updatedAt: "2026-08-23T18:00:01.000Z",
       }),
-    ).toMatchObject({ state: "running", kind: "service.pull" });
+    ).toMatchObject({ state: "running", kind: "service.logs.follow" });
     expect(
       parseOpsEventBatch({
         version: 1,
@@ -188,14 +168,14 @@ describe("reviewed ops foundation contract", () => {
       }),
     ).toThrow();
     expect(() =>
-      parseOpsJobStatusForKind("service.pull", {
+      parseOpsJobStatusForKind("service.logs.follow", {
         version: 1,
         admittedAt: 100,
         deadlineAt: 1000,
         fingerprint: "a".repeat(64),
         operationId: "job1_0123456789abcdef",
         operationKey: "opk1_0123456789abcdef",
-        kind: "service.pull",
+        kind: "service.logs.follow",
         resourceId: "motis",
         state: "succeeded",
         submittedAt: "2026-08-23T18:00:00.000Z",
@@ -211,7 +191,7 @@ describe("reviewed ops foundation contract", () => {
         fingerprint: "a".repeat(64),
         operationId: "job1_0123456789abcdef",
         operationKey: "opk1_0123456789abcdef",
-        kind: "service.pull",
+        kind: "service.logs.follow",
         resourceId: "motis",
         state: "running",
         submittedAt: "2026-08-23T18:00:00.000Z",
@@ -227,7 +207,7 @@ describe("reviewed ops foundation contract", () => {
         fingerprint: "a".repeat(64),
         operationId: "job1_0123456789abcdef",
         operationKey: "opk1_0123456789abcdef",
-        kind: "service.pull",
+        kind: "service.logs.follow",
         resourceId: "motis",
         state: "failed",
         submittedAt: "2026-08-23T18:00:00.000Z",
@@ -241,14 +221,14 @@ describe("reviewed ops foundation contract", () => {
     await expect(
       authorizeOpsResources({ kind: "docker.status" }, { allowGlobal: () => true }),
     ).resolves.toBe(true);
-    const operation: OpsOperation = { kind: "service.remove", serviceId: "motis" };
+    const operation: OpsOperation = { kind: "service.logs", tail: 1, serviceId: "motis" };
     await expect(authorizeOpsResources(operation)).resolves.toBe(false);
     const policy: OpsResourcePolicy = {
-      allowService: (kind, serviceId) => kind === "service.remove" && serviceId === "motis",
+      allowService: (kind, serviceId) => kind === "service.logs" && serviceId === "motis",
     };
     await expect(authorizeOpsResources(operation, policy)).resolves.toBe(true);
     await expect(
-      authorizeOpsResources({ kind: "service.remove", serviceId: "ops-agent" }, policy),
+      authorizeOpsResources({ kind: "service.logs", tail: 1, serviceId: "ops-agent" }, policy),
     ).resolves.toBe(false);
   });
 });

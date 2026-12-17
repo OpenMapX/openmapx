@@ -220,7 +220,6 @@ export {
   type GenerationEnvironmentRecord,
   type GenerationRelease,
   initializeConfigurationGenerations,
-  inspectAppliedConfiguration,
   inspectLocalImageIds,
   type MissingServiceSettings,
   makeGenerationCurrent,
@@ -419,8 +418,9 @@ export {
   type ExtensionDecision,
   type ExtensionRecord,
   extensionRecords,
-  hostOnlyGeneratedKeys,
   integrationSettingProjection,
+  keptGeneratedSettingProblem,
+  publisherKey,
   readExtensionRecord,
   readExtensionValues,
   restoreExtensionValues,
@@ -439,7 +439,9 @@ export {
   extensionReviewComponents,
   extensionReviewFingerprint,
   extensionReviewIdentity,
+  extensionSettingUpdateProblem,
   fingerprintJson,
+  hostOwnsSetting,
   requiredKeys,
 } from "./extension-review";
 export {

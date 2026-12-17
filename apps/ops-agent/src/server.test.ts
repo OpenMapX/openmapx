@@ -1,14 +1,9 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  closeControlInstallation,
-  type LeaseStore,
-  openControlInstallation,
-  openLeaseStore,
-} from "@openmapx/core/build-artifacts";
+import { openLeaseStore } from "@openmapx/core/build-artifacts";
 import {
   OPS_ENVELOPE_SCHEMAS,
   OPS_PUBLIC_ERROR_MESSAGES,
@@ -19,7 +14,6 @@ import {
   parseOpsResult,
 } from "@openmapx/core/ops";
 import { assert, describe, expect, it, vi } from "vitest";
-import { ownedServiceHost } from "./__fixtures__/owned-service-host";
 import {
   buildControlTestServer as buildOpsAgentServer,
   controlTestKey,
@@ -27,34 +21,12 @@ import {
 import { createAdministrativeRuntime } from "./administrative-runtime";
 import { BACKUP_STREAM_SOCKET_IDLE_MS, BackupClaims } from "./backup-claims";
 import { BackupStreams } from "./backup-streams/store";
-import { createDockerRuntime } from "./docker-runtime";
 import { createUnavailableRuntime } from "./runtime";
 import {
   type BuildOpsAgentServerOptions,
   buildOpsAgentServer as buildActualOpsAgentServer,
   type OpsAuditEvent,
 } from "./server";
-
-// The real maintenance runtime, with each one the server builds kept for the
-// tests that check what the server gives it.
-const maintenanceRuntimes = vi.hoisted(
-  () =>
-    [] as Array<{
-      deps: import("./maintenance-runtime").MaintenanceRuntimeDeps;
-      runtime: import("./maintenance-runtime").MaintenanceRuntime;
-    }>,
-);
-vi.mock("./maintenance-runtime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./maintenance-runtime")>();
-  return {
-    ...actual,
-    createMaintenanceRuntime: (deps: import("./maintenance-runtime").MaintenanceRuntimeDeps) => {
-      const runtime = actual.createMaintenanceRuntime(deps);
-      maintenanceRuntimes.push({ deps, runtime });
-      return runtime;
-    },
-  };
-});
 
 // A handoff the agent reports as pending while a test sets it.
 const pendingHandoff = vi.hoisted(() => ({ id: null as string | null }));
@@ -86,7 +58,6 @@ const allowAll: OpsResourcePolicy = {
   allowGlobal: () => true,
   allowService: () => true,
   allowBackup: () => true,
-  allowTrustedRevision: () => true,
 };
 
 function envelope(
@@ -280,7 +251,12 @@ describe("ops-agent request boundary", () => {
       method: "POST",
       url: "/v1/operations",
       headers: auth(apiToken),
-      payload: envelope({ kind: "service.remove", serviceId: "motis" }),
+      payload: envelope({
+        kind: "service.logs.follow",
+        serviceId: "motis",
+        tail: 1,
+        maxDurationSeconds: 30,
+      }),
     });
     expect(denied.statusCode).toBe(403);
     expect(denied.json().error.class).toBe("authorization");
@@ -412,64 +388,6 @@ describe("ops-agent backup stream route", () => {
     }
   });
 
-  it("gives the maintenance runtime the agent's read claims", async () => {
-    const claims = new BackupClaims();
-    for (const options of [
-      { backupClaims: claims },
-      { backupStreams: new BackupStreams({ apiToken, claims }) },
-    ]) {
-      maintenanceRuntimes.length = 0;
-      const app = await buildOpsAgentServer({
-        tokens: { api: apiToken, "data-manager": dataManagerToken },
-        ...options,
-      });
-      try {
-        expect(maintenanceRuntimes).toHaveLength(1);
-        expect(maintenanceRuntimes[0]?.deps.backupClaims).toBe(claims);
-      } finally {
-        await app.close();
-      }
-    }
-  });
-
-  it("ends every read claim once a release maintenance is prepared, and only then", async () => {
-    const claims = new BackupClaims();
-    maintenanceRuntimes.length = 0;
-    const app = await buildOpsAgentServer({
-      tokens: { api: apiToken, "data-manager": dataManagerToken },
-      backupClaims: claims,
-    });
-    try {
-      const built = maintenanceRuntimes[0];
-      assert(built);
-      const prepared = vi.spyOn(built.runtime.maintenance, "prepare");
-      const prepare = (record: { state: string; steps: Array<{ phase: string }> }) => {
-        prepared.mockResolvedValueOnce(record as never);
-        return built.runtime
-          .prepare(
-            {
-              kind: "configurationMaintenance.prepare",
-              maintenanceId: "31111111-1111-4111-8111-111111111111",
-            } as never,
-            { ownedTargetLease: {}, signal: new AbortController().signal } as never,
-          )
-          .catch(() => undefined);
-      };
-      const cancel = vi.fn();
-      claims.claim("b1", cancel);
-      await prepare({ state: "prepared", steps: [{ phase: "configuration-render" }] });
-      await prepare({ state: "settled", steps: [{ phase: "release-handoff" }] });
-      expect(cancel).not.toHaveBeenCalled();
-      expect(claims.isClaimed("b1")).toBe(true);
-      await prepare({ state: "prepared", steps: [{ phase: "release-handoff" }] });
-      expect(prepared).toHaveBeenCalledTimes(3);
-      expect(cancel).toHaveBeenCalledWith("update");
-      expect(claims.isClaimed("b1")).toBe(false);
-    } finally {
-      await app.close();
-    }
-  });
-
   it("serves no backup stream route without the agent's streams", async () => {
     const app = buildActualOpsAgentServer({
       tokens: { api: apiToken, "data-manager": dataManagerToken },
@@ -485,106 +403,8 @@ describe("ops-agent backup stream route", () => {
 });
 
 describe("ops-agent lifecycle deadlines", () => {
-  it.each([["service.recreate", [240_000, 220_000]]] as const)(
-    "allows bounded shutdown and dependency work for %s",
-    async (kind, durations) => {
-      const host = await ownedServiceHost();
-      const installation = openControlInstallation({
-        infraDir: host.infraDir,
-        role: "ops-agent",
-        serviceIds: host.loaded.map((s) => s.manifest.id),
-      });
-      vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
-      vi.setSystemTime(new Date(nowIso));
-      let aborted = false;
-      let started = false;
-      const completed: number[] = [];
-      const runtime = createDockerRuntime({
-        stack: host.stack,
-        fileExists: existsSync,
-        ownedServices: host.owned,
-        loadServices: async () => (await host.loadAuthority()).services,
-        execFile: async (file, args, options) => {
-          if (args[0] !== "stop" && !args.includes("restart") && !args.includes("up"))
-            return host.execFile(file, args, options);
-          started = true;
-          return new Promise((resolve, reject) => {
-            const timers: ReturnType<typeof setTimeout>[] = [];
-            const cleanup = () => {
-              for (const timer of timers) clearTimeout(timer);
-              options.signal.removeEventListener("abort", abort);
-            };
-            const abort = () => {
-              aborted = true;
-              cleanup();
-              reject(new Error("Contained process failed"));
-            };
-            options.signal.addEventListener("abort", abort, { once: true });
-            timers.push(setTimeout(abort, options.timeout));
-            let elapsed = 0;
-            for (const duration of durations) {
-              elapsed += duration;
-              timers.push(
-                setTimeout(() => {
-                  completed.push(duration);
-                  if (completed.length === durations.length) {
-                    cleanup();
-                    resolve({ stdout: "", stderr: "" });
-                  }
-                }, elapsed),
-              );
-            }
-          });
-        },
-      });
-      const app = await buildOpsAgentServer({
-        tokens: { api: apiToken, "data-manager": dataManagerToken },
-        resourceClaimer: host.claimer,
-        controlInstallation: installation,
-        now: () => new Date(nowIso),
-        runtime,
-      });
-      try {
-        const response = await app.inject({
-          method: "POST",
-          url: "/v1/operations",
-          headers: auth(apiToken),
-          payload: envelope({
-            kind,
-            serviceId: "motis",
-            ...(kind === "service.recreate"
-              ? { expectedConfigurationRevisionId: host.initial.revisionId }
-              : {}),
-          }),
-        });
-        expect(response.statusCode, response.body).toBe(202);
-        const { operationId } = response.json().result;
-        await vi.waitFor(() => expect(started).toBe(true));
-        await vi.advanceTimersByTimeAsync(durations.reduce((sum, duration) => sum + duration, 0));
-        await vi.waitFor(async () => {
-          const terminal = (
-            await app.inject({
-              method: "GET",
-              url: `/v1/operations/${operationId}`,
-              headers: auth(apiToken),
-            })
-          ).json().result;
-          expect(terminal).toMatchObject({ state: "succeeded", result: { changed: true } });
-        });
-        expect(aborted).toBe(false);
-        expect(completed).toEqual([...durations]);
-      } finally {
-        await app.close();
-        vi.clearAllTimers();
-        vi.useRealTimers();
-        closeControlInstallation(installation);
-        rmSync(host.cleanupRoot, { recursive: true, force: true });
-      }
-    },
-  );
-
   it.each(["deadline", "cancellation"] as const)(
-    "settles lifecycle %s without retrying",
+    "settles log reader %s without retrying",
     async (mode) => {
       vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
       vi.setSystemTime(new Date(nowIso));
@@ -611,11 +431,16 @@ describe("ops-agent lifecycle deadlines", () => {
           method: "POST",
           url: "/v1/operations",
           headers: auth(apiToken),
-          payload: envelope({ kind: "service.remove", serviceId: "postgis" }),
+          payload: envelope({
+            kind: "service.logs.follow",
+            serviceId: "postgis",
+            tail: 1,
+            maxDurationSeconds: 30,
+          }),
         });
         expect(response.statusCode, response.body).toBe(202);
         const { operationId, fingerprint } = response.json().result;
-        await vi.advanceTimersByTimeAsync(mode === "deadline" ? 629_999 : 1_000);
+        await vi.advanceTimersByTimeAsync(mode === "deadline" ? 899_999 : 1_000);
         expect(signal?.aborted).toBe(false);
         expect(
           (
@@ -740,7 +565,7 @@ describe("retained execution deadlines", () => {
       expect(changed.statusCode).toBe(409);
       expect(calls).toBe(1);
     } finally {
-      finish?.({ changed: true });
+      finish?.({ lines: 1, truncated: false });
       await vi.advanceTimersByTimeAsync(0);
       await app.close();
       vi.useRealTimers();
@@ -784,7 +609,7 @@ describe("retained execution deadlines", () => {
       });
       expect(status.errorClass).toBeUndefined();
     } finally {
-      finish?.({ changed: true });
+      finish?.({ lines: 1, truncated: false });
       await vi.advanceTimersByTimeAsync(0);
       await app.close();
       vi.useRealTimers();
@@ -815,28 +640,23 @@ describe("retained execution deadlines", () => {
 });
 
 describe("admission after the requested deadline", () => {
-  it("records nothing when the deadline passes while the target lease is taken", async () => {
+  it("records nothing when the deadline passes during authorization", async () => {
     const directory = mkdtempSync(join(tmpdir(), "openmapx-late-admission-"));
     const store = openLeaseStore({ directory, purpose: "test" });
     const requestedDeadlineAt = baseTime + 60_000;
     let clock = baseTime;
-    // Taking the lease is the last step before the job is recorded; the
-    // deadline passes meanwhile.
-    const leaseStore: LeaseStore = {
-      directory: store.directory,
-      list: () => store.list(),
-      get: (leaseId) => store.get(leaseId),
-      update: (change) => {
+    const recorded: unknown[] = [];
+    const resourcePolicy = {
+      allowService: () => {
         clock = requestedDeadlineAt + 1;
-        return store.update(change);
+        return true;
       },
     };
-    const recorded: unknown[] = [];
-    const dispatch = vi.fn(async () => ({ changed: true }));
+    const dispatch = vi.fn(async () => ({ lines: 1, truncated: false }));
     const app = await buildOpsAgentServer({
       tokens: { api: apiToken, "data-manager": dataManagerToken },
-      resourcePolicy: allowAll,
-      leaseStore,
+      resourcePolicy,
+      leaseStore: store,
       now: () => new Date(clock),
       journal: {
         records: () => [],
@@ -847,7 +667,12 @@ describe("admission after the requested deadline", () => {
       },
       dispatch,
     });
-    const operation = { kind: "service.remove", serviceId: "alpha" } as const;
+    const operation = {
+      kind: "service.logs.follow",
+      serviceId: "alpha",
+      tail: 1,
+      maxDurationSeconds: 30,
+    } as const;
     const operationKey = controlTestKey("opk1_lateAdmission0000", requestedDeadlineAt);
     try {
       const response = await app.inject({
@@ -947,81 +772,10 @@ describe("execution identity at the agent boundary", () => {
         state: "termination_pending",
       });
     } finally {
-      finish?.({ changed: true });
+      finish?.({ lines: 1, truncated: false });
       await vi.advanceTimersByTimeAsync(0);
       await app.close();
       vi.useRealTimers();
-    }
-  });
-  it("ends a preparation whose planning refuses it as failed without effect, not recovery_required", async () => {
-    const { opsOperationFingerprint } = await import("@openmapx/core/ops");
-    const requestedDeadlineAt = baseTime + 3600_000;
-    const operation = {
-      kind: "configurationMaintenance.prepare" as const,
-      maintenanceId: "123e4567-e89b-42d3-a456-426614174010",
-      candidateId: "123e4567-e89b-42d3-a456-426614174011",
-      applyOperationKey: key("opk1_refusedPlanApply0"),
-      applyOperationFingerprint: "c".repeat(64),
-      revisionId: `cfg1_${"a".repeat(43)}`,
-      expectedCurrentRevisionId: `cfg1_${"b".repeat(43)}`,
-      expectedSourceRevision: "55555555-5555-4555-8555-555555555555",
-      coordinatorMode: "ensure-running" as const,
-      followUp: "service-apply" as const,
-    };
-    const operationKey = key("opk1_refusedPlanPrepare", requestedDeadlineAt);
-    const assertion = Buffer.from(
-      JSON.stringify({
-        version: 1,
-        apiJobId: "123e4567-e89b-42d3-a456-426614174012",
-        apiOwnerVersion: 1,
-        parentOperationKey: key("opk1_refusedPlanParent0"),
-        parentFingerprint: "a".repeat(64),
-        parentDeadlineAt: requestedDeadlineAt,
-        childOperationKey: operationKey,
-        childOperationFingerprint: opsOperationFingerprint(operation),
-        requestedDeadlineAt,
-        attemptId: "123e4567-e89b-42d3-a456-426614174013",
-      }),
-    ).toString("base64url");
-    const snapshots: import("./journal").PersistedOpsJob[][] = [];
-    const dispatch = vi.fn();
-    const app = await buildOpsAgentServer({
-      tokens: { api: apiToken, "data-manager": dataManagerToken },
-      resourcePolicy: allowAll,
-      journal: {
-        records: () => [],
-        foreignRecords: () => [],
-        replace: async (records) => {
-          snapshots.push(structuredClone([...records]));
-        },
-      },
-      dispatch,
-    });
-    try {
-      // This runtime has no candidate source, so planning refuses before any lease.
-      const response = await app.inject({
-        method: "POST",
-        url: "/v1/operations",
-        headers: { ...auth(apiToken), "x-openmapx-parent-execution": assertion },
-        payload: {
-          ...envelope(operation, "ops1_refusedPlanFirst000", operationKey),
-          execution: { requestedDeadlineAt },
-        },
-      });
-      expect(response.statusCode, response.body).toBe(202);
-      const status = (
-        await app.inject({
-          method: "GET",
-          url: `/v1/operations/${response.json().result.operationId}`,
-          headers: auth(apiToken),
-        })
-      ).json().result;
-      expect(status).toMatchObject({ state: "failed", errorClass: "runtime" });
-      expect(snapshots).toHaveLength(1);
-      expect(snapshots[0]).toMatchObject([{ state: "failed", errorClass: "runtime" }]);
-      expect(dispatch).not.toHaveBeenCalled();
-    } finally {
-      await app.close();
     }
   });
   it("retains a redacted live tail and independent failure evidence through the journal", async () => {

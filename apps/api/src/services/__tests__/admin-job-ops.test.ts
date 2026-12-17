@@ -16,11 +16,6 @@ import {
 import type { AdminJobProtocol } from "../admin-job-state";
 import type { JobContext } from "../job-runner";
 
-vi.mock("../extension-state", async (original) => ({
-  ...(await original<typeof import("../extension-state")>()),
-  withExtensionAdmission: (owners: string[], admit: (allowed: boolean) => Promise<unknown>) =>
-    admit(!owners.includes("maps")),
-}));
 vi.mock("../service-registry", () => ({
   getServiceRegistry: () => ({
     list: () => [
@@ -98,7 +93,9 @@ function seedProjection(ctx: JobContext, key: string, kind: OpsOperation["kind"]
           ...(id ? { operationId: id } : {}),
           phase: id ? "observing" : "admitting",
           operation:
-            kind === "extensionNetworks.remove" ? { kind, extensionId: "nightly" } : undefined,
+            kind === "service.logs.follow"
+              ? { kind, serviceId: "nightly", tail: 1, maxDurationSeconds: 30 }
+              : undefined,
           cursor: 0,
           events: 0,
           bytes: 0,
@@ -111,132 +108,6 @@ function seedProjection(ctx: JobContext, key: string, kind: OpsOperation["kind"]
 }
 
 describe("administrative job operations broker", () => {
-  it.each([
-    ["extension.enable", "service.start", "reader"],
-    ["service.apply", "service.recreate", "map-cache"],
-  ] as const)(
-    "rechecks the extension before a queued %s can dispatch",
-    async (type, kind, serviceId) => {
-      const ctx = context();
-      ctx.jobType = type;
-      const client = { execute: vi.fn().mockRejectedValue(new OpsClientError("validation", 400)) };
-      const operation = {
-        kind,
-        serviceId,
-        expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
-      };
-      await expect(
-        executeAdminJobOperation(ctx, operation, "admin-job.service.test", {
-          client: client as never,
-        }),
-      ).rejects.toMatchObject({ errorClass: "authorization" });
-      expect(client.execute).not.toHaveBeenCalled();
-      expect(Object.values(readProjection(ctx.protocol).operations)).toEqual([
-        expect.objectContaining({ phase: "refused", terminal: true, errorClass: "authorization" }),
-      ]);
-    },
-  );
-
-  it.each([
-    ["extension.install", "map-cache", "maps", true],
-    ["extension.install", "map-cache", undefined, false],
-    ["extension.install", "map-cache", "different", false],
-    ["extension.install", "reader", "reader-pack", false],
-    ["extension.enable", "map-cache", undefined, false],
-    ["extension.enable", "reader", undefined, false],
-    ["extension.enable", "photon", undefined, true],
-    ["service.apply", "map-cache", "maps", false],
-  ] as const)(
-    "limits the forward install exception for %s of %s to its own owner %s (allowed=%s)",
-    async (jobType, serviceId, installingExtensionId, allowed) => {
-      const ctx = context();
-      ctx.jobType = jobType;
-      const client = { execute: vi.fn().mockRejectedValue(new OpsClientError("validation", 400)) };
-      await expect(
-        executeAdminJobOperation(
-          ctx,
-          {
-            kind: "service.start",
-            serviceId,
-            expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
-          },
-          "admin-job.service.start",
-          { client: client as never, installingExtensionId },
-        ),
-      ).rejects.toMatchObject({ errorClass: allowed ? "validation" : "authorization" });
-      expect(client.execute).toHaveBeenCalledTimes(allowed ? 1 : 0);
-    },
-  );
-
-  it("checks the candidate's targets before allowing a configuration maintenance to apply", async () => {
-    const ctx = context();
-    ctx.jobType = "service.apply";
-    const client = { execute: vi.fn().mockRejectedValue(new OpsClientError("validation", 400)) };
-    await expect(
-      executeAdminJobOperation(
-        ctx,
-        {
-          kind: "configurationMaintenance.apply",
-          maintenanceId: ctx.jobId,
-        },
-        "configuration-maintenance.apply",
-        {
-          client: client as never,
-          maintenanceServiceIds: ["reader"],
-        },
-      ),
-    ).rejects.toMatchObject({ errorClass: "authorization" });
-    expect(client.execute).not.toHaveBeenCalled();
-  });
-
-  it.each(["found", "missing"])(
-    "looks up an interrupted recreate after disable without reissuing it (%s)",
-    async (state) => {
-      const ctx = context();
-      ctx.jobType = "service.apply";
-      const operationKey = createControlRootOperationKey({
-        nonce: Buffer.alloc(16, 5),
-        notAfter: Date.now() + 60_000,
-      });
-      const operation = {
-        kind: "service.recreate",
-        serviceId: "map-cache",
-        expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
-      } as const;
-      seedProjection(ctx, operationKey, operation.kind);
-      const projection = readProjection(ctx.protocol);
-      const entry = projection.operations[operationKey];
-      assert(entry);
-      entry.operation = operation;
-      ctx.protocol = { operations: projection };
-      const receipt = {
-        ...identity,
-        kind: operation.kind,
-        operationKey,
-        operationId: "job1_abcdefghijklmnop",
-        state: "succeeded",
-        result: { changed: true },
-      };
-      const client = {
-        execute: vi.fn().mockRejectedValue(new OpsClientError("validation", 400)),
-        lookup:
-          state === "found"
-            ? vi.fn().mockResolvedValue(receipt)
-            : vi.fn().mockRejectedValue(new OpsClientError("not_found", 404)),
-        status: vi.fn().mockResolvedValue(receipt),
-        events: vi.fn().mockResolvedValue({ events: [], nextCursor: 0, terminal: true }),
-      };
-      const result = executeAdminJobOperation(ctx, operation, "admin-job.service.recreate", {
-        operationKey,
-        client: client as never,
-      });
-      if (state === "found") await expect(result).resolves.toEqual(receipt.result);
-      else await expect(result).rejects.toMatchObject({ reason: "transport" });
-      expect(client.lookup).toHaveBeenCalled();
-      expect(client.execute).not.toHaveBeenCalled();
-    },
-  );
-
   it("submits an exact typed operation under a deterministic durable key", async () => {
     const ctx = context();
     const operation = { kind: "backup.list" } as const;
@@ -263,7 +134,12 @@ describe("administrative job operations broker", () => {
   });
 
   it("retains the original attempted body before a lost admission and restart", async () => {
-    const operation = { kind: "extensionNetworks.remove", extensionId: "original" } as const;
+    const operation = {
+      kind: "service.logs.follow",
+      tail: 1,
+      maxDurationSeconds: 30,
+      serviceId: "original",
+    } as const;
     const operationKey = "opk1_abcdefghijklmnop";
     const operationId = "job1_abcdefghijklmnop";
     const ctx = context();
@@ -312,7 +188,7 @@ describe("administrative job operations broker", () => {
       kind: operation.kind,
       resourceId: "original",
       state: "succeeded",
-      result: { removed: ["original"], inUse: [] },
+      result: { lines: "original".length, truncated: false },
       submittedAt: "2026-10-23T00:00:00.000Z",
       updatedAt: "2026-10-23T00:00:01.000Z",
     };
@@ -329,7 +205,7 @@ describe("administrative job operations broker", () => {
     await expect(
       executeAdminJobOperation(
         restarted,
-        { ...operation, extensionId: "newer-desired-state" },
+        { ...operation, serviceId: "newer-desired-state" },
         "admin-job.networks.remove",
         {
           client: client as never,
@@ -337,11 +213,9 @@ describe("administrative job operations broker", () => {
           pollIntervalMs: 1,
         },
       ),
-    ).resolves.toEqual({ removed: ["original"], inUse: [] });
+    ).resolves.toEqual({ lines: "original".length, truncated: false });
     expect(
-      client.execute.mock.calls.filter(
-        ([operation]) => operation.kind === "extensionNetworks.remove",
-      ),
+      client.execute.mock.calls.filter(([operation]) => operation.kind === "service.logs.follow"),
     ).toHaveLength(1);
     expect(client.lookup.mock.calls.at(-1)?.[0]).toEqual(operation);
     expect(restarted.protocol).toMatchObject({
@@ -405,26 +279,16 @@ describe("administrative job operations broker", () => {
     );
   });
 
-  it.each([
-    ["ends its job with that error code", undefined],
-    ["ends its job after the job's configuration candidate applied", "generation_applied"],
-    ["stays with an open configuration candidate's own recovery", "rows_saved"],
-  ])("an agent operation that ended recovery_required %s", async (_name, phase) => {
+  it("ends its job with the terminal recovery_required code", async () => {
     const ctx = context();
     const operationKey = "opk1_abcdefghijklmnop";
     const operationId = "job1_abcdefghijklmnop";
-    seedProjection(ctx, operationKey, "extensionNetworks.remove", operationId);
-    if (phase)
-      ctx.protocol = {
-        ...ctx.protocol,
-        candidate: { phase } as NonNullable<NonNullable<JobContext["protocol"]>["candidate"]>,
-      };
-    const candidate = phase === "rows_saved";
+    seedProjection(ctx, operationKey, "service.logs.follow", operationId);
     const terminal = {
       ...identity,
       operationId,
       operationKey,
-      kind: "extensionNetworks.remove",
+      kind: "service.logs.follow",
       resourceId: "nightly",
       state: "failed",
       errorClass: "recovery_required",
@@ -447,15 +311,10 @@ describe("administrative job operations broker", () => {
     };
     const observed = executeAdminJobOperation(
       ctx,
-      { kind: "extensionNetworks.remove", extensionId: "nightly" },
+      { kind: "service.logs.follow", tail: 1, maxDurationSeconds: 30, serviceId: "nightly" },
       "admin-job.networks.remove",
       { client: client as never, operationKey, pollIntervalMs: 1 },
     );
-    if (candidate) {
-      await expect(observed).rejects.toMatchObject({ reason: "recovery_required" });
-      expect(ctx.checkpointResult).not.toHaveProperty("errorCode");
-      return;
-    }
     await expect(observed).rejects.toMatchObject({
       name: "ApiOpsError",
       errorClass: "recovery_required",
@@ -470,90 +329,13 @@ describe("administrative job operations broker", () => {
     expect(client.cancel).not.toHaveBeenCalled();
   });
 
-  it("settles a finished configuration apply that another release's agent recorded", async () => {
-    const ctx = context();
-    const operationKey = "opk1_abcdefghijklmnop";
-    const operationId = "job1_abcdefghijklmnop";
-    seedProjection(ctx, operationKey, "configurationMaintenance.apply", operationId);
-    const otherRelease = () =>
-      Object.assign(new OpsClientError("other_release", 409), {
-        settlement: {
-          outcome: "committed" as const,
-          summary: {
-            revisionId: `cfg1_${"e".repeat(43)}`,
-            enabledServiceIds: ["api", "web"],
-            followUp: "complete" as const,
-            cleanupFailed: false,
-          },
-        },
-      });
-    const client = {
-      execute: vi.fn(),
-      status: vi.fn(async () => {
-        throw otherRelease();
-      }),
-      events: vi.fn(async () => {
-        throw otherRelease();
-      }),
-      lookup: vi.fn(),
-      cancel: vi.fn(),
-    };
-    const observed = executeAdminJobOperation(
-      ctx,
-      {
-        kind: "configurationMaintenance.apply",
-        maintenanceId: "0c8d7f4e-1c42-4b77-9f0e-0f1a2b3c4d5e",
-      },
-      "configuration-maintenance.apply",
-      { client: client as never, operationKey, pollIntervalMs: 1 },
-    );
-    const configuration = {
-      outcome: "committed",
-      revisionId: `cfg1_${"e".repeat(43)}`,
-      enabledServiceIds: ["api", "web"],
-      followUp: "complete",
-      cleanupFailed: false,
-    };
-    await expect(observed).rejects.toMatchObject({
-      name: "OpsSettledByOtherRelease",
-      configuration,
-    });
-    expect(ctx.checkpointResult).toMatchObject({ configuration });
-    expect(readProjection(ctx.protocol).operations[operationKey]).toMatchObject({
-      terminal: true,
-      phase: "terminal",
-    });
-    expect(readProjection(ctx.protocol).operations[operationKey]).not.toHaveProperty("outcome");
-    expect(readProjection(ctx.protocol).operations[operationKey]?.settlement).toMatchObject({
-      outcome: "committed",
-    });
-
-    // A rerun after the agent pruned the row settles from the projection alone.
-    client.status.mockImplementation(async () => {
-      throw new OpsClientError("not_found", 404);
-    });
-    const statusReads = client.status.mock.calls.length;
-    await expect(
-      executeAdminJobOperation(
-        ctx,
-        {
-          kind: "configurationMaintenance.apply",
-          maintenanceId: "0c8d7f4e-1c42-4b77-9f0e-0f1a2b3c4d5e",
-        },
-        "configuration-maintenance.apply",
-        { client: client as never, operationKey, pollIntervalMs: 1 },
-      ),
-    ).rejects.toMatchObject({ name: "OpsSettledByOtherRelease", configuration });
-    expect(client.status.mock.calls.length).toBe(statusReads);
-    expect(client.execute).not.toHaveBeenCalled();
-    expect(client.cancel).not.toHaveBeenCalled();
-  });
-
   it("mirrors bounded durable agent events without cancelling a running operation", async () => {
     const ctx = context();
-    const operation: Extract<OpsOperation, { kind: "extensionNetworks.remove" }> = {
-      kind: "extensionNetworks.remove",
-      extensionId: "nightly",
+    const operation: Extract<OpsOperation, { kind: "service.logs.follow" }> = {
+      kind: "service.logs.follow",
+      tail: 1,
+      maxDurationSeconds: 30,
+      serviceId: "nightly",
     };
     const operationKey = "opk1_abcdefghijklmnop";
     const operationId = "job1_abcdefghijklmnop";
@@ -578,7 +360,7 @@ describe("administrative job operations broker", () => {
         state: "succeeded",
         submittedAt: "2026-08-25T00:00:00.000Z",
         updatedAt: "2026-08-25T00:00:01.000Z",
-        result: { removed: ["nightly"], inUse: [] },
+        result: { lines: "nightly".length, truncated: false },
       }),
       events: vi.fn().mockResolvedValue({
         version: 1,
@@ -597,7 +379,7 @@ describe("administrative job operations broker", () => {
         operationKey,
         pollIntervalMs: 1,
       }),
-    ).resolves.toEqual({ removed: ["nightly"], inUse: [] });
+    ).resolves.toEqual({ lines: "nightly".length, truncated: false });
 
     expect(ctx.log).toHaveBeenCalledWith("done", "stdout", `ops:${operationId}:1`);
     expect(client.events).toHaveBeenCalledWith(operationId, {
@@ -625,7 +407,12 @@ describe("administrative job operations broker", () => {
   });
 
   it("reconstructs admission and resumes after the persisted cursor without duplicate logs", async () => {
-    const operation = { kind: "extensionNetworks.remove", extensionId: "nightly" } as const;
+    const operation = {
+      kind: "service.logs.follow",
+      tail: 1,
+      maxDurationSeconds: 30,
+      serviceId: "nightly",
+    } as const;
     const operationKey = "opk1_abcdefghijklmnop";
     const operationId = "job1_abcdefghijklmnop";
     const ctx = context();
@@ -681,7 +468,7 @@ describe("administrative job operations broker", () => {
         state: "succeeded",
         submittedAt: "2026-08-25T00:00:00.000Z",
         updatedAt: "2026-08-25T00:00:02.000Z",
-        result: { removed: ["nightly"], inUse: [] },
+        result: { lines: "nightly".length, truncated: false },
       }),
       events,
       cancel: vi.fn(),
@@ -961,12 +748,12 @@ describe("administrative job operations broker", () => {
             ...terminalEntry,
             ...inspect,
           },
-          opk1_maintenanceapply0001: {
-            kind: "configurationMaintenance.apply",
-            operationKey: "opk1_maintenanceapply0001",
+          opk1_followreader0000001: {
+            kind: "service.logs.follow",
+            operationKey: "opk1_followreader0000001",
             operationId: applyId,
             ...terminalEntry,
-            result: { outcome: "running" },
+            result: { lines: 1, truncated: false },
           },
         },
       },
@@ -977,10 +764,10 @@ describe("administrative job operations broker", () => {
       lookup: vi.fn().mockRejectedValue(new OpsClientError("not_found", 404)),
       status: vi.fn().mockResolvedValue({
         state: "succeeded",
-        kind: "configurationMaintenance.apply",
+        kind: "service.logs.follow",
         operationId: applyId,
-        operationKey: "opk1_maintenanceapply0001",
-        result: { outcome: "running" },
+        operationKey: "opk1_followreader0000001",
+        result: { lines: 1, truncated: false },
       }),
     };
     const cancel = async (inspect: Record<string, unknown>) => {
@@ -1006,59 +793,12 @@ it("refuses admission when the write-ahead checkpoint fails", async () => {
   await expect(
     executeAdminJobOperation(
       ctx,
-      { kind: "extensionNetworks.remove", extensionId: "nightly" },
+      { kind: "service.logs.follow", tail: 1, maxDurationSeconds: 30, serviceId: "nightly" },
       "admin-job.networks.remove",
       { client: { execute } as never },
     ),
   ).rejects.toThrow("CAS lost");
   expect(execute).not.toHaveBeenCalled();
-});
-
-it("retains a service workflow parent budget beyond its short render child", async () => {
-  const { prepareApiJobChildAttempt } = await import("../admin-job-parent");
-  const { opsExecutionBudget } = await import("@openmapx/core/ops");
-  const ctx = context();
-  ctx.jobType = "service.apply";
-  ctx.execution = { owner: "4c0c9623-252c-41b6-8f99-41915ad38b12", version: 1 };
-  const now = vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
-  try {
-    const render = prepareApiJobChildAttempt(
-      ctx,
-      {
-        kind: "stack.render",
-        revisionId: `cfg1_${"a".repeat(43)}`,
-        payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-        expectedCurrentRevisionId: null,
-        expectedSourceRevision: "11111111-1111-4111-8111-111111111111",
-        coordinatorMode: "ensure-running",
-      },
-      "opk1_renderAttempt12345",
-    );
-    if (!render) throw Error("Missing retained parent fixture");
-    ctx.checkpointResult = {
-      _parentExecution: {
-        operationKey: render.parentOperationKey,
-        fingerprint: render.parentFingerprint,
-        deadlineAt: render.parentDeadlineAt,
-      },
-    };
-    now.mockReturnValue(1_800_000_000_000 + opsExecutionBudget("stack.render").processMs);
-    const start = prepareApiJobChildAttempt(
-      ctx,
-      {
-        kind: "service.start",
-        serviceId: "tileserver",
-        expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
-      },
-      "opk1_serviceAttempt1234",
-    );
-    expect(start?.parentDeadlineAt).toBe(render?.parentDeadlineAt);
-    expect(start?.requestedDeadlineAt).toBe(
-      Date.now() + opsExecutionBudget("service.start").processMs,
-    );
-  } finally {
-    now.mockRestore();
-  }
 });
 
 it("validates a resumed operation identity before reading its event stream", async () => {
@@ -1074,7 +814,7 @@ it("validates a resumed operation identity before reading its event stream", asy
       truncated: false,
       operations: {
         [operationKey]: {
-          kind: "extensionNetworks.remove",
+          kind: "service.logs.follow",
           operationKey,
           operationId,
           phase: "observing",
@@ -1092,11 +832,11 @@ it("validates a resumed operation identity before reading its event stream", asy
     cancel: vi.fn(),
     lookup: vi.fn(),
     status: vi.fn().mockResolvedValue({
-      kind: "extensionNetworks.remove",
+      kind: "service.logs.follow",
       operationId,
       operationKey: "opk1_foreignOperation12",
       state: "succeeded",
-      result: { removed: ["foreign"], inUse: [] },
+      result: { lines: "foreign".length, truncated: false },
     }),
     events: vi.fn().mockResolvedValue({
       version: 1,
@@ -1110,7 +850,7 @@ it("validates a resumed operation identity before reading its event stream", asy
   await expect(
     executeAdminJobOperation(
       ctx,
-      { kind: "extensionNetworks.remove", extensionId: "nightly" },
+      { kind: "service.logs.follow", tail: 1, maxDurationSeconds: 30, serviceId: "nightly" },
       "admin-job.networks.remove",
       { client: client as never, operationKey },
     ),
@@ -1153,7 +893,7 @@ it.each([false, true])(
             tail: [{ stream: "stderr", message: "final diagnostic" }],
           },
         });
-      return { removed: ["original"], inUse: [] };
+      return { lines: "original".length, truncated: false };
     });
     let app = buildOpsAgentServer({
       tokens: {
@@ -1163,7 +903,7 @@ it.each([false, true])(
       journal,
       controlInstallation: installation,
       dispatch,
-      resourcePolicy: { allowGlobal: () => true },
+      resourcePolicy: { allowService: () => true },
     });
     const controller = new AbortController();
     let loseResponse = true;
@@ -1208,7 +948,7 @@ it.each([false, true])(
     try {
       const initial = await executeAdminJobOperation(
         first,
-        { kind: "extensionNetworks.remove", extensionId: "original" },
+        { kind: "service.logs.follow", tail: 1, maxDurationSeconds: 30, serviceId: "original" },
         "admin-job.networks.remove",
         { client: client(), operationKey: key, pollIntervalMs: 1 },
       ).catch((error) => error);
@@ -1222,8 +962,10 @@ it.each([false, true])(
       expect(admitted.parent?.apiJobId).toBe(first.jobId);
       expect(admitted.parent?.apiOwnerVersion).toBe(3);
       expect(admitted.operation).toEqual({
-        kind: "extensionNetworks.remove",
-        extensionId: "original",
+        kind: "service.logs.follow",
+        tail: 1,
+        maxDurationSeconds: 30,
+        serviceId: "original",
       });
       await app.close();
       const reloaded = await openOpsJobJournal(path);
@@ -1250,7 +992,7 @@ it.each([false, true])(
       restarted.execution = { owner: "5c0c9623-252c-41b6-8f99-41915ad38b12", version: 4 };
       const observation = executeAdminJobOperation(
         restarted,
-        { kind: "extensionNetworks.remove", extensionId: "newer-state" },
+        { kind: "service.logs.follow", tail: 1, maxDurationSeconds: 30, serviceId: "newer-state" },
         "admin-job.networks.remove",
         { client: client(), operationKey: key, pollIntervalMs: 1 },
       );
@@ -1261,11 +1003,12 @@ it.each([false, true])(
             diagnostics: { tail: [{ stream: "stderr", message: "final diagnostic" }] },
           },
         });
-      else await expect(observation).resolves.toEqual({ removed: ["original"], inUse: [] });
+      else
+        await expect(observation).resolves.toEqual({ lines: "original".length, truncated: false });
       vi.stubEnv("OPS_AGENT_URL", "http://openmapx-ops-agent:4300");
       vi.stubGlobal("fetch", fetcher);
       const reconciled = context();
-      reconciled.jobType = "extension.remove";
+      reconciled.jobType = "system.diagnostics.collect";
       reconciled.observationOnly = true;
       reconciled.payload = { name: "newer-state" };
       reconciled.checkpointResult = {
@@ -1349,10 +1092,15 @@ it("does not read or cancel an attempted child belonging to another API job", as
       truncated: false,
       operations: {
         [key]: {
-          kind: "extensionNetworks.remove",
+          kind: "service.logs.follow",
           operationKey: key,
           operationId: "job1_foreignAttempt1234",
-          operation: { kind: "extensionNetworks.remove", extensionId: "nightly" },
+          operation: {
+            kind: "service.logs.follow",
+            tail: 1,
+            maxDurationSeconds: 30,
+            serviceId: "nightly",
+          },
           phase: "observing",
           cursor: 0,
           events: 0,
@@ -1368,8 +1116,10 @@ it("does not read or cancel an attempted child belonging to another API job", as
             parentDeadlineAt: 2000000000000,
             childOperationKey: key,
             childOperationFingerprint: opsOperationFingerprint({
-              kind: "extensionNetworks.remove",
-              extensionId: "nightly",
+              kind: "service.logs.follow",
+              tail: 1,
+              maxDurationSeconds: 30,
+              serviceId: "nightly",
             }),
             requestedDeadlineAt: 2000000000000,
             attemptId: "5c0c9623-252c-41b6-8f99-41915ad38b12",
@@ -1387,7 +1137,7 @@ it("does not read or cancel an attempted child belonging to another API job", as
   };
   await executeAdminJobOperation(
     ctx,
-    { kind: "extensionNetworks.remove", extensionId: "nightly" },
+    { kind: "service.logs.follow", tail: 1, maxDurationSeconds: 30, serviceId: "nightly" },
     "admin-job.networks.remove",
     { client: client as never, operationKey: key },
   ).catch(() => undefined);
@@ -1422,12 +1172,12 @@ it.each(["log", "checkpoint", "output"])(
       };
     const key = "opk1_displacedObserver1";
     const id = "job1_displacedObserver1";
-    seedProjection(ctx, key, "extensionNetworks.remove");
+    seedProjection(ctx, key, "service.logs.follow");
     const client = {
       execute: vi.fn().mockResolvedValue({
         execution: "async",
         ...identity,
-        kind: "extensionNetworks.remove",
+        kind: "service.logs.follow",
         operationKey: key,
         operationId: id,
         state: "queued",
@@ -1436,11 +1186,11 @@ it.each(["log", "checkpoint", "output"])(
         await resume.promise;
         return {
           ...identity,
-          kind: "extensionNetworks.remove",
+          kind: "service.logs.follow",
           operationId: id,
           operationKey: key,
           state: "succeeded",
-          result: { removed: ["nightly"], inUse: [] },
+          result: { lines: "nightly".length, truncated: false },
         };
       }),
       events: vi.fn().mockResolvedValue({
@@ -1454,7 +1204,7 @@ it.each(["log", "checkpoint", "output"])(
       cancel: vi.fn(),
       lookup: vi.fn().mockResolvedValue({
         ...identity,
-        kind: "extensionNetworks.remove",
+        kind: "service.logs.follow",
         operationId: id,
         operationKey: key,
         state: "queued",
@@ -1462,7 +1212,7 @@ it.each(["log", "checkpoint", "output"])(
     };
     const result = executeAdminJobOperation(
       ctx,
-      { kind: "extensionNetworks.remove", extensionId: "nightly" },
+      { kind: "service.logs.follow", tail: 1, maxDurationSeconds: 30, serviceId: "nightly" },
       "admin-job.networks.remove",
       { client: client as never, operationKey: key },
     );
@@ -1480,7 +1230,6 @@ it.each(["log", "checkpoint", "output"])(
 );
 
 describe("a cancel that aborts the job while it reserves an operation", () => {
-  const maintenanceId = "6379840b-1fb1-41bc-a590-66c13de8b60d";
   function agentClient(kind: OpsOperation["kind"]) {
     let admitted: { operationKey: string; operationId: string } | undefined;
     return {
@@ -1514,133 +1263,13 @@ describe("a cancel that aborts the job while it reserves an operation", () => {
     return ctx;
   }
 
-  it("still sends the job's reserved maintenance settlement, so its cancellation can observe it", async () => {
-    const ctx = abortedContext();
-    const client = agentClient("configurationMaintenance.settle");
-    await expect(
-      executeAdminJobOperation(
-        ctx,
-        { kind: "configurationMaintenance.settle", maintenanceId, outcome: "complete" },
-        "configuration-maintenance.settle",
-        { client: client as never, pollIntervalMs: 1 },
-      ),
-    ).rejects.toBeDefined();
-    expect(client.execute).toHaveBeenCalledOnce();
-    const reserved = Object.values(readProjection(ctx.protocol, ctx.checkpointResult).operations);
-    expect(reserved).toEqual([
-      expect.objectContaining({
-        kind: "configurationMaintenance.settle",
-        operationId: "job1_reservedSettlement1",
-      }),
-    ]);
-    // The cancellation waits for the settlement. Stopping it here could
-    // report a committed configuration as cancelled and lose its outcome.
-    await expect(
-      cancelAdminJobOperations(ctx.checkpointResult, ctx.protocol, client as never, {
-        context: ctx,
-        pollIntervalMs: 1,
-      }),
-    ).resolves.toBe("pending");
-    expect(client.status).toHaveBeenCalledWith(
-      "configurationMaintenance.settle",
-      "job1_reservedSettlement1",
-      expect.anything(),
-    );
-    expect(client.cancel).not.toHaveBeenCalled();
-  });
-
-  it.each(["complete", "abandon"] as const)(
-    "observes settlement (%s) reserved after claim and keeps it open past its deadline",
-    async (outcome) => {
-      const ctx = context();
-      const client = agentClient("configurationMaintenance.settle");
-      const save = ctx.checkpoint;
-      ctx.checkpoint = async (...args) => {
-        await save(...args);
-        throw Error("process stopped after reservation");
-      };
-      await expect(
-        executeAdminJobOperation(
-          ctx,
-          { kind: "configurationMaintenance.settle", maintenanceId, outcome },
-          "configuration-maintenance.settle",
-          { client: client as never, durableIdentity: maintenanceId },
-        ),
-      ).rejects.toThrow();
-      ctx.checkpoint = vi.mocked(save).mockClear();
-      const [reserved] = Object.values(readProjection(ctx.protocol).operations);
-      assert(reserved?.attempt && !reserved.operationId);
-      const deadline = reserved.attempt.requestedDeadlineAt;
-      // The cancellation reserved its settlement after the observer claimed
-      // the job. Only the newly read row contains the reservation and cancel.
-      const current = {
-        ...ctx.protocol,
-        cancelRequestedAt: new Date().toISOString(),
-        candidate: { maintenanceId: ctx.jobId } as AdminJobProtocol["candidate"],
-      };
-      ctx.protocol = {};
-      const cancel = (now: number) =>
-        cancelAdminJobOperations(ctx.checkpointResult, current, client as never, {
-          context: ctx,
-          now: () => now,
-        });
-      await expect(cancel(deadline - 1)).rejects.toMatchObject({ reason: "recovery_required" });
-      expect(client.execute).not.toHaveBeenCalled();
-      client.lookup.mockClear();
-      current.candidate = { maintenanceId } as AdminJobProtocol["candidate"];
-      // The agent can receive the retry after its deadline even when the API
-      // starts it just before. A lost reply leaves the same key observable.
-      client.execute.mockRejectedValueOnce(new OpsClientError("timeout"));
-      await expect(cancel(deadline - 1)).resolves.toBe("pending");
-      expect(client.lookup).toHaveBeenCalledTimes(1);
-      expect(client.execute).toHaveBeenCalledWith(
-        reserved.operation,
-        expect.objectContaining({
-          operationKey: reserved.operationKey,
-          execution: { requestedDeadlineAt: deadline },
-        }),
-      );
-      await expect(cancel(deadline)).resolves.toBe("pending");
-      await expect(cancel(deadline + NEVER_ADMITTED_GRACE_MS)).rejects.toMatchObject({
-        reason: "recovery_required",
-      });
-      expect(readProjection(current).operations[reserved.operationKey]).toEqual(reserved);
-      expect(ctx.checkpoint).not.toHaveBeenCalled();
-      expect(client.cancel).not.toHaveBeenCalled();
-      expect(client.execute).toHaveBeenCalledTimes(1);
-    },
-  );
-
-  it("keeps a settlement open after an agent recovery refusal and key expiry", async () => {
-    const ctx = context();
-    const client = agentClient("configurationMaintenance.settle");
-    client.execute.mockRejectedValueOnce(new OpsClientError("recovery_required", 409));
-    await expect(
-      executeAdminJobOperation(
-        ctx,
-        { kind: "configurationMaintenance.settle", maintenanceId, outcome: "complete" },
-        "configuration-maintenance.settle",
-        { client: client as never, durableIdentity: maintenanceId },
-      ),
-    ).rejects.toMatchObject({ reason: "recovery_required" });
-    const [reserved] = Object.values(readProjection(ctx.protocol).operations);
-    expect(reserved).toMatchObject({ phase: "admitting", terminal: false });
-    const deadline = reserved?.attempt?.requestedDeadlineAt;
-    assert(deadline);
-    await settleRemainingAdminJobOperations(ctx, client as never, {
-      now: () => deadline + NEVER_ADMITTED_GRACE_MS,
-      recoveryTimeoutMs: 1,
-    });
-    expect(readProjection(ctx.protocol).operations[reserved.operationKey]).toEqual(reserved);
-  });
-
   it("sends no other operation the job reserved before the abort", async () => {
     const ctx = abortedContext();
-    const client = agentClient("extensionNetworks.remove");
+    const client = agentClient("service.logs.follow");
     await expect(
       executeAdminJobOperation(
         ctx,
-        { kind: "extensionNetworks.remove", extensionId: "nightly" },
+        { kind: "service.logs.follow", tail: 1, maxDurationSeconds: 30, serviceId: "nightly" },
         "admin-job.networks.remove",
         { client: client as never, pollIntervalMs: 1 },
       ),
@@ -1651,11 +1280,11 @@ describe("a cancel that aborts the job while it reserves an operation", () => {
   /** A `backup.create` the job reserved but never sent, and its requested deadline. */
   async function unsent() {
     const ctx = abortedContext();
-    const client = agentClient("extensionNetworks.remove");
+    const client = agentClient("service.logs.follow");
     await expect(
       executeAdminJobOperation(
         ctx,
-        { kind: "extensionNetworks.remove", extensionId: "nightly" },
+        { kind: "service.logs.follow", tail: 1, maxDurationSeconds: 30, serviceId: "nightly" },
         "admin-job.networks.remove",
         { client: client as never, pollIntervalMs: 1 },
       ),
@@ -1721,7 +1350,7 @@ describe("a cancel that aborts the job while it reserves an operation", () => {
     const { ctx, client, reserved, deadlineAt } = await unsent();
     const late = {
       ...identity,
-      kind: "extensionNetworks.remove" as const,
+      kind: "service.logs.follow" as const,
       operationKey: reserved.operationKey,
       operationId: "job1_admittedLate00000001",
     };
@@ -1752,7 +1381,6 @@ describe("settleRemainingAdminJobOperations", () => {
       const baseTime = Date.parse("2026-12-06T12:00:00.000Z");
       vi.setSystemTime(baseTime);
       const expired = baseTime - 30_000;
-      const revision = `cfg1_${"r".repeat(43)}`;
       const keys = [1, 2, 3].map((index) =>
         createControlRootOperationKey({ notAfter: expired, nonce: Buffer.alloc(16, index) }),
       );
@@ -1768,12 +1396,13 @@ describe("settleRemainingAdminJobOperations", () => {
             keys.map((key, index) => [
               key,
               {
-                kind: "service.start",
+                kind: "service.logs.follow",
                 operationKey: key,
                 operation: {
-                  kind: "service.start",
+                  kind: "service.logs.follow",
                   serviceId: `svc-${index + 1}`,
-                  expectedConfigurationRevisionId: revision,
+                  tail: 1,
+                  maxDurationSeconds: 30,
                 },
                 phase: "admitting",
                 outcome: "unknown",
@@ -1904,7 +1533,6 @@ describe("settleRemainingAdminJobOperations", () => {
       const baseTime = Date.parse("2026-12-06T12:00:00.000Z");
       vi.setSystemTime(baseTime);
       const expired = baseTime - 30_000;
-      const revision = `cfg1_${"r".repeat(43)}`;
       const keys = Array.from({ length: 12 }, (_, index) =>
         createControlRootOperationKey({ notAfter: expired, nonce: Buffer.alloc(16, index + 10) }),
       );
@@ -1920,12 +1548,13 @@ describe("settleRemainingAdminJobOperations", () => {
             keys.map((key, index) => [
               key,
               {
-                kind: "service.start",
+                kind: "service.logs.follow",
                 operationKey: key,
                 operation: {
-                  kind: "service.start",
+                  kind: "service.logs.follow",
                   serviceId: `svc-${index + 1}`,
-                  expectedConfigurationRevisionId: revision,
+                  tail: 1,
+                  maxDurationSeconds: 30,
                 },
                 phase: "admitting",
                 outcome: "unknown",
@@ -2021,7 +1650,7 @@ describe("resumed single-effect diagnostics jobs", () => {
     const ctx = context();
     const operationKey = "opk1_abcdefghijklmnop";
     const operationId = "job1_abcdefghijklmnop";
-    seedProjection(ctx, operationKey, "extensionNetworks.remove", operationId);
+    seedProjection(ctx, operationKey, "service.logs.follow", operationId);
     ctx.observationOnly = true;
     ctx.checkpointResult = { _settled: { status: "succeeded", result: { detail: "original" } } };
     const client = vi.spyOn(ops, "createApiOpsClient").mockReturnValue({
@@ -2029,7 +1658,7 @@ describe("resumed single-effect diagnostics jobs", () => {
         ...identity,
         operationKey,
         operationId,
-        kind: "extensionNetworks.remove",
+        kind: "service.logs.follow",
         state: "failed",
         errorClass: "runtime",
       }),
@@ -2038,7 +1667,7 @@ describe("resumed single-effect diagnostics jobs", () => {
     try {
       await expect(resumeAdminJobObservation(ctx)).resolves.toMatchObject({ detail: "original" });
       expect(ctx.log).toHaveBeenCalledWith(
-        "extensionNetworks.remove failed after job settlement (runtime).",
+        "service.logs.follow failed after job settlement (runtime).",
       );
     } finally {
       client.mockRestore();

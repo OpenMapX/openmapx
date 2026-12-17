@@ -14,6 +14,12 @@ export const servicePullOperationSchema = z.strictObject({
  * its own root execution. It is no operation of the agent's protocol: neither
  * credential can request it, and only a host CLI installation admits it.
  */
+export const hostServiceStartOperationSchema = z.strictObject({
+  kind: z.literal("service.start"),
+  serviceId: z.string().regex(COMPONENT_ID_PATTERN),
+  expectedConfigurationRevisionId: revision,
+});
+export type HostServiceStartOperation = z.infer<typeof hostServiceStartOperationSchema>;
 export const hostServiceUpdateOperationSchema = z.strictObject({
   kind: z.literal("service.update"),
   serviceId: z.string().regex(COMPONENT_ID_PATTERN),

@@ -26,10 +26,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   BackupPreflightError,
   createBackup,
-  createPreExtensionUpdateBackup,
   defaultBackupName,
   deleteBackup,
   discoverBackupableServices,
+  extensionBackupOptions,
   extensionBackupServiceIds,
   formatBackupsTable,
   listBackupInventory,
@@ -2527,7 +2527,7 @@ describe("backup create command", () => {
         ? Promise.resolve({ exitCode: 0, stdout: "1000|f|f|\n", stderr: "" })
         : Promise.resolve({ exitCode: 0, stdout: "", stderr: "" })) as never);
     try {
-      const created = await createPreExtensionUpdateBackup("maps");
+      const created = await createBackup(extensionBackupOptions("maps", [], tmp));
       expect(created.name).toMatch(/^pre-extension-update-maps-\d{4}-\d{2}-\d{2}T/);
       expect(created.manifest.scope).toBe("services");
       expect(created.manifest.labels).toEqual({

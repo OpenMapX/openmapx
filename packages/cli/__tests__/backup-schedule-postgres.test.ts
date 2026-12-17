@@ -135,17 +135,50 @@ describe.runIf(process.env.OPENMAPX_RUN_DATABASE_TESTS === "1")(
       expect(create).not.toHaveBeenCalled();
     });
 
-    it.each(["extension.install", "extension.remove"])(
-      "defers for %s without consuming the slot",
-      async (type) => {
-        await db.sql`INSERT INTO admin_job(type,status) VALUES (${type},'running')`;
-        await run();
-        expect(await jobs()).toEqual([]);
-        await db.sql`UPDATE admin_job SET status='succeeded'`;
-        await run();
-        expect(create).toHaveBeenCalledTimes(1);
-      },
-    );
+    function beginExtensionUpdate() {
+      const id = "test-extension",
+        transactionId = `txn1_${"2".repeat(24)}`;
+      const previous: services.ExtensionDecision = {
+        manifest: {
+          id,
+          name: id,
+          version: "1.0.0",
+          platform: "1.0",
+          services: [{ repo: "https://example.test/one.git", service: "test-provider" }],
+        },
+        transactionId: `txn1_${"1".repeat(24)}`,
+        state: "enabled",
+        sourceTrust: "community",
+        approvedGrants: {},
+        settingsRef: null,
+        integrations: {},
+        repositories: {},
+      };
+      services.writeExtensionRecord(infra, {
+        id,
+        version: 1,
+        next: { ...previous, transactionId },
+        previous,
+        pending: {
+          action: "update",
+          transactionId,
+          phase: "prepared",
+          selectionBefore: { source: "file", roots: [] },
+          runningBefore: [],
+          addedRoots: [],
+          resourcesBefore: { volumes: [], networks: [], roles: [], schemas: [] },
+        },
+      });
+      return () => services.deleteExtensionRecord(infra, id, transactionId);
+    }
+    it("defers for an interrupted extension update without consuming the slot", async () => {
+      const undo = beginExtensionUpdate();
+      await run();
+      expect(await jobs()).toEqual([]);
+      undo();
+      await run();
+      expect(create).toHaveBeenCalledTimes(1);
+    });
 
     it("does not block on a data job or release check", async () => {
       await db.sql`INSERT INTO admin_job(type,status) VALUES ('data.operation.run','running'), ('system.update','queued')`;
@@ -475,14 +508,14 @@ describe.runIf(process.env.OPENMAPX_RUN_DATABASE_TESTS === "1")(
         expect(lstatSync(join(infra, "backups", NAME)).isDirectory()).toBe(true);
       });
 
-      it.each(["extension.install", "extension.remove"])("waits for an active %s", async (type) => {
+      it("keeps all backups during an interrupted extension update", async () => {
         configure(`${idle}BACKUPS_KEEP_LOCAL=1\n`);
         for (const day of [13, 14]) daily(day);
-        await db.sql`INSERT INTO admin_job(type,status) VALUES (${type},'queued')`;
+        const undo = beginExtensionUpdate();
         await run();
         expect(remove).not.toHaveBeenCalled();
         expect(restoreTest).not.toHaveBeenCalled();
-        await db.sql`UPDATE admin_job SET status='succeeded'`;
+        undo();
         await run();
         expect(store()).toEqual(["d14"]);
         expect(restoreTest).toHaveBeenCalledTimes(1);

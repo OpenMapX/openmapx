@@ -1344,14 +1344,14 @@ describe("initIntegrations — loader", () => {
       const prepare = vi.fn(async () => {});
 
       g.__omxInstalledStagedLabel = "broken";
-      await expect(reloadIntegrations(undefined, undefined, undefined, prepare)).rejects.toThrow(
+      await expect(reloadIntegrations(undefined, prepare)).rejects.toThrow(
         "synthetic setup failure",
       );
       expect(prepare).not.toHaveBeenCalled();
 
       g.__omxInstalledStagedLabel = "refused";
       await expect(
-        reloadIntegrations(undefined, undefined, undefined, async (staged) => {
+        reloadIntegrations(undefined, async (staged) => {
           expect(staged.integrations.get("staged")?.loadState).toBe("loaded");
           expect(staged.integrations.get("staged")).not.toBe(current);
           expect(await label()).toBe("old");
@@ -1363,7 +1363,7 @@ describe("initIntegrations — loader", () => {
 
       g.__omxInstalledStagedLabel = "new";
       let served: string | undefined;
-      await reloadIntegrations(undefined, undefined, undefined, async (staged) => {
+      await reloadIntegrations(undefined, async (staged) => {
         served = await label();
         expect(staged.generationId).toEqual(expect.any(String));
       });
@@ -2813,39 +2813,6 @@ describe("initIntegrations — loader", () => {
           manifest: { id: "off", name: "Off", platform: "1.0" },
         });
         expect(getDisabledExtensionMocks().disabledExtensionIntegrationIds).not.toHaveBeenCalled();
-      });
-
-      it("holds competing reloads until the enabled owner is committed", async () => {
-        writeInstalled("demo", recording("updated integration"));
-        let enabled = false;
-        setDisabledExtensionResolver(
-          async (activating?: string) =>
-            new Set(enabled || activating === "bundle" ? [] : ["demo"]),
-        );
-        await initIntegrations(makeApp(), [installed()]);
-        const update = reloadIntegrations(undefined, "bundle", async () => {
-          expect(getIntegration("demo")?.loadState).toBe("loaded");
-          await new Promise((resolve) => setImmediate(resolve));
-          enabled = true;
-        });
-        await Promise.all([update, reloadIntegrations()]);
-        expect(getIntegration("demo")?.loadState).toBe("loaded");
-      });
-
-      it("activates only the updating owner and restores the disabled state on rollback", async () => {
-        writeInstalled("demo", recording("updated integration"));
-        writeInstalled("off", recording("another disabled owner"));
-        setDisabledExtensionResolver(
-          async (activating?: string) =>
-            new Set(activating === "bundle" ? ["off"] : ["demo", "off"]),
-        );
-        await initIntegrations(makeApp(), [installed()]);
-        expect(getIntegration("demo")?.loadState).toBe("disabled");
-        await reloadIntegrations(undefined, "bundle");
-        expect(getIntegration("demo")?.loadState).toBe("loaded");
-        expect(getIntegration("off")?.loadState).toBe("disabled");
-        await reloadIntegrations();
-        expect(getIntegration("demo")?.loadState).toBe("disabled");
       });
 
       it("loads an integration again once its extension is enabled and the host reloads", async () => {

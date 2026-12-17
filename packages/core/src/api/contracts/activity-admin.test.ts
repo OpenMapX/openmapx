@@ -39,7 +39,6 @@ describe("activity administration wire contracts", () => {
       ["listAdminActivityJobs", "GET", "/api/admin/jobs"],
       ["getAdminActivityJob", "GET", "/api/admin/jobs/:id"],
       ["cancelAdminActivityJob", "POST", "/api/admin/jobs/:id/cancel"],
-      ["retryAdminActivityJobRecovery", "POST", "/api/admin/jobs/:id/retry-recovery"],
       ["getAdminActivityJobStreamMetrics", "GET", "/api/admin/jobs/stream-metrics"],
       ["streamAdminActivityJobEvents", "GET", "/api/admin/jobs/:id/events"],
     ]);

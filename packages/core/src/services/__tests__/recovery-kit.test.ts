@@ -1044,6 +1044,12 @@ describe("host extension recovery", () => {
     const hidden = {
       key: "mixed",
       dormant: true as const,
+      publisher: "https://example.org/manifest.json",
+      trust: "community" as const,
+      targets: [
+        { component: "service:demo-server", key: "SHARED" },
+        { component: "integration:map-demo", key: "shared" },
+      ],
       sealed: { ...sealed, ciphertext: "dormant" },
     };
     const next = { ...parent.next, dormantGenerated: ["mixed"] };

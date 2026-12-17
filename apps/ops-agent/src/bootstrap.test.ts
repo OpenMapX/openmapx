@@ -105,9 +105,10 @@ it("production bootstrap retains health and observation when the release cache i
   const token = Buffer.alloc(32, 1).toString("base64url");
   const retained = persistedJob(
     {
-      kind: "service.pull",
+      kind: "service.logs.follow",
       serviceId: "redis",
-      expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+      tail: 1,
+      maxDurationSeconds: 30,
     },
     {
       operationId: "job1_0123456789abcdef",
@@ -180,10 +181,7 @@ it("production bootstrap retains health and observation when the release cache i
           method: "POST",
           url: "/v1/operations",
           headers,
-          payload: envelope(
-            { kind: "service.remove", serviceId: "redis" },
-            "ops1_0123456789abcdef",
-          ),
+          payload: envelope({ kind: "release.resolve" }, "ops1_0123456789abcdef"),
         })
       ).json().error.class,
     ).toBe("recovery_required");

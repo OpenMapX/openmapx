@@ -20,7 +20,7 @@ function ensureStoreDirectory(path: string, uid: number): void {
 }
 
 /**
- * Makes sure the operations agent's stores, the community service
+ * Makes sure the host's stores, the community service
  * repositories, the installed integrations and its records of them, exist in
  * its state directory, owner-only, before a configuration generation mounts
  * one of them; Docker would create a missing one as root. Run under the

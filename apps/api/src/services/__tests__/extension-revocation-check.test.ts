@@ -14,7 +14,7 @@ const policy = vi.hoisted(() => ({ failure: null as Error | null }));
 const acks = vi.hoisted(() => new Map<string, Set<string>>());
 const installedList = vi.hoisted(() => ({ value: [] as Installed[] }));
 const readRevocations = vi.hoisted(() => vi.fn());
-const activeExtensionJobIds = vi.hoisted(() => vi.fn());
+const changingExtensionIds = vi.hoisted(() => vi.fn());
 const enqueue = vi.hoisted(() => vi.fn());
 const raiseAttention = vi.hoisted(() => vi.fn());
 const resolveAttention = vi.hoisted(() => vi.fn());
@@ -43,7 +43,7 @@ vi.mock("../extension-policy", () => ({
 }));
 vi.mock("../extension-state", () => ({
   acknowledgedAdvisoryKeys: async (id: string) => new Set(acks.get(id) ?? []),
-  activeExtensionJobIds,
+  changingExtensionIds,
   serializeExtensionChecks: <T>(run: () => Promise<T>) => run(),
 }));
 // The catalogue is never read: only the feed acts on installed copies.
@@ -111,7 +111,7 @@ beforeEach(() => {
   acks.clear();
   for (const mock of [
     readRevocations,
-    activeExtensionJobIds,
+    changingExtensionIds,
     enqueue,
     raiseAttention,
     resolveAttention,
@@ -123,7 +123,7 @@ beforeEach(() => {
     mock.mockReset();
   installed([{ id: "maps", name: "Maps", installedVersion: "1.2.0", enabled: true }]);
   feed({ critical: [["maps", advisory]] });
-  activeExtensionJobIds.mockResolvedValue(new Set<string>());
+  changingExtensionIds.mockReturnValue(new Set<string>());
   enqueue.mockResolvedValue("job-1");
   raiseAttention.mockResolvedValue("inserted");
   resolveAttention.mockResolvedValue(undefined);
@@ -180,10 +180,8 @@ describe("applying the revocation feed to installed copies", () => {
   });
 
   it("asks only which extensions an uninstall is removing, never which jobs hold them", async () => {
-    await enforceRevocations({ exceptJobId: "job-9" });
-    expect(activeExtensionJobIds.mock.calls).toEqual([
-      [{ types: ["extension.remove"], exceptJobId: "job-9" }],
-    ]);
+    await enforceRevocations();
+    expect(changingExtensionIds.mock.calls).toEqual([["remove"]]);
   });
 
   it("asks to disable until a safe version exists when every version is affected", async () => {
@@ -345,11 +343,11 @@ describe("applying the revocation feed to installed copies", () => {
     expect(enqueue).not.toHaveBeenCalled();
   });
 
-  it.each(["extension.install", "extension.enable", "extension.purge", "extension.disable"])(
-    "raises its items and queues nothing while an %s job of the extension is active",
+  it.each(["install", "enable", "purge", "disable"])(
+    "raises its items and queues nothing while an %s decision for the extension is active",
     async (type) => {
-      activeExtensionJobIds.mockImplementation(async (options?: { types?: string[] }) =>
-        options?.types?.includes(type) ? new Set(["maps"]) : new Set(),
+      changingExtensionIds.mockImplementation((action?: string) =>
+        action === type ? new Set(["maps"]) : new Set(),
       );
       await expect(enforceRevocations()).resolves.toEqual({ flagged: ["maps"], cleared: [] });
       expect(enqueue).not.toHaveBeenCalled();
@@ -360,8 +358,8 @@ describe("applying the revocation feed to installed copies", () => {
   );
 
   it("skips raising items while an uninstall of the extension is active", async () => {
-    activeExtensionJobIds.mockImplementation(async (options?: { types?: string[] }) =>
-      options?.types?.includes("extension.remove") ? new Set(["maps"]) : new Set(),
+    changingExtensionIds.mockImplementation((action?: string) =>
+      action === "remove" ? new Set(["maps"]) : new Set(),
     );
     feed({ critical: [["maps", advisory]] });
     await expect(enforceRevocations()).resolves.toEqual({ flagged: [], cleared: [] });
@@ -411,17 +409,6 @@ describe("applying the revocation feed to installed copies", () => {
       cleared: ["maps"],
     });
     expect(readRevocations).toHaveBeenCalledWith({ maxAgeMs: 0 });
-  });
-
-  it("does not take the uninstall job that asks for one removing the extension", async () => {
-    activeExtensionJobIds.mockImplementation(async (options?: { exceptJobId?: string }) =>
-      options?.exceptJobId === "remove-1" ? new Set() : new Set(["maps"]),
-    );
-    await expect(enforceRevocations({ only: "maps", exceptJobId: "remove-1" })).resolves.toEqual({
-      flagged: ["maps"],
-      cleared: [],
-    });
-    expect(enqueue).not.toHaveBeenCalled();
   });
 });
 
@@ -554,10 +541,10 @@ describe("the daily revocation check", () => {
     for (let browse = 1; browse <= 3; browse++) {
       now += 43_200_000;
       feed(browse === 3 ? { critical: [["maps", advisory]] } : {}, { fetchedAtMs: now });
-      if (browse === 3) activeExtensionJobIds.mockResolvedValue(new Set(["maps"]));
+      if (browse === 3) changingExtensionIds.mockReturnValue(new Set(["maps"]));
       await registered()?.run({ signal });
     }
-    activeExtensionJobIds.mockResolvedValue(new Set());
+    changingExtensionIds.mockReturnValue(new Set());
     now += 300_000;
     await registered()?.run({ signal });
     expect(raiseAttention).toHaveBeenCalledWith(

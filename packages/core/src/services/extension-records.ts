@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
+  canonicalExtensionLocator,
   extensionLocatorSchema,
   extensionManifestSchema,
 } from "@openmapx/extension-contracts/extension";
@@ -65,6 +66,7 @@ const recordSchema = z
         action: z.enum(["install", "update", "enable", "disable", "remove", "purge", "settings"]),
         selectionBefore: z.strictObject({ source: z.enum(["env", "file", "default"]), roots: ids }),
         addedRoots: ids,
+        deselectedRoots: ids.optional(),
         runningBefore: ids,
         revisionBefore: z
           .string()
@@ -125,6 +127,13 @@ const recordSchema = z
     )
       return false;
     if (
+      pending.deselectedRoots &&
+      (pending.phase !== "published" ||
+        !["disable", "remove"].includes(pending.action) ||
+        pending.deselectedRoots.some((root) => !pending.selectionBefore.roots.includes(root)))
+    )
+      return false;
+    if (
       pending.backup &&
       ((pending.action !== "update" && !(pending.superseded && pending.backup.complete)) ||
         (!pending.backup.complete && pending.phase !== "prepared"))
@@ -180,27 +189,6 @@ function ensureDirectory(directory: string) {
 /** Called by the host under the extension lease. The rename is the decision point. */
 export function writeExtensionRecord(infraDir: string, record: ExtensionRecord) {
   const value = recordSchema.parse(record);
-  // Publishing transfers these keys out of SQL. The API cannot read the
-  // private store, so the writer must verify the synced copy first.
-  if (value.pending?.phase !== "prepared" && value.next.state !== "retained") {
-    const keys = hostOnlyGeneratedKeys(value);
-    if (keys.length) {
-      const saved = readExtensionValues(infraDir, value.next, true);
-      if (
-        keys.some(
-          (key) =>
-            !saved.some(
-              (item) =>
-                item.key === key &&
-                "sealed" in item &&
-                (!("dormant" in item) ||
-                  !value.next.manifest.config?.some((c) => c.key === key && c.generated)),
-            ),
-        )
-      )
-        throw new Error("Missing private copy of a generated extension setting");
-    }
-  }
   const bytes = JSON.stringify(value);
   if (Buffer.byteLength(bytes) > maxBytes) throw invalid();
   ensureDirectory(agentStatePaths(infraDir).extensions);
@@ -268,23 +256,65 @@ export function integrationSettingProjection(manifest: ExtensionDecision["manife
   return { ...manifest, services: [], config };
 }
 
-/** A declared host-only key has moved. An undeclared key stays dormant in SQL. */
-export function hostOnlyGeneratedKeys({ previous, next }: ExtensionRecord) {
-  const { config } = integrationSettingProjection(next.manifest);
-  return (next.manifest.config ?? [])
-    .filter(
-      (entry) =>
-        !config.some((c) => c.key === entry.key) &&
-        (entry.generated ||
-          previous?.manifest.config?.some((c) => c.key === entry.key && c.generated)),
+/** Catalogs may move a manifest between releases. Direct installs have only the manifest URL. */
+export function publisherKey(sourceUrl?: string, catalogUrl?: string): string {
+  if (catalogUrl !== undefined) return `catalog:${canonicalExtensionLocator(catalogUrl)}`;
+  return sourceUrl === undefined ? "local" : canonicalExtensionLocator(sourceUrl);
+}
+
+/** Active updates can redirect a setting. A kept secret is bound to the
+ * publisher and to the exact recipients it had before it went out of use. */
+export function keptGeneratedSettingProblem(
+  previous: ExtensionDecision,
+  next: Pick<ExtensionDecision, "manifest" | "sourceUrl" | "catalogUrl"> & {
+    sourceTrust: ExtensionDecision["sourceTrust"] | "built-in";
+  },
+  stored: readonly { key: string; generated: boolean; targets: readonly unknown[] }[] = [],
+) {
+  const sameSource =
+    previous.sourceTrust === next.sourceTrust &&
+    publisherKey(previous.sourceUrl, previous.catalogUrl) ===
+      publisherKey(next.sourceUrl, next.catalogUrl);
+  const declared = new Map(previous.manifest.config?.map((entry) => [entry.key, entry]));
+  const kept = new Map(
+    stored
+      .filter(
+        (row) =>
+          row.generated && !declared.has(row.key) && !previous.dormantGenerated?.includes(row.key),
+      )
+      .map((row) => [row.key, row.targets]),
+  );
+  for (const entry of declared.values())
+    if (entry.generated && (previous.state === "retained" || !sameSource))
+      kept.set(entry.key, entry.targets);
+  for (const [key, targets] of kept) {
+    const entry = next.manifest.config?.find((item) => item.key === key);
+    if (
+      !sameSource ||
+      (entry && (!entry.generated || !isDeepStrictEqual(new Set(targets), new Set(entry.targets))))
     )
-    .map((entry) => entry.key);
+      return {
+        key,
+        message: `The kept generated secret "${key}" cannot be reused. Use a release from the same source with the original recipients, or purge the extension's data.`,
+      };
+  }
+  return null;
 }
 
 // Dormant secrets stay in the same private transaction, even if a later
 // manifest uses the name for an unrelated active setting.
 const privateValues = z
-  .array(z.union([values.element, values.element.options[1].extend({ dormant: z.literal(true) })]))
+  .array(
+    z.union([
+      values.element,
+      values.element.options[1].extend({
+        dormant: z.literal(true),
+        publisher: z.string().min(1).max(8192),
+        trust: decision.shape.sourceTrust,
+        targets: extensionManifestSchema.shape.config.unwrap().element.shape.targets,
+      }),
+    ]),
+  )
   .max(512);
 
 function checkedValues(
@@ -308,6 +338,7 @@ function checkedValues(
       throw new Error("Extension settings do not match the manifest");
     keys.add(slot);
   }
+  if (dormant.some((key) => !keys.has(`dormant:${key}`))) throw invalid();
   return parsed;
 }
 
@@ -390,21 +421,28 @@ export function deleteExtensionRecord(infraDir: string, id: string, expected: st
   fsyncTrustedDirectory(dirname(file));
 }
 
-/** Called under the backup store lock, including after interrupted staging or settlement. */
-export function sweepExtensionValues(infraDir: string, id: string, completedPurge?: string) {
+/** Only a completed purge or an undone fresh install can discard every value. */
+export function sweepExtensionValues(infraDir: string, id: string, discardedTransaction?: string) {
+  const record = readExtensionRecord(infraDir, id);
+  // A missing parent is not proof that surviving private values are obsolete.
+  if (!record) return;
+  const { pending, previous, next } = record;
+  if (
+    discardedTransaction &&
+    (pending?.transactionId !== discardedTransaction ||
+      !(
+        pending.action === "purge" ||
+        (pending.action === "install" && pending.phase === "prepared" && !previous)
+      ))
+  )
+    throw invalid();
   const directory = privateDirectory(infraDir, id);
   if (!existsSync(directory)) return;
   assertOwnDirectory(dirname(directory), process.geteuid?.() ?? 0);
   assertOwnDirectory(directory, process.geteuid?.() ?? 0);
-  const record = readExtensionRecord(infraDir, id);
-  if (
-    completedPurge &&
-    (record?.pending?.action !== "purge" || record.pending.transactionId !== completedPurge)
-  )
-    throw invalid();
-  const live = completedPurge
+  const live = discardedTransaction
     ? []
-    : [record?.previous?.settingsRef, record?.next.settingsRef, record?.pending?.deltaRef];
+    : [previous?.settingsRef, next.settingsRef, pending?.deltaRef];
   for (const file of readdirSync(directory)) {
     const match = /^(txn1_[a-f0-9]{24})\.json(\.tmp-\d+-[a-f0-9-]+)?$/.exec(file);
     if (match && (match[2] || !live.includes(match[1])))

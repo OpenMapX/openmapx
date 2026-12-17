@@ -1,42 +1,34 @@
 import { createInterface } from "node:readline/promises";
-import { ApiClientError } from "@openmapx/core";
 import {
   listAdminExtensionCatalog,
   listAdminInstalledExtensions,
   listAdminRetainedExtensions,
-  retryAdminActivityJobRecovery,
   setAdminExtensionPrereleases,
   unwrapAdminResponse,
 } from "@openmapx/core/api-admin-sdk";
 import type { AdminExtensionPreviewRequest } from "@openmapx/core/api-contracts";
+import { isComponentId } from "@openmapx/core/component-id";
+import { services } from "@openmapx/core/server";
 import type { Command } from "commander";
 import { type AdminSessionOptions, withAdminSessionOptions } from "../lib/admin-session";
 import {
-  collectSettings,
   createExtensionAdminClient,
   EXTENSION_READ_TIMEOUT_MS,
   printExtensionPreview,
-  queuedJobId,
-  readSettingFromStandardInput,
-  refuseSecretsOnCommandLine,
   repeatable,
-  requireReviewedConfirmation,
   runExtensionAction,
   runHostExtensionAction,
   terminalText,
   validatedPreview,
 } from "../lib/extension-admin";
-import {
-  changeHostExtension,
-  HostExtensionError,
-  installHostExtension,
-  previewHostExtension,
-  updateHostExtension,
-} from "../lib/extension-host";
+import { ExtensionChangeError, executeExtensionChange } from "../lib/extension-execution";
+import { HostExtensionError, previewHostExtension, sendHostExtension } from "../lib/extension-host";
+import { ExtensionSelectionError } from "../lib/extension-runtime";
+import { DormantSecretError } from "../lib/extension-values";
 import { refuseInAgent } from "../lib/host-only";
+import { withInstalledCommandSignals } from "../lib/installed-command-container";
 import { log, table } from "../lib/output";
-import { createPreExtensionUpdateBackup } from "./backup";
-import { disableExtensionOffline } from "./extensions-offline";
+import { repoPaths } from "../lib/paths";
 
 type SettingsOptions = { set?: string[]; setFile?: string[] };
 
@@ -48,30 +40,57 @@ function selector(idOrUrl: string): AdminExtensionPreviewRequest {
   return /^https?:\/\//.test(idOrUrl) ? { manifestUrl: idOrUrl } : { id: idOrUrl };
 }
 
-/** Of a failed host operation, only the transport's operator-facing refusal is printed. */
-const hostRefusal = (error: unknown) =>
-  error instanceof HostExtensionError ? error.message : null;
-
-/**
- * Check local bytes and the operator's confirmation before reading settings.
- * The review is a check, never consent.
- */
-async function reviewedChange(
-  target: AdminExtensionPreviewRequest,
-  opts: SettingsOptions & { confirmation: string },
-) {
-  const preview = validatedPreview(await previewHostExtension(target));
-  const confirmation = requireReviewedConfirmation(preview, opts.confirmation);
-  const collected = collectSettings(opts.set, opts.setFile);
-  refuseSecretsOnCommandLine(preview, collected);
-  if (collected.fromStandardInput) await readSettingFromStandardInput(collected);
-  const { settings } = collected;
-  return { confirmation, ...(settings ? { settings } : {}) };
+function hostRefusal(error: unknown) {
+  if (error instanceof ExtensionChangeError) return terminalText(error.operatorMessage);
+  if (error instanceof services.LockBusyError) {
+    const lock = services.backupStoreLockPath(repoPaths().infraDir);
+    if (error.path === lock || error.path === `${lock}.reclaim`)
+      return "The backup store is locked. Run openmapx control status. Wait for the holder to finish. Only if you have verified that the holder is gone, run openmapx control clear --lock backups and retry.";
+  }
+  return error instanceof HostExtensionError ||
+    error instanceof ExtensionSelectionError ||
+    error instanceof DormantSecretError
+    ? terminalText(error.message)
+    : null;
 }
 
-function printQueuedJob(action: string, jobId: string): void {
-  log.ok(`${action} queued (job ${jobId}).`);
-  log.info("The job still has to finish. Follow it under Admin → Activity.");
+function change(input: Parameters<typeof executeExtensionChange>[0]) {
+  refuseInAgent(`ext ${input.action}`);
+  return runHostExtensionAction(async () => {
+    if (input.action === "install" && input.manifestUrl) {
+      // A retry can recover a published direct install even if the source is down.
+      const prior = services
+        .extensionRecords(repoPaths().infraDir)
+        .find(
+          (r) =>
+            r.pending?.action === "install" &&
+            !r.next.catalogUrl &&
+            r.next.sourceUrl === input.manifestUrl,
+        );
+      if (prior) input.id = prior.id;
+      else {
+        const response = await sendHostExtension({
+          action: "resolve",
+          target: { manifestUrl: input.manifestUrl },
+        });
+        if (response.outcome !== "resolved")
+          throw new HostExtensionError("Could not resolve the extension.");
+        input.id = response.manifest.id;
+      }
+    }
+    if (!isComponentId(input.id)) throw new HostExtensionError("Expected an extension id.");
+    await withInstalledCommandSignals(AbortSignal.timeout(2 * 3600_000), (signal) =>
+      executeExtensionChange(input, signal),
+    );
+    if (input.action === "disable" && input.offline) {
+      log.info(
+        `Restart the API to unload integrations. Run openmapx ext recover ${input.id} when the API is available.`,
+      );
+    } else {
+      log.ok(`Extension ${input.id} · ${input.action} complete.`);
+      log.info("Restart any serve-only API processes to pick up the change.");
+    }
+  }, hostRefusal);
 }
 
 /**
@@ -94,14 +113,6 @@ async function confirmDeletion(question: string, yes: boolean | undefined): Prom
   }
 }
 
-/** Queues an enable, disable, removal or data removal on the host and says so. */
-async function changeOnHost(
-  request: Parameters<typeof changeHostExtension>[0],
-  action: string,
-): Promise<void> {
-  printQueuedJob(action, queuedJobId(await changeHostExtension(request)));
-}
-
 /** The state column of `extensions list`. */
 function stateOf(extension: {
   enabled: boolean;
@@ -122,39 +133,29 @@ export function registerExtCommands(program: Command): void {
     .alias("ext")
     .description("Browse and manage extensions (the unified store: integrations + services)");
 
-  // Enable, disable, remove and purge run on the host, through its own
-  // transport: no administrator session, API origin or HTTP request is involved.
   ext
     .command("disable <id>")
-    .description(
-      "Queue disabling an installed extension on this host: its integrations are left out and its services stop",
-    )
+    .description("Disable the extension and stop its services")
+    .option("--offline", "Disable without the API, then restart it and recover online")
     .option(
-      "--offline",
-      "Disable through PostgreSQL and stop the extension's services without the API. Restart the API afterward",
+      "--deselect <root>",
+      "Deselect a named root blocking an unfinished disable or removal (repeatable)",
+      repeatable,
     )
-    .action(async (id: string, opts: { offline?: boolean }) => {
-      refuseInAgent("ext disable");
-      if (opts.offline) {
-        process.exitCode = await disableExtensionOffline(id);
-        return;
-      }
-      await runHostExtensionAction(
-        () => changeOnHost({ action: "disable", target: { id } }, "Disable"),
-        hostRefusal,
-      );
-    });
+    .action((id: string, opts: { offline?: boolean; deselect?: string[] }) =>
+      change({ action: "disable", id, ...opts }),
+    );
 
-  ext
-    .command("enable <id>")
-    .description("Queue enabling an installed extension on this host")
-    .action(async (id: string) => {
-      refuseInAgent("ext enable");
-      await runHostExtensionAction(
-        () => changeOnHost({ action: "enable", target: { id } }, "Enable"),
-        hostRefusal,
-      );
-    });
+  for (const [action, description] of [
+    ["enable", "Enable an installed extension"],
+    ["remove", "Uninstall an extension and keep its data for reinstall or purge"],
+    ["recover", "Finish or undo an interrupted extension change"],
+  ] as const) {
+    ext
+      .command(`${action} <id>`)
+      .description(description)
+      .action((id: string) => change({ action, id }));
+  }
 
   withAdminSessionOptions(ext.command("browse"))
     .description("List catalog extensions")
@@ -280,93 +281,29 @@ export function registerExtCommands(program: Command): void {
       }, hostRefusal);
     });
 
-  ext
-    .command("install <idOrUrl>")
-    .description(
-      "Check a fresh review against --confirmation, then queue an extension install by catalog id or extension.json URL",
-    )
-    .requiredOption(
-      "--confirmation <fingerprint>",
-      "The confirmation of the review you inspected with ext preview",
-    )
-    .option("--set <key=value>", SET_HELP, repeatable)
-    .option("--set-file <key=path>", SET_FILE_HELP, repeatable)
-    .action(async (idOrUrl: string, opts: SettingsOptions & { confirmation: string }) => {
-      refuseInAgent("ext install");
-      await runHostExtensionAction(async () => {
-        const target = selector(idOrUrl);
-        const reviewed = await reviewedChange(target, opts);
-        const jobId = queuedJobId(await installHostExtension({ ...target, ...reviewed }));
-        printQueuedJob("Install", jobId);
-      }, hostRefusal);
-    });
-
-  ext
-    .command("update <id>")
-    .description(
-      "Check a fresh review of the same id against --confirmation, back up the database and the extension's volumes on this host, then queue the installed extension's update to the catalog's current version",
-    )
-    .requiredOption(
-      "--confirmation <fingerprint>",
-      "The confirmation of the review you inspected with ext preview <id>",
-    )
-    .option("--set <key=value>", SET_HELP, repeatable)
-    .option("--set-file <key=path>", SET_FILE_HELP, repeatable)
-    .action(async (id: string, opts: SettingsOptions & { confirmation: string }) => {
-      refuseInAgent("ext update");
-      await runHostExtensionAction(async () => {
-        const reviewed = await reviewedChange({ id }, opts);
-        // The update's safety net, before it is asked for: a failed backup
-        // leaves the installed version untouched.
-        let backup: string;
-        try {
-          backup = (await createPreExtensionUpdateBackup(id)).name;
-        } catch (error) {
-          // The cause is this host's own: a busy store, an open update, no room.
-          const cause = terminalText(error instanceof Error ? error.message : String(error));
-          throw new HostExtensionError(
-            `The backup before the update failed, so the update was not asked for. Nothing was changed. ${cause}`,
-          );
-        }
-        log.ok(`Created the backup ${backup} before the update.`);
-        const jobId = queuedJobId(await updateHostExtension({ id, ...reviewed }));
-        printQueuedJob("Update", jobId);
-      }, hostRefusal);
-    });
-
-  ext
-    .command("remove <id>")
-    .description(
-      "Uninstall an extension on this host: its containers always go; --keep-data keeps its data for a later install, --remove-data deletes it",
-    )
-    .option("--keep-data", "Keep volumes, settings, credentials, database schemas and roles")
-    .option(
-      "--remove-data",
-      "Delete its volumes, settings, generated secrets, database roles and schemas; cannot be undone",
-    )
-    .option("--yes", "Confirm --remove-data without the interactive prompt")
-    .action(
-      async (id: string, opts: { keepData?: boolean; removeData?: boolean; yes?: boolean }) => {
-        refuseInAgent("ext remove");
-        if (Boolean(opts.keepData) === Boolean(opts.removeData)) {
-          log.err("Choose --keep-data or --remove-data.");
-          process.exitCode = 1;
-          return;
-        }
-        const data = opts.removeData ? "remove" : "keep";
-        if (
-          data === "remove" &&
-          !(await confirmDeletion(`Uninstall ${id} and delete its data?`, opts.yes))
-        ) {
-          process.exitCode = 1;
-          return;
-        }
-        await runHostExtensionAction(
-          () => changeOnHost({ action: "remove", target: { id, data } }, "Remove"),
-          hostRefusal,
-        );
-      },
-    );
+  for (const action of ["install", "update"] as const) {
+    ext
+      .command(action === "install" ? "install <idOrUrl>" : "update <id>")
+      .description(
+        action === "install"
+          ? "Install a reviewed extension by catalog id or manifest URL"
+          : "Back up the extension data and install the reviewed catalog version",
+      )
+      .requiredOption(
+        "--confirmation <fingerprint>",
+        "The confirmation you inspected with ext preview",
+      )
+      .option("--set <key=value>", SET_HELP, repeatable)
+      .option("--set-file <key=path>", SET_FILE_HELP, repeatable)
+      .action((target: string, opts: SettingsOptions & { confirmation: string }) =>
+        change({
+          id: target,
+          action,
+          ...(action === "install" ? selector(target) : {}),
+          ...opts,
+        }),
+      );
+  }
 
   ext
     .command("purge <id>")
@@ -380,10 +317,7 @@ export function registerExtCommands(program: Command): void {
         process.exitCode = 1;
         return;
       }
-      await runHostExtensionAction(
-        () => changeOnHost({ action: "purge", target: { id } }, "Data removal"),
-        hostRefusal,
-      );
+      await change({ action: "purge", id, confirmed: true });
     });
 
   withAdminSessionOptions(ext.command("prereleases <id> <choice>"))
@@ -411,45 +345,10 @@ export function registerExtCommands(program: Command): void {
       }),
     );
 
-  withAdminSessionOptions(ext.command("recover <jobId>"))
-    .description(
-      "Retry the rollback of an extension job that is pending recovery, once what blocked it is resolved",
-    )
-    .action((jobId: string, opts: AdminSessionOptions) =>
-      runExtensionAction(async () => {
-        if (!JOB_ID.test(jobId)) {
-          log.err("A job id is a UUID, as Admin → Activity shows it.");
-          process.exitCode = 1;
-          return;
-        }
-        const client = createExtensionAdminClient(opts);
-        try {
-          unwrapAdminResponse(
-            await retryAdminActivityJobRecovery(jobId, {
-              client,
-              timeoutMs: EXTENSION_READ_TIMEOUT_MS,
-            }),
-          );
-        } catch (error) {
-          const refusal =
-            error instanceof ApiClientError ? RECOVERY_REFUSALS[error.status] : undefined;
-          if (!refusal) throw error;
-          log.err(refusal(jobId));
-          process.exitCode = 1;
-          return;
-        }
-        log.ok(
-          `The rollback of job ${jobId} is tried again within a minute. Follow it in Admin → Activity.`,
-        );
-      }),
-    );
+  ext
+    .command("settings <id>")
+    .description("Change extension settings that supply a service or platform capability")
+    .option("--set <key=value>", SET_HELP, repeatable)
+    .option("--set-file <key=path>", SET_FILE_HELP, repeatable)
+    .action((id: string, opts: SettingsOptions) => change({ action: "settings", id, ...opts }));
 }
-
-const JOB_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/** Fixed words for the refusals the retry route answers; no server text reaches the terminal. */
-const RECOVERY_REFUSALS: Record<number, (jobId: string) => string> = {
-  404: (jobId) => `There is no job ${jobId}.`,
-  409: (jobId) =>
-    `Job ${jobId} is not waiting to finish its rollback, or a run of it is in progress right now. Check Admin → Activity.`,
-};

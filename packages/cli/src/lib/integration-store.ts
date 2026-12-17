@@ -16,7 +16,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { COMPONENT_ID_PATTERN } from "@openmapx/core/component-id";
-import type { OpsOperation, OpsResultFor } from "@openmapx/core/ops";
+
 import { services as coreServices, safeDownload } from "@openmapx/core/server";
 import {
   extractIntegrationArchive,
@@ -25,9 +25,9 @@ import {
 import { boundedProblems, OpsAgentBusyError, retireChild, syncDirectory } from "./extension-store";
 
 /**
- * The operations agent's installed integrations.
+ * The host's installed integrations.
  *
- * The agent is the only writer of its integration store,
+ * The host CLI is the only writer of its integration store,
  * `infra/docker/state/ops-agent/custom-integrations/`, which the API mounts
  * read-only. It fetches each integration archive itself, checks its SHA-256,
  * validates and installs it as `<store>/<id>`, and records the SHA-256 of
@@ -36,7 +36,7 @@ import { boundedProblems, OpsAgentBusyError, retireChild, syncDirectory } from "
  * while its bytes match the record.
  *
  * A host install commits when its new record is durable. A package keeps
- * the previous copy until the API settles the extension change.
+ * the previous copy until the host settles the extension change.
  */
 
 const INTEGRATION_ID = COMPONENT_ID_PATTERN;
@@ -92,7 +92,7 @@ const defaultDownload: IntegrationArtifactDownload = async ({
 
 export interface IntegrationStoreOptions {
   rootDir: string;
-  /** Owner of the agent's records. */
+  /** Owner of the host's records. */
   uid: number;
   /** Ids an installed integration may not take: the release's built-in integrations. */
   builtInIds: () => ReadonlySet<string>;
@@ -205,7 +205,7 @@ export class IntegrationStore {
     return readIntegrationRecords(this.infraDir, this.options.uid);
   }
 
-  /** The record of `integrationId`; one the agent cannot read is never overwritten. */
+  /** The record of `integrationId`; one the host cannot read is never overwritten. */
   private readRecord(integrationId: string): IntegrationRecord | null {
     const { records, unreadable } = this.reading();
     if (unreadable.includes(integrationId)) throw new Error(PUBLISH_REJECTED);
@@ -236,7 +236,7 @@ export class IntegrationStore {
     syncDirectory(integrationRecordsDirectory(this.infraDir));
   }
 
-  /** Copy an archive the operator staged in the agent's state directory. */
+  /** Copy an archive the operator staged in the host's state directory. */
   private copyUpload(sha256: string, destination: string): void {
     const path = join(integrationUploadsDirectory(this.infraDir), `${sha256}.tar.gz`);
     let fd: number;
@@ -314,7 +314,7 @@ export class IntegrationStore {
   /**
    * Only the owner that installed an integration may change it: the extension
    * named in its record, or the operator for one installed without an
-   * extension. A directory the agent holds no record of is never taken over by
+   * extension. A directory the host holds no record of is never taken over by
    * an extension; the operator, who installed it by hand, may replace it.
    *
    * The API and the fixed CLI use the same agent principal. Ownership
@@ -419,10 +419,10 @@ export class IntegrationStore {
   }
 
   async inspect(
-    operation: Extract<OpsOperation, { kind: "catalogIntegration.inspect" }>,
+    operation: { source: IntegrationSource },
     signal: AbortSignal,
     stagingRoot?: string,
-  ): Promise<OpsResultFor<"catalogIntegration.inspect">> {
+  ) {
     let staged: Staged;
     try {
       staged = await this.stage(operation.source, signal, stagingRoot);
@@ -448,10 +448,10 @@ export class IntegrationStore {
   }
 
   publish(
-    operation: Extract<OpsOperation, { kind: "catalogIntegration.publish" }>,
+    operation: { source: IntegrationSource; integrationId: string; extensionId?: string },
     signal: AbortSignal,
     transactionId?: string,
-  ): Promise<OpsResultFor<"catalogIntegration.publish">> {
+  ) {
     return this.serialize(async () => {
       if (transactionId !== undefined && !/^itx1_[a-f0-9]{24}$/.test(transactionId))
         throw Error("Invalid transaction id");
@@ -547,9 +547,9 @@ export class IntegrationStore {
   }
 
   settle(
-    operation: Extract<OpsOperation, { kind: "catalogIntegration.settle" }>,
+    operation: { integrationId: string; transactionId: string; outcome: "commit" | "rollback" },
     signal?: AbortSignal,
-  ): Promise<OpsResultFor<"catalogIntegration.settle">> {
+  ) {
     return this.serialize(async () => {
       signal?.throwIfAborted();
       const { integrationId, transactionId, outcome } = operation;
@@ -571,10 +571,10 @@ export class IntegrationStore {
   }
 
   remove(
-    operation: Extract<OpsOperation, { kind: "catalogIntegration.remove" }>,
+    operation: { integrationId: string; extensionId?: string },
     signal?: AbortSignal,
     retiredTransaction?: string,
-  ): Promise<OpsResultFor<"catalogIntegration.remove">> {
+  ) {
     return this.serialize(async () => {
       signal?.throwIfAborted();
       const { integrationId } = operation;

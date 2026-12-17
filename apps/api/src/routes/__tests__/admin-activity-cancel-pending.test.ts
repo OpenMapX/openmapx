@@ -69,8 +69,8 @@ it("refuses running reload cancellation and exposes pending data operations thro
     if (sql.startsWith('select "id" from "admin_job"'))
       return {
         rows:
-          params.includes(row.type) &&
-          (row.type === "integration.reload" || row.type.startsWith("extension."))
+          (params.includes(row.type) && row.type === "integration.reload") ||
+          (row.type === "backup.schedule.run" && sql.includes("backup.schedule.run"))
             ? [[row.id]]
             : [],
       };
@@ -141,10 +141,9 @@ it("refuses running reload cancellation and exposes pending data operations thro
       data: { cancelable: false },
     });
 
-    // A host decision or local safety disable has no creator; only the host may
-    // end it. Admin refuses before any write, signal, agent request or audit.
-    row.type = "extension.disable";
-    row.payload = { id: "demo", actorId: null, reason: "incompatible" } as never;
+    // A scheduled backup is a host receipt. Only the host can end it.
+    row.type = "backup.schedule.run";
+    row.payload = {} as never;
     updates.length = 0;
     const hostOwned = await cancel();
     expect(hostOwned.statusCode).toBe(409);

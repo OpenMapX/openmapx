@@ -31,7 +31,7 @@ const selection = vi.hoisted(() => ({
 const feedCritical = vi.hoisted(() => [] as [string, { reason: string; maxVersion?: string }][]);
 const feedState = vi.hoisted(() => ({ unverified: false }));
 const readCommunityServices = vi.hoisted(() => vi.fn());
-const activeExtensionJobIds = vi.hoisted(() => vi.fn());
+const changingExtensionIds = vi.hoisted(() => vi.fn());
 const raiseAttention = vi.hoisted(() => vi.fn());
 const resolveAttention = vi.hoisted(() => vi.fn());
 const reloadIntegrations = vi.hoisted(() => vi.fn());
@@ -45,7 +45,7 @@ vi.mock("../extension-state", () => ({
       ? { id, name: id, installationKind: "catalog", enabled: false, ...structuredClone(record) }
       : null;
   },
-  activeExtensionJobIds,
+  changingExtensionIds,
   serializeExtensionChecks: <T>(run: () => Promise<T>) => run(),
 }));
 vi.mock("../community-service-inventory", () => ({ readCommunityServices }));
@@ -130,7 +130,7 @@ function resetState(): void {
   feedState.unverified = false;
   for (const mock of [
     readCommunityServices,
-    activeExtensionJobIds,
+    changingExtensionIds,
     raiseAttention,
     resolveAttention,
     reloadIntegrations,
@@ -139,7 +139,7 @@ function resetState(): void {
     mock.mockReset();
   readReleaseStatus.mockResolvedValue({ update: null, progress: null, open: false });
   readCommunityServices.mockImplementation(async () => structuredClone(community));
-  activeExtensionJobIds.mockResolvedValue(new Set<string>());
+  changingExtensionIds.mockReturnValue(new Set<string>());
   raiseAttention.mockResolvedValue("inserted");
   resolveAttention.mockResolvedValue(undefined);
   reloadIntegrations.mockResolvedValue({});
@@ -455,8 +455,6 @@ describe("reconcileExtensionState", () => {
       reason: "webPlatform",
       required: "9.0",
     });
-    // A job activating the extension, such as its update, is never held back.
-    expect(heldBackIncompatibility("overlay", "maps")).toBeNull();
     expect(reloadIntegrations).toHaveBeenCalledTimes(1);
   });
 
@@ -542,17 +540,26 @@ describe("reconcileExtensionState", () => {
     expect(resolveAttention).toHaveBeenCalledWith("extension-disable-unfinished:maps");
   });
 
-  it("waits while release.status reports an open update", async () => {
-    installed([{ id: "maps", name: "Maps", enabled: true }]);
-    requirements("maps", [{ kind: "extension", id: "maps", platform: "9.0" }]);
-    readReleaseStatus.mockResolvedValue({
+  it("defers the incompatible service warning until the retry after an open update commits", async () => {
+    vi.useFakeTimers();
+    installed([{ id: "maps", name: "Maps", enabled: true, services: ["maps-tiles"] }]);
+    incompatibleServices([{ serviceId: "maps-tiles", extensionId: "maps", hasContainer: true }]);
+    requirements("maps", [{ kind: "integration", id: "overlay", platform: "1.0" }]);
+    readReleaseStatus.mockResolvedValueOnce({
       update: { updateId: "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f" },
       progress: null,
       open: true,
     });
-    await expect(reconcileExtensionState()).resolves.toMatchObject({ retry: true });
+    startExtensionReconciliation();
+    await vi.advanceTimersByTimeAsync(299_999);
+    expect(readReleaseStatus).toHaveBeenCalledTimes(1);
     expect(readCommunityServices).not.toHaveBeenCalled();
     expect(raiseAttention).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(raiseAttention).toHaveBeenCalledWith(
+      expect.objectContaining({ key: "extension-incompatible:maps", severity: "critical" }),
+    );
+    expect(heldBackIncompatibility("overlay")).toMatchObject({ kind: "service", id: "maps-tiles" });
   });
 
   it("waits while the agent does not report whether an update is open", async () => {
@@ -573,7 +580,7 @@ describe("reconcileExtensionState", () => {
       { kind: "integration", id: "overlay", platform: "1.0" },
     ]);
     requirements("wx", [{ kind: "extension", id: "wx", platform: "9.0" }]);
-    activeExtensionJobIds.mockResolvedValue(new Set(["maps"]));
+    changingExtensionIds.mockReturnValue(new Set(["maps"]));
     await expect(reconcileExtensionState()).resolves.toEqual({
       heldBack: ["wx"],
       unfinished: [],
@@ -713,11 +720,11 @@ describe("reconcileExtensionState", () => {
         detail: expect.stringMatching(/consumer.*maps-tiles/),
       }),
     );
-    activeExtensionJobIds.mockResolvedValue(new Set(["maps"]));
+    changingExtensionIds.mockReturnValue(new Set(["maps"]));
     inspect.mockResolvedValueOnce(running);
     await expect(reconcileExtensionState()).resolves.toMatchObject({ unfinished: [] });
     expect(resolveAttention).not.toHaveBeenCalledWith("extension-selection-dependency");
-    activeExtensionJobIds.mockResolvedValue(new Set());
+    changingExtensionIds.mockReturnValue(new Set());
     selection.dependencies = [];
     await reconcileExtensionState();
     expect(resolveAttention).toHaveBeenCalledWith("extension-selection-dependency");

@@ -285,14 +285,6 @@
       "readOnly": true
     }
   ],
-  "volumes": [
-    {
-      "name": "openmapx-api-runtime-recovery",
-      "mountAt": "/app/infra/docker/.runtime-recovery",
-      "backup": false,
-      "readOnly": false
-    }
-  ],
   "exposure": {
     "proxy": {
       "enabled": true,

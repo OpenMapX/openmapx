@@ -43,7 +43,7 @@ The `data` commands authenticate to Data Manager with the token in `infra/docker
 
 ### Administrator session
 
-Online `system diagnostics`, `attention`, `ext browse`, `ext list`, `ext retained`, `ext prereleases` and `ext recover` require a full administrator's session. Pass a private session file with `--session-file <path>`, kept in a directory only you can read, such as one made with `mkdir -m 700 update-work`. The CLI expects a single cookie, `better-auth.session_token=…` or its `__Secure-` variant, in a file you own with mode `0600` and only one link. Keep it out of shell history, logs and support reports. The session needs at least two minutes remaining. Remove the file after use.
+Online `system diagnostics`, `attention`, `ext browse`, `ext list`, `ext retained` and `ext prereleases` require a full administrator's session. Pass a private session file with `--session-file <path>`, kept in a directory only you can read, such as one made with `mkdir -m 700 update-work`. The CLI expects a single cookie, `better-auth.session_token=…` or its `__Secure-` variant, in a file you own with mode `0600` and only one link. Keep it out of shell history, logs and support reports. The session needs at least two minutes remaining. Remove the file after use.
 
 The CLI sends the cookie to `https://DOMAIN` and refuses redirects. Override this with `--api-origin` only for an origin you trust. Requests that change state also send that origin in the `Origin` header. On `403`, check the API's `CORS_ORIGIN`. For the development environment example, use `--api-origin http://127.0.0.1:3001 --allow-loopback-http`.
 
@@ -163,27 +163,28 @@ The search-index build requires the region's PBF to be registered with the data-
 
 ## `extensions`
 
-`ext` is an alias for `extensions`. Run preview, install, update, disable, enable, remove and purge on the host without an administrator session. These commands require the running API container except for offline disablement. The remaining commands need an [administrator session](#administrator-session). Review the [trust and recovery instructions](../administration/community-extensions.md) before installation. Code can execute in the API, in browsers or inside containers with the approved access.
+`ext` is an alias for `extensions`. Run preview, install, update, disable, enable, remove, purge, settings and recover on the host without an administrator session. These commands require the running API container except for offline disablement. The remaining commands need an [administrator session](#administrator-session). Review the [trust and recovery instructions](../administration/community-extensions.md) before installation. Code can execute in the API, in browsers or inside containers with the approved access.
 
-| Command                             | Effect                                                                                                                                                    |
-| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ext browse`                        | Search the catalog with `--query`, `--trust` or `--type`. Check revocations and stale warnings.                                                           |
-| `ext list`                          | Inspect installed versions, advisories and available updates.                                                                                             |
-| `ext preview <idOrUrl>`             | Review code, grants, ports, settings and the confirmation fingerprint. Preview can fetch and stage repositories.                                          |
-| `ext install <idOrUrl>`             | Queue installation from the catalog or manifest URL. Supply the reviewed `--confirmation <fingerprint>`.                                                  |
-| `ext update <id>`                   | Review with `ext preview <id>` and pass `--confirmation <fingerprint>` for every update. The command backs up first and queues nothing if that fails.     |
-| `ext disable <id>`                  | Stop the extension's services and exclude its integrations. Run it again to finish a disable that stopped half way.                                       |
-| `ext enable <id>`                   | Enable a compatible extension. An active critical advisory covering that version blocks enabling it.                                                      |
-| `ext prereleases <id> <on\|off>`    | Choose whether the catalog offers prereleases.                                                                                                            |
-| `ext remove <id>`                   | Choose `--keep-data` to retain settings, credentials and volumes or `--remove-data` to permanently delete them. Earlier backups and audit records remain. |
-| `ext retained`                      | Identify data kept from uninstalled extensions.                                                                                                           |
-| `ext purge <id>`                    | Permanently delete retained data. Requires interactive confirmation or `--yes`, as does `remove --remove-data`.                                           |
-| `ext recover <jobId>`               | Retry a pending rollback after fixing the reported problem.                                                                                               |
-| `extensions disable <id> --offline` | Disable through PostgreSQL and stop verified services. Restart the API to unload code. See [safe mode](../administration/safe-mode.md).                   |
+| Command                          | Effect                                                                                                                                                                   |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ext browse`                     | Search the catalog with `--query`, `--trust` or `--type`. Check revocations and stale warnings.                                                                          |
+| `ext list`                       | Inspect installed versions, advisories and available updates.                                                                                                            |
+| `ext preview <idOrUrl>`          | Review code, grants, ports, settings and the confirmation fingerprint. Preview can fetch and stage repositories.                                                         |
+| `ext install <idOrUrl>`          | Install from the catalog or manifest URL. Supply the reviewed `--confirmation <fingerprint>`.                                                                            |
+| `ext update <id>`                | Review with `ext preview <id>` and pass `--confirmation <fingerprint>` for every update. The command backs up first and stops before replacing components if that fails. |
+| `ext disable <id>`               | Stop the extension's services and exclude its integrations. Run it again to finish a disable that stopped half way.                                                      |
+| `ext enable <id>`                | Enable a compatible extension. An active critical advisory covering that version blocks enabling it.                                                                     |
+| `ext prereleases <id> <on\|off>` | Choose whether the catalog offers prereleases.                                                                                                                           |
+| `ext settings <id>`              | Change host-managed settings with `--set` or `--set-file`. Edit integration-only values in Admin.                                                                        |
+| `ext remove <id>`                | Uninstall and keep settings, credentials, names and data. Earlier backups and audit records remain.                                                                      |
+| `ext retained`                   | Identify data kept from uninstalled extensions.                                                                                                                          |
+| `ext purge <id>`                 | Permanently delete retained data. Requires interactive confirmation or `--yes`.                                                                                          |
+| `ext recover <id>`               | Resume a pending change on the host. Use the extension ID.                                                                                                               |
+| `ext disable <id> --offline`     | Disable through PostgreSQL and stop verified services. Restart the API to unload code. See [safe mode](../administration/safe-mode.md).                                  |
 
 Use `--set <key>=<value>` for ordinary settings and `--set-file <key>=<path>` for secrets. One value can come from standard input with `--set-file <key>=-`. The launcher mounts the instance directory and the working directory. Keep session and secret files private.
 
-After a change, exit 0 can mean **queued**. Check **Admin → Activity** for the job's final outcome, including after a timeout. Wait for a running change before submitting another one.
+Wait for the command to finish. Restart any serve-only API processes. To remove a named dependency that blocks a pending disable or removal, use `ext disable <id> --deselect <root>`. Review the [disable and recovery instructions](../administration/community-extensions.md#disabling-and-enabling) first.
 
 ## `integrations`
 
@@ -198,7 +199,7 @@ Use these commands for individual integration artifacts. Manage components insta
 | `integrations install [source]` | Install trusted local or Git code (`--ref`) or a reviewed archive (`--artifact --sha256 <hash>`).                              |
 | `integrations remove <id>`      | Remove a manually installed integration.                                                                                       |
 
-The installed launcher requires a healthy operations agent. Use **Admin → Extensions → Local integrations** for the installed inventory. [Review the archive](../administration/community-extensions.md#standalone-integrations) before installing it and restart the API after changing a standalone integration. The [integration contract](./integration-system.md) explains what runs with server or browser privileges.
+The host installs and removes standalone integrations locally. Use **Admin → Extensions → Local integrations** for the installed inventory. [Review the archive](../administration/community-extensions.md#standalone-integrations) before installing it and restart the API after changing a standalone integration. The [integration contract](./integration-system.md) explains what runs with server or browser privileges.
 
 ## External authoring commands {/* #openmapx-ext-scaffold */}
 

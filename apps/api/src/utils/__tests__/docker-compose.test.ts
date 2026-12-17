@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ApiOpsClient } from "../../services/ops-client.js";
 import {
-  dockerComposeAction,
   dockerComposeLogSnapshot,
   dockerComposeLogs,
   dockerComposePs,
@@ -266,23 +265,6 @@ describe("typed Compose facade", () => {
     }
     expect(execute).toHaveBeenCalledTimes(1);
   });
-
-  it.each(["recreate-isolated"] as const)(
-    "requires original administrative authority for %s",
-    async (action) => {
-      const execute = vi.fn() as ApiOpsClient["execute"];
-      const result = await dockerComposeAction("motis", action, {
-        client: clientWithExecute(execute),
-        operationKey: "opk1_abcdefghijklmnopqrstuvwxyzABCDEFGH123456789",
-        expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
-      });
-      expect(result).toMatchObject({
-        exitCode: 1,
-        stderr: "Operations request failed (validation).",
-      });
-      expect(execute).not.toHaveBeenCalled();
-    },
-  );
 });
 
 import { EventEmitter } from "node:events";

@@ -45,9 +45,8 @@ const unique = (items) =>
  */
 export function partitionScenarios(names, total, weights = timings) {
   if (!unique(names) || !Number.isInteger(total) || total < 1 || total > names.length)
-    throw new Error("Invalid or duplicate recovery scenario inventory");
-  const duration = (name) =>
-    weights[name.includes(" > ") ? name.slice(name.indexOf(" > ") + 3) : name] ?? 30;
+    throw new Error("Invalid or duplicate database file inventory");
+  const duration = (name) => weights[name] ?? 30;
   const buckets = Array.from({ length: total }, () => ({ seconds: 0, names: [] }));
   for (const name of [...names].sort((a, b) => duration(b) - duration(a) || lexical(a, b))) {
     const bucket = buckets.reduce((best, current) =>
@@ -57,14 +56,6 @@ export function partitionScenarios(names, total, weights = timings) {
     bucket.seconds += duration(name);
   }
   return buckets.map((bucket) => bucket.names.sort(lexical));
-}
-
-export function scenarioPattern(names) {
-  if (!unique(names)) throw new Error("Missing scenario selection");
-  // Use the installed Vitest 5 runtime's exact full name, including its suite
-  // separator. The filtered runtime collection below verifies this assumption.
-  const escaped = names.map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  return `^(?:${escaped.join("|")})$`;
 }
 
 /**
@@ -129,27 +120,8 @@ export function shardDatabaseCommand({
   )
     throw new Error(`Unconfigured database shard: ${group} ${shard}`);
   const filters = command.args.slice(command.args.indexOf("--bail=1") + 1);
-  const recovery = ["configuration-recovery", "coordinator-recovery"].includes(group);
-  const common = ["list", ...filters, "--project", "node", "--maxWorkers=1", "--json"];
-  let all, selected, args;
-  if (recovery) {
-    const rows = collect([...common, "--no-static-parse"]);
-    if (!Array.isArray(rows) || rows.some((row) => typeof row.name !== "string"))
-      throw new Error("Invalid Vitest scenario inventory");
-    all = rows.map((row) => row.name);
-    selected = partitionScenarios(all, total)[part - 1];
-    const pattern = scenarioPattern(selected);
-    // Characterize the actual installed matcher, not a guessed JSON delimiter.
-    const filtered = collect([...common, "--no-static-parse", "--testNamePattern", pattern])
-      .map((row) => row.name)
-      .sort(lexical);
-    if (JSON.stringify(filtered) !== JSON.stringify(selected))
-      throw new Error("Vitest scenario selection differs from the partition");
-    args = [...command.args, "--testNamePattern", pattern];
-  } else {
-    ({ all, selected } = selectFilePartition({ filters, part, total, collect, cwd }));
-    args = [...command.args.slice(0, command.args.indexOf("--bail=1") + 1), ...selected];
-  }
+  const { all, selected } = selectFilePartition({ filters, part, total, collect, cwd });
+  const args = [...command.args.slice(0, command.args.indexOf("--bail=1") + 1), ...selected];
   const receipt = {
     group,
     part,
@@ -163,7 +135,7 @@ export function shardDatabaseCommand({
   };
   if (receiptPath) writeFileSync(receiptPath, JSON.stringify(receipt, null, 2));
   console.log(
-    `${group} ${shard}: ${selected.length}/${all.length} ${recovery ? "scenarios" : "files"}; inventory ${receipt.digest}`,
+    `${group} ${shard}: ${selected.length}/${all.length} files; inventory ${receipt.digest}`,
   );
   return { ...command, args, receipt };
 }

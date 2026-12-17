@@ -217,6 +217,7 @@ export function mountProgram(
 }
 
 export function launchContained(options: {
+  input?: Buffer;
   name: string;
   workDir: string;
   argv: readonly string[];
@@ -258,8 +259,9 @@ export function launchContained(options: {
       "sh",
       inner,
     ],
-    { stdio: ["ignore", "pipe", "pipe"] },
+    { stdio: [options.input ? "pipe" : "ignore", "pipe", "pipe"] },
   );
+  if (options.input) child.stdin?.end(options.input);
   let output = "";
   let stdout = "";
   let stderr = "";

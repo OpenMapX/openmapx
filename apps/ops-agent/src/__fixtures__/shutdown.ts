@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { startOpsAgentServer } from "../bootstrap";
-import { createRegistryResourcePolicy, denyAllTrustedOpsData } from "../policy";
+import { createRegistryResourcePolicy } from "../policy";
 
 const outputDir = process.argv[2];
 if (!outputDir) throw Error("Output directory argument missing");
@@ -10,7 +10,7 @@ const held = new Promise<void>((resolve) => { release = resolve; });
 process.on("message", (message) => { if (message === "release") release(); });
 const app = await startOpsAgentServer({
   tokens: { api: "shutdown-fixture-token", "data-manager": "shutdown-dm-token" },
-  resourcePolicy: createRegistryResourcePolicy({ serviceIds: [], trustedData: denyAllTrustedOpsData }),
+  resourcePolicy: createRegistryResourcePolicy({ serviceIds: [] }),
   dispatch: async () => {
     process.send?.({ event: "working" });
     await held;

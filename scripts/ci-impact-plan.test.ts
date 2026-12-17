@@ -247,11 +247,10 @@ describe("CI applicability and required result enforcement", () => {
       { group: "api-privacy", part: 1, total: 1 },
       { group: "crash-points", part: 1, total: 2 },
       { group: "crash-points", part: 2, total: 2 },
-      { group: "coordinator-recovery", part: 1, total: 1 },
     ];
-    const approved = { approvedMergeQueueGroups: ["crash-points", "coordinator-recovery"] };
+    const approved = { approvedMergeQueueGroups: ["crash-points"] };
     const plan = pr(["packages/core/src/index.ts"], approved);
-    expect(plan.deferredDatabaseGroups).toEqual(["coordinator-recovery", "crash-points"]);
+    expect(plan.deferredDatabaseGroups).toEqual(["crash-points"]);
     expect(plannedDatabaseMatrix(plan, matrix)).toEqual([matrix[0]]);
     // Without approval on the default branch a pull request runs every group.
     const unapproved = pr(["packages/core/src/index.ts"]);

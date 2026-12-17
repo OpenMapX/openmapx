@@ -1,3 +1,4 @@
+import { lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { findRepoRoot, services } from "@openmapx/core/server";
 import { verifyExtensionChildren } from "@openmapx/core/services/extension-children";
@@ -8,6 +9,7 @@ import {
 import { eq, inArray } from "drizzle-orm";
 import { db } from "../db";
 import {
+  extensionNameClaim,
   installedExtension,
   installedExtensionComponent,
   installedIntegration,
@@ -132,7 +134,69 @@ export async function checkPendingActivation({ next, pending }: services.Extensi
     await assertNotRevoked(next.manifest.id, next.manifest.version, action === "enable");
 }
 
-/** The cutover will call this on every discovery, even when no SQL row exists. */
+/** Existing catalogs and retained names cannot be converted into a trusted host decision. */
+export async function missingHostExtensionParents(mode: "boot" | "admission" = "admission") {
+  const infra = join(findRepoRoot(), "infra", "docker");
+  const { community } = services.agentStatePaths(infra);
+  const owners = new Set<string>();
+  const check = (
+    child?: {
+      extensionId: string | null;
+      pending?: { next: { extensionId: string | null } } | null;
+    } | null,
+  ) => {
+    const id = child?.pending?.next.extensionId ?? child?.extensionId;
+    if (id) owners.add(id);
+  };
+  const directory = lstatSync(community, { throwIfNoEntry: false });
+  if (directory && !directory.isDirectory()) throw Error("Community service records unavailable");
+  if (directory)
+    for (const file of readdirSync(community)) {
+      const hash = services.communityRecordRepository(file);
+      if (hash) check(services.readCommunityRepositoryRecord(community, hash));
+    }
+  // An image can boot without the host mounts. Still check SQL ownership,
+  // and require the complete inventory before admitting a host change.
+  const deployed = process.env.NODE_ENV === "production";
+  if (
+    !deployed ||
+    mode === "admission" ||
+    lstatSync(DEPLOYED_INTEGRATION_RECORDS_DIR, { throwIfNoEntry: false })
+  ) {
+    const integrations = deployed
+      ? services.readIntegrationRecordsAt(DEPLOYED_INTEGRATION_RECORDS_DIR)
+      : services.readIntegrationRecords(infra);
+    for (const entry of integrations.records.values()) check(entry);
+  }
+  for (const row of await db.select({ id: installedExtension.id }).from(installedExtension))
+    owners.add(row.id);
+  for (const row of await db
+    .selectDistinct({ id: extensionNameClaim.extensionId })
+    .from(extensionNameClaim))
+    owners.add(row.id);
+  return [...owners].filter((id) => !services.readExtensionRecord(infra, id));
+}
+
+/** A missing decision holds only its owner. The API and safe mode must remain available. */
+export async function reportMissingExtensionParents() {
+  const { listAttentionKeys, raiseAttention, resolveAttention } = await import("./attention");
+  const prefix = "extension-reinstall:";
+  const missing = new Set(await missingHostExtensionParents("boot"));
+  for (const key of await listAttentionKeys(prefix)) {
+    if (!missing.has(key.slice(prefix.length))) await resolveAttention(key);
+  }
+  for (const id of missing) {
+    await raiseAttention({
+      key: prefix + id,
+      source: "extensions",
+      severity: "critical",
+      title: `Extension "${id}" has no host record`,
+      detail: "Rebuild the instance and reinstall the extension with openmapx ext install.",
+    });
+  }
+}
+
+/** Read the decision on every discovery, even when no SQL row exists. */
 export async function canLoadHostExtension(id: string, integrationId: string) {
   try {
     const record = hostDecision(id);

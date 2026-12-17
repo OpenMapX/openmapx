@@ -1,7 +1,5 @@
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
-import type { CommunityRepositoryStore } from "@openmapx/cli/community-repositories";
-import type { IntegrationStore } from "@openmapx/cli/integration-store";
 import {
   type ControlInstallation,
   type LeaseStore,
@@ -20,22 +18,12 @@ import {
 import { inspectAgentContainer } from "./agent-container";
 import { BackupClaims } from "./backup-claims";
 import { BackupStreams } from "./backup-streams/store";
-import { installCommunityRepositoryRuntime } from "./community-repositories-runtime";
-import type { ConfigurationCandidateSource } from "./configuration-candidate-source";
-import { installConfigurationHardlinksRuntime } from "./configuration-hardlinks-runtime";
 import {
   createDockerRuntime,
   type DockerRuntimeOptions,
   runContainedProcess,
 } from "./docker-runtime";
-import { installExtensionDatabaseRuntime } from "./extension-database-runtime";
-import { installExtensionResourcesRuntime } from "./extension-resources-runtime";
 import { installHostStorageRuntime } from "./host-storage-runtime";
-import { installIntegrationRuntime } from "./integration-store-runtime";
-import {
-  assertOwnedMaintenanceRecreateRuntime,
-  registerConfigurationMaintenanceSource,
-} from "./maintenance-source";
 import {
   createOwnedServiceResolver,
   type OwnedServiceResolver,
@@ -44,12 +32,7 @@ import {
 import { serviceActionForOperation } from "./policy";
 import { installReleaseStatusRuntime } from "./release-status-runtime";
 import { type OpsExecutionContext, OpsExecutionFailure, type OpsRuntime } from "./runtime";
-import {
-  decideRetiredServiceOperation,
-  decideServiceAction,
-  type ServiceAuthority,
-} from "./service-action-policy";
-import { installServicePullRuntime } from "./service-pull-runtime";
+import { decideServiceAction, type ServiceAuthority } from "./service-action-policy";
 import { installServicesStatsRuntime } from "./services-stats";
 import { resolveBootstrapEnabledServiceIds } from "./startup-authority";
 import {
@@ -63,12 +46,9 @@ export interface ProductionOpsRuntimeOptions {
   rootDir: string;
   stack: services.StackPaths;
   loadAuthority(): Promise<TrustedConfigurationAuthoritySnapshot>;
-  communityRepositories: CommunityRepositoryStore;
-  integrationStore?: IntegrationStore;
   releaseRuntimeOptions?: AdministrativeReleaseRuntimeOptions;
   docker?: Pick<DockerRuntimeOptions, "execFile" | "followLogs" | "fileExists">;
   runFixedCli?: FixedCliRunner;
-  candidateSource?: ConfigurationCandidateSource;
   /** The API's token, which keys the backup prune proof. */
   apiToken?: string;
   leases?: Pick<LeaseStore, "list">;
@@ -295,54 +275,10 @@ export async function createProductionOpsRuntime(
   });
   installTrustedConfigurationRuntime(runtime, {
     services: initial.services,
-    integrationSchemas: initial.integrationSchemas,
     loadAuthority: options.loadAuthority,
     infraDir: options.stack.infraDir,
-    rootDir: options.rootDir,
-    execFile: options.docker?.execFile ?? runContainedProcess,
-    ownedServices: owned,
-    candidateSource: options.candidateSource,
-    containerBindMounts: () =>
-      services.readContainerBindMounts(
-        async (args) =>
-          (
-            await (options.docker?.execFile ?? runContainedProcess)("docker", args, {
-              signal: AbortSignal.timeout(30_000),
-              timeout: 30_000,
-              maxBuffer: 4 * 1024 * 1024,
-            })
-          ).stdout,
-      ),
   });
-  if (options.integrationStore) installIntegrationRuntime(runtime, options.integrationStore);
-  installCommunityRepositoryRuntime(runtime, options.communityRepositories, owned);
-  installExtensionDatabaseRuntime(runtime, {
-    rootDir: options.rootDir,
-    infraDir: options.stack.infraDir,
-    uid: process.geteuid?.() ?? 0,
-    execFile: options.docker?.execFile ?? runContainedProcess,
-  });
-  installExtensionResourcesRuntime(runtime, {
-    infraDir: options.stack.infraDir,
-    execFile: options.docker?.execFile ?? runContainedProcess,
-    loadAuthority: options.loadAuthority,
-  });
-  installConfigurationHardlinksRuntime(runtime, { infraDir: options.stack.infraDir });
   const readDriftHashes = cachedConfigHashReader(options.docker?.execFile ?? runContainedProcess);
-  registerConfigurationMaintenanceSource(runtime, {
-    rootDir: options.rootDir,
-    infraDir: options.stack.infraDir,
-    candidateSource: options.candidateSource,
-    stack: options.stack,
-    execFile: options.docker?.execFile ?? runContainedProcess,
-    loadAuthority: options.loadAuthority,
-    ownedServices: owned,
-  });
-  installServicePullRuntime(runtime, {
-    infraDir: options.stack.infraDir,
-    loadAuthority: options.loadAuthority,
-    execFile: options.docker?.execFile,
-  });
   const backupClaims = new BackupClaims();
   const backupStreams = options.apiToken
     ? new BackupStreams({ apiToken: options.apiToken, claims: backupClaims })
@@ -452,15 +388,7 @@ export async function createProductionOpsRuntime(
     };
   };
   // Admission is not the final authorization boundary. Refresh selection and provenance at execution.
-  for (const kind of [
-    "service.start",
-    "service.recreate",
-    "service.recreateIsolated",
-    "service.pull",
-    "service.remove",
-    "service.logs",
-    "service.logs.follow",
-  ] as const) {
+  for (const kind of ["service.logs", "service.logs.follow"] as const) {
     const action = serviceActionForOperation(kind);
     if (!action) throw new Error("Service action mapping missing");
     const handler = runtime[kind] as (
@@ -487,45 +415,15 @@ export async function createProductionOpsRuntime(
         )
           throw new Error("Owned service claim changed");
       }
-      if (operation.kind === "service.remove") {
-        const id = operation.serviceId;
-        const loaded = registry.services.find((service) => service.manifest.id === id);
-        const owner = loaded
-          ? loaded.extension?.id
-          : registry.retiredServices?.find((service) => service.serviceId === id)?.extensionId;
-        const { infraDir } = options.stack;
-        const revision = !loaded?.isBuiltIn && services.currentConfigurationGeneration(infraDir);
-        const applied =
-          !!loaded?.isBuiltIn ||
-          (!!revision && services.readAppliedComposeServiceIds(infraDir, revision).includes(id));
-        context = { ...context, serviceRemoval: { owner: owner ?? null, applied } };
-      }
-      if (authority.retiredServiceIds?.has(operation.serviceId)) {
-        if (!decideRetiredServiceOperation(authority, operation.serviceId, operation.kind))
-          throw new Error("Service action denied");
-        return handler(operation, context);
-      }
+      if (authority.retiredServiceIds?.has(operation.serviceId))
+        throw Error("Service action denied");
       const service = authority.services.find((s) => s.serviceId === operation.serviceId);
-      if (
-        operation.kind === "service.remove" &&
-        service &&
-        !service.isBuiltIn &&
-        !authority.enabledServiceIds.has(operation.serviceId)
-      )
-        return handler(operation, context);
       const decision = decideServiceAction(
         { ...authority, services: service ? [service] : [] },
         snapshot,
         action,
       );
-      if (
-        decision.available &&
-        decision.execution === "workflow" &&
-        operation.serviceId === "data-manager" &&
-        operation.kind === "service.recreate"
-      )
-        assertOwnedMaintenanceRecreateRuntime(operation, context);
-      else if (!decision.available || decision.execution !== "direct")
+      if (!decision.available || decision.execution !== "direct")
         throw new Error("Service action denied");
       return handler(operation, context);
     };

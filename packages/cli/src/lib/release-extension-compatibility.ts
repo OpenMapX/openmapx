@@ -14,7 +14,7 @@ const MAX_MANIFEST_BYTES = 1024 * 1024;
 const MAX_LISTED = 512;
 
 export const EXTENSION_COMPATIBILITY_UNKNOWN =
-  "This build does not say which extension versions it supports, so OpenMapX cannot check your installed extensions in advance. Extensions it cannot run are disabled after the update; nothing is deleted.";
+  "This build does not say which extension versions it supports, so OpenMapX cannot check your installed extensions in advance. Incompatible code stays unloaded. Services keep running until you disable the extension on the host.";
 
 export interface ReleaseIncompatibility {
   extensionId: string | null;
@@ -185,7 +185,7 @@ export function extensionCompatibilityLines(
   if (incompatible.length === 0) return [];
   const names = [...new Set(incompatible.map((entry) => entry.extensionId ?? entry.id))];
   return [
-    `After this update, OpenMapX will disable ${names.length === 1 ? "1 extension" : `${names.length} extensions`} that this release cannot run: ${names.join(", ")}. Update or remove them first, or continue and update them once compatible versions exist.`,
+    `After this update, OpenMapX will hold back ${names.length === 1 ? "1 extension" : `${names.length} extensions`} that this release cannot run: ${names.join(", ")}. Update or remove them first, or continue and update them once compatible versions exist.`,
     ...incompatible.map(
       (entry) =>
         `${entry.extensionId ?? entry.id} ${entry.kind} ${entry.id} needs ${entry.reason} ${entry.required}`,

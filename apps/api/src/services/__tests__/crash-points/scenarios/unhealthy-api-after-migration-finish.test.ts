@@ -12,7 +12,7 @@ crashScenario({
   run: async (host) => {
     await host.checkUpdate();
     const fault = host.unhealthyAfterMigration("api");
-    const applied = await host.applyUpdate({ timeoutMs: 600_000 });
+    const applied = await host.applyUpdate({ backup: true, timeoutMs: 600_000 });
     expect(applied.code, `${applied.stdout}\n${applied.stderr}`).toBe(1);
     expect(applied.outcome).toBe("partial");
     expect(applied.stdout).toContain(

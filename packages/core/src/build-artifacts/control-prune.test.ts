@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { createControlRootOperationKey } from "../ops";
 import { executionFingerprint } from "../ops/execution-identity";
@@ -48,7 +48,9 @@ async function admit(
   notAfter = Date.now() + 60_000,
   role: "host-cli" | "ops-agent" = "host-cli",
   operation: Parameters<typeof opsOperationFingerprint>[0] = {
-    kind: "service.remove",
+    tail: 1,
+    maxDurationSeconds: 30,
+    kind: "service.logs.follow",
     serviceId: "osrm",
   },
   leaseChild?: { leaseId: string; childKey: string },
@@ -183,34 +185,6 @@ it("bounds each pass and continues where the previous pass stopped", async () =>
   expect(pruned).toHaveLength(2);
   expect(await pruneControlRecords(installation, { now: later, limit: 1 })).toHaveLength(1);
   expect(new Set(pruned).size).toBe(2);
-});
-
-it("keeps a finished maintenance step while its maintenance record exists", async () => {
-  const maintenanceId = randomUUID(),
-    { execution, authority } = await admit(undefined, "host-cli", {
-      kind: "service.recreate",
-      serviceId: "osrm",
-      expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
-      maintenanceId,
-    });
-  await settle(authority);
-  // The record of a maintenance that is still kept holds each step it ran.
-  const owner = record("maintenance", maintenanceId);
-  mkdirSync(dirname(owner), { recursive: true, mode: 0o700 });
-  writeFileSync(
-    owner,
-    JSON.stringify({ record: { steps: [{ operationKey: execution.operationKey }] } }),
-    {
-      mode: 0o600,
-    },
-  );
-  const later = execution.deadlineAt + 30 * 24 * 3600_000;
-  expect(await pruneControlRecords(installation, { now: later })).toEqual([]);
-  expect(existsSync(owner)).toBe(true);
-  expect(existsSync(record("executions", execution.operationKey))).toBe(true);
-  // Once the preparation and its record are gone, the step goes too.
-  rmSync(owner);
-  expect(await pruneControlRecords(installation, { now: later })).toEqual([execution.operationKey]);
 });
 
 it("refuses a pruned and expired execution to its readers", async () => {

@@ -9,14 +9,12 @@ import {
   BACKUP_RESTORE_TESTS_MAX,
   BACKUP_STORE_MAX_ENTRIES,
 } from "./backup-prune";
-import { prepareConfigurationCandidate } from "./configuration-preparation";
 import {
   authorizeOpsOperation,
   authorizeOpsResources,
   backupExportManifestSchema,
   DIAGNOSTIC_CHECK_ID_PATTERN,
   diagnosticCheckDocumentSchema,
-  isTrustedConfigurationApplyOperation,
   MAX_PROTOCOL_NUMBER_LENGTH,
   OPS_BACKUP_LIST_ENVELOPE_RESERVE_BYTES,
   OPS_ENVELOPE_SCHEMAS,
@@ -32,8 +30,6 @@ import {
   OpsContractError,
   type OpsOperation,
   type OpsRole,
-  opsOperationSchema,
-  opsResourceId,
   parseBoundedOpsResult,
   parseOpsAdmission,
   parseOpsEventBatch,
@@ -55,18 +51,6 @@ import {
 
 const issuedAt = "2026-08-23T18:00:00.000Z";
 const expiresAt = "2026-08-23T18:00:20.000Z";
-const maintenanceBinding = {
-  maintenanceId: "11111111-1111-4111-8111-111111111111",
-  candidateId: "22222222-2222-4222-8222-222222222222",
-  applyOperationKey: "opk1_originalApply000001",
-  applyOperationFingerprint: "a".repeat(64),
-  expectedCurrentRevisionId: null,
-  revisionId: `cfg1_${"b".repeat(43)}`,
-  expectedSourceRevision: "33333333-3333-4333-8333-333333333333",
-  coordinatorMode: "ensure-running" as const,
-  followUp: "render-only" as const,
-};
-
 function request(operation: unknown, extra: Record<string, unknown> = {}) {
   return {
     version: 1,
@@ -124,130 +108,14 @@ const emptyInventory = {
   instanceId: "0b6a3f0e-6a8f-4c3e-9f4a-2d8c1e7b5a90",
 };
 
-const candidatePayload = {
-  domain: "maps.example.test",
-  serviceConfigs: [],
-  serviceSecrets: [],
-};
-const preparedCandidate = prepareConfigurationCandidate({
-  role: "api",
-  operationKey: "opk1_0123456789abcdef",
-  payload: candidatePayload,
-  issuedAtMs: Date.parse("2026-08-24T08:00:00.000Z"),
-  nonce: "nonce_0123456789abcdef",
-  operationForRevision: (revisionId, payloadDigest) => ({
-    kind: "stack.render",
-    revisionId,
-    payloadDigest,
-    expectedCurrentRevisionId: null,
-    expectedSourceRevision: "11111111-1111-4111-8111-111111111111",
-    coordinatorMode: "ensure-running",
-  }),
-});
 const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
   "docker.status": { kind: "docker.status" },
   "stack.status": { kind: "stack.status" },
   "services.inspect": { kind: "services.inspect" },
   "services.stats": { kind: "services.stats" },
-  "configuration.inspect": { kind: "configuration.inspect" },
+
   "configuration.sources.inspect": { kind: "configuration.sources.inspect" },
-  "configurationMaintenance.prepare": {
-    kind: "configurationMaintenance.prepare",
-    ...maintenanceBinding,
-  },
-  "configurationMaintenance.inspect": {
-    kind: "configurationMaintenance.inspect",
-    maintenanceId: maintenanceBinding.maintenanceId,
-  },
-  "configurationMaintenance.apply": {
-    kind: "configurationMaintenance.apply",
-    maintenanceId: maintenanceBinding.maintenanceId,
-  },
-  "configurationMaintenance.settle": {
-    kind: "configurationMaintenance.settle",
-    maintenanceId: maintenanceBinding.maintenanceId,
-    outcome: "abandon",
-  },
-  "configuration.hardlinks.preview": {
-    kind: "configuration.hardlinks.preview",
-    candidateId: maintenanceBinding.candidateId,
-    revisionId: maintenanceBinding.revisionId,
-    expectedCurrentRevisionId: null,
-    expectedSourceRevision: maintenanceBinding.expectedSourceRevision,
-    coordinatorMode: "ensure-running",
-  },
-  "configuration.hardlinks.apply": {
-    kind: "configuration.hardlinks.apply",
-    revisionId: maintenanceBinding.revisionId,
-    coordinatorMode: "ensure-running",
-  },
-  "configuration.hardlinks.inspect": {
-    kind: "configuration.hardlinks.inspect",
-    revisionId: `cfg1_${"a".repeat(43)}`,
-  },
-  "configuration.candidate.retain": {
-    kind: "configuration.candidate.retain",
-    record: {
-      version: 1,
-      candidateId: "22222222-2222-4222-8222-222222222222",
-      operationKey: "opk1_0123456789abcdef",
-      operation: preparedCandidate.operation,
-      sourceFingerprint: "a".repeat(64),
-      expectedSourceRevision: "11111111-1111-4111-8111-111111111111",
-      snapshot: preparedCandidate.snapshot,
-      payload: candidatePayload,
-      privateOverlay: {},
-      apiJobId: "33333333-3333-4333-8333-333333333333",
-      actorId: "admin",
-      parentOperationKey: "opk1_0123456789abcdef",
-      parentFingerprint: "a".repeat(64),
-      parentDeadlineAt: 1,
-      affectedServiceIds: [],
-      maintenanceId: null,
-      prepareOperationKey: null,
-    },
-  },
-  "configuration.candidate.read": {
-    kind: "configuration.candidate.read",
-    lookup: { candidateId: "22222222-2222-4222-8222-222222222222" },
-  },
-  "configuration.candidate.discard": {
-    kind: "configuration.candidate.discard",
-    operationKey: "opk1_0123456789abcdef",
-  },
-  "configuration.failure.inspect": {
-    kind: "configuration.failure.inspect",
-    attemptedRevisionId: `cfg1_${"a".repeat(43)}`,
-  },
-  "stack.render": {
-    expectedCurrentRevisionId: null,
-    expectedSourceRevision: "11111111-1111-4111-8111-111111111111",
-    coordinatorMode: "ensure-running",
-    kind: "stack.render",
-    revisionId: "config_20260823",
-    payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-  },
-  "service.start": {
-    kind: "service.start",
-    serviceId: "motis",
-    expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
-  },
-  "service.recreate": {
-    kind: "service.recreate",
-    serviceId: "motis",
-    expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
-  },
-  "service.recreateIsolated": {
-    kind: "service.recreateIsolated",
-    serviceId: "motis",
-    expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
-  },
-  "service.pull": {
-    kind: "service.pull",
-    serviceId: "motis",
-    expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
-  },
-  "service.remove": { kind: "service.remove", serviceId: "motis" },
+
   "service.logs": { kind: "service.logs", serviceId: "motis", tail: 200 },
   "service.logs.follow": {
     kind: "service.logs.follow",
@@ -263,77 +131,7 @@ const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
   "system.diagnostics": { kind: "system.diagnostics" },
   "system.inspect": { kind: "system.inspect" },
   "host.storage.inspect": { kind: "host.storage.inspect" },
-  "serviceRepository.inspect": {
-    kind: "serviceRepository.inspect",
-    url: "https://github.com/example/maps-services",
-    ref: "v1.2.0",
-  },
-  "serviceRepository.publish": {
-    kind: "serviceRepository.publish",
-    url: "https://github.com/example/maps-services",
-    commit: "a".repeat(40),
-    extensionId: "maps-bundle",
-    recovery: {
-      selectionBefore: ["postgis"],
-      touchedServiceIds: ["maps-tiles"],
-      previouslyEnabledServiceIds: [],
-    },
-    serviceIds: ["maps-tiles"],
-    approvedGrants: { "maps-tiles": ["gpu"] },
-  },
-  "serviceRepository.settle": {
-    kind: "serviceRepository.settle",
-    repository: "0123456789abcdef",
-    transactionId: `txn1_${"b".repeat(24)}`,
-    outcome: "commit",
-  },
-  "serviceRepository.remove": {
-    kind: "serviceRepository.remove",
-    repository: "0123456789abcdef",
-    extensionId: "maps-bundle",
-  },
-  "extensionDatabase.provision": { kind: "extensionDatabase.provision", extensionId: "demo-ext" },
-  "extensionDatabase.remove": {
-    kind: "extensionDatabase.remove",
-    extensionId: "demo-ext",
-    roles: ["demo_writer"],
-  },
-  "extensionVolumes.inspect": { kind: "extensionVolumes.inspect", extensionId: "demo-ext" },
-  "extensionVolumes.remove": { kind: "extensionVolumes.remove", extensionId: "demo-ext" },
-  "extensionNetworks.remove": { kind: "extensionNetworks.remove", extensionId: "demo-ext" },
-  "catalogIntegration.inspect": {
-    kind: "catalogIntegration.inspect",
-    source: {
-      kind: "artifact",
-      url: "https://example.test/weather-radar-1.0.0.tar.gz",
-      sha256: "c".repeat(64),
-    },
-  },
-  "catalogIntegration.publish": {
-    kind: "catalogIntegration.publish",
-    integrationId: "weather-radar",
-    source: { kind: "upload", sha256: "c".repeat(64) },
-    extensionId: "maps-bundle",
-  },
-  "catalogIntegration.settle": {
-    kind: "catalogIntegration.settle",
-    integrationId: "weather-radar",
-    transactionId: `itx1_${"d".repeat(24)}`,
-    outcome: "rollback",
-  },
-  "catalogIntegration.remove": {
-    kind: "catalogIntegration.remove",
-    integrationId: "weather-radar",
-    extensionId: "maps-bundle",
-  },
-  "serviceSelection.apply": {
-    expectedCurrentRevisionId: null,
-    expectedSourceRevision: "11111111-1111-4111-8111-111111111111",
-    coordinatorMode: "ensure-running",
-    kind: "serviceSelection.apply",
-    revisionId: "selection_20260823",
-    payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-  },
+
   "postgis.capacity.inspect": { kind: "postgis.capacity.inspect" },
 };
 
@@ -466,70 +264,19 @@ describe("ops contract", () => {
     ).toThrow();
   });
 
-  it.each([
-    "service.start",
-    "service.recreate",
-    "service.recreateIsolated",
-    "service.remove",
-  ] as const)("bounds %s with shutdown grace and settlement overhead", (kind) => {
-    expect(OPS_KIND_POLICIES[kind]).toMatchObject({
-      execution: "async",
-      role: "api",
-      timeoutMs: 630_000,
-    });
-  });
-
-  it("carries verified mount names on removal and accepts older agents without them", () => {
-    const result = { changed: true, retainedVolumes: ["demo-data"] };
-    expect(parseOpsResult("service.remove", result)).toEqual(result);
-    expect(parseReceivedOpsResult("service.remove", result)).toEqual(result);
-    expect(parseReceivedOpsResult("service.remove", { changed: false })).toEqual({
-      changed: false,
-    });
-    expect(() =>
-      parseOpsResult("service.remove", { ...result, retainedVolumes: ["../x"] }),
-    ).toThrow();
-  });
-
-  it("retains short operation budgets and long pull and render budgets", () => {
-    for (const [kind, timeoutMs] of [
-      ["docker.status", 5_000],
-      ["stack.status", 15_000],
-      ["stack.render", 1_020_000],
-      ["service.logs", 30_000],
-      ["service.logs.follow", 900_000],
-      ["service.pull", 900_000],
-    ] as const)
-      expect(OPS_KIND_POLICIES[kind].timeoutMs).toBe(timeoutMs);
-  });
-  it("rejects attempts to apply an integration setting as a host operation", () => {
-    expect(
-      opsOperationSchema.safeParse({
-        ...samples["stack.render"],
-        kind: "integrationConfig.apply",
-        integrationId: "routing",
-      }).success,
-    ).toBe(false);
-  });
-
   it("freezes one strict schema for every inventoried typed effect", () => {
     expect(Object.keys(samples).sort()).toEqual([...OPS_OPERATION_KINDS].sort());
     for (const operation of Object.values(samples)) {
       // Take the role from the policy table rather than re-deriving it from a
       // kind prefix: a prefix list silently omits every kind added later.
       const role: OpsRole = OPS_KIND_POLICIES[operation.kind].role;
-      // An apply's payload travels beside it and must match its digest.
-      if (isTrustedConfigurationApplyOperation(operation)) {
-        expect(() => parseOpsRequest(request(operation), { role })).toThrow(/Invalid/);
-        continue;
-      }
       expect(parseOpsRequest(request(operation), { role }).operation).toEqual(operation);
     }
   });
 
   it("rejects unknown fields and every general-runner escape hatch", () => {
-    expect(parseOpsRequest(request(samples["service.start"]), { role: "api" }).operation).toEqual(
-      samples["service.start"],
+    expect(parseOpsRequest(request(samples["service.logs"]), { role: "api" }).operation).toEqual(
+      samples["service.logs"],
     );
     expect(() =>
       parseOpsRequest(request({ kind: "docker.status" }, { body: "secret" }), {
@@ -546,7 +293,7 @@ describe("ops contract", () => {
       "containerName",
     ]) {
       expect(() =>
-        parseOpsRequest(request({ ...samples["service.start"], [field]: "x" }), {
+        parseOpsRequest(request({ ...samples["service.logs"], [field]: "x" }), {
           role: "api",
         }),
       ).toThrow(OpsContractError);
@@ -567,33 +314,10 @@ describe("ops contract", () => {
     }
   });
 
-  it("canonicalizes accepted integration artifact locators before dispatch", () => {
-    const parsed = parseOpsRequest(
-      request({
-        kind: "catalogIntegration.inspect",
-        source: {
-          kind: "artifact",
-          url: "https://ARTIFACTS.example.test:443/releases/../integration.tgz",
-          sha256: "a".repeat(64),
-        },
-      }),
-      { role: "api" },
-    );
-
-    expect(parsed.operation).toEqual({
-      kind: "catalogIntegration.inspect",
-      source: {
-        kind: "artifact",
-        url: "https://artifacts.example.test/integration.tgz",
-        sha256: "a".repeat(64),
-      },
-    });
-  });
-
   it("rejects flag-shaped, path-shaped and malformed service IDs", () => {
     for (const serviceId of ["--project", "../motis", "MOTIS", "motis/blue"]) {
       expect(() =>
-        parseOpsRequest(request({ kind: "service.remove", serviceId }), {
+        parseOpsRequest(request({ kind: "service.logs", serviceId, tail: 1 }), {
           role: "api",
         }),
       ).toThrow(OpsContractError);
@@ -1141,11 +865,11 @@ describe("ops contract", () => {
   });
 
   it("authorizes roles from the operation kind without inspecting operation arguments", () => {
-    expect(authorizeOpsOperation("data-manager", "configuration.inspect")).toBe(false);
-    expect(authorizeOpsOperation("api", "service.start")).toBe(true);
+    expect(authorizeOpsOperation("data-manager", "configuration.sources.inspect")).toBe(false);
+    expect(authorizeOpsOperation("api", "service.logs")).toBe(true);
     expect(authorizeOpsOperation("api", "postgis.capacity.inspect")).toBe(false);
     expect(authorizeOpsOperation("data-manager", "postgis.capacity.inspect")).toBe(true);
-    expect(authorizeOpsOperation("data-manager", "service.start")).toBe(false);
+    expect(authorizeOpsOperation("data-manager", "service.logs")).toBe(false);
   });
 
   it("returns bounded error classes without retaining secret exception text", () => {
@@ -1162,227 +886,8 @@ describe("ops contract", () => {
     });
   });
 
-  it("binds community repository operations to exact, bounded identities", () => {
-    const publish = {
-      kind: "serviceRepository.publish",
-      url: "https://github.com/example/maps-services",
-      commit: "a".repeat(40),
-      extensionId: "maps-bundle",
-      recovery: { selectionBefore: null, touchedServiceIds: [], previouslyEnabledServiceIds: [] },
-      serviceIds: ["maps-tiles", "maps-router"],
-      approvedGrants: { "maps-tiles": ["gpu", "privileged"] },
-    };
-    expect(parseOpsRequest(request(publish), { role: "api" }).operation).toEqual(publish);
-    const inspect = {
-      kind: "serviceRepository.inspect",
-      url: publish.url,
-      serviceIds: ["maps-tiles"],
-    };
-    expect(parseOpsRequest(request(inspect), { role: "api" }).operation).toEqual(inspect);
-    const { serviceIds: _serviceIds, ...withoutServiceIds } = publish;
-    const { approvedGrants: _approvedGrants, ...withoutGrants } = publish;
-    for (const operation of [
-      withoutServiceIds,
-      withoutGrants,
-      { ...publish, serviceIds: [] },
-      { ...publish, serviceIds: ["maps-tiles", "maps-tiles"] },
-      { ...publish, serviceIds: Array.from({ length: 65 }, (_, i) => `svc-${i}`) },
-      { ...publish, approvedGrants: { "maps-other": ["gpu"] } },
-      { ...publish, approvedGrants: { "maps-tiles": ["root"] } },
-      { ...publish, approvedGrants: { "maps-tiles": ["privileged", "gpu"] } },
-      { ...publish, approvedGrants: { "maps-tiles": ["gpu", "gpu"] } },
-      { ...inspect, serviceIds: [] },
-      { ...inspect, serviceIds: ["Bad_Id"] },
-      { ...publish, url: "http://github.com/example/maps-services" },
-      { ...publish, url: "ssh://git@github.com/example/maps-services" },
-      { ...publish, url: "https://github.com/example/maps services" },
-      { ...publish, url: "https://github.com/example/maps-services?ref=main" },
-      { ...publish, commit: "a".repeat(7) },
-      { ...publish, commit: "A".repeat(40) },
-      { ...publish, recovery: { ...publish.recovery, touchedServiceIds: ["../x"] } },
-      { ...publish, recovery: { ...publish.recovery, directory: "/tmp" } },
-      { kind: "serviceRepository.inspect", url: publish.url, ref: "--upload-pack=x" },
-      {
-        kind: "serviceRepository.settle",
-        repository: "0123456789abcdef",
-        transactionId: "txn1_short",
-        outcome: "commit",
-      },
-      {
-        kind: "serviceRepository.settle",
-        repository: "0123456789abcdef",
-        transactionId: `txn1_${"b".repeat(24)}`,
-        outcome: "discard",
-      },
-      { kind: "serviceRepository.remove", repository: "../services", extensionId: "maps-bundle" },
-    ]) {
-      expect(
-        () => parseOpsRequest(request(operation), { role: "api" }),
-        JSON.stringify(operation),
-      ).toThrow(OpsContractError);
-    }
-    expect(() => parseOpsRequest(request(publish), { role: "data-manager" })).toThrow(
-      OpsContractError,
-    );
-    expect(
-      opsResourceId({
-        kind: "serviceRepository.remove",
-        repository: "0123456789abcdef",
-        extensionId: "maps-bundle",
-      }),
-    ).toBe("0123456789abcdef");
-  });
-
-  it("carries only an extension id, and role names, into the extension resource operations", () => {
-    for (const kind of [
-      "extensionDatabase.provision",
-      "extensionDatabase.remove",
-      "extensionVolumes.inspect",
-      "extensionVolumes.remove",
-      "extensionNetworks.remove",
-    ] as const) {
-      expect(() => parseOpsRequest(request(samples[kind]), { role: "api" })).not.toThrow();
-      for (const operation of [
-        { kind, extensionId: "demo-ext", volume: "openmapx_openmapx-pgdata" },
-        { kind, extensionId: "../x" },
-        { kind },
-      ]) {
-        expect(
-          () => parseOpsRequest(request(operation), { role: "api" }),
-          JSON.stringify(operation),
-        ).toThrow(OpsContractError);
-      }
-      expect(() => parseOpsRequest(request(samples[kind]), { role: "data-manager" })).toThrow(
-        OpsContractError,
-      );
-    }
-    for (const roles of [
-      ["Robert'); DROP"],
-      [],
-      Array.from({ length: 65 }, (_, i) => `role_${i}`),
-    ]) {
-      expect(
-        () =>
-          parseOpsRequest(
-            request({ kind: "extensionDatabase.remove", extensionId: "demo-ext", roles }),
-            { role: "api" },
-          ),
-        JSON.stringify(roles),
-      ).toThrow(OpsContractError);
-    }
-    expect(
-      parseOpsRequest(
-        request({
-          kind: "extensionVolumes.inspect",
-          extensionId: "demo-ext",
-          volumes: ["openmapx-demo-data"],
-        }),
-        { role: "api" },
-      ).operation,
-    ).toEqual({
-      kind: "extensionVolumes.inspect",
-      extensionId: "demo-ext",
-      volumes: ["openmapx-demo-data"],
-    });
-    const keep = { kind: "extensionVolumes.remove", extensionId: "demo-ext" } as const;
-    expect(
-      parseOpsRequest(request({ ...keep, keep: ["openmapx_openmapx-demo-data"] }), { role: "api" })
-        .operation,
-    ).toEqual({ ...keep, keep: ["openmapx_openmapx-demo-data"] });
-    for (const names of [["../data"], ["a b"], Array.from({ length: 257 }, (_, i) => `v${i}`)])
-      expect(
-        () => parseOpsRequest(request({ ...keep, keep: names }), { role: "api" }),
-        JSON.stringify(names),
-      ).toThrow(OpsContractError);
-  });
-
-  it("returns refusals an operator reads as results of the extension resource operations", () => {
-    expect(
-      parseOpsResult("extensionDatabase.provision", {
-        roles: [{ name: "demo_writer", created: true, schemas: ["demo"] }],
-        refused: [{ role: "other_role", reason: "foreign-owner" }],
-      }),
-    ).toEqual({
-      roles: [{ name: "demo_writer", created: true, schemas: ["demo"] }],
-      refused: [{ role: "other_role", reason: "foreign-owner" }],
-    });
-    expect(
-      parseOpsResult("extensionDatabase.remove", {
-        removedRoles: ["demo_writer"],
-        removedSchemas: ["demo"],
-        refused: [],
-      }),
-    ).toEqual({ removedRoles: ["demo_writer"], removedSchemas: ["demo"], refused: [] });
-    expect(
-      parseOpsResult("extensionVolumes.remove", { removed: ["a"], inUse: [], platformOwned: [] }),
-    ).toEqual({ removed: ["a"], inUse: [], platformOwned: [] });
-    expect(parseOpsResult("extensionNetworks.remove", { removed: [], inUse: ["b"] })).toEqual({
-      removed: [],
-      inUse: ["b"],
-    });
-    const inspected = {
-      labelled: ["openmapx_openmapx-demo-data"],
-      foreign: [
-        { volume: "openmapx-demo-db-data", extensionId: "other-ext" },
-        { volume: "openmapx-demo-odd", extensionId: null },
-      ],
-    };
-    expect(parseOpsResult("extensionVolumes.inspect", inspected)).toEqual(inspected);
-    for (const [kind, result] of [
-      ["extensionDatabase.provision", { roles: [], refused: [{ role: "x", reason: "taken" }] }],
-      ["extensionDatabase.provision", { roles: [], refused: [], password: "a".repeat(64) }],
-      [
-        "extensionDatabase.remove",
-        { removedRoles: ["Robert'); DROP"], removedSchemas: [], refused: [] },
-      ],
-      ["extensionVolumes.remove", { removed: [], inUse: [] }],
-      ["extensionVolumes.inspect", { labelled: ["../escape"], foreign: [] }],
-      ["extensionVolumes.inspect", { labelled: [] }],
-      [
-        "extensionVolumes.inspect",
-        { labelled: [], foreign: [{ volume: "v", extensionId: "Not An Id" }] },
-      ],
-    ] as const) {
-      expect(() => parseOpsResult(kind, result), JSON.stringify(result)).toThrow();
-    }
-  });
-
-  it("bounds community repository inspection results", () => {
-    const inspection = {
-      url: "https://github.com/example/maps-services",
-      repository: "0123456789abcdef",
-      commit: "a".repeat(40),
-      valid: false,
-      problems: ["service.json: invalid"],
-      missingHostPaths: ["/srv/tiles"],
-      services: [{ path: "tiles", manifest: { id: "maps-tiles" } }],
-    };
-    expect(parseOpsResult("serviceRepository.inspect", inspection)).toEqual(inspection);
-    for (const missingHostPaths of [["relative/path"], ["/srv/a b"], undefined])
-      expect(() =>
-        parseOpsResult("serviceRepository.inspect", { ...inspection, missingHostPaths }),
-      ).toThrow();
-    expect(() =>
-      parseOpsResult("serviceRepository.inspect", {
-        ...inspection,
-        problems: Array.from({ length: 65 }, () => "x"),
-      }),
-    ).toThrow();
-    expect(() =>
-      parseOpsResult("serviceRepository.inspect", { ...inspection, checkout: "/srv" }),
-    ).toThrow();
-  });
-
   describe("reading a result from an agent of the previous release", () => {
     // Exactly what that agent sends: none of the fields this release added.
-    const previousRepositoryInspection = {
-      url: "https://github.com/example/maps-services",
-      repository: "0123456789abcdef",
-      commit: "a".repeat(40),
-      valid: true,
-      problems: [],
-      services: [{ path: "tiles", manifest: { id: "maps-tiles" } }],
-    };
     const direct = { available: true, execution: "direct", reason: null, workflow: null };
     const previousServices = {
       services: [
@@ -1393,15 +898,6 @@ describe("ops contract", () => {
         },
       ],
     };
-
-    it("leaves unchecked host paths absent instead of reading them as present", () => {
-      const read = parseReceivedOpsResult(
-        "serviceRepository.inspect",
-        previousRepositoryInspection,
-      );
-      expect(read).toEqual(previousRepositoryInspection);
-      expect("missingHostPaths" in read).toBe(false);
-    });
 
     it("reads a release inspection without extension compatibility as unknown, not compatible", () => {
       const previous = { configuredSelector: "main", availableReleaseId: "v1.2.0" };
@@ -1808,33 +1304,6 @@ describe("ops contract", () => {
         previousServices,
       );
     });
-
-    it("reads them through a terminal job status and a sync answer alike", () => {
-      const status = {
-        version: 1,
-        admittedAt: 1,
-        deadlineAt: 2,
-        fingerprint: "f".repeat(64),
-        operationId: `job1_${"a".repeat(16)}`,
-        operationKey: `opk1_${"b".repeat(16)}`,
-        kind: "serviceRepository.inspect",
-        resourceId: "0123456789abcdef",
-        state: "succeeded",
-        submittedAt: "2026-08-23T18:00:00.000Z",
-        updatedAt: "2026-08-23T18:00:01.000Z",
-        result: previousRepositoryInspection,
-      };
-      expect(parseOpsJobStatus(status).result).toEqual(previousRepositoryInspection);
-      expect(parseOpsJobStatusForKind("serviceRepository.inspect", status).result).toEqual(
-        previousRepositoryInspection,
-      );
-    });
-
-    it("still requires the producing agent to send every field", () => {
-      expect(() =>
-        parseOpsResult("serviceRepository.inspect", previousRepositoryInspection),
-      ).toThrow();
-    });
   });
 
   describe("reading a result from an agent of a later release", () => {
@@ -1952,7 +1421,7 @@ describe("ops contract", () => {
       }
       // Many results are flat (`{ changed }`); the search must still reach the
       // nested objects of the others.
-      expect(withNested).toBe(23);
+      expect(withNested).toBe(11);
     });
 
     it("reads a complete result with later keys as the same result without them", () => {
@@ -2009,7 +1478,7 @@ it("reads only a current-version admission with its execution identity", () => {
     execution: "async",
     operationId: "job1_0123456789abcdef",
     operationKey: "opk1_0123456789abcdef",
-    kind: "service.pull",
+    kind: "service.logs.follow",
     state: "queued",
     admittedAt: 1,
     deadlineAt: 2,
@@ -2091,7 +1560,7 @@ describe("reading what an agent of a later release sends", () => {
     fingerprint: "f".repeat(64),
     operationId: `job1_${"a".repeat(16)}`,
     operationKey: `opk1_${"b".repeat(16)}`,
-    kind: "service.pull",
+    kind: "service.logs.follow",
     resourceId: "redis",
     state: "failed",
     submittedAt: "2026-08-23T18:00:00.000Z",
@@ -2122,7 +1591,7 @@ describe("reading what an agent of a later release sends", () => {
 
   it("reads a status with later keys in the envelope, its diagnostics and its failure result as the status without them", () => {
     expect(parseOpsJobStatus(withLaterKeys)).toEqual(parseOpsJobStatus(failed));
-    expect(parseOpsJobStatusForKind("service.pull", withLaterKeys)).toEqual(
+    expect(parseOpsJobStatusForKind("service.logs.follow", withLaterKeys)).toEqual(
       parseOpsJobStatus(failed),
     );
     expect(controlTerminalReceiptDigest(parseOpsJobStatus(withLaterKeys) as never)).toBe(
@@ -2173,7 +1642,7 @@ describe("reading what an agent of a later release sends", () => {
       execution: "async",
       operationId: failed.operationId,
       operationKey: failed.operationKey,
-      kind: "service.pull",
+      kind: "service.logs.follow",
       state: "queued",
       admittedAt: 1,
       deadlineAt: 2,

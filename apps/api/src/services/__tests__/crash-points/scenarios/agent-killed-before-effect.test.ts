@@ -1,50 +1,43 @@
 import { expect } from "vitest";
-import { crashScenario } from "../scenario";
+import {
+  crashScenario,
+  publishDisable,
+  recover,
+  recoverTwice,
+  resolveKilledWriter,
+} from "../scenario";
 
-// The agent accepted an operation and dies before its effect took place: its
-// Docker call is in flight and the daemon never carries it out. Re-targeted
-// (W06): the Admin no longer starts or stops services; a service recreate, as
-// the API asks for one when it applies an extension service, still runs
-// through the agent, and its first effect is the Compose call that replaces
-// the container.
 crashScenario({
-  title: "an agent killed before an accepted operation's effect",
-  name: "never dispatches the operation again and never reports it succeeded",
+  title: "host launcher killed before extension reconcile",
+  name: "replays the published decision after lease resolution",
   enabled: process.env.OPENMAPX_RUN_DATABASE_TESTS === "1",
-  timeout: 600_000,
+  timeout: 300_000,
   run: async (host) => {
-    const web = host.containerId("web");
+    await publishDisable(host, false);
     const start = host.mark();
-    const effect = host.blockDocker({ command: "compose", caller: "agent", service: "web" });
-    const submitted = await host.submitAgentOperation(host.newOperationKey(), {
-      kind: "service.recreate",
-      serviceId: "web",
-      expectedConfigurationRevisionId: host.currentRevision(),
-    });
-    expect(submitted.status, JSON.stringify(submitted.body)).toBeLessThan(300);
-    await effect.entered;
-    await host.kill("agent");
-    const killedAt = host.mark();
-    // The agent's Docker client died with it: the recreate never happens.
-    effect.fail("context canceled");
-    await host.restart("agent");
-
-    let state: string | undefined;
-    await host.waitUntil(
-      async () => {
-        state = (await host.operation(submitted.operationId as string)).state;
-        return ["succeeded", "failed", "timed_out"].includes(state ?? "");
-      },
-      60_000,
-      "the interrupted recreate to settle",
+    const held = host.blockDocker(
+      { caller: "operator", command: "any", contains: "extension-host.js" },
+      {},
     );
-    // Failed without an effect; never succeeded.
-    expect(state).not.toBe("succeeded");
-    // Nothing of the recreate ran after the agent came back, and web still runs.
-    expect(host.dockerEffects({ command: "compose", service: "web", since: killedAt })).toEqual([]);
+    const running = await host.startOperator(recover);
+    await Promise.race([
+      held.entered,
+      running.done.then((r) => {
+        throw Error(r.stderr + r.stdout);
+      }),
+    ]);
+    await running.kill();
+    held.fail();
+    expect((await running.done).code).not.toBe(0);
+    await resolveKilledWriter(host);
+    await recoverTwice(host);
     expect(
-      host.dockerEffects({ caller: "agent", command: "compose", service: "web", since: start }),
-    ).toEqual([expect.objectContaining({ code: 1 })]);
-    expect(host.serviceContainer("web")).toMatchObject({ id: web, status: "running" });
+      host.dockerEffects({
+        caller: "operator",
+        command: "compose up",
+        service: "data-manager",
+        since: start,
+      }),
+    ).toHaveLength(0);
   },
 });

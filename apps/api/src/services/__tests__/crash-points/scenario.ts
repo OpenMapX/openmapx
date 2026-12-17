@@ -95,3 +95,5 @@ export function crashScenario(scenario: {
     );
   });
 }
+
+export { publishDisable, recover, recoverTwice, resolveKilledWriter } from "./support/extension";

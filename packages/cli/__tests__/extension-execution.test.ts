@@ -8,7 +8,12 @@ import { heldTargets } from "../../core/src/build-artifacts/__fixtures__/held-ta
 import { renderComposeForRepo } from "../src/commands/compose";
 import { CommunityRepositoryStore } from "../src/lib/community-repositories";
 import { executeExtensionChange } from "../src/lib/extension-execution";
-import { extensionStores, reviewHostExtension, sendHostExtension } from "../src/lib/extension-host";
+import {
+  extensionStores,
+  reconcileStableExtension,
+  reviewHostExtension,
+  sendHostExtension,
+} from "../src/lib/extension-host";
 import { artifact, type Fixture, fixture } from "./fixtures/integration-store";
 
 vi.mock("@openmapx/core/server", async (original) => {
@@ -32,6 +37,7 @@ const confirmation = "a".repeat(64);
 const install = { id, action: "install", confirmation } as const;
 const update = { id, action: "update", confirmation } as const;
 const recover = () => executeExtensionChange({ id, action: "recover" });
+let observed = svc;
 let f: Fixture, infra: string, secret: string, installed: string | null, running: boolean;
 // These process-edge faults end the writer. Stand in for the operator's
 // explicit lease resolution so the next call can enter with a fresh owner.
@@ -73,6 +79,7 @@ vi.mock("../src/commands/backup-restore-instance", async (original) => ({
   restoreExtensionRoleHelper: () => ({ run: effects.role }),
 }));
 vi.mock("../src/lib/extension-host", () => ({
+  reconcileStableExtension: vi.fn(),
   reviewHostExtension: vi.fn(),
   extensionStores: vi.fn(),
   sendHostExtension: vi.fn(),
@@ -84,7 +91,15 @@ vi.mock("../src/lib/docker", async (original) => ({
   pulledImageIds: async () => ({}),
   dockerCompose: async () => ({
     exitCode: 0,
-    stdout: JSON.stringify({ services: { [svc]: { image: "local" } } }),
+    stdout: JSON.stringify({
+      services: {
+        [svc]: { image: "local" },
+        "other-service": {
+          image: "other",
+          depends_on: { [svc]: { condition: "service_started" } },
+        },
+      },
+    }),
   }),
   dockerComposeStream: effects.up,
 }));
@@ -125,7 +140,7 @@ vi.mock("../src/lib/host-converge", () => ({
 vi.mock("../src/release-helper/plan", () => ({ stackContainers: async () => inventory() }));
 vi.mock("../src/release-helper/render", () => ({
   inspectListedContainers: async () =>
-    running ? [JSON.stringify({ service: svc, state: "running", health: "healthy" })] : [],
+    running ? [JSON.stringify({ service: observed, state: "running", health: "healthy" })] : [],
   helperDocker: async (args: string[]) => {
     if (args[1] === "ls") return effects.listed();
     if (args[1] === "rm") running = false;
@@ -136,7 +151,7 @@ function inventory() {
   return running
     ? [
         {
-          serviceId: svc,
+          serviceId: observed,
           imageId: "image",
           state: "running",
           containerId: "c".repeat(64),
@@ -148,7 +163,17 @@ function inventory() {
 
 const git = (...args: string[]) =>
   execFileSync("git", args, { cwd: join(f.root, "git"), encoding: "utf8" }).trim();
-async function offer(version: string, role = false) {
+const provider = { id, svc, client, repo };
+async function offer(version: string, role = false, dependent?: "selection" | "compose") {
+  const { id, svc, client, repo } = dependent
+    ? {
+        id: "other-extension",
+        svc: "other-service",
+        client: "other-client",
+        repo: "https://github.com/example/other",
+      }
+    : provider;
+  observed = svc;
   const src = join(f.root, "git");
   const manifest = {
     id: svc,
@@ -156,7 +181,9 @@ async function offer(version: string, role = false) {
     platform: "1.0",
     version,
     quality: "community" as const,
+    ...(dependent === "selection" ? { selectionDependencies: [provider.svc] } : {}),
     container: {
+      ...(dependent === "compose" ? { dependsOn: [{ service: provider.svc }] } : {}),
       image: "registry.example.test/sample",
       tag: version,
       digest: `sha256:${"a".repeat(64)}`,
@@ -194,7 +221,7 @@ async function offer(version: string, role = false) {
     version,
   );
   const commit = git("rev-parse", "HEAD");
-  const pin = await artifact(f, client, { description: version });
+  const pin = await artifact(f, client, { description: version, password: true });
   const extension: services.ExtensionDecision["manifest"] = {
     id,
     name: id,
@@ -296,10 +323,12 @@ beforeEach(async () => {
     services.writeExtensionRecord(infra, record);
   });
   vi.mocked(sendHostExtension).mockImplementation(async (request) => {
+    // The same lock covers an instance dump, its record archive and the private kit.
+    expect(existsSync(services.backupStoreLockPath(infra))).toBe(true);
     if (request.action === "preflight")
       return { outcome: "admitted", claims: [{ kind: "extension", name: id, source: repo }] };
     if (request.action !== "reconcile") throw Error();
-    const live = read();
+    const live = services.readExtensionRecord(infra, request.target.id);
     if (!live || live.next.transactionId !== request.target.transactionId) throw Error("stale");
     expect(request.target.deltas.every((d) => d.key === "zone")).toBe(true);
     installed = live.next.state === "retained" ? null : live.next.manifest.version;
@@ -341,8 +370,13 @@ it("installs pinned files, updates once, changes private settings, retains, rein
   expect(readFileSync(join(infra, ".env"), "utf8")).not.toContain("private-test-value");
   await executeExtensionChange({ id, action: "remove" });
   expect(read()?.next.state).toBe("retained");
+  const kept = read();
+  if (!kept?.next.retainedClaims) throw Error("No retained names");
+  kept.next.retainedClaims.push({ kind: "integration", name: "former-client", source: repo });
+  services.writeExtensionRecord(infra, kept);
   expect(existsSync(join(services.agentStatePaths(infra).customIntegrations, client))).toBe(false);
   await executeExtensionChange(install);
+  expect(read()?.next.retainedClaims).toEqual(kept.next.retainedClaims);
   expect(
     services.readAppliedConfiguration(infra).serviceSecrets.find((s) => s.serviceId === svc)?.values
       .TOKEN,
@@ -416,6 +450,14 @@ it.each(["repository", "integration", "selection", "started"] as const)(
   },
   60000,
 );
+
+it("reconciles the stable host decision again without preparing a new change", async () => {
+  await executeExtensionChange(install);
+  const stable = read();
+  await recover();
+  expect(reconcileStableExtension).toHaveBeenCalledWith(expect.any(String), stable?.next);
+  expect(read()).toEqual(stable);
+});
 
 it.each(["published", "commit", "settled"] as const)(
   "finishes a published update after interruption at %s",
@@ -678,6 +720,31 @@ it.each([true, false])(
   60000,
 );
 
+it("does not give a kept generated secret to a new recipient on reinstall", async () => {
+  const review = vi.mocked(reviewHostExtension).getMockImplementation();
+  if (!review) throw Error();
+  function offerKey(target: string) {
+    vi.mocked(reviewHostExtension).mockImplementationOnce(async (...args) => {
+      if (!review) throw Error();
+      const result = await review(...args);
+      const token = result.resolved.manifest.config?.find((c) => c.key === "token");
+      if (!token) throw Error();
+      token.generated = true;
+      token.targets = [{ component: `service:${svc}`, key: target }];
+      return result;
+    });
+  }
+  offerKey("TOKEN");
+  await executeExtensionChange(install);
+  await executeExtensionChange({ id, action: "remove" });
+  const kept = read();
+  await offer("2.0.0");
+  offerKey("OTHER_TOKEN");
+  await expect(executeExtensionChange(install)).rejects.toThrow(/original recipients.*purge/);
+  expect(read()).toEqual(kept);
+  expect(running).toBe(false);
+});
+
 it("keeps a generated service key through a dropped declaration and a later reintroduction", async () => {
   const generated = () => {
     const review = vi.mocked(reviewHostExtension).getMockImplementation();
@@ -711,11 +778,13 @@ it("keeps a generated service key through a dropped declaration and a later rein
   expect(token()).toBeUndefined();
   expect(read()?.next.dormantGenerated).toEqual(["token"]);
   await offer("2.1.0");
-  await executeExtensionChange(update);
+  await expect(executeExtensionChange(update)).rejects.toThrow(/dormant.*original.*purge/);
   expect(token()).toBeUndefined();
   expect(read()?.next.dormantGenerated).toEqual(["token"]);
-  await executeExtensionChange({ id, action: "settings", setFile: [`token=${secret}`] });
-  expect(token()).toBe("private-test-value");
+  await expect(
+    executeExtensionChange({ id, action: "settings", setFile: [`token=${secret}`] }),
+  ).rejects.toThrow();
+  expect(token()).toBeUndefined();
   expect(read()?.next.dormantGenerated).toEqual(["token"]);
   await offer("3.0.0");
   generated();
@@ -857,6 +926,33 @@ it("refuses a replayed purge if erasures appeared or a checkout was replaced", a
   await recover();
   await recover();
   expect(read()).toBeNull();
+}, 60000);
+
+it("keeps every private transaction byte intact when recovery is refused without a parent", async () => {
+  await executeExtensionChange({ ...install, setFile: [`token=${secret}`] });
+  const old = read()?.next;
+  if (!old?.settingsRef) throw Error();
+  services.writeExtensionValues(
+    infra,
+    old.manifest,
+    `txn1_${"2".repeat(24)}`,
+    services.readExtensionValues(infra, old),
+  );
+  const directory = join(infra, "state/extension-settings", id);
+  const snapshot = () =>
+    readdirSync(directory)
+      .sort()
+      .map((file) => [file, readFileSync(join(directory, file))]);
+  const before = snapshot();
+  expect(before).toHaveLength(2);
+  rmSync(join(services.agentStatePaths(infra).extensions, `${id}.json`));
+  vi.mocked(sendHostExtension).mockRejectedValueOnce(Error("reinstall"));
+  await expect(recover()).rejects.toThrow("reinstall");
+  expect(sendHostExtension).toHaveBeenLastCalledWith({
+    action: "preflight",
+    target: { id, operation: "recover" },
+  });
+  expect(snapshot()).toEqual(before);
 }, 60000);
 
 it("sweeps interrupted private staging while preserving the live transaction", async () => {
@@ -1002,16 +1098,15 @@ it("refuses a PostgreSQL engine hold before starting an extension", async () => 
   expect(read()).toBeNull();
 }, 60000);
 
-it("rechecks the full integration constraints on a transferred setting", async () => {
-  await executeExtensionChange(install);
+it("rechecks the integration constraints of a stored mixed setting", async () => {
+  await executeExtensionChange({ ...install, set: ["zone=eu"] });
   const old = read();
   await offer("2.0.0");
   const review = vi.mocked(reviewHostExtension).getMockImplementation();
   if (!review) throw Error();
   vi.mocked(reviewHostExtension).mockImplementationOnce(async (...args) => ({
     ...(await review(...args)),
-    schemas: new Map([[client, { configSchema: { properties: { region: { enum: ["eu"] } } } }]]),
-    transfers: [{ key: "zone", value: "obsolete" }],
+    schemas: new Map([[client, { configSchema: { properties: { region: { enum: ["us"] } } } }]]),
   }));
   await expect(executeExtensionChange(update)).rejects.toThrow(/Invalid extension setting/);
   expect(read()).toEqual(old);
@@ -1059,6 +1154,16 @@ it("never delivers a dormant generated secret to SQL or to another source", asyn
   await executeExtensionChange(install);
   await offer("2.0.0");
   change("ordinary");
+  await expect(executeExtensionChange(update)).rejects.toThrow(/dormant/);
+  const review = vi.mocked(reviewHostExtension).getMockImplementation();
+  if (!review) throw Error();
+  vi.mocked(reviewHostExtension).mockImplementationOnce(async (...args) => {
+    const result = await review(...args);
+    result.resolved.manifest.config = result.resolved.manifest.config?.filter(
+      (c) => c.key !== "token",
+    );
+    return result;
+  });
   await executeExtensionChange(update);
   expect(read()?.next.dormantGenerated).toEqual(["token"]);
   const prior = read();
@@ -1071,7 +1176,7 @@ it("never delivers a dormant generated secret to SQL or to another source", asyn
   );
   await offer("3.0.0");
   change("foreign");
-  await expect(executeExtensionChange(update)).rejects.toThrow(/another source/);
+  await expect(executeExtensionChange(update)).rejects.toThrow(/same source/);
   change("mixed");
   await expect(executeExtensionChange(update)).rejects.toThrow(/dormant/);
   expect(read()).toEqual(prior);
@@ -1104,7 +1209,7 @@ it("takes over a denied update's fence and refreshes the last settled consumer",
   await expect(recover()).rejects.toThrow(/control resolve/);
   expect(read()?.pending?.fence?.phase).toBe("prepared");
   vi.mocked(sendHostExtension).mockRejectedValueOnce(Error("denied"));
-  await expect(recover()).rejects.toThrow(/denied.*disable/);
+  await expect(recover()).rejects.toThrow(/disable.*denied/);
   await executeExtensionChange({ id, action: "disable" });
   expect(effects.settle).toHaveBeenCalledWith(expect.objectContaining({ outcome: "contained" }));
   expect(live).toBe(services.currentConfigurationGeneration(infra));
@@ -1126,7 +1231,7 @@ it("forces recreation for unchanged service images and rotated secret mount cont
   await executeExtensionChange({ ...install, setFile: [`token=${secret}`] });
   const review = vi.mocked(reviewHostExtension).getMockImplementation();
   if (!review) throw Error();
-  const prior = await review({ id }, true);
+  const prior = await review({ id });
   await offer("2.0.0");
   const updated = vi.mocked(reviewHostExtension).getMockImplementation();
   if (!updated) throw Error();
@@ -1163,7 +1268,7 @@ it("stops a published purge before deleting a replacement or a newly admitted na
         ? listed
         : args[1] === "inspect"
           ? args[3]?.includes("CreatedAt")
-            ? created + " " + labels
+            ? `${created} ${labels}`
             : labels
           : "",
     stderr: "",
@@ -1183,3 +1288,135 @@ it("stops a published purge before deleting a replacement or a newly admitted na
   expect(effects.docker.mock.calls.some(([, args]) => args[1] === "rm")).toBe(false);
   expect(read()?.pending?.action).toBe("purge");
 }, 60000);
+
+it.each(["selection", "compose"] as const)(
+  "requires explicit deselection after a denied update with a %s dependency",
+  async (dependency) => {
+    const { disableSelectedServices, enableSelectedServices } = await import(
+      "../src/lib/service-selection"
+    );
+    await executeExtensionChange(install);
+    installed = null;
+    running = false;
+    await offer("1.0.1", false, dependency);
+    await executeExtensionChange({ ...install, id: "other-extension" });
+    installed = "1.0.0";
+    await offer("2.0.0");
+    const baseline = read();
+    for (const action of ["disable", "remove"] as const) {
+      await expect(executeExtensionChange({ id, action })).rejects.toThrow(
+        "openmapx services disable other-service",
+      );
+      expect(read()).toEqual(baseline);
+      expect(running).toBe(true);
+    }
+    // An operator-selected root also pulls the provider in transitively.
+    const path = join(f.root, "services/alpha/service.json");
+    writeFileSync(
+      path,
+      JSON.stringify({
+        ...JSON.parse(readFileSync(path, "utf8")),
+        selectionDependencies: ["other-service"],
+      }),
+    );
+    vi.mocked(sendHostExtension).mockRejectedValueOnce(Error("critical advisory"));
+    await expect(executeExtensionChange(update)).rejects.toThrow(/critical advisory/);
+    const disable = { id, action: "disable" } as const;
+    await expect(executeExtensionChange(disable)).rejects.toThrow(
+      "openmapx ext disable sample-maps --deselect other-service",
+    );
+    expect(running).toBe(false);
+    await expect(recover()).rejects.toThrow("openmapx ext disable sample-maps --deselect alpha");
+    await expect(disableSelectedServices(["alpha"])).rejects.toThrow(/recovery/);
+    await expect(enableSelectedServices(["unrelated"])).rejects.toThrow(/recovery/);
+    await expect(executeExtensionChange({ id: "unrelated", action: "disable" })).rejects.toThrow(
+      /pending/,
+    );
+    await expect(
+      executeExtensionChange({ ...disable, deselect: ["other-service", "unrelated"] }),
+    ).rejects.toThrow(/listed blocking root/);
+    expect(read()?.pending?.deselectedRoots).toBeUndefined();
+    await expect(
+      executeExtensionChange({ ...disable, deselect: ["other-service"] }),
+    ).rejects.toThrow("openmapx ext disable sample-maps --deselect alpha");
+    expect(read()?.pending?.deselectedRoots).toEqual(["other-service"]);
+    expect(services.readDesiredSelection(infra).roots).toContain("alpha");
+    effects.links.mockRejectedValueOnce(killed());
+    await expect(executeExtensionChange({ ...disable, deselect: ["alpha"] })).rejects.toThrow(
+      /resolve/,
+    );
+    await recover();
+    await recover();
+    expect(read()).toMatchObject({ pending: null, next: { state: "disabled" } });
+    expect(services.readDesiredSelection(infra).roots).toEqual([]);
+  },
+  60000,
+);
+
+it.each(["retry", "follow-up", "added recipient"])(
+  "binds an interrupted generated key to the original recipients on %s",
+  async (scenario) => {
+    await executeExtensionChange(install);
+    function generate(mixed: boolean, reverse = false) {
+      const review = vi.mocked(reviewHostExtension).getMockImplementation();
+      if (!review) throw Error();
+      vi.mocked(reviewHostExtension).mockImplementationOnce(async (...args) => {
+        const result = await review(...args);
+        const token = result.resolved.manifest.config?.find((c) => c.key === "token");
+        if (!token) throw Error();
+        token.generated = true;
+        token.targets = [{ component: `service:${svc}`, key: "TOKEN" }];
+        if (mixed) token.targets.push({ component: `integration:${client}`, key: "password" });
+        if (reverse) token.targets.reverse();
+        return result;
+      });
+    }
+    await offer("2.0.0");
+    generate(scenario !== "added recipient");
+    const token = () =>
+      services.readAppliedConfiguration(infra).serviceSecrets.find((s) => s.serviceId === svc)
+        ?.values.TOKEN;
+    let used: unknown;
+    effects.up.mockImplementationOnce(async () => {
+      running = true;
+      used = token();
+      throw killed();
+    });
+    await expect(executeExtensionChange(update)).rejects.toThrow(/resolve/);
+    expect(used).toMatch(/^[a-f0-9]{64}$/);
+    await expect(recover()).rejects.toThrow(/undone/);
+    await recover();
+    const stable = read();
+    if (!stable) throw Error();
+    const hidden = services
+      .readExtensionValues(infra, stable.next, true)
+      .find((s) => "dormant" in s);
+    if (!hidden || !("dormant" in hidden)) throw Error();
+    expect(hidden.targets).toHaveLength(scenario === "added recipient" ? 1 : 2);
+    if (scenario !== "retry") await offer("2.0.1");
+    generate(true, scenario === "follow-up");
+    if (scenario === "added recipient") {
+      await expect(executeExtensionChange(update)).rejects.toThrow(
+        /stays dormant.*original.*purge/,
+      );
+      expect(read()).toEqual(stable);
+      expect(services.readExtensionValues(infra, stable.next, true)).toContainEqual(hidden);
+      await executeExtensionChange({ id, action: "remove" });
+      await executeExtensionChange({ id, action: "purge", confirmed: true });
+      expect(read()).toBeNull();
+      expect(readdirSync(join(infra, "state/extension-settings", id))).toEqual([]);
+      return;
+    }
+    vi.mocked(sendHostExtension).mockImplementationOnce(async (request) => {
+      if (request.action !== "reconcile") throw Error();
+      expect(request.target.deltas.filter((d) => d.key === "token")).toEqual([
+        { key: "token", sealed: hidden.sealed },
+      ]);
+      return { outcome: "reconciled" };
+    });
+    await executeExtensionChange(update);
+    expect(token()).toBe(used);
+    expect(read()?.next.dormantGenerated).toBeUndefined();
+  },
+  60000,
+);

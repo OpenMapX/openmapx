@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { join, sep } from "node:path";
 import { normalizeGrants } from "@openmapx/core/api-contracts";
-import type { OpsOperation, OpsResultFor } from "@openmapx/core/ops";
+
 import {
   assertAllowedGitUrl,
   services as coreServices,
@@ -25,9 +25,9 @@ import { boundedProblems, OpsAgentBusyError, retireChild, syncDirectory } from "
 import { readCommunityRepository } from "./read-community-repository";
 
 /**
- * The operations agent's community service repositories.
+ * The host's community service repositories.
  *
- * The agent is the only writer of its community store,
+ * The host CLI is the only writer of its community store,
  * `infra/docker/state/ops-agent/community`. Each repository is a
  * checkout of one exact commit in `<repository>/`, where the repository id is
  * the first 16 hex digits of the SHA-256 of its canonical URL, described by
@@ -162,7 +162,7 @@ export class CommunityRepositoryStore {
     chmodSync(this.community, 0o700);
   }
 
-  /** Records are the agent's own files, so they are read strictly. */
+  /** Records are the host's own files, so they are read strictly. */
   private readRecord(repository: string): RepositoryRecord | null {
     return readCommunityRepositoryRecord(this.community, repository, this.options.uid);
   }
@@ -228,7 +228,7 @@ export class CommunityRepositoryStore {
   }
 
   /**
-   * Only the extension that installed a repository may change it. The agent
+   * Only the extension that installed a repository may change it. The host CLI
    * never leaves a checkout without an owner record, so one placed by hand is
    * refused rather than adopted by whichever extension names its URL first.
    */
@@ -389,10 +389,10 @@ export class CommunityRepositoryStore {
   }
 
   async inspect(
-    operation: Extract<OpsOperation, { kind: "serviceRepository.inspect" }>,
+    operation: { url: string; ref?: string; serviceIds?: string[] },
     signal: AbortSignal,
     stagingRoot?: string,
-  ): Promise<OpsResultFor<"serviceRepository.inspect">> {
+  ) {
     const { canonical } = assertAllowedGitUrl(operation.url);
     const repository = communityRepositoryId(canonical);
     const staged = await this.stage(
@@ -436,10 +436,18 @@ export class CommunityRepositoryStore {
   }
 
   publish(
-    operation: Extract<OpsOperation, { kind: "serviceRepository.publish" }>,
+    operation: {
+      url: string;
+      commit: string;
+      ref?: string;
+      extensionId: string;
+      recovery: coreServices.CommunityRepositoryRecovery;
+      serviceIds: string[];
+      approvedGrants: RepositorySource["approvedGrants"];
+    },
     signal: AbortSignal,
     transactionId?: string,
-  ): Promise<OpsResultFor<"serviceRepository.publish">> {
+  ) {
     return this.serialize(async () => {
       if (transactionId !== undefined && !/^txn1_[a-f0-9]{24}$/.test(transactionId))
         throw Error("Invalid transaction id");
@@ -566,9 +574,11 @@ export class CommunityRepositoryStore {
     });
   }
 
-  settle(
-    operation: Extract<OpsOperation, { kind: "serviceRepository.settle" }>,
-  ): Promise<OpsResultFor<"serviceRepository.settle">> {
+  settle(operation: {
+    repository: string;
+    transactionId: string;
+    outcome: "commit" | "rollback" | "release";
+  }) {
     return this.serialize(async () => {
       const { repository, transactionId, outcome } = operation;
       const record = this.readRecord(repository);
@@ -600,12 +610,12 @@ export class CommunityRepositoryStore {
   }
 
   remove(
-    operation: Extract<OpsOperation, { kind: "serviceRepository.remove" }>,
+    operation: { repository: string; extensionId: string },
     signal: AbortSignal = AbortSignal.timeout(15_000),
     owned?: OwnedServiceResolver,
     expectedServiceIds?: readonly string[],
     retiredTransaction?: string,
-  ): Promise<OpsResultFor<"serviceRepository.remove">> {
+  ) {
     return this.serialize(async () => {
       const { repository, extensionId } = operation;
       const record = this.readRecord(repository);

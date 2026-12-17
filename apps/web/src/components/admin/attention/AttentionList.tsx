@@ -153,6 +153,7 @@ function AttentionRow({
                   sx={{ mt: 1, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
                 >
                   {detail}
+                  {item.code === "extension-incompatible" && <> {t("restartServeOnly")}</>}
                 </Typography>
               </Collapse>
             )}

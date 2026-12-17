@@ -33,7 +33,53 @@ function plannedRoots({ pending, next }: Intent) {
   const ids = new Set(next.manifest.services?.map((s) => s.service));
   return next.state === "enabled"
     ? [...new Set([...roots, ...pending.addedRoots])]
-    : roots.filter((s) => !ids.has(s));
+    : roots.filter((s) => !ids.has(s) && !pending.deselectedRoots?.includes(s));
+}
+
+export class ExtensionSelectionError extends Error {}
+
+/** Check the same transitive selection the render will use, one root at a time.
+ * Call under the generation writer, before any checkout is removed. */
+export function checkDependentRoots(
+  record: Intent,
+  registry: services.ServiceRegistry,
+  published: boolean,
+  deselect: string[] = [],
+) {
+  const { id, next, pending } = record;
+  const owned = next.manifest.services?.map((s) => s.service) ?? [];
+  const loaded = registry.list();
+  const blockers = pending.selectionBefore.roots.flatMap((root) => {
+    if (owned.includes(root)) return [];
+    const { enabledIds } = services.expandServiceSelection(loaded, [root]);
+    const required = owned.filter((s) => enabledIds.has(s));
+    return required.length ? [{ root, required, owner: registry.get(root)?.extension?.id }] : [];
+  });
+  if (deselect.length) {
+    if (
+      !published ||
+      pending.revision ||
+      deselect.some((root) => !blockers.some((b) => b.root === root))
+    )
+      throw new ExtensionSelectionError(
+        "Only a listed blocking root can be deselected during recovery.",
+      );
+    // Persist consent before changing selection so a lost reply needs no new input.
+    pending.deselectedRoots = [...new Set([...(pending.deselectedRoots ?? []), ...deselect])];
+    services.writeExtensionRecord(repoPaths().infraDir, record);
+  }
+  const remaining = blockers.filter((b) => !pending.deselectedRoots?.includes(b.root));
+  if (remaining.length)
+    throw new ExtensionSelectionError(
+      remaining
+        .map(({ root, required, owner }) => {
+          const command = published
+            ? `openmapx ext disable ${id} --deselect ${root}`
+            : `openmapx services disable ${root}`;
+          return `${root}${owner ? ` (${owner})` : ""} requires ${required.join(", ")}. Run ${command}.`;
+        })
+        .join(" "),
+    );
 }
 
 export async function renderExtension(record: Intent, signal: AbortSignal) {
@@ -46,7 +92,7 @@ export async function renderExtension(record: Intent, signal: AbortSignal) {
     async (writer) => {
       const live = selectedRootsForEdit();
       if (!equal(live, roots) && !equal(live, pending.selectionBefore.roots)) throw changed();
-      const applied = applyServiceSelection(registry, { explicitIds: roots });
+      applyServiceSelection(registry, { explicitIds: roots });
       const reachable = registry
         .list()
         .filter((s) => !s.isBuiltIn && s.manifest.requests?.reachableByPlatform);
@@ -86,7 +132,7 @@ export async function renderExtension(record: Intent, signal: AbortSignal) {
       const id = `cfg1_${randomBytes(32).toString("base64url")}`;
       pending.revision = id;
       services.writeExtensionRecord(infraDir, record);
-      if (!equal(live, roots)) writeServiceSelection({ selected: applied.requestedIds });
+      if (!equal(live, roots)) writeServiceSelection({ selected: roots });
       await renderComposeWithWriter(
         {
           revisionId: id,

@@ -1,14 +1,4 @@
-/**
- * The protocol has no release mutation: neither caller can name a release
- * download, finish or revert, and a prepared candidate cannot carry a release
- * selection or a converge into a configuration maintenance. Releases are
- * applied, finished and reverted by the host operator's CLI only.
- */
 import { describe, expect, it } from "vitest";
-import {
-  prepareConfigurationCandidate,
-  preparedConfigurationRecordSchema,
-} from "./configuration-preparation";
 import {
   OPS_KIND_POLICIES,
   OPS_OPERATION_KINDS,
@@ -39,53 +29,6 @@ function request(operation: unknown, extra: Record<string, unknown> = {}) {
     expiresAt: "2026-08-23T18:00:20.000Z",
     operation,
     ...extra,
-  };
-}
-
-const sourceRevision = "55555555-5555-4555-8555-555555555555";
-/** Render candidates cannot authorize release selection or convergence. */
-const FORGED_INTENTS = [
-  ["a release selection", { release: { releaseId: "1.2.0", manifestDigest: "a".repeat(64) } }],
-  ["a converge", { converge: true }],
-] as const;
-
-const payload = { domain: "maps.example.test", serviceConfigs: [], serviceSecrets: [] };
-const prepared = prepareConfigurationCandidate({
-  role: "api",
-  operationKey: "opk1_0123456789abcdef",
-  payload,
-  issuedAtMs: Date.parse("2026-08-24T08:00:00.000Z"),
-  nonce: "nonce_0123456789abcdef",
-  operationForRevision: (revisionId, payloadDigest) => ({
-    kind: "stack.render",
-    revisionId,
-    payloadDigest,
-    expectedCurrentRevisionId: null,
-    expectedSourceRevision: sourceRevision,
-    coordinatorMode: "ensure-running",
-  }),
-});
-function candidate(extra: Record<string, unknown> = {}) {
-  return {
-    version: 1,
-    candidateId: "22222222-2222-4222-8222-222222222222",
-    operationKey: "opk1_0123456789abcdef",
-    operation: prepared.operation,
-    sourceFingerprint: "a".repeat(64),
-    expectedSourceRevision: sourceRevision,
-    snapshot: prepared.snapshot,
-    payload,
-    privateOverlay: {},
-    apiJobId: "33333333-3333-4333-8333-333333333333",
-    actorId: "admin",
-    parentOperationKey: "opk1_0123456789abcdef",
-    parentFingerprint: "a".repeat(64),
-    parentDeadlineAt: 1,
-    affectedServiceIds: [],
-    apiFollowUp: "none",
-    ...extra,
-    maintenanceId: "11111111-1111-4111-8111-111111111111",
-    prepareOperationKey: "opk1_0123456789abcdeg",
   };
 }
 
@@ -121,29 +64,4 @@ describe("release mutations in the operations protocol", () => {
         );
     }
   });
-});
-
-describe("a disguised release or converge in a configuration candidate", () => {
-  it("keeps a render candidate", () => {
-    expect(preparedConfigurationRecordSchema.safeParse(candidate()).success).toBe(true);
-    const retain = { kind: "configuration.candidate.retain", record: candidate() };
-    expect(parseOpsRequest(request(retain), { role: "api" }).operation.kind).toBe(
-      "configuration.candidate.retain",
-    );
-  });
-
-  it.each(FORGED_INTENTS)(
-    "refuses %s in the intent, the record and the retain request",
-    (_name, extra) => {
-      const intent = { privatePlatformIntent: extra };
-      expect(preparedConfigurationRecordSchema.safeParse(candidate(intent)).success).toBe(false);
-      for (const role of ROLES)
-        expect(() =>
-          parseOpsRequest(
-            request({ kind: "configuration.candidate.retain", record: candidate(intent) }),
-            { role },
-          ),
-        ).toThrow(OpsContractError);
-    },
-  );
 });

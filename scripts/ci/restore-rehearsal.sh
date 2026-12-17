@@ -657,7 +657,6 @@ install_rehearsal_package() (
     args+=(--set-file "$key=$settings_dir/$index")
   done
 
-  prepare_agent_registry_access update-smoke-r1
   install_case_extension "$rehearsal_extension" "${args[@]}"
   [[ "$extension_id" == "$rehearsal_extension" ]] || fail "installed $extension_id, not $rehearsal_extension"
 )
@@ -797,34 +796,44 @@ apply_backup_schedule() {
   assert_backup_schedule "$1"
 }
 
-# The install commits its follow-up job before reporting success. On this fresh
-# host only the extension can have queued Data Manager Apply. An extension that
-# supplies no new endpoints needs no Apply. Check completed jobs for failure too.
-wait_for_extension_apply() {
-  local warning jobs job
-  # A failed enqueue leaves an attention item even when installation succeeds.
-  warning="$(platform_sql <<'SQL'
-SELECT EXISTS (
-  SELECT 1 FROM public.attention_item WHERE key = 'capability-consumer-apply:data-manager'
-);
+# Verify the installed files and inventory without printing private values.
+extension_snapshot() {
+  local state="$instance_dir/infra/docker/state" projection
+  projection="$(platform_sql <<SQL
+SELECT json_build_object(
+  'transactionId', last_operation_id, 'version', installed_version,
+  'integrations', (SELECT json_object_agg(id,last_transaction_id) FROM installed_integration),
+  'repositories', (SELECT json_object_agg(hash,last_transaction_id) FROM service_repository)
+) FROM installed_extension WHERE id='$rehearsal_extension' AND enabled;
 SQL
-  )" || fail "could not check Data Manager Apply warning"
-  case "$warning" in
-    t) fail "Data Manager Apply could not be queued" ;;
-    f) ;;
-    *) fail "unexpected result checking Data Manager Apply warning" ;;
-  esac
-  jobs="$(platform_sql <<'SQL'
-SELECT id FROM public.admin_job
-WHERE type = 'service.apply' AND payload->>'service' = 'data-manager'
-ORDER BY created_at;
-SQL
-  )" || fail "could not check Data Manager Apply jobs"
-  while IFS= read -r job; do
-    if [[ -n "$job" ]]; then
-      wait_for_job "$job" 900
-    fi
-  done <<<"$jobs"
+  )" || return 1
+  "${instance_runner[@]}" node - "$state" "$rehearsal_extension" "$projection" <<'JS'
+const {readFileSync}=require("node:fs");
+const {createHash}=require("node:crypto");
+const [state,id,sql]=process.argv.slice(2);
+const db=JSON.parse(sql);
+const store=state+"/ops-agent";
+const read=path=>JSON.parse(readFileSync(path,"utf8"));
+const hash=bytes=>createHash("sha256").update(bytes).digest("hex");
+const {next,pending}=read(store+"/extensions/"+id+".json");
+if(pending||next.state!=="enabled"||next.transactionId!==db.transactionId||
+   next.manifest.version!==db.version||!next.settingsRef) throw Error("Inconsistent extension projection");
+for(const kind of ["integrations","repositories"]) {
+  const repo=kind==="repositories";
+  for(const [key,pin] of Object.entries(next[kind])) {
+    const child=read(store+(repo?"/community/.repository-":"/integrations/")+key+".json");
+    const files=repo?child.manifests:child.files;
+    if(child.pending||child.extensionId!==id||pin.transactionId!==db[kind]?.[key]||
+       hash(JSON.stringify(files,["path","sha256"]))!==pin.digest) throw Error("Unverified child "+key);
+    for(const file of files) {
+      const filePath=store+(repo?"/community/":"/custom-integrations/")+key+"/"+file.path+(repo?"/service.json":"");
+      if(hash(readFileSync(filePath))!==file.sha256)throw Error("Changed child file "+key);
+    }
+  }
+}
+console.log(hash(JSON.stringify(next)));
+console.log(hash(readFileSync(state+"/extension-settings/"+id+"/"+next.settingsRef+".json")));
+JS
 }
 
 # The slot comes from date -u below. No API worker should serve it, even if
@@ -852,8 +861,7 @@ run_scheduled_backup() {
 }
 
 rehearsal_scheduled_backup() {
-  step "Wait for Data Manager to apply the extension's endpoints"
-  wait_for_extension_apply
+  extension_snapshot >"$work/extension-before" || fail "Could not verify the installed extension"
   step "Take the scheduled backup S and copy it"
   local slot_epoch slot job copy
   # The slot two minutes from now, with its date, which is tomorrow's when the
@@ -925,7 +933,6 @@ rehearsal_destroy_old_instance() {
   [[ -s "$removed_images" ]] || fail "the old instance ran no images"
 
   step "Destroy the old instance"
-  stop_registry_forwarder
   reset_compose_project
   sudo -n rm -rf -- "$old_dir"
   [[ -z "$(project_containers)" ]] || fail "containers of the old instance are left"
@@ -1145,7 +1152,21 @@ rehearsal_assert_restored() {
   [[ "$(sed -n 's/^DOCKER_GID=//p' "$new_dir/infra/docker/.env")" == "$(docker_socket_gid)" ]] ||
     fail "DOCKER_GID in .env is not the Docker socket's group"
 
-  step "Check the extension's role, data and services"
+  step "Check the extension's records, settings, role, data and services"
+  extension_snapshot >"$work/extension-after" || fail "Restored extension does not match the inventory"
+  cmp -s "$work/extension-before" "$work/extension-after" || fail "Extension decision or settings changed"
+  [[ "$(platform_sql <<<"SELECT count(*) FROM admin_job WHERE type LIKE 'extension.%' OR type='service.apply'")" == 0 ]] ||
+    fail "Restored obsolete extension jobs"
+  [[ "$(platform_sql <<<"SELECT starts_with(shobj_description(oid,'pg_authid'),'openmapx:extension=$rehearsal_extension;schemas=') FROM pg_roles WHERE rolname='$extension_role'")" == t ]] ||
+    fail "The database role lost its ownership marker"
+  # Use a fresh TCP login with the restored password on stdin.
+  node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1])).password)' \
+    "$new_dir/infra/docker/state/ops-agent/extension-database/$extension_role.json" |
+    docker exec -i "$(running_service_container postgis)" sh -ec '
+      read -r PGPASSWORD
+      export PGPASSWORD
+      exec psql -X -w -U "$1" -d openmapx -h 127.0.0.1 -Atc "SELECT current_user"
+    ' sh "$extension_role" | grep -Fxq "$extension_role" || fail "Restored extension login failed"
   [[ "$(installed_extension_field "$rehearsal_extension" enabled)" == true ]] ||
     fail "$rehearsal_extension is not installed and enabled"
   [[ "$(platform_sql <<<"SET ROLE $extension_role; SELECT string_agg(id || ':' || note, ',' ORDER BY id) FROM $extension_schema.rehearsal_marker;")" == "1:$marker,2:second row" ]] ||
@@ -1256,7 +1277,6 @@ rehearsal_exit() {
         timeout --kill-after=10 60 ${instance_runner[@]+"${instance_runner[@]}"} "$instance_launcher" control status) >&2 2>&1 || true
     fi
   fi
-  stop_registry_forwarder
   stop_loopback_registry
   docker rm --force "$registry_name" "$minio_name" >/dev/null 2>&1 || true
   reset_compose_project

@@ -37,7 +37,12 @@ it("refuses a new admission before any record while the control filesystem is ne
     serviceIds: ["osrm"],
   });
   try {
-    const operation = { kind: "service.remove" as const, serviceId: "osrm" },
+    const operation = {
+        tail: 1,
+        maxDurationSeconds: 30,
+        kind: "service.logs.follow" as const,
+        serviceId: "osrm",
+      },
       operationFingerprint = opsOperationFingerprint(operation),
       deadlineAt = Date.now() + 60_000,
       execution = {

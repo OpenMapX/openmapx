@@ -7,14 +7,10 @@ import {
   verifiedApiJobParentBinding,
   verifyApiJobParentExecution,
 } from "./execution-identity";
-import {
-  CONFIGURATION_MAINTENANCE_BUDGET_MS,
-  RELEASE_MAINTENANCE_BUDGET_MS,
-} from "./release-helper-records";
 
 const admittedAt = 1_000_000;
 const base = {
-  kind: "service.remove",
+  kind: "service.logs.follow",
   operationKey: "opk1_abcdefghijklmnop",
   operationFingerprint: "a".repeat(64),
   admittedAt,
@@ -43,7 +39,7 @@ describe("immutable execution admission", () => {
   });
   it("normalizes from original admission, body, deadline and parent, never today's clock", () => {
     const first = normalizeExecutionAdmission(base);
-    expect(first.deadlineAt).toBe(admittedAt + opsExecutionBudget("service.remove").processMs);
+    expect(first.deadlineAt).toBe(admittedAt + opsExecutionBudget("service.logs.follow").processMs);
     expect(normalizeExecutionAdmission(base)).toEqual(first);
     expect(
       normalizeExecutionAdmission({ ...base, requestedDeadlineAt: first.deadlineAt + 1 }),
@@ -101,29 +97,9 @@ describe("immutable execution admission", () => {
       }),
     ).toThrow();
   });
-  it("admits a 26-hour release root and pins the kind maximum", () => {
-    const h = 3_600_000;
-    // A lower value makes every later agent refuse a root an earlier agent admitted.
-    expect(opsExecutionMaximumMs("configurationMaintenance.prepare")).toBe(
-      RELEASE_MAINTENANCE_BUDGET_MS,
-    );
-    expect(
-      normalizeExecutionAdmission({
-        ...base,
-        kind: "configurationMaintenance.prepare",
-        admittedAt: 0,
-        requestedDeadlineAt: 26 * h,
-        deploymentBudgetMs: OPS_KIND_POLICIES["configurationMaintenance.prepare"].timeoutMs,
-      }).deadlineAt,
-    ).toBe(26 * h);
-    expect(
-      normalizeExecutionAdmission({
-        ...base,
-        kind: "configurationMaintenance.prepare",
-        admittedAt: 0,
-        requestedDeadlineAt: CONFIGURATION_MAINTENANCE_BUDGET_MS,
-      }).deadlineAt,
-    ).toBe(h);
+  it("keeps the host start budget without granting agent authority", () => {
+    expect(opsExecutionMaximumMs("service.start")).toBe(630000);
+    expect(OPS_KIND_POLICIES).not.toHaveProperty("service.start");
   });
   it("names no finish or revert root: the host operator's CLI finishes and reverts an update", () => {
     for (const kind of ["release.finish", "release.revert", "release.images.pull"])

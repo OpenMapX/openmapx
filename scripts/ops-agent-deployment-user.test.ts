@@ -1,5 +1,5 @@
 import { type ChildProcess, execFile, spawn } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import {
   chmodSync,
   closeSync,
@@ -19,20 +19,9 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
-import {
-  configurationApplyResultSchema,
-  createControlRootOperationKey,
-  OpsClient,
-  type OpsOperation,
-  type OpsOperationKind,
-  opsExecutionBudget,
-  prepareConfigurationCandidate,
-  type ReceivedOpsResultFor,
-  type TrustedConfigurationPayload,
-} from "@openmapx/core/ops";
+import { OpsClient } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { waitForOpsResult } from "../apps/api/src/services/ops-client";
 import {
   buildRuntimeBundle,
   RUNTIME_BUNDLES,
@@ -237,87 +226,14 @@ describe.skipIf(process.platform !== "linux" || !EXPECTED_UID)(
     }
 
     /** A timed local bearer root carrying a real sealed snapshot, not a fabricated API parent. */
-    function localRootIdentity(kind: OpsOperationKind) {
-      const requestedDeadlineAt = Date.now() + opsExecutionBudget(kind).processMs;
-      return {
-        operationKey: createControlRootOperationKey({
-          notAfter: requestedDeadlineAt,
-          nonce: randomBytes(16),
-        }),
-        execution: { requestedDeadlineAt },
-      };
-    }
-
-    async function executeLocalRoot<K extends OpsOperationKind>(
-      client: OpsClient,
-      operation: Extract<OpsOperation, { kind: K }>,
-      identity = localRootIdentity(operation.kind),
-      payload?: TrustedConfigurationPayload,
-    ): Promise<ReceivedOpsResultFor<K>> {
-      const submitted = await client.execute<K>(operation, { ...identity, payload });
-      if (submitted.execution === "sync") return submitted.value;
-      return waitForOpsResult<K>(client, operation.kind, submitted, {
-        execution: identity.execution,
-        observerDeadlineAt: identity.execution.requestedDeadlineAt,
-      });
-    }
-
-    /** A configuration apply as the API sends it: the payload in the request. */
-    async function submit(
-      target: string,
-      agent: { port: number; output: () => string },
-      name: string,
-    ) {
+    async function inspectSources(target: string, agent: { port: number }) {
       const infra = join(target, "infra", "docker");
       const tokenFile = join(infra, "secrets", "ops-agent-api-token");
       const client = new OpsClient({ baseUrl: `http://127.0.0.1:${agent.port}`, tokenFile });
-      const inspected = await client.execute({ kind: "configuration.sources.inspect" });
-      if (inspected.execution !== "sync") throw Error("Expected a synchronous source inspection");
-      const identity = localRootIdentity("stack.render");
-      const { operationKey } = identity;
       const before = services.currentConfigurationGeneration(infra);
-      const payload = {
-        domain: `${name}.example.test`,
-        serviceConfigs: [],
-        serviceSecrets: [],
-      };
-      const sealed = prepareConfigurationCandidate({
-        role: "api",
-        nonce: `nonce_${randomUUID().replaceAll("-", "")}`,
-        operationKey,
-        operationForRevision: (revisionId, payloadDigest) => ({
-          kind: "stack.render",
-          revisionId,
-          payloadDigest,
-          expectedCurrentRevisionId: before,
-          expectedSourceRevision: inspected.value.sourceRevision,
-          coordinatorMode: "require-running",
-        }),
-        payload,
-      });
-      const submitted = await executeLocalRoot(client, sealed.operation, identity, payload).catch(
-        (reason: unknown) => {
-          throw Error(`${String(reason)}\n${agent.output()}`);
-        },
-      );
-      const result = configurationApplyResultSchema.parse(submitted);
-      if (result.outcome === "committed")
-        expect(result.revisionId).toBe(sealed.operation.revisionId);
-      return result;
-    }
-
-    async function expectCommitted(
-      target: string,
-      agent: { port: number; output: () => string },
-      name: string,
-    ) {
-      const infra = join(target, "infra", "docker");
-      const before = services.currentConfigurationGeneration(infra);
-      const result = await submit(target, agent, name);
-      expect(result, `${JSON.stringify(result)}\n${agent.output()}`).toMatchObject({
-        outcome: "committed",
-      });
-      expect(services.currentConfigurationGeneration(infra)).not.toBe(before);
+      const result = await client.execute({ kind: "configuration.sources.inspect" });
+      expect(result).toMatchObject({ execution: "sync", value: { revisionId: before } });
+      expect(services.currentConfigurationGeneration(infra)).toBe(before);
     }
 
     function expectDeploymentUser(target: string) {
@@ -344,14 +260,14 @@ describe.skipIf(process.platform !== "linux" || !EXPECTED_UID)(
       const written = envFileState(target, true);
       const agent = await startAgent(target);
       expect(agent.output()).not.toContain("sets no UID");
-      await expectCommitted(target, agent, "host-update");
+      await inspectSources(target, agent);
       expect(envFileState(target)).toEqual(written);
       // The agent's fixed CLI renders with it too, and leaves .env as it was.
       await agentCli(target, "compose", "render");
       expect(envFileState(target)).toEqual(written);
     }, 180_000);
 
-    it("is never written by the new agent after a panel self-update: it refuses until the host's render", async () => {
+    it("is never written by the new agent after an update: it refuses until the host's render", async () => {
       const target = await checkout();
       // A rendered generation, and an .env without UID/GID.
       await hostCli(target, "compose", "render");
@@ -366,16 +282,13 @@ describe.skipIf(process.platform !== "linux" || !EXPECTED_UID)(
       const agent = await startAgent(target);
       expect(agent.output()).toContain(HOST_RENDER_NEEDED);
       expect(envFileState(target)).toEqual(unset);
-      // The admin panel's apply and the agent's fixed CLI render both refuse.
-      const refused = await submit(target, agent, "self-update");
-      expect(refused, agent.output()).toMatchObject({ outcome: "not_committed" });
       await expect(agentCli(target, "compose", "render")).rejects.toThrow(HOST_RENDER_NEEDED);
       expect(envFileState(target)).toEqual(unset);
       expect(services.currentConfigurationGeneration(infra)).toBe(before);
-      // The host's render writes them; the running agent then commits.
+      // The host's render writes them; the running agent can inspect the configuration.
       await hostCli(target, "compose", "render");
       expectDeploymentUser(target);
-      await expectCommitted(target, agent, "after-host-render");
+      await inspectSources(target, agent);
     }, 180_000);
   },
 );

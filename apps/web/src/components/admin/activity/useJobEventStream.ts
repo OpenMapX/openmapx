@@ -7,7 +7,6 @@ import {
   adminJobStreamEventSchemas,
 } from "@openmapx/core/api-contracts";
 import { useEffect, useReducer } from "react";
-import { pendingRecovery } from "./JobRecoveryRetry";
 
 export type JobStreamConnection = "connecting" | "live" | "reconnecting" | "polling" | "closed";
 
@@ -55,10 +54,7 @@ export function reduceJobEvent(
       // revoke it, but carries no indication that a host job became cancelable.
       return {
         ...next,
-        cancelable:
-          state.cancelable &&
-          CANCELABLE_STATUSES.has(update.status) &&
-          pendingRecovery(next) === null,
+        cancelable: state.cancelable && CANCELABLE_STATUSES.has(update.status),
       };
     }
     case "end": {

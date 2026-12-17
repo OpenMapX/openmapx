@@ -285,20 +285,19 @@ describe("integrations install without the operations agent", () => {
           ...baseManifest,
           id: "from-operator",
         });
-      const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const prior = process.exitCode;
       vi.spyOn(console, "log").mockImplementation(() => undefined);
-      vi.spyOn(process, "exit").mockImplementation(() => {
-        throw Error("refused");
-      });
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
       const program = new Command();
       registerIntegrationsCommands(program);
-      await expect(
-        program.parseAsync(
+      try {
+        await program.parseAsync(
           ["integrations", action, action === "install" ? "integration" : "from-operator"],
           { from: "user" },
-        ),
-      ).rejects.toThrow("refused");
-      expect(err.mock.calls.flat().join(" ")).toMatch(/operations agent/i);
+        );
+      } finally {
+        process.exitCode = prior;
+      }
       expect(existsSync(join(tmp, "custom_integrations", "from-operator", "manifest.json"))).toBe(
         action === "remove",
       );
@@ -343,9 +342,15 @@ describe("integrations install without the operations agent", () => {
     program.exitOverride();
     registerIntegrationsCommands(program);
     await program.parseAsync(["integrations", "install", "src-int"], { from: "user" });
-    expect(existsSync(join(tmp, "custom_integrations", "from-operator", "manifest.json"))).toBe(
-      true,
-    );
+    expect(
+      existsSync(
+        join(
+          services.agentStatePaths(join(tmp, "infra/docker")).customIntegrations,
+          "from-operator",
+          "manifest.json",
+        ),
+      ),
+    ).toBe(true);
   });
 });
 

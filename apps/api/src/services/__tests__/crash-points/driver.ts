@@ -47,10 +47,8 @@ import { constants as osConstants, tmpdir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  canonicalJson,
   createControlRootOperationKey,
   OPS_PROTOCOL_VERSION,
-  type OpsJobStatus,
   RELEASE_HELPER_IMAGE_LABEL,
   type ReleaseUpdateRecord,
 } from "@openmapx/core/ops";
@@ -72,12 +70,7 @@ import {
   ROLE_SERVICES,
 } from "./support/engine";
 import { copyKeptEvidence } from "./support/evidence";
-import {
-  FaultProxy,
-  type HeldRequest,
-  type ProxiedRequest,
-  type ReplyMatch,
-} from "./support/fault-proxy";
+import { FaultProxy, type ProxiedRequest } from "./support/fault-proxy";
 import { commandLaunchers, reportedApply } from "./support/launchers";
 import { runReleaseFence } from "./support/release-fence";
 import {
@@ -287,17 +280,6 @@ export interface HeldLease {
   operationKey: string;
   targets: string[];
   state: string;
-}
-
-export interface JobView {
-  id: string;
-  status: string;
-  error?: string;
-  errorCode?: string;
-  /** The outcome an update job ended with (`committed`, `contained`,
-   * `rolled_back`, `partial`, `unknown`), as its result names it. */
-  outcome?: string;
-  terminal: boolean;
 }
 
 export interface DockerMatch {
@@ -520,6 +502,30 @@ export class CrashHost {
     if (!docker) throw new Error("The Docker CLI with Compose is required");
     this.engine = new FakeDockerEngine({
       realDocker: docker,
+      execExtension: async (container, deadline, input) => {
+        const child = launchContained({
+          name: `host-extension-${Date.now()}`,
+          workDir: this.workDir,
+          argv: [
+            process.execPath,
+            "--max-old-space-size=384",
+            "--import",
+            TSX,
+            join(REPO, "apps/api/src/extension-host.ts"),
+          ],
+          env: {
+            ...this.roleEnvironment("api", container),
+            OPENMAPX_EXTENSION_DEADLINE_AT: deadline,
+          },
+          binds: this.binds(container),
+          ...this.identity(container),
+          cwd: join(REPO, "apps/api"),
+          input,
+        });
+        await child.started;
+        const { code } = await child.exited;
+        return { code: code ?? 1, stdout: child.stdout(), stderr: child.stderr() };
+      },
       startRole: (service, container) => this.startRoleProcess(roleOf(service), container),
       stopRole: async (service) => this.stopRoleProcess(roleOf(service)),
       roleState: (service) => this.roleState(roleOf(service)),
@@ -1071,6 +1077,7 @@ export class CrashHost {
       env.DATABASE_URL = url.toString();
     }
     if (role === "api") {
+      env.OPENMAPX_ROOT_DIR = "/app";
       env.OPS_AGENT_URL = this.proxies["api->agent"].url;
       env.DATA_MANAGER_URL = this.proxies["api->dm"].url;
     } else if (role === "dm") {
@@ -1083,13 +1090,16 @@ export class CrashHost {
   }
 
   private binds(container: ContainerRecord): BindMount[] {
-    return container.Mounts.filter(
+    const mounts = container.Mounts.filter(
       (mount) => (mount.Type === "bind" || mount.Type === "volume") && mount.Source,
     ).map((mount) => ({
       source: mount.Source,
       target: mount.Destination,
       readOnly: !mount.RW,
     }));
+    if (container.service === "api")
+      mounts.push({ source: join(REPO, "services"), target: "/app/services", readOnly: true });
+    return mounts;
   }
 
   private identity(container: ContainerRecord) {
@@ -1272,7 +1282,7 @@ export class CrashHost {
     return { exited, kill: (signal: "SIGTERM" | "SIGKILL") => launched.kill(signal) };
   }
 
-  private async waitReady(roles: Role[], timeoutMs = 180_000) {
+  async waitReady(roles: Role[], timeoutMs = 180_000) {
     for (const role of roles) {
       await waitFor(
         async () => {
@@ -1296,7 +1306,23 @@ export class CrashHost {
     return `${existsSync(file) ? readFileSync(file, "utf8") : ""}${live}`;
   }
 
-  async extensionInterruption(step: "prepare" | "publish" | "recover") {
+  extensionRecord() {
+    return services.readExtensionRecord(this.infraDir, "test-interruption");
+  }
+  async extensionProjection() {
+    return this.queryDatabase(
+      "SELECT last_operation_id, installed_version, enabled::text FROM installed_extension WHERE id='test-interruption'",
+      {},
+    );
+  }
+  async extensionAuditCount() {
+    const rows = await this.queryDatabase(
+      "SELECT count(*) FROM admin_audit_log WHERE action='extension.disable' AND target_id='test-interruption'",
+      {},
+    );
+    return Number(rows[0]?.[0]);
+  }
+  async extensionInterruption(step: "prepare" | "publish" | "verify" | "disable" | "consumer") {
     return this.cli([step], { extensionFixture: true });
   }
 
@@ -1645,7 +1671,10 @@ export class CrashHost {
 
   /** Holds the first matching Docker invocation until released. `timeoutMs`
    * (180 s by default) bounds how long `entered` waits for it. */
-  blockDocker(match: DockerMatch, options: { skip?: number; timeoutMs?: number } = {}): HeldEffect {
+  blockDocker(
+    match: DockerMatch,
+    options: { skip?: number; timeoutMs?: number; after?: boolean } = {},
+  ): HeldEffect {
     const { timeoutMs = 180_000, ...holding } = options;
     const rule: FaultRule = this.engine.hold(
       (invocation) => matches(match, invocation, (args) => this.changes(args)),
@@ -2098,38 +2127,6 @@ export class CrashHost {
     this.engine.registryDown = down;
   }
 
-  dropReply(link: Link, match: ReplyMatch): Promise<ProxiedRequest> {
-    return this.proxies[link].dropReply(requestMatch(match));
-  }
-
-  /** Drop the admission reply but let the agent finish checking the live
-   * services before killing the API. Hold the fence request until then so
-   * the API cannot observe a finished preparation before it dies. */
-  async interruptMaintenancePrepare(): Promise<void> {
-    const lost = this.dropReply("api->agent", {
-      method: "POST",
-      path: /^\/v1\/operations$/,
-      kind: "configurationMaintenance.prepare",
-    });
-    const fence = this.holdRequest("agent->dm", {
-      method: "POST",
-      path: /\/configuration-maintenance\/prepare$/,
-    });
-    const [, request] = await Promise.all([lost, fence.entered]);
-    await this.kill("api");
-    fence.forward();
-    await this.waitUntil(
-      async () => request.status === 200,
-      60_000,
-      "the data-manager to confirm the prepared fence",
-    );
-  }
-
-  /** Keeps the next matching request on a link from its receiver until released. */
-  holdRequest(link: Link, match: ReplyMatch): HeldRequest {
-    return this.proxies[link].holdRequest(requestMatch(match));
-  }
-
   /** Kills every running helper container, as `docker kill` would. */
   async killHelpers(): Promise<number> {
     const running = [...this.helpers];
@@ -2153,11 +2150,6 @@ export class CrashHost {
     );
     for (const child of processes) killProcessGroup(child, "SIGKILL");
     await Promise.all([...launchers.map((launcher) => launcher.exited), ...ended]);
-  }
-
-  /** Cancels a job from the admin panel. */
-  async cancelJob(id: string): Promise<{ status: number; body: unknown }> {
-    return this.api("POST", `/api/admin/jobs/${id}/cancel`, {}, { fresh: true });
   }
 
   private readonly roleOverrides: Partial<Record<Role, Record<string, string>>> = {};
@@ -2456,51 +2448,6 @@ export class CrashHost {
 
   private clientCounter = 0;
 
-  /**
-   * Queues an Apply of data-manager as an extension change does when it
-   * changes what Data Manager consumes: the retained `service.apply` row,
-   * with the request digest the API records, which its job runner takes up.
-   */
-  async queueDataManagerApply(): Promise<string> {
-    const { userId } = await this.adminSession();
-    const payload = { service: "data-manager" };
-    const key = `crash-point-${randomUUID()}`;
-    const digest = createHash("sha256")
-      .update("openmapx-maintenance-request-v1\0")
-      .update(canonicalJson({ type: "service.apply", payload, actorId: userId }))
-      .digest("hex");
-    const database = postgres(this.databaseUrl, { max: 1, onnotice: () => {} });
-    try {
-      const [row] = await database<{ id: string }[]>`
-        INSERT INTO admin_job (type, status, created_by_user_id, payload)
-        VALUES ('service.apply', 'queued', ${userId},
-          ${database.json({ ...payload, _maintenanceRequest: { actorId: userId, key, digest } })})
-        RETURNING id`;
-      if (!row) throw new Error("The Data Manager Apply was not queued");
-      return row.id;
-    } finally {
-      await database.end({ timeout: 2 });
-    }
-  }
-
-  /** The agent operations the API submitted, as the agent admitted them. */
-  agentOperations(
-    kind?: string,
-  ): Array<{ kind: string; operationId: string; operationKey?: string }> {
-    const seen = new Map<string, { kind: string; operationId: string; operationKey?: string }>();
-    const kinds = kind ? requestKinds(kind) : undefined;
-    for (const entry of this.proxies["api->agent"].requests) {
-      if (entry.method !== "POST" || !entry.kind || !entry.operationId) continue;
-      if (kinds && !kinds.includes(entry.kind)) continue;
-      seen.set(entry.operationId, {
-        kind: entry.kind,
-        operationId: entry.operationId,
-        ...(entry.operationKey ? { operationKey: entry.operationKey } : {}),
-      });
-    }
-    return [...seen.values()];
-  }
-
   /** A request to the agent's operations contract, as the API makes it. */
   private agentRequest(method: string, path: string, body?: unknown) {
     return bearerRequest(
@@ -2543,55 +2490,6 @@ export class CrashHost {
     return { ...reply, ...(operationId ? { operationId } : {}) };
   }
 
-  /** The agent's account of one operation: its state, or why it has none. */
-  async operation(
-    operationId: string,
-  ): Promise<{ status: number; state?: string; errorClass?: string }> {
-    const response = await this.agentRequest("GET", `/v1/operations/${operationId}`);
-    // A status names a failed operation's class in its own `errorClass`; a
-    // refused read names its class in the error envelope.
-    const body = response.body as {
-      result?: Partial<Pick<OpsJobStatus, "state" | "errorClass">>;
-      error?: { class?: string };
-    };
-    const errorClass = body.result?.errorClass ?? body.error?.class;
-    return {
-      status: response.status,
-      ...(body.result?.state ? { state: body.result.state } : {}),
-      ...(errorClass ? { errorClass } : {}),
-    };
-  }
-
-  /** A job as the admin Activity view reports it. */
-  async job(id: string): Promise<JobView> {
-    const response = await this.api("GET", `/api/admin/jobs/${id}`);
-    if (response.status !== 200) throw new Error(`Job ${id} is unavailable: ${response.status}`);
-    const job = response.body as {
-      id: string;
-      status: string;
-      error?: string | null;
-      result?: {
-        errorCode?: string;
-        outcome?: unknown;
-        configuration?: { outcome?: unknown } | null;
-      } | null;
-      logs?: unknown;
-    };
-    this.lastJobs.set(id, job);
-    // A configuration change names its outcome in its configuration result.
-    const outcome = job.result?.outcome ?? job.result?.configuration?.outcome;
-    return {
-      id: job.id,
-      status: job.status,
-      ...(job.error ? { error: job.error } : {}),
-      ...(job.result?.errorCode ? { errorCode: job.result.errorCode } : {}),
-      ...(typeof outcome === "string" ? { outcome } : {}),
-      terminal: ["succeeded", "failed", "cancelled"].includes(job.status),
-    };
-  }
-
-  private readonly lastJobs = new Map<string, unknown>();
-
   /** Waits until an outward condition holds. */
   async waitUntil(probe: () => Promise<boolean>, timeoutMs: number, what: string): Promise<void> {
     await waitFor(async () => ((await probe()) ? true : undefined), {
@@ -2599,40 +2497,6 @@ export class CrashHost {
       intervalMs: 2000,
       what,
     });
-  }
-
-  /** The job once terminal, or as it stands when the wait ends: an update the
-   * system holds for the operator stays unfinished on purpose. */
-  async settledJob(id: string, timeoutMs: number): Promise<JobView> {
-    try {
-      return await this.waitForJob(id, { timeoutMs });
-    } catch {
-      return this.job(id);
-    }
-  }
-
-  async waitForJob(
-    id: string,
-    options: { timeoutMs?: number; until?: (job: JobView) => boolean } = {},
-  ): Promise<JobView> {
-    const until = options.until ?? ((job: JobView) => job.terminal);
-    try {
-      const job = await waitFor(
-        async () => {
-          const view = await this.job(id);
-          return until(view) ? view : undefined;
-        },
-        { timeoutMs: options.timeoutMs ?? JOB_WAIT_MS, what: `job ${id}`, intervalMs: 500 },
-      );
-      this.step(
-        `job ${id}: ${JSON.stringify(this.lastJobs.get(id)).slice(0, 8000)}\nunsupported docker: ${this.engine.unsupported.join("\n")}`,
-      );
-      return job;
-    } catch (error) {
-      throw new Error(
-        `${(error as Error).message}\nlast seen: ${JSON.stringify(this.lastJobs.get(id)).slice(0, 6000)}`,
-      );
-    }
   }
 
   /** Copies the host into a private staging directory, then keeps only what
@@ -2698,18 +2562,6 @@ export class CrashHost {
     if (process.env.OPENMAPX_CRASH_KEEP !== "1")
       rmSync(this.root, { recursive: true, force: true });
   }
-}
-
-/** The API requests that carry an effect a scenario names by its operation
- * kind. A maintenance's generation is the first step the agent runs inside
- * `configurationMaintenance.apply`, so the API's request that renders a
- * generation is either `stack.render` or that apply. */
-function requestKinds(kind: string): readonly string[] {
-  return kind === "stack.render" ? ["stack.render", "configurationMaintenance.apply"] : [kind];
-}
-
-function requestMatch(match: ReplyMatch): ReplyMatch {
-  return typeof match.kind === "string" ? { ...match, kind: requestKinds(match.kind) } : match;
 }
 
 let defaultEvidenceRoot: string | undefined;

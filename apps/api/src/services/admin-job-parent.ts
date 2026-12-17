@@ -1,7 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   apiJobChildAttemptSchema,
-  CONFIGURATION_MAINTENANCE_BUDGET_MS,
   canonicalJson,
   createControlRootOperationKey,
   type OpsOperation,
@@ -9,7 +8,6 @@ import {
   opsExecutionBudget,
   opsOperationFingerprint,
 } from "@openmapx/core/ops";
-import { HEALTH_WAIT_DEADLINE_MS } from "./extension-health-wait";
 import type { JobContext } from "./job-runner";
 import { createDurableOpsKey } from "./ops-client";
 
@@ -18,68 +16,12 @@ export { type ApiJobChildAttempt, apiJobChildAttemptSchema } from "@openmapx/cor
 import type { ApiJobChildAttempt } from "@openmapx/core/ops";
 
 function parentJobBudget(ctx: JobContext, kind: OpsOperationKind): number {
-  if (ctx.jobType === "extension.remove") return 24 * 60 * 60_000;
-  // Its payload names no manifest to size it from, and it pulls images.
-  if (ctx.jobType === "extension.enable") return 24 * 60 * 60_000;
-  if (ctx.jobType === "extension.disable" || ctx.jobType === "extension.purge") return 60 * 60_000;
-  if (ctx.jobType === "extension.install") {
-    const manifest = ctx.payload.manifest as
-      | { services?: unknown[]; integrations?: unknown[] }
-      | undefined;
-    const services = manifest?.services?.length ?? 0,
-      integrations = manifest?.integrations?.length ?? 0;
-    if (services > 256 || integrations > 256)
-      throw Error("Extension exceeds the bounded job capacity");
-    const serviceBudget = [
-      "serviceRepository.publish",
-      "serviceRepository.settle",
-      "service.pull",
-      "stack.render",
-      "generation-link",
-      "service.start",
-    ].reduce((sum, kind) => sum + opsExecutionBudget(kind).processMs, 60_000);
-    const integrationBudget =
-      opsExecutionBudget("catalogIntegration.publish").processMs +
-      opsExecutionBudget("catalogIntegration.settle").processMs;
-    // Once per install: the extension's database roles, the removal of its
-    // volumes and networks on a rollback, and the wait for healthy services.
-    const extensionBudget =
-      [
-        "extensionDatabase.provision",
-        "extensionDatabase.remove",
-        "extensionVolumes.remove",
-        "extensionNetworks.remove",
-      ].reduce((sum, kind) => sum + opsExecutionBudget(kind).processMs, 0) +
-      HEALTH_WAIT_DEADLINE_MS;
-    // Freeze once at the first admission. Child normalization and all recovered
-    // attempts still use their original shorter absolute deadlines.
-    return Math.min(
-      24 * 60 * 60_000,
-      120_000 +
-        extensionBudget +
-        Math.max(1, services) * serviceBudget +
-        integrations * integrationBudget,
-    );
-  }
-  // An update check resolves the release manifest, then inspects the running release.
   if (ctx.jobType === "system.update")
     return (
       opsExecutionBudget("release.resolve").processMs +
       opsExecutionBudget("release.inspect").processMs +
       60_000
     );
-  if (kind === "configurationMaintenance.prepare") return CONFIGURATION_MAINTENANCE_BUDGET_MS;
-  if (ctx.jobType === "service.apply") {
-    // Fixed current workflow: render, inspect, start the coordinator, await its
-    // one-minute readiness window, apply hardlinks, then recreate the service.
-    return [
-      "stack.render",
-      "configuration.hardlinks.inspect",
-      "service.start",
-      "generation-link",
-      "service.recreate",
-    ].reduce((sum, kind) => sum + opsExecutionBudget(kind).processMs, 60_000);
-  }
   return opsExecutionBudget(kind).processMs;
 }
 export interface ApiPreparedRoot {

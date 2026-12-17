@@ -242,7 +242,7 @@ describe("admin job cancellation", () => {
 
 it("observer abort without backend containment never publishes canceled", async () => {
   const controller = new AbortController();
-  jobRunner.register("service.apply", async () => {
+  jobRunner.register("data.operation.run", async () => {
     controller.abort();
     throw new DOMException("Aborted", "AbortError");
   });
@@ -256,7 +256,7 @@ it("observer abort without backend containment never publishes canceled", async 
       signal: AbortSignal,
     ): Promise<void>;
   };
-  await execute.executeJob("job-1", "service.apply", {}, null, {}, controller.signal);
+  await execute.executeJob("job-1", "data.operation.run", {}, null, {}, controller.signal);
   expect(database.updates).not.toContainEqual(expect.objectContaining({ status: "cancelled" }));
   const patch = new PgDialect().sqlToQuery(database.updates.at(-1)?.result as SQL);
   expect(firstJsonParam(patch)).toMatchObject({

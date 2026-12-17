@@ -610,10 +610,7 @@ export async function runCliServiceLifecycle(options: {
       await control.retainControlEffectReceipt(authority, {
         outcome: "committed",
         publication: "committed",
-        receipt:
-          options.action === "update"
-            ? { kind: "host-service-update", revisionId: verified.finalRevisionId }
-            : { kind: "ops-result", result: { changed: true } },
+        receipt: { kind: "host-service-update", revisionId: verified.finalRevisionId },
       });
       await control.settleArtifactTargetLeaseChild(
         lease,

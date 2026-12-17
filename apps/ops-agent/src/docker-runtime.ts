@@ -1,10 +1,5 @@
 import { spawn } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
-import { rememberExtensionMounts } from "@openmapx/cli/extension-resources";
-import {
-  assertArtifactTargetLeaseForward,
-  assertControlExecutionForward,
-} from "@openmapx/core/build-artifacts";
 import {
   OPS_MAX_EVENT_MESSAGE_BYTES,
   OPS_MAX_FOLLOW_LOG_EVENTS,
@@ -16,7 +11,6 @@ import {
   monitorPosixProcessGroup,
   services,
 } from "@openmapx/core/server";
-import { composeImageNeeds } from "./compose-images";
 import type { OwnedServiceResolver, OwnedServiceSnapshot } from "./owned-services";
 import { createBoundedProcessOutput, safeProcessDiagnostic } from "./process-output";
 import {
@@ -25,28 +19,9 @@ import {
   OpsExecutionFailure,
   type OpsRuntime,
 } from "./runtime";
-import { decideServiceAction, refusesServiceCreation } from "./service-action-policy";
-
-const containedProcessFailures = new WeakSet<object>();
-/** Only actual contained-process adapters mint this observation; it is not request authority. */
-function isContainedProcessFailure(error: unknown): boolean {
-  return typeof error === "object" && error !== null && containedProcessFailures.has(error);
-}
-const reportedProcessFailures = new WeakSet<object>();
-/** A Docker client cut off from the daemon cannot say how far its command got. */
-const LOST_DAEMON =
-  /Cannot connect to the Docker daemon|error during connect|connection reset by peer/i;
-/**
- * A command that ran to its own end and reported a failure with an exit code:
- * not killed, timed out or cancelled, nothing left running, and the Docker
- * daemon still answered it. Its outcome is known even though it failed.
- */
-export function isReportedProcessFailure(error: unknown): boolean {
-  return typeof error === "object" && error !== null && reportedProcessFailures.has(error);
-}
+import { decideServiceAction } from "./service-action-policy";
 
 const DEFAULT_TIMEOUT_MS = 120_000;
-const LIFECYCLE_TIMEOUT_MS = 10 * 60_000;
 const MAX_OUTPUT_BYTES = 1024 * 1024;
 const KILL_GRACE_MS = 2_000;
 
@@ -125,78 +100,6 @@ export interface StreamingProcessOptions {
    * the process fails with `runtime`.
    */
   captureStdout?: { maxBytes: number };
-}
-
-/** Adapts contained Docker processes without losing cancellation or timeout classification. */
-export function imagePullRunner(input: {
-  execFile?: DockerRuntimeOptions["execFile"];
-  signal: AbortSignal;
-  timeoutMs(): number;
-  emitLog?(stream: "stdout" | "stderr", message: string): void;
-}): services.PullRunner {
-  return async (args, options) => {
-    const signal = options.signal ?? input.signal;
-    signal.throwIfAborted();
-    const timeout = Math.min(input.timeoutMs(), options.timeoutMs ?? Number.POSITIVE_INFINITY);
-    if (timeout <= 0) throw new OpsExecutionFailure("timeout", {});
-    try {
-      if (!input.execFile && input.emitLog && args[1] === "pull") {
-        await runContainedStreamingProcess("docker", args, {
-          signal,
-          timeout,
-          env: options.env,
-          onLine: input.emitLog,
-          redact: safeProcessDiagnostic,
-        });
-        return { exitCode: 0, stderr: "" };
-      }
-      const result = await (input.execFile ?? runContainedProcess)("docker", args, {
-        signal,
-        timeout,
-        env: options.env,
-        maxBuffer: 1024 * 1024,
-      });
-      return { exitCode: 0, stderr: result.stderr };
-    } catch (error) {
-      if (signal.aborted) {
-        const stderr = (error as { stderr?: unknown })?.stderr;
-        const output = createBoundedProcessOutput({
-          onLine: () => {},
-          redact: safeProcessDiagnostic,
-        });
-        if (typeof stderr === "string") output.write("stderr", Buffer.from(stderr));
-        throw new OpsExecutionFailure("runtime", {
-          diagnostics: output.end(),
-        });
-      }
-      if (error instanceof OpsExecutionFailure) {
-        if (error.errorClass !== "runtime") throw error;
-        return {
-          exitCode: 1,
-          stderr: (error.failureResult.diagnostics?.tail ?? [])
-            .filter((line) => line.stream === "stderr")
-            .map((line) => line.message)
-            .join("\n"),
-        };
-      }
-      const failure = error as { killed?: unknown; code?: unknown; stderr?: unknown };
-      if (failure?.killed === true || failure?.code === "ETIMEDOUT")
-        throw new OpsExecutionFailure("timeout", { diagnostics: { tail: [], truncated: false } });
-      return {
-        exitCode: 1,
-        stderr:
-          typeof failure?.stderr === "string"
-            ? failure.stderr
-            : Buffer.isBuffer(failure?.stderr)
-              ? failure.stderr.toString("utf8")
-              : "",
-      };
-    }
-  };
-}
-
-export function imagePullEnvironment(): NodeJS.ProcessEnv {
-  return childEnvironment();
 }
 
 function childEnvironment(): NodeJS.ProcessEnv {
@@ -281,17 +184,6 @@ export async function runContainedStreamingProcess(
       exit.signal !== null
     ) {
       const error = new OpsExecutionFailure(timedOut ? "timeout" : "runtime", { diagnostics });
-      if (!exit.residualDescendants && !exit.containmentFailed) {
-        containedProcessFailures.add(error);
-        if (
-          !timedOut &&
-          !options.signal.aborted &&
-          !exit.spawnFailed &&
-          exit.signal === null &&
-          !diagnostics.tail.some((line) => LOST_DAEMON.test(line.message))
-        )
-          reportedProcessFailures.add(error);
-      }
       throw error;
     }
     return capture
@@ -417,8 +309,6 @@ function containedProcess(
         (exit.code !== 0 && !acceptExitCode)
       ) {
         const error = new Error("Contained process failed");
-        if (!exit.residualDescendants && !exit.containmentFailed)
-          containedProcessFailures.add(error);
         reject(error);
         return;
       }
@@ -593,56 +483,6 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
       maxBuffer: MAX_OUTPUT_BYTES,
       ...(args[0] === "compose" ? { env: services.composeEnvironment() } : {}),
     });
-  const ensureComposeCommands = async (
-    commands: readonly (readonly string[])[],
-    context: OpsExecutionContext,
-    timeout: number,
-  ) => {
-    if (!options.loadServices) throw new Error("Registered image sources are unavailable");
-    const loaded = await options.loadServices();
-    try {
-      await services.ensureImages(
-        commands.flatMap((args) => composeImageNeeds(args, loaded)),
-        {
-          infraDir: options.stack.infraDir,
-          env: imagePullEnvironment(),
-          signal: context.signal,
-          run: imagePullRunner({
-            execFile: options.execFile,
-            signal: context.signal,
-            timeoutMs: () => Math.min(timeout, context.execution.deadlineAt - Date.now()),
-            emitLog: context.emitLog,
-          }),
-        },
-      );
-    } catch (error) {
-      if (!(error instanceof services.ImagePullError)) throw error;
-      throw new OpsExecutionFailure("runtime", {
-        diagnostics: { tail: [{ stream: "stderr", message: error.message }], truncated: false },
-      });
-    }
-  };
-  const changed = async (
-    args: readonly string[],
-    context: OpsExecutionContext,
-    timeout = DEFAULT_TIMEOUT_MS,
-    imagesEnsured = false,
-  ) => {
-    if (!imagesEnsured && args[0] === "compose" && args.includes("up"))
-      await ensureComposeCommands([args], context, timeout);
-    const remaining = context.execution.deadlineAt - Date.now();
-    if (remaining <= 0 || context.signal.aborted) throw new OpsExecutionFailure("timeout", {});
-    if (options.execFile) await run(args, context.signal, Math.min(timeout, remaining));
-    else
-      await runContainedStreamingProcess("docker", args, {
-        signal: context.signal,
-        timeout: Math.min(timeout, remaining),
-        onLine: context.emitLog,
-        redact: safeProcessDiagnostic,
-        ...(args[0] === "compose" ? { env: services.composeEnvironment() } : {}),
-      });
-    return { changed: true } as const;
-  };
   const ownedTarget = async (
     serviceId: string,
     context: OpsExecutionContext,
@@ -687,247 +527,6 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
   runtime["stack.status"] = async (_operation, context) => {
     const result = await run([...composePrefix(), "ps", "--format", "json"], context.signal);
     return parseStackStatus(result.stdout);
-  };
-  const preparedCreation = async (
-    operation: { expectedConfigurationRevisionId: string; serviceId: string },
-    context: OpsExecutionContext,
-    // The Compose commands to run in order, given the generation's Compose
-    // configuration, which is read once and only when asked for.
-    commands: (configuration: () => Promise<unknown>) => Promise<string[][]> | string[][],
-  ) => {
-    // Nothing creates or starts containers while a restore-instance run is open.
-    services.assertNoRestoreInProgress(options.stack.infraDir);
-    // The executing agent cannot outlive replacing itself; the self-update
-    // handoff replaces these services from a helper container instead.
-    if (refusesServiceCreation(operation.serviceId)) throw new Error("Service action denied");
-    if (context.artifactLease) await assertArtifactTargetLeaseForward(context.artifactLease);
-    if (context.controlAuthority) await assertControlExecutionForward(context.controlAuthority);
-    try {
-      return await services.withConfigurationGenerationWriter(
-        options.stack.infraDir,
-        async () => {
-          const currentRevisionId = services.currentConfigurationGeneration(options.stack.infraDir);
-          if (operation.expectedConfigurationRevisionId !== currentRevisionId)
-            throw new OpsExecutionFailure("conflict", {
-              serviceLifecycle: {
-                expectedRevisionId: operation.expectedConfigurationRevisionId,
-                seedRevisionId: operation.expectedConfigurationRevisionId,
-                finalRevisionId: null,
-                phase: "failed",
-                commit: "seed_committed",
-                followUp: "not_started",
-                failure: {
-                  reason: "revision_conflict",
-                  failedServiceIds: [operation.serviceId],
-                },
-              },
-            });
-          let read: Promise<unknown> | undefined;
-          const configuration = () =>
-            (read ??= run(
-              [...composePrefix(), "config", "--format", "json"],
-              context.signal,
-              15000,
-            ).then((result) => JSON.parse(result.stdout) as unknown));
-          const list = await commands(configuration);
-          if (list.length === 0) throw Error("No Compose command to run");
-          // Direct DM Start is fixed --no-recreate; guarded DM recreation is
-          // checked by the actual frozen-step verifier before this adapter.
-          // All implicit coordinator creation stays outside this generic path.
-          if (
-            operation.serviceId !== "data-manager" &&
-            list.some((command) => !command.includes("--no-deps"))
-          ) {
-            if (
-              services
-                .composeCreationDependencyIds(await configuration(), [operation.serviceId])
-                .includes("data-manager")
-            )
-              throw Error("Coordinator maintenance required before service creation");
-          }
-          await ensureComposeCommands(list, context, LIFECYCLE_TIMEOUT_MS);
-          if (context.artifactLease) await assertArtifactTargetLeaseForward(context.artifactLease);
-          if (context.controlAuthority)
-            await assertControlExecutionForward(context.controlAuthority);
-          for (const [index, command] of list.entries()) {
-            if (index > 0) {
-              if (context.artifactLease)
-                await assertArtifactTargetLeaseForward(context.artifactLease);
-              if (context.controlAuthority)
-                await assertControlExecutionForward(context.controlAuthority);
-            }
-            try {
-              await changed(command, context, LIFECYCLE_TIMEOUT_MS, true);
-            } catch (error) {
-              const wait = command.indexOf("--wait-timeout");
-              if (wait >= 0)
-                context.emitLog(
-                  "stderr",
-                  `The dependencies ${command.slice(command.indexOf("--no-recreate") + 1).join(", ")} did not start or become healthy within ${command[wait + 1]} seconds; ${operation.serviceId} was not replaced`,
-                );
-              throw error;
-            }
-          }
-          return { changed: true } as const;
-        },
-        context.signal,
-      );
-    } catch (error) {
-      if (
-        error instanceof services.ConfigurationGenerationError &&
-        error.cause instanceof OpsExecutionFailure
-      )
-        throw error.cause;
-      if (
-        error instanceof services.ConfigurationGenerationError &&
-        error.result.outcome === "not_committed" &&
-        !error.result.cleanupFailed &&
-        isContainedProcessFailure(error.cause)
-      )
-        throw error.cause;
-      throw error;
-    }
-  };
-  // One service's start or recreate replaces no other service and never runs
-  // the target's old container. Compose would otherwise also replace each
-  // dependency whose configuration diverged, and stopping one that is this
-  // agent kills the command halfway. So only the target's dependencies are
-  // started first, as they are, and the target alone is then created or
-  // replaced. The dependencies keep the conditions the target declares: the
-  // ones it needs healthy are waited for, within a bound that ends before the
-  // deadline with a reported failure; the ones it needs started are not, so a
-  // one-shot dependency that already exited is enough, as it is for Compose.
-  const startDependencies = async (
-    serviceId: string,
-    configuration: () => Promise<unknown>,
-    context: OpsExecutionContext,
-  ) => {
-    const { healthy, started } = services.composeDependencyConditions(await configuration(), [
-      serviceId,
-    ]);
-    const seconds = services.composeDependencyWaitSeconds(
-      Math.min(LIFECYCLE_TIMEOUT_MS, context.execution.deadlineAt - Date.now()),
-    );
-    return [
-      ...(healthy.length
-        ? [
-            [
-              ...composePrefix(),
-              "up",
-              "-d",
-              "--wait",
-              "--wait-timeout",
-              String(seconds),
-              "--no-recreate",
-              ...healthy,
-            ],
-          ]
-        : []),
-      ...(started.length ? [[...composePrefix(), "up", "-d", "--no-recreate", ...started]] : []),
-    ];
-  };
-  runtime["service.start"] = (operation, context) =>
-    preparedCreation(operation, context, async (configuration) => [
-      ...(await startDependencies(operation.serviceId, configuration, context)),
-      // A direct Data Manager start never replaces the existing coordinator.
-      [
-        ...composePrefix(),
-        "up",
-        "-d",
-        ...(operation.serviceId === "data-manager" ? ["--no-recreate"] : []),
-        "--no-deps",
-        operation.serviceId,
-      ],
-    ]);
-  runtime["service.recreate"] = (operation, context) =>
-    preparedCreation(operation, context, async (configuration) => [
-      ...(await startDependencies(operation.serviceId, configuration, context)),
-      [...composePrefix(), "up", "-d", "--force-recreate", "--no-deps", operation.serviceId],
-    ]);
-  runtime["service.recreateIsolated"] = (operation, context) =>
-    preparedCreation(operation, context, () => [
-      [...composePrefix(), "up", "-d", "--force-recreate", "--no-deps", operation.serviceId],
-    ]);
-  runtime["service.remove"] = async (operation, context) => {
-    const owner = context.serviceRemoval?.owner;
-    const applied =
-      context.serviceRemoval?.applied ??
-      !(await options.retiredServiceIds?.())?.has(operation.serviceId);
-    const composeRemove = () =>
-      changed(
-        [...composePrefix(), "rm", "-sf", operation.serviceId],
-        context,
-        LIFECYCLE_TIMEOUT_MS,
-      );
-    if (applied && !owner) return composeRemove();
-    // Only the container admission saw is removed; one that appeared or was
-    // replaced since is refused, and its removal is asked for again.
-    const encoded = context.claim.capability.values.ownedService;
-    const claimed =
-      typeof encoded === "string" ? (JSON.parse(encoded) as OwnedServiceSnapshot) : null;
-    if (!options.ownedServices) throw new Error("Owned service claim required");
-    const inventory = options.ownedServices.inspectInventory
-      ? await options.ownedServices.inspectInventory(context.signal)
-      : {
-          services: await options.ownedServices.inspectOwnedServices(context.signal),
-          unverifiedServiceIds: [] as string[],
-        };
-    const current = inventory.services.find((s) => s.serviceId === operation.serviceId);
-    // Compose can still remove a service in its project. Orphans need a verified id.
-    if (!current && inventory.unverifiedServiceIds.includes(operation.serviceId)) {
-      if (applied && !claimed) return composeRemove();
-      const name = services.serviceContainerName(operation.serviceId);
-      throw new OpsExecutionFailure("runtime", {
-        diagnostics: {
-          tail: [
-            {
-              stream: "stderr",
-              message: `The container "${name}" of the ${owner ? "community" : "retired"} service "${operation.serviceId}" cannot be verified as one this installation created. Remove it on the host (docker rm -f ${name}), then retry.`,
-            },
-          ],
-          truncated: false,
-        },
-      });
-    }
-    if (!claimed && !current) return { changed: false };
-    if (
-      !claimed ||
-      !current ||
-      claimed.serviceId !== operation.serviceId ||
-      claimed.containerId !== current.containerId ||
-      JSON.stringify(claimed.provenance) !== JSON.stringify(current.provenance)
-    )
-      throw new Error("Owned service claim changed");
-    context.signal.throwIfAborted();
-    const retainedVolumes = owner
-      ? await rememberExtensionMounts(options.stack.infraDir, owner, current.containerId, (args) =>
-          run(args, context.signal),
-        )
-      : [];
-    if (!applied) {
-      // Compose persisted stop_grace_period on the container, even if its manifest is gone.
-      const timeout = await run(
-        [
-          "container",
-          "inspect",
-          "--format",
-          '{{json (index .Config "StopTimeout")}}',
-          current.containerId,
-        ],
-        context.signal,
-      );
-      const seconds = JSON.parse(timeout.stdout) ?? 10;
-      if (!Number.isSafeInteger(seconds) || seconds < 0) throw new Error("Invalid stop timeout");
-      await changed(
-        ["container", "stop", "--time", String(seconds), current.containerId],
-        context,
-        LIFECYCLE_TIMEOUT_MS,
-      );
-    }
-    const result = applied
-      ? await composeRemove()
-      : await changed(["rm", "-f", current.containerId], context, LIFECYCLE_TIMEOUT_MS);
-    return retainedVolumes.length ? { ...result, retainedVolumes } : result;
   };
   runtime["service.logs"] = async (operation, context) => {
     const target = await ownedTarget(operation.serviceId, context, "logs");

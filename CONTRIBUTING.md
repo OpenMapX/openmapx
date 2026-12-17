@@ -104,13 +104,11 @@ pnpm test --project web              # scope to one environment (web | node)
 pnpm exec vitest run packages/core   # scope by path or test-name substring
 pnpm test:database api-privacy       # migrated disposable PostGIS + Docker required
 pnpm test:database ingestion         # isolated ingestion fixtures + Docker required
+pnpm test:database ingestion 1/2     # run just the first CI partition
 pnpm test:database export-restore    # migrated disposable PostGIS + Docker required
-pnpm test:database configuration-recovery # native configuration recovery
-pnpm test:database coordinator-recovery   # native coordinator recovery
 pnpm test:database crash-points      # process-level crash points (Linux, sudo)
 pnpm test:database crash-points-nightly   # nightly crash points (Linux, sudo)
 pnpm test:database                   # every CI group, serially (not crash-points-nightly)
-pnpm test:database coordinator-recovery 1/4 # one complete scenario partition
 pnpm build                           # production app/service/package outputs
 pnpm check-packed-packages           # clean tarball consumer smoke test
 pnpm test:coverage                   # V8 coverage report (written to coverage/)

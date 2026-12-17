@@ -63,12 +63,11 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
 
-      # The extension case is skipped while its switch is empty: no extension
-      # with a service can be installed from this source yet.
       - name: Install, update and check the stack
         env:
           UPDATE_SMOKE_DIAGNOSTICS_DIR: ${{ runner.temp }}/update-smoke-diagnostics
-          UPDATE_SMOKE_INCOMPATIBLE_EXTENSION: ""
+          UPDATE_SMOKE_INCOMPATIBLE_EXTENSION: openconditions
+          UPDATE_SMOKE_REVIEWED_EXTENSION: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '1' || '' }}
         run: bash scripts/ci/update-smoke.sh
 
       # Administrative jobs, CLI receipts and output, container states and the

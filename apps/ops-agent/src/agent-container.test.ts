@@ -126,9 +126,9 @@ it("does not let observations or terminal preparations indefinitely block replac
   const { blocksAgentReplacement } = await import("./agent-container");
   expect(blocksAgentReplacement("service.logs.follow", "running")).toBe(false);
   expect(blocksAgentReplacement("system.diagnostics", "running")).toBe(false);
-  expect(blocksAgentReplacement("service.start", "running")).toBe(true);
-  expect(blocksAgentReplacement("service.start", "termination_pending")).toBe(true);
-  expect(blocksAgentReplacement("service.start", "succeeded")).toBe(false);
+  expect(blocksAgentReplacement("release.resolve", "running")).toBe(true);
+  expect(blocksAgentReplacement("release.resolve", "termination_pending")).toBe(true);
+  expect(blocksAgentReplacement("release.resolve", "succeeded")).toBe(false);
 });
 
 it("uses actual server job state when excluding a live log observer from drain", async () => {

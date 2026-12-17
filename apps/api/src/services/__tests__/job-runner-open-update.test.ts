@@ -60,7 +60,9 @@ describe.each([
 ] as const)("while an update is %s", (_state, arrange, refusal) => {
   it("enqueue refuses a route's host change and writes nothing", async () => {
     arrange();
-    await expect(jobRunner.enqueue("service.apply", {}, "admin")).rejects.toBeInstanceOf(refusal);
+    await expect(jobRunner.enqueue("data.operation.run", {}, "admin")).rejects.toBeInstanceOf(
+      refusal,
+    );
     expect(store.inserts).toEqual([]);
   });
 
@@ -77,7 +79,7 @@ describe.each([
     };
     await expect(
       jobRunner.enqueue(
-        "service.apply",
+        "data.operation.run",
         {},
         "admin",
         transaction as unknown as Parameters<typeof jobRunner.enqueue>[3],

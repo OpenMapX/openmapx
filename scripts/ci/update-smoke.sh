@@ -101,17 +101,11 @@
 # An administrator session is still created on N: only the checks after an
 # update read the API (attention items, drift, extensions) and the diagnostics.
 #
-# The restore rehearsal sources this file. Its agent operations read release
-# manifests with the agent's own Docker CLI, inside the agent's container, so
-# prepare_agent_registry_access gives the agent what a production registry
-# has without help (see there); no case of this file needs it any more.
-#
 # UPDATE_SMOKE_CASES selects cases (default: happy and unhealthy, followed by
 # the lifecycle cases when UPDATE_SMOKE_LIFECYCLE=1, in the order above).
 # UPDATE_SMOKE_INCOMPATIBLE_EXTENSION names an extension for one more case, run
-# after the selected ones: it is installed on N, made one that N+1 cannot run,
-# and must be disabled, not deleted, by the update, whose apply says it could
-# not check the extension in advance; empty or unset skips it.
+# after the selected ones. The update holds incompatible code back and leaves
+# services running for the operator to disable. Empty or unset skips it.
 # INSTALL_SMOKE_SKIP_BUILD=1 reuses images already tagged as the manifests name them.
 set -euo pipefail
 
@@ -120,7 +114,6 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$root/scripts/ci/install-smoke.sh"
 
 registry_name="openmapx-update-smoke-registry"
-forwarder_name="openmapx-update-smoke-registry-forwarder"
 registry_image="registry:2.8.3"
 registry="localhost:5000/openmapx"
 loopback_registry_name="openmapx-update-smoke-loopback-registry"
@@ -232,59 +225,6 @@ agent_container() {
   docker ps --quiet --filter "label=com.docker.compose.project=$project" \
     --filter "label=com.docker.compose.service=ops-agent" | head -1
 }
-
-# Gives the running operations agent what it needs to reach the registry as it
-# reaches a production one, for the restore rehearsal's agent operations that
-# read release manifests (an update applied from the host does not), then
-# checks it does with the release's image:
-#   - the registry's certificate in /etc/docker/certs.d/localhost:5000, which
-#     its Docker CLI trusts;
-#   - a forwarder on localhost:5000 in its network namespace, to the registry
-#     on the host through the agent network's gateway. It runs on the agent's
-#     own image, which has Node.
-# Called before each such operation, so a recreated agent gets both again.
-prepare_agent_registry_access() {
-  local release="$1" agent image gateway reference output
-  stop_registry_forwarder
-  agent="$(agent_container)"
-  [[ -n "$agent" ]] || fail "no operations agent runs to give registry access to"
-  docker exec --interactive --user 0 "$agent" sh -c \
-    'mkdir -p /etc/docker/certs.d/localhost:5000 && cat >/etc/docker/certs.d/localhost:5000/ca.crt' \
-    <"$registry_certs/registry.crt" || fail "could not give the operations agent the registry certificate"
-  image="$(docker inspect --format '{{.Image}}' "$agent")"
-  gateway="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.Gateway}} {{end}}' "$agent")"
-  gateway="${gateway%% *}"
-  [[ -n "$gateway" ]] || fail "the operations agent has no network gateway"
-  docker run --detach --name "$forwarder_name" --network "container:$agent" --no-healthcheck \
-    --entrypoint node "$image" -e '
-    const net = require("node:net");
-    const [, host, port] = process.argv;
-    for (const address of ["127.0.0.1", "::1"])
-      net
-        .createServer((client) => {
-          const upstream = net.connect(Number(port), host);
-          client.pipe(upstream).pipe(client);
-          upstream.on("error", () => client.destroy());
-          client.on("error", () => upstream.destroy());
-        })
-        .on("error", (error) => {
-          if (address === "127.0.0.1") throw error;
-        })
-        .listen(Number(port), address);
-  ' "$gateway" 5000 >/dev/null || fail "could not start the registry forwarder for the operations agent"
-  # While the registry is up, the agent's own Docker CLI must read the
-  # release's image from it, as the agent's own downloads do.
-  registry_up || return 0
-  reference="$registry/ops-agent:$release"
-  local deadline=$((SECONDS + 30))
-  until output="$(docker exec "$agent" timeout 20 docker manifest inspect "$reference" 2>&1)"; do
-    ((SECONDS < deadline)) ||
-      fail "the operations agent cannot read $reference from the registry: $(head -3 <<<"$output")"
-    sleep 1
-  done
-}
-
-stop_registry_forwarder() { docker rm --force "$forwarder_name" >/dev/null 2>&1 || true; }
 
 # Pushes an image under a tag and prints its repository digest reference.
 push_image() {
@@ -1645,20 +1585,9 @@ case_real_previous_release() {
   assert_last_update_outcome committed
 }
 
-# Makes the installed extension one that no release with today's protocol can
-# run: the recorded manifest of each of its services is rewritten to need
-# platform 9.0, and the agent's record of the repository to that manifest's
-# digest, as the owner of the agent's state. Both releases of this smoke are
-# built from one source and provide the same protocol, so both retire the
-# service. Release N's agent is stopped around the rewrite and started again so
-# it sets the repository aside and drops the retired service from
-# service-selection.json at start; otherwise the update's render of N+1's
-# configuration would fail against the stale selection. This case therefore covers N+1's side
-# (starting on a set-aside record with a container left running, completing an
-# unblocked update, reconciling after the update, removing the container by id,
-# and uninstalling while disabled), not the transition where N runs the service
-# and N+1 cannot. A true transition needs two releases with different protocol
-# numbers and is left for the first release that moves the protocol.
+# Simulate a platform bump on two channel builds of the same protocol.
+# Keep both host records pinned to the same bytes. Only the service
+# requirement changes, with the old containers deliberately left running.
 retire_extension_services() {
   step "Make the extension one the next release cannot run"
   local agent
@@ -1671,6 +1600,9 @@ retire_extension_services() {
     const { createHash } = require("node:crypto");
     const extension = "'"$extension_id"'";
     const store = "/journal/community";
+    const parentFile = path.join("/journal/extensions", extension + ".json");
+    const parent = JSON.parse(fs.readFileSync(parentFile,"utf8"));
+    if(parent.pending) throw Error("extension change pending");
     let rewritten = 0;
     for (const name of fs.readdirSync(store)) {
       const match = /^\.repository-([a-f0-9]{16})\.json$/.exec(name);
@@ -1688,18 +1620,99 @@ retire_extension_services() {
         manifest.sha256 = createHash("sha256").update(bytes).digest("hex");
         rewritten += 1;
       }
+      // Repin the test fixture exactly as the host hashes a sorted file inventory.
+      parent.next.repositories[match[1]].digest = createHash("sha256")
+        .update(JSON.stringify(record.manifests, ["path","sha256"])).digest("hex");
       const mode = fs.statSync(recordPath).mode & 0o777;
       fs.writeFileSync(`${recordPath}.update-smoke`, JSON.stringify(record), { mode });
       fs.renameSync(`${recordPath}.update-smoke`, recordPath);
     }
+    fs.writeFileSync(parentFile, JSON.stringify(parent));
     if (rewritten === 0) throw Error(`no recorded service manifest of ${extension}`);
   ' "$agent" || fail "could not rewrite the recorded manifests of $extension_id"
   docker start "$agent" >/dev/null || fail "could not start the operations agent again"
   assert_stack_healthy
 }
 
+# Pin two public releases in this disposable installation's catalogue.
+# Preserve the source identity, trust, withdrawals and critical advisories.
+catalog_redis() {
+  docker exec -i "$(service_containers redis)" sh -ec '
+    export REDISCLI_AUTH="$(cat /run/secrets/redis-password)"
+    exec redis-cli --raw "$@"
+  ' sh "$@"
+}
+
+pin_extension_release() {
+  catalog_redis GET extstore:catalog | node -e '
+    const catalog = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+    const [id, release, mode] = process.argv.slice(1);
+    const entry = catalog.entries.find(item => item.id === id);
+    if (!entry) throw Error(id + " is missing from the store");
+    const pin = require("./scripts/ci/extension-acceptance.json").extensions[id];
+    const {manifest, manifestSha256, version} = release === "previous" ? pin.previous : pin;
+    Object.assign(entry, {version, manifest, manifestSha256: mode === "corrupt" ? "0".repeat(64) : manifestSha256});
+    process.stdout.write(JSON.stringify(catalog));
+  ' "$1" "$2" "${3:-}" | catalog_redis -x SET extstore:catalog | grep -qx OK ||
+    fail "could not stage the reviewed store release"
+}
+
+reviewed_extension_update() {
+  local id="$1" preview parent previous old_version new_version
+  parent="$infra/state/ops-agent/extensions/$id.json"
+  read -r old_version new_version < <(node -e '
+    const pin = require("./scripts/ci/extension-acceptance.json").extensions[process.argv[1]];
+    console.log(JSON.stringify(pin.previous.version), JSON.stringify(pin.version));
+  ' "$id")
+  step "Review and update $id from $old_version to $new_version"
+  extension_confirmation "$id" >/dev/null || fail "could not load the store"
+  pin_extension_release "$id" previous
+  install_case_extension "$id" --set instanceId=smoke.example.org
+  [[ "$(installed_extension_field "$id" installedVersion)" == "$old_version" ]] || fail "wrong initial version"
+  previous="$(sha256sum "$parent")"
+  pin_extension_release "$id" current
+  preview="$(extension_confirmation "$id")" || fail "update review failed"
+  step "Expect the update to refuse a changed manifest digest"
+  pin_extension_release "$id" current corrupt
+  if logged changed-digest openmapx ext update "$id" --confirmation "$preview"; then
+    fail "update accepted the wrong manifest digest"
+  fi
+  grep -qF 'manifestSha256' "$work/changed-digest.log" || fail "update did not report a manifest digest mismatch"
+  [[ "$(sha256sum "$parent")" == "$previous" ]] || fail "digest refusal changed the installation"
+  pin_extension_release "$id" current
+
+  step "Expect the update to undo preparation when backup fails"
+  # Invalid retention makes the real backup writer refuse before stopping services.
+  cp -p "$env_file" "$work/before-backup.env"
+  set_env RETENTION_BACKUP_DAYS 0
+  if logged backup-refused openmapx ext update "$id" --confirmation "$preview"; then
+    fail "update continued without its backup"
+  fi
+  mv "$work/before-backup.env" "$env_file"
+  grep -q 'Extension preparation was undone' "$work/backup-refused.log" || fail "backup failure did not undo preparation"
+  [[ "$(sha256sum "$parent")" == "$previous" ]] || fail "backup refusal changed the installation"
+  assert_services_healthy "${extension_services[@]}"
+  step "Apply the reviewed update of $id to $new_version"
+  openmapx ext update "$id" --confirmation "$preview" || fail "reviewed update failed"
+  [[ "$(installed_extension_field "$id" installedVersion)" == "$new_version" ]] || fail "wrong updated version"
+  assert_services_healthy "${extension_services[@]}"
+  # Every named volume in the pinned 0.9.0 release opts out of backup.
+  # Its only persistent backup source is the platform database.
+  node - "$id" "$infra/backups/pre-extension-update-$id-"*/manifest.json <<'JS'
+const {readFileSync} = require("node:fs");
+const [id, path] = process.argv.slice(2);
+if (process.argv.length !== 4) throw Error("expected exactly one extension backup");
+const backup = JSON.parse(readFileSync(path, "utf8"));
+if (backup.scope !== "services" || backup.labels["openmapx.extension"] !== id ||
+    backup.labels["openmapx.purpose"] !== "pre-extension-update" ||
+    backup.services.length !== 1 || backup.services[0].id !== "postgis" ||
+    backup.components.length !== 1 || backup.components[0].kind !== "database" ||
+    backup.components[0].service !== "postgis") throw Error("wrong extension backup scope or labels");
+JS
+}
+
 # An installed extension the new release cannot run does not stop the update:
-# the release disables it, says so under attention and leaves its data, and it
+# the release holds it back, reports the problem and leaves its data, and it
 # can be uninstalled with its data while it is disabled. The releases of this
 # smoke are channel builds, which publish no extension protocol, so the apply
 # says before it changes anything that it could not check the installed
@@ -1708,9 +1721,13 @@ retire_extension_services() {
 # an extension.json with at least one service that has a named volume.
 case_upgrade_with_incompatible_extension() {
   step "Case: update with an extension the new release cannot run"
-  local release digest deadline item
+  local release digest item
   install_release_one
-  install_case_extension "$UPDATE_SMOKE_INCOMPATIBLE_EXTENSION"
+  if [[ "${UPDATE_SMOKE_REVIEWED_EXTENSION:-}" == 1 ]] && node -e 'process.exit(require("./scripts/ci/extension-acceptance.json").extensions[process.argv[1]]?.previous ? 0 : 1)' "$UPDATE_SMOKE_INCOMPATIBLE_EXTENSION"; then
+    reviewed_extension_update "$UPDATE_SMOKE_INCOMPATIBLE_EXTENSION"
+  else
+    install_case_extension "$UPDATE_SMOKE_INCOMPATIBLE_EXTENSION" --set instanceId=smoke.example.org
+  fi
   item="extension-incompatible:$extension_id"
   retire_extension_services
   publish_release
@@ -1721,24 +1738,28 @@ case_upgrade_with_incompatible_extension() {
   assert_stack_healthy
   [[ "$(image_id_of ops-agent)" == "$(expected_image_id ops-agent "$release")" ]] ||
     fail "the operations agent does not run $release"
-  docker logs "$(agent_container)" 2>&1 | grep -F "is not loaded" >/dev/null ||
-    fail "the operations agent of $release did not report the service it set aside"
-
-  step "Wait for the release to disable the extension"
-  # The API reconciles when it starts and every five minutes until one run completes.
-  deadline=$((SECONDS + 600))
-  until [[ "$(installed_extension_field "$extension_id" enabled)" == false &&
-    "$(installed_extension_field "$extension_id" disabledReason)" == '"incompatible"' ]] &&
-    attention_has "$item" && [[ -z "$(service_containers "${extension_services[0]}")" ]]; do
-    ((SECONDS < deadline)) ||
-      fail "$extension_id was not disabled as incompatible within ten minutes"
-    sleep 10
-  done
+  step "Check the hold before the operator disables the extension"
+  # If the replacement API starts during an open update, it defers the
+  # compatibility warning until its next reconciliation five minutes later.
+  wait_for_attention present "$item" 600
+  [[ "$(installed_extension_field "$extension_id" enabled)" == true ]] ||
+    fail "The hold changed the operator decision"
+  assert_services_healthy "${extension_services[@]}"
+  admin_api GET /api/admin/integrations | node -e '
+    const fs = require("node:fs");
+    const parent = JSON.parse(fs.readFileSync(process.argv[1]));
+    const live = JSON.parse(fs.readFileSync(0));
+    const ids = Object.keys(parent.next.integrations);
+    if ((!ids.length && require("./scripts/ci/extension-acceptance.json").extensions[parent.id]) || !ids.every(id => live.some(row =>
+      row.id === id && row.enabled === false &&
+      (row.loadState === "incompatible" || (row.loadState === "failed" && row.loadErrorPhase === "platform"))
+    ))) process.exit(1);
+  ' "$infra/state/ops-agent/extensions/$extension_id.json" || fail "Incompatible integrations were not held back"
+  openmapx ext disable "$extension_id"
   assert_services_removed "${extension_services[@]}"
   assert_extension_volumes_kept
-
-  step "Uninstall the disabled extension with its data"
-  extension_job extensions remove "$extension_id" --remove-data --yes
+  openmapx ext remove "$extension_id"
+  openmapx ext purge "$extension_id" --yes
   [[ "$(installed_extension_field "$extension_id" enabled)" == absent ]] ||
     fail "$extension_id is still installed"
   ! attention_has "$item" || fail "the attention item $item was not resolved"
@@ -1801,20 +1822,6 @@ dump_diagnostics() {
   fi
   docker ps --all --format 'table {{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}' \
     >"$diagnostics_dir/containers.txt" 2>&1 || true
-  local agent reference
-  agent="$(agent_container)"
-  if [[ -n "$agent" ]] && ((release_counter > 0)); then
-    # Whether the agent's own Docker CLI reads the newest release's image, as
-    # the agent's own downloads do. A recreated agent has no certificate or
-    # forwarder until prepare_agent_registry_access runs again, and an update
-    # applied from the host never gives it them.
-    reference="$registry/ops-agent:update-smoke-r$release_counter"
-    {
-      echo "registry from the agent ($reference):"
-      docker exec "$agent" timeout 20 docker manifest inspect "$reference" 2>&1 | head -3 ||
-        echo "docker exec failed"
-    } >>"$diagnostics_dir/summary.txt" 2>&1
-  fi
   local container name
   while IFS= read -r container; do
     [[ -n "$container" ]] || continue

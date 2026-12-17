@@ -9,10 +9,18 @@ import type {
   AdminExtensionSettingAttention,
 } from "@openmapx/core/api-contracts";
 import { useTranslations } from "next-intl";
+import { HostCommand } from "../shared/HostCommand";
+import { EXTENSION_HOST_COMMANDS } from "./ExtensionHostCommands";
 
 type Setting = AdminExtensionInstallPreview["settings"][number] & {
   attention?: AdminExtensionSettingAttention;
 };
+
+export function hostManaged(setting: Setting) {
+  return setting.targets.some(
+    (target) => "capability" in target || target.component.startsWith("service:"),
+  );
+}
 
 /**
  * Whether a required entry still needs a value: not generated, nothing
@@ -20,7 +28,7 @@ type Setting = AdminExtensionInstallPreview["settings"][number] & {
  * non-secret field shows its stored value, so emptying it clears that value.
  */
 function needsValue(setting: Setting, value: string | undefined, prefilled: boolean): boolean {
-  if (!setting.required || setting.generated || value?.trim()) return false;
+  if (hostManaged(setting) || !setting.required || setting.generated || value?.trim()) return false;
   return !setting.hasValue || (prefilled && !setting.secret);
 }
 
@@ -91,6 +99,21 @@ export function ExtensionSettingsForm({
   return (
     <Stack sx={{ gap: 2 }}>
       {settings.map((setting) => {
+        if (hostManaged(setting) && !setting.generated)
+          return (
+            <Stack key={setting.key} sx={{ gap: 0.5 }}>
+              <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                {setting.key}
+              </Typography>
+              <Typography variant="body2">{t("hostSetting")}</Typography>
+              <HostCommand
+                command={
+                  setting.secret ? EXTENSION_HOST_COMMANDS.secret : EXTENSION_HOST_COMMANDS.setting
+                }
+              />
+              {targets(setting)}
+            </Stack>
+          );
         if (setting.generated)
           return (
             <Stack key={setting.key} sx={{ gap: 0.25 }}>

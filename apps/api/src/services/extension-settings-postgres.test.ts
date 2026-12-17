@@ -424,8 +424,16 @@ dbDescribe("extension settings on migrated PostgreSQL", () => {
       user: { id: ACTOR, role: "admin", name: "Admin", email: "admin@settings.test" },
       session: { id: "settings-request-session", userId: ACTOR },
     };
-    const enqueueMaintenance = vi.fn().mockResolvedValue("job-apply-1");
-    const lookupMaintenanceJob = vi.fn();
+    const routeManifest = {
+      ...manifest,
+      config: [
+        ...(manifest.config ?? []).filter((c) => c.key !== "instanceId"),
+        { key: "instanceId", targets: [{ component: "integration:oc", key: "instanceId" }] },
+        { key: "cap", secret: true, targets: [{ capability: "road-conditions-feed" }] },
+      ],
+    };
+    const lookupReload = vi.fn();
+    const enqueue = vi.fn();
     let app: import("fastify").FastifyInstance;
 
     beforeAll(async () => {
@@ -435,22 +443,36 @@ dbDescribe("extension settings on migrated PostgreSQL", () => {
         tryAdminSession: vi.fn().mockResolvedValue(session),
       }));
       vi.doMock("../utils/rate-limit", () => ({}));
-      vi.doMock("./job-runner", () => ({
-        jobRunner: { enqueue: vi.fn(), enqueueMaintenance, wake: vi.fn() },
-      }));
-      vi.doMock("./retained-maintenance-job", async (importOriginal) => {
-        const actual = await importOriginal<typeof import("./retained-maintenance-job")>();
-        lookupMaintenanceJob.mockImplementation(actual.lookupMaintenanceJob);
-        return { ...actual, lookupMaintenanceJob };
+      vi.doMock("@openmapx/core/server", async (orig) => {
+        const actual = await orig<typeof import("@openmapx/core/server")>();
+        return {
+          ...actual,
+          services: {
+            ...actual.services,
+            readExtensionRecord: () => ({ next: { manifest: routeManifest, state: "enabled" } }),
+          },
+        };
       });
-      // No operations agent runs here. Without this answer the open-update
-      // check reads the agent as unavailable and refuses every new request
-      // before it reaches the request's lock.
-      vi.doMock("./release-status", () => ({
-        readReleaseStatus: vi.fn().mockResolvedValue({ update: null, progress: null, open: false }),
+      vi.doMock("./job-runner", async (orig) => {
+        const { jobRunner } = await orig<typeof import("./job-runner")>();
+        enqueue.mockImplementation(jobRunner.enqueue.bind(jobRunner));
+        return { jobRunner: { enqueue, wake: vi.fn() } };
+      });
+      vi.doMock("./extension-settings-request", async (orig) => {
+        const actual = await orig<typeof import("./extension-settings-request")>();
+        lookupReload.mockImplementation(actual.findExtensionSettingsReload);
+        return { ...actual, findExtensionSettingsReload: lookupReload };
+      });
+      vi.doMock("../integration-host", () => ({
+        getAllIntegrations: () => [
+          {
+            id: "oc",
+            manifest: {
+              configSchema: { type: "object", properties: { instanceId: { type: "string" } } },
+            },
+          },
+        ],
       }));
-      vi.doMock("./extension-installer", () => ({ previewExtensionInstall: vi.fn() }));
-      vi.doMock("../integration-host", () => ({ getAllIntegrations: () => [] }));
       const ingest = {
         enabled: true,
         isBuiltIn: false,
@@ -488,9 +510,8 @@ dbDescribe("extension settings on migrated PostgreSQL", () => {
         "../utils/require-admin",
         "../utils/rate-limit",
         "./job-runner",
-        "./retained-maintenance-job",
-        "./release-status",
-        "./extension-installer",
+        "./extension-settings-request",
+        "@openmapx/core/server",
         "../integration-host",
         "./service-registry",
       ])
@@ -498,15 +519,16 @@ dbDescribe("extension settings on migrated PostgreSQL", () => {
     });
 
     beforeEach(async () => {
-      enqueueMaintenance.mockClear();
-      lookupMaintenanceJob.mockClear();
+      enqueue.mockClear();
+      await fixture.sql`DELETE FROM admin_job`;
+      lookupReload.mockClear();
       await fixture.sql`DELETE FROM admin_audit_log`;
       await fixture.sql`DELETE FROM installed_extension`;
       await fixture.sql`DELETE FROM "user" WHERE id = ${ACTOR}`;
       await fixture.sql`INSERT INTO "user" (id, name, email) VALUES (${ACTOR}, 'Admin', 'admin@settings.test')`;
       await fixture.sql`
         INSERT INTO installed_extension (id, name, installed_version, manifest)
-        VALUES (${manifest.id}, ${manifest.name}, ${manifest.version}, ${JSON.stringify(manifest)}::jsonb)`;
+        VALUES (${manifest.id}, ${manifest.name}, ${manifest.version}, ${JSON.stringify(routeManifest)}::jsonb)`;
     });
 
     const put = (instanceId: string) =>
@@ -530,8 +552,8 @@ dbDescribe("extension settings on migrated PostgreSQL", () => {
       const gate = new Promise<void>((resolve) => {
         release = resolve;
       });
-      const actual = lookupMaintenanceJob.getMockImplementation();
-      lookupMaintenanceJob.mockImplementationOnce(async (...args: unknown[]) => {
+      const actual = lookupReload.getMockImplementation();
+      lookupReload.mockImplementationOnce(async (...args: unknown[]) => {
         const found = await actual?.(...args);
         reached();
         await gate;
@@ -544,15 +566,22 @@ dbDescribe("extension settings on migrated PostgreSQL", () => {
     const storedRows = () =>
       fixture.sql`SELECT key FROM extension_setting WHERE key = 'instanceId'`;
 
-    it("refuses a new settings apply when the host disables a selected extension", async () => {
-      await fixture.sql`UPDATE installed_extension SET enabled = false WHERE id = ${manifest.id}`;
-      const response = await put("disabled.example.org");
-      expect(response.statusCode).toBe(409);
-      expect(response.json().error).toMatch(/extension.*host/i);
-      expect(await storedRows()).toHaveLength(0);
-      expect(await auditRows()).toHaveLength(0);
-      expect(enqueueMaintenance).not.toHaveBeenCalled();
-    });
+    it.each(["logLevel", "relayToken", "cap"])(
+      "refuses a request containing host-owned %s before editing any value",
+      async (key) => {
+        const response = await app.inject({
+          method: "PUT",
+          url: `/admin/extensions/${manifest.id}/settings`,
+          headers: { "idempotency-key": "settings-request-host-0001" },
+          payload: { values: { instanceId: "unchanged", [key]: "refused" } },
+        });
+        expect(response.statusCode).toBe(409);
+        expect(response.json().error).toContain("openmapx ext settings demo-ext");
+        expect(await storedRows()).toHaveLength(0);
+        expect(await auditRows()).toHaveLength(0);
+        expect(enqueue).not.toHaveBeenCalled();
+      },
+    );
 
     it("lets the second wait, then refuses it with 409 when its values differ", async () => {
       const { entered, release } = holdFirstLookup();
@@ -570,7 +599,7 @@ dbDescribe("extension settings on migrated PostgreSQL", () => {
       expect(b.json().code).toBe("IDEMPOTENCY_KEY_REUSED");
       expect(await readSetting(manifest.id, "instanceId")).toBe("first.example.org");
       expect(await auditRows()).toHaveLength(1);
-      expect(enqueueMaintenance).toHaveBeenCalledTimes(1);
+      expect(enqueue).toHaveBeenCalledTimes(1);
     });
 
     it("stores and audits a double submission with the same values once", async () => {
@@ -613,28 +642,20 @@ dbDescribe("extension settings on migrated PostgreSQL", () => {
       expect((await first).statusCode).toBe(202);
     }, 30_000);
 
-    it("records a request that queues no job, so its replay with other values is refused", async () => {
-      await fixture.sql`DELETE FROM installed_extension`;
-      // Its only target is a service that is not enabled on this instance.
-      const noJob = {
-        ...manifest,
-        services: [{ repo: "https://github.com/example/demo", service: "dormant" }],
-        integrations: [],
-        config: [
-          { key: "instanceId", targets: [{ component: "service:dormant", key: "INSTANCE_ID" }] },
-        ],
-      };
-      await fixture.sql`
-        INSERT INTO installed_extension (id, name, installed_version, manifest)
-        VALUES (${noJob.id}, ${noJob.name}, ${noJob.version}, ${JSON.stringify(noJob)}::jsonb)`;
-      const first = await put("first.example.org");
-      expect(first.statusCode).toBe(202);
-      expect(first.json()).toEqual({ jobIds: [] });
-      const replay = await put("first.example.org");
-      expect(replay.statusCode).toBe(202);
-      expect(await auditRows()).toHaveLength(1);
-      expect((await put("second.example.org")).statusCode).toBe(409);
-      expect(await auditRows()).toHaveLength(1);
+    it("rereads the manifest after the host releases the extension lock", async () => {
+      const { lockExtension } = await import("./extension-host-lock");
+      let pending: ReturnType<typeof put> | undefined;
+      await fixture.db.transaction(async (tx) => {
+        await lockExtension(tx, manifest.id);
+        pending = put("stale.example.org");
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        const { sql } = await import("drizzle-orm");
+        await tx.execute(sql`DELETE FROM installed_extension WHERE id = ${manifest.id}`);
+      });
+      expect((await pending)?.statusCode).toBe(404);
+      expect(await storedRows()).toHaveLength(0);
+      expect(await auditRows()).toHaveLength(0);
+      expect(enqueue).not.toHaveBeenCalled();
     });
   });
 });

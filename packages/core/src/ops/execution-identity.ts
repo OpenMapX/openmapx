@@ -86,7 +86,8 @@ const futureBudgets: Readonly<Record<string, number>> = {
   "clean-data": 10 * 60_000,
   "generation-link": 10 * 60_000,
   "system.update": 48 * 3600_000,
-  // The host operator's `openmapx services update`; the agent has no such operation.
+  // Host CLI lifecycle budgets. Neither operation can be requested from the agent.
+  "service.start": 630_000,
   "service.update": 15 * 60_000,
 };
 /** Future policies are budgets only; they register no executable operations. */

@@ -773,10 +773,8 @@
       },
       {
         "id": "job-4c02",
-        "type": "extension.install",
-        "payload": {
-          "id": "community/bike-parking"
-        },
+        "type": "integration.reload",
+        "payload": {},
         "error": null,
         "progress": null,
         "createdBy": "admin-ada",

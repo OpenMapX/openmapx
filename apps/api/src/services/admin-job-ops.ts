@@ -9,10 +9,8 @@ export { readProjection } from "./admin-job-projection";
 import { createHash, randomUUID } from "node:crypto";
 import {
   canonicalJson,
-  configurationApplyResultSchema,
   controlTerminalReceiptDigest,
   createControlRootOperationKey,
-  isTrustedConfigurationApplyOperation,
   OPS_KIND_POLICIES,
   OpsClientError,
   type OpsJobStatus,
@@ -24,7 +22,6 @@ import {
   opsOperationSchema,
   parseControlRootOperationKey,
   parseOpsJobStatus,
-  type TrustedConfigurationPayload,
 } from "@openmapx/core/ops";
 import { cancelAdminDataChildren } from "./admin-data-children";
 import { AdminJobFailure, JobObservationPending } from "./admin-job-failure";
@@ -36,11 +33,8 @@ import {
 } from "./admin-job-parent";
 import {
   ADMIN_JOB_LOG_LIMITS,
-  cancelRequestedAt,
-  hasOpenCandidate,
   JobOwnershipLost,
   JobStepAllocationConflict,
-  readAdminJobProtocol,
 } from "./admin-job-state";
 import type { JobContext } from "./job-runner";
 import {
@@ -86,12 +80,6 @@ export interface ExecuteAdminJobOperationOptions {
   pollIntervalMs?: number;
   durableIdentity?: string;
   preparedRoot?: ApiPreparedRoot;
-  /** Only the validated configuration candidate names the services its apply can start. */
-  maintenanceServiceIds?: readonly string[];
-  /** The reviewed package on its forward service start only. */
-  installingExtensionId?: string;
-  /** A configuration apply's payload, sent with its first submission only. */
-  payload?: TrustedConfigurationPayload;
 }
 
 async function persistProjection(
@@ -292,12 +280,7 @@ async function observeOperation(
   preserveCheckpointResult = false,
 ): Promise<unknown> {
   if (projected.terminal) await checkpointTerminalCopy(context, projection, projected);
-  // A cancelled job may still settle its own maintenance, and its cancellation
-  // waits for every operation it reserved, which it can only look up at the
-  // agent. A reserved settlement is therefore sent even when a cancel aborted
-  // the job meanwhile: left unsent, the agent would never know it.
-  const sendDespiteAbort = fresh && projected.kind === "configurationMaintenance.settle";
-  if (!projected.terminal && !sendDespiteAbort) context.signal.throwIfAborted();
+  if (!projected.terminal) context.signal.throwIfAborted();
   let terminalStatus: OpsJobStatus | undefined;
   const observer = new AbortController();
   const signal = AbortSignal.any([context.signal, observer.signal]);
@@ -396,71 +379,20 @@ async function observeOperation(
     } else {
       if (!projected.operation) throw new OpsObservationPending(identity, "invalid_identity");
       const operation = projected.operation;
-      const submit = async (allowed: boolean) => {
-        if (fresh && !allowed) throw new ApiOpsError("authorization");
-        if (!fresh && !allowed) {
-          // Confirm an earlier admission without starting disabled code.
-          const deadline = entryRequestedDeadlineAt(projected);
-          const expired =
-            deadline !== undefined && Date.now() >= deadline + NEVER_ADMITTED_GRACE_MS;
-          const lookup = await lookupOpsOperationWithRecovery(
-            client,
-            operation,
-            projected.operationKey,
-            {
-              signal,
-              recoveryTimeoutMs: 2000,
-              maxAttempts: expired ? undefined : 1,
-              execution: projected.attempt
-                ? { requestedDeadlineAt: projected.attempt.requestedDeadlineAt }
-                : undefined,
-            },
-          );
-          if (lookup.outcome !== "found") {
-            if (expired && lookup.outcome === "not_found") throw new ApiOpsError("expired");
-            throw new JobObservationPending("transport");
-          }
-          return lookup.admission;
-        }
-        return submitOpsOperationWithRecovery(client, operation, projected.operationKey, {
-          signal: sendDespiteAbort ? observer.signal : signal,
-          admissionAlreadyAttempted: !fresh,
-          recoveryTimeoutMs: 2_000,
-          ...(projected.attempt
-            ? { execution: { requestedDeadlineAt: projected.attempt.requestedDeadlineAt } }
-            : {}),
-          ...(projected.attempt
-            ? { parentAssertion: issueApiJobChildAssertion(projected.attempt) }
-            : {}),
-          ...(options.payload ? { payload: options.payload } : {}),
-        }).catch((error: unknown) => {
-          if (error instanceof OpsSettledByOtherRelease) settledByOtherRelease(error);
-          throw error;
-        });
-      };
-      const targets =
-        operation.kind === "configurationMaintenance.apply"
-          ? options.maintenanceServiceIds
-          : operation.kind === "service.start" ||
-              operation.kind === "service.recreate" ||
-              operation.kind === "service.recreateIsolated"
-            ? [operation.serviceId]
-            : [];
-      if (targets === undefined) {
-        // A generic observer can look up an apply but lacks its original targets.
-        admission = await submit(false);
-      } else if (targets.length) {
-        const { getServiceRegistry } = await import("./service-registry");
-        const { withServiceActivationCheck } = await import("./extension-service-guard");
-        admission = await withServiceActivationCheck(
-          getServiceRegistry().list(),
-          targets,
-          submit,
-          context.jobType === "extension.install" && operation.kind === "service.start"
-            ? options.installingExtensionId
-            : undefined,
-        );
-      } else admission = await submit(true);
+      admission = await submitOpsOperationWithRecovery(client, operation, projected.operationKey, {
+        signal,
+        admissionAlreadyAttempted: !fresh,
+        recoveryTimeoutMs: 2_000,
+        ...(projected.attempt
+          ? { execution: { requestedDeadlineAt: projected.attempt.requestedDeadlineAt } }
+          : {}),
+        ...(projected.attempt
+          ? { parentAssertion: issueApiJobChildAssertion(projected.attempt) }
+          : {}),
+      }).catch((error: unknown) => {
+        if (error instanceof OpsSettledByOtherRelease) settledByOtherRelease(error);
+        throw error;
+      });
       if (admission.execution === "sync") {
         projected.result = admission.value;
         projected.terminal = true;
@@ -571,19 +503,12 @@ async function observeOperation(
     if (
       !observed.ok &&
       observed.error instanceof OpsObservationPending &&
-      terminalStatus?.errorClass === "recovery_required" &&
-      endsWithRecoveryRequired(context, projected)
+      terminalStatus?.errorClass === "recovery_required"
     )
       throw new ApiOpsError("recovery_required", terminalStatus.failureResult);
     if (!observed.ok) throw observed.error;
     const result = observed.result;
     projected.result = result;
-    const configuration = configurationApplyResultSchema.safeParse(result);
-    if (configuration.success && !preserveCheckpointResult)
-      context.checkpointResult = {
-        ...context.checkpointResult,
-        configuration: configuration.data,
-      };
     projected.terminal = true;
     projected.phase = "terminal";
     delete projected.outcome;
@@ -591,20 +516,6 @@ async function observeOperation(
     return result;
   } catch (error) {
     if (error instanceof ApiOpsError) {
-      if (
-        projected.kind === "configurationMaintenance.settle" &&
-        terminalStatus?.errorClass === "recovery_required"
-      ) {
-        // The original accepted verification intent has NO private canonical
-        // completion. Preserve observation-only recovery; never copy/ACK it as
-        // a terminal outcome or admit another request/body/budget.
-        projected.outcome = "unknown";
-        projected.phase = "observing";
-        projected.terminal = false;
-        delete projected.errorClass;
-        delete projected.failureResult;
-        throw new JobObservationPending("recovery_required");
-      }
       if (!terminalStatus) {
         const deadlineAt = entryRequestedDeadlineAt(projected);
         const expiredResubmitRefusal =
@@ -614,7 +525,6 @@ async function observeOperation(
           Date.now() >= deadlineAt;
         if (
           !projected.operationId &&
-          projected.kind !== "configurationMaintenance.settle" &&
           (fresh || expiredResubmitRefusal) &&
           ADMISSION_REFUSALS.has(error.errorClass)
         ) {
@@ -666,21 +576,6 @@ async function observeOperation(
     }
     if (!ownershipLost) await safeCheckpoint();
   }
-}
-
-/**
- * Whether an agent operation that ended `recovery_required` ends its job.
- * The agent keeps the operation's targets held with an unknown outcome until
- * an operator resolves it, so the job fails with that error code instead of
- * waiting. While a configuration candidate is open, its operations are left
- * to its own recovery, which settles the maintenance they belong to.
- */
-function endsWithRecoveryRequired(context: JobContext, projected: ProjectedOperation): boolean {
-  return (
-    !hasOpenCandidate(context.protocol) &&
-    !projected.kind.startsWith("configuration") &&
-    !isTrustedConfigurationApplyOperation({ kind: projected.kind } as OpsOperation)
-  );
 }
 
 export interface SettleRemainingAdminJobOperationsOptions {
@@ -845,7 +740,6 @@ export async function settleRemainingAdminJobOperations(
         continue;
       }
       if (
-        entry.kind !== "configurationMaintenance.settle" &&
         probe.expired &&
         probe.deadlineAt !== undefined &&
         probe.result.outcome === "not_found" &&
@@ -985,15 +879,9 @@ export async function cancelAdminJobOperations(
   }
 
   const cancellationSent = new Set<string>();
-  // A maintenance settlement releases the fence after the decision. Cancelling
-  // it would count the cleanup as a contained effect and lose the decision.
-  // Observe those roots below, even when a sibling needs cancellation.
-  const canCancel = (operation: ProjectedOperation) =>
-    operation.kind !== "configurationMaintenance.settle";
   // Send cancellation before a held sibling can make observation return pending.
   if (pending.length > 1)
     for (const operation of pending) {
-      if (!canCancel(operation)) continue;
       if (operation.phase === "refused" || operation.terminal || options.signal?.aborted) continue;
       try {
         const status = operation.operationId
@@ -1045,11 +933,7 @@ export async function cancelAdminJobOperations(
       : AbortSignal.timeout(2_000);
   for (const operation of pending) {
     if (operation.phase === "refused") {
-      outcomes.push(
-        canCancel(operation) && operation.canceledBeforeAdmission
-          ? "contained"
-          : "already_terminal",
-      );
+      outcomes.push(operation.canceledBeforeAdmission ? "contained" : "already_terminal");
       continue;
     }
     if (operation.terminal && operation.receiptDelivery) {
@@ -1064,7 +948,7 @@ export async function cancelAdminJobOperations(
       outcomes.push(
         receipt.state === "succeeded"
           ? "succeeded"
-          : canCancel(operation) && receipt.terminationRequestedAt !== undefined
+          : receipt.terminationRequestedAt !== undefined
             ? "contained"
             : "already_terminal",
       );
@@ -1102,62 +986,21 @@ export async function cancelAdminJobOperations(
         )
           return "pending";
         const now = (options.now ?? Date.now)();
-        if (operation.operation.kind !== "configurationMaintenance.settle") {
-          // A forward step that never reached the agent can no longer start.
-          if (now < deadlineAt + NEVER_ADMITTED_GRACE_MS) return "pending";
-          operation.phase = "refused";
-          operation.terminal = true;
-          operation.errorClass = "expired";
-          operation.canceledBeforeAdmission = true;
-          delete operation.outcome;
-          if (!options.context) return "pending";
-          try {
-            await persistProjection(options.context, projection);
-          } catch {
-            return "pending";
-          }
-          outcomes.push("contained");
-          continue;
-        }
-        // A crash between reservation and delivery leaves the fence held.
-        // Lookup already proved the agent did not know this key. Deliver only
-        // the original settlement, then use the bounded status checks below.
-        if (now >= deadlineAt + NEVER_ADMITTED_GRACE_MS)
-          throw new JobObservationPending("recovery_required");
-        if (now >= deadlineAt) return "pending";
-        const ctx = options.context;
-        const current = readAdminJobProtocol(latestProtocol);
-        if (
-          !ctx ||
-          operation.attempt?.apiJobId !== ctx.jobId ||
-          cancelRequestedAt(current) === undefined ||
-          current.candidate?.maintenanceId !== operation.operation.maintenanceId
-        )
-          throw new JobObservationPending("recovery_required");
+        // A forward step that never reached the agent can no longer start.
+        if (now < deadlineAt + NEVER_ADMITTED_GRACE_MS) return "pending";
+        operation.phase = "refused";
+        operation.terminal = true;
+        operation.errorClass = "expired";
+        operation.canceledBeforeAdmission = true;
+        delete operation.outcome;
+        if (!options.context) return "pending";
         try {
-          const admitted = await client.execute(operation.operation, {
-            operationKey: operation.operationKey,
-            execution: { requestedDeadlineAt: deadlineAt },
-            parentAssertion: issueApiJobChildAssertion(operation.attempt),
-            signal: AbortSignal.any([ctx.signal, readSignal()]),
-          });
-          if (
-            admitted.execution !== "async" ||
-            admitted.kind !== operation.kind ||
-            admitted.operationKey !== operation.operationKey
-          )
-            throw new JobObservationPending("invalid_identity");
-          operation.operationId = admitted.operationId;
-          operation.fingerprint = admitted.fingerprint;
-          operation.deadlineAt = admitted.deadlineAt;
-          operation.phase = "observing";
-          await persistProjection(ctx, projection);
-        } catch (error) {
-          if (error instanceof JobOwnershipLost || error instanceof JobObservationPending)
-            throw error;
-          // Even an expiry in transit leaves the decision to be recovered.
+          await persistProjection(options.context, projection);
+        } catch {
           return "pending";
         }
+        outcomes.push("contained");
+        continue;
       }
     }
     // The agent enters `termination_pending` only from a cancellation request,
@@ -1176,7 +1019,6 @@ export async function cancelAdminJobOperations(
       if (!matches(status)) return "pending";
       sawTerminationPending = status.state === "termination_pending";
       if (
-        canCancel(operation) &&
         !["succeeded", "failed", "timed_out"].includes(status.state) &&
         !cancellationSent.has(operation.operationKey)
       )
@@ -1254,8 +1096,7 @@ export async function cancelAdminJobOperations(
     outcomes.push(
       status.state === "succeeded"
         ? "succeeded"
-        : canCancel(operation) &&
-            (status.terminationRequestedAt !== undefined || sawTerminationPending)
+        : status.terminationRequestedAt !== undefined || sawTerminationPending
           ? "contained"
           : "already_terminal",
     );

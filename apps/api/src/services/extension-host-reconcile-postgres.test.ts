@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import { services } from "@openmapx/core/server";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -45,8 +46,12 @@ vi.mock("./release-status", () => ({
 vi.mock("./extension-store", () => ({
   getKillSwitch: async () => ({ removed: state.removed, critical: state.critical, stale: false }),
 }));
-vi.mock("./service-registry", () => ({ initServiceRegistry: vi.fn() }));
+vi.mock("./service-registry", () => ({
+  getServiceRegistry: () => ({ list: () => [] }),
+  initServiceRegistry: vi.fn(),
+}));
 vi.mock("../integration-host", () => ({
+  getIntegration: () => undefined,
   reloadIntegrations: async () => ({ reloaded: 1, enabled: 1 }),
   failedIntegrationLoads: () =>
     state.load === "failed" ? [{ id: "demo", message: "broken" }] : [],
@@ -209,6 +214,13 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           version: "1.0.0",
           platform,
           quality: "community",
+          configSchema: {
+            type: "object",
+            properties: {
+              SHARED: { type: "string", "x-openmapx-secret": true },
+              SECOND: { type: "string", "x-openmapx-secret": true },
+            },
+          },
           container: {
             image: "registry.example.test/maps",
             tag: "1",
@@ -260,6 +272,34 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       } as unknown as JobContext);
     }
 
+    it("requires a reinstall for an orphaned child or an inventory without a parent", async () => {
+      const x = setup("maps-legacy");
+      const { admitHostExtension } = await import("./extension-host-admission");
+      const check = () =>
+        admitHostExtension({ action: "preflight", target: { id: x.id, operation: "recover" } });
+      expect(await check()).toEqual({ outcome: "refused", reason: "reinstall" });
+      x.publish("install", null, x.next);
+      await x.reconcile();
+      expect(await gate.missingHostExtensionParents()).not.toContain(x.id);
+      rmSync(x.childPath);
+      rmSync(join(services.agentStatePaths(infra).extensions, `${x.id}.json`));
+      expect(await check()).toEqual({ outcome: "refused", reason: "reinstall" });
+      const { listAttentionKeys } = await import("./attention");
+      const key = `extension-reinstall:${x.id}`;
+      await gate.reportMissingExtensionParents();
+      expect(await listAttentionKeys(key)).toEqual([key]);
+      x.checkout();
+      x.write();
+      await x.reconcile();
+      expect(await listAttentionKeys(key)).toEqual([]);
+      rmSync(join(services.agentStatePaths(infra).extensions, `${x.id}.json`));
+      await gate.reportMissingExtensionParents();
+      expect(await listAttentionKeys(key)).toEqual([key]);
+      x.write();
+      await gate.reportMissingExtensionParents();
+      expect(await listAttentionKeys(key)).toEqual([]);
+      expect(await gate.missingHostExtensionParents()).not.toContain(x.id);
+    });
     it("disables a set-aside service, verifies its bytes and refreshes the final selection and removal", async () => {
       const x = setup("maps-held");
       const repo = addService(x, "999.0");
@@ -274,6 +314,13 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       writeFileSync(repo.path, "{}");
       await expect(x.reconcile(disabled)).rejects.toThrow();
       writeFileSync(repo.path, repo.bytes);
+      // An offline disable already wrote its receipt before the live API resumed.
+      await db.insert(adminAuditLog).values({
+        action: "extension.disable",
+        targetType: "extension",
+        targetId: x.id,
+        details: { offline: true, operationId: disabled.transactionId },
+      });
       const first = await x.reconcile(disabled);
       if (!first) throw Error("Missing disable reload");
       await reload(first);
@@ -281,6 +328,9 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       await db.update(adminJob).set({ status: "succeeded" }).where(eq(adminJob.id, first));
       const refresh = await x.reconcile(disabled);
       expect(refresh).not.toBe(first);
+      expect(
+        await db.select().from(adminAuditLog).where(eq(adminAuditLog.targetId, x.id)),
+      ).toHaveLength(1);
       const { initServiceRegistry } = await import("./service-registry");
       vi.mocked(initServiceRegistry).mockClear();
       await reload(refresh);
@@ -370,8 +420,8 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       ).toEqual([{ key: "mixed" }]);
     });
 
-    it("moves a generated mixed secret into private storage while retaining a dropped key", async () => {
-      const x = setup("maps-transfer");
+    it("drops the SQL projection when a host key loses its integration target and retains a dropped key", async () => {
+      const x = setup("maps-target");
       const { service } = addService(x);
       const server = { component: `service:${service}`, key: "SHARED" };
       const token = { component: `integration:${x.integrationId}`, key: "token" };
@@ -404,10 +454,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           config: [{ ...mixed, targets: [server] }],
         },
       };
-      expect(() => x.publish("update", x.next, { ...update, settingsRef: null })).toThrow(
-        /private copy/,
-      );
-      expect(() => x.publish("update", x.next, update)).toThrow();
       expect(await rows()).toHaveLength(2);
       services.writeExtensionValues(infra, update.manifest, transactionId, [value]);
       x.publish("update", x.next, update);
@@ -416,6 +462,86 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       await api.reconcileHostExtension(request);
       expect(await rows()).toEqual(before.filter((r) => r.key === "old"));
       expect(services.readExtensionValues(infra, update)).toEqual([value]);
+      const redirected = {
+        ...update,
+        transactionId: `txn1_${"e".repeat(24)}`,
+        manifest: {
+          ...update.manifest,
+          version: "3.0.0",
+          config: [
+            ...update.manifest.config,
+            {
+              ...mixed,
+              key: "old",
+              targets: [{ component: "integration:other", key: "oldToken" }],
+            },
+          ],
+          integrations: [
+            ...(update.manifest.integrations ?? []),
+            { id: "other", artifact: "https://example.test/other.tar.gz", sha256: "c".repeat(64) },
+          ],
+        },
+      };
+      expect(
+        services.keptGeneratedSettingProblem(update, redirected, await rows())?.message,
+      ).toMatch(/original recipients.*purge/);
+      const { readReviewState } = await import("./extension-preview");
+      expect((await readReviewState(redirected.manifest, redirected)).settingProblem).toMatch(
+        /original recipients.*purge/,
+      );
+      const redirectedField = {
+        ...redirected,
+        manifest: {
+          ...update.manifest,
+          version: "3.0.0",
+          config: [
+            ...update.manifest.config,
+            { ...mixed, key: "old", targets: [{ ...token, key: "newToken" }] },
+          ],
+        },
+      };
+      x.publish("update", update, redirectedField);
+      await expect(x.reconcile(redirectedField)).rejects.toThrow(/decision/);
+      expect(await rows()).toEqual(before.filter((r) => r.key === "old"));
+      const old = {
+        ...mixed,
+        key: "old",
+        targets: [
+          { ...server, key: "SECOND" },
+          { ...token, key: "oldToken" },
+        ],
+      };
+      const revived = {
+        ...update,
+        transactionId: `txn1_${"c".repeat(24)}`,
+        settingsRef: `txn1_${"c".repeat(24)}`,
+        manifest: {
+          ...update.manifest,
+          version: "3.0.0",
+          config: [...update.manifest.config, old],
+        },
+      };
+      const { settingUpdateProblem } = await import("./extension-preview");
+      expect(settingUpdateProblem(update.manifest, revived.manifest, await rows())).toMatch(
+        /introduce a new key/,
+      );
+      const generated = {
+        key: "old",
+        sealed: encrypt("fresh", secretAad.extensionSetting(x.id, "old")),
+      };
+      services.writeExtensionValues(infra, revived.manifest, revived.transactionId, [
+        value,
+        generated,
+      ]);
+      x.publish("update", update, revived);
+      await expect(
+        api.reconcileHostExtension({
+          id: x.id,
+          transactionId: revived.transactionId,
+          deltas: [generated],
+        }),
+      ).rejects.toThrow(/decision/);
+      expect(await rows()).toEqual(before.filter((r) => r.key === "old"));
     });
 
     it("rejects a settings decision even when both host versions agree on a different activation", async () => {
@@ -729,6 +855,47 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       expect(await x.reconcile()).toBeNull();
       state.load = "ok";
     });
+    it("keeps erasures arriving after removal admission through replay and restore, and refuses purge", async () => {
+      const x = setup("maps-late");
+      const sql = state.fixture?.sql;
+      if (!sql) throw Error("No database");
+      x.write();
+      await x.reconcile();
+      await sql`insert into integration_subject_handler(integration_id) values (${x.integrationId})`;
+      const { admitRemove } = await import("./extension-admin-state");
+      expect(await admitRemove(x.id, "keep")).toBeNull();
+      const disabled = {
+        ...x.next,
+        state: "disabled" as const,
+        transactionId: `txn1_${"b".repeat(24)}`,
+      };
+      x.publish("remove", x.next, disabled);
+      await x.reconcile(disabled);
+      const { claimsOf } = await import("./extension-name-claims");
+      const retained = {
+        ...disabled,
+        retainedClaims: await claimsOf(x.id),
+        state: "retained" as const,
+        transactionId: `txn1_${"c".repeat(24)}`,
+      };
+      x.publish("remove", disabled, retained);
+      rmSync(x.childPath);
+      rmSync(x.directory, { recursive: true });
+      // While the CLI is down, a normal account deletion queues an erasure.
+      await sql`insert into "user"(id,name,email) values ('late','Late','late@example.test')`;
+      await sql`delete from "user" where id='late'`;
+      const { pendingErasureCount } = await import("../privacy/extension-subject-data");
+      expect(await pendingErasureCount([x.integrationId])).toBe(1);
+      await x.reconcile(retained);
+      await x.reconcile(retained);
+      x.write({ ...x.record, next: retained });
+      await x.reconcile(retained);
+      const purging = { ...retained, transactionId: `txn1_${"d".repeat(24)}` };
+      x.publish("purge", retained, purging);
+      await expect(api.admitRecordedPurge(x.id, purging.transactionId)).rejects.toThrow(/decision/);
+      expect(await pendingErasureCount([x.integrationId])).toBe(1);
+      expect(await claimsOf(x.id)).toEqual(retained.retainedClaims);
+    });
     it.each(["install", "purge"] as const)(
       "checks absence and retained ownership before %s",
       async (action) => {
@@ -770,12 +937,39 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           x.publish(action, retained, wrong);
           await expect(x.reconcile(wrong)).rejects.toThrow(/decision/);
         }
+        const { listAttentionKeys } = await import("./attention");
+        const key = `extension-reinstall:${x.id}`;
+        if (action === "purge") {
+          rmSync(join(services.agentStatePaths(infra).extensions, `${x.id}.json`));
+          await gate.reportMissingExtensionParents();
+          expect(await listAttentionKeys(key)).toEqual([key]);
+        }
         x.publish(action, retained, decision);
-        if (action === "purge")
+        if (action === "purge") {
           expect(await api.admitRecordedPurge(x.id, decision.transactionId)).toEqual(
             retainedClaims,
           );
-        await x.reconcile(decision);
+          // This integration owns no schema. DROP SCHEMA IF EXISTS raises a
+          // notice, which postgres.js normally writes to the JSON reply stream.
+          const { runHostExtensionCommand } = await import("./extension-host-command");
+          const request = {
+            action: "reconcile",
+            target: { id: x.id, transactionId: decision.transactionId, deltas: [] },
+          };
+          const output = vi.spyOn(console, "log");
+          try {
+            const reply = await runHostExtensionCommand(
+              Readable.from([Buffer.from(JSON.stringify(request))]),
+              join(import.meta.dirname, "../db/migrations"),
+            );
+            expect(reply).toEqual({ outcome: "reconciled" });
+            expect(await claimsOf(x.id)).toEqual([]);
+            expect(output).not.toHaveBeenCalled();
+          } finally {
+            output.mockRestore();
+          }
+        } else await x.reconcile(decision);
+        expect(await listAttentionKeys(key)).toEqual([]);
         if (action === "purge")
           expect(await api.admitRecordedPurge(x.id, decision.transactionId)).toEqual([]);
         await x.reconcile(decision);

@@ -61,9 +61,5 @@ dbDescribe("the disabled extension gate", () => {
     const held = await disabledExtensionIntegrationIds(database);
     expect(held.has("future-layer")).toBe(true);
     expect(held.has("current-layer")).toBe(false);
-    // A job activating the extension checked it itself.
-    expect((await disabledExtensionIntegrationIds(database, "future")).has("future-layer")).toBe(
-      false,
-    );
   });
 });

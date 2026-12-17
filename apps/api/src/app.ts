@@ -86,7 +86,6 @@ import {
 } from "./services/activity-retention";
 import { handleDataOperationJob } from "./services/admin-job-handlers";
 import { validateAdminOperationCatalog } from "./services/admin-operation-catalog";
-import { serviceApply } from "./services/admin-ops";
 import { installedIntegrationTrust, readLoadableIntegrations } from "./services/agent-integrations";
 import { registerAttentionNotifications } from "./services/attention-notifications";
 import { pruneAttentionState } from "./services/attention-observations";
@@ -119,18 +118,9 @@ import {
   stopExtensionReconciliation,
 } from "./services/extension-compatibility";
 import {
-  handleExtensionInstallJob,
-  handleExtensionRemoveJob,
-} from "./services/extension-installer";
-import {
-  handleExtensionDisableJob,
-  handleExtensionEnableJob,
-  handleExtensionPurgeJob,
-} from "./services/extension-lifecycle";
-import {
-  recoverInterruptedExtensionChanges,
-  withExtensionChangeLock,
-} from "./services/extension-recovery";
+  canLoadHostExtension,
+  reportMissingExtensionParents,
+} from "./services/extension-host-decision";
 import {
   enforceRevocations,
   registerExtensionRevocationCheck,
@@ -294,21 +284,11 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       "OPENMAPX_API_SERVE_ONLY=1: this process serves requests only; another API process runs the background work",
     );
 
-  // Settle what an interrupted extension change left in the operations agent.
-  // An unreachable agent must not keep the API down; every extension job runs
-  // this recovery again before it changes anything. A serve-only process
-  // leaves this to the process that runs the jobs.
-  if (background) {
-    try {
-      await withExtensionChangeLock(() => recoverInterruptedExtensionChanges());
-      server.log.info("Interrupted extension changes recovered");
-    } catch (err) {
-      server.log.error(
-        err,
-        "Interrupted extension changes could not be recovered yet; extension jobs will retry",
-      );
-    }
-  }
+  // Diagnostics must not prevent startup. Discovery verifies each owner
+  // independently, even if an unsafe store prevented a complete inventory.
+  await reportMissingExtensionParents().catch((err) =>
+    server.log.warn(err, "Could not check installed extensions for missing host records"),
+  );
 
   const trustedWebOrigins = configuredTrustedWebOrigins();
 
@@ -454,9 +434,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   // enabled extension the compatibility check found it cannot run.
   setDisabledExtensionResolver(disabledIntegrationIds);
   setCompatibilityResolver(
-    (manifest, activatingExtensionId) =>
-      integrationIncompatibility(manifest) ??
-      heldBackIncompatibility(manifest.id, activatingExtensionId),
+    (manifest) => integrationIncompatibility(manifest) ?? heldBackIncompatibility(manifest.id),
   );
   const installedTrust = installedIntegrationTrust(
     process.env,
@@ -466,7 +444,10 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     server.log.warn(
       "Installed integrations are loaded from the checkout as they are, without the operations agent's records",
     );
-  setInstalledIntegrationResolver(() => readLoadableIntegrations(installedTrust));
+  setInstalledIntegrationResolver(
+    () => readLoadableIntegrations(installedTrust),
+    canLoadHostExtension,
+  );
   // Register core-owned id-scheme views (OSM, Wikidata, social platforms,
   // internal handles). Integrations can re-register their own schemes in
   // their setup functions — registration is idempotent.
@@ -587,12 +568,6 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
 
   // Register job handlers
   validateAdminOperationCatalog();
-  jobRunner.register("service.apply", async (ctx) => {
-    const service = ctx.payload.service as string;
-    const result = await serviceApply(service, ctx);
-    return { service, action: "apply", ...result };
-  });
-
   jobRunner.register("data.operation.run", handleDataOperationJob);
   jobRunner.register("backup.copy.run", handleBackupCopyJob);
   jobRunner.register("system.update", handleSystemUpdateJob);
@@ -608,12 +583,6 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     await ctx.log(`Reload complete. Reloaded: ${result.reloaded}, Enabled: ${result.enabled}`);
     return result as Record<string, unknown>;
   });
-
-  jobRunner.register("extension.install", handleExtensionInstallJob);
-  jobRunner.register("extension.remove", handleExtensionRemoveJob);
-  jobRunner.register("extension.disable", handleExtensionDisableJob);
-  jobRunner.register("extension.enable", handleExtensionEnableJob);
-  jobRunner.register("extension.purge", handleExtensionPurgeJob);
 
   // Sanity check: ensure integrations were discovered
   const loadedCount = getAllIntegrations().length;

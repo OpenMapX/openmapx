@@ -1,17 +1,15 @@
 /**
- * Which extensions are installed and enabled, and which jobs are changing them.
+ * Which extensions are installed and enabled, and which host changes are pending.
  */
-import { ACTIVE_JOB_STATUSES } from "@openmapx/core/jobs";
-import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { join } from "node:path";
+import { findRepoRoot, services } from "@openmapx/core/server";
+import { and, eq } from "drizzle-orm";
 import { db } from "../db";
-import { adminJob, adminJobStatusIn } from "../db/admin-job-schema";
 import { installedExtension, installedExtensionComponent } from "../db/installed-extension-schema";
 import { pendingErasureCount } from "../privacy/extension-subject-data";
-import { EXTENSION_WORKFLOW_JOB_TYPES } from "./extension-workflow";
 import { disabledExtensionIntegrationIds } from "./installed-extension-state";
 
 export type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
-type ExtensionWorkflowJobType = (typeof EXTENSION_WORKFLOW_JOB_TYPES)[number];
 
 let checks: Promise<unknown> = Promise.resolve();
 
@@ -26,10 +24,8 @@ export function serializeExtensionChecks<T>(run: () => Promise<T>): Promise<T> {
 }
 
 /** For the integration loader's resolver. Integration components of installed extensions whose `enabled` is false. */
-export async function disabledIntegrationIds(
-  activatingExtensionId?: string,
-): Promise<ReadonlySet<string>> {
-  return disabledExtensionIntegrationIds(db, activatingExtensionId);
+export async function disabledIntegrationIds(): Promise<ReadonlySet<string>> {
+  return disabledExtensionIntegrationIds(db);
 }
 
 /** Whether the extension is enabled; null when it is not installed. */
@@ -43,36 +39,6 @@ export async function extensionEnabled(
     .where(eq(installedExtension.id, id))
     .limit(1);
   return row ? row.enabled : null;
-}
-
-/** Hold enabled rows through agent admission only. A concurrent host disable
- * (including its offline SQL path) must wait until the agent has acquired its
- * leases, or win first and prevent us from initiating the operation. */
-export async function withExtensionAdmission<T>(
-  owners: string[],
-  admit: (allowed: boolean) => Promise<T>,
-): Promise<T> {
-  if (!owners.length) return admit(true);
-  const accepted = await db.transaction(async (tx) => {
-    const rows = await tx
-      .select({ id: installedExtension.id })
-      .from(installedExtension)
-      .where(and(inArray(installedExtension.id, owners), eq(installedExtension.enabled, true)))
-      .orderBy(installedExtension.id)
-      .for("share");
-    if (rows.length !== owners.length) return null;
-    return { value: await admit(true) };
-  });
-  // Looking up a prior receipt needs neither a pool connection nor row locks.
-  return accepted ? accepted.value : admit(false);
-}
-
-export async function setExtensionEnabled(
-  tx: DbTransaction,
-  id: string,
-  enabled: boolean,
-): Promise<void> {
-  await tx.update(installedExtension).set({ enabled }).where(eq(installedExtension.id, id));
 }
 
 /** The ids of every installed extension, standalone integrations included. */
@@ -161,31 +127,11 @@ export async function extensionPendingErasures(extensionId: string): Promise<num
   return pendingErasureCount(integrations.map((row) => row.componentId));
 }
 
-/**
- * Extension ids with a queued, running or cancel-pending job of the five
- * extension types that is not parked for recovery. A job parked for recovery
- * stays running for good and must not block the retry that resolves it.
- * `types` narrows the job types; `exceptJobId` leaves out the job that asks.
- */
-export async function activeExtensionJobIds(
-  options: { types?: readonly ExtensionWorkflowJobType[]; exceptJobId?: string } = {},
-): Promise<Set<string>> {
-  const rows = await db
-    .select({ type: adminJob.type, payload: adminJob.payload })
-    .from(adminJob)
-    .where(
-      and(
-        inArray(adminJob.type, [...(options.types ?? EXTENSION_WORKFLOW_JOB_TYPES)]),
-        adminJobStatusIn(adminJob.status, ACTIVE_JOB_STATUSES),
-        sql`coalesce(${adminJob.result}->'observation'->>'reason', '') <> 'recovery_required'`,
-        options.exceptJobId === undefined ? undefined : ne(adminJob.id, options.exceptJobId),
-      ),
-    );
-  const ids = new Set<string>();
-  for (const { type, payload } of rows) {
-    const value = (payload ?? {}) as { id?: unknown; manifest?: { id?: unknown } };
-    const id = type === "extension.install" ? value.manifest?.id : value.id;
-    if (typeof id === "string") ids.add(id);
-  }
-  return ids;
+export function changingExtensionIds(action?: "remove") {
+  return new Set(
+    services
+      .extensionRecords(join(findRepoRoot(), "infra", "docker"))
+      .filter((row) => row.pending && (!action || row.pending.action === action))
+      .map((row) => row.id),
+  );
 }

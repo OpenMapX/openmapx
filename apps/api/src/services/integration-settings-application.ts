@@ -512,7 +512,7 @@ export async function runIntegrationSettingsChange(
         try {
           reload = await outsideWriter(() =>
             withAdministrativeConfigurationReadScope(staged.proposed, () =>
-              reloadIntegrations(staged.proposed, undefined, undefined, async (generation) => {
+              reloadIntegrations(staged.proposed, async (generation) => {
                 saving = true;
                 committed = await save(generation);
               }),

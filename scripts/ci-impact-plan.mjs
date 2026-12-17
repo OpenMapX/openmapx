@@ -48,11 +48,7 @@ export const selectiveScopes = Object.keys(scopeSkippedJobs).filter((scope) => s
 /** Database groups a pull request may leave to the merge queue. They take over
  * half of a full run's job time and still run on every merge-queue entry, on
  * main and on the daily schedule, so nothing reaches a release untested. */
-export const mergeQueueDatabaseGroups = [
-  "crash-points",
-  "configuration-recovery",
-  "coordinator-recovery",
-];
+export const mergeQueueDatabaseGroups = ["crash-points"];
 const deferredGroups = (value) =>
   Array.isArray(value) &&
   new Set(value).size === value.length &&

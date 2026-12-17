@@ -2310,7 +2310,7 @@ describe("fixed CLI execution context", () => {
     let settled = false;
     const completion = createDefaultFixedCli(root, join(root, "agent.mjs"))([], {
       execution,
-      operationKind: "configurationMaintenance.apply",
+      operationKind: "release.resolve",
       signal: new AbortController().signal,
       emitLog: () => undefined,
     });

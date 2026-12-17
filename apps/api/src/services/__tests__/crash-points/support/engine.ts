@@ -63,7 +63,7 @@ export interface FaultRule {
 interface Rule {
   id: number;
   match: (invocation: Invocation) => boolean;
-  kind: "hold" | "fail";
+  kind: "hold" | "reply" | "fail";
   skip: number;
   times: number;
   hits: number;
@@ -132,6 +132,7 @@ export interface ContainerRecord {
 }
 
 export interface EngineHooks {
+  execExtension?(container: ContainerRecord, deadline: string, input: Buffer): Promise<Answer>;
   /** The real Docker CLI, for `compose config` only. */
   realDocker: string;
   /** A role service was (re)created or started: run its process. */
@@ -357,9 +358,9 @@ export class FakeDockerEngine {
 
   hold(
     match: (invocation: Invocation) => boolean,
-    options: { skip?: number; times?: number; onEnter?: Rule["onEnter"] } = {},
+    options: { skip?: number; times?: number; onEnter?: Rule["onEnter"]; after?: boolean } = {},
   ): FaultRule {
-    return this.addRule("hold", match, options);
+    return this.addRule(options.after ? "reply" : "hold", match, options);
   }
 
   fail(
@@ -462,11 +463,12 @@ export class FakeDockerEngine {
         rule.entered.resolve(invocation);
         return { code: 1, stderr: `${rule.message}\n` };
       }
+      const answer = rule.kind === "reply" ? await run() : undefined;
       await rule.onEnter?.(invocation);
       rule.entered.resolve(invocation);
       const { fail } = await rule.released.promise;
       if (fail) return { code: 1, stderr: `${fail}\n` };
-      return run();
+      return answer ?? run();
     }
     return run();
   }
@@ -489,6 +491,24 @@ export class FakeDockerEngine {
     }
     const [command, ...rest] = args;
     switch (command) {
+      case "exec": {
+        const [interactive, env, deadline, id, ...argv] = rest;
+        const container = id && this.findContainer(id);
+        const expires = deadline?.match(/^OPENMAPX_EXTENSION_DEADLINE_AT=(\d+)$/)?.[1];
+        if (
+          interactive !== "-i" ||
+          env !== "-e" ||
+          !expires ||
+          !this.hooks.execExtension ||
+          !container ||
+          container.service !== "api" ||
+          argv.join(" ") !==
+            "node --max-old-space-size=384 --import tsx/esm /app/apps/api/dist/extension-host.js"
+        )
+          return this.unsupportedAnswer(request.args);
+        if (this.hooks.roleState("api") !== "running") return { code: 1, stderr: "API stopped" };
+        return this.hooks.execExtension(container, expires, Buffer.from(request.stdin, "base64"));
+      }
       case "compose":
         return this.compose(rest, request);
       case "version":

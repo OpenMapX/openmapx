@@ -31,7 +31,7 @@ describe("retired standalone integration jobs", () => {
 
   it("registers no standalone job handler at startup", () => {
     const app = readFileSync(join(SRC, "app.ts"), "utf8");
-    expect(app).toContain('jobRunner.register("extension.install"');
+    expect(app).not.toContain('jobRunner.register("extension.');
     expect(app).not.toMatch(/jobRunner\.register\(\s*["']standalone\./);
     expect(app).not.toContain("standalone-integrations/");
   });

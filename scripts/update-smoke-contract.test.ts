@@ -387,14 +387,9 @@ describe("update smoke script", () => {
       expect(body, name).not.toMatch(/(\$\(|^\s*|logged \S+ )openmapx (update|control) /m);
     }
     expect(functionBody(script, "check_update")).toContain("launcher_cli update check");
-    // The restore rehearsal sources this file and checks its installed release
-    // with these, and gives its agent registry access for its agent operations.
-    for (const name of [
-      "check_release",
-      "prepare_agent_registry_access",
-      "stop_registry_forwarder",
-    ])
-      expect(script).toMatch(new RegExp(`\\n${name}\\(\\) \\{`));
+    // The rehearsal checks the installed release through the host CLI.
+    expect(script).toContain("check_release() {");
+    expect(script).not.toContain("prepare_agent_registry_access");
   });
 
   it("stops the API before the check and the apply where the case does not need it", () => {
@@ -502,6 +497,84 @@ describe("update smoke script", () => {
       rmSync(work, { recursive: true, force: true, maxRetries: 5 });
     }
   }
+
+  it.each(["install", "update"])(
+    "waits for the API's five-minute compatibility retry after a reviewed %s",
+    (operation) => {
+      const run = runInScript({
+        command: "case_upgrade_with_incompatible_extension",
+        env: {
+          UPDATE_SMOKE_INCOMPATIBLE_EXTENSION: "openconditions",
+          UPDATE_SMOKE_REVIEWED_EXTENSION: operation === "update" ? "1" : "",
+        },
+        files: {
+          "state/ops-agent/extensions/openconditions.json": JSON.stringify({
+            id: "openconditions",
+            next: { integrations: { overlay: {} } },
+          }),
+        },
+        prelude: `
+          infra="$work"
+          extension_services=(tiles)
+          install_release_one() { :; }
+          install_case_extension() { extension_id="$1"; echo install; }
+          reviewed_extension_update() { extension_id="$1"; echo update; }
+          retire_extension_services() { :; }
+          publish_release() { :; }
+          check_update() { echo "r2 digest"; }
+          update_apply() { echo "cannot check your installed extensions in advance" >"$work/update-incompatible.log"; }
+          assert_stack_healthy() { :; }
+          image_id_of() { echo r2; }
+          expected_image_id() { echo r2; }
+          sleep() { SECONDS=$((SECONDS + $1)); }
+          attention_has() {
+            [[ "$1" == extension-incompatible:openconditions && $SECONDS -ge 300 ]] || return 1
+            echo warning
+          }
+          installed_extension_field() { echo true; }
+          assert_services_healthy() { echo "healthy $*"; }
+          admin_api() { echo '[{"id":"overlay","enabled":false,"loadState":"failed","loadErrorPhase":"platform"}]'; }
+          openmapx() { echo "$*"; exit 0; }
+        `,
+      });
+      expect(run.status, run.stderr || run.stdout).toBe(0);
+      expect(run.stdout).toContain(`\n${operation}\n`);
+      expect(run.stdout).toContain("warning\nhealthy tiles\next disable openconditions");
+    },
+  );
+
+  it("pins the reviewed store releases without replacing the advisory snapshot or trust", () => {
+    const catalog = {
+      sourcesKey: "sources",
+      killSwitch: { critical: [["other", "1.0.0"]] },
+      entries: [{ id: "openconditions", trust: "verified" }, { id: "other" }],
+    };
+    const run = runInScript({
+      files: { before: JSON.stringify(catalog) },
+      prelude: `catalog_redis() {
+        case "$*" in
+          'GET extstore:catalog') cat "$work/before" ;;
+          '-x SET extstore:catalog') cat >"$work/after"; echo OK ;;
+          *) return 1 ;;
+        esac
+      }`,
+      command: "pin_extension_release openconditions previous",
+    });
+    expect(run.status, run.stderr).toBe(0);
+    expect(JSON.parse(run.read("after"))).toEqual({
+      ...catalog,
+      entries: [
+        {
+          ...catalog.entries[0],
+          version: "0.9.0",
+          manifest:
+            "https://github.com/OpenConditions/openconditions/releases/download/v0.9.0/extension.json",
+          manifestSha256: "653faac39895d81e9a2c1292a3a87daf9771c223ee48dc8447deb0e502645c28",
+        },
+        catalog.entries[1],
+      ],
+    });
+  });
 
   it("reads regular output files without following a link in the smoke fixture", () => {
     const run = runInScript({

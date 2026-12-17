@@ -44,55 +44,23 @@
     "api": [
       "backup.export.open",
       "backup.list",
-      "configuration.hardlinks.apply",
-      "configuration.failure.inspect",
-      "configuration.candidate.retain",
-      "configuration.candidate.read",
-      "configuration.candidate.discard",
-      "configuration.hardlinks.inspect",
-      "configuration.hardlinks.preview",
-      "configuration.inspect",
       "configuration.sources.inspect",
-      "configurationMaintenance.apply",
-      "configurationMaintenance.inspect",
-      "configurationMaintenance.prepare",
-      "configurationMaintenance.settle",
       "docker.status",
-      "extensionDatabase.provision",
-      "extensionDatabase.remove",
-      "extensionNetworks.remove",
-      "extensionVolumes.inspect",
-      "extensionVolumes.remove",
       "host.storage.inspect",
-      "catalogIntegration.inspect",
-      "catalogIntegration.publish",
-      "catalogIntegration.remove",
-      "catalogIntegration.settle",
       "release.inspect",
       "release.resolve",
       "release.status",
       "service.logs",
       "service.logs.follow",
-      "service.pull",
-      "service.recreate",
-      "service.recreateIsolated",
-      "service.remove",
-      "service.start",
-      "serviceRepository.inspect",
-      "serviceRepository.publish",
-      "serviceRepository.remove",
-      "serviceRepository.settle",
-      "serviceSelection.apply",
       "services.inspect",
       "services.stats",
-      "stack.render",
       "stack.status",
       "system.diagnostics",
       "system.inspect"
     ],
     "data-manager": ["postgis.capacity.inspect"]
   },
-  "trustedDataSourceKinds": ["serviceSelection.apply", "backup.export.open"],
+  "trustedDataSourceKinds": ["backup.export.open"],
   "sourceUnions": {},
   "businessEffects": [
     {
@@ -117,47 +85,13 @@
       "typedKinds": ["backup.list"]
     },
     {
-      "id": "api.extension-service-start",
-      "callSiteIds": [],
-      "semanticSources": ["apps/api/src/services/admin-ops.ts#serviceStart"],
-      "typedKinds": ["service.start"]
-    },
-    {
-      "id": "api.configuration-hardlinks",
-      "callSiteIds": [],
-      "semanticSources": [
-        "apps/api/src/services/configuration-hardlinks.ts#applyGenerationHardlinks",
-        "apps/ops-agent/src/configuration-hardlinks-runtime.ts#installConfigurationHardlinksRuntime",
-        "apps/ops-agent/src/trusted-config-runtime.ts#installTrustedConfigurationRuntime"
-      ],
-      "typedKinds": [
-        "configuration.hardlinks.inspect",
-        "configuration.hardlinks.apply",
-        "configuration.hardlinks.preview"
-      ]
-    },
-    {
-      "id": "api.configuration-failure",
-      "callSiteIds": [],
-      "semanticSources": [
-        "apps/api/src/services/trusted-configuration-producer.ts#readConfigurationFailure"
-      ],
-      "typedKinds": ["configuration.failure.inspect"]
-    },
-    {
       "id": "api.compose-runtime",
       "callSiteIds": [],
-      "semanticSources": ["apps/api/src/utils/docker-compose.ts#dockerComposeAction"],
-      "typedKinds": [
-        "docker.status",
-        "stack.status",
-        "service.recreate",
-        "service.recreateIsolated",
-        "service.pull",
-        "service.remove",
-        "service.logs",
-        "service.logs.follow"
-      ]
+      "semanticSources": [
+        "apps/api/src/utils/docker-compose.ts#dockerComposeLogs",
+        "apps/api/src/utils/docker-compose.ts#dockerStatus"
+      ],
+      "typedKinds": ["docker.status", "stack.status", "service.logs", "service.logs.follow"]
     },
     {
       "id": "api.release-system-maintenance",
@@ -167,126 +101,25 @@
         "apps/api/src/services/update-check.ts#runUpdateCheck",
         "packages/cli/src/release-helper/plan.ts#runPlanMode",
         "packages/cli/src/release-helper/render.ts#candidateEngineHolds",
-        "apps/ops-agent/src/trusted-config-runtime.ts#commitGeneration",
         "packages/core/src/services/postgres-major-guard.ts#engineHolds",
         "packages/core/src/services/postgres-major-guard.ts#readVolumePostgresMajors"
       ],
-      "typedKinds": [
-        "stack.render",
-        "release.resolve",
-        "release.inspect",
-        "system.diagnostics",
-        "system.inspect"
-      ]
+      "typedKinds": ["release.resolve", "release.inspect", "system.diagnostics", "system.inspect"]
     },
     {
-      "id": "api.extension-repository",
+      "id": "api.configuration-sources",
       "callSiteIds": [],
       "semanticSources": [
-        "apps/api/src/services/community-repositories.ts#inspectServiceRepository",
-        "apps/api/src/services/community-repositories.ts#publishServiceRepository",
-        "apps/api/src/services/community-repositories.ts#settleServiceRepository",
-        "apps/api/src/services/community-repositories.ts#removeServiceRepository",
-        "apps/api/src/services/extension-data-removal.ts#provisionExtensionDatabase",
-        "apps/api/src/services/extension-data-removal.ts#removeExtensionDatabase",
-        "apps/api/src/services/extension-data-removal.ts#readExtensionVolumes",
-        "apps/api/src/services/extension-data-removal.ts#removeExtensionVolumes",
-        "apps/api/src/services/extension-data-removal.ts#removeExtensionNetworks",
-        "apps/api/src/services/extension-data-removal.ts#removeExtensionData",
-        "apps/api/src/services/extension-installer.ts#installExtension",
-        "apps/api/src/services/extension-installer.ts#removeExtension",
-        "apps/api/src/services/extension-preview.ts#inspectExtensionServiceRepos",
-        "apps/api/src/services/extension-preview.ts#previewExtensionInstall"
+        "apps/api/src/services/configuration-ownership-view.ts#serviceOwnershipSnapshot",
+        "packages/core/src/build-artifacts/configuration-source-witness.ts#observeConfigurationSources"
       ],
-      "typedKinds": [
-        "serviceRepository.inspect",
-        "serviceRepository.publish",
-        "serviceRepository.settle",
-        "serviceRepository.remove",
-        "extensionDatabase.provision",
-        "extensionDatabase.remove",
-        "extensionVolumes.inspect",
-        "extensionVolumes.remove",
-        "extensionNetworks.remove"
-      ]
-    },
-    {
-      "id": "api.extension-integration",
-      "callSiteIds": [],
-      "semanticSources": [
-        "apps/api/src/services/agent-integrations.ts#inspectIntegration",
-        "apps/api/src/services/agent-integrations.ts#publishIntegration",
-        "apps/api/src/services/agent-integrations.ts#settleIntegration",
-        "apps/api/src/services/agent-integrations.ts#removeIntegration",
-        "apps/api/src/services/agent-integrations.ts#recoverAgentIntegrations",
-        "apps/api/src/services/extension-installer.ts#installExtension",
-        "apps/api/src/services/extension-installer.ts#removeExtension",
-        "apps/api/src/services/extension-preview.ts#inspectExtensionIntegrations",
-        "apps/api/src/services/extension-preview.ts#previewExtensionInstall"
-      ],
-      "typedKinds": [
-        "catalogIntegration.inspect",
-        "catalogIntegration.publish",
-        "catalogIntegration.remove",
-        "catalogIntegration.settle"
-      ]
-    },
-    {
-      "id": "api.trusted-config-writes",
-      "callSiteIds": [],
-      "semanticSources": [
-        "apps/api/src/services/trusted-config-operations.ts#applyTrustedConfiguration",
-        "apps/api/src/services/trusted-config-operations.ts#applyTrustedConfigurationWithEvidence",
-        "apps/api/src/routes/admin.ts#adminRoute",
-        "packages/core/src/build-artifacts/configuration-source-witness.ts#observeConfigurationSources",
-        "apps/api/src/services/configuration-candidate-store.ts#retainConfigurationCandidate",
-        "apps/api/src/services/configuration-candidate-store.ts#readConfigurationCandidate",
-        "apps/api/src/services/configuration-candidate-store.ts#findConfigurationCandidate",
-        "apps/api/src/services/configuration-candidate-store.ts#discardConfigurationCandidate"
-      ],
-      "typedKinds": [
-        "configuration.inspect",
-        "serviceSelection.apply",
-        "configuration.sources.inspect",
-        "configuration.candidate.retain",
-        "configuration.candidate.read",
-        "configuration.candidate.discard"
-      ]
+      "typedKinds": ["configuration.sources.inspect"]
     },
     {
       "id": "data-manager.fixed-docker-effects",
       "callSiteIds": [],
       "semanticSources": [],
       "typedKinds": ["postgis.capacity.inspect"]
-    },
-    {
-      "id": "api.configuration-maintenance",
-      "callSiteIds": [],
-      "semanticSources": [
-        "apps/api/src/services/prospective-configuration.ts#prepareConfigurationMaintenance",
-        "apps/api/src/services/prospective-configuration.ts#inspectConfigurationMaintenance",
-        "apps/api/src/services/prospective-configuration.ts#applySavedConfigurationMaintenance",
-        "apps/api/src/services/prospective-configuration.ts#settleJobMaintenance",
-        "apps/ops-agent/src/maintenance-source.ts#planConfigurationMaintenance",
-        "apps/ops-agent/src/maintenance-runtime.ts#createMaintenanceRuntime"
-      ],
-      "typedKinds": [
-        "configurationMaintenance.prepare",
-        "configurationMaintenance.inspect",
-        "configurationMaintenance.settle"
-      ]
-    },
-    {
-      "id": "ops-agent.release-helper",
-      "callSiteIds": [],
-      "semanticSources": [
-        "apps/ops-agent/src/release-launcher.ts#launchReleaseAttempt",
-        "apps/ops-agent/src/release-launcher.ts#observeReleaseAttempt",
-        "apps/ops-agent/src/release-launcher.ts#stopReleaseHelper",
-        "apps/ops-agent/src/release-launcher.ts#removeReleaseHelper",
-        "apps/ops-agent/src/release-launcher.ts#createReleaseMaintenanceAdapters"
-      ],
-      "typedKinds": ["configurationMaintenance.apply"]
     },
     {
       "id": "api.backup-export",

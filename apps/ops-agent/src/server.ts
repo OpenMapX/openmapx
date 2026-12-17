@@ -1,6 +1,5 @@
 import { randomBytes as nodeRandomBytes } from "node:crypto";
 import {
-  beginControlEffect,
   type ControlInstallation,
   keepExecutionRowsIn,
   type LeaseStore,
@@ -10,26 +9,20 @@ import {
   executionFingerprint,
   OPS_MAX_EVENT_BATCH,
   OPS_PROTOCOL_VERSION,
-  OpsContractError,
   type OpsErrorClass,
   type OpsOperation,
   type OpsOperationKind,
   type OpsResourcePolicy,
   type OpsRole,
-  opsOperationFingerprint,
   opsSuccess,
-  parseBoundedOpsResult,
   redactedOpsError,
 } from "@openmapx/core/ops";
 import Fastify, { type FastifyInstance } from "fastify";
 import {
-  CANDIDATE_BODY_LIMIT,
   classify,
   createAdmission,
   DEFAULT_BODY_LIMIT,
-  immutableSnapshot,
   OPERATION_ID_PATTERN,
-  otherActiveOperations,
   ReplayCache,
   requestIdFromBody,
   resolveRole,
@@ -44,7 +37,6 @@ import { createJobRunner, type OpsAuditResult } from "./job-run";
 import { DEFAULT_JOB_ENTRIES, type JobRecord, JobTable } from "./job-table";
 import type { OpsJobJournal } from "./journal";
 import { pendingHandoffs } from "./maintenance";
-import { createMaintenanceRuntime } from "./maintenance-runtime";
 import { createPolicyResourceClaimer, type OpsResourceClaimer } from "./policy";
 import { productionOwnedServices } from "./production-runtime";
 import {
@@ -60,8 +52,6 @@ const DEFAULT_READ_CONCURRENCY = 4;
 const DEFAULT_REPLAY_ENTRIES = 10_000;
 const DEFAULT_JOB_RETENTION_MS = 60 * 60_000;
 const DEFAULT_ADMISSION_TIMEOUT_MS = 15_000;
-// The agent checks running maintenances (helper exits, unfinished settles).
-const MAINTENANCE_CHECK_INTERVAL_MS = 5_000;
 
 export interface OpsAuditEvent {
   role: OpsRole;
@@ -147,7 +137,7 @@ export function buildOpsAgentServer(options: BuildOpsAgentServerOptions): Fastif
       admissionsOpen: () =>
         !options.controlInstallation || pendingHandoffs(options.controlInstallation).size === 0,
     });
-  const backupClaims = options.backupClaims ?? options.backupStreams?.claims;
+  const _backupClaims = options.backupClaims ?? options.backupStreams?.claims;
   const runtime = options.runtime ?? createUnavailableRuntime();
   const dispatch =
     options.dispatch ??
@@ -169,10 +159,7 @@ export function buildOpsAgentServer(options: BuildOpsAgentServerOptions): Fastif
   }
   const resourceClaimer =
     options.resourceClaimer ?? createPolicyResourceClaimer(options.resourcePolicy ?? {});
-  const settlement = createTerminalSettlement({
-    runtime,
-    installation: options.controlInstallation,
-  });
+  const settlement = createTerminalSettlement();
   const maxJobEntries = Math.min(options.maxJobEntries ?? DEFAULT_JOB_ENTRIES, DEFAULT_JOB_ENTRIES);
   const table = new JobTable({
     journal,
@@ -186,55 +173,8 @@ export function buildOpsAgentServer(options: BuildOpsAgentServerOptions): Fastif
   if (options.controlInstallation)
     keepExecutionRowsIn(options.controlInstallation, table.executionRows());
   /** Aborts as the agent closes: a release helper's observation and data links run until then. */
-  const maintenanceLifetime = new AbortController();
-  /** The configuration maintenance runs its steps through the same claim and
-   * dispatch as any operation, each under its own lease child. */
-  const maintenanceRuntime = options.controlInstallation
-    ? createMaintenanceRuntime({
-        runtime,
-        installation: options.controlInstallation,
-        journal,
-        ...(backupClaims ? { backupClaims } : {}),
-        lifetime: maintenanceLifetime.signal,
-        ...(options.now ? { now: options.now } : {}),
-        otherActiveOperations: () => otherActiveOperations(table),
-        async runStepOperation(operation, context, payload) {
-          const fingerprint = opsOperationFingerprint(operation);
-          const claimed = await resourceClaimer.claim(operation, fingerprint, context.signal, {
-            role: "api",
-            operationKey: context.execution.operationKey,
-            maintenanceStep: true,
-          });
-          if (!claimed || claimed.fingerprint !== fingerprint)
-            throw new OpsContractError("authorization", "Operation resource is not permitted");
-          const claim = immutableSnapshot({
-            fingerprint: claimed.fingerprint,
-            operation: claimed.operation,
-            source: claimed.source,
-            capability: payload
-              ? { ...claimed.capability, trustedConfiguration: payload }
-              : claimed.capability,
-          });
-          if (!context.controlAuthority) throw Error("Maintenance step authority missing");
-          await beginControlEffect(context.controlAuthority);
-          return parseBoundedOpsResult(
-            operation.kind,
-            await dispatch(operation, runtime, { ...context, claim }),
-          );
-        },
-      })
-    : undefined;
-  /** Maintenance kinds run in the maintenance runtime; everything else in the runtime. */
   const dispatchJob = (job: JobRecord, context: OpsExecutionContext) => {
     const operation = job.operation;
-    if (maintenanceRuntime && operation.kind === "configurationMaintenance.prepare")
-      return maintenanceRuntime.prepare(operation, context);
-    if (maintenanceRuntime && operation.kind === "configurationMaintenance.apply") {
-      if (job.parent?.issuer !== "api") throw Error("API maintenance parent required");
-      return maintenanceRuntime.apply(operation, context, job.parent.apiJobId);
-    }
-    if (maintenanceRuntime && operation.kind === "configurationMaintenance.settle")
-      return maintenanceRuntime.settle(operation, context);
     return dispatch(operation, runtime, context);
   };
   const audit = (
@@ -262,17 +202,14 @@ export function buildOpsAgentServer(options: BuildOpsAgentServerOptions): Fastif
     table,
     runtime,
     dispatchJob,
-    reportedFailures: settlement.reportedFailures,
+
     classify,
     literalProductionRuntime,
     audit,
     now,
   });
   let stopControlPrune: (() => Promise<void>) | undefined;
-  let maintenanceCheck: ReturnType<typeof setInterval> | undefined;
   app.addHook("preClose", async () => {
-    clearInterval(maintenanceCheck);
-    maintenanceLifetime.abort();
     await stopControlPrune?.();
   });
   app.addHook("onClose", () => table.close());
@@ -309,47 +246,6 @@ export function buildOpsAgentServer(options: BuildOpsAgentServerOptions): Fastif
     // Entries past their retention go before any record is restored, so a
     // record the control prune removed is never looked up for them.
     await table.prune(now().getTime());
-    // A maintenance stopped with an attempted step needs recovery; one whose
-    // helper runs is watched. Nothing is started again.
-    if (maintenanceRuntime) {
-      const { maintenance } = maintenanceRuntime;
-      await maintenance
-        .recover(AbortSignal.timeout(60_000))
-        .catch((error) => console.warn("Configuration maintenance recovery failed", error));
-      // A settle a restart interrupted ends with its record once that record
-      // settled, now or in a later check.
-      const completeInterruptedSettles = async () => {
-        for (const job of table.byId.values()) {
-          const record = maintenance.interruptedSettleResult(job);
-          if (!record) continue;
-          const timestamp = now();
-          Object.assign(job, {
-            state: "succeeded",
-            result: record,
-            errorClass: undefined,
-            failureResult: undefined,
-            interrupted: undefined,
-            terminalAt: timestamp.getTime(),
-            updatedAt: timestamp.toISOString(),
-          });
-          table.stickyRecoveryRequired.delete(job.operationId);
-          await table.persist();
-        }
-      };
-      await completeInterruptedSettles().catch((error) =>
-        console.warn("Interrupted maintenance settle completion failed", error),
-      );
-      // A failing check is logged; the agent keeps running and checks again.
-      maintenanceCheck = setInterval(
-        () =>
-          void maintenance
-            .tick(AbortSignal.timeout(60_000))
-            .then(() => table.withAdmissionLock(completeInterruptedSettles))
-            .catch((error) => console.warn("Configuration maintenance check failed", error)),
-        MAINTENANCE_CHECK_INTERVAL_MS,
-      );
-      maintenanceCheck.unref();
-    }
     if (options.controlInstallation) {
       const prune = startControlPrune(options.controlInstallation, {
         onError: (error) => console.warn("Control record prune failed", error),
@@ -362,7 +258,7 @@ export function buildOpsAgentServer(options: BuildOpsAgentServerOptions): Fastif
 
   app.post(
     "/v1/operations",
-    { bodyLimit: options.bodyLimit ?? CANDIDATE_BODY_LIMIT },
+    { bodyLimit: options.bodyLimit ?? DEFAULT_BODY_LIMIT },
     createAdmission({
       tokens: options.tokens,
       controlInstallation: options.controlInstallation,
@@ -379,7 +275,6 @@ export function buildOpsAgentServer(options: BuildOpsAgentServerOptions): Fastif
       journal,
       literalProductionRuntime,
       dispatch,
-      maintenanceRuntime,
       table,
       runner,
       audit,

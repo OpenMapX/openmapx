@@ -80,6 +80,31 @@ export function entryRequired(
   });
 }
 
+export function hostOwnsSetting(entry: Pick<ExtensionConfigEntry, "targets">) {
+  return entry.targets.some((t) => "capability" in t || t.component.startsWith("service:"));
+}
+
+/** A generated key retained for existing data keeps its owner while undeclared. */
+export function extensionSettingUpdateProblem(
+  previous: ExtensionManifest | null,
+  next: ExtensionManifest,
+  retainedIntegrationKeys: ReadonlySet<string> = new Set(),
+) {
+  const before = new Map(previous?.config?.map((entry) => [entry.key, entry]));
+  for (const entry of next.config ?? []) {
+    const old = before.get(entry.key);
+    if (
+      old
+        ? (old.generated === true) !== (entry.generated === true) ||
+          hostOwnsSetting(old) !== hostOwnsSetting(entry)
+        : retainedIntegrationKeys.has(entry.key) && (!entry.generated || hostOwnsSetting(entry))
+    ) {
+      return `Setting "${entry.key}" cannot change whether it is generated or managed on the host. The extension author must introduce a new key and, if the old value is needed, read both keys in a transition release.`;
+    }
+  }
+  return null;
+}
+
 /** What a human must or may enter, for the review. */
 export function describeExtensionSettings(
   manifest: ExtensionManifest,

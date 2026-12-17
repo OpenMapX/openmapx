@@ -15,8 +15,6 @@ import { dirname, join } from "node:path";
 import type { services } from "@openmapx/core/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { classify } from "../../../apps/ops-agent/src/admission";
-import { installCommunityRepositoryRuntime } from "../../../apps/ops-agent/src/community-repositories-runtime";
-import { createUnavailableRuntime } from "../../../apps/ops-agent/src/runtime";
 import { createTrustedConfigurationAuthorityLoader } from "../../../apps/ops-agent/src/trusted-configuration-authority";
 import {
   type CommunityRepositoryClone,
@@ -124,7 +122,6 @@ const secondSnapshot = {
 function publish(store: CommunityRepositoryStore, commit: string, extensionId = "live-bundle") {
   return store.publish(
     {
-      kind: "serviceRepository.publish",
       url: URL,
       commit,
       extensionId,
@@ -142,7 +139,6 @@ function publishOperation(
   overrides: Pick<PublishOperation, "serviceIds" | "approvedGrants"> & Partial<PublishOperation>,
 ): PublishOperation {
   return {
-    kind: "serviceRepository.publish",
     url: URL,
     commit: FIRST,
     extensionId: "live-bundle",
@@ -191,10 +187,7 @@ describe("community repository store", () => {
         return source === "/srv/present";
       },
     );
-    const inspected = await store.inspect(
-      { kind: "serviceRepository.inspect", url: URL },
-      signal(),
-    );
+    const inspected = await store.inspect({ url: URL }, signal());
     expect(inspected).toMatchObject({ valid: true, missingHostPaths: ["/srv/missing"] });
     expect(asked).toEqual(["/srv/missing", "/srv/present"]);
   });
@@ -204,7 +197,7 @@ describe("community repository store", () => {
     const scratch = join(root, "scratch");
     mkdirSync(scratch, { mode: 0o700 });
     const inspected = await store.inspect(
-      { kind: "serviceRepository.inspect", url: URL, ref: FIRST, serviceIds: ["community-live"] },
+      { url: URL, ref: FIRST, serviceIds: ["community-live"] },
       signal(),
       scratch,
     );
@@ -227,10 +220,7 @@ describe("community repository store", () => {
       },
     });
 
-    const inspected = await store.inspect(
-      { kind: "serviceRepository.inspect", url: URL },
-      signal(),
-    );
+    const inspected = await store.inspect({ url: URL }, signal());
     expect(inspected).toMatchObject({
       url: URL,
       repository: REPOSITORY,
@@ -240,10 +230,7 @@ describe("community repository store", () => {
       services: [{ path: "services/live", manifest: { id: "community-live" } }],
     });
 
-    const broken = await store.inspect(
-      { kind: "serviceRepository.inspect", url: URL, ref: "broken" },
-      signal(),
-    );
+    const broken = await store.inspect({ url: URL, ref: "broken" }, signal());
     expect(broken.valid).toBe(false);
     expect(broken.problems).toEqual(
       expect.arrayContaining([
@@ -266,10 +253,7 @@ describe("community repository store", () => {
     await publish(store, FIRST);
     const other = "https://github.com/example/other-services";
 
-    const inspected = await store.inspect(
-      { kind: "serviceRepository.inspect", url: other, ref: "clash" },
-      signal(),
-    );
+    const inspected = await store.inspect({ url: other, ref: "clash" }, signal());
     expect(inspected.valid).toBe(false);
     expect(inspected.problems).toEqual([
       'Service id "community-live" is already used by another service',
@@ -291,10 +275,7 @@ describe("community repository store", () => {
     };
     const { store, community } = fixture({ HEAD: large, [FIRST]: large });
 
-    const inspected = await store.inspect(
-      { kind: "serviceRepository.inspect", url: URL },
-      signal(),
-    );
+    const inspected = await store.inspect({ url: URL }, signal());
     expect(inspected.valid).toBe(false);
     expect(inspected.problems).toEqual([
       `Installed community service manifests would exceed ${768 * 1024} bytes`,
@@ -309,7 +290,6 @@ describe("community repository store", () => {
     const viaRef = (ref: string) =>
       store.publish(
         {
-          kind: "serviceRepository.publish",
           url: URL,
           commit: FIRST,
           ref,
@@ -338,7 +318,6 @@ describe("community repository store", () => {
     await expect(publish(store, FIRST)).rejects.toThrow("belongs to another extension");
     await expect(
       store.remove({
-        kind: "serviceRepository.remove",
         repository: REPOSITORY,
         extensionId: "live-bundle",
       }),
@@ -386,16 +365,13 @@ describe("community repository store", () => {
       "a/service.json": manifest("alpha", "1.0.0"),
       "b/service.json": "{ not json",
     });
-    const named = await store.inspect(
-      { kind: "serviceRepository.inspect", url: URL, serviceIds: ["alpha"] },
-      signal(),
-    );
+    const named = await store.inspect({ url: URL, serviceIds: ["alpha"] }, signal());
     expect(named).toMatchObject({
       valid: true,
       problems: [],
       services: [{ path: "a", manifest: { id: "alpha" } }],
     });
-    const all = await store.inspect({ kind: "serviceRepository.inspect", url: URL }, signal());
+    const all = await store.inspect({ url: URL }, signal());
     expect(all.problems).toEqual(["b/service.json is not valid UTF-8 JSON"]);
   });
 
@@ -444,7 +420,6 @@ describe("community repository store", () => {
       signal(),
     );
     await store.settle({
-      kind: "serviceRepository.settle",
       repository: first.repository,
       transactionId: first.transactionId,
       outcome: "commit",
@@ -464,7 +439,6 @@ describe("community repository store", () => {
     expect(record.approvedGrants).toEqual({ alpha: ["privileged"] });
     expect(record.pending.previous.approvedGrants).toEqual({});
     await store.settle({
-      kind: "serviceRepository.settle",
       repository: second.repository,
       transactionId: second.transactionId,
       outcome: "rollback",
@@ -519,7 +493,6 @@ describe("community repository store", () => {
     ]);
     await expect(
       store.settle({
-        kind: "serviceRepository.settle",
         repository: REPOSITORY,
         transactionId: first.transactionId,
         outcome: "commit",
@@ -531,7 +504,6 @@ describe("community repository store", () => {
     expect(existsSync(join(community, `.backup-${REPOSITORY}-${second.transactionId}`))).toBe(true);
     expect((await store.list()).repositories[0]?.pending?.previousCommit).toBe(FIRST);
     await store.settle({
-      kind: "serviceRepository.settle",
       repository: REPOSITORY,
       transactionId: second.transactionId,
       outcome: "commit",
@@ -559,7 +531,6 @@ describe("community repository store", () => {
     // Settling the same transaction again changes nothing.
     await expect(
       store.settle({
-        kind: "serviceRepository.settle",
         repository: REPOSITORY,
         transactionId: second.transactionId,
         outcome: "rollback",
@@ -571,7 +542,6 @@ describe("community repository store", () => {
     const { store, community } = fixture({ [FIRST]: firstSnapshot, [SECOND]: secondSnapshot });
     const first = await publish(store, FIRST);
     await store.settle({
-      kind: "serviceRepository.settle",
       repository: REPOSITORY,
       transactionId: first.transactionId,
       outcome: "commit",
@@ -579,7 +549,6 @@ describe("community repository store", () => {
 
     const update = await publish(store, SECOND);
     await store.settle({
-      kind: "serviceRepository.settle",
       repository: REPOSITORY,
       transactionId: update.transactionId,
       outcome: "rollback",
@@ -596,7 +565,6 @@ describe("community repository store", () => {
     expect((await store.list()).repositories[0]?.pending?.phase).toBe("rolledBack");
     await expect(
       store.settle({
-        kind: "serviceRepository.settle",
         repository: REPOSITORY,
         transactionId: update.transactionId,
         outcome: "commit",
@@ -604,14 +572,12 @@ describe("community repository store", () => {
     ).rejects.toThrow("could not be installed");
     await expect(
       store.settle({
-        kind: "serviceRepository.settle",
         repository: REPOSITORY,
         transactionId: update.transactionId,
         outcome: "rollback",
       }),
     ).resolves.toMatchObject({ changed: false });
     await store.settle({
-      kind: "serviceRepository.settle",
       repository: REPOSITORY,
       transactionId: update.transactionId,
       outcome: "release",
@@ -620,7 +586,6 @@ describe("community repository store", () => {
 
     await store.remove(
       {
-        kind: "serviceRepository.remove",
         repository: REPOSITORY,
         extensionId: "live-bundle",
       },
@@ -629,7 +594,6 @@ describe("community repository store", () => {
     );
     const fresh = await publish(store, SECOND);
     await store.settle({
-      kind: "serviceRepository.settle",
       repository: REPOSITORY,
       transactionId: fresh.transactionId,
       outcome: "rollback",
@@ -643,7 +607,6 @@ describe("community repository store", () => {
       }),
     ]);
     await store.settle({
-      kind: "serviceRepository.settle",
       repository: REPOSITORY,
       transactionId: fresh.transactionId,
       outcome: "release",
@@ -659,13 +622,11 @@ describe("community repository store", () => {
     await expect(busy.catch(classify)).resolves.toEqual({ errorClass: "busy", statusCode: 409 });
     await expect(
       store.remove({
-        kind: "serviceRepository.remove",
         repository: REPOSITORY,
         extensionId: "live-bundle",
       }),
     ).rejects.toThrow("Operations service is busy");
     await store.settle({
-      kind: "serviceRepository.settle",
       repository: REPOSITORY,
       transactionId: first.transactionId,
       outcome: "commit",
@@ -675,7 +636,6 @@ describe("community repository store", () => {
     );
     await expect(
       store.remove({
-        kind: "serviceRepository.remove",
         repository: REPOSITORY,
         extensionId: "other-bundle",
       }),
@@ -683,7 +643,6 @@ describe("community repository store", () => {
     await expect(
       store.remove(
         {
-          kind: "serviceRepository.remove",
           repository: REPOSITORY,
           extensionId: "live-bundle",
         },
@@ -713,7 +672,6 @@ describe("community repository store", () => {
     });
     const first = await publish(store, FIRST);
     await store.settle({
-      kind: "serviceRepository.settle",
       repository: REPOSITORY,
       transactionId: first.transactionId,
       outcome: "commit",
@@ -784,7 +742,6 @@ describe("a repository this release cannot run", () => {
     const f = fixture({ [FIRST]: firstSnapshot, [SECOND]: secondSnapshot, ...snapshots });
     const published = await publish(f.store, FIRST);
     await f.store.settle({
-      kind: "serviceRepository.settle",
       repository: REPOSITORY,
       transactionId: published.transactionId,
       outcome: "commit",
@@ -811,24 +768,19 @@ describe("a repository this release cannot run", () => {
         reason: "platform",
       },
     ]);
-    const runtime = createUnavailableRuntime();
     let containers = [container("community-live")];
-    installCommunityRepositoryRuntime(runtime, store, {
+    const owned = {
       inspectOwnedServices: async () => containers,
-    });
+    };
     const remove = {
-      kind: "serviceRepository.remove",
       repository: REPOSITORY,
       extensionId: "live-bundle",
-    } as const;
-    const context = { signal: signal() } as Parameters<
-      (typeof runtime)["serviceRepository.remove"]
-    >[1];
-    await expect(runtime["serviceRepository.remove"](remove, context)).rejects.toThrow(
+    };
+    await expect(store.remove(remove, signal(), owned)).rejects.toThrow(
       "Owned containers require cleanup before repository removal",
     );
     containers = [];
-    await expect(runtime["serviceRepository.remove"](remove, context)).resolves.toEqual({
+    await expect(store.remove(remove, signal(), owned)).resolves.toEqual({
       repository: REPOSITORY,
       removed: true,
     });
@@ -843,7 +795,6 @@ describe("a repository this release cannot run", () => {
     expect(listed.incompatible).toEqual([]);
     expect(listed.services.map((service) => service.manifest.id)).toEqual(["community-live"]);
     await store.settle({
-      kind: "serviceRepository.settle",
       repository: REPOSITORY,
       transactionId: update.transactionId,
       outcome: "rollback",
@@ -862,7 +813,6 @@ describe("a repository this release cannot run", () => {
     });
     const inspected = await store.inspect(
       {
-        kind: "serviceRepository.inspect",
         url: "https://github.com/example/other-services",
         ref: "clash",
       },

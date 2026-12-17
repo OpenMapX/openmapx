@@ -7,7 +7,7 @@ import { canonicalJson } from "../ops/canonical-json";
 import {
   type ConfigurationSourcesInspection,
   configurationSourcesInspectionSchema,
-} from "../ops/configuration-preparation";
+} from "../ops/configuration-preparation-records";
 import { serviceConfigEnvName } from "../services/config-env-names";
 import {
   currentConfigurationGeneration,

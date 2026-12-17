@@ -1,67 +1,54 @@
 import { expect } from "vitest";
-import { crashScenario } from "../scenario";
+import {
+  crashScenario,
+  publishDisable,
+  recover,
+  recoverTwice,
+  resolveKilledWriter,
+} from "../scenario";
 
-// The agent's state filesystem fills up right after an effect started. The
-// effect is a service recreate, as the API asks for one when it applies an
-// extension service.
 crashScenario({
-  title: "an agent whose state filesystem is full after an effect",
-  name: "never reports success, never repeats the effect and says why if it cannot start",
+  title: "host state full after extension unload",
+  name: "leaves a recoverable decision without duplicating the committed edit",
   enabled:
     process.env.OPENMAPX_RUN_DATABASE_TESTS === "1" &&
     process.env.OPENMAPX_RUN_CRASH_DISK_TESTS === "1",
-  timeout: 600_000,
   host: { smallStateFilesystem: true },
+  timeout: 300_000,
   run: async (host) => {
-    const effect = host.blockDocker({ command: "compose", caller: "agent", service: "web" });
-    const submitted = await host.submitAgentOperation(host.newOperationKey(), {
-      kind: "service.recreate",
-      serviceId: "web",
-      expectedConfigurationRevisionId: host.currentRevision(),
-    });
-    expect(submitted.status, JSON.stringify(submitted.body)).toBeLessThan(300);
-    const operationId = submitted.operationId as string;
-    const entered = await effect.entered;
-    host.fillStateFilesystem();
-    effect.release();
-    // The agent settles the operation, stops answering for it, or holds it
-    // unfinished because it cannot record the outcome; the wait ends either way.
-    let state: string | undefined;
-    await host
-      .waitUntil(
-        async () => {
-          const answer = await host.operation(operationId).catch(() => undefined);
-          state = answer?.state;
-          return (
-            !answer ||
-            answer.status >= 400 ||
-            ["succeeded", "failed", "timed_out"].includes(state ?? "")
-          );
-        },
-        90_000,
-        "the recreate to settle",
-      )
-      .catch(() => undefined);
-    expect(state).not.toBe("succeeded");
-    host.freeStateFilesystem();
-    await host.kill("agent");
-    const restarted = await host.restart("agent").then(
-      () => true,
-      () => false,
+    await publishDisable(host, false);
+    const start = host.mark();
+    const held = host.blockDocker(
+      { caller: "operator", command: "any", contains: "extension-host.js" },
+      { after: true },
     );
-    if (!restarted) {
-      // An agent that cannot start says why.
-      expect(host.logs("agent")).toMatch(/ops-agent failed to start: \S/);
-      return;
+    const running = await host.startOperator(recover);
+    await Promise.race([
+      held.entered,
+      running.done.then((r) => {
+        throw Error(r.stderr + r.stdout);
+      }),
+    ]);
+    host.fillStateFilesystem();
+    held.release();
+    try {
+      expect((await running.done).code).not.toBe(0);
+    } finally {
+      host.freeStateFilesystem();
     }
-    expect((await host.operation(operationId)).state).not.toBe("succeeded");
+    expect(await host.extensionAuditCount()).toBe(1);
+    // The failed write can also prevent the lease release. The command
+    // has exited and the unload was observed, so the operator can resolve it.
+    if (host.heldLeases().some((lease) => lease.ownerKind === "extension.recover"))
+      await resolveKilledWriter(host);
+    await recoverTwice(host);
     expect(
       host.dockerEffects({
-        caller: "agent",
-        command: "compose",
-        service: "web",
-        since: entered.seq,
+        caller: "operator",
+        command: "compose up",
+        service: "data-manager",
+        since: start,
       }),
-    ).toEqual([]);
+    ).toHaveLength(0);
   },
 });

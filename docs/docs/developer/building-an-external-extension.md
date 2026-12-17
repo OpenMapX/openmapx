@@ -268,6 +268,8 @@ The engine scaffold includes `service/service.json`. Supply a publicly pullable 
 
 ### Extension settings (`config`)
 
+Keep each key’s `generated` flag and ownership stable across releases. Adding a service or platform capability to an integration-only key moves it from Admin to the host, even if an integration still receives it. Removing the last host target has the opposite effect. Both changes require a new key, as does switching generation on or off. If you need the old value, read both keys in a transition release. See [Extension compatibility](./extension-compatibility.md).
+
 Declare `config[]` in `extension.source.json`. Keys are lowerCamel, at most 64 characters, and target component fields or a supported platform capability:
 
 ```json
@@ -317,17 +319,12 @@ The bundler validates the document, including its configuration. Use `--input` a
 
 Start with a disposable instance. Review the ID and digest of `demo-weather.tar.gz`, then [install the archive on the host](../administration/community-extensions.md#standalone-integrations) and restart the API. After installation, check `GET /api/capabilities` for `demo-weather`. This confirms registration. The template has no separate weather page or route.
 
-For a [development API](./development-setup.md) running directly on the host, stop the API and check that `OPS_AGENT_URL` is unset and no operations agent is running. Otherwise the CLI can install through the agent. From the example project in the same shell, return to the repository and install locally.
+For a [development API](./development-setup.md) running directly on the host, stop the API and return to the repository. Set `SHA256` to the archive digest you reviewed. The host writes the package and its record under `infra/docker/state/ops-agent/`. Start the API with the default integration directory and verified records.
 
 ```bash
 cd -
-pnpm openmapx integrations install "$work/demo-weather.tar.gz" --artifact
-```
-
-Expect a warning about direct installation. Check the printed directory under `custom_integrations/` before starting the API. A direct installation has no operations agent record, so the API loads it only when you point this process at that directory and trust the checkout explicitly. A production API ignores `OPENMAPX_TRUST_CHECKOUT_INTEGRATIONS` and loads only what the operations agent recorded.
-
-```bash
-OPENMAPX_TRUST_CHECKOUT_INTEGRATIONS=1 OPENMAPX_CUSTOM_INTEGRATIONS_DIR="$PWD/custom_integrations" pnpm -C apps/api dev
+pnpm openmapx integrations install "$work/demo-weather.tar.gz" --artifact --sha256 "${SHA256:?Set the reviewed digest}"
+pnpm -C apps/api dev
 ```
 
 To test a reading, first replace the sample endpoint with one you have permission to query. In **Admin → Integrations → Weather**, put the demo provider first and disable any providers that must not receive coordinates. Weather can fall back to another provider after a failure. Request a public location from the development API or substitute the managed instance’s HTTPS origin.
@@ -340,7 +337,7 @@ Check `source` and `contributors` against your declared source. A result from an
 
 After replacing the local archive or removing it with `pnpm openmapx integrations remove demo-weather`, reload with `curl -fsS -X POST http://localhost:3001/api/integrations/reload`. This route is for development only.
 
-For a full extension, follow the [operator installation guide](../administration/community-extensions.md). Review the exact fingerprint, services and grants. Supply nonsecret settings with `--set` and secret files with `--set-file`. Follow each queued job in Activity to completion. Test updates and both removal choices with disposable data. If a bundle prevents startup, use [safe mode](../administration/safe-mode.md).
+For a full extension, follow the [operator installation guide](../administration/community-extensions.md). Review the exact fingerprint, services and grants. Supply nonsecret settings with `--set` and secret files with `--set-file`. Check each command’s exit status. Test updates, removal, reinstall and purge with disposable data. If a bundle prevents startup, use [safe mode](../administration/safe-mode.md).
 
 ## Publish
 

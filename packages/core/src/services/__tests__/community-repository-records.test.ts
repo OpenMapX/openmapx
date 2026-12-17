@@ -172,7 +172,7 @@ describe("community repository records", () => {
   });
 
   it("still fails closed on a changed manifest, a missing protocol and an unusable id", () => {
-    const mismatch = `Community repository ${REPOSITORY} no longer matches the service manifests the operations agent recorded when it installed it. Delete infra/docker/state/ops-agent/community/${REPOSITORY} and infra/docker/state/ops-agent/community/.repository-${REPOSITORY}.json, then install its extension again.`;
+    const mismatch = `Community repository ${REPOSITORY} no longer matches the service manifests the host recorded when it installed it. Delete infra/docker/state/ops-agent/community/${REPOSITORY} and infra/docker/state/ops-agent/community/.repository-${REPOSITORY}.json, then install its extension again.`;
     const changed = fixture();
     changed.write(changed.record());
     writeFileSync(

@@ -1,22 +1,41 @@
 import { expect } from "vitest";
-import { crashScenario } from "../scenario";
+import { crashScenario, publishDisable, recover, recoverTwice } from "../scenario";
 
 crashScenario({
   title: "a lost data-fence prepare reply",
-  name: "keeps one fence, refuses data jobs while it is held and completes the change",
+  name: "settles the host decision with one consumer replacement after a lost prepare reply",
   enabled: process.env.OPENMAPX_RUN_DATABASE_TESTS === "1",
-  timeout: 600_000,
+  timeout: 300_000,
   run: async (host) => {
-    const lost = host.dropReply("agent->dm", {
-      method: "POST",
-      path: /\/configuration-maintenance\/prepare$/,
-    });
-    const jobId = await host.queueDataManagerApply();
-    await lost;
+    await publishDisable(host, true);
+    const start = host.mark();
+    const lost = host.blockDocker(
+      {
+        caller: "operator",
+        command: "any",
+        contains: "INSERT INTO data_manager.configuration_fence",
+      },
+      { after: true, timeoutMs: 80000 },
+    );
+    const running = await host.startOperator(recover);
+    await Promise.race([
+      lost.entered,
+      running.done.then((r) => {
+        throw Error(r.stderr + r.stdout);
+      }),
+    ]);
     expect((await host.submitDataJob()).status).toBe(409);
-    const job = await host.waitForJob(jobId);
-    expect(job.status).toBe("succeeded");
-    expect(host.agentOperations("configurationMaintenance.prepare")).toHaveLength(1);
+    lost.fail();
+    await running.done;
+    await recoverTwice(host);
+    expect(
+      host.dockerEffects({
+        caller: "operator",
+        command: "compose up",
+        service: "data-manager",
+        since: start,
+      }),
+    ).toHaveLength(1);
     expect((await host.submitDataJob()).status).toBe(200);
   },
 });

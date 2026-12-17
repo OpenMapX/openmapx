@@ -7,7 +7,6 @@ import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest"
 import { integrationConfig } from "../../db/integration-config-schema";
 import { makeRateLimitTierHook } from "../../server-wiring";
 import { integrationConfigDbFixture } from "../../services/__tests__/helpers/integration-config-db";
-import type { applyTrustedConfigurationWithEvidence } from "../../services/trusted-config-operations";
 import { makeCsrfGuardHook } from "../../utils/csrf";
 import { healthCheckSweepLimit, RateLimiter, serviceActionLimit } from "../../utils/rate-limit";
 import { installAdminRouteMocks } from "./admin-test-helpers";
@@ -34,15 +33,6 @@ vi.mock("../../services/job-runner.js", () => ({
 }));
 
 const configDb = integrationConfigDbFixture();
-const mockApplyWithEvidence =
-  vi.fn<() => ReturnType<typeof applyTrustedConfigurationWithEvidence>>();
-const mockApply = vi.fn().mockResolvedValue({ revisionId: "revision_1" });
-vi.mock("../../services/trusted-config-operations.js", () => ({
-  integrationSchemas: () =>
-    new Map([["geocoding-maptiler", MOCK_INTEGRATION.manifest.configSchema]]),
-  applyTrustedConfigurationWithEvidence: () => mockApplyWithEvidence(),
-  applyTrustedConfiguration: (...args: unknown[]) => mockApply(...args),
-}));
 
 const mockListActivityJobs = vi.fn().mockResolvedValue({ jobs: [], total: 0 });
 const mockGetActivityJob = vi.fn().mockResolvedValue(null);
@@ -289,19 +279,6 @@ const health = {
 };
 beforeEach(() => {
   configDb.reset();
-  mockApplyWithEvidence.mockReset().mockResolvedValue({
-    outcome: {
-      outcome: "committed",
-      revisionId: `cfg1_${"a".repeat(43)}`,
-      enabledServiceIds: [],
-      followUp: "complete",
-      cleanupFailed: false,
-      registryUpdateFailed: false,
-    },
-  });
-  mockApply.mockReset().mockResolvedValue({
-    revisionId: "revision_1",
-  });
   mockRequireAdmin.mockReset().mockResolvedValue(fakeSession);
   mockGetIntegration.mockReset().mockReturnValue(MOCK_INTEGRATION);
   mockGetAllIntegrations.mockReset().mockReturnValue([MOCK_INTEGRATION]);
@@ -570,7 +547,6 @@ describe("actual integration producers through generated SDK", () => {
             operationKey: expect.any(String),
           }),
         );
-        expect(mockApply).not.toHaveBeenCalled();
         expect(configDb.writes).toBe(0);
         expect(mockReloadIntegrations).not.toHaveBeenCalled();
       } finally {

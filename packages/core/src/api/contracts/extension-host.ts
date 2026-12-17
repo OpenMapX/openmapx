@@ -9,7 +9,6 @@ import z from "zod/v4";
 import { componentIdSchema } from "../../component-id";
 import {
   adminExtensionInstallPreviewSchema,
-  adminExtensionInstallRequestSchema,
   adminExtensionPreviewRequestSchema,
 } from "./extension-admin/preview";
 import { EXTENSION_SETTING_VALUE_MAX_LENGTH } from "./extension-admin/settings";
@@ -22,7 +21,6 @@ function oneSelector(input: { id?: string; manifestUrl?: string }) {
   return (input.id === undefined) !== (input.manifestUrl === undefined);
 }
 
-const { confirmation, settings } = adminExtensionInstallRequestSchema.shape;
 const installedTarget = z.strictObject({ id: componentIdSchema });
 // Only observations travel from the operator. Manifest identity and trust
 // are resolved again in the API. The command bounds the entire input too.
@@ -90,7 +88,7 @@ export const hostExtensionRequestSchema = z.discriminatedUnion("action", [
   z.strictObject({
     action: z.literal("preflight"),
     target: installedTarget.extend({
-      operation: z.enum(["enable", "disable", "remove", "purge", "settings", "resume"]),
+      operation: z.enum(["enable", "disable", "remove", "purge", "settings", "resume", "recover"]),
       transactionId: z
         .string()
         .regex(/^txn1_[a-f0-9]{24}$/)
@@ -105,13 +103,6 @@ export const hostExtensionRequestSchema = z.discriminatedUnion("action", [
       deltas: hostExtensionValues,
     }),
   }),
-  z.strictObject({ action: z.literal("enable"), target: installedTarget }),
-  z.strictObject({ action: z.literal("disable"), target: installedTarget }),
-  z.strictObject({ action: z.literal("purge"), target: installedTarget }),
-  z.strictObject({
-    action: z.literal("remove"),
-    target: installedTarget.extend({ data: z.enum(["keep", "remove"]) }),
-  }),
   z.strictObject({
     action: z.literal("resolve"),
     target: adminExtensionPreviewRequestSchema.refine(oneSelector),
@@ -119,16 +110,7 @@ export const hostExtensionRequestSchema = z.discriminatedUnion("action", [
   z.strictObject({
     action: z.literal("preview"),
     inspections: hostInspections,
-    includeTransfers: z.literal(true).optional(),
     target: adminExtensionPreviewRequestSchema.refine(oneSelector),
-  }),
-  z.strictObject({
-    action: z.literal("install"),
-    target: adminExtensionInstallRequestSchema.refine(oneSelector),
-  }),
-  z.strictObject({
-    action: z.literal("update"),
-    target: z.strictObject({ id: componentIdSchema, confirmation, settings }),
   }),
 ]);
 
@@ -144,7 +126,6 @@ export const hostExtensionResponseSchema = z.discriminatedUnion("outcome", [
   z.strictObject({
     outcome: z.literal("preview"),
     preview: adminExtensionInstallPreviewSchema,
-    transfers: hostExtensionValues.optional(),
   }),
   z.strictObject({ outcome: z.literal("admitted"), claims: extensionClaims }),
   z.strictObject({ outcome: z.literal("reconciled") }),
@@ -153,6 +134,7 @@ export const hostExtensionResponseSchema = z.discriminatedUnion("outcome", [
     outcome: z.literal("refused"),
     reason: z.enum([
       "invalid",
+      "manifest-digest",
       "unavailable",
       "busy",
       "not-offered",
@@ -166,7 +148,7 @@ export const hostExtensionResponseSchema = z.discriminatedUnion("outcome", [
       "already-enabled",
       "erasures-pending",
       "not-retained",
-      "recovery",
+      "reinstall",
       "inventory-repair",
     ]),
   }),

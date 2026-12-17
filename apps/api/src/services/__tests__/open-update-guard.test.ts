@@ -3,9 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const readReleaseStatus = vi.hoisted(() => vi.fn());
 vi.mock("../release-status", () => ({ readReleaseStatus }));
 
-const { refuseWhileUpdateOpen, UpdateOpenConflict, UpdateOpenUnknown } = await import(
-  "../open-update-guard"
-);
+const { refuseDuringReleaseUpdate, refuseWhileUpdateOpen, UpdateOpenConflict, UpdateOpenUnknown } =
+  await import("../open-update-guard");
 
 const updateId = "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f";
 
@@ -23,9 +22,9 @@ afterEach(() => {
 });
 
 describe("refuseWhileUpdateOpen", () => {
-  it("refuses a route's service.apply while an update is open", async () => {
+  it("refuses a route's system.update while an update is open", async () => {
     open();
-    const refusal = refuseWhileUpdateOpen("service.apply", "admin");
+    const refusal = refuseWhileUpdateOpen("system.update", "admin");
     await expect(refusal).rejects.toBeInstanceOf(UpdateOpenConflict);
     await expect(refusal).rejects.toMatchObject({
       statusCode: 409,
@@ -44,7 +43,7 @@ describe("refuseWhileUpdateOpen", () => {
 
   it("does not refuse jobs the system enqueues", async () => {
     open();
-    await expect(refuseWhileUpdateOpen("service.apply", null)).resolves.toBeUndefined();
+    await expect(refuseWhileUpdateOpen("system.update", null)).resolves.toBeUndefined();
     expect(readReleaseStatus).not.toHaveBeenCalled();
   });
 
@@ -56,13 +55,9 @@ describe("refuseWhileUpdateOpen", () => {
 
   it("refuses an extension change while an update is open", async () => {
     open();
-    await expect(refuseWhileUpdateOpen("extension.install", "admin")).rejects.toBeInstanceOf(
-      UpdateOpenConflict,
-    );
+    await expect(refuseDuringReleaseUpdate()).rejects.toBeInstanceOf(UpdateOpenConflict);
     readReleaseStatus.mockResolvedValue({ unavailable: true });
-    await expect(refuseWhileUpdateOpen("extension.install", "admin")).rejects.toBeInstanceOf(
-      UpdateOpenUnknown,
-    );
+    await expect(refuseDuringReleaseUpdate()).rejects.toBeInstanceOf(UpdateOpenUnknown);
   });
 
   it("admits collecting diagnostics while an update is open, without asking the agent", async () => {
@@ -75,9 +70,9 @@ describe("refuseWhileUpdateOpen", () => {
 
   it("asks the agent afresh on every check", async () => {
     readReleaseStatus.mockResolvedValueOnce({ update: null, progress: null, open: false });
-    await expect(refuseWhileUpdateOpen("service.apply", "admin")).resolves.toBeUndefined();
+    await expect(refuseWhileUpdateOpen("system.update", "admin")).resolves.toBeUndefined();
     open();
-    await expect(refuseWhileUpdateOpen("service.apply", "admin")).rejects.toBeInstanceOf(
+    await expect(refuseWhileUpdateOpen("system.update", "admin")).rejects.toBeInstanceOf(
       UpdateOpenConflict,
     );
     expect(readReleaseStatus).toHaveBeenCalledTimes(2);
@@ -86,17 +81,17 @@ describe("refuseWhileUpdateOpen", () => {
 
   it("passes host changes while no update is open", async () => {
     readReleaseStatus.mockResolvedValue({ update: null, progress: null, open: false });
-    await expect(refuseWhileUpdateOpen("service.apply", "admin")).resolves.toBeUndefined();
+    await expect(refuseWhileUpdateOpen("system.update", "admin")).resolves.toBeUndefined();
   });
 
   it("refuses when the agent does not report whether an update is open", async () => {
     readReleaseStatus.mockResolvedValue({ unavailable: true });
-    await expect(refuseWhileUpdateOpen("service.apply", "admin")).rejects.toMatchObject({
+    await expect(refuseWhileUpdateOpen("system.update", "admin")).rejects.toMatchObject({
       statusCode: 409,
       code: "update_open_unknown",
       message: "The operations agent did not report whether an update is open; try again.",
     });
-    await expect(refuseWhileUpdateOpen("service.apply", "admin")).rejects.toBeInstanceOf(
+    await expect(refuseWhileUpdateOpen("system.update", "admin")).rejects.toBeInstanceOf(
       UpdateOpenUnknown,
     );
   });

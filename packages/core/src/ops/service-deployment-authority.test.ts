@@ -25,10 +25,6 @@ import {
   provisionControlDirectories,
 } from "../build-artifacts/private-records";
 import {
-  prepareConfigurationCandidate,
-  preparedConfigurationRecordSchema,
-} from "./configuration-preparation";
-import {
   OPS_KIND_POLICIES,
   OPS_OPERATION_KINDS,
   OPS_RECEIVED_RESULT_SCHEMAS,
@@ -39,13 +35,11 @@ import {
   parseOpsRequest,
 } from "./contract";
 import { createControlRootOperationKey } from "./control-root-key";
-import { coordinatorLifecycleMetadataSchema } from "./coordinator-lifecycle-records";
 import { executionFingerprint, opsExecutionBudget } from "./execution-identity";
 import { hostServiceLifecycleFingerprint } from "./fingerprint";
 
 const ROLES: readonly OpsRole[] = ["api", "data-manager"];
 const revision = `cfg1_${"a".repeat(43)}`;
-const candidateId = "22222222-2222-4222-8222-222222222222";
 const REMOVED_KINDS = [
   "vault.apply",
   "stack.start",
@@ -68,7 +62,7 @@ const FORMER_DEPLOYMENTS = [
     kind: "service.pull",
     serviceId: "data-manager",
     expectedConfigurationRevisionId: revision,
-    candidateId,
+    candidateId: "22222222-2222-4222-8222-222222222222",
   },
 ] as const;
 
@@ -82,60 +76,6 @@ function request(operation: unknown) {
     operation,
   };
 }
-
-const sourceRevision = "55555555-5555-4555-8555-555555555555";
-const payload = { domain: "maps.example.test", serviceConfigs: [], serviceSecrets: [] };
-const prepared = prepareConfigurationCandidate({
-  role: "api",
-  operationKey: "opk1_0123456789abcdef",
-  payload,
-  issuedAtMs: Date.parse("2026-08-24T08:00:00.000Z"),
-  nonce: "nonce_0123456789abcdef",
-  operationForRevision: (revisionId, payloadDigest) => ({
-    kind: "stack.render",
-    revisionId,
-    payloadDigest,
-    expectedCurrentRevisionId: null,
-    expectedSourceRevision: sourceRevision,
-    coordinatorMode: "ensure-running",
-  }),
-});
-function candidate(extra: Record<string, unknown>) {
-  return {
-    version: 1,
-    candidateId,
-    operationKey: "opk1_0123456789abcdef",
-    operation: prepared.operation,
-    sourceFingerprint: "a".repeat(64),
-    expectedSourceRevision: sourceRevision,
-    snapshot: prepared.snapshot,
-    payload,
-    privateOverlay: {},
-    apiJobId: "33333333-3333-4333-8333-333333333333",
-    actorId: "admin",
-    parentOperationKey: "opk1_0123456789abcdef",
-    parentFingerprint: "a".repeat(64),
-    parentDeadlineAt: 1,
-    affectedServiceIds: [],
-    maintenanceId: "11111111-1111-4111-8111-111111111111",
-    prepareOperationKey: "opk1_0123456789abcdeg",
-    ...extra,
-  };
-}
-const coordinatorApply = {
-  version: 1,
-  serviceId: "data-manager",
-  action: "apply",
-  originalOrdinal: null,
-  noDeps: false,
-} as const;
-const coordinatorUpdate = {
-  version: 1,
-  serviceId: "data-manager",
-  action: "update",
-  originalOrdinal: 0,
-  noDeps: false,
-} as const;
 
 describe("service deployment in the operations protocol", () => {
   it.each(
@@ -170,7 +110,7 @@ describe("service deployment in the operations protocol", () => {
     ).toThrow();
   });
 
-  it("still parses the API's start, recreate and an extension's image pull", () => {
+  it("refuses start, recreate and pull even for a known service", () => {
     for (const operation of [
       { kind: "service.start", serviceId: "martin", expectedConfigurationRevisionId: revision },
       { kind: "service.recreate", serviceId: "martin", expectedConfigurationRevisionId: revision },
@@ -181,45 +121,7 @@ describe("service deployment in the operations protocol", () => {
         expectedConfigurationRevisionId: revision,
       },
     ])
-      expect(parseOpsRequest(request(operation), { role: "api" }).operation).toEqual(operation);
-  });
-});
-
-describe("a protected reconcile or coordinator update in a prepared candidate", () => {
-  it("refuses a platform intent naming protected services to reconcile", () => {
-    for (const reconcileServiceIds of [["ops-agent"], ["api", "web"], []]) {
-      const intent = { reconcileServiceIds };
-      expect(
-        preparedConfigurationRecordSchema.safeParse(
-          candidate({ apiFollowUp: "platform-apply", privatePlatformIntent: intent }),
-        ).success,
-      ).toBe(false);
-    }
-  });
-
-  it("refuses a coordinator update, and keeps the coordinator apply", () => {
-    expect(coordinatorLifecycleMetadataSchema.safeParse(coordinatorApply).success).toBe(true);
-    for (const metadata of [coordinatorUpdate, { ...coordinatorUpdate, noDeps: true }])
-      expect(coordinatorLifecycleMetadataSchema.safeParse(metadata).success).toBe(false);
-    expect(
-      preparedConfigurationRecordSchema.safeParse(
-        candidate({
-          affectedServiceIds: ["data-manager"],
-          apiFollowUp: "coordinator-apply",
-          privateCoordinatorLifecycle: coordinatorApply,
-        }),
-      ).success,
-    ).toBe(true);
-    for (const extra of [
-      { apiFollowUp: "coordinator-update", privateCoordinatorLifecycle: coordinatorUpdate },
-      { apiFollowUp: "coordinator-update", privateCoordinatorLifecycle: coordinatorApply },
-      { apiFollowUp: "coordinator-apply", privateCoordinatorLifecycle: coordinatorUpdate },
-    ])
-      expect(
-        preparedConfigurationRecordSchema.safeParse(
-          candidate({ affectedServiceIds: ["data-manager"], ...extra }),
-        ).success,
-      ).toBe(false);
+      expect(() => parseOpsRequest(request(operation), { role: "api" })).toThrow();
   });
 });
 
@@ -288,7 +190,7 @@ describe("the host operator's own service update", () => {
         receipt: { kind: "host-service-update", revisionId },
       });
     await expect(complete(revision)).rejects.toThrow(
-      "Expected the host service update's final generation",
+      "Expected the host service command's final generation",
     );
     await expect(
       complete(serviceLifecycleFinalRevisionId(owner.execution.operationKey)),

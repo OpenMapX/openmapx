@@ -26,9 +26,10 @@ export const EXTENSION_HOST_COMMANDS = {
   previewUpdate: "openmapx ext preview <id>",
   update: "openmapx ext update <id> --confirmation <fingerprint>",
   disable: "openmapx ext disable <id>",
+  setting: "openmapx ext settings <id> --set <key>=<value>",
+  secret: "openmapx ext settings <id> --set-file <key>=-",
   enable: "openmapx ext enable <id>",
-  removeKeepData: "openmapx ext remove <id> --keep-data",
-  removeData: "openmapx ext remove <id> --remove-data",
+  remove: "openmapx ext remove <id>",
   purge: "openmapx ext purge <id>",
 } as const;
 
@@ -210,27 +211,26 @@ function ManageSteps({ ext }: { ext: AdminInstalledExtension }) {
         )
       )}
       <Step title={t("uninstall")}>
-        <Typography variant="body2">{t("hostRemove")}</Typography>
         {keepBlocked ? (
           <Alert severity="warning">{t("keepDataBlocked", { count: ext.pendingErasures })}</Alert>
         ) : (
           <>
-            <Typography variant="body2">{t("hostRemoveKeepData")}</Typography>
-            <HostCommand command={EXTENSION_HOST_COMMANDS.removeKeepData} />
+            <Typography variant="body2">{t("hostRemove")}</Typography>
+            <HostCommand command={EXTENSION_HOST_COMMANDS.remove} />
+            <Alert severity="warning" variant="outlined">
+              <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                {t("hostRemoveData")}
+              </Typography>
+              <Typography variant="body2" sx={{ mt: 0.5 }}>
+                {t("removeDataRemoved")}
+              </Typography>
+              <Typography variant="body2" sx={{ mt: 0.5 }}>
+                {t("removeDataRemains")}
+              </Typography>
+            </Alert>
+            <HostCommand command={EXTENSION_HOST_COMMANDS.purge} />
           </>
         )}
-        <Alert severity="warning" variant="outlined">
-          <Typography variant="body2" sx={{ fontWeight: 600 }}>
-            {t("hostRemoveData")}
-          </Typography>
-          <Typography variant="body2" sx={{ mt: 0.5 }}>
-            {t("removeDataRemoved")}
-          </Typography>
-          <Typography variant="body2" sx={{ mt: 0.5 }}>
-            {t("removeDataRemains")}
-          </Typography>
-        </Alert>
-        <HostCommand command={EXTENSION_HOST_COMMANDS.removeData} />
       </Step>
       <GuideLink />
     </Stack>

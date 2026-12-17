@@ -83,7 +83,10 @@ function recordedFiles(): Array<{ path: string; sha256: string }> {
 
 function resolveInstalled(installed: AgentInstalledIntegration[] | null) {
   const resolver = vi.fn(async () => installed);
-  setInstalledIntegrationResolver(resolver);
+  setInstalledIntegrationResolver(
+    resolver,
+    async (id, child) => ["weather-package", "another-package"].includes(id) && child === "delta",
+  );
   return resolver;
 }
 
@@ -275,6 +278,18 @@ describe("installed integrations with a records resolver", () => {
     expect(preview.body).toBe(PREVIEW);
   });
 
+  it("does not infer standalone ownership when the extension projection is missing", async () => {
+    const gate = vi.fn(async () => false);
+    setInstalledIntegrationResolver(
+      async () => [
+        { integrationId: "delta", extensionId: "weather-package", files: recordedFiles() },
+      ],
+      gate,
+    );
+    await start();
+    expect(gate).toHaveBeenCalledWith("weather-package", "delta");
+    expect(getIntegration("delta")?.loadState).toBe("failed");
+  });
   it("does not load a directory without a matching installation", async () => {
     resolveInstalled([]);
     await start();
@@ -485,7 +500,7 @@ describe("installed integrations from the operations agent's records", () => {
     writeRecord("delta", {
       ...installation([]),
       status: "needs_reinstall",
-      reason: "Its manifest.json no longer matches what the operations agent installed.",
+      reason: "Its manifest.json no longer matches what the host installed.",
       source: null,
     });
     await reloadIntegrations();

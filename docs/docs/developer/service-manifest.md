@@ -10,7 +10,7 @@ Define a service when a feature needs its own process. For code running inside t
 ## Where it lives
 
 - A built-in lives in `services/<id>/service.json`. See the [complete Valhalla example](https://github.com/OpenMapX/openmapx/blob/main/services/valhalla/service.json). Add new services to `RELEASE_BUILT_IN_SERVICE_IDS` and the embedded manifest list in `packages/core/src/services/embedded-built-in-services.bundle.ts`. Run `pnpm generate:service-files` and review the result. A release embeds the manifests and their service files with the CLI.
-- An [external extension](./building-an-external-extension.md) references a repository and service. Start with the engine scaffold. The operations agent records validated manifest hashes when it installs the repository. A service whose bytes or recorded owner do not match cannot be rendered.
+- An [external extension](./building-an-external-extension.md) references a repository and service. Start with the engine scaffold. The host records validated manifest hashes when it installs the repository. A service whose bytes or recorded owner do not match cannot be rendered.
 
 Run these in a checkout to list validated services and inspect a parsed manifest.
 
@@ -77,7 +77,7 @@ Across an extension's services:
 - a role creates at most 8 schemas and has at most 16 on its search path, `extensions` included;
 - a service that requests a role also requests the platform service `postgis`, where `openmapx-postgis` resolves.
 
-The operations agent provisions each role during the install, through the PostGIS role helper, with a password it generates and keeps in its own state, never in the API database, a job or a log. The role logs in with at most 20 connections and has no superuser, database, role, replication or row-security bypass rights. Its search path is the schemas it creates, the schemas it uses, then `extensions`. It holds `CREATE` on the database only to create its own schemas: the database refuses any other schema name and refuses `CREATE EXTENSION` and `ALTER EXTENSION`, so use what `extensions` holds (PostGIS, `pg_trgm`, `fuzzystrmatch` and `btree_gist`). PostGIS revokes connect rights from `PUBLIC` on every database other than `openmapx` at each start, so the role connects only there. Names belong to the extension that first installed them: another extension that asks for one of its roles or schemas is refused before anything changes.
+The host provisions each role during the install, through the PostGIS role helper, with a password it generates and keeps in its own state, never in the API database, a job or a log. The role logs in with at most 20 connections and has no superuser, database, role, replication or row-security bypass rights. Its search path is the schemas it creates, the schemas it uses, then `extensions`. It holds `CREATE` on the database only to create its own schemas: the database refuses any other schema name and refuses `CREATE EXTENSION` and `ALTER EXTENSION`, so use what `extensions` holds (PostGIS, `pg_trgm`, `fuzzystrmatch` and `btree_gist`). PostGIS revokes connect rights from `PUBLIC` on every database other than `openmapx` at each start, so the role connects only there. Names belong to the extension that first installed them: another extension that asks for one of its roles or schemas is refused before anything changes.
 
 A role an update stops requesting stays, with its schemas. Uninstalling keeps roles and schemas too, so a reinstall finds its data again.
 

@@ -29,9 +29,10 @@ function root(): string {
 
 function job(overrides: Partial<PersistedOpsJob> = {}): PersistedOpsJob {
   const operation = overrides.operation ?? {
-    kind: "service.pull",
+    kind: "service.logs.follow",
     serviceId: "redis",
-    expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+    tail: 1,
+    maxDurationSeconds: 30,
   };
   return persistedJob(operation, {
     operationId: "job1_journalOperation0",
@@ -40,13 +41,7 @@ function job(overrides: Partial<PersistedOpsJob> = {}): PersistedOpsJob {
   });
 }
 
-const pullResult = {
-  changed: true,
-  revisionId: `cfg1_${"a".repeat(43)}`,
-  imageReference: "redis:8",
-  imageId: `sha256:${"b".repeat(64)}`,
-  releaseSelectionDigest: null,
-};
+const followResult = { lines: 1, truncated: false };
 
 /** A row as a release with a different operation schema would write it. */
 function otherReleaseRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
@@ -55,11 +50,11 @@ function otherReleaseRow(overrides: Record<string, unknown> = {}): Record<string
       operationId: "job1_otherReleaseRow0",
       operationKey: "opk1_otherReleaseRow0",
       state: "succeeded",
-      result: pullResult,
+      result: followResult,
       terminalAt: "2026-08-23T18:00:01.000Z",
     }),
     requestVersion: 2,
-    operation: { kind: "service.pull", serviceId: "redis", pullPolicy: "always" },
+    operation: { kind: "service.logs.follow", serviceId: "redis", pullPolicy: "always" },
     ...overrides,
   };
 }
@@ -85,7 +80,7 @@ describe("durable ops job journal", () => {
     } = job({
       state: "succeeded",
       terminalAt: "2026-08-23T18:00:01.000Z",
-      result: pullResult,
+      result: followResult,
     });
     writeJournal(path, [withoutIdentity]);
     await expect(openOpsJobJournal(path)).rejects.toThrow("Ops job journal is unavailable");
@@ -93,7 +88,7 @@ describe("durable ops job journal", () => {
     await expect(openOpsJobJournal(path)).rejects.toThrow("Ops job journal is unavailable");
     writeJournal(path, [{ ...job(), state: "Parked state" }]);
     await expect(openOpsJobJournal(path)).rejects.toThrow("Ops job journal is unavailable");
-    writeJournal(path, [{ ...job({ state: "succeeded", result: pullResult }) }]);
+    writeJournal(path, [{ ...job({ state: "succeeded", result: followResult }) }]);
     await expect(openOpsJobJournal(path)).rejects.toThrow("Ops job journal is unavailable");
   });
 
@@ -197,7 +192,7 @@ describe("durable ops job journal", () => {
     await restored.replace([
       job({
         state: "succeeded",
-        result: pullResult,
+        result: followResult,
         updatedAt: "2026-08-23T18:03:00.000Z",
         terminalAt: "2026-08-23T18:03:00.000Z",
       }),
@@ -206,7 +201,7 @@ describe("durable ops job journal", () => {
     expect(terminal.records()).toEqual([
       expect.objectContaining({
         state: "succeeded",
-        result: expect.objectContaining({ changed: true, imageReference: "redis:8" }),
+        result: expect.objectContaining({ lines: 1, truncated: false }),
       }),
     ]);
   });
@@ -299,71 +294,6 @@ describe("durable ops job journal", () => {
   });
 });
 
-describe("settlement of a configuration apply", () => {
-  const stackRender = {
-    kind: "stack.render",
-    revisionId: "vault-1",
-    payloadDigest: "c".repeat(64),
-    expectedCurrentRevisionId: null,
-    expectedSourceRevision: "55555555-5555-4555-8555-555555555555",
-    coordinatorMode: "ensure-running",
-  } as const;
-  const applied = {
-    outcome: "committed",
-    revisionId: `cfg1_${"d".repeat(43)}`,
-    enabledServiceIds: ["api", "web"],
-    followUp: "complete",
-    cleanupFailed: false,
-  } as const;
-
-  it("writes it beside the result and reads the row back whole", async () => {
-    const path = join(root(), "journal", "jobs.json");
-    writeJournal(path, []);
-    const journal = await openOpsJobJournal(path);
-    const succeeded = job({
-      operation: stackRender,
-      state: "succeeded",
-      result: applied,
-      terminalAt: "2026-08-23T18:00:01.000Z",
-    });
-    await journal.replace([succeeded]);
-    const file = JSON.parse(readFileSync(path, "utf8")) as { jobs: Record<string, unknown>[] };
-    expect(file.jobs[0]?.settlement).toEqual({
-      outcome: "committed",
-      summary: {
-        revisionId: applied.revisionId,
-        enabledServiceIds: ["api", "web"],
-        followUp: "complete",
-        cleanupFailed: false,
-      },
-    });
-    const reopened = await openOpsJobJournal(path);
-    expect(reopened.foreignRecords()).toEqual([]);
-    expect(reopened.records()).toEqual([succeeded]);
-  });
-
-  it("keeps a row whose settlement does not restate its result as another release's", async () => {
-    const path = join(root(), "journal", "jobs.json");
-    writeJournal(path, [
-      {
-        ...job({
-          operation: stackRender,
-          state: "succeeded",
-          result: applied,
-          terminalAt: "2026-08-23T18:00:01.000Z",
-        }),
-        settlement: {
-          outcome: "not_committed",
-          summary: { reason: "failed", cleanupFailed: false },
-        },
-      },
-    ]);
-    const journal = await openOpsJobJournal(path);
-    expect(journal.records()).toEqual([]);
-    expect(journal.foreignRecords()[0]?.settlement?.outcome).toBe("not_committed");
-  });
-});
-
 describe("rows another release wrote", () => {
   it("keeps the writer's protocol version as data", async () => {
     const path = join(root(), "journal", "jobs.json");
@@ -372,7 +302,7 @@ describe("rows another release wrote", () => {
         ...job(),
         requestVersion: 7,
         state: "succeeded",
-        result: pullResult,
+        result: followResult,
         terminalAt: "2026-08-23T18:00:01.000Z",
       },
     ]);
@@ -388,7 +318,7 @@ describe("rows another release wrote", () => {
     const foreign = otherReleaseRow();
     const readable = job({
       state: "succeeded",
-      result: pullResult,
+      result: followResult,
       terminalAt: "2026-08-23T18:00:01.000Z",
     });
     writeJournal(path, [readable, foreign]);
@@ -417,7 +347,7 @@ describe("rows another release wrote", () => {
     const path = join(root(), "journal", "jobs.json");
     const valid = job({
       state: "succeeded",
-      result: pullResult,
+      result: followResult,
       terminalAt: "2026-08-23T18:00:01.000Z",
     });
     const rows = [
@@ -536,9 +466,10 @@ describe("execution journal", () => {
     );
     const path = join(root(), "jobs.json");
     const operation = {
-      kind: "service.pull" as const,
+      kind: "service.logs.follow" as const,
       serviceId: "valhalla",
-      expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+      tail: 1,
+      maxDurationSeconds: 30,
     };
     const operationFingerprint = opsOperationFingerprint(operation);
     const admittedAt = Date.parse("2026-08-23T18:00:00.000Z");
@@ -605,9 +536,10 @@ describe("execution journal", () => {
 it("reloads strict failed evidence and rejects it on a successful record", async () => {
   const { normalizeExecutionAdmission } = await import("@openmapx/core/ops");
   const operation = {
-    kind: "service.pull",
+    kind: "service.logs.follow",
     serviceId: "valhalla",
-    expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+    tail: 1,
+    maxDurationSeconds: 30,
   } as const;
   const operationKey = "opk1_retainedFailure123";
   const operationFingerprint = opsOperationFingerprint(operation);

@@ -284,8 +284,8 @@ describe("trusted integration schemas", () => {
       ["changed", "Its manifest"],
       ["linked", "Its manifest"],
       ["reinstall", "Its files differ from the archive it was installed from"],
-      ["routing-demo-copy", "It was not installed through the operations agent"],
-      ["unrecorded", "It was not installed through the operations agent"],
+      ["routing-demo-copy", "It was not installed through the host CLI"],
+      ["unrecorded", "It was not installed through the host CLI"],
       ["unsupported", "Its manifest"],
     ]);
     expect(

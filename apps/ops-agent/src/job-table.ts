@@ -70,7 +70,7 @@ export type TransitionUpdates = Partial<
     "result" | "errorClass" | "terminalAt" | "terminationRequestedAt" | "failureResult"
   >
 >;
-export type TerminalState = "succeeded" | "failed" | "timed_out";
+type TerminalState = "succeeded" | "failed" | "timed_out";
 const isTerminalState = (state: OpsJobState): state is TerminalState =>
   state === "succeeded" || state === "failed" || state === "timed_out";
 
@@ -80,7 +80,7 @@ export interface JobHandles {
   lease: TargetLeaseAuthority | undefined;
 }
 /** An outcome a kind establishes before its terminal write, replacing the worker's. */
-export interface TerminalOutcome {
+interface TerminalOutcome {
   state: OpsJobState;
   updates: TransitionUpdates;
   updatedAt?: string;

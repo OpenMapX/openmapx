@@ -9,10 +9,17 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { parseOpsResult, parseReceivedOpsResult, type ReleaseOutcome } from "@openmapx/core/ops";
+import { agentStoreLeases } from "@openmapx/core/build-artifacts";
+import {
+  createControlRootOperationKey,
+  parseOpsResult,
+  parseReceivedOpsResult,
+  type ReleaseOutcome,
+} from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { MONITORING_READ_KINDS, RELEASE_RECOVERY_READ_KINDS } from "./admission";
+import { observeHostReleaseAttempts } from "./release-launcher";
 import { releaseRootHolds } from "./release-root-notes";
 import { type ReleaseStatusDeps, releaseStatus } from "./release-status-runtime";
 import { OpsExecutionFailure } from "./runtime";
@@ -505,5 +512,82 @@ describe("release.status", () => {
   it("is admitted while a handoff is pending and during release recovery, as a monitoring read", () => {
     expect(RELEASE_RECOVERY_READ_KINDS).toContain("release.status");
     expect(MONITORING_READ_KINDS).toContain("release.status");
+  });
+});
+
+describe("publishing the status of the host's release attempts", () => {
+  beforeEach(() => {
+    mkdirSync(join(infraDir, "data"), { recursive: true });
+    writeUpdate(u1, null);
+  });
+  function hostAttempt(outcome: ReleaseOutcome | null, launchedBy = "host-cli") {
+    const attemptId = crypto.randomUUID();
+    const number = services.nextAttemptNumber(infraDir, u1);
+    services.writeReleaseRecordAtomically(file(u1, `attempt-${number}.json`), {
+      ...fixture("attempt-apply.json"),
+      updateId: u1,
+      attemptId,
+      mode: launchedBy === "host-cli" ? "finish" : "resolve",
+      launchedBy,
+      leaseId: crypto.randomUUID(),
+      leaseChild: null,
+      launcherContainerId: null,
+    });
+    if (outcome)
+      services.writeReleaseRecordAtomically(file(u1, "progress.json"), {
+        ...progress(outcome),
+        updateId: u1,
+        attemptId,
+      });
+    const path = services.updateStatusPath(infraDir);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, JSON.stringify({ state: "updating" }));
+  }
+  async function observe() {
+    await observeHostReleaseAttempts({ infraDir }, AbortSignal.timeout(5000));
+    return JSON.parse(readFileSync(services.updateStatusPath(infraDir), "utf8"));
+  }
+  it("repairs stale status from the latest outcome", async () => {
+    hostAttempt("committed");
+    expect(await observe()).toMatchObject({
+      state: "none",
+      outcome: "committed",
+      updatedAt: services.readReleaseProgress(infraDir, u1)?.updatedAt,
+    });
+  });
+  it.each(["release.apply", "release.finish", "release.revert"])(
+    "defers to a newer %s holder before it writes its attempt",
+    async (ownerKind) => {
+      hostAttempt("unknown");
+      const deadlineAt = Date.now() + 3600000;
+      const leases = agentStoreLeases(infraDir, "host-cli");
+      const root = await leases.acquire({
+        ownerKind,
+        targets: ["api"],
+        owner: {
+          executor: "host-cli",
+          principal: "host-cli",
+          executionId: crypto.randomUUID(),
+          operationKey: createControlRootOperationKey({
+            notAfter: deadlineAt,
+            nonce: Buffer.alloc(16, 5),
+          }),
+          operationFingerprint: "a".repeat(64),
+          fingerprint: "b".repeat(64),
+          deadlineAt,
+        },
+      });
+      expect(await observe()).toEqual({ state: "updating" });
+      expect(await leases.read(root.leaseId)).toMatchObject({ state: "held" });
+    },
+  );
+  it("leaves a newer attempt's updating status intact", async () => {
+    hostAttempt("unknown");
+    hostAttempt(null);
+    expect(await observe()).toEqual({ state: "updating" });
+  });
+  it("only observes host attempts", async () => {
+    hostAttempt("unknown", "ops-agent");
+    expect(await observe()).toEqual({ state: "updating" });
   });
 });

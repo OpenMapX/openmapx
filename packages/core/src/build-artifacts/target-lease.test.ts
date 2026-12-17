@@ -70,7 +70,12 @@ it("reconciles a settled root after a crash between settlement and release", asy
   expect(heldLeases()).toEqual([]);
 });
 function owner() {
-  const operation = { kind: "service.remove" as const, serviceId: "osrm" };
+  const operation = {
+    tail: 1,
+    maxDurationSeconds: 30,
+    kind: "service.logs.follow" as const,
+    serviceId: "osrm",
+  };
   const operationFingerprint = opsOperationFingerprint(operation);
   const deadlineAt = Date.now() + 60000;
   return retainAdmittedControlExecution(installation, {
@@ -178,121 +183,6 @@ it("rejects arbitrary caller text as effect evidence", async () => {
       receipt: "trust me",
     }),
   ).rejects.toThrow(/evidence|receipt/);
-});
-it("issues no maintenance step from a bare terminal summary without the maintenance record", async () => {
-  const c = await import("./test-fixtures/control");
-  const a = await api();
-  const { writeFileSync } = await import("node:fs");
-  const agent = c.openControlInstallation({
-    infraDir: root,
-    role: "ops-agent",
-    serviceIds: ["motis", "osrm"],
-  });
-  const operation = {
-    kind: "configurationMaintenance.prepare",
-    maintenanceId: randomUUID(),
-    candidateId: randomUUID(),
-  };
-  const operationFingerprint = c.controlDigest(operation);
-  const deadlineAt = Date.now() + 60000;
-  const execution = {
-    executor: "ops-agent" as const,
-    principal: "api" as const,
-    executionId: `job1_${randomUUID().replaceAll("-", "")}`,
-    operationKey: createControlRootOperationKey({ notAfter: deadlineAt, nonce: randomBytes(16) }),
-    operationFingerprint,
-    deadlineAt,
-    fingerprint: executionFingerprint({ kind: operation.kind, operationFingerprint, deadlineAt }),
-  };
-  const { commitConfigurationGeneration } = await import("../services/configuration-generation"),
-    generation = await commitConfigurationGeneration({
-      infraDir: root,
-      services: [],
-      input: {
-        domain: "example.test",
-        selectedRoots: [],
-        serviceConfigs: [],
-        serviceSecrets: [],
-      },
-      ownedServiceGenerations: [],
-    });
-  const body = {
-    kind: "service.recreate" as const,
-    serviceId: "motis",
-    expectedConfigurationRevisionId: generation.revisionId,
-  };
-  const hash = opsOperationFingerprint(body);
-  const child = {
-    ...execution,
-    executionId: `job1_${randomUUID().replaceAll("-", "")}`,
-    operationKey: c.controlChildOperationKey(execution.operationKey, "maintenance-recreate", 0),
-    operationFingerprint: hash,
-    fingerprint: executionFingerprint({
-      kind: body.kind,
-      operationFingerprint: hash,
-      deadlineAt,
-      parent: c.retainedControlParent(execution),
-    }),
-  };
-  const plan = {
-    phase: "maintenance-recreate" as const,
-    ordinal: 0,
-    kind: body.kind,
-    execution: child,
-    serviceIds: ["motis"],
-    recipient: "ops-agent" as const,
-  };
-  const authority = await c.retainAdmittedControlExecution(agent, {
-    requestedDeadlineAt: execution.deadlineAt,
-    execution,
-    kind: operation.kind,
-    operation,
-    admittedAt: deadlineAt - 60000,
-    serviceIds: ["motis"],
-    plan: [plan],
-  });
-  const lease = await a.acquireArtifactTargetLease({
-    serviceIds: ["motis"],
-    owner: authority,
-  });
-  await expect(a.delegateArtifactTargetLease(lease, plan)).rejects.toThrow();
-  mkdirSync(join(root, "state/ops-agent"), { recursive: true, mode: 0o700 });
-  writeFileSync(
-    join(root, "state/ops-agent/jobs.json"),
-    JSON.stringify({
-      version: 1,
-      jobs: [
-        {
-          operationId: execution.executionId,
-          operationKey: execution.operationKey,
-          operationFingerprint: execution.operationFingerprint,
-          fingerprint: execution.fingerprint,
-          deadlineAt,
-          state: "succeeded",
-          operation,
-          result: { state: "prepared" },
-          terminalAt: new Date().toISOString(),
-        },
-      ],
-    }),
-    { mode: 0o600 },
-  );
-  await c.retainControlEffectReceipt(authority, {
-    outcome: "failed_without_effect",
-    publication: "not_started",
-    receipt: { kind: "not-started" },
-  });
-  await expect(
-    a.delegateArtifactTargetLease(lease, {
-      ...plan,
-      serviceIds: ["osrm"],
-    }),
-  ).rejects.toThrow();
-  // A journal summary and an own-effect settlement are not the maintenance
-  // record a step is issued from.
-  await expect(a.delegateArtifactTargetLease(lease, plan)).rejects.toThrow();
-  a.closeArtifactTargetLeaseHandle(lease);
-  c.closeControlInstallation(agent);
 });
 it("holds a target lease and the configuration writer together", async () => {
   const { acquireConfigurationOwnership, configurationWriterLockPath } = await import(

@@ -8,14 +8,11 @@ import {
 } from "@openmapx/core/ops";
 import type { OwnedServiceResolver } from "./owned-services";
 import type { OpsTrustedClaim } from "./runtime";
-import { decideRetiredServiceOperation, decideServiceAction } from "./service-action-policy";
+import { decideServiceAction } from "./service-action-policy";
 
 interface OpsClaimOwner {
   role: "api" | "data-manager";
   operationKey: string;
-  /** Set only by the agent's own configuration maintenance for one of its
-   * steps: the step may run a workflow action. */
-  maintenanceStep?: true;
 }
 
 export interface OpsResourceClaimer {
@@ -27,29 +24,8 @@ export interface OpsResourceClaimer {
   ): Promise<OpsTrustedClaim | null>;
 }
 
-export interface TrustedOpsDataSource {
-  claim(
-    operation: OpsOperation,
-    fingerprint: string,
-    signal: AbortSignal,
-    owner?: OpsClaimOwner,
-  ): Promise<OpsTrustedClaim["capability"] | null>;
-}
-
-export const denyAllTrustedOpsData: TrustedOpsDataSource = {
-  claim: async () => null,
-};
-
 export function serviceActionForOperation(kind: OpsOperationKind): ServiceAction | null {
   switch (kind) {
-    case "service.start":
-      return "start";
-    case "service.recreate":
-    case "service.recreateIsolated":
-    case "service.remove":
-      return "apply";
-    case "service.pull":
-      return "pull";
     case "service.logs":
     case "service.logs.follow":
       return "logs";
@@ -67,7 +43,6 @@ export function createRegistryResourcePolicy(options: {
     creationDependencies?: readonly string[];
   }[];
   enabledServiceIds?: () => ReadonlySet<string>;
-  trustedData: TrustedOpsDataSource;
   resourceAuthority?: Pick<OpsResourcePolicy, "allowBackup">;
 }): OpsResourcePolicy {
   const services = new Set(options.serviceIds);
@@ -98,46 +73,6 @@ export function createRegistryResourcePolicy(options: {
       return decision.available && decision.execution === "direct";
     },
     allowBackup: options.resourceAuthority?.allowBackup ?? (() => false),
-    allowTrustedRevision: () => false,
-  };
-}
-
-function requiresTrustedSource(operation: OpsOperation): boolean {
-  switch (operation.kind) {
-    case "stack.render":
-    case "serviceSelection.apply":
-      return true;
-    default:
-      return false;
-  }
-}
-
-function claimedResourcePolicy(
-  ordinary: OpsResourcePolicy,
-  operation: OpsOperation,
-): OpsResourcePolicy {
-  const revisions = new Set<string>();
-  const operationFields = operation as OpsOperation &
-    Partial<Record<"catalogRevisionId" | "revisionId", string>>;
-  for (const key of ["catalogRevisionId", "revisionId"] as const) {
-    const value = operationFields[key];
-    if (typeof value === "string") revisions.add(value);
-  }
-  return {
-    ...ordinary,
-    allowBackup: (kind, id) =>
-      operation.kind === "backup.export.open" &&
-      kind === operation.kind &&
-      id === operation.backupId,
-    allowTrustedRevision: (kind, id) => kind === operation.kind && revisions.has(id),
-  };
-}
-
-function registryPreflightPolicy(ordinary: OpsResourcePolicy): OpsResourcePolicy {
-  return {
-    ...ordinary,
-    allowBackup: () => true,
-    allowTrustedRevision: () => true,
   };
 }
 
@@ -184,126 +119,62 @@ export function createRegistryResourceClaimer(options: {
   enabledServiceIds?: () => ReadonlySet<string>;
   /** Services of recorded repositories this release cannot run; only their removal is admitted. */
   retiredServiceIds?: ReadonlySet<string>;
-  trustedData: TrustedOpsDataSource;
   registryRevision?: string;
   resourceAuthority?: Pick<OpsResourcePolicy, "allowBackup">;
 }): OpsResourceClaimer {
   const registeredServiceIds = new Set(options.serviceIds);
   const policy = createRegistryResourcePolicy({ ...options, serviceIds: registeredServiceIds });
   return {
-    claim: async (operation, fingerprint, signal, owner) => {
+    claim: async (operation, fingerprint, signal) => {
       if (signal.aborted) throw signal.reason;
-      if (!requiresTrustedSource(operation)) {
-        const retired = options.retiredServiceIds;
-        if ("serviceId" in operation && retired?.has(operation.serviceId)) {
-          // No manifest and no selection decide here: the service has neither.
-          if (
-            !decideRetiredServiceOperation(
-              { retiredServiceIds: retired },
-              operation.serviceId,
-              operation.kind,
-            ) ||
-            !(await authorizeOpsResources(operation, {
-              ...policy,
-              allowService: (_kind, id) => id === operation.serviceId,
-            }))
-          )
-            return null;
-          const snapshot = options.ownedServices
-            ? (await options.ownedServices.inspectOwnedServices(signal)).find(
-                (s) => s.serviceId === operation.serviceId,
-              )
-            : undefined;
-          signal.throwIfAborted();
-          return immutableClaim(operation, fingerprint, "registry", {
+      const action = serviceActionForOperation(operation.kind);
+      if ("serviceId" in operation && action && options.ownedServices) {
+        const snapshot = (await options.ownedServices.inspectOwnedServices(signal)).find(
+          (s) => s.serviceId === operation.serviceId,
+        );
+        const service = options.serviceMetadata?.find(
+          (s) => s.serviceId === operation.serviceId,
+        ) ?? { serviceId: operation.serviceId, isBuiltIn: true };
+        const decision = decideServiceAction(
+          {
             revisionId: options.registryRevision ?? "registry-v1",
-            values: snapshot ? { ownedService: JSON.stringify(snapshot) } : {},
-          });
-        }
-        const action = serviceActionForOperation(operation.kind);
-        if ("serviceId" in operation && action && options.ownedServices) {
-          const snapshot = (await options.ownedServices.inspectOwnedServices(signal)).find(
-            (s) => s.serviceId === operation.serviceId,
-          );
-          const service = options.serviceMetadata?.find(
-            (s) => s.serviceId === operation.serviceId,
-          ) ?? { serviceId: operation.serviceId, isBuiltIn: true };
-          const decision = decideServiceAction(
-            {
-              revisionId: options.registryRevision ?? "registry-v1",
-              services: [service],
-              enabledServiceIds: options.enabledServiceIds?.() ?? registeredServiceIds,
-            },
-            snapshot,
-            action,
-          );
-          if (
-            !registeredServiceIds.has(operation.serviceId) ||
-            (!decision.available &&
-              !(
-                operation.kind === "service.remove" &&
-                !service.isBuiltIn &&
-                decision.reason === "disabled"
-              )) ||
-            (decision.execution !== "direct" &&
-              !(owner?.maintenanceStep && operation.kind === "service.recreate"))
+            services: [service],
+            enabledServiceIds: options.enabledServiceIds?.() ?? registeredServiceIds,
+          },
+          snapshot,
+          action,
+        );
+        if (
+          !registeredServiceIds.has(operation.serviceId) ||
+          !decision.available ||
+          decision.execution !== "direct"
+        )
+          return null;
+        if (
+          !(await authorizeOpsResources(operation, {
+            ...policy,
+            allowService: (_kind, id) => id === operation.serviceId,
+          }))
+        )
+          return null;
+        signal.throwIfAborted();
+        // The admission is bound to the immutable ID and full verified provenance.
+        const claim = immutableClaim(operation, fingerprint, "registry", {
+          revisionId: options.registryRevision ?? "registry-v1",
+          values: snapshot ? { ownedService: JSON.stringify(snapshot) } : {},
+        });
+        return claim;
+      }
+      return (await authorizeOpsResources(operation, policy))
+        ? immutableClaim(
+            operation,
+            fingerprint,
+            "registry",
+            options.registryRevision
+              ? { revisionId: options.registryRevision, values: {} }
+              : undefined,
           )
-            return null;
-          if (
-            !(await authorizeOpsResources(operation, {
-              ...policy,
-              allowService: (_kind, id) => id === operation.serviceId,
-            }))
-          )
-            return null;
-          signal.throwIfAborted();
-          // The admission is bound to the immutable ID and full verified provenance.
-          const claim = immutableClaim(operation, fingerprint, "registry", {
-            revisionId: options.registryRevision ?? "registry-v1",
-            values: snapshot ? { ownedService: JSON.stringify(snapshot) } : {},
-          });
-          return claim;
-        }
-        return (await authorizeOpsResources(operation, policy))
-          ? immutableClaim(
-              operation,
-              fingerprint,
-              "registry",
-              options.registryRevision
-                ? { revisionId: options.registryRevision, values: {} }
-                : undefined,
-            )
-          : null;
-      }
-      if (!(await authorizeOpsResources(operation, registryPreflightPolicy(policy)))) {
-        return null;
-      }
-      if (signal.aborted) return null;
-      const capability = await options.trustedData.claim(operation, fingerprint, signal, owner);
-      if (!capability) return null;
-      if (signal.aborted) return null;
-      if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(capability.revisionId)) {
-        return null;
-      }
-      if (
-        !capability.values ||
-        typeof capability.values !== "object" ||
-        Array.isArray(capability.values) ||
-        Object.keys(capability.values).length > 64 ||
-        Object.entries(capability.values).some(
-          ([key, value]) =>
-            !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(key) ||
-            (value !== null && !["string", "number", "boolean"].includes(typeof value)) ||
-            (typeof value === "number" && !Number.isFinite(value)),
-        ) ||
-        Buffer.byteLength(JSON.stringify(capability), "utf8") > 512 * 1024
-      ) {
-        return null;
-      }
-      if (!(await authorizeOpsResources(operation, claimedResourcePolicy(policy, operation)))) {
-        return null;
-      }
-      return immutableClaim(operation, fingerprint, "trusted-data", capability);
+        : null;
     },
   };
 }
@@ -318,7 +189,6 @@ export function createProductionRegistryResourceClaimer<
     isBuiltIn: boolean;
     creationDependencies?: readonly string[];
   }[];
-  trustedData: TrustedOpsDataSource;
   resourceAuthority?: Pick<OpsResourcePolicy, "allowBackup">;
   enabledServiceIds?: (
     services: readonly Service[],
@@ -341,7 +211,6 @@ export function createProductionRegistryResourceClaimer<
       ownedServices: options.ownedServices,
       serviceMetadata: options.serviceMetadata?.(builtIns),
       enabledServiceIds: () => options.enabledServiceIds?.(builtIns, new Set()) ?? initialEnabled,
-      trustedData: options.trustedData,
       resourceAuthority: options.resourceAuthority,
     });
   }
@@ -369,16 +238,6 @@ export function createProductionRegistryResourceClaimer<
       ) {
         return null;
       }
-      const trustedData: TrustedOpsDataSource = {
-        claim: async (...args) => {
-          const capability = await options.trustedData.claim(...args);
-          if (!capability || capability.values.authorityRevision !== undefined) return null;
-          return {
-            ...capability,
-            values: { ...capability.values, authorityRevision: authority.revisionId },
-          };
-        },
-      };
       const retiredServiceIds = new Set(retired);
       return createRegistryResourceClaimer({
         serviceIds: authority.services.map((service) => service.serviceId),
@@ -387,7 +246,7 @@ export function createProductionRegistryResourceClaimer<
         enabledServiceIds: () =>
           options.enabledServiceIds?.(authority.services, retiredServiceIds) ?? initialEnabled,
         retiredServiceIds,
-        trustedData,
+
         registryRevision: authority.revisionId,
         resourceAuthority: options.resourceAuthority,
       }).claim(operation, fingerprint, signal, owner);

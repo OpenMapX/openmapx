@@ -23,7 +23,7 @@ import { parseEnv } from "node:util";
 import { JSON_SCHEMA, load as loadYaml } from "js-yaml";
 import z from "zod/v4";
 import { isComponentId } from "../component-id";
-import { canonicalJson, type OpsResultFor } from "../ops";
+import { canonicalJson } from "../ops";
 import { type ConfigurationApplyResult, type EngineHold, engineHoldSchema } from "../ops/contract";
 import {
   type TrustedConfigurationPayload,
@@ -1550,28 +1550,6 @@ export function readGenerationConfiguration(
     domain,
     selectedRoots: selection.selected as string[],
     release: readGenerationRelease(infraDir, revisionId)?.manifest ?? null,
-  };
-}
-
-/** Call under writer ownership so the pointer and its projections are one observation.
- * Read only the non-secret deployment file. Service secrets stay on the host.
- */
-export function inspectAppliedConfiguration(
-  infraDir: string,
-): OpsResultFor<"configuration.inspect"> {
-  const revisionId = currentConfigurationGeneration(infraDir);
-  if (revisionId === null) return { revisionId };
-  const resolved = parseResolvedConfiguration(
-    readOwnGenerationFile(
-      join(infraDir, CONFIGURATION_GENERATIONS, revisionId, RESOLVED_CONFIG_FILE),
-      [0o400n, 0o600n],
-    ),
-  );
-  return {
-    revisionId,
-    ...(resolved.platform
-      ? { platform: platformConfigurationSchema.parse(resolved.platform) }
-      : {}),
   };
 }
 
