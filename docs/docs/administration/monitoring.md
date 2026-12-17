@@ -12,7 +12,7 @@ description: Check the API and database from outside, trace an unhealthy service
 | The API stopped after installing an extension | [Safe mode](./safe-mode.md)                                                                                                     |
 | A job hangs or an update loses its connection | [Activity → Jobs](#jobs) and [host recovery](../install/upgrading.md#operations-whose-outcome-is-unknown)                       |
 | A working feature is missing data in one area | [Coverage & freshness](./coverage-freshness.md), then [integration health](./integrations-administration.md#integration-health) |
-| Transit requests skip a provider              | [Transit provider health](#transit-provider-health)                                                                             |
+| Requests skip a provider                      | [Provider health](#transit-provider-health)                                                                                     |
 | A route crosses a reported closure            | [Road conditions in routing](#live-road-conditions-in-the-routing-graph)                                                        |
 
 For a support request, [collect a report](#health-page-and-the-report) before restarting services. Restarting the API clears recent logs kept in memory.
@@ -191,9 +191,11 @@ An integration reload can be cancelled only while queued. Reloading interrupts a
 
 Finished admin jobs default to 30 days of retention. Data Manager normally keeps completed jobs for 90 days. Pending cleanup or a privacy request can extend retention. Integration task runs expire 30 days after starting once finished.
 
-## Transit provider health
+## Provider health {/* #transit-provider-health */}
 
-Open **Data → Transit → Provider health**. Check recent failures, the last error, response time and **Status**.
+Open **Data → Transit → Provider health**. This table includes routing and geocoding integrations as well as transit providers. Check recent failures, the last error, response time and **Status**.
+
+For directions and geocoding, a timeout, network outage or HTTP 5xx response starts a five-minute cooldown immediately. The next eligible request after that delay tests the provider. A failed trial extends the delay. A cached answer or a request served by an earlier provider leaves the trial available.
 
 | Status      | What to do                                                                                                                      |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------- |

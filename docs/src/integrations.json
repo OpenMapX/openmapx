@@ -4443,7 +4443,7 @@
   {
     "id": "routing-osrm",
     "name": "OSRM Routing",
-    "description": "Driving route calculation",
+    "description": "Driving only. Unless you configure another endpoint or run OSRM locally, OpenMapX uses the public OSRM demo, limited to 60 requests per minute.",
     "domains": [
       "routing"
     ],

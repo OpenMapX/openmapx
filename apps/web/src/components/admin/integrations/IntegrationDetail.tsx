@@ -36,9 +36,10 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { buildLicensingHtml, safeHref } from "@openmapx/core";
 import { ORCHESTRATOR_BY_DOMAIN } from "@openmapx/integration-framework";
+import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import NextLink from "next/link";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useMemo, useState } from "react";
 import { AttributionText } from "@/components/ui/AttributionText";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
@@ -1196,6 +1197,9 @@ interface IntegrationDetailProps {
 }
 
 export function IntegrationDetail({ id }: IntegrationDetailProps) {
+  const locale = useLocale();
+  const metadata = useIntegrationRegistry().get(id);
+  const description = metadata?.strings?.[locale]?.description;
   const t = useTranslations("adminIntegrations");
   const tabs = [
     t("tabOverview"),
@@ -1271,7 +1275,10 @@ export function IntegrationDetail({ id }: IntegrationDetailProps) {
     >
       <AdminPageHeader
         title={data.name}
-        subtitle={data.description}
+        subtitle={
+          data.description ??
+          (typeof description === "string" ? description : metadata?.description)
+        }
         backHref="/admin/integrations"
         backLabel={t("backToIntegrations")}
         badges={
