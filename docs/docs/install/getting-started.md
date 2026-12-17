@@ -122,9 +122,9 @@ Sign out, sign back in and open `/admin`. Set up delivery under **Settings → E
 
 ## 5. Try a search
 
-**With a MapTiler key**, open **Admin → Integrations → MapTiler Geocoding** (`geocoding-maptiler`) and save the key under **Credentials**. MapTiler is the only geocoder selected by default. A key saved under **Settings → Map** only configures the map. Review the [provider requirements](../guides/integration-directory.mdx#geocoding-maptiler) before sending searches.
+**With a MapTiler key**, open **Admin → Integrations → MapTiler Geocoding** (`geocoding-maptiler`) and save the key under **Credentials**. MapTiler is the default when neither Tachyon nor Photon runs locally. A key saved under **Settings → Map** only configures the map. Review the [provider requirements](../guides/integration-directory.mdx#geocoding-maptiler) before sending searches.
 
-**Without a key**, [set up local Photon](../guides/geocoders.md#photon). Choose a region before starting the service and wait for its index to load. After verifying the local endpoint, add **Photon Geocoding** under **Geocoding → Configuration → Provider order**. Remove MapTiler if searches should stay local. Selecting Photon without a local service or configured endpoint can send searches to Komoot's public demo.
+**Without a key**, [set up local Tachyon](../guides/geocoders.md#tachyon) for worldwide search or choose [Photon](../guides/geocoders.md#photon). Apply the local selection to the API. **Geocoding → Configuration → Provider order** defaults to Photon Geocoding alone with either local service. A saved order takes precedence. Selecting Photon without a local service or configured endpoint can send searches to Komoot's public demo.
 
 Search for a known street in your region. Check the credits under the suggestions, select a result and check its position. If nothing appears, check the provider's **Health** tab and [provider order](../guides/geocoders.md#pointing-the-app-at-your-geocoder).
 

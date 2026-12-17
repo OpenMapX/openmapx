@@ -16,7 +16,7 @@
         "items": { "type": "string" },
         "maxItems": 64,
         "title": "Provider order",
-        "description": "Integration ids of the geocoders to ask, in order (fallback chain). Only listed geocoders are asked; an id that names no loaded geocoder is skipped. Also settable via INTEGRATION_GEOCODING_PROVIDER_ORDER.",
+        "description": "Defaults to Photon Geocoding alone when local Tachyon or Photon is selected, otherwise MapTiler alone. A saved order overrides the default. Only listed providers are asked.",
         "default": ["geocoding-maptiler"]
       },
       "nominatimUrl": {

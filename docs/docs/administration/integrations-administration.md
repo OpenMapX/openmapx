@@ -16,7 +16,7 @@ Start with one feature and an area you know. For a hosted provider, check the ac
 | Feature                                                | Hosted options                                                                  | Run locally                                                                   |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | [Base map](../guides/map-tiles.md)                     | OpenFreeMap without a key or MapTiler with one                                  | TileServer GL for your region and offline packages                            |
-| [Address search](../guides/geocoders.md)               | MapTiler with a key by default, or another selected provider                    | Photon and Tachyon use prebuilt indexes. Nominatim and Pelias need imports.   |
+| [Address search](../guides/geocoders.md)               | Local Tachyon or Photon when applied, otherwise MapTiler with a key             | Photon and Tachyon use prebuilt indexes. Nominatim and Pelias need imports.   |
 | [Directions](../guides/routing-engines.md)             | Stadia with a key, or OSRM's limited demo for light use                         | Valhalla for multiple modes, OSRM for regional driving or BRouter for cycling |
 | [Public transit](../guides/transit-engines.md)         | Transitous for eligible open-source, non-commercial use, or a regional provider | MOTIS for managed refresh or OpenTripPlanner for a regional graph             |
 | [OpenStreetMap queries](../guides/osm-data-queries.md) | Public Overpass servers are allowed by default                                  | regol-server for snapshots or Overpass for replication                        |
@@ -42,7 +42,7 @@ If a change fails, check [Activity](./monitoring.md) before trying again.
 
 ### Provider order
 
-Open the feature, for example **Geocoding → Configuration → Provider order**. For geocoding, only listed providers participate. Use **Add** under **Available** and move your preferred provider up. With only `geocoding-maptiler` selected, enabling `geocoding-photon` alone has no effect on that order. For reverse lookups outside a known extract, OpenMapX skips managed Nominatim and Pelias. Inside, a successful lookup with no address stops the search. Review [address search and suggestions](../guides/geocoders.md) before sending private queries.
+Open the feature, for example **Geocoding → Configuration → Provider order**. For geocoding, only listed providers participate. Use **Add** under **Available** and move your preferred provider up. A saved order overrides automatic selection even when you add or remove a local engine. For reverse lookups outside a known extract, OpenMapX skips managed Nominatim and Pelias. Inside, a successful lookup with no address stops the search. Review [address search and suggestions](../guides/geocoders.md) before sending private queries.
 
 For [directions](../guides/routing-engines.md) and [transit](../guides/transit-engines.md), a trip crossing the edge of a known region can reach another enabled provider even when the local engine is healthy. Even inside the street extract, an empty managed MOTIS plan can reach another provider. Check hosted fallback permissions before relying on a local engine for privacy.
 

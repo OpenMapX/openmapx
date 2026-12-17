@@ -5,7 +5,12 @@ description: Choose a geocoder, configure search order, prepare local Photon, Ta
 
 # Configure address search
 
-A geocoder turns names and addresses into coordinates and can look up an address for a point. For general address searches, OpenMapX asks only the providers listed in **Provider order**. The default is MapTiler alone. A key saved under **Settings → Map** does not configure search. MapTiler geocoding uses its own credential or the shared `MAPTILER_API_KEY` environment variable.
+A geocoder turns names and addresses into coordinates and can look up an address for a point. For general address searches, OpenMapX asks only the providers listed in **Provider order**. Without a saved order, the default follows the services applied to the API.
+
+- With local Tachyon or Photon, OpenMapX uses **Photon Geocoding** alone. [Tachyon](#tachyon) is the recommended starting point for worldwide search on a home server.
+- With neither, it uses **MapTiler** alone. Removing the last local engine restores this hosted default.
+
+A key saved under **Settings → Map** does not configure search. MapTiler geocoding uses its own credential or the shared `MAPTILER_API_KEY` environment variable.
 
 | Choose                  | When you need                                       | Setup                                          |
 | ----------------------- | --------------------------------------------------- | ---------------------------------------------- |
@@ -26,8 +31,10 @@ For a local service, follow its setup section below and check its response. For 
 
 1. Open **Admin → Integrations** and find the provider. For MapTiler, enter your [API key](https://cloud.maptiler.com/account/keys/) under **Credentials** in `geocoding-maptiler`. Check your plan's permitted uses, geocoding quota and key restrictions.
 2. Enable the provider integration. For a managed local service, leave its endpoint empty. After changing the selection, run `openmapx services start api` from the instance directory. This can briefly interrupt the API.
-3. Open **Geocoding → Configuration → Provider order**. Add the provider from **Available** and move it up. Remove providers that should never receive fallback queries. For host-managed configuration, set `INTEGRATION_GEOCODING_PROVIDER_ORDER` to a comma-separated list such as `geocoding-photon,geocoding-maptiler` and apply the API environment.
+3. Open **Geocoding → Configuration → Provider order**. Check the current order. To override it, add a provider from **Available** and move it up. A saved order, even an empty one, takes precedence over automatic selection. Remove providers that should never receive fallback queries. For host-managed configuration, set `INTEGRATION_GEOCODING_PROVIDER_ORDER` to a comma-separated list such as `geocoding-photon,geocoding-maptiler` and apply the API environment.
 4. Type a known street name inside your coverage and check the credits under the suggestions. Select a result and check its position. Test a point on the map for reverse lookup.
+
+For more detailed OpenStreetMap coverage, add **local** Nominatim after Photon Geocoding. For a hybrid setup, add MapTiler last only if it may receive queries that local engines cannot answer. For Norway, you can select Entur first.
 
 For reverse lookup, managed Nominatim and Pelias use the recorded boundary of the current OSM extract. Test one point inside and one outside. Inside, a successful lookup with no address ends the search. Outside, OpenMapX skips that geocoder. A failure lets the next listed provider try. If no provider can answer, the map gets no address.
 
@@ -49,18 +56,18 @@ Without a local or configured endpoint, Photon and Nominatim can use public serv
 
 ## Choose between Photon and Tachyon {/* #choosing-between-photon-and-tachyon */}
 
-Both engines use [Photon Geocoding](./integration-directory.mdx#geocoding-photon) (`geocoding-photon`). Add it once to **Provider order**. If you run both, set **Photon Geocoding → Configuration → Preferred local geocoder** (`primaryEngine`). The choice applies to search, suggestions from this provider and reverse lookups.
+Both engines use [Photon Geocoding](./integration-directory.mdx#geocoding-photon) (`geocoding-photon`). It appears once in **Provider order** for either engine. If you run both, set **Photon Geocoding → Configuration → Preferred local geocoder** (`primaryEngine`). The choice applies to search, suggestions from this provider and reverse lookups.
 
 | Local services     | First attempt                                   | On error or no match                            |
 | ------------------ | ----------------------------------------------- | ----------------------------------------------- |
-| Photon and Tachyon | Preferred engine (default Photon)               | Other local engine                              |
+| Photon and Tachyon | Preferred engine (default Tachyon)              | Other local engine                              |
 | Photon only        | Photon                                          | None                                            |
 | Tachyon only       | Tachyon                                         | Explicit Photon URL outside `komoot.io`, if set |
 | Neither            | Configured Photon URL or Komoot's public Photon | None                                            |
 
 **Photon endpoint URL** takes precedence over the API's `PHOTON_URL`. With Tachyon alone, an explicit alternate can receive search text, map locations and coordinates. To avoid this, clear both settings, including any [environment override](../administration/integrations-administration.md#the-config-cascade). OpenMapX never adds public Photon as an alternate. Later providers in **Provider order** can still receive the request.
 
-The table uses the selection applied to the API. If the API cannot verify the host’s selection files at startup, it temporarily uses the selection from when its container was created. With neither engine in that selection and no configured URL, searches can reach public Photon. Verify the applied selection before sending private queries.
+The table uses the selection applied to the API. If the API cannot verify the host’s selection files at startup, it temporarily uses the selection from when its container was created. With neither engine in that selection the automatic order uses MapTiler. If you explicitly listed Photon Geocoding and have no configured URL, searches can reach public Photon. Verify the applied selection before sending private queries.
 
 The integration's **Health** check probes only the first engine's `/status`. If it fails but search still works, check the result's source and test [Photon](#photon) or [Tachyon](#start-and-test-tachyon) directly.
 
@@ -84,7 +91,9 @@ openmapx services logs photon --follow
 curl -fsS 'http://127.0.0.1:2322/api?q=Berlin'
 ```
 
-Look for Berlin in `features` and [select](#pointing-the-app-at-your-geocoder) `geocoding-photon`. The default 720-hour refresh interval and parallel update strategy require space for both old and new indexes. Check disk space and the index region if startup stalls. The 8 GiB container limit does not establish how much capacity worldwide search needs.
+Look for Berlin in `features` and [select](#pointing-the-app-at-your-geocoder) `geocoding-photon`. The default 720-hour refresh interval and parallel update strategy require space for both old and new indexes. Check disk space and the index region if startup stalls.
+
+For worldwide coverage, keep `PHOTON_REGION=planet`. [Photon recommends](https://github.com/komoot/photon#installation) SSD storage and at least 64 GB of RAM for smooth operation. Its active index uses about 95 GB and grows over time. Raise the default 8 GiB [container memory limit](../install/managing-services.md) under **Admin → Services → Photon → Configuration** or with `SERVICE_PHOTON_OPENMAPX_MEMORY_MIB` in `infra/docker/.env`. Leave memory for the host and other services. Apply changes before starting the download.
 
 ## Tachyon
 
@@ -178,13 +187,23 @@ curl -fsS --retry 30 --retry-all-errors --retry-delay 2 --max-time 5 \
 curl -fsS 'http://127.0.0.1:8789/api?q=Berlin&limit=1'
 ```
 
-Expect `ready: true`, your country in `index.shards` and a matching place in `features`. Use a place inside your coverage. Docker checks readiness with `/tachyon healthcheck`. If readiness fails, check the file permissions and run `openmapx check`. Once ready, [select Photon Geocoding](#pointing-the-app-at-your-geocoder) even if Tachyon is your only engine.
+Expect `ready: true`, your country in `index.shards` and a matching place in `features`. Use a place inside your coverage. Docker checks readiness with `/tachyon healthcheck`. If readiness fails, check the file permissions and run `openmapx check`. Once ready, [apply the selection to the API and check the provider order](#pointing-the-app-at-your-geocoder).
 
 Even after `ready: true`, the first searches can exceed OpenMapX's four-second request timeout while Tachyon reads from disk. Try a few addresses in the areas you use and repeat the searches. If they keep timing out, check storage performance and memory pressure or use a smaller regional set. [Fallback rules](#choosing-between-photon-and-tachyon) apply to timeouts.
 
 ### Refresh or roll back {/* #refreshing-and-sizing */}
 
-For prebuilt data, run `openmapx data tachyon download` to refresh installed files. For custom indexes, repeat the [local build](#build-from-a-photon-dump) with a fresh dump. The download command can replace locally built files with prebuilt ones. OpenMapX does not schedule refreshes. Use one writer at a time. **Never overwrite or truncate a live file in place.** Each replacement is an atomic rename. A set of countries can change one at a time. Tachyon checks for changes every 30 seconds.
+For **automatic updates**, run `openmapx data tachyon refresh` once a day as the deployment account. Add this line to that account's crontab, adjusting the instance and executable paths. Check the first run and monitor failures.
+
+```cron
+17 3 * * * cd /home/openmapx/openmapx && /usr/local/bin/openmapx data tachyon refresh
+```
+
+OpenMapX does not install a timer for you. Set `TACHYON_AUTO_REFRESH=false` in `infra/docker/.env` to pause the job. The next check reads that file directly.
+
+Each check compares the publisher's v4 catalogue with the SHA-256 files saved by `download`. It downloads changed indexes, including corrections for the same date, without adding countries, installing older dates or upgrading the server. An empty installation, a local build or a rolled-back file stays untouched. For prebuilt indexes installed before this feature, run `openmapx data tachyon download` once to record the checksums. On mixed installations, specify only the codes you want to manage, for example `openmapx data tachyon download de nl`. The manual command can replace custom builds.
+
+For **manual updates**, use `download` for prebuilt files or repeat the [local build](#build-from-a-photon-dump) with a fresh dump. Use one writer at a time. **Never overwrite or truncate a live file in place.** Each replacement is an atomic rename. A set of countries can change one at a time. Tachyon checks for changes every 30 seconds.
 
 Repeat the [health check and sample search](#start-and-test-tachyon). For changed files, check that `reloads` increased, `reloadFailed` stayed unchanged and `index.shards` shows the expected dates. A successful search alone can come from the old index.
 
@@ -195,7 +214,7 @@ openmapx data tachyon status
 openmapx data tachyon rollback de
 ```
 
-Rollback consumes the saved copy. For a manual build, use `mv -f "$stage/previous.idx" "$live/$country.idx"` instead. For a first download with no previous copy, move the unwanted file out of `infra/docker/data/tachyon`. Keep at least one working country file. Repeat the checks. If an interrupted command left `infra/docker/data/tachyon/.update`, confirm no download or rollback is running, move that directory outside the index directory and inspect it before retrying. If it contains a `<code>.idx.previous` without a matching `<code>.idx`, the replacement may have succeeded before the CLI saved the backup. Keep that previous file for recovery.
+Rollback consumes the saved copy and pauses automatic updates for that file until you run `download` for it again. For a manual build, use `mv -f "$stage/previous.idx" "$live/$country.idx"` instead. For a first download with no previous copy, move the unwanted file out of `infra/docker/data/tachyon`. Keep at least one working country file. Repeat the checks. If an interrupted command left `infra/docker/data/tachyon/.update`, confirm no download or rollback is running, move that directory outside the index directory and inspect it before retrying. If it contains a `<code>.idx.previous` without a matching `<code>.idx`, the replacement may have succeeded before the CLI saved the backup. Keep that previous file for recovery.
 
 **Before downgrading** to Tachyon 0.1.29, restore v3 files and move any remaining v4 files outside the index directory. Tachyon 0.2.6 reads existing v3 files. Keep a separate copy of them if you might downgrade after multiple refreshes.
 
@@ -210,7 +229,7 @@ NOMINATIM_REPLICATION_URL=https://download.geofabrik.de/europe/germany-updates/
 NOMINATIM_UPDATE_MODE=continuous
 ```
 
-With [data-manager running](../install/preparing-data.md), download the extract and let the first startup import it. Allow disk space for the database, flat nodes and temporary files. The 64 GiB container limit is a ceiling. Adjust `NOMINATIM_THREADS` for your host.
+With [data-manager running](../install/preparing-data.md), download the extract and let the first startup import it. Allow disk space for the database, flat nodes and temporary files. For a planet import, [Nominatim recommends](https://nominatim.org/release-docs/latest/admin/Installation/) at least 128 GB of RAM. Raise the 64 GiB container limit in **Admin → Services → Nominatim → Configuration** or set `SERVICE_NOMINATIM_OPENMAPX_MEMORY_MIB` before importing. Adjust `NOMINATIM_THREADS` for your host.
 
 ```bash
 openmapx data download osm europe/germany

@@ -392,6 +392,7 @@ export {
   WEB_PLATFORM_VERSION,
 } from "./platform";
 export {
+  defaultGeocodingOrder,
   type PhotonEndpoint,
   type PlatformEndpointIntegration,
   type RequiredServiceLookup,

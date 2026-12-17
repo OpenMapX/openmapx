@@ -5,6 +5,7 @@ import {
   setOsmQueryEngineState,
 } from "@openmapx/core/utils/platform-endpoints";
 import {
+  defaultGeocodingOrder,
   resolveIntegrationPlatformEndpoint,
   setPhotonServices,
 } from "@openmapx/integration-framework";
@@ -73,16 +74,20 @@ it("updates the Photon integration probe on apply despite stale activation requi
   await initServiceRegistry();
   const probe = () =>
     resolveIntegrationPlatformEndpoint(
-      { manifest: { id: "geocoding-photon" }, config: { primaryEngine: "tachyon" } },
+      { manifest: { id: "geocoding-photon" }, config: {} },
       () => ({ enabled: true, url: "http://stale" }),
       "photon",
     )?.url;
   const registry = getServiceRegistry();
+  registry.applyEnabledIds(new Set(["tachyon"]));
+  expect(defaultGeocodingOrder()).toEqual(["geocoding-photon"]);
   registry.applyEnabledIds(new Set(["photon", "tachyon"]));
   expect(probe()).toBe("http://openmapx-tachyon:8789");
   registry.applyEnabledIds(new Set(["photon"]));
+  expect(defaultGeocodingOrder()).toEqual(["geocoding-photon"]);
   expect(probe()).toBe("http://openmapx-photon:2322");
   registry.applyEnabledIds(new Set());
+  expect(defaultGeocodingOrder()).toEqual(["geocoding-maptiler"]);
   expect(probe()).toBe("https://geo.test");
 });
 

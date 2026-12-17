@@ -6,6 +6,7 @@ import {
   type ActivationTransactionScope,
   type CustomHealthCheckFn,
   createActivationTransactionScope,
+  defaultGeocodingOrder,
   describeThrown,
   type HostIntegrationContext,
   type IntegrationContext,
@@ -146,7 +147,7 @@ type SetupFunction = (ctx: IntegrationContext) => void | Promise<void>;
 let eventBus = new IntegrationEventBus();
 const integrations = new Map<string, LoadedIntegration>();
 /** The live generation's `providerOrder` of each orchestrator integration, by its id. */
-let providerOrders: ReadonlyMap<string, readonly string[]> = new Map();
+let providerOrders: ReadonlyMap<string, () => readonly string[]> = new Map();
 
 const ORCHESTRATOR_IDS = new Set(
   Object.values(ORCHESTRATOR_BY_DOMAIN).filter((id): id is string => id !== null),
@@ -155,7 +156,7 @@ const ORCHESTRATOR_IDS = new Set(
 /** The live generation's provider order for `domain`; empty for a domain without an orchestrator. */
 export function getProviderOrder(domain: string): readonly string[] {
   const orchestrator = orchestratorOf(domain);
-  return orchestrator ? (providerOrders.get(orchestrator) ?? []) : [];
+  return orchestrator ? (providerOrders.get(orchestrator)?.() ?? []) : [];
 }
 
 export type IntegrationDirectoryInput = string | { directory: string; isBuiltIn: boolean };
@@ -872,7 +873,7 @@ async function prepareGenerationConfig(
   gates: ReadonlyMap<string, InstalledLoadGate>,
 ): Promise<{
   configOf: (manifest: IntegrationManifest, directory: string) => Promise<Record<string, unknown>>;
-  orders: ReadonlyMap<string, readonly string[]>;
+  orders: ReadonlyMap<string, () => readonly string[]>;
 }> {
   const configs = new Map<string, Promise<Record<string, ConfigValueWithSource>>>();
   const withSourcesOf = (manifest: IntegrationManifest, directory: string) => {
@@ -890,7 +891,7 @@ async function prepareGenerationConfig(
         entry.value,
       ]),
     );
-  const orders = new Map<string, readonly string[]>();
+  const orders = new Map<string, () => readonly string[]>();
   const seen = new Set<string>();
   for (const { manifest: raw, directory, isBuiltIn } of sorted) {
     if (!validateManifest(raw, { firstParty: isBuiltIn }).valid) continue;
@@ -901,15 +902,19 @@ async function prepareGenerationConfig(
     if (!isBuiltIn && gates.has(directory)) continue;
     if (!ORCHESTRATOR_IDS.has(manifest.id)) continue;
     const entry = (await withSourcesOf(manifest, directory)).providerOrder;
-    orders.set(
-      manifest.id,
-      readProviderOrder(entry?.value, (entries) =>
-        processLogger.warn(
-          { component: "integration-host", integrationId: manifest.id, source: entry?.source },
-          `providerOrder from ${entry?.source} has ${entries} entries; only the first 64 are used`,
-        ),
+    // An in-place service apply can change the default between requests.
+    // Saved orders (including [] or the old default) stay pinned.
+    if (manifest.id === "geocoding" && entry?.source === "default") {
+      orders.set(manifest.id, defaultGeocodingOrder);
+      continue;
+    }
+    const order = readProviderOrder(entry?.value, (entries) =>
+      processLogger.warn(
+        { component: "integration-host", integrationId: manifest.id, source: entry?.source },
+        `providerOrder from ${entry?.source} has ${entries} entries; only the first 64 are used`,
       ),
     );
+    orders.set(manifest.id, () => order);
   }
   return { configOf, orders };
 }
@@ -996,7 +1001,7 @@ function buildIntegrationContext(args: {
   eventBus: IntegrationEventBus;
   integrationsByDomain: (domain: string) => LoadedIntegration[];
   /** The generation's provider order of each orchestrator integration, by its id. */
-  providerOrders: ReadonlyMap<string, readonly string[]>;
+  providerOrders: ReadonlyMap<string, () => readonly string[]>;
   incoming?: ReadonlyMap<string, { manifest: IntegrationManifest }>;
   activationScope: ActivationTransactionScope;
 }) {
@@ -1201,7 +1206,7 @@ function buildIntegrationContext(args: {
     },
     getProviderOrder(domain: string) {
       const orchestrator = orchestratorOf(domain);
-      return orchestrator ? (generationProviderOrders.get(orchestrator) ?? []) : [];
+      return orchestrator ? (generationProviderOrders.get(orchestrator)?.() ?? []) : [];
     },
     getProviderOrderFingerprint(domain: string) {
       return createHash("sha256")

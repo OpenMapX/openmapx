@@ -192,6 +192,17 @@ export function registerDataCommands(program: Command): void {
     .action(() => {
       if (!tachyonStatus(repoPaths().infraDir)) completeCliCommand(1);
     });
+  tachyon
+    .command("refresh")
+    .description("Check for new releases of CLI-managed Tachyon indexes from a host timer")
+    .action(async () => {
+      try {
+        await changeTachyon(repoPaths().infraDir, "refresh", []);
+      } catch (error) {
+        log.err((error as Error).message);
+        completeCliCommand(1);
+      }
+    });
   for (const action of ["download", "rollback"] as const) {
     const command =
       action === "download"
