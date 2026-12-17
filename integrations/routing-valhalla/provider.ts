@@ -20,8 +20,7 @@ import type {
   TravelMode,
 } from "@openmapx/core";
 import { decodePolyline } from "@openmapx/core";
-import { isStadiaValhalla } from "@openmapx/core/utils/platform-endpoints";
-import type { HttpClient } from "@openmapx/integration-framework";
+import { type HttpClient, isStadiaValhalla } from "@openmapx/integration-framework";
 import type {
   IsochroneResult,
   IsochroneTravelMode,

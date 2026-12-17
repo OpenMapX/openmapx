@@ -1,11 +1,11 @@
 import type { ResolvedPlatformEndpoint } from "@openmapx/core";
 import {
-  isStadiaValhalla,
   PLATFORM_ENDPOINTS,
   platformEndpointServiceId,
   resolvePlatformEndpoint,
 } from "@openmapx/core/utils/platform-endpoints";
 import type { PlatformEndpointId } from "@openmapx/extension-contracts";
+import { isStadiaValhalla } from "./stadia";
 
 export interface PlatformEndpointIntegration {
   manifest: { id?: string; endpointConfigKeys?: Record<string, string> };
