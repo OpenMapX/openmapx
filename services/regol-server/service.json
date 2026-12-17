@@ -14,8 +14,8 @@
   },
   "container": {
     "image": "ghcr.io/openmapx/regol-server",
-    "tag": "0.1.1",
-    "digest": "sha256:31e6af4f9fd532118477376751b32bb70950e904ec724efe510c8a160307d867",
+    "tag": "0.2.0",
+    "digest": "sha256:3ea0fde21246b20d2141ebda2ca212dba39b518727447904c3a53c2581984a42",
     "expose": [8080],
     "user": "${UID:?UID must be set, run openmapx compose render}:${GID:?GID must be set, run openmapx compose render}",
     "environment": {
@@ -99,7 +99,7 @@
         "title": "Build spill threshold (MiB)",
         "minimum": 1,
         "maximum": 1048576,
-        "description": "Defaults to 60% of the container memory limit, or 2048 MiB if unlimited. Peak memory can be higher."
+        "description": "Defaults to 25% of the container memory limit, or 2048 MiB if unlimited. Peak memory can be higher."
       },
       "REGOL_BUILD_TIMEOUT_SECONDS": {
         "type": "integer",
