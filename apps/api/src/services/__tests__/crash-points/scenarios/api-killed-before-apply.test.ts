@@ -1,37 +1,25 @@
 import { expect } from "vitest";
-import { crashScenario } from "../scenario";
+import { crashScenario, publishDisable, recover, recoverTwice } from "../scenario";
 
 crashScenario({
-  title: "an API killed between saving and applying a configuration",
-  name: "continues with the same candidate and applies the generation once",
+  title: "API stopped before extension reconcile",
+  name: "leaves the host decision available for retry",
   enabled: process.env.OPENMAPX_RUN_DATABASE_TESTS === "1",
-  timeout: 900_000,
+  timeout: 300_000,
   run: async (host) => {
-    const start = host.mark();
-    const render = host.holdRequest("api->agent", {
-      method: "POST",
-      path: /^\/v1\/operations$/,
-      kind: "stack.render",
+    await publishDisable(host);
+    const before = host.blockDocker({
+      caller: "operator",
+      command: "any",
+      contains: "extension-host.js",
     });
-    const jobId = await host.queueDataManagerApply();
-    await render.entered;
+    const running = await host.startOperator(recover);
+    await before.entered;
     await host.kill("api");
-    // The request never reached the agent.
-    render.discard();
+    before.release();
+    expect((await running.done).code).not.toBe(0);
+    expect(await host.extensionAuditCount()).toBe(0);
     await host.restart("api");
-    // The restarted API resumes the job once the dead owner's claim has lapsed.
-    const job = await host.waitForJob(jobId);
-    expect(job.status).toBe("succeeded");
-    expect(host.agentOperations("stack.render")).toHaveLength(1);
-    // This apply recreates only the coordinator.
-    const recreated = host
-      .dockerEffects({ command: "compose up", since: start })
-      .filter((call) => !call.args.includes("--no-recreate"));
-    for (const call of recreated) {
-      expect(call.args).toEqual(expect.arrayContaining(["--force-recreate", "--no-deps"]));
-    }
-    expect(recreated.map((call) => [call.caller, call.args.at(-1)])).toEqual([
-      ["agent", "data-manager"],
-    ]);
+    await recoverTwice(host);
   },
 });

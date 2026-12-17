@@ -1,29 +1,46 @@
 import { expect } from "vitest";
-import { crashScenario } from "../scenario";
+import {
+  crashScenario,
+  publishDisable,
+  recover,
+  recoverTwice,
+  resolveKilledWriter,
+} from "../scenario";
 
 crashScenario({
-  title: "a configuration change cancelled during the fence settle",
-  name: "keeps the change's outcome, begins no new effect, lets the settle finish and reopens data admission",
+  title: "host launcher killed before settlement",
+  name: "keeps exclusion until recovery and never repeats the consumer start",
   enabled: process.env.OPENMAPX_RUN_DATABASE_TESTS === "1",
-  timeout: 600_000,
+  timeout: 300_000,
   run: async (host) => {
-    const settle = host.holdRequest("agent->dm", {
-      method: "POST",
-      path: /\/configuration-maintenance\/[^/]+\/settle$/,
-    });
-    const jobId = await host.queueDataManagerApply();
-    await settle.entered;
-    const cancelled = await host.cancelJob(jobId);
-    expect(cancelled.status).toBe(200);
-    const cancelledAt = host.mark();
-    settle.forward();
-    const job = await host.waitForJob(jobId, { timeoutMs: 300_000 });
-    expect(host.dockerEffects({ since: cancelledAt })).toEqual([]);
-    // The outcome stands: nothing is rolled back after a cancel that came late.
-    expect(job.outcome, JSON.stringify(job)).toBe("committed");
-    expect(host.currentRevision()).not.toBeNull();
-    expect(host.agentOperations("configurationMaintenance.prepare")).toHaveLength(1);
-    expect(host.agentOperations("configurationMaintenance.settle")).toHaveLength(1);
+    await publishDisable(host, true);
+    const start = host.mark();
+    const held = host.blockDocker(
+      { caller: "operator", command: "any", contains: "UPDATE data_manager.configuration_fence" },
+      {},
+    );
+    const running = await host.startOperator(recover);
+    await Promise.race([
+      held.entered,
+      running.done.then((r) => {
+        throw Error(r.stderr + r.stdout);
+      }),
+    ]);
+    await host.waitReady(["dm"]);
+    expect((await host.submitDataJob()).status).toBe(409);
+    await running.kill();
+    held.fail();
+    expect((await running.done).code).not.toBe(0);
+    await resolveKilledWriter(host);
+    await recoverTwice(host);
+    expect(
+      host.dockerEffects({
+        caller: "operator",
+        command: "compose up",
+        service: "data-manager",
+        since: start,
+      }),
+    ).toHaveLength(1);
     expect((await host.submitDataJob()).status).toBe(200);
   },
 });

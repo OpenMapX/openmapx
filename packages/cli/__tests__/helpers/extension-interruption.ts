@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { services } from "@openmapx/core/server";
 import { packageIntegration } from "@openmapx/integration-framework/installer";
 import { prepareExtensionBackup } from "../../src/commands/backup";
-import { executeExtensionChange } from "../../src/lib/extension-execution";
+
 import { loadedRegistry } from "../../src/lib/extension-runtime";
 import { withHostTargets } from "../../src/lib/host-effect";
 import { IntegrationStore } from "../../src/lib/integration-store";
@@ -15,12 +15,7 @@ const id = "test-interruption";
 async function exercise() {
   const { root, infraDir } = repoPaths();
   const child = "test-interruption-client";
-  if (process.argv[2] === "recover") {
-    try {
-      await executeExtensionChange({ id, action: "recover" });
-    } catch (error) {
-      if (!(error instanceof Error) || !error.message.includes("run the change again")) throw error;
-    }
+  if (process.argv[2] === "verify") {
     const stable = services.readExtensionRecord(infraDir, id);
     if (!stable || stable.pending || stable.next.manifest.version !== "1.0.0")
       throw Error("Pending backup was not undone");
@@ -57,7 +52,8 @@ async function exercise() {
   });
   const transactionId = `txn1_${"2".repeat(24)}`;
   const registry = await loadedRegistry();
-  const publish = process.argv[2] === "publish";
+  const disable = process.argv[2] === "disable" || process.argv[2] === "consumer";
+  const publish = disable || process.argv[2] === "publish";
   const record: services.ExtensionRecord = {
     id,
     version: 1,
@@ -79,7 +75,7 @@ async function exercise() {
   const rename = fs.renameSync;
   fs.renameSync = (from, to) => {
     rename(from, to);
-    if (to === killAt) process.kill(process.pid, "SIGKILL");
+    if (!disable && to === killAt) process.kill(process.pid, "SIGKILL");
   };
   syncBuiltinESMExports();
   fs.mkdirSync(join(infraDir, "backups"), { recursive: true });
@@ -107,6 +103,17 @@ async function exercise() {
         const artifact = "https://example.test/client.tar.gz";
         const sha256 = services.sha256Hex(fs.readFileSync(outFile));
         const childId = `itx1_${"3".repeat(24)}`;
+        if (disable) {
+          delete record.next.manifest.services;
+          record.next.sourceUrl = "https://example.test/extension.json";
+          record.previous = null;
+          const revision = services.currentConfigurationGeneration(infraDir);
+          if (!record.pending || !revision) throw Error("Missing generation");
+          record.pending.action = "disable";
+          record.next.state = "disabled";
+          record.pending.revisionBefore = revision;
+          if (process.argv[2] === "consumer") record.pending.consumers = ["data-manager"];
+        }
         record.next.manifest.integrations = [{ id: child, artifact, sha256 }];
         record.next.integrations[child] = { transactionId: childId, digest: "0".repeat(64) };
         services.writeExtensionRecord(infraDir, record);
@@ -125,6 +132,22 @@ async function exercise() {
           AbortSignal.timeout(30000),
           childId,
         );
+        if (disable && record.pending) {
+          await store.settle({ integrationId: child, transactionId: childId, outcome: "commit" });
+          const files = services.readIntegrationRecords(infraDir).records.get(child)?.files;
+          if (!files) throw Error("No installed integration");
+          record.next.integrations[child] = {
+            transactionId: childId,
+            digest: services.sha256Hex(Buffer.from(services.fingerprintJson(files))),
+          };
+          record.previous = {
+            ...record.next,
+            state: "enabled",
+            transactionId: previous.transactionId,
+          };
+          record.pending.phase = "published";
+          services.writeExtensionRecord(infraDir, record);
+        }
       },
     ),
   );

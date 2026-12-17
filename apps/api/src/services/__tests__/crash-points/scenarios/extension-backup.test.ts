@@ -22,9 +22,14 @@ crashScenario({
       ]);
       expect(resolved.code, resolved.stderr).toBe(0);
       for (let i = 0; i < 2; i++) {
-        const recovered = await host.extensionInterruption("recover");
-        expect(recovered.code, recovered.stderr).toBe(0);
-        expect(recovered.stdout).toContain("Restored 1.0.0");
+        const recovered = await host.operator(["ext", "recover", "test-interruption"]);
+        if (i === 0) {
+          expect(recovered.code).not.toBe(0);
+          expect(recovered.stderr + recovered.stdout).toContain("run the change again");
+        } else expect(recovered.code, recovered.stderr).toBe(0);
+        const verified = await host.extensionInterruption("verify");
+        expect(verified.code, verified.stderr).toBe(0);
+        expect(verified.stdout).toContain("Restored 1.0.0");
       }
       expect(host.heldLeases().filter((lease) => lease.ownerKind.startsWith("extension."))).toEqual(
         [],

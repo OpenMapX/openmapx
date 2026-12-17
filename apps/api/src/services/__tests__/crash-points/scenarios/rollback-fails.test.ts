@@ -32,6 +32,10 @@ crashScenario({
       status: "prepared",
       outcome: null,
     });
+    // A failed rollback can leave the manager stopped. Even after a
+    // restart the durable fence must still exclude data work.
+    await host.kill("dm");
+    await host.restart("dm");
     expect((await host.submitDataJob()).status).toBe(409);
 
     const revert = await host.operator(["update", "revert", "--yes"], { timeoutMs: 600_000 });
