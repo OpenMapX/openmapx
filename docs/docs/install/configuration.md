@@ -181,9 +181,18 @@ OSM_DISCOVERY_URL=https://master.apis.dev.openstreetmap.org/.well-known/openid-c
 
 The default `BASEMAP_PROVIDER` value, `auto`, selects MapTiler when `MAPTILER_API_KEY` is available and OpenFreeMap otherwise, unless you configured local tiles. To use that provider beyond a managed extract, turn on [Use hosted tiles outside local coverage](../guides/map-tiles.md#show-a-map-beyond-your-local-extract) in Admin. `MAPTILER_DAILY_REQUEST_LIMIT` caps proxy requests. Check provider terms and usage separately. For your own tiles set `NEXT_PUBLIC_TILES_URL` to the TileJSON address and `NEXT_PUBLIC_MAP_STYLE_URL` to the glyph server base URL. Values prefixed `NEXT_PUBLIC_` are public. See [map tiles and attribution](../guides/map-tiles.md).
 
-### Backend endpoint overrides
+### Use an engine on another machine {/* #backend-endpoint-overrides */}
 
-For routing and geocoding a selected local service generally wins over an integration endpoint. [Remove the local selection and apply the change](../administration/integrations-administration.md#the-config-cascade) before testing an external endpoint. Check the [integration directory](../guides/integration-directory.mdx) for the provider's own fields.
+For example, you can run Photon on the OpenMapX host and send driving directions to a separate OSRM server. The remote instance replaces the local one for that integration. OpenMapX does not copy data or manage the other machine.
+
+1. Make the engine reachable from the API container. Use HTTPS with a certificate the API trusts. Plain HTTP is accepted only for `localhost`, loopback addresses and literal private IP addresses (RFC 1918 or IPv6 unique local). Use HTTPS even on a LAN to protect queries and credentials. A DNS name such as `router.lan` requires HTTPS.
+2. [Remove the local selection and apply the change](../administration/integrations-administration.md#the-config-cascade) for that engine. An enabled local service takes priority. For Photon, also check [Tachyon and the preferred local geocoder](../guides/geocoders.md#choosing-between-photon-and-tachyon).
+3. In **Admin → Integrations**, open **OSRM Routing → Configuration** and enter the base URL, for example `https://router.example.org`. Leave credentials out of the URL. If the server requires authentication, open **Credentials → Endpoint authorization** and enter the full header value, for example `Bearer YOUR_TOKEN`. Use a separate token for each integration. Remove the old credential before changing servers.
+4. Open **Health**, check the endpoint source and choose **Run Check**. A local service wins over the integration setting, then the operator environment and finally the default where one exists. If the check fails, verify the certificate, proxy path and token from the API network. Include the integration in the relevant provider order and try a real query in the region it serves.
+
+The same steps apply to Valhalla, BRouter, OpenTripPlanner, Nominatim, Photon, Pelias and MOTIS. Configure each integration separately, including the Geocoding integration’s Nominatim place lookup and each MOTIS integration you use. The header goes only to the configured engine origin (scheme, host and port). It is stripped on a cross-origin redirect. It is never added to public defaults, managed services or a separate Transitous fallback. Point the setting directly at the final URL. Health checks with credentials refuse cross-origin redirects.
+
+Remote engines have unknown coverage. OpenMapX only applies the local extract boundary to managed services. Review provider order and fallback before sending queries that must stay private. Data Manager maintains traffic files and swaps transit datasets on its own host only. Remote Regol and tile server management are unsupported.
 
 Related features can contact different servers. For example, `INTEGRATION_ROUTING_OSRM_ENDPOINT` sets the OSRM routing endpoint. `OSRM_URL` serves road snapping. `VALHALLA_URL` and `VALHALLA_API_KEY` can supply elevation and road snapping. Station lookups can use `NOMINATIM_URL`. Review these paths as well when restricting outbound requests.
 

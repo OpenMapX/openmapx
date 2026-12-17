@@ -28,7 +28,7 @@ To reduce costs, start with the default [service selection](../install/managing-
 
 1. In **Admin → Integrations**, open the provider. Check **Overview** for dependencies and **Data Sources** for terms, credits and privacy information.
 2. If it needs a local service, follow the feature guide above to prepare and start it. When changing the selection from the CLI, apply it to the API with `openmapx services start api`. Allow for a brief interruption.
-3. Enter any endpoint and options under **Configuration**. Put API keys under **Credentials**. Where available, the setup guide beside a field links to the provider's registration page. Check current prices and set usage limits on the provider account.
+3. Enter any endpoint and options under **Configuration**. Put API keys under **Credentials**. To [use an engine on another machine](../install/configuration.md#backend-endpoint-overrides), set its URL and optional **Endpoint authorization**, then verify the source on **Health**. Where available, the setup guide beside a field links to the provider's registration page. Check current prices and set usage limits on the provider account.
 4. Save the settings and enable the integration. If several providers can answer, check [provider order](#provider-order) on the feature's own integration.
 5. Check **Health**, then try a real request and read the map's credits. For a geocoder, search for a known address in your region. A result from a fallback can hide a missing key or incomplete import.
 
