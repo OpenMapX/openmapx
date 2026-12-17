@@ -377,7 +377,7 @@ describe.skipIf(
             ? Response.json({ error: "Expired", code: "DATA_EXECUTION_EXPIRED" }, { status: 404 })
             : missing();
         });
-        await jobRunner.requestCancellation(job.id);
+        expect(await jobRunner.requestCancellation(job.id)).toBe("pending");
         expect((await row(job.id)).status).toBe("cancel_pending");
         vi.useFakeTimers({ toFake: ["Date"] });
         vi.setSystemTime(deadlineAt + 1);
@@ -387,10 +387,7 @@ describe.skipIf(
           expect.stringContaining(String(saved?.operationKey)),
           expect.objectContaining({ method: "GET" }),
         ];
-        expect(fetch.mock.calls.filter(([url]) => String(url).includes("/executions"))).toEqual([
-          lookup,
-          lookup,
-        ]);
+        expect(fetch.mock.calls).toEqual([lookup, lookup]);
         return;
       }
       if (mode === "missing") fetch.mockImplementationOnce(async () => missing());

@@ -806,14 +806,17 @@ class AdminJobRunner {
     (this.active.get(jobId) ?? this.unmeteredActive.get(jobId))?.abort();
     let outcome: Awaited<ReturnType<typeof cancelAdminJobOperations>> = "pending";
     const context = cancellationReceiptContext(job);
-    try {
-      // A helper the agent's apply left running is stopped before this returns.
-      const { abandonAppliedConfigurationMaintenance } = await import(
-        "./prospective-configuration"
-      );
-      await abandonAppliedConfigurationMaintenance(context);
-    } catch {
-      /* The job's next run sends the same abandonment. */
+    // Only a retained candidate can own configuration maintenance. Keep the
+    // configuration graph out of unrelated cancellations.
+    if (context.protocol?.candidate) {
+      try {
+        const { abandonAppliedConfigurationMaintenance } = await import(
+          "./prospective-configuration"
+        );
+        await abandonAppliedConfigurationMaintenance(context);
+      } catch {
+        /* The job's next run sends the same abandonment. */
+      }
     }
     try {
       outcome = directJobBeforeDispatch(job)
