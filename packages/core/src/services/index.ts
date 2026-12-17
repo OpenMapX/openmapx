@@ -411,7 +411,6 @@ export {
 export {
   type ExtensionDecision,
   type ExtensionRecord,
-  extensionRecordsDirectory,
   readExtensionRecord,
   readExtensionValues,
   restoreExtensionValues,

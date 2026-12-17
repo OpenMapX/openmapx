@@ -109,11 +109,8 @@ export type ExtensionRecord = z.infer<typeof recordSchema>;
 export type ExtensionDecision = ExtensionRecord["next"];
 const maxBytes = 4 * 1024 * 1024;
 const invalid = () => new Error("Invalid extension record");
-export function extensionRecordsDirectory(infraDir: string) {
-  return join(agentStatePaths(infraDir).directory, "extensions");
-}
 function recordPath(infraDir: string, id: string) {
-  return join(extensionRecordsDirectory(infraDir), `${componentIdSchema.parse(id)}.json`);
+  return join(agentStatePaths(infraDir).extensions, `${componentIdSchema.parse(id)}.json`);
 }
 function ensureDirectory(directory: string) {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -126,13 +123,13 @@ export function writeExtensionRecord(infraDir: string, record: ExtensionRecord) 
   const value = recordSchema.parse(record);
   const bytes = JSON.stringify(value);
   if (Buffer.byteLength(bytes) > maxBytes) throw invalid();
-  ensureDirectory(extensionRecordsDirectory(infraDir));
+  ensureDirectory(agentStatePaths(infraDir).extensions);
   atomicWrite(recordPath(infraDir, value.id), bytes, 0o600);
 }
 
 export function readExtensionRecord(infraDir: string, id: string): ExtensionRecord | null {
   const path = recordPath(infraDir, id);
-  const dir = extensionRecordsDirectory(infraDir);
+  const dir = agentStatePaths(infraDir).extensions;
   if (!existsSync(dir)) return null;
   assertOwnDirectory(dir, process.geteuid?.() ?? 0);
   const bytes = readOwnedStateFile(path, maxBytes, () => true);
@@ -146,7 +143,7 @@ export function readExtensionRecord(infraDir: string, id: string): ExtensionReco
 
 /** Nothing in flight, including an already published decision waiting for reload, can be backed up. */
 export function stableExtensionRecords(infraDir: string) {
-  const dir = extensionRecordsDirectory(infraDir);
+  const dir = agentStatePaths(infraDir).extensions;
   if (!existsSync(dir)) return [];
   assertOwnDirectory(dir, process.geteuid?.() ?? 0);
   const files = readdirSync(dir)

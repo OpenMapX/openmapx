@@ -27,6 +27,8 @@ export interface AgentStatePaths {
   journal: string;
   /** Prepared configuration candidates, written only by the agent. */
   configurationCandidates: string;
+  /** Host extension decisions, mounted read-only by the API. */
+  extensions: string;
   /** The community service repositories the agent installed. */
   community: string;
   /** The integrations the agent installed; the API mounts it read-only. */
@@ -43,6 +45,7 @@ export function agentStatePaths(infraDir: string): AgentStatePaths {
     directory,
     journal: join(directory, OPS_JOB_JOURNAL_FILE),
     configurationCandidates: join(directory, "configuration-candidates"),
+    extensions: join(directory, "extensions"),
     community: join(directory, "community"),
     customIntegrations: join(directory, "custom-integrations"),
     traefikDynamic: join(directory, "traefik", "dynamic"),

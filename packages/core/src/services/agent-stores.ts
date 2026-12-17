@@ -1,6 +1,5 @@
 import { chmodSync, lstatSync, mkdirSync } from "node:fs";
 import { agentStatePaths } from "./agent-state";
-import { extensionRecordsDirectory } from "./extension-records";
 import { integrationRecordsDirectory } from "./integration-records";
 
 /**
@@ -32,7 +31,7 @@ export function prepareAgentStores(infraDir: string, options: { uid?: number } =
   const paths = agentStatePaths(infraDir);
   mkdirSync(paths.directory, { recursive: true, mode: 0o700 });
   ensureStoreDirectory(paths.community, uid);
-  ensureStoreDirectory(extensionRecordsDirectory(infraDir), uid);
+  ensureStoreDirectory(paths.extensions, uid);
   ensureStoreDirectory(paths.customIntegrations, uid);
   ensureStoreDirectory(integrationRecordsDirectory(infraDir), uid);
 }

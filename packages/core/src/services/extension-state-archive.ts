@@ -32,7 +32,7 @@ import {
   readCommunityRepositoryRecord,
   verifyRecordedRepository,
 } from "./community-repository-records";
-import { extensionRecordsDirectory, stableExtensionRecords } from "./extension-records";
+import { stableExtensionRecords } from "./extension-records";
 import {
   type IntegrationFileDigest,
   integrationRecordsDirectory,
@@ -89,7 +89,7 @@ interface TopDirectory {
 const TOP_DIRECTORIES: readonly TopDirectory[] = [
   {
     name: "extensions",
-    path: extensionRecordsDirectory,
+    path: (infraDir) => agentStatePaths(infraDir).extensions,
     transient: /\.json\.tmp-/,
     record: /\.json$/,
   },
