@@ -87,7 +87,8 @@ function mergePlaceFields(
         // of rewriting the primary.
         id: selected.id,
         primaryScheme: selected.primaryScheme,
-        ids: { ...(nom.ids ?? {}), ...selected.ids },
+        // A nearby lookup cannot give a dropped pin a durable identity.
+        ids: positionIsIdentity ? selected.ids : { ...(nom.ids ?? {}), ...selected.ids },
         directOsmReference: selected.directOsmReference,
         coordinates: positionIsIdentity ? selected.coordinates : nom.coordinates,
         name:
