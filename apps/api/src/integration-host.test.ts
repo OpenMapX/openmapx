@@ -18,6 +18,7 @@ import {
   effectiveProviderOrder,
   type HostIntegrationContext,
   type IntegrationContext,
+  setPhotonServices,
 } from "@openmapx/integration-framework";
 import { getPlaceResolver, registerPlaceResolver } from "@openmapx/place-ids";
 import type { FastifyInstance } from "fastify";
@@ -3527,6 +3528,28 @@ describe("operator-set provider order", () => {
     if (!ctx) throw new Error(`no context captured for ${id}`);
     return ctx;
   };
+
+  it("follows local geocoders on apply only until the operator saves an order", async () => {
+    integration("geocoding", ["geocoding"]);
+    const local = { photon: null, tachyon: "http://tachyon:8789" };
+    try {
+      setPhotonServices(null);
+      await initIntegrations(makeApp(), [{ directory: root, isBuiltIn: true }]);
+      const ctx = ctxOf("geocoding");
+      expect(ctx.getProviderOrder("geocoding")).toEqual(["geocoding-maptiler"]);
+      setPhotonServices(local);
+      expect(ctx.getProviderOrder("geocoding")).toEqual(["geocoding-photon"]);
+      expect(getProviderOrder("geocoding")).toEqual(["geocoding-photon"]);
+      for (const providerOrder of [[], ["geocoding-maptiler"]]) {
+        writeFileSync(join(root, "geocoding", "config.json"), JSON.stringify({ providerOrder }));
+        await reloadIntegrations();
+        expect(ctxOf("geocoding").getProviderOrder("geocoding")).toEqual(providerOrder);
+        expect(getProviderOrder("geocoding")).toEqual(providerOrder);
+      }
+    } finally {
+      setPhotonServices(null);
+    }
+  });
 
   it("returns the stored order while the owning integration is disabled", async () => {
     integration("overlay-live-transit", ["live-transit"], {

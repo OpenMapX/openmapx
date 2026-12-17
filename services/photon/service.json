@@ -2,7 +2,7 @@
   "id": "photon",
   "name": "Photon",
   "version": "1.0.0",
-  "description": "Lightweight OSM geocoder with search-as-you-type. Auto-downloads worldwide index (~8GB RAM, ~200GB disk).",
+  "description": "OSM geocoder with search as you type. Downloads a worldwide index by default. Allow space for two copies during parallel updates and adjust the 8 GiB memory limit for your host.",
   "license": "Apache-2.0",
   "quality": "built-in",
   "homepage": "https://github.com/komoot/photon",

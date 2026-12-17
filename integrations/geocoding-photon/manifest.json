@@ -19,7 +19,7 @@
         "type": "string",
         "title": "Preferred local geocoder",
         "enum": ["photon", "tachyon"],
-        "default": "photon",
+        "default": "tachyon",
         "description": "With both services enabled, try this engine first, then the other on errors or empty results. A single local engine always goes first."
       },
       "endpoint": {

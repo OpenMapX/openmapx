@@ -456,7 +456,9 @@ describe("Photon-compatible engines", () => {
     mockFetch
       .mockResolvedValueOnce(mockOk({ features: [] }))
       .mockResolvedValueOnce(mockOk({ features: [house] }));
-    expect(await registered(both).geocode("Unter den Linden 1", "de-AT")).toMatchObject([
+    expect(
+      await registered(both, { primaryEngine: "photon" }).geocode("Unter den Linden 1", "de-AT"),
+    ).toMatchObject([
       { id: "coordinate:52.517210,13.397830", type: "address", sourceIds: ["tachyon"] },
     ]);
     expect(calls().map((url) => [url.hostname, url.searchParams.get("lang")])).toEqual([
@@ -481,7 +483,7 @@ describe("Photon-compatible engines", () => {
       .mockResolvedValueOnce(city("Cologne"))
       .mockResolvedValueOnce(city("Cologne"))
       .mockResolvedValueOnce(city("Köln"));
-    const result = await registered(both, { primaryEngine: "tachyon" }).autocomplete("Köln", "en", {
+    const result = await registered(both).autocomplete("Köln", "en", {
       proximity: [7, 51],
     });
     expect(result).toMatchObject([{ sourceIds: ["photon"], searchMatch: { value: "Köln" } }]);

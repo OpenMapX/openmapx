@@ -26,6 +26,14 @@ export function setPhotonServices(services: typeof appliedPhotonServices): void 
   appliedPhotonServices = services;
 }
 
+/** Only applied local services select Photon Geocoding automatically. An
+ * endpoint setting alone must not opt the installation into hosted search. */
+export function defaultGeocodingOrder(): string[] {
+  return appliedPhotonServices?.tachyon || appliedPhotonServices?.photon
+    ? ["geocoding-photon"]
+    : ["geocoding-maptiler"];
+}
+
 export interface PhotonEndpoint extends ResolvedPlatformEndpoint {
   rejectRedirects?: boolean;
   sourceId: "photon" | "komoot" | "tachyon";
@@ -65,7 +73,7 @@ export function resolvePhotonEndpoints(
     rejectRedirects: true,
   };
   if (resolved.source === "service")
-    return config.primaryEngine === "tachyon" ? [tachyon, photon] : [photon, tachyon];
+    return config.primaryEngine === "photon" ? [photon, tachyon] : [tachyon, photon];
   // Only an explicitly configured, non-Komoot host may back up local Tachyon.
   return komoot || resolved.source === "default"
     ? [tachyon]

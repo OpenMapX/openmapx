@@ -2,7 +2,11 @@ import { constants } from "node:fs";
 import { lstat, open } from "node:fs/promises";
 import { join } from "node:path";
 import { services as coreServices } from "@openmapx/core/server";
-import { type IntegrationManifest, integrationEnvVarName } from "@openmapx/integration-framework";
+import {
+  defaultGeocodingOrder,
+  type IntegrationManifest,
+  integrationEnvVarName,
+} from "@openmapx/integration-framework";
 import { eq } from "drizzle-orm";
 import { db } from "./db";
 import { integrationConfig } from "./db/schema";
@@ -77,6 +81,13 @@ export function isEnvValuePresent(raw: string | undefined): raw is string {
   return raw !== undefined && raw !== "";
 }
 
+function configDefault(id: string, key: string, value: unknown): ConfigValueWithSource {
+  return {
+    value: id === "geocoding" && key === "providerOrder" ? defaultGeocodingOrder() : value,
+    source: "default",
+  };
+}
+
 export async function resolveConfigWithSources(
   manifest: IntegrationManifest,
   directory: string,
@@ -100,7 +111,7 @@ export async function resolveConfigWithSources(
         keyTypes.set(key, def.type);
       }
       if (def && typeof def === "object" && "default" in def && def.default !== undefined) {
-        result[key] = { value: def.default, source: "default" };
+        result[key] = configDefault(manifest.id, key, def.default);
       }
     }
   }
@@ -205,7 +216,7 @@ export async function resolveIntegrationConfigWithSourcesStrict(
     const result: Record<string, ConfigValueWithSource> = {};
     for (const [key, definition] of Object.entries(properties)) {
       if (definition && typeof definition === "object" && definition.default !== undefined)
-        result[key] = { value: definition.default, source: "default" };
+        result[key] = configDefault(manifest.id, key, definition.default);
     }
     const rows = context.integrationRows.filter((row) => row.integrationId === manifest.id);
     if (rows.length > 1) throw new Error("duplicate config");
