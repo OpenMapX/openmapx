@@ -4,12 +4,15 @@ import type { AutocompleteResult, LngLat } from "@openmapx/core";
 import {
   brandSuggestionRows,
   CATEGORY_DEFINITIONS,
+  compareSearchSuggestions,
   coordinateId,
+  DEFAULT_AUTOCOMPLETE_ROW_LIMITS,
   decodeShortPlusCode,
   detectShortPlusCodeCity,
-  makeId,
+  enterAction,
   matchCategorySuggestions,
   matchRecentSearches,
+  normalizeSearchTerm,
   parseCoordinateInput,
   parseDMSCoordinateInput,
   parsePlusCodeInput,
@@ -27,11 +30,12 @@ import {
   usePresetSuggest,
   useSearchSuggestions,
 } from "@openmapx/core";
-import { savedPlaceContributorsForPlace } from "@openmapx/core/saved-place-contributors";
+import { savedMatchKeys } from "@openmapx/core/place-ids";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import { useTranslations } from "next-intl";
 import { useMemo } from "react";
 import { useRecentSearchStore } from "@/stores/recentSearchStore";
+import { savedSuggestion, useCachedSavedPlaces } from "./localSuggestions";
 
 /** A category an integration's data source answers, offered among the search rows. */
 export interface DataSourceCategory {
@@ -46,6 +50,8 @@ export interface SuggestionRowsInput {
   locale: string;
   /** Rows are fetched only while someone can see them or an Enter waits on them. */
   suggesting: boolean;
+  /** Only a pending Enter can ask for a forward geocode. */
+  submitted?: boolean;
   mapCenter: LngLat | null;
   mapZoom: number | undefined;
   /** A place anchors the search: the rows are categories to explore around it. */
@@ -64,6 +70,7 @@ export function useSuggestionRows({
   query,
   locale,
   suggesting,
+  submitted = false,
   mapCenter,
   mapZoom,
   nearbyMode,
@@ -71,7 +78,7 @@ export function useSuggestionRows({
 }: SuggestionRowsInput) {
   const t = useTranslations("search");
   const tSaved = useTranslations("saved");
-  // A short plus code with a city decodes against the geocoded city.
+  // A short plus code with a city decodes against the city suggestion.
   const q = query.trim();
   const shortPlusCity = detectShortPlusCodeCity(q);
   const debouncedCity = useDebounce(shortPlusCity?.city ?? "", 400);
@@ -79,7 +86,7 @@ export function useSuggestionRows({
     data: cityRefData,
     isFetching: cityFetching,
     isPlaceholderData: cityPlaceholder,
-  } = useGeocoding(
+  } = useAutocomplete(
     suggesting && !nearbyMode && debouncedCity === shortPlusCity?.city ? debouncedCity : "",
     locale,
   );
@@ -90,7 +97,7 @@ export function useSuggestionRows({
   let syntheticResult: AutocompleteResult | null = null;
   if (q.length >= 2) {
     let parsed = parseCoordinateInput(q) ?? parseDMSCoordinateInput(q);
-    if (!parsed && shortPlusCity && cityReady && cityRefData?.[0]) {
+    if (!parsed && shortPlusCity && cityReady && cityRefData?.[0]?.coordinates) {
       const lngLat = decodeShortPlusCode(shortPlusCity.code, cityRefData[0].coordinates);
       if (lngLat) parsed = { lngLat, label: `${shortPlusCity.code} ${shortPlusCity.city}` };
     }
@@ -111,11 +118,11 @@ export function useSuggestionRows({
   const localOnly = nearbyMode || (syntheticResult !== null && !shortPlusCity);
   const remoteQuery = localOnly ? "" : query;
   const debouncedQuery = useAdaptiveDebounce(remoteQuery, 150, 50);
-  const debouncedGeoQuery = useDebounce(remoteQuery, 400);
-  // The text stays in the box after a place opens and the map flies there;
-  // following the moving centre would ask for rows nobody sees.
-  const suggestQuery = suggesting && !localOnly ? debouncedQuery : "";
-  const geocodeLookupQuery = suggesting && !localOnly && !stopSearch ? debouncedGeoQuery : "";
+  // Drop the previous query key immediately, before the next debounce.
+  // All four query functions pass TanStack's abort signal to the transport.
+  // Detaching the last observer cancels the request without cancelling a
+  // second surface that still needs the same answer.
+  const suggestQuery = suggesting && debouncedQuery === remoteQuery ? remoteQuery : "";
   const suggestionBias = useMemo(
     () => (mapCenter ? { proximity: mapCenter, zoom: mapZoom } : null),
     [mapCenter, mapZoom],
@@ -126,25 +133,10 @@ export function useSuggestionRows({
     isFetching: autocompleteFetching,
     isPlaceholderData: autocompletePlaceholder,
   } = useAutocomplete(suggestQuery, locale, suggestionBias);
-  const { data: geocodeData } = useGeocoding(geocodeLookupQuery, locale, mapCenter);
-  // Stop picking accepts only rows with a position.
-  const catalogEligible = suggesting && !stopSearch && remoteQuery.trim().length >= 2;
-  const catalogQuery = catalogEligible && suggestQuery === query ? suggestQuery : "";
+  const catalogQuery = stopSearch ? "" : suggestQuery;
   const { data: presetData } = usePresetSuggest(catalogQuery, locale);
-  // One country lookup per ~1° cell: the value only steers brand ranking, so a
-  // coarse cell is plenty and keeps the query cache from churning while panning.
-  const centerLng = mapCenter?.[0];
-  const centerLat = mapCenter?.[1];
-  // Give a cold country probe the debounce window. Starting both together
-  // would issue an unranked brand request immediately before the ranked one.
-  const countryProbe = useMemo<[number, number] | null>(
-    () =>
-      catalogEligible && centerLng !== undefined && centerLat !== undefined
-        ? [Math.round(centerLng), Math.round(centerLat)]
-        : null,
-    [catalogEligible, centerLng, centerLat],
-  );
-  const { data: viewportCountry } = useCountryFromCoordinates(countryProbe);
+  // A known map country helps rank brands. Never request it just for typing.
+  const { data: viewportCountry } = useCountryFromCoordinates(mapCenter, false);
   // Chains only: operators such as police forces or transit authorities are
   // catalogued too, but nobody types their name to find a shop.
   const { data: brandData } = useBrandSuggest(catalogQuery, viewportCountry ?? undefined, {
@@ -157,6 +149,8 @@ export function useSuggestionRows({
     isPlaceholderData: aggregateSearchPlaceholder,
   } = useSearchSuggestions(suggestQuery, locale, mapCenter, 8);
   const recentSearches = useRecentSearchStore((s) => s.entries);
+  const destinations = useRecentSearchStore((s) => s.destinations);
+  const savedPlaces = useCachedSavedPlaces();
   const { data: labeledPlaces } = useLabeledPlaces();
 
   // Data source categories from integration manifests, offered only while the
@@ -195,72 +189,83 @@ export function useSuggestionRows({
     () => brandSuggestionRows(brandData?.matches ?? [], t("searchBrand")),
     [brandData, t],
   );
-  const recentSuggestions = useMemo(
-    () => matchRecentSearches(recentSearches, q),
-    [recentSearches, q],
-  );
   const presetSuggestions = useMemo(
     () => presetSuggestionRows(presetData?.matches ?? [], t("searchCategory")),
     [presetData, t],
   );
-  // Labeled places match their translated label, their place name and their address.
-  const labeledSuggestions = useMemo<AutocompleteResult[]>(() => {
-    if (q.length === 0) return [];
-    const lower = q.toLowerCase();
-    return (labeledPlaces ?? []).flatMap((lp): AutocompleteResult[] => {
-      const label = lp.label === "home" || lp.label === "work" ? tSaved(lp.label) : lp.label;
-      const matches =
-        label.toLowerCase().includes(lower) ||
-        lp.name.toLowerCase().includes(lower) ||
-        (lp.address?.toLowerCase().includes(lower) ?? false);
-      return matches
-        ? [
-            {
-              id: `labeled-${lp.id}`,
-              // Opens the same place the Labels list opens, saved state included.
-              ids: lp.ids ?? undefined,
-              ...savedPlaceContributorsForPlace(lp.fieldContributors),
-              placeId: lp.placeId ?? makeId("label", { label: lp.id }),
-              label,
-              sublabel: lp.name + (lp.address ? ` — ${lp.address}` : ""),
-              coordinates: [lp.lng, lp.lat],
-              type: "labeled_place",
-              labelKey: lp.label,
-            },
-          ]
-        : [];
-    });
-  }, [q, labeledPlaces, tSaved]);
-
-  const rankedSuggestions = useMemo(
-    () =>
-      rankAutocompleteRows(
-        {
-          saved: labeledSuggestions,
-          recents: recentSuggestions,
-          categories: categorySuggestions,
-          presets: presetSuggestions,
-          brands: brandSuggestions,
-          places: [
-            ...(aggregateSearchData?.suggestions ?? []),
-            ...(q.length >= 2 ? (autocompleteData ?? []) : []),
-          ],
-        },
-        { query: q, proximity: mapCenter ?? undefined, zoom: mapZoom },
+  const saved = useMemo(() => {
+    const term = normalizeSearchTerm(q);
+    if (!term) return [];
+    const labels = (labeledPlaces ?? []).flatMap((lp) =>
+      savedSuggestion(
+        lp,
+        lp.label === "home" || lp.label === "work" ? tSaved(lp.label) : lp.label,
+        term,
       ),
-    [
-      q,
-      labeledSuggestions,
-      recentSuggestions,
-      categorySuggestions,
-      presetSuggestions,
-      brandSuggestions,
-      aggregateSearchData,
-      autocompleteData,
-      mapCenter,
-      mapZoom,
-    ],
-  );
+    );
+    return [
+      ...labels,
+      ...savedPlaces.flatMap((place) =>
+        savedSuggestion(place, place.name || place.address || "", term),
+      ),
+    ];
+  }, [q, labeledPlaces, savedPlaces, tSaved]);
+
+  const rankedSuggestions = useMemo(() => {
+    const context = { query: q, proximity: mapCenter ?? undefined, zoom: mapZoom };
+    const keys = new Set<string>();
+    const matchesLocal = (row: AutocompleteResult) =>
+      savedMatchKeys(row.placeId ?? row.id, row.ids).some((key) => keys.has(key));
+    const uniqueLocal = (row: AutocompleteResult) => {
+      const identity = savedMatchKeys(row.placeId ?? row.id, row.ids);
+      const duplicate = identity.some((key) => keys.has(key));
+      for (const key of identity) keys.add(key);
+      return !duplicate;
+    };
+    const local = saved
+      .filter(uniqueLocal)
+      .sort((a, b) => compareSearchSuggestions(a, b, context))
+      .slice(0, DEFAULT_AUTOCOMPLETE_ROW_LIMITS.total);
+    const term = normalizeSearchTerm(q);
+    const recent: AutocompleteResult[] = term
+      ? destinations
+          .filter((d) => normalizeSearchTerm(d.label).includes(term))
+          .map((d) => ({
+            ...d,
+            type: "recent_search" as const,
+          }))
+          .filter(uniqueLocal)
+      : [];
+    const texts = matchRecentSearches(recentSearches, q).filter(
+      (row) => !recent.some((d) => normalizeSearchTerm(d.label) === normalizeSearchTerm(row.label)),
+    );
+    return rankAutocompleteRows(
+      {
+        saved: local,
+        recents: [...recent, ...texts],
+        categories: categorySuggestions,
+        presets: presetSuggestions,
+        brands: brandSuggestions,
+        places: [
+          ...(aggregateSearchData?.suggestions ?? []),
+          ...(q.length >= 2 ? (autocompleteData ?? []) : []),
+        ].filter((row) => !matchesLocal(row)),
+      },
+      context,
+    );
+  }, [
+    q,
+    saved,
+    destinations,
+    recentSearches,
+    categorySuggestions,
+    presetSuggestions,
+    brandSuggestions,
+    aggregateSearchData,
+    autocompleteData,
+    mapCenter,
+    mapZoom,
+  ]);
   // Otherwise the plain search of the visible area comes last, for a word that
   // names a kind of place rather than one of the rows above.
   const displaySuggestions: AutocompleteResult[] = syntheticResult
@@ -301,15 +306,31 @@ export function useSuggestionRows({
     !autocompletePlaceholder &&
     !aggregateSearchFetching &&
     !aggregateSearchPlaceholder;
+  // Only an explicit submission with weak suggestion evidence needs a full
+  // forward lookup. Wait for it inside the existing bounded Enter lifetime.
+  const decision =
+    settled &&
+    !stopSearch &&
+    !syntheticResult &&
+    q.length >= 3 &&
+    enterAction(rankedSuggestions, { query: q, proximity: mapCenter ?? undefined, zoom: mapZoom });
+  const needsGeocode = decision && decision.kind === "search" && decision.weak;
+  const geocodeQuery = submitted && needsGeocode ? query : "";
+  const geocode = useGeocoding(geocodeQuery, locale, mapCenter);
   // A highlighted row or a tap must not pick a coordinate from an older query.
   // Local coordinates and fully resolved Plus Codes need no remote suggestion.
   // A stop needs a position: category, brand and AI rows have none to give.
   const rows = nearbyMode
     ? nearbySuggestions
     : stopSearch
-      ? settled || syntheticResult
-        ? displaySuggestions.filter((row) => row.coordinates)
-        : []
+      ? displaySuggestions.filter(
+          (row) =>
+            row.coordinates &&
+            (settled ||
+              syntheticResult ||
+              row.type === "labeled_place" ||
+              row.type === "recent_search"),
+        )
       : displaySuggestions;
 
   return {
@@ -321,8 +342,8 @@ export function useSuggestionRows({
     fetching: autocompleteFetching || aggregateSearchFetching,
     /** Whether the rows describe the text as typed: debounced and answered, not stand-ins. */
     settled,
-    /** The debounced text, so a submit can tell whether `geocodeResults` answer what is typed. */
-    geocodeQuery: debouncedGeoQuery,
-    geocodeResults: geocodeData,
+    submitReady: settled && (!needsGeocode || (submitted && !geocode.isFetching)),
+    geocodeQuery,
+    geocodeResults: geocode.data,
   };
 }

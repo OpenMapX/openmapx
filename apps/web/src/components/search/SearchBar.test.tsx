@@ -81,6 +81,7 @@ vi.mock("@openmapx/core", async (importOriginal) => {
     useChipTranslations: (...a: unknown[]) => useChipTranslationsMock(...a),
     useDataSources: () => useDataSourcesMock(),
     useCountryFromCoordinates: (...a: unknown[]) => useCountryMock(...a),
+    useSavedOwner: () => useSessionMock()?.data?.user?.id ?? null,
     useLabeledPlaces: () => useLabeledPlacesMock(),
     // The mobile empty state only needs a signed-out session. Keep the real
     // Better Auth client (and its delayed browser lifecycle) out of this test.
@@ -299,19 +300,89 @@ describe("SearchBar", () => {
     }
   });
 
-  it("uses a fast country answer during debounce to send one ranked brand lookup", async () => {
+  it("shows owner-scoped saved places and recent destinations before remote rows, then folds aliases", async () => {
+    const client = createTestQueryClient();
+    client.setQueryDefaults(["savedListPlaces"], { gcTime: Infinity });
+    useSessionMock.mockReturnValue({ data: { user: { id: "owner" } } });
+    const overture = "08f1e4c2-909b-4bb0-9011-847cd76dc444";
+    const place = {
+      id: "saved1",
+      listId: "list",
+      placeId: "osm:node/42",
+      ids: { osm: "node/42", overture },
+      name: "Fixture Café",
+      address: "Testport",
+      lat: 52.52,
+      lng: 13.41,
+    };
+    client.setQueryData(
+      ["savedListPlaces", "other", "list"],
+      [{ ...place, name: "Fixture Secret", placeId: "osm:node/88", ids: {} }],
+    );
+    client.setQueryData(["savedListPlaces", "owner", "list"], [place]);
+    useRecentSearchStore.setState({
+      entries: ["Fixture Gardens", "Fixture Bistro"],
+      destinations: [{ id: "osm:node/43", label: "Fixture Gardens", coordinates: [13.4, 52.53] }],
+    });
+    useSearchStore.setState({ query: "Fixture", isFocused: true });
+    useAutocompleteMock.mockReturnValue({ isFetching: true });
+    const view = renderBar([], client);
+    expect(screen.getByRole("option", { name: /Fixture Café/ })).toBeVisible();
+    expect(screen.getByRole("option", { name: /Fixture Gardens/ })).toBeVisible();
+    expect(screen.queryByRole("option", { name: /Fixture Secret/ })).toBeNull();
+    useSessionMock.mockReturnValue({ data: null });
+    rerenderBar(view);
+    expect(screen.queryByRole("option", { name: /Fixture Café/ })).toBeNull();
+    useSessionMock.mockReturnValue({ data: { user: { id: "owner" } } });
+    rerenderBar(view);
+    act(() => {
+      client.setQueryData(["savedLists", "owner"], []);
+    });
+    expect(screen.queryByRole("option", { name: /Fixture Café/ })).toBeNull();
+    act(() => {
+      client.setQueryData(["savedLists", "owner"], [{ id: "list" }]);
+    });
+    expect(screen.getByRole("option", { name: /Fixture Café/ })).toBeVisible();
+    useAutocompleteMock.mockReturnValue({
+      isFetching: false,
+      data: [
+        {
+          id: `overture:${overture}`,
+          label: "Fixture duplicate",
+          coordinates: [13.41, 52.52],
+          type: "poi",
+        },
+        {
+          id: "osm:node/94",
+          label: "Fixture neighbour",
+          coordinates: [13.41001, 52.52],
+          type: "poi",
+        },
+      ],
+    });
+    rerenderBar(view);
+    expect(screen.getByRole("option", { name: /Fixture neighbour/ })).toBeVisible();
+    expect(screen.queryByRole("option", { name: /Fixture duplicate/ })).toBeNull();
+    fireEvent.click(screen.getByRole("option", { name: /Fixture Café/ }));
+    expect(usePlaceStore.getState().selectedPlace).toMatchObject({
+      id: place.placeId,
+      savedReference: true,
+      savedRow: "list:saved1",
+      ids: place.ids,
+      address: "Testport",
+    });
+  });
+
+  it("reuses the map country without requesting it to rank brands", async () => {
     const core = await vi.importActual<typeof import("@openmapx/core")>("@openmapx/core");
     useCountryMock.mockImplementation(core.useCountryFromCoordinates);
     useBrandSuggestMock.mockImplementation(core.useBrandSuggest);
     const get = vi
       .spyOn(apiClient, "get")
-      .mockImplementation(async (path) =>
-        path === core.API_ENDPOINTS.geocodeCountry
-          ? { countryCode: "de" }
-          : new Promise<never>(() => {}),
-      );
+      .mockImplementation(async () => new Promise<never>(() => {}));
     vi.useFakeTimers();
     const client = createTestQueryClient();
+    client.setQueryData(["country-from-coords", 0, 0], "de");
     const view = renderBar([], client);
     try {
       act(() => useSearchStore.setState({ query: "Aldi", isFocused: true }));
@@ -321,6 +392,9 @@ describe("SearchBar", () => {
       act(() => useSearchStore.setState({ query: "A" }));
       act(() => useSearchStore.setState({ query: "Ax" }));
       await act(async () => vi.advanceTimersByTimeAsync(250));
+      expect(get.mock.calls.some(([path]) => path === core.API_ENDPOINTS.geocodeCountry)).toBe(
+        false,
+      );
       const brands = get.mock.calls.filter(([path]) => path === core.API_ENDPOINTS.brandSuggest);
       expect(brands.map(([, params]) => params)).toMatchObject([
         { q: "Aldi", country: "de" },
@@ -543,7 +617,7 @@ describe("SearchBar", () => {
   it("resolves a short Plus Code against the edited city before choosing the stop", async () => {
     vi.useFakeTimers();
     const onPick = vi.fn();
-    useGeocodingMock.mockImplementation((q: string) => ({
+    useAutocompleteMock.mockImplementation((q: string) => ({
       data:
         q === "Berlin"
           ? [{ coordinates: [13.405, 52.52] }]
@@ -725,14 +799,17 @@ describe("SearchBar", () => {
     fakeMap.state.center = { lng: 13.405, lat: 52.52 };
     renderBar();
     const input = screen.getByLabelText("search.ariaLabel");
-    fireEvent.change(input, { target: { value: "coffee" } });
-
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "zzcoffee" } });
+    await waitFor(() => expect(useAutocompleteMock.mock.calls.at(-1)?.[0]).toBe("zzcoffee"));
+    expect(useGeocodingMock.mock.calls.every(([q]) => !q)).toBe(true);
+    fireEvent.submit(input.closest("form") as HTMLFormElement);
     await waitFor(() => {
       expect(useAutocompleteMock.mock.calls.at(-1)?.[2]).toEqual({
         proximity: [13.405, 52.52],
         zoom: 10,
       });
-      const geocodeCall = useGeocodingMock.mock.calls.find((call) => call[0] === "coffee");
+      const geocodeCall = useGeocodingMock.mock.calls.find((call) => call[0] === "zzcoffee");
       expect(geocodeCall?.[2]).toEqual([13.405, 52.52]);
     });
   });

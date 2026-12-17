@@ -271,3 +271,25 @@ it.each([
     id,
   );
 });
+
+it("opens a recent destination at its stored coordinates or picks it as a stop", () => {
+  const row: AutocompleteResult = {
+    id: "osm:node/42",
+    label: "Fixture Gardens",
+    type: "recent_search",
+    coordinates: HAMBURG,
+  };
+  expect(resolveSearchAction(row, context)).toMatchObject({
+    kind: "select",
+    target: {
+      kind: "place",
+      flyTo: HAMBURG,
+      place: { id: row.id, name: row.label, coordinates: HAMBURG },
+    },
+  });
+  expect(resolveSearchAction(row, { ...context, stopSearch: true })).toEqual({
+    kind: "pick-stop",
+    label: row.label,
+    coordinates: HAMBURG,
+  });
+});
