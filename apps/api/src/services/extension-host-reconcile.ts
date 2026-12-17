@@ -4,6 +4,7 @@ import { services } from "@openmapx/core/server";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, sql as pool } from "../db";
 import {
+  adminAuditLog,
   adminJob,
   installedExtension,
   installedIntegration,
@@ -292,18 +293,14 @@ export async function reconcileHostExtension({ id, transactionId, deltas }: Targ
       // no parent is a repair, even if audit retention removed the receipt.
       let duplicate =
         !pending || current?.lastOperationId === transactionId || (!current && projectedChild);
-      if (
-        !duplicate &&
-        previous &&
-        (action === "update" || action === "install") &&
-        settingUpdateProblem(
-          previous.manifest,
-          next.manifest,
-          await readExtensionSettingRows(id, tx),
-          previous.dormantGenerated,
+      if (!duplicate && previous && (action === "update" || action === "install")) {
+        const rows = await readExtensionSettingRows(id, tx);
+        if (
+          settingUpdateProblem(previous.manifest, next.manifest, rows, previous.dormantGenerated) ||
+          services.keptGeneratedSettingProblem(previous, next, rows)
         )
-      )
-        refuseDecision();
+          refuseDecision();
+      }
       let afterCommit: Array<() => Promise<void>> = [];
       let jobId: string | null = null;
       let repaired = false;
@@ -350,6 +347,22 @@ export async function reconcileHostExtension({ id, transactionId, deltas }: Targ
       }
       if (next.state !== "retained" && !(await projectionMatches(tx, next, children)))
         refuseDecision();
+      // An offline disable logs the same operation before the API can project it.
+      // This only deduplicates the audit. It never authorizes or skips an edit.
+      if (!duplicate && action === "disable") {
+        const [logged] = await tx
+          .select({ id: adminAuditLog.id })
+          .from(adminAuditLog)
+          .where(
+            and(
+              eq(adminAuditLog.action, HOST_AUDIT.disable),
+              eq(adminAuditLog.targetId, id),
+              sql`${adminAuditLog.details}->>'operationId' = ${transactionId}`,
+            ),
+          )
+          .limit(1);
+        duplicate = !!logged;
+      }
       if (!duplicate)
         await writeAuditLog(
           {

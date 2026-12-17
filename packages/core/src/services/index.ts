@@ -419,6 +419,7 @@ export {
   type ExtensionRecord,
   extensionRecords,
   integrationSettingProjection,
+  keptGeneratedSettingProblem,
   publisherKey,
   readExtensionRecord,
   readExtensionValues,

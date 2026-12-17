@@ -262,6 +262,45 @@ export function publisherKey(sourceUrl?: string, catalogUrl?: string): string {
   return sourceUrl === undefined ? "local" : canonicalExtensionLocator(sourceUrl);
 }
 
+/** Active updates can redirect a setting. A kept secret is bound to the
+ * publisher and to the exact recipients it had before it went out of use. */
+export function keptGeneratedSettingProblem(
+  previous: ExtensionDecision,
+  next: Pick<ExtensionDecision, "manifest" | "sourceUrl" | "catalogUrl"> & {
+    sourceTrust: ExtensionDecision["sourceTrust"] | "built-in";
+  },
+  stored: readonly { key: string; generated: boolean; targets: readonly unknown[] }[] = [],
+) {
+  const sameSource =
+    previous.sourceTrust === next.sourceTrust &&
+    publisherKey(previous.sourceUrl, previous.catalogUrl) ===
+      publisherKey(next.sourceUrl, next.catalogUrl);
+  const declared = new Map(previous.manifest.config?.map((entry) => [entry.key, entry]));
+  const kept = new Map(
+    stored
+      .filter(
+        (row) =>
+          row.generated && !declared.has(row.key) && !previous.dormantGenerated?.includes(row.key),
+      )
+      .map((row) => [row.key, row.targets]),
+  );
+  for (const entry of declared.values())
+    if (entry.generated && (previous.state === "retained" || !sameSource))
+      kept.set(entry.key, entry.targets);
+  for (const [key, targets] of kept) {
+    const entry = next.manifest.config?.find((item) => item.key === key);
+    if (
+      !sameSource ||
+      (entry && (!entry.generated || !isDeepStrictEqual(new Set(targets), new Set(entry.targets))))
+    )
+      return {
+        key,
+        message: `The kept generated secret "${key}" cannot be reused. Use a release from the same source with the original recipients, or purge the extension's data.`,
+      };
+  }
+  return null;
+}
+
 // Dormant secrets stay in the same private transaction, even if a later
 // manifest uses the name for an unrelated active setting.
 const privateValues = z

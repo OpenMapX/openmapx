@@ -118,8 +118,8 @@ import {
   stopExtensionReconciliation,
 } from "./services/extension-compatibility";
 import {
-  assertHostExtensionParents,
   canLoadHostExtension,
+  reportMissingExtensionParents,
 } from "./services/extension-host-decision";
 import {
   enforceRevocations,
@@ -284,7 +284,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       "OPENMAPX_API_SERVE_ONLY=1: this process serves requests only; another API process runs the background work",
     );
 
-  await assertHostExtensionParents();
+  await reportMissingExtensionParents();
 
   const trustedWebOrigins = configuredTrustedWebOrigins();
 
@@ -430,9 +430,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   // enabled extension the compatibility check found it cannot run.
   setDisabledExtensionResolver(disabledIntegrationIds);
   setCompatibilityResolver(
-    (manifest, activatingExtensionId) =>
-      integrationIncompatibility(manifest) ??
-      heldBackIncompatibility(manifest.id, activatingExtensionId),
+    (manifest) => integrationIncompatibility(manifest) ?? heldBackIncompatibility(manifest.id),
   );
   const installedTrust = installedIntegrationTrust(
     process.env,

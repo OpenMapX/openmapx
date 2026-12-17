@@ -8,7 +8,12 @@ import { heldTargets } from "../../core/src/build-artifacts/__fixtures__/held-ta
 import { renderComposeForRepo } from "../src/commands/compose";
 import { CommunityRepositoryStore } from "../src/lib/community-repositories";
 import { executeExtensionChange } from "../src/lib/extension-execution";
-import { extensionStores, reviewHostExtension, sendHostExtension } from "../src/lib/extension-host";
+import {
+  extensionStores,
+  reconcileStableExtension,
+  reviewHostExtension,
+  sendHostExtension,
+} from "../src/lib/extension-host";
 import { artifact, type Fixture, fixture } from "./fixtures/integration-store";
 
 vi.mock("@openmapx/core/server", async (original) => {
@@ -74,6 +79,7 @@ vi.mock("../src/commands/backup-restore-instance", async (original) => ({
   restoreExtensionRoleHelper: () => ({ run: effects.role }),
 }));
 vi.mock("../src/lib/extension-host", () => ({
+  reconcileStableExtension: vi.fn(),
   reviewHostExtension: vi.fn(),
   extensionStores: vi.fn(),
   sendHostExtension: vi.fn(),
@@ -445,6 +451,14 @@ it.each(["repository", "integration", "selection", "started"] as const)(
   60000,
 );
 
+it("reconciles the stable host decision again without preparing a new change", async () => {
+  await executeExtensionChange(install);
+  const stable = read();
+  await recover();
+  expect(reconcileStableExtension).toHaveBeenCalledWith(expect.any(String), stable?.next);
+  expect(read()).toEqual(stable);
+});
+
 it.each(["published", "commit", "settled"] as const)(
   "finishes a published update after interruption at %s",
   async (point) => {
@@ -705,6 +719,31 @@ it.each([true, false])(
   },
   60000,
 );
+
+it("does not give a kept generated secret to a new recipient on reinstall", async () => {
+  const review = vi.mocked(reviewHostExtension).getMockImplementation();
+  if (!review) throw Error();
+  function offerKey(target: string) {
+    vi.mocked(reviewHostExtension).mockImplementationOnce(async (...args) => {
+      if (!review) throw Error();
+      const result = await review(...args);
+      const token = result.resolved.manifest.config?.find((c) => c.key === "token");
+      if (!token) throw Error();
+      token.generated = true;
+      token.targets = [{ component: `service:${svc}`, key: target }];
+      return result;
+    });
+  }
+  offerKey("TOKEN");
+  await executeExtensionChange(install);
+  await executeExtensionChange({ id, action: "remove" });
+  const kept = read();
+  await offer("2.0.0");
+  offerKey("OTHER_TOKEN");
+  await expect(executeExtensionChange(install)).rejects.toThrow(/original recipients.*purge/);
+  expect(read()).toEqual(kept);
+  expect(running).toBe(false);
+});
 
 it("keeps a generated service key through a dropped declaration and a later reintroduction", async () => {
   const generated = () => {

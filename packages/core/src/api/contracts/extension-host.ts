@@ -88,7 +88,7 @@ export const hostExtensionRequestSchema = z.discriminatedUnion("action", [
   z.strictObject({
     action: z.literal("preflight"),
     target: installedTarget.extend({
-      operation: z.enum(["enable", "disable", "remove", "purge", "settings", "resume"]),
+      operation: z.enum(["enable", "disable", "remove", "purge", "settings", "resume", "recover"]),
       transactionId: z
         .string()
         .regex(/^txn1_[a-f0-9]{24}$/)
@@ -147,7 +147,7 @@ export const hostExtensionResponseSchema = z.discriminatedUnion("outcome", [
       "already-enabled",
       "erasures-pending",
       "not-retained",
-      "recovery",
+      "reinstall",
       "inventory-repair",
     ]),
   }),

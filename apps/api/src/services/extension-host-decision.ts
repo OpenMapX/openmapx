@@ -135,7 +135,7 @@ export async function checkPendingActivation({ next, pending }: services.Extensi
 }
 
 /** Existing catalogs and retained names cannot be converted into a trusted host decision. */
-export async function assertHostExtensionParents() {
+export async function missingHostExtensionParents() {
   const infra = join(findRepoRoot(), "infra", "docker");
   const { community } = services.agentStatePaths(infra);
   const owners = new Set<string>();
@@ -164,11 +164,21 @@ export async function assertHostExtensionParents() {
     .selectDistinct({ id: extensionNameClaim.extensionId })
     .from(extensionNameClaim))
     owners.add(row.id);
-  for (const id of owners)
-    if (!services.readExtensionRecord(infra, id))
-      throw Error(
-        `Extension "${id}" has no host record. Rebuild the instance and reinstall the extension with openmapx ext install.`,
-      );
+  return [...owners].filter((id) => !services.readExtensionRecord(infra, id));
+}
+
+/** A missing decision holds only its owner. The API and safe mode must remain available. */
+export async function reportMissingExtensionParents() {
+  const { raiseAttention } = await import("./attention");
+  for (const id of await missingHostExtensionParents()) {
+    await raiseAttention({
+      key: `extension-reinstall:${id}`,
+      source: "extensions",
+      severity: "critical",
+      title: `Extension "${id}" has no host record`,
+      detail: "Rebuild the instance and reinstall the extension with openmapx ext install.",
+    });
+  }
 }
 
 /** Read the decision on every discovery, even when no SQL row exists. */

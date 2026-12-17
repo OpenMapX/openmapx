@@ -11,7 +11,7 @@ import {
   reviewedDecision,
   transaction,
 } from "./extension-components";
-import { reviewHostExtension, sendHostExtension } from "./extension-host";
+import { reconcileStableExtension, reviewHostExtension, sendHostExtension } from "./extension-host";
 import {
   assertRecoveryBase,
   checkDependentRoots,
@@ -150,7 +150,8 @@ async function finish(
     if (pending.action !== "disable" || next.state !== "disabled")
       throw Error("Expected an offline disable");
     store.verify(next);
-    if (await disableExtensionOffline(id)) throw Error("Offline disable failed");
+    if (await disableExtensionOffline(id, pending.transactionId))
+      throw Error("Offline disable failed");
     return;
   }
   if (pending.action === "purge") {
@@ -243,8 +244,12 @@ async function begin(
   signal: AbortSignal,
 ) {
   const { id, action } = input;
-  if (action === "recover") return;
   const { infraDir: infra } = repoPaths();
+  if (action === "recover") {
+    if (old) await reconcileStableExtension(infra, old.next);
+    else await sendHostExtension({ action: "preflight", target: { id, operation: "recover" } });
+    return;
+  }
   const prior = old?.next;
   const store = extensionComponents(infra, signal);
   const registry = await loadedRegistry();
@@ -276,7 +281,11 @@ async function begin(
     // purge, including for standalone installs that never consult SQL.
     if (prior?.retainedClaims) next.retainedClaims = prior.retainedClaims;
   } else {
-    if (!prior || (prior.state === "retained") !== (action === "purge"))
+    if (!prior)
+      throw new ExtensionChangeError(
+        "Missing extension host record. Rebuild an existing installation without records and reinstall the extension with openmapx ext install.",
+      );
+    if ((prior.state === "retained") !== (action === "purge"))
       throw new ExtensionChangeError("Extension state does not allow this operation");
     if (action === "purge" && !input.confirmed)
       throw Error("Confirm permanent removal of extension data");

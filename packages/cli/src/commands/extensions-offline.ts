@@ -43,7 +43,8 @@ function ownedServices(root: string, id: string): Set<string> {
 
 /** Leave integrations out of the next startup and stop the verified service
  * containers without needing a working API. */
-export async function disableExtensionOffline(id: string): Promise<number> {
+export async function disableExtensionOffline(id: string, transactionId: string): Promise<number> {
+  if (!/^txn1_[a-f0-9]{24}$/.test(transactionId)) throw Error("Invalid extension transaction");
   if (!isComponentId(id)) throw Error("Invalid extension id");
   const paths = repoPaths();
   const recorded = ownedServices(paths.root, id);
@@ -76,13 +77,14 @@ WITH disabled AS (
   FROM _openmapx_target t WHERE e.id = t.id AND e.installation_kind = 'catalog' RETURNING e.id
 ), logged AS (
   INSERT INTO admin_audit_log (action, target_type, target_id, details)
-  SELECT 'extension.disable', 'extension', id, '{"origin":"host","offline":true}'::jsonb FROM disabled
-  RETURNING target_id
+  SELECT 'extension.disable', 'extension', id, jsonb_build_object('origin','host','offline',true,'operationId','${transactionId}') FROM disabled
+  WHERE NOT EXISTS (SELECT 1 FROM admin_audit_log a WHERE a.target_id=disabled.id
+    AND a.action='extension.disable' AND a.details->>'operationId'='${transactionId}')
 )
-SELECT json_build_object('id', target_id, 'services', ARRAY(
+SELECT json_build_object('id', d.id, 'services', ARRAY(
   SELECT component_id FROM installed_extension_component
-  WHERE extension_id = target_id AND kind = 'service' ORDER BY component_id
-)) FROM logged;
+  WHERE extension_id = d.id AND kind = 'service' ORDER BY component_id
+)) FROM disabled d;
 COMMIT;
 `;
   const result = await execa(

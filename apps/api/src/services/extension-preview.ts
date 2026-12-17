@@ -54,7 +54,7 @@ export interface InstallExtensionOptions {
   sourceTrust: ExtensionTrust;
   /**
    * The catalogue entry's changelog link, shown when the manifest has none.
-   * Display data only: it is neither confirmed nor carried into the job.
+   * Display data only. It is not part of the confirmation.
    */
   catalogChangelog?: string;
 }
@@ -153,8 +153,7 @@ export async function preflightExtensionInstall(
       "EXTENSION_PLATFORM_UNSUPPORTED",
     );
   }
-  // The job runs on the manifest its payload carries, so the rule the store
-  // applies when it resolves a verified manifest is applied again here.
+  // Recheck the store’s commit pins against the manifest supplied for review.
   if (opts.sourceTrust === "verified") assertCommitPinnedServices(manifest);
   const components = coreServices.extensionComponentSummary(manifest);
   const seen = new Set<string>();
@@ -227,7 +226,10 @@ export function settingUpdateProblem(
  * The instance state the review of `manifest` is compared against. The
  * registered services matter only to an extension that brings services.
  */
-export async function readReviewState(manifest: ExtensionManifest): Promise<ReviewState> {
+export async function readReviewState(
+  manifest: ExtensionManifest,
+  source?: InstallExtensionOptions,
+): Promise<ReviewState> {
   const installedManifest = await installedExtensionManifest(manifest.id);
   const stored = await readExtensionSettingRows(manifest.id);
   const parent = coreServices.readExtensionRecord(
@@ -252,12 +254,16 @@ export async function readReviewState(manifest: ExtensionManifest): Promise<Revi
   }
   return {
     installed: installedManifest !== null,
-    settingProblem: settingUpdateProblem(
-      installedManifest ?? parent?.manifest ?? null,
-      manifest,
-      stored,
-      parent?.dormantGenerated,
-    ),
+    settingProblem:
+      settingUpdateProblem(
+        installedManifest ?? parent?.manifest ?? null,
+        manifest,
+        stored,
+        parent?.dormantGenerated,
+      ) ??
+      (parent && source
+        ? (coreServices.keptGeneratedSettingProblem(parent, source, stored)?.message ?? null)
+        : null),
     secretRecipientKeys: (manifest.config ?? [])
       .filter((setting) => {
         if (!setting.secret) return false;
@@ -293,7 +299,7 @@ function reviewChanges(
   const addedHostPorts: string[] = [];
   for (const [id, { manifest }] of services) {
     const before = registered.get(id);
-    // The agent's record is authoritative: what the registry reports it approved.
+    // The registry reads the approvals from the host record.
     const approved = new Set<string>(
       before?.extension?.id === opts.manifest.id ? before.extension.approvedGrants : [],
     );
@@ -668,7 +674,7 @@ export async function reviewExtensionInstallRequest(
       { ...normalized, catalogChangelog: opts.catalogChangelog },
       repositories,
       integrations,
-      await readReviewState(normalized.manifest),
+      await readReviewState(normalized.manifest, normalized),
       inspected,
     ),
   };

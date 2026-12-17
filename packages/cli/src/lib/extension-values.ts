@@ -17,9 +17,10 @@ type Decision = services.ExtensionDecision;
 type Values = ReturnType<typeof services.readExtensionValues>;
 export type SettingInputs = { set?: string[]; setFile?: string[] };
 export class DormantSecretError extends Error {
-  constructor(key: string) {
+  constructor(key: string, reason?: string) {
     super(
-      `The generated secret "${key}" stays dormant. Use a release from the same source with the original generated declaration and recipients, or purge the extension's data.`,
+      reason ??
+        `The generated secret "${key}" stays dormant. Use a release from the same source with the original generated declaration and recipients, or purge the extension's data.`,
     );
   }
 }
@@ -49,6 +50,10 @@ export async function stageHostValues(
 ) {
   const { id, previous, next, pending } = record;
   if (!pending) throw Error("Expected an extension decision");
+  if (previous && (pending.action === "update" || pending.action === "install")) {
+    const problem = services.keptGeneratedSettingProblem(previous, next);
+    if (problem) throw new DormantSecretError(problem.key, problem.message);
+  }
   const config = next.manifest.config ?? [];
   const collected = collectSettings(inputs.set, inputs.setFile);
   refuseSecretsOnCommandLine({ settings: config }, collected);

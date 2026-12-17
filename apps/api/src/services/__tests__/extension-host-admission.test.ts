@@ -95,6 +95,7 @@ vi.mock("../../utils/audit-log", () => ({
   },
 }));
 
+vi.mock("../extension-host-decision", () => ({ missingHostExtensionParents: async () => [] }));
 const { admitHostExtension } = await import("../extension-host-admission");
 
 const JOB_ID = "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f";

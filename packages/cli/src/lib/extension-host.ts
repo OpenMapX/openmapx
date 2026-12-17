@@ -38,7 +38,8 @@ const REFUSALS = {
   "not-retained": "There is no retained data to purge for this extension.",
   "inventory-repair":
     "Repair the missing extension inventory before retrying this settings change.",
-  recovery: "An earlier change needs recovery. Run openmapx ext recover <id>.",
+  reinstall:
+    "Missing extension host record. Rebuild the instance and reinstall the extension with openmapx ext install.",
   unavailable: "The installed API could not verify the extension request. Check the API.",
   busy: "An operation is already in progress. Check Admin → Activity before trying again.",
   "not-offered": "The catalog does not offer this extension. Check the ID and refresh the catalog.",
@@ -339,10 +340,9 @@ export async function reviewHostExtension(target: AdminExtensionPreviewRequest) 
   try {
     const parent = services.readExtensionRecord(repoPaths().infraDir, resolved.manifest.id);
     if (parent) {
-      const problem = services.extensionSettingUpdateProblem(
-        parent.next.manifest,
-        resolved.manifest,
-      );
+      const problem =
+        services.extensionSettingUpdateProblem(parent.next.manifest, resolved.manifest) ??
+        services.keptGeneratedSettingProblem(parent.next, resolved)?.message;
       if (problem) throw new HostExtensionError(problem);
     }
     const options = cliProcessOptions(180_000);
@@ -429,23 +429,28 @@ export async function reconcileRestoredExtensions(infraDir: string) {
     if (Date.now() >= until) throw new HostExtensionError(UNAVAILABLE);
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
-  for (const record of records) {
-    const { config } = services.integrationSettingProjection(record.manifest);
-    const deltas = services
-      .readExtensionValues(infraDir, record)
-      .filter((value) => config.some((entry) => entry.key === value.key));
-    await sendHostExtension({
-      action: "reconcile",
-      target: {
-        id: record.manifest.id,
-        transactionId: record.transactionId,
-        deltas,
-      },
-    });
-    appendControlAudit(infraDir, {
-      action: "extension.reconcile",
-      phase: "succeeded",
+  for (const record of records) await reconcileStableExtension(infraDir, record);
+}
+
+export async function reconcileStableExtension(
+  infraDir: string,
+  record: services.ExtensionDecision,
+) {
+  const { config } = services.integrationSettingProjection(record.manifest);
+  const deltas = services
+    .readExtensionValues(infraDir, record)
+    .filter((value) => config.some((entry) => entry.key === value.key));
+  await sendHostExtension({
+    action: "reconcile",
+    target: {
       id: record.manifest.id,
-    });
-  }
+      transactionId: record.transactionId,
+      deltas,
+    },
+  });
+  appendControlAudit(infraDir, {
+    action: "extension.reconcile",
+    phase: "succeeded",
+    id: record.manifest.id,
+  });
 }

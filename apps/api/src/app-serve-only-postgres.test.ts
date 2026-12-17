@@ -195,6 +195,7 @@ describeDatabase("the background work of createApp() and start()", () => {
 
   beforeAll(async () => {
     fixture = await createMigratedPostgresFixture();
+    await fixture.sql`INSERT INTO installed_extension (id,name,installed_version) VALUES ('missing-parent','Missing','1.0.0')`;
     customIntegrations = await mkdtemp(join(tmpdir(), "openmapx-serve-only-integrations-"));
     // An installed integration with a scheduled task, so the scheduler exists.
     const installed = join(customIntegrations, "serve-only-demo");
@@ -271,6 +272,9 @@ describeDatabase("the background work of createApp() and start()", () => {
       );
       const { createApp } = await import("./app");
       app = await createApp();
+      expect(
+        await fixture.sql`select detail from attention_item where key='extension-reinstall:missing-parent'`,
+      ).toEqual([{ detail: expect.stringMatching(/reinstall.*openmapx ext install/) }]);
       await app.start();
     }, 240_000);
 

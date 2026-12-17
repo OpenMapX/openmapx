@@ -74,7 +74,7 @@ const token = "private-value";
 const accepted = JSON.stringify({ outcome: "reconciled" });
 const target = {
   id,
-  transactionId: "txn1_" + "a".repeat(24),
+  transactionId: `txn1_${"a".repeat(24)}`,
   deltas: [{ key: "token", value: token }],
 };
 const reconcile = () => sendHostExtension({ action: "reconcile", target });
@@ -114,6 +114,36 @@ beforeEach(() => {
   mocks.run.mockResolvedValue({ stdout: accepted, exitCode: 0 });
 });
 describe("operator admission through the installed API", () => {
+  it("refuses a retained generated secret redirected to another service before inspection", async () => {
+    const build = (service: string) => ({
+      ...preview.extension,
+      platform: "1.0",
+      services: [{ repo: "https://github.com/example/server.git", service }],
+      config: [
+        {
+          key: "token",
+          secret: true,
+          generated: true,
+          targets: [{ component: `service:${service}`, key: "TOKEN" }],
+        },
+      ],
+    });
+    const source = { sourceTrust: "community", sourceUrl: "https://example.test/extension.json" };
+    mocks.record.mockReturnValue({
+      next: { ...source, state: "retained", manifest: build("server") },
+    });
+    mocks.run.mockResolvedValueOnce({
+      exitCode: 0,
+      stdout: JSON.stringify({
+        outcome: "resolved",
+        ...source,
+        installedVersion: null,
+        manifest: build("other"),
+      }),
+    });
+    await expect(previewHostExtension({ id })).rejects.toThrow(/original recipients/);
+    expect(mocks.repository).not.toHaveBeenCalled();
+  });
   it.each([
     ["generated on", false, true, "service", "service"],
     ["generated off", true, false, "service", "service"],

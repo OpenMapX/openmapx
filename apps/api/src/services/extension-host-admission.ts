@@ -84,10 +84,18 @@ function selector(target: { id?: string; manifestUrl?: string }) {
   throw new HostExtensionRefusal("invalid");
 }
 
+async function requireParentForExistingExtension(id: string) {
+  const { missingHostExtensionParents } = await import("./extension-host-decision");
+  if ((await missingHostExtensionParents()).includes(id))
+    throw new HostExtensionRefusal("reinstall");
+}
+
 async function preview(
   request: Extract<HostExtensionRequest, { action: "resolve" | "preview" }>,
 ): Promise<HostExtensionResponse> {
+  if (request.target.id) await requireParentForExistingExtension(request.target.id);
   const resolved = await resolveInstallRequest(selector(request.target));
+  if (!request.target.id) await requireParentForExistingExtension(resolved.manifest.id);
   if (request.action === "resolve") {
     const { manifest, sourceUrl, catalogUrl } = normalizeExtensionSource({ ...resolved });
     const installed = await installedExtensionRecord(manifest.id);
@@ -113,8 +121,6 @@ const LIFECYCLE_REFUSALS: Record<string, RefusalReason> = {
   EXTENSION_NOT_RETAINED: "not-retained",
   EXTENSION_ALREADY_ENABLED: "already-enabled",
   EXTENSION_PLATFORM_UNSUPPORTED: "incompatible",
-  EXTENSION_JOB_ACTIVE: "busy",
-  EXTENSION_RECOVERY_PENDING: "recovery",
 };
 
 async function checkLifecycleChange(
@@ -146,8 +152,10 @@ export async function admitHostExtension(
     const admitted = parsed.data;
     if (admitted.action === "resolve" || admitted.action === "preview")
       return await preview(admitted);
+    await requireParentForExistingExtension(admitted.target.id);
     if (admitted.action === "preflight") {
       const { id, operation } = admitted.target;
+      if (operation === "recover") return { outcome: "admitted", claims: [] };
       await refuseDuringReleaseUpdate();
       if (operation === "purge" && admitted.target.transactionId) {
         const { admitRecordedPurge } = await import("./extension-host-reconcile");

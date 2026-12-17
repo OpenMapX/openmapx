@@ -45,8 +45,12 @@ vi.mock("./release-status", () => ({
 vi.mock("./extension-store", () => ({
   getKillSwitch: async () => ({ removed: state.removed, critical: state.critical, stale: false }),
 }));
-vi.mock("./service-registry", () => ({ initServiceRegistry: vi.fn() }));
+vi.mock("./service-registry", () => ({
+  getServiceRegistry: () => ({ list: () => [] }),
+  initServiceRegistry: vi.fn(),
+}));
 vi.mock("../integration-host", () => ({
+  getIntegration: () => undefined,
   reloadIntegrations: async () => ({ reloaded: 1, enabled: 1 }),
   failedIntegrationLoads: () =>
     state.load === "failed" ? [{ id: "demo", message: "broken" }] : [],
@@ -269,17 +273,19 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
 
     it("requires a reinstall for an orphaned child or an inventory without a parent", async () => {
       const x = setup("maps-legacy");
-      const message = /maps-legacy.*reinstall.*openmapx ext install/;
-      await expect(gate.assertHostExtensionParents()).rejects.toThrow(message);
+      const { admitHostExtension } = await import("./extension-host-admission");
+      const check = () =>
+        admitHostExtension({ action: "preflight", target: { id: x.id, operation: "recover" } });
+      expect(await check()).toEqual({ outcome: "refused", reason: "reinstall" });
       x.publish("install", null, x.next);
       await x.reconcile();
-      await gate.assertHostExtensionParents();
+      expect(await gate.missingHostExtensionParents()).not.toContain(x.id);
       rmSync(x.childPath);
-      rmSync(join(services.agentStatePaths(infra).extensions, x.id + ".json"));
-      await expect(gate.assertHostExtensionParents()).rejects.toThrow(message);
+      rmSync(join(services.agentStatePaths(infra).extensions, `${x.id}.json`));
+      expect(await check()).toEqual({ outcome: "refused", reason: "reinstall" });
       x.checkout();
       x.write();
-      await gate.assertHostExtensionParents();
+      expect(await gate.missingHostExtensionParents()).not.toContain(x.id);
     });
     it("disables a set-aside service, verifies its bytes and refreshes the final selection and removal", async () => {
       const x = setup("maps-held");
@@ -295,6 +301,13 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       writeFileSync(repo.path, "{}");
       await expect(x.reconcile(disabled)).rejects.toThrow();
       writeFileSync(repo.path, repo.bytes);
+      // An offline disable already wrote its receipt before the live API resumed.
+      await db.insert(adminAuditLog).values({
+        action: "extension.disable",
+        targetType: "extension",
+        targetId: x.id,
+        details: { offline: true, operationId: disabled.transactionId },
+      });
       const first = await x.reconcile(disabled);
       if (!first) throw Error("Missing disable reload");
       await reload(first);
@@ -302,6 +315,9 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       await db.update(adminJob).set({ status: "succeeded" }).where(eq(adminJob.id, first));
       const refresh = await x.reconcile(disabled);
       expect(refresh).not.toBe(first);
+      expect(
+        await db.select().from(adminAuditLog).where(eq(adminAuditLog.targetId, x.id)),
+      ).toHaveLength(1);
       const { initServiceRegistry } = await import("./service-registry");
       vi.mocked(initServiceRegistry).mockClear();
       await reload(refresh);
@@ -433,6 +449,47 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       await api.reconcileHostExtension(request);
       expect(await rows()).toEqual(before.filter((r) => r.key === "old"));
       expect(services.readExtensionValues(infra, update)).toEqual([value]);
+      const redirected = {
+        ...update,
+        transactionId: `txn1_${"e".repeat(24)}`,
+        manifest: {
+          ...update.manifest,
+          version: "3.0.0",
+          config: [
+            ...update.manifest.config,
+            {
+              ...mixed,
+              key: "old",
+              targets: [{ component: "integration:other", key: "oldToken" }],
+            },
+          ],
+          integrations: [
+            ...(update.manifest.integrations ?? []),
+            { id: "other", artifact: "https://example.test/other.tar.gz", sha256: "c".repeat(64) },
+          ],
+        },
+      };
+      expect(
+        services.keptGeneratedSettingProblem(update, redirected, await rows())?.message,
+      ).toMatch(/original recipients.*purge/);
+      const { readReviewState } = await import("./extension-preview");
+      expect((await readReviewState(redirected.manifest, redirected)).settingProblem).toMatch(
+        /original recipients.*purge/,
+      );
+      const redirectedField = {
+        ...redirected,
+        manifest: {
+          ...update.manifest,
+          version: "3.0.0",
+          config: [
+            ...update.manifest.config,
+            { ...mixed, key: "old", targets: [{ ...token, key: "newToken" }] },
+          ],
+        },
+      };
+      x.publish("update", update, redirectedField);
+      await expect(x.reconcile(redirectedField)).rejects.toThrow(/decision/);
+      expect(await rows()).toEqual(before.filter((r) => r.key === "old"));
       const old = {
         ...mixed,
         key: "old",

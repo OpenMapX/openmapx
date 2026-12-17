@@ -100,7 +100,7 @@ async function run(_group: string, ...args: string[]) {
   const id = args[1] === "--offline" ? args.at(-1) : args[1];
   if (!id) throw Error();
   try {
-    process.exitCode = await disableExtensionOffline(id);
+    process.exitCode = await disableExtensionOffline(id, `txn1_${"b".repeat(24)}`);
   } catch (e) {
     if (!(e instanceof Error && ["foreign", "Invalid extension id", "docker"].includes(e.message)))
       throw e;
