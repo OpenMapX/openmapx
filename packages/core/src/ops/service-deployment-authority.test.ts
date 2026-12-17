@@ -190,7 +190,7 @@ describe("the host operator's own service update", () => {
         receipt: { kind: "host-service-update", revisionId },
       });
     await expect(complete(revision)).rejects.toThrow(
-      "Expected the host service update's final generation",
+      "Expected the host service command's final generation",
     );
     await expect(
       complete(serviceLifecycleFinalRevisionId(owner.execution.operationKey)),

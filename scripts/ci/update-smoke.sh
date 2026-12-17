@@ -1646,60 +1646,64 @@ catalog_redis() {
 pin_extension_release() {
   catalog_redis GET extstore:catalog | node -e '
     const catalog = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
-    const entry = catalog.entries.find(item => item.id === "openconditions");
-    if (!entry) throw Error("OpenConditions is missing from the store");
-    const [version, digest] = process.argv.slice(1);
-    entry.version = version;
-    entry.manifest = "https://github.com/OpenConditions/openconditions/releases/download/v"+version+"/extension.json";
-    entry.manifestSha256 = digest;
+    const [id, release, mode] = process.argv.slice(1);
+    const entry = catalog.entries.find(item => item.id === id);
+    if (!entry) throw Error(id + " is missing from the store");
+    const pin = require("./scripts/ci/extension-acceptance.json").extensions[id];
+    const {manifest, manifestSha256, version} = release === "previous" ? pin.previous : pin;
+    Object.assign(entry, {version, manifest, manifestSha256: mode === "corrupt" ? "0".repeat(64) : manifestSha256});
     process.stdout.write(JSON.stringify(catalog));
-  ' "$1" "$2" | catalog_redis -x SET extstore:catalog | grep -qx OK ||
+  ' "$1" "$2" "${3:-}" | catalog_redis -x SET extstore:catalog | grep -qx OK ||
     fail "could not stage the reviewed store release"
 }
 
 reviewed_extension_update() {
-  local preview digest parent previous
-  parent="$infra/state/ops-agent/extensions/openconditions.json"
-  digest=7ada0d672b80727aa0d066f730cf12e67a80a19f40d13804f3917ee9be591d45
-  step "Review and update OpenConditions from 0.9.0 to 0.10.0"
-  extension_confirmation openconditions >/dev/null || fail "could not load the store"
-  pin_extension_release 0.9.0 653faac39895d81e9a2c1292a3a87daf9771c223ee48dc8447deb0e502645c28
-  install_case_extension openconditions --set instanceId=smoke.example.org
-  [[ "$(installed_extension_field openconditions installedVersion)" == '"0.9.0"' ]] || fail "wrong initial version"
+  local id="$1" preview parent previous old_version new_version
+  parent="$infra/state/ops-agent/extensions/$id.json"
+  read -r old_version new_version < <(node -e '
+    const pin = require("./scripts/ci/extension-acceptance.json").extensions[process.argv[1]];
+    console.log(JSON.stringify(pin.previous.version), JSON.stringify(pin.version));
+  ' "$id")
+  step "Review and update $id from $old_version to $new_version"
+  extension_confirmation "$id" >/dev/null || fail "could not load the store"
+  pin_extension_release "$id" previous
+  install_case_extension "$id" --set instanceId=smoke.example.org
+  [[ "$(installed_extension_field "$id" installedVersion)" == "$old_version" ]] || fail "wrong initial version"
   previous="$(sha256sum "$parent")"
-  pin_extension_release 0.10.0 "$digest"
-  preview="$(extension_confirmation openconditions)" || fail "update review failed"
-  pin_extension_release 0.10.0 "$(printf '%064d' 0)"
-  if logged changed-digest openmapx ext update openconditions --confirmation "$preview"; then
+  pin_extension_release "$id" current
+  preview="$(extension_confirmation "$id")" || fail "update review failed"
+  pin_extension_release "$id" current corrupt
+  if logged changed-digest openmapx ext update "$id" --confirmation "$preview"; then
     fail "update accepted the wrong manifest digest"
   fi
   [[ "$(sha256sum "$parent")" == "$previous" ]] || fail "digest refusal changed the installation"
-  pin_extension_release 0.10.0 "$digest"
+  pin_extension_release "$id" current
 
   # Invalid retention makes the real backup writer refuse before stopping services.
   cp -p "$env_file" "$work/before-backup.env"
   set_env RETENTION_BACKUP_DAYS 0
-  if logged backup-refused openmapx ext update openconditions --confirmation "$preview"; then
+  if logged backup-refused openmapx ext update "$id" --confirmation "$preview"; then
     fail "update continued without its backup"
   fi
   mv "$work/before-backup.env" "$env_file"
   grep -q 'Extension preparation was undone' "$work/backup-refused.log" || fail "backup failure did not undo preparation"
   [[ "$(sha256sum "$parent")" == "$previous" ]] || fail "backup refusal changed the installation"
   assert_services_healthy "${extension_services[@]}"
-  openmapx ext update openconditions --confirmation "$preview" || fail "reviewed update failed"
-  [[ "$(installed_extension_field openconditions installedVersion)" == '"0.10.0"' ]] || fail "wrong updated version"
+  openmapx ext update "$id" --confirmation "$preview" || fail "reviewed update failed"
+  [[ "$(installed_extension_field "$id" installedVersion)" == "$new_version" ]] || fail "wrong updated version"
   assert_services_healthy "${extension_services[@]}"
-  node - "$infra/backups"/pre-extension-update-openconditions-*/manifest.json -- "${extension_services[@]}" <<'JS'
+  # Every named volume in the pinned 0.9.0 release opts out of backup.
+  # Its only persistent backup source is the platform database.
+  node - "$id" "$infra/backups/pre-extension-update-$id-"*/manifest.json <<'JS'
 const {readFileSync} = require("node:fs");
-const [path, separator, ...services] = process.argv.slice(2);
-if (separator !== "--") throw Error("expected exactly one extension backup");
+const [id, path] = process.argv.slice(2);
+if (process.argv.length !== 4) throw Error("expected exactly one extension backup");
 const backup = JSON.parse(readFileSync(path, "utf8"));
-if (backup.scope !== "services" || backup.labels["openmapx.extension"] !== "openconditions" ||
+if (backup.scope !== "services" || backup.labels["openmapx.extension"] !== id ||
     backup.labels["openmapx.purpose"] !== "pre-extension-update" ||
-    !backup.components.some(c => c.kind === "database" && c.service === "postgis") ||
-    !backup.components.some(c => c.kind === "volume") ||
-    !backup.components.every(c => c.kind === "database" ? c.service === "postgis" :
-      c.kind === "volume" && services.includes(c.service))) throw Error("wrong extension backup scope or labels");
+    backup.services.length !== 1 || backup.services[0].id !== "postgis" ||
+    backup.components.length !== 1 || backup.components[0].kind !== "database" ||
+    backup.components[0].service !== "postgis") throw Error("wrong extension backup scope or labels");
 JS
 }
 
@@ -1715,8 +1719,8 @@ case_upgrade_with_incompatible_extension() {
   step "Case: update with an extension the new release cannot run"
   local release digest deadline item
   install_release_one
-  if [[ "$UPDATE_SMOKE_INCOMPATIBLE_EXTENSION" == openconditions ]]; then
-    reviewed_extension_update
+  if node -e 'process.exit(require("./scripts/ci/extension-acceptance.json").extensions[process.argv[1]]?.previous ? 0 : 1)' "$UPDATE_SMOKE_INCOMPATIBLE_EXTENSION"; then
+    reviewed_extension_update "$UPDATE_SMOKE_INCOMPATIBLE_EXTENSION"
   else
     install_case_extension "$UPDATE_SMOKE_INCOMPATIBLE_EXTENSION" --set instanceId=smoke.example.org
   fi

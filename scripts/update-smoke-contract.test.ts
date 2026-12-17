@@ -513,7 +513,7 @@ describe("update smoke script", () => {
           *) return 1 ;;
         esac
       }`,
-      command: `pin_extension_release 0.9.0 ${"a".repeat(64)}`,
+      command: "pin_extension_release openconditions previous",
     });
     expect(run.status, run.stderr).toBe(0);
     expect(JSON.parse(run.read("after"))).toEqual({
@@ -524,7 +524,7 @@ describe("update smoke script", () => {
           version: "0.9.0",
           manifest:
             "https://github.com/OpenConditions/openconditions/releases/download/v0.9.0/extension.json",
-          manifestSha256: "a".repeat(64),
+          manifestSha256: "653faac39895d81e9a2c1292a3a87daf9771c223ee48dc8447deb0e502645c28",
         },
         catalog.entries[1],
       ],
