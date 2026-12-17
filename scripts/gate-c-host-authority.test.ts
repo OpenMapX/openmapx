@@ -176,6 +176,7 @@ describe("Gate C — host authority", () => {
     expect(services.api?.volumes).toEqual(
       expect.arrayContaining([
         "./state/ops-agent/community:/app/infra/docker/state/ops-agent/community:ro",
+        "./state/ops-agent/extensions:/app/infra/docker/state/ops-agent/extensions:ro",
         "./state/api/selection:/app/infra/docker/state/api/selection:ro",
       ]),
     );
@@ -284,6 +285,7 @@ describe("Gate C — host authority", () => {
     "@infra:state/ops-agent/custom-integrations",
     "@infra:state/ops-agent/integrations",
     "@infra:state/ops-agent/community",
+    "@infra:state/ops-agent/extensions",
     "@infra:state/api/selection",
   ])("allows only read-only API access to %s", (store) => {
     const root = mkdtempSync(join(tmpdir(), "openmapx-authority-"));

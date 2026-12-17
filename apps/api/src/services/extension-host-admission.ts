@@ -8,12 +8,8 @@ import {
   type HostExtensionResponse,
   hostExtensionRequestSchema,
 } from "@openmapx/core/api-contracts";
-import { ACTIVE_JOB_STATUSES } from "@openmapx/core/jobs";
 import type { services as coreServices } from "@openmapx/core/server";
-import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { db } from "../db";
-import { adminJob, adminJobStatusIn } from "../db/admin-job-schema";
-import { installedExtension } from "../db/installed-extension-schema";
 import { writeAuditLog } from "../utils/audit-log";
 import { safeErrorClass } from "../utils/safe-log-fields";
 import { appLogger } from "./app-logger";
@@ -38,42 +34,31 @@ import {
 } from "./extension-admission";
 import { ExtensionPreflightError, type ExtensionRefusalCode } from "./extension-errors";
 import {
+  HOST_EXTENSION_ORIGIN,
+  HostExtensionRefusal,
+  lockExtension,
+  lockedExtensionState,
+  type RefusalReason,
+  UnconfirmedExtensionChange,
+} from "./extension-host-lock";
+import {
   InvalidExtensionInstallPayloadError,
   normalizeExtensionInstallPayload,
 } from "./extension-install-payload";
 import { reviewExtensionInstallRequest } from "./extension-preview";
-import { extensionJobPendingRecovery } from "./extension-rollback-retry";
 import { installedExtensionManifest, sealExtensionSettings } from "./extension-settings";
 import { installedExtensionRecord } from "./extension-state";
 import { getExtensionCatalogEntry, getKillSwitch } from "./extension-store";
 import { ExtensionStoreError } from "./extension-store-error";
-import { EXTENSION_WORKFLOW_JOB_TYPES } from "./extension-workflow";
 import { jobRunner } from "./job-runner";
 import { refuseWhileUpdateOpen, UpdateOpenConflict, UpdateOpenUnknown } from "./open-update-guard";
 
-/**
- * Who asks, where an administrator would: the update guard refuses a request
- * with an asker while an update is open, and the audit row names the host.
- */
-export const HOST_EXTENSION_ORIGIN = "host";
+export { HOST_EXTENSION_ORIGIN };
 
-type RefusalReason = Extract<HostExtensionResponse, { outcome: "refused" }>["reason"];
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type InstallTarget = Extract<HostExtensionRequest, { action: "install" }>["target"];
 type UpdateTarget = Extract<HostExtensionRequest, { action: "update" }>["target"];
 
-/** A COMMIT failure can mean that only its reply was lost. */
-class UnconfirmedExtensionChange extends Error {}
-
-/** A refusal decided here, answered with its reason. */
-class HostExtensionRefusal extends Error {
-  constructor(readonly reason: RefusalReason) {
-    super(reason);
-  }
-}
-
-/** How long an admission waits for another one of the same extension before it is refused busy. */
-const ADMISSION_LOCK_TIMEOUT = "10s";
 /** PostgreSQL's `lock_not_available`: a lock wait passed `lock_timeout`. */
 const LOCK_NOT_AVAILABLE = "55P03";
 
@@ -152,49 +137,6 @@ function refuseReview(
 }
 
 /**
- * Whether a change of the extension is queued or running, and how it is
- * installed, read on the admission's transaction. The jobs are read first: a
- * change that has finished by then has already recorded the installation. The
- * worker must finish an interrupted rollback before publishing any package.
- * Other actions may proceed past a rollback of a different extension.
- */
-async function lockedExtensionState(
-  tx: Transaction,
-  id: string,
-  action: HostExtensionRequest["action"],
-): Promise<{ active: boolean; installationKind: string | null }> {
-  const recovering = extensionJobPendingRecovery();
-  const jobs = await tx
-    .select({ type: adminJob.type, payload: adminJob.payload, recovering })
-    .from(adminJob)
-    .where(
-      and(
-        inArray(adminJob.type, [...EXTENSION_WORKFLOW_JOB_TYPES]),
-        adminJobStatusIn(adminJob.status, ACTIVE_JOB_STATUSES),
-        or(
-          recovering,
-          sql`coalesce(${adminJob.result}->'observation'->>'reason', '') <> 'recovery_required'`,
-        ),
-      ),
-    );
-  let active = false;
-  for (const job of jobs) {
-    const { type, payload } = job;
-    const value = (payload ?? {}) as { id?: unknown; manifest?: { id?: unknown } };
-    const target = type === "extension.install" ? value.manifest?.id : value.id;
-    if (job.recovering && (action === "install" || action === "update" || !target || target === id))
-      throw new HostExtensionRefusal("recovery");
-    if (target === id) active = true;
-  }
-  const [row] = await tx
-    .select({ installationKind: installedExtension.installationKind })
-    .from(installedExtension)
-    .where(eq(installedExtension.id, id))
-    .limit(1);
-  return { active, installationKind: row?.installationKind ?? null };
-}
-
-/**
  * Runs the last checks and the queueing of one extension's admission with
  * that extension held: a second admission of it waits for this one and then
  * finds its job. Every step runs on the lock's transaction, so the job and its
@@ -208,10 +150,7 @@ async function withExtensionAdmissionLock<T>(
   let submitted = false;
   try {
     return await db.transaction(async (tx) => {
-      await tx.execute(sql`select set_config('lock_timeout', ${ADMISSION_LOCK_TIMEOUT}, true)`);
-      await tx.execute(
-        sql`select pg_advisory_xact_lock(hashtextextended(${`extension-admission:${id}`},0))`,
-      );
+      await lockExtension(tx, id);
       const result = await work(tx);
       submitted = true;
       return result;
@@ -447,6 +386,11 @@ export async function admitHostExtension(
       return await preview(admitted);
     if (admitted.action === "install") return await install(admitted.target);
     if (admitted.action === "update") return await update(admitted.target);
+    if (admitted.action === "reconcile") {
+      const { reconcileHostExtension } = await import("./extension-host-reconcile");
+      const jobId = await reconcileHostExtension(admitted.target);
+      return jobId ? { outcome: "queued", jobId } : { outcome: "reconciled" };
+    }
     return await change(admitted);
   } catch (error) {
     if (error instanceof UnconfirmedExtensionChange) throw error;

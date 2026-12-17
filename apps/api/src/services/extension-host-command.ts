@@ -51,5 +51,10 @@ export async function runHostExtensionCommand(
     Buffer.byteLength(JSON.stringify(response.data)) + 1 > HOST_EXTENSION_RESPONSE_BYTES
   )
     throw new Error("Extension request unconfirmed");
+  if (request.action === "reconcile" && response.data.outcome === "queued") {
+    const { waitForExtensionReload } = await import("./extension-host-reconcile");
+    await waitForExtensionReload(response.data.jobId);
+    return { outcome: "reconciled" };
+  }
   return response.data;
 }

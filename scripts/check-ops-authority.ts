@@ -368,6 +368,7 @@ export function findAuthorityViolations(root: string = ROOT): AuthorityViolation
             (path === AGENT_INTEGRATION_STORE ||
               path === AGENT_INTEGRATION_RECORDS ||
               path === `${AGENT_STATE}/ops-agent/community` ||
+              path === `${AGENT_STATE}/ops-agent/extensions` ||
               path === `${AGENT_STATE}/api/selection`) &&
             readOnly
           ) &&

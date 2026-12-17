@@ -32,6 +32,7 @@ describe("trusted configuration deployment handoff", () => {
       { source: "@infra:state/ops-agent/custom-integrations", readOnly: true },
       { source: "@infra:state/ops-agent/integrations", readOnly: true },
       { source: "@infra:state/ops-agent/community", readOnly: true },
+      { source: "@infra:state/ops-agent/extensions", readOnly: true },
       { source: "@infra:state/api/selection", readOnly: true },
     ]);
     expect(

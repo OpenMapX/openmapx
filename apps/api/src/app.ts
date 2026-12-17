@@ -599,6 +599,10 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   jobRunner.register("system.diagnostics.collect", handleSystemDiagnosticsJob);
 
   jobRunner.register("integration.reload", async (ctx) => {
+    if (ctx.payload.hostTransactionId !== undefined) {
+      const { reloadHostExtension } = await import("./services/extension-host-reconcile");
+      return reloadHostExtension(ctx);
+    }
     await ctx.log("Reloading all integrations...");
     const result = await reloadIntegrations();
     await ctx.log(`Reload complete. Reloaded: ${result.reloaded}, Enabled: ${result.enabled}`);

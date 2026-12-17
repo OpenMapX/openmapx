@@ -22,7 +22,7 @@ export { managedIntegrationSecret } from "./secrets";
 type ExtensionManifest = coreServices.ExtensionManifest;
 type ExtensionConfigEntry = coreServices.ExtensionConfigEntry;
 type ServiceManifest = coreServices.ServiceManifest;
-type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type Transaction = Pick<typeof db, "select" | "insert" | "update" | "delete">;
 
 const { GENERATED_SECRET_BYTES, PLATFORM_CAPABILITY_CONSUMERS, capabilitySecretKey } = coreServices;
 
@@ -292,7 +292,7 @@ export async function stageExtensionSettings(
   tx: Transaction,
   manifest: ExtensionManifest,
   supplied: readonly ExtensionSettingValue[],
-  options: { reconcile?: boolean } = {},
+  options: { reconcile?: boolean; restoreGenerated?: boolean } = {},
 ): Promise<string[]> {
   const reconcile = options.reconcile ?? true;
   const extensionId = manifest.id;
@@ -315,8 +315,20 @@ export async function stageExtensionSettings(
   const suppliedKeys = new Set<string>();
   for (const value of supplied) {
     const entry = configEntry(manifest, value.key);
-    if (entry.generated === true)
-      throw new ExtensionPreflightError(`Setting "${entry.key}" is generated`);
+    if (entry.generated === true) {
+      if (!options.restoreGenerated || !value.sealed)
+        throw new ExtensionPreflightError(`Setting "${entry.key}" is generated`);
+      const previous = stored.get(entry.key);
+      if (previous) {
+        if (
+          rowValue(previous) !==
+          decrypt(value.sealed, secretAad.extensionSetting(extensionId, entry.key))
+        )
+          throw new ExtensionPreflightError("Generated setting differs from its stored value");
+        // Preserve the original ciphertext. The second loop updates its targets.
+        continue;
+      }
+    }
     suppliedKeys.add(entry.key);
     if (!reconcile && stored.has(entry.key)) continue;
     if (value.value === "" && isOptionalConfigEntry(entry)) {
@@ -327,10 +339,21 @@ export async function stageExtensionSettings(
     const columns = valueColumns(extensionId, entry, value);
     await tx
       .insert(extensionSetting)
-      .values({ extensionId, key: entry.key, targets: entry.targets, generated: false, ...columns })
+      .values({
+        extensionId,
+        key: entry.key,
+        targets: entry.targets,
+        generated: entry.generated === true,
+        ...columns,
+      })
       .onConflictDoUpdate({
         target: [extensionSetting.extensionId, extensionSetting.key],
-        set: { ...columns, targets: entry.targets, generated: false, updatedAt: new Date() },
+        set: {
+          ...columns,
+          targets: entry.targets,
+          generated: entry.generated === true,
+          updatedAt: new Date(),
+        },
       });
     if (!existing.has(entry.key)) inserted.add(entry.key);
   }

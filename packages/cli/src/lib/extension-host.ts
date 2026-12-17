@@ -155,7 +155,13 @@ async function send(request: HostExtensionRequest) {
     if (
       response.outcome !== "refused" &&
       response.outcome !==
-        (request.action === "resolve" ? "resolved" : readOnly ? "preview" : "queued")
+        (request.action === "resolve"
+          ? "resolved"
+          : readOnly
+            ? "preview"
+            : request.action === "reconcile"
+              ? "reconciled"
+              : "queued")
     )
       throw new Error();
   } catch {
@@ -387,4 +393,31 @@ export function changeHostExtension(
   request: Extract<HostExtensionRequest, { action: "enable" | "disable" | "remove" | "purge" }>,
 ) {
   return enqueue(request);
+}
+
+/** A restored instance can take time to start. Only wait before delivery,
+ * never retry an exec whose result is unknown. */
+export async function reconcileRestoredExtensions(infraDir: string) {
+  const records = services.stableExtensionRecords(infraDir);
+  if (!records.length) return;
+  const until = Date.now() + 120_000;
+  while (!(await installedCommandContainer(infraDir, "api"))) {
+    if (Date.now() >= until) throw new HostExtensionError(UNAVAILABLE);
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  for (const record of records) {
+    await send({
+      action: "reconcile",
+      target: {
+        id: record.manifest.id,
+        transactionId: record.transactionId,
+        deltas: services.readExtensionValues(infraDir, record),
+      },
+    });
+    appendControlAudit(infraDir, {
+      action: "extension.reconcile",
+      phase: "succeeded",
+      id: record.manifest.id,
+    });
+  }
 }

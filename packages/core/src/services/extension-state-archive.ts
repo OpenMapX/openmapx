@@ -14,6 +14,7 @@ import {
   openSync,
   readdirSync,
   readFileSync,
+  readSync,
   renameSync,
   rmdirSync,
   rmSync,
@@ -31,6 +32,7 @@ import {
   readCommunityRepositoryRecord,
   verifyRecordedRepository,
 } from "./community-repository-records";
+import { extensionRecordsDirectory, stableExtensionRecords } from "./extension-records";
 import {
   type IntegrationFileDigest,
   integrationRecordsDirectory,
@@ -47,6 +49,7 @@ import {
  *
  * - `extensions.json`: `{ "version": 1, "extensions": [{ "id", "version" }] }`,
  *   the installed extensions as `installed_extension` listed them;
+ * - `extensions/`: stable parent decisions when present, including retained data;
  * - `community/`: the community repository records, with their approved
  *   grants, and their checkouts;
  * - `custom-integrations/`: the installed integrations' files;
@@ -74,7 +77,7 @@ const EXISTS = "Extension state already exists on this host";
 const DIFFERS = "Extension state on this host differs from the backup; reset and start again";
 
 interface TopDirectory {
-  name: "community" | "custom-integrations" | "integrations";
+  name: "extensions" | "community" | "custom-integrations" | "integrations";
   /** Where the agent keeps it below `infra/docker`. */
   path: (infraDir: string) => string;
   /** Entries directly inside it that are only ever in flight. */
@@ -84,6 +87,12 @@ interface TopDirectory {
 }
 
 const TOP_DIRECTORIES: readonly TopDirectory[] = [
+  {
+    name: "extensions",
+    path: extensionRecordsDirectory,
+    transient: /\.json\.tmp-/,
+    record: /\.json$/,
+  },
   {
     name: "community",
     path: (infraDir) => agentStatePaths(infraDir).community,
@@ -160,7 +169,7 @@ function readRegularFile(path: string): Buffer {
 const sha256Of = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
 /**
- * Every entry of the three directories below `infraDir`, depth first in name
+ * Every entry of the directories below `infraDir`, depth first in name
  * order, without following anything. `hash` names the files whose SHA-256 is
  * taken: the records only, or every file. Refuses anything but regular files
  * and directories.
@@ -194,6 +203,7 @@ function listExtensionState(infraDir: string, hash: "records" | "all"): TreeEntr
     }
   };
   for (const top of TOP_DIRECTORIES) {
+    if (top.name === "extensions" && !stableExtensionRecords(infraDir).length) continue;
     const directory = top.path(infraDir);
     let stats: ReturnType<typeof lstatSync>;
     try {
@@ -626,7 +636,7 @@ async function extractArchive(
 
   if (list === undefined) throw new Error(`The extension state archive has no ${EXTENSION_LIST}`);
   for (const top of TOP_DIRECTORIES) {
-    if (!directories.has(top.name)) {
+    if (top.name !== "extensions" && !directories.has(top.name)) {
       throw new Error(`The extension state archive has no ${top.name}/`);
     }
   }
@@ -637,6 +647,22 @@ async function extractArchive(
     chmodSync(directory.path, directory.mode);
   }
   return parseExtensionList(list);
+}
+
+function fileDigest(path: string) {
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    if (!fstatSync(fd).isFile()) throw Error("Invalid integration file");
+    const hash = createHash("sha256");
+    const buf = Buffer.alloc(64 * 1024);
+    for (;;) {
+      const n = readSync(fd, buf, 0, buf.length, null);
+      if (!n) return hash.digest("hex");
+      hash.update(buf.subarray(0, n));
+    }
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /** The regular files below `directory` with their SHA-256, sorted by path, or null. */
@@ -650,7 +676,7 @@ function integrationFiles(directory: string): IntegrationFileDigest[] | null {
       if (stats.isDirectory()) {
         if (!walk(child, relative)) return false;
       } else if (stats.isFile()) {
-        files.push({ path: relative, sha256: sha256Of(readRegularFile(child)) });
+        files.push({ path: relative, sha256: fileDigest(child) });
       } else {
         return false;
       }
@@ -665,6 +691,13 @@ function integrationFiles(directory: string): IntegrationFileDigest[] | null {
   return files.sort((left, right) => (left.path < right.path ? -1 : 1));
 }
 
+export function verifyIntegrationFiles(
+  directory: string,
+  expected: readonly IntegrationFileDigest[],
+) {
+  const files = integrationFiles(directory);
+  return files !== null && sameFiles(expected, files);
+}
 function sameFiles(
   left: readonly IntegrationFileDigest[],
   right: readonly IntegrationFileDigest[],
@@ -849,12 +882,13 @@ export async function restoreExtensionState(
         );
       }
     }
+    stableExtensionRecords(staging);
     verifyExtracted(staging);
     if (present.length > 0 && !sameState(staging, infraDir, present)) throw new Error(DIFFERS);
     publishExtracted(
       staging,
       infraDir,
-      TOP_DIRECTORIES.filter((top) => !present.includes(top)),
+      TOP_DIRECTORIES.filter((top) => !present.includes(top) && !isMissing(top.path(staging))),
     );
     return { extensions };
   } finally {

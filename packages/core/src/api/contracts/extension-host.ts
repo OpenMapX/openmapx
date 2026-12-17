@@ -1,6 +1,7 @@
 /** Local stdin/stdout protocol between the host CLI and the installed API image.
  * No HTTP operation accepts these requests. */
 import {
+  EXTENSION_CONFIG_KEY_PATTERN,
   extensionLocatorSchema,
   extensionManifestSchema,
 } from "@openmapx/extension-contracts/extension";
@@ -57,7 +58,33 @@ const hostInspections = z.strictObject({
     .max(256),
 });
 export type HostExtensionInspections = z.infer<typeof hostInspections>;
+const encoded = z.string().regex(/^[A-Za-z0-9+/_=-]{1,32768}$/);
+const key = z.string().max(64).regex(EXTENSION_CONFIG_KEY_PATTERN);
+export const hostExtensionValues = z
+  .array(
+    z.union([
+      z.strictObject({ key, value: z.string().max(16384) }),
+      z.strictObject({
+        key,
+        sealed: z.strictObject({
+          ciphertext: encoded,
+          iv: encoded,
+          tag: encoded,
+          keyVersion: z.int().nonnegative(),
+        }),
+      }),
+    ]),
+  )
+  .max(256);
 export const hostExtensionRequestSchema = z.discriminatedUnion("action", [
+  z.strictObject({
+    action: z.literal("reconcile"),
+    target: z.strictObject({
+      id: componentIdSchema,
+      transactionId: z.string().regex(/^txn1_[a-f0-9]{24}$/),
+      deltas: hostExtensionValues,
+    }),
+  }),
   z.strictObject({ action: z.literal("enable"), target: installedTarget }),
   z.strictObject({ action: z.literal("disable"), target: installedTarget }),
   z.strictObject({ action: z.literal("purge"), target: installedTarget }),
@@ -94,6 +121,7 @@ export const hostExtensionResponseSchema = z.discriminatedUnion("outcome", [
     installedVersion: z.string().nullable(),
   }),
   z.strictObject({ outcome: z.literal("preview"), preview: adminExtensionInstallPreviewSchema }),
+  z.strictObject({ outcome: z.literal("reconciled") }),
   z.strictObject({ outcome: z.literal("queued"), jobId: z.uuid() }),
   z.strictObject({
     outcome: z.literal("refused"),

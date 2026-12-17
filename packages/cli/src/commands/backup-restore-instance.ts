@@ -1206,6 +1206,7 @@ async function restoreExtensions(run: RestoreRun): Promise<boolean> {
     join(directory, component.file),
     { allowExisting: "verify", expected: component.extensions },
   );
+  coreServices.restoreExtensionValues(run.infraDir, run.kit.entries);
   run.deps.print(
     extensions.length === 0
       ? "The backup has no extensions"
@@ -1526,6 +1527,8 @@ async function renderAndStart(run: RestoreRun): Promise<void> {
     coreServices.currentConfigurationGeneration(run.infraDir),
   );
   await composeOrThrow(run, ["up", "-d", ...enabledServiceIds]);
+  const { reconcileRestoredExtensions } = await import("../lib/extension-host");
+  await reconcileRestoredExtensions(run.infraDir);
 }
 
 /** What step 9 records beside `at`. */

@@ -174,6 +174,7 @@ export function declaredServiceIds(opts: InstallExtensionOptions, repo: string):
 export async function assertNotRevoked(
   extensionId: string,
   version: string | undefined,
+  allowDelisted = false,
 ): Promise<void> {
   // Asks the feed now; when it cannot be read, the stored copy still denies.
   const kill = await getKillSwitch({ maxAgeMs: 0 });
@@ -184,7 +185,7 @@ export async function assertNotRevoked(
       "EXTENSION_REVOCATION_UNVERIFIED",
     );
   const removed = kill.removed.get(extensionId);
-  if (removed !== undefined) {
+  if (removed !== undefined && !allowDelisted) {
     throw new ExtensionPreflightError(
       `Extension "${extensionId}" is delisted: ${removed}`,
       "EXTENSION_REVOKED",
