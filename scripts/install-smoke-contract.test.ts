@@ -187,34 +187,30 @@ describe("shared smoke helpers", () => {
   });
   it("waits until a job has succeeded and fails on a failed one", () => {
     const ok = sourced(
-      `admin_api() { echo '{"id":"j1","type":"extension.install","status":"succeeded"}'; }; wait_for_job j1 5`,
+      `admin_api() { echo '{"id":"j1","type":"backup.schedule.run","status":"succeeded"}'; }; wait_for_job j1 5`,
     );
     expect(ok.status).toBe(0);
     const bad = sourced(
-      `admin_api() { echo '{"id":"j1","type":"extension.install","status":"failed"}'; }; wait_for_job j1 5`,
+      `admin_api() { echo '{"id":"j1","type":"backup.schedule.run","status":"failed"}'; }; wait_for_job j1 5`,
     );
     expect(bad.status).not.toBe(0);
-    expect(bad.stderr).toContain("job j1 (extension.install): failed");
+    expect(bad.stderr).toContain("job j1 (backup.schedule.run): failed");
   });
   it("gives up after the timeout", () => {
     const stuck = sourced(
-      `admin_api() { echo '{"id":"j1","type":"extension.install","status":"running"}'; }; wait_for_job j1 1`,
+      `admin_api() { echo '{"id":"j1","type":"backup.schedule.run","status":"running"}'; }; wait_for_job j1 1`,
     );
     expect(stuck.status).not.toBe(0);
-    expect(stuck.stderr).toContain("job j1 (extension.install): running");
+    expect(stuck.stderr).toContain("job j1 (backup.schedule.run): running");
   });
-  it("installs with the caller's options and waits for the queued job", () => {
+  it("installs with the caller's options and leaves a failed install visible", () => {
     const run = sourced(
-      `admin_cli() { return 1; }; openmapx() { echo "args: $*"; echo "Install queued (job j9). Track it under Admin → Activity."; }; wait_for_job() { echo "waited $1"; }; install_extension https://example.org/extension.json --confirmation abc`,
+      `openmapx() { echo "args: $*"; }; install_extension https://example.org/extension.json --confirmation abc`,
     );
     expect(run.stdout).toContain(
       "args: ext install https://example.org/extension.json --confirmation abc",
     );
-    expect(run.stdout).toContain("waited j9");
-    const silent = sourced(
-      `admin_cli() { return 1; }; openmapx() { echo "nothing"; }; install_extension demo`,
-    );
-    expect(silent.stderr).toContain("ext install printed no job id");
+    expect(sourced("openmapx() { return 1; }; install_extension demo").status).not.toBe(0);
   });
   it("reads the confirmation fingerprint from the preview", () => {
     const run = sourced(
@@ -296,12 +292,12 @@ describe("extension cases behind their switches", () => {
     expect(calls).toHaveLength(1);
     const lines = source.split("\n");
     const at = calls[0]?.index ?? -1;
-    expect(lines[at - 1]?.trim()).toBe(`if [[ -n "\${${variable}:-}" ]]; then`);
+    expect(lines[at - 1]?.trim()).toContain(`if [[ -n "\${${variable}:-}"`);
     expect(lines[at + 1]?.trim()).toBe("fi");
   });
 
   it.each(cases)(
-    "declares $variable, empty, on the step that runs $script",
+    "runs $variable with the store extension on the step that runs $script",
     ({ script: file, variable }) => {
       const text = readFileSync(resolve(root, `.github/workflows/${file}.yml`), "utf8");
       const parsed = parse(text) as {
@@ -310,7 +306,9 @@ describe("extension cases behind their switches", () => {
       const steps = Object.values(parsed.jobs).flatMap((job) => job.steps);
       const run = steps.filter((step) => step.run === `bash scripts/ci/${file}.sh`);
       expect(run.length).toBeGreaterThan(0);
-      for (const step of run) expect(step.env).toHaveProperty(variable, "");
+      expect(run.some((step) => String(step.env?.[variable]).includes("openconditions"))).toBe(
+        true,
+      );
       // No other step, and no workflow-wide value, turns the case on.
       expect(text.split(variable)).toHaveLength(run.length + 1);
     },
@@ -331,20 +329,6 @@ describe("extension cases behind their switches", () => {
       "lifecycle",
       "retry",
     ]);
-  });
-
-  it("reads the queued job of a lifecycle command and waits for it", () => {
-    const run = sourced(
-      `admin_cli() { return 1; }; openmapx() { echo "args: $*"; echo "Disable queued (job j7)."; }; wait_for_job() { echo "waited $1"; }; extension_job extensions disable demo`,
-    );
-    expect(run.status).toBe(0);
-    expect(run.stdout).toContain("args: extensions disable demo");
-    expect(run.stdout).toContain("waited j7");
-    const silent = sourced(
-      `admin_cli() { return 1; }; openmapx() { echo "nothing"; }; extension_job extensions enable demo`,
-    );
-    expect(silent.status).not.toBe(0);
-    expect(silent.stderr).toContain("extensions enable printed no job id");
   });
 
   it("reads an installed extension's state and the kept data from the API's answers", () => {
@@ -384,12 +368,11 @@ describe("extension cases behind their switches", () => {
   it("sends the data choice and the confirmation the commands require", () => {
     const install = readFileSync(resolve(root, "scripts/ci/install-smoke.sh"), "utf8");
     const update = readFileSync(resolve(root, "scripts/ci/update-smoke.sh"), "utf8");
-    expect(install).toContain('extension_job extensions remove "$extension_id" --keep-data');
-    expect(install).toContain(
-      'extension_job extensions remove "$extension_id" --remove-data --yes',
-    );
-    expect(install).toContain('extension_job extensions purge "$extension_id" --yes');
-    expect(update).toContain('extension_job extensions remove "$extension_id" --remove-data --yes');
+    for (const script of [install, update]) {
+      expect(script).toContain('openmapx ext remove "$extension_id"');
+      expect(script).toContain('openmapx ext purge "$extension_id" --yes');
+      expect(script).not.toContain("--remove-data");
+    }
     expect(install).toContain('install_extension "$ext" --confirmation "$confirmation"');
   });
 
@@ -437,7 +420,7 @@ describe("store extension smoke case", () => {
     expect(dispatch?.inputs?.store_extension).toMatchObject({
       type: "string",
       required: false,
-      default: "",
+      default: "openconditions",
     });
     expect(dispatch?.inputs?.store_extension_settings).toMatchObject({
       type: "string",
@@ -473,7 +456,7 @@ describe("store extension smoke case", () => {
         github: { event_name: "workflow_dispatch" },
         inputs: { store_extension: "" },
       }),
-    ).toBe("");
+    ).toBe("openconditions");
     for (const event of ["push", "pull_request"]) {
       expect(evaluateWorkflowExpr(extExpr, { github: { event_name: event }, inputs: {} })).toBe("");
     }
@@ -811,16 +794,10 @@ openmapx() {
         prev="$arg"
       done
       echo "installed" > ${JSON.stringify(stateFile)}
-      echo "Install queued (job j-install)."
+      echo "Installed."
       ;;
-    "extensions remove")
-      if [[ "$*" == *"--keep-data"* ]]; then
-        echo "kept" > ${JSON.stringify(stateFile)}
-      else
-        echo "removed" > ${JSON.stringify(stateFile)}
-      fi
-      echo "Remove queued (job j-remove)."
-      ;;
+    "ext remove") echo "kept" > ${JSON.stringify(stateFile)} ;;
+    "ext purge") echo "removed" > ${JSON.stringify(stateFile)} ;;
   esac
 }
 case_store_extension
@@ -856,8 +833,8 @@ case_store_extension
     expect(run.curl).toContain("https://releases.example.org/v1.0.0/openmapx-acceptance.mjs");
     expect(run.cli).not.toContain("--set ");
     expect(run.cli).not.toContain("s3cr3tValue");
-    expect(run.cli).toContain("extensions remove demo-ext --keep-data");
-    expect(run.cli).toContain("extensions remove demo-ext --remove-data --yes");
+    expect(run.cli).toContain("ext remove demo-ext");
+    expect(run.cli).toContain("ext purge demo-ext --yes");
     expect(run.setFiles).toContain("instanceId=smoke.example.org (mode 600)");
     expect(run.setFiles).toContain("secretToken=s3cr3tValue (mode 600)");
     expect(run.setFiles).toContain("programSetting=alpha,beta (mode 600)");
@@ -883,7 +860,7 @@ case_store_extension
     expect(run.setFiles).not.toContain("alpha,beta");
   });
 
-  it("fails after --keep-data removal when retained data is not listed", () => {
+  it("fails after removal when retained data is not listed", () => {
     const run = setupStoreExtensionHarness({
       ext: "demo-ext",
       missingRetainedAfterKeepData: true,
@@ -903,7 +880,7 @@ case_store_extension
     expect(run.curl).toContain("https://custom.example.org/releases/v2/openmapx-acceptance.mjs");
   });
 
-  it("fails when a database role remains after --remove-data removal", () => {
+  it("fails when a database role remains after purge", () => {
     const run = setupStoreExtensionHarness({
       ext: "demo-ext",
       leakedRoleAfterRemoval: true,
@@ -913,7 +890,7 @@ case_store_extension
     expect(run.result.stderr).toContain("demo_role");
   });
 
-  it("fails when a database remains after --remove-data removal", () => {
+  it("fails when a database remains after purge", () => {
     const run = setupStoreExtensionHarness({
       ext: "demo-ext",
       leakedDatabaseAfterRemoval: true,
@@ -1120,10 +1097,10 @@ exit 0
   it("polls the application job and names its error when it failed", () => {
     const { run, calls } = stubCurl();
     const result = run(`wait_for_job j1 5`, {
-      body: '{"id":"j1","type":"extension.install","status":"failed","error":"boom\\nagain"}',
+      body: '{"id":"j1","type":"backup.schedule.run","status":"failed","error":"boom\\nagain"}',
     });
     expect(result.status).not.toBe(0);
-    expect(result.stderr).toContain("job j1 (extension.install): failed (error: boom again)");
+    expect(result.stderr).toContain("job j1 (backup.schedule.run): failed (error: boom again)");
     expect(calls()[0]).toContain("arg: https://localhost/api/admin/jobs/j1?source=application");
   });
 
@@ -1136,7 +1113,7 @@ exit 0
     }));
     const largeBody = JSON.stringify({
       id: "j-large",
-      type: "extension.install",
+      type: "backup.schedule.run",
       status: "failed",
       progress: 40,
       error: "Install failed at step start",
@@ -1188,8 +1165,8 @@ exit 0
     ],
     [
       "a job still running",
-      { http: "200", body: '{"id":"j1","type":"extension.install","status":"running"}' },
-      "job j1 (extension.install): running (last poll: HTTP 200, job status running)",
+      { http: "200", body: '{"id":"j1","type":"backup.schedule.run","status":"running"}' },
+      "job j1 (backup.schedule.run): running (last poll: HTTP 200, job status running)",
     ],
   ])("names what the last poll got at the timeout: %s", (_name, answer, message) => {
     const { run } = stubCurl();
@@ -1578,8 +1555,8 @@ describe("operations case", () => {
     const main = functionBody(script, "main");
     expect(main).toMatch(/INSTALL_SMOKE_OPERATIONS:-}" == "1" ]]; then\s+case_operations/);
     expect(main.indexOf("case_install")).toBeLessThan(main.indexOf("case_operations"));
-    expect(main.indexOf("OPENMAPX_DOCKER_CONFIG_DIR")).toBeGreaterThan(-1);
-    expect(main.indexOf("OPENMAPX_DOCKER_CONFIG_DIR")).toBeLessThan(main.indexOf("case_install"));
+    expect(main.indexOf("export DOCKER_CONFIG=")).toBeGreaterThan(-1);
+    expect(main.indexOf("export DOCKER_CONFIG=")).toBeLessThan(main.indexOf("case_install"));
     expect(workflowText).toMatch(
       /INSTALL_SMOKE_OPERATIONS: \$\{\{ \(github\.event_name == 'schedule' \|\| github\.event_name == 'workflow_dispatch'\) && '1' \|\| '' \}\}/,
     );
@@ -1601,8 +1578,8 @@ describe("operations case", () => {
     expect(workflowText.split("INSTALL_SMOKE_OPERATIONS")).toHaveLength(2);
   });
 
-  it("gives the agent an empty Docker configuration of its own before the install, and runs the case after the extension cases", () => {
-    const stubs = `case_install() { echo install; printf 'override:%s\\n' \${environment_overrides[@]+"\${environment_overrides[@]}"};
+  it("gives the host an empty Docker configuration of its own before the install, and runs the case after the extension cases", () => {
+    const stubs = `case_install() { echo install; printf 'override:%s\\n' "\${DOCKER_CONFIG:-}";
          [[ -z "$operations_docker_config" ]] || cat "$operations_docker_config/config.json"; };
        case_store_extension() { echo store; }; case_extension_lifecycle() { echo lifecycle; };
        case_operations() { echo operations; }; case_retry_after_failed_start() { echo retry; };
@@ -1630,7 +1607,7 @@ describe("operations case", () => {
       "operations",
       "retry",
     ]);
-    expect(on.stdout).toMatch(/^override:OPENMAPX_DOCKER_CONFIG_DIR=\/.+\/docker-config$/m);
+    expect(on.stdout).toMatch(/^override:\/.+\/docker-config$/m);
     expect(on.stdout).toMatch(/^\{\}$/m);
   });
 
@@ -1883,7 +1860,7 @@ describe("operations case", () => {
        record() { printf '%s\\n' "$*" >> ${JSON.stringify(log)}; }
        install_case_extension() { record "install $*"; extension_id=openconditions; extension_services=(${options.services}); step "Install the extension"; }
        service_containers() { echo "c-$1"; }
-       extension_job() { record "job $*"; }
+       openmapx() { record "command $*"; }
        docker() {
          case "$1" in
            inspect) case "$4" in c-feed) echo "ghcr.io/example/feed:1 sha256:abc" ;; *) echo "ghcr.io/openmapx/api:main sha256:core" ;; esac ;;
@@ -1933,14 +1910,18 @@ describe("operations case", () => {
     expect(calls[0]).toBe(
       "install --allow-stateless openconditions --set-file instanceId=/tmp/setting-1",
     );
-    expect(calls[1]).toBe("job extensions remove openconditions --remove-data --yes");
+    expect(calls.splice(1, 1)).toEqual(["command ext remove openconditions"]);
+    expect(calls[1]).toBe("command ext purge openconditions --yes");
     expect(calls[2]).toBe("docker image rm --force sha256:abc");
     expect(calls[3]).toBe("plant");
     expect(calls[4]).toBe(calls[0]);
     expect(calls[5]).toMatch(
       /^events --since \d+ --until \d+ --filter type=image --filter event=pull --format \{\{\.Actor\.ID\}\}$/,
     );
-    expect(calls[6]).toBe(calls[1]);
+    expect(calls.slice(6)).toEqual([
+      "command ext remove openconditions",
+      "command ext purge openconditions --yes",
+    ]);
     expect(config).toBe("{}");
   });
 

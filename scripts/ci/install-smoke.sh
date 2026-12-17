@@ -29,11 +29,11 @@
 # INSTALL_SMOKE_LIFECYCLE_EXTENSION names an extension to install on the first
 # project and take through disable, enable, uninstall and data removal; empty
 # or unset skips that case.
-# INSTALL_SMOKE_OPERATIONS=1 gives the operations agent its own empty Docker
+# INSTALL_SMOKE_OPERATIONS=1 uses an isolated, initially empty host Docker
 # configuration and adds the operations case on the first project: log driver,
 # statistics and storage, a stopped core service noticed across an API restart,
 # the diagnostics report's filter, and, when INSTALL_SMOKE_STORE_EXTENSION is
-# set, that extension's images pulled without the agent's registry credentials.
+# set, that extension's images pulled without the host's registry credentials.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -47,7 +47,7 @@ work=""
 admin_email="update-smoke@openmapx.org"
 admin_password=""
 domain="localhost"
-# The operations agent's Docker configuration directory in the operations case,
+# The host's Docker configuration directory in the operations case,
 # so that case can plant a registry credential without touching the runner's.
 operations_docker_config=""
 # KEY=value settings configure_environment writes after its own.
@@ -378,33 +378,8 @@ extension_confirmation() {
   echo "$fingerprint"
 }
 
-# Queues an extension install with the caller's options unchanged and waits for
-# its job:
-#   install_extension <catalogue id or manifest URL> [<install option>...]
 install_extension() {
-  local output job
-  output="$(openmapx ext install "$@" 2>&1)" || {
-    printf '%s\n' "$output" >&2
-    fail "ext install failed"
-  }
-  printf '%s\n' "$output"
-  job="$(sed -nE 's/.*Install queued \(job ([^)]+)\).*/\1/p' <<<"$output" | head -1)"
-  [[ -n "$job" ]] || fail "ext install printed no job id"
-  wait_for_job "$job"
-}
-
-# Runs an extension command that queues a job, and waits for that job:
-#   extension_job extensions <command> <argument>...
-extension_job() {
-  local output job
-  output="$(openmapx "$@" 2>&1)" || {
-    printf '%s\n' "$output" >&2
-    fail "$1 $2 failed"
-  }
-  printf '%s\n' "$output"
-  job="$(sed -nE 's/.*queued \(job ([^)]+)\).*/\1/p' <<<"$output" | head -1)"
-  [[ -n "$job" ]] || fail "$1 $2 printed no job id"
-  wait_for_job "$job"
+  openmapx ext install "$@" || fail "ext install failed"
 }
 
 # Prints one field of an installed extension as JSON, or "absent" when the
@@ -464,7 +439,7 @@ attention_has() {
 }
 
 # The containers of a service, running or not; and the volumes that carry an
-# extension's label, which the agent gives every volume of its services.
+# extension's label, which the host gives every volume of its services.
 service_containers() {
   docker ps --all --quiet --filter "label=com.docker.compose.project=$project" \
     --filter "label=com.docker.compose.service=$1"
@@ -502,9 +477,8 @@ assert_services_removed() {
 extension_id=""
 extension_services=()
 extension_volumes_installed=""
-last_extension_preview_at=""
 install_case_extension() {
-  local allow_stateless=0 ext confirmation ids service elapsed
+  local allow_stateless=0 ext confirmation ids service
   if [[ "${1:-}" == "--allow-stateless" ]]; then
     allow_stateless=1
     shift
@@ -512,18 +486,8 @@ install_case_extension() {
   ext="$1"
   shift
   step "Install the extension"
-  if [[ -n "$last_extension_preview_at" ]]; then
-    elapsed=$((SECONDS - last_extension_preview_at))
-    if ((elapsed < 31)); then
-      sleep $((31 - elapsed))
-    fi
-  fi
   confirmation="$(extension_confirmation "$ext")" || fail "the extension has no confirmation"
-  # The install reviews the extension again, and the API admits one review in
-  # 30 seconds.
-  sleep 31
   install_extension "$ext" --confirmation "$confirmation" "$@"
-  last_extension_preview_at="$SECONDS"
   ids="$(installed_extension_ids)"
   [[ -n "$ids" && "$ids" != *$'\n'* ]] || fail "expected exactly one installed extension, got: ${ids:-none}"
   extension_id="$ids"
@@ -1025,11 +989,14 @@ case_store_extension() {
 
   install_case_extension --allow-stateless "$ext" ${setting_args[@]+"${setting_args[@]}"}
   run_acceptance_phase "$acceptance_script" install
+  if [[ "${INSTALL_SMOKE_LIFECYCLE_EXTENSION:-}" == "$ext" ]]; then
+    check_disable_enable
+  fi
 
   step "Uninstall the store extension and keep its data"
-  extension_job extensions remove "$extension_id" --keep-data
+  openmapx ext remove "$extension_id"
   [[ "$(installed_extension_field "$extension_id" enabled)" == absent ]] ||
-    fail "$extension_id is still installed after --keep-data removal"
+    fail "$extension_id is still installed after removal"
   if ((${#extension_services[@]} > 0)); then
     assert_services_removed "${extension_services[@]}"
   fi
@@ -1040,9 +1007,10 @@ case_store_extension() {
   run_acceptance_phase "$acceptance_script" reinstall
 
   step "Uninstall the store extension and remove its data"
-  extension_job extensions remove "$extension_id" --remove-data --yes
+  openmapx ext remove "$extension_id"
+  openmapx ext purge "$extension_id" --yes
   [[ "$(installed_extension_field "$extension_id" enabled)" == absent ]] ||
-    fail "$extension_id is still installed after --remove-data removal"
+    fail "$extension_id is still installed after purge"
   if ((${#extension_services[@]} > 0)); then
     assert_services_removed "${extension_services[@]}"
   fi
@@ -1079,21 +1047,29 @@ case_extension_lifecycle() {
   [[ -s "$cookie_file" ]] || create_admin_session
   install_case_extension "$ext"
 
+  check_disable_enable
+  finish_extension_lifecycle
+}
+
+check_disable_enable() {
   step "Disable the extension"
-  extension_job extensions disable "$extension_id"
+  openmapx ext disable "$extension_id"
   assert_services_removed "${extension_services[@]}"
   assert_extension_volumes_kept
   [[ "$(installed_extension_field "$extension_id" enabled)" == false ]] ||
     fail "the installed list does not report $extension_id as disabled"
 
   step "Enable the extension"
-  extension_job extensions enable "$extension_id"
+  openmapx ext enable "$extension_id"
   assert_services_healthy "${extension_services[@]}"
   [[ "$(installed_extension_field "$extension_id" enabled)" == true ]] ||
     fail "the installed list does not report $extension_id as enabled"
 
+}
+
+finish_extension_lifecycle() {
   step "Uninstall the extension and keep its data"
-  extension_job extensions remove "$extension_id" --keep-data
+  openmapx ext remove "$extension_id"
   [[ "$(installed_extension_field "$extension_id" enabled)" == absent ]] ||
     fail "$extension_id is still installed"
   assert_services_removed "${extension_services[@]}"
@@ -1101,12 +1077,12 @@ case_extension_lifecycle() {
   assert_extension_volumes_kept
 
   step "Remove the kept data"
-  extension_job extensions purge "$extension_id" --yes
+  openmapx ext purge "$extension_id" --yes
   [[ -z "$(extension_volumes "$extension_id")" ]] || fail "a volume of $extension_id is left"
   ! retains_extension_data "$extension_id" || fail "data of $extension_id is still listed as kept"
 }
 
-# The agent's Docker configuration for the operations case: an empty
+# The host's Docker configuration for the operations case: an empty
 # config.json in a directory of its own, readable by the deployment user only.
 prepare_operations_docker_config() {
   operations_docker_config="$work/docker-config"
@@ -1457,7 +1433,7 @@ operations_report() {
   wait_services_healthy data-manager web
 }
 
-# With an invalid registry credential in the agent's Docker configuration, an
+# With an invalid registry credential in the host's Docker configuration, an
 # extension install pulls the extension's images without credentials, and
 # nothing else. The extension is installed once to learn its images, which are
 # then removed so the measured install has to pull them.
@@ -1477,7 +1453,8 @@ operations_anonymous_pull() {
   done
 
   step "Remove the extension and its images"
-  extension_job extensions remove "$extension_id" --remove-data --yes
+  openmapx ext remove "$extension_id"
+  openmapx ext purge "$extension_id" --yes
   # An image another container still uses (one a built-in service shares)
   # stays, and is then not expected to be pulled.
   while read -r image id; do
@@ -1508,7 +1485,8 @@ operations_anonymous_pull() {
   assert_only_pulled "$images" "$pulled"
 
   step "Remove the extension and restore the empty Docker configuration"
-  extension_job extensions remove "$extension_id" --remove-data --yes
+  openmapx ext remove "$extension_id"
+  openmapx ext purge "$extension_id" --yes
   (umask 077 && printf '{}\n' >"$operations_docker_config/config.json")
 }
 
@@ -1546,13 +1524,13 @@ main() {
   pull_third_party_images
   if [[ "${INSTALL_SMOKE_OPERATIONS:-}" == "1" ]]; then
     prepare_operations_docker_config
-    environment_overrides+=("OPENMAPX_DOCKER_CONFIG_DIR=$operations_docker_config")
+    export DOCKER_CONFIG="$operations_docker_config"
   fi
   case_install
   if [[ -n "${INSTALL_SMOKE_STORE_EXTENSION:-}" ]]; then
     case_store_extension
   fi
-  if [[ -n "${INSTALL_SMOKE_LIFECYCLE_EXTENSION:-}" ]]; then
+  if [[ -n "${INSTALL_SMOKE_LIFECYCLE_EXTENSION:-}" && "$INSTALL_SMOKE_LIFECYCLE_EXTENSION" != "${INSTALL_SMOKE_STORE_EXTENSION:-}" ]]; then
     case_extension_lifecycle
   fi
   if [[ "${INSTALL_SMOKE_OPERATIONS:-}" == "1" ]]; then

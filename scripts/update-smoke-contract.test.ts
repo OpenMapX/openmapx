@@ -387,14 +387,9 @@ describe("update smoke script", () => {
       expect(body, name).not.toMatch(/(\$\(|^\s*|logged \S+ )openmapx (update|control) /m);
     }
     expect(functionBody(script, "check_update")).toContain("launcher_cli update check");
-    // The restore rehearsal sources this file and checks its installed release
-    // with these, and gives its agent registry access for its agent operations.
-    for (const name of [
-      "check_release",
-      "prepare_agent_registry_access",
-      "stop_registry_forwarder",
-    ])
-      expect(script).toMatch(new RegExp(`\\n${name}\\(\\) \\{`));
+    // The rehearsal checks the installed release through the host CLI.
+    expect(script).toContain("check_release() {");
+    expect(script).not.toContain("prepare_agent_registry_access");
   });
 
   it("stops the API before the check and the apply where the case does not need it", () => {
@@ -502,6 +497,39 @@ describe("update smoke script", () => {
       rmSync(work, { recursive: true, force: true, maxRetries: 5 });
     }
   }
+
+  it("pins the reviewed store releases without replacing the advisory snapshot or trust", () => {
+    const catalog = {
+      sourcesKey: "sources",
+      killSwitch: { critical: [["other", "1.0.0"]] },
+      entries: [{ id: "openconditions", trust: "verified" }, { id: "other" }],
+    };
+    const run = runInScript({
+      files: { before: JSON.stringify(catalog) },
+      prelude: `catalog_redis() {
+        case "$*" in
+          'GET extstore:catalog') cat "$work/before" ;;
+          '-x SET extstore:catalog') cat >"$work/after"; echo OK ;;
+          *) return 1 ;;
+        esac
+      }`,
+      command: `pin_extension_release 0.9.0 ${"a".repeat(64)}`,
+    });
+    expect(run.status, run.stderr).toBe(0);
+    expect(JSON.parse(run.read("after"))).toEqual({
+      ...catalog,
+      entries: [
+        {
+          ...catalog.entries[0],
+          version: "0.9.0",
+          manifest:
+            "https://github.com/OpenConditions/openconditions/releases/download/v0.9.0/extension.json",
+          manifestSha256: "a".repeat(64),
+        },
+        catalog.entries[1],
+      ],
+    });
+  });
 
   it("reads regular output files without following a link in the smoke fixture", () => {
     const run = runInScript({
