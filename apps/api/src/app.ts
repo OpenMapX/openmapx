@@ -284,7 +284,11 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       "OPENMAPX_API_SERVE_ONLY=1: this process serves requests only; another API process runs the background work",
     );
 
-  await reportMissingExtensionParents();
+  // Diagnostics must not prevent startup. Discovery verifies each owner
+  // independently, even if an unsafe store prevented a complete inventory.
+  await reportMissingExtensionParents().catch((err) =>
+    server.log.warn(err, "Could not check installed extensions for missing host records"),
+  );
 
   const trustedWebOrigins = configuredTrustedWebOrigins();
 

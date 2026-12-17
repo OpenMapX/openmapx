@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from "node:fs";
+import { lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { findRepoRoot, services } from "@openmapx/core/server";
 import { verifyExtensionChildren } from "@openmapx/core/services/extension-children";
@@ -135,7 +135,7 @@ export async function checkPendingActivation({ next, pending }: services.Extensi
 }
 
 /** Existing catalogs and retained names cannot be converted into a trusted host decision. */
-export async function missingHostExtensionParents() {
+export async function missingHostExtensionParents(mode: "boot" | "admission" = "admission") {
   const infra = join(findRepoRoot(), "infra", "docker");
   const { community } = services.agentStatePaths(infra);
   const owners = new Set<string>();
@@ -148,16 +148,26 @@ export async function missingHostExtensionParents() {
     const id = child?.pending?.next.extensionId ?? child?.extensionId;
     if (id) owners.add(id);
   };
-  if (existsSync(community))
+  const directory = lstatSync(community, { throwIfNoEntry: false });
+  if (directory && !directory.isDirectory()) throw Error("Community service records unavailable");
+  if (directory)
     for (const file of readdirSync(community)) {
       const hash = services.communityRecordRepository(file);
       if (hash) check(services.readCommunityRepositoryRecord(community, hash));
     }
-  const integrations =
-    process.env.NODE_ENV === "production"
+  // An image can boot without the host mounts. Still check SQL ownership,
+  // and require the complete inventory before admitting a host change.
+  const deployed = process.env.NODE_ENV === "production";
+  if (
+    !deployed ||
+    mode === "admission" ||
+    lstatSync(DEPLOYED_INTEGRATION_RECORDS_DIR, { throwIfNoEntry: false })
+  ) {
+    const integrations = deployed
       ? services.readIntegrationRecordsAt(DEPLOYED_INTEGRATION_RECORDS_DIR)
       : services.readIntegrationRecords(infra);
-  for (const entry of integrations.records.values()) check(entry);
+    for (const entry of integrations.records.values()) check(entry);
+  }
   for (const row of await db.select({ id: installedExtension.id }).from(installedExtension))
     owners.add(row.id);
   for (const row of await db
@@ -171,7 +181,7 @@ export async function missingHostExtensionParents() {
 export async function reportMissingExtensionParents() {
   const { listAttentionKeys, raiseAttention, resolveAttention } = await import("./attention");
   const prefix = "extension-reinstall:";
-  const missing = new Set(await missingHostExtensionParents());
+  const missing = new Set(await missingHostExtensionParents("boot"));
   for (const key of await listAttentionKeys(prefix)) {
     if (!missing.has(key.slice(prefix.length))) await resolveAttention(key);
   }

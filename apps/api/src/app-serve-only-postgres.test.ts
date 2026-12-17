@@ -326,4 +326,77 @@ describeDatabase("the background work of createApp() and start()", () => {
       expect(activeIntegrationTasks()?.get("serve-only-demo")).toEqual(new Set(["tick"]));
     });
   });
+
+  it.each(["integrations", "community", "extensions", "selection", "malformed parent"])(
+    "serves with unavailable extension state (%s) and ignores unrecorded code",
+    async (missing) => {
+      vi.resetModules();
+      const root = await mkdtemp(join(tmpdir(), "openmapx-api-mounts-"));
+      const state = join(root, "infra/docker/state");
+      const records = join(root, "integration-records");
+      const mounts = {
+        integrations: records,
+        community: join(state, "ops-agent/community"),
+        extensions: join(state, "ops-agent/extensions"),
+        selection: join(state, "api/selection"),
+      };
+      for (const [name, path] of Object.entries(mounts)) {
+        if (name !== missing) await mkdir(path, { recursive: true, mode: 0o700 });
+      }
+      if (missing === "malformed parent")
+        await writeFile(join(mounts.extensions, "missing-parent.json"), "{");
+      await fixture.sql`delete from attention_item where key='extension-reinstall:missing-parent'`;
+      vi.stubEnv("OPENMAPX_ROOT_DIR", root);
+      vi.stubEnv("OPENMAPX_API_SERVE_ONLY", "1");
+      vi.stubEnv("OPENMAPX_TRUST_CHECKOUT_INTEGRATIONS", "");
+      // Redirect the fixed image mount into this fixture, including discovery.
+      vi.doMock("./services/agent-integrations", async (original) => ({
+        ...(await original<typeof import("./services/agent-integrations")>()),
+        DEPLOYED_INTEGRATION_RECORDS_DIR: records,
+        installedIntegrationTrust: () => ({ kind: "records", directory: records }),
+      }));
+      let app: App | undefined;
+      try {
+        // Exercise the real loader with just one built-in for these five starts.
+        const builtins = join(root, "integrations");
+        await mkdir(join(builtins, "fixture"), { recursive: true });
+        await writeFile(
+          join(builtins, "fixture/manifest.json"),
+          JSON.stringify({ id: "fixture", version: "1.0.0", domains: ["knowledge"] }),
+        );
+        const host = await import("./integration-host");
+        const init = host.initIntegrations;
+        vi.spyOn(host, "initIntegrations").mockImplementation((server, dirs) =>
+          init(server, [{ directory: builtins, isBuiltIn: true }, ...dirs.slice(1)]),
+        );
+        const { createApp } = await import("./app");
+        // The disposable database uses a test password. Exercise production
+        // mount handling after its connection has been configured.
+        vi.stubEnv("NODE_ENV", "production");
+        app = await createApp();
+        await app.start();
+        expect((await app.server.inject({ method: "GET", url: "/health" })).statusCode).toBe(200);
+        expect(host.getIntegration("serve-only-demo")).toBeUndefined();
+        const { canLoadHostExtension, missingHostExtensionParents } = await import(
+          "./services/extension-host-decision"
+        );
+        expect(await canLoadHostExtension("missing-parent", "serve-only-demo")).toBe(false);
+        if (missing === "integrations")
+          await expect(missingHostExtensionParents()).rejects.toMatchObject({ code: "ENOENT" });
+        if (missing !== "malformed parent")
+          expect(
+            await fixture.sql`select key from attention_item where key='extension-reinstall:missing-parent'`,
+          ).toHaveLength(1);
+      } finally {
+        vi.restoreAllMocks();
+        vi.stubEnv("NODE_ENV", "test");
+        vi.doUnmock("./services/agent-integrations");
+        await app?.stop();
+        const { extensionSql, integrationSql, sql } = await import("./db/index");
+        await Promise.all([sql.end(), integrationSql.end(), extensionSql.end()]);
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+    120_000,
+  );
 });

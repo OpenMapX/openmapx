@@ -91,13 +91,13 @@ export async function readLoadableIntegrations(
   if (trust.kind === "checkout") return null;
   let reading: coreServices.IntegrationRecordsReading;
   try {
-    // A fresh checkout may lack the host store. In production the missing
-    // mount is an installation error. Neither case authorizes a directory scan.
+    // Neither a missing checkout store nor an unmounted image authorizes a scan.
     reading =
       trust.kind === "development"
         ? coreServices.readIntegrationRecords(trust.infraDir, options.uid)
         : coreServices.readIntegrationRecordsAt(trust.directory, options.uid);
   } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
     processLogger.error(
       { component: "integrations", err: error },
       "The operations agent's integration records cannot be read; no installed integration is loaded",
