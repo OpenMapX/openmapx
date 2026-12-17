@@ -176,6 +176,7 @@ export interface RestoreInstanceDeps {
   renderedServices(): Promise<string[]>;
   /** Waits until the platform database answers. */
   waitForDatabase(): Promise<void>;
+  reconcileExtensions(infraDir: string): Promise<void>;
   provisionDatabaseRoles(
     extensionId: string,
   ): Promise<{ refused: ReadonlyArray<{ role: string; reason: string }> }>;
@@ -293,6 +294,10 @@ export function defaultDeps(rootDir: string): RestoreInstanceDeps {
         coreServices.API_DATABASE_ROLE,
         PLATFORM_DATABASE,
       ),
+    reconcileExtensions: async (infraDir) => {
+      const { reconcileRestoredExtensions } = await import("../lib/extension-host");
+      await reconcileRestoredExtensions(infraDir);
+    },
     provisionDatabaseRoles: (extensionId) =>
       coreServices.provisionExtensionDatabaseRoles(
         join(rootDir, "infra", "docker"),
@@ -1206,6 +1211,7 @@ async function restoreExtensions(run: RestoreRun): Promise<boolean> {
     join(directory, component.file),
     { allowExisting: "verify", expected: component.extensions },
   );
+  coreServices.restoreExtensionValues(run.infraDir, run.kit.entries);
   run.deps.print(
     extensions.length === 0
       ? "The backup has no extensions"
@@ -1526,6 +1532,7 @@ async function renderAndStart(run: RestoreRun): Promise<void> {
     coreServices.currentConfigurationGeneration(run.infraDir),
   );
   await composeOrThrow(run, ["up", "-d", ...enabledServiceIds]);
+  await run.deps.reconcileExtensions(run.infraDir);
 }
 
 /** What step 9 records beside `at`. */

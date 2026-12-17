@@ -39,6 +39,8 @@ const REFUSALS = {
   "erasures-pending":
     "This extension has pending erasure requests. Resolve them before removing it with --keep-data.",
   "not-retained": "There is no retained data to purge for this extension.",
+  "inventory-repair":
+    "Repair the missing extension inventory before retrying this settings change.",
   recovery: "An earlier change needs recovery. Check Admin → Activity for the job.",
   unavailable:
     "The installed API could not verify the extension request. Check the API and operations agent.",
@@ -155,7 +157,13 @@ async function send(request: HostExtensionRequest) {
     if (
       response.outcome !== "refused" &&
       response.outcome !==
-        (request.action === "resolve" ? "resolved" : readOnly ? "preview" : "queued")
+        (request.action === "resolve"
+          ? "resolved"
+          : readOnly
+            ? "preview"
+            : request.action === "reconcile"
+              ? "reconciled"
+              : "queued")
     )
       throw new Error();
   } catch {
@@ -387,4 +395,35 @@ export function changeHostExtension(
   request: Extract<HostExtensionRequest, { action: "enable" | "disable" | "remove" | "purge" }>,
 ) {
   return enqueue(request);
+}
+
+/** A restored instance can take time to start. Only wait before delivery,
+ * never retry an exec whose result is unknown. */
+export async function reconcileRestoredExtensions(infraDir: string) {
+  const records = services.stableExtensionRecords(infraDir);
+  if (!records.length) return;
+  const until = Date.now() + 120_000;
+  while (!(await installedCommandContainer(infraDir, "api"))) {
+    if (Date.now() >= until) throw new HostExtensionError(UNAVAILABLE);
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  for (const record of records) {
+    const { config } = services.integrationSettingProjection(record.manifest);
+    const deltas = services
+      .readExtensionValues(infraDir, record)
+      .filter((value) => config.some((entry) => entry.key === value.key));
+    await send({
+      action: "reconcile",
+      target: {
+        id: record.manifest.id,
+        transactionId: record.transactionId,
+        deltas,
+      },
+    });
+    appendControlAudit(infraDir, {
+      action: "extension.reconcile",
+      phase: "succeeded",
+      id: record.manifest.id,
+    });
+  }
 }

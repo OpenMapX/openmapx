@@ -95,11 +95,15 @@ class BuiltInServiceIdTaken extends Error {
  * The recorded manifests are unchanged, but this release cannot run them: one
  * needs an extension protocol it lacks, or its manifest rules refuse one.
  */
-class RecordedRepositoryIncompatible extends Error {
+export class RecordedRepositoryIncompatible extends Error {
+  get serviceIds() {
+    return this.inventory.map((entry) => entry.id);
+  }
+
   constructor(
     readonly platform: string,
     readonly reason: "platform" | "rules",
-    readonly serviceIds: string[],
+    readonly inventory: { id: string; digest: unknown }[],
     readonly extensionId: string | null,
   ) {
     super(FAILED);
@@ -431,20 +435,25 @@ function verifyCheckout(
     if (!platformVersionSchema.safeParse(platform).success) return null;
     read.push({ raw, id, platform: platform as string, directory, bytes });
   }
-  const ids = read.map((entry) => entry.id);
+  // Only expose inventory after every recorded path and digest checked out.
+  // An older schema must never be treated as a runnable ServiceManifest.
+  const inventory = read.map(({ id, raw }) => ({
+    id,
+    digest: (raw as { container?: { digest?: unknown } }).container?.digest,
+  }));
   const unsatisfied = read.filter((entry) => !satisfiesPlatformVersion(entry.platform));
   if (unsatisfied.length > 0)
     throw new RecordedRepositoryIncompatible(
       unsatisfied.map((entry) => entry.platform).reduce(laterPlatform),
       "platform",
-      ids,
+      inventory,
       source.extensionId,
     );
   if (read.some((entry) => communityServiceManifestProblems(entry.raw).length > 0))
     throw new RecordedRepositoryIncompatible(
       read.map((entry) => entry.platform).reduce(laterPlatform),
       "rules",
-      ids,
+      inventory,
       source.extensionId,
     );
   const verified: VerifiedCommunityService[] = [];

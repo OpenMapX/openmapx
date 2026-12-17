@@ -31,6 +31,7 @@ export function prepareAgentStores(infraDir: string, options: { uid?: number } =
   const paths = agentStatePaths(infraDir);
   mkdirSync(paths.directory, { recursive: true, mode: 0o700 });
   ensureStoreDirectory(paths.community, uid);
+  ensureStoreDirectory(paths.extensions, uid);
   ensureStoreDirectory(paths.customIntegrations, uid);
   ensureStoreDirectory(integrationRecordsDirectory(infraDir), uid);
 }

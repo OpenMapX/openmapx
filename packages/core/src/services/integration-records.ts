@@ -263,10 +263,12 @@ export function parseIntegrationRecord(value: unknown, integrationId: string): I
 }
 
 /** The agent's own directory: owned by `uid` and reachable by nobody else. */
-function assertOwnDirectory(path: string, uid: number): void {
+export function assertOwnDirectory(path: string, uid: number): void {
   const stats = lstatSync(path);
   if (!stats.isDirectory() || stats.uid !== uid || (stats.mode & 0o077) !== 0) {
-    throw new Error("Integration records directory rejected");
+    throw new Error(
+      `Records directory rejected at ${path}. Check ownership and permissions (0700).`,
+    );
   }
 }
 

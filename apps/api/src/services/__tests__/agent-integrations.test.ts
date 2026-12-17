@@ -416,6 +416,7 @@ describe("installedIntegrationTrust", () => {
       "@infra:state/api/selection",
       "@infra:state/ops-agent/community",
       "@infra:state/ops-agent/custom-integrations",
+      "@infra:state/ops-agent/extensions",
       "@infra:state/ops-agent/integrations",
     ]);
   });

@@ -49,6 +49,7 @@
     "apps/api/src/services/extension-settings-postgres.test.ts",
     "apps/api/src/services/extension-name-claims-postgres.test.ts",
     "apps/api/src/services/extension-data-removal-postgres.test.ts",
+    "apps/api/src/services/extension-host-reconcile-postgres.test.ts",
     "apps/api/src/services/extension-installer-postgres.test.ts",
     "apps/api/src/services/extension-rollback-retry-postgres.test.ts",
     "apps/api/src/services/host-owned-jobs-postgres.test.ts",

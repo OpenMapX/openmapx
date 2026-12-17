@@ -13,3 +13,10 @@ export async function assertExtensionActivated(
     await ctx.log(held.message);
   }
 }
+
+export const EXTENSION_ATTENTION_KEYS = [
+  "incompatible",
+  "advisory",
+  "withdrawn",
+  "disable-unfinished",
+] as const;

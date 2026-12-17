@@ -28,6 +28,7 @@ import {
   savedOsmQuerySettings,
 } from "./configuration-generation";
 import { serviceSelectionPath } from "./deployment";
+import { EXTENSION_SETTINGS_KIT_PATH, extensionSettingsEntry } from "./extension-records";
 import { ensureInstanceId, INSTANCE_ID_FILE, parseInstanceId } from "./instance-id";
 import {
   readRecoveryOverrides,
@@ -127,6 +128,7 @@ const KEY_PATHS = [
 ] as const;
 const REQUIRED_PATHS: readonly string[] = Object.values(RECOVERY_KIT_PATHS);
 const KNOWN_PATHS = new Set<string>([
+  EXTENSION_SETTINGS_KIT_PATH,
   ...REQUIRED_PATHS,
   SERVICE_OVERRIDES_PATH,
   ...RECOVERY_KIT_OPTIONAL_PATHS,
@@ -340,6 +342,8 @@ function readRecoveryKitSources(infraDir: string): RecoveryKitSources {
   if (erasureKey === undefined) throw new Error("The erasure journal key was not read");
 
   const optional = transitRecoveryEntries(infraDir);
+  const settings = extensionSettingsEntry(infraDir);
+  if (settings) optional.push(settings);
   for (const path of RECOVERY_KIT_OPTIONAL_PATHS) {
     const { source, maxBytes } = OPTIONAL_SOURCES[path];
     const file = readOptionalFile(source(infraDir), `The file ${path}`, maxBytes);

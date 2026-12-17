@@ -275,6 +275,11 @@
       "readOnly": true
     },
     {
+      "source": "@infra:state/ops-agent/extensions",
+      "target": "/app/infra/docker/state/ops-agent/extensions",
+      "readOnly": true
+    },
+    {
       "source": "@infra:state/api/selection",
       "target": "/app/infra/docker/state/api/selection",
       "readOnly": true

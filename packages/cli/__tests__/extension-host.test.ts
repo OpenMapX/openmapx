@@ -10,10 +10,13 @@ import {
   HostExtensionError,
   installHostExtension,
   previewHostExtension,
+  reconcileRestoredExtensions,
   updateHostExtension,
 } from "../src/lib/extension-host";
 
 const mocks = vi.hoisted(() => ({
+  records: vi.fn(),
+  values: vi.fn(),
   inspect: vi.fn(),
   repository: vi.fn(),
   list: vi.fn(),
@@ -56,6 +59,8 @@ vi.mock("@openmapx/core/server", async (original) => {
     ...actual,
     services: {
       ...actual.services,
+      stableExtensionRecords: mocks.records,
+      readExtensionValues: mocks.values,
       currentConfigurationGeneration: mocks.current,
       openReleaseUpdate: mocks.open,
       configurationGenerationComposeFile: () => import.meta.filename,
@@ -534,4 +539,54 @@ it("sends the explicit choice to the fixed executor without flags or URLs", asyn
   await expect(changeHostExtension(request)).resolves.toEqual({ jobId });
   expect(JSON.parse(mocks.run.mock.calls[0]?.[2].input)).toEqual(request);
   expect(JSON.stringify(mocks.audit.mock.calls)).toContain("extension.remove");
+});
+
+it("restores only recorded extensions through the healthy installed API and keeps deltas off argv and audit", async () => {
+  const infra = "/installation/infra/docker";
+  mocks.records.mockReturnValueOnce([]);
+  await reconcileRestoredExtensions(infra);
+  expect(mocks.list).not.toHaveBeenCalled();
+  const transactionId = `txn1_${"d".repeat(24)}`;
+  const sealed = { ciphertext: token, iv: "iv", tag: "tag", keyVersion: 1 };
+  const deltas = [{ key: "mixed", sealed }];
+  const service = { component: "service:maps", key: "PASSWORD" };
+  mocks.records.mockReturnValue([
+    {
+      manifest: {
+        id,
+        config: [
+          { key: "private", secret: true, targets: [service] },
+          {
+            key: "mixed",
+            secret: true,
+            targets: [
+              { ...service, key: "MIXED" },
+              { component: "integration:maps", key: "token" },
+            ],
+          },
+        ],
+      },
+      transactionId,
+    },
+  ]);
+  mocks.values.mockReturnValue([
+    ...deltas,
+    { key: "private", sealed: { ...sealed, ciphertext: "host-only" } },
+  ]);
+  mocks.run.mockResolvedValue({ stdout: JSON.stringify({ outcome: "reconciled" }), exitCode: 0 });
+  await reconcileRestoredExtensions(infra);
+  expect(mocks.run).toHaveBeenCalledOnce();
+  const [, argv, options] = mocks.run.mock.calls[0] ?? [];
+  expect(JSON.parse(options.input)).toEqual({
+    action: "reconcile",
+    target: { id, transactionId, deltas },
+  });
+  expect(JSON.stringify([argv, mocks.audit.mock.calls])).not.toContain(token);
+  mocks.run.mockResolvedValue({
+    stdout: JSON.stringify({ outcome: "refused", reason: "inventory-repair" }),
+    exitCode: 0,
+  });
+  await expect(reconcileRestoredExtensions(infra)).rejects.toThrow(
+    /Repair the missing extension inventory/,
+  );
 });

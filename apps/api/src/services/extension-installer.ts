@@ -37,7 +37,7 @@ import {
   removeServiceRepository,
   settleServiceRepository,
 } from "./community-repositories";
-import { assertExtensionActivated } from "./extension-activation";
+import { assertExtensionActivated, EXTENSION_ATTENTION_KEYS } from "./extension-activation";
 import { releaseHeldBack } from "./extension-compatibility";
 import { assertComponentOwnership } from "./extension-component-ownership";
 import {
@@ -52,12 +52,12 @@ import {
 import { ExtensionPreflightError } from "./extension-errors";
 import { waitForExtensionServicesHealthy } from "./extension-health-wait";
 import { normalizeExtensionInstallPayload } from "./extension-install-payload";
+import { writeExtensionInventory } from "./extension-inventory";
 import {
   claimNames,
   extensionNameClaims,
   type NameClaim,
   releaseNameClaims,
-  tagOwnedConfigurationRows,
 } from "./extension-name-claims";
 import {
   approvedGrantsFor,
@@ -1076,91 +1076,17 @@ async function installExtensionNow(
         "bookkeeping",
         { manifest, pendingServiceRepoRows, pendingIntegrationRows, approved },
         async (tx) => {
-          for (const row of pendingServiceRepoRows) {
-            await tx
-              .insert(serviceRepository)
-              .values(row)
-              .onConflictDoUpdate({
-                target: serviceRepository.hash,
-                set: {
-                  lastSha: row.lastSha,
-                  pinnedRef: row.pinnedRef,
-                  lastTransactionId: row.lastTransactionId,
-                },
-              });
-          }
-          for (const row of pendingIntegrationRows) {
-            await tx
-              .insert(installedIntegration)
-              .values({
-                id: row.id,
-                repository: row.repository,
-                installedVersion: manifest.version,
-                sourceType: "registry",
-                installedAt: now,
-                updatedAt: now,
-                installedByUserId,
-                lastTransactionId: row.transactionId,
-              })
-              .onConflictDoUpdate({
-                target: installedIntegration.id,
-                set: {
-                  repository: row.repository,
-                  installedVersion: manifest.version,
-                  sourceType: "registry",
-                  updatedAt: now,
-                  lastTransactionId: row.transactionId,
-                },
-              });
-          }
-
-          await tx
-            .insert(installedExtension)
-            .values({
-              id: manifest.id,
-              name: manifest.name,
-              sourceUrl: opts.sourceUrl ?? null,
-              sourceTrust: opts.sourceTrust,
-              installedVersion: manifest.version,
-              manifest: manifest as unknown as Record<string, unknown>,
-              enabled: true,
-              approvedGrants: approved,
-              installedAt: now,
-              updatedAt: now,
-              installedByUserId,
-            })
-            .onConflictDoUpdate({
-              target: installedExtension.id,
-              set: {
-                name: manifest.name,
-                sourceUrl: opts.sourceUrl ?? null,
-                sourceTrust: opts.sourceTrust,
-                installedVersion: manifest.version,
-                manifest: manifest as unknown as Record<string, unknown>,
-                enabled: true,
-                approvedGrants: approved,
-                updatedAt: now,
-              },
-            });
-
-          await tx
-            .delete(installedExtensionComponent)
-            .where(eq(installedExtensionComponent.extensionId, manifest.id));
-          if (components.length > 0) {
-            await tx.insert(installedExtensionComponent).values(
-              components.map((c) => {
-                const service = c.kind === "service" ? services.get(c.id) : undefined;
-                return {
-                  extensionId: manifest.id,
-                  kind: c.kind,
-                  componentId: c.id,
-                  resolvedCommit: service?.commit ?? null,
-                  imageDigest: service?.manifest.container.digest ?? null,
-                };
-              }),
-            );
-          }
-          await tagOwnedConfigurationRows(tx, manifest.id, components);
+          await writeExtensionInventory(tx, {
+            manifest,
+            sourceTrust: opts.sourceTrust,
+            sourceUrl: opts.sourceUrl,
+            pendingServiceRepoRows,
+            pendingIntegrationRows,
+            approved,
+            services,
+            now,
+            installedByUserId,
+          });
           // The settings now take this version's form, with the values this
           // run supplied: dropped entries go, except generated values, which
           // stay until the data is removed.
@@ -1814,13 +1740,6 @@ export function removeExtension(
     return removeExtensionNow(ctx, id, data);
   });
 }
-
-const EXTENSION_ATTENTION_KEYS = [
-  "incompatible",
-  "advisory",
-  "withdrawn",
-  "disable-unfinished",
-] as const;
 
 async function removeExtensionNow(
   ctx: JobContext,

@@ -11,10 +11,12 @@ const calls = vi.hoisted(() => ({
   guard: vi.fn(),
   registry: vi.fn(),
   admit: vi.fn(),
+  wait: vi.fn(),
 }));
 vi.mock("../../db", () => ({ sql: calls.db }));
 vi.mock("@openmapx/core/jobs", () => ({ assertNoPendingRestoreReplay: calls.guard }));
 vi.mock("../service-registry", () => ({ initServiceRegistry: calls.registry }));
+vi.mock("../extension-host-reconcile", () => ({ waitForExtensionReload: calls.wait }));
 vi.mock("../extension-host-admission", () => ({ admitHostExtension: calls.admit }));
 
 const folder = join(import.meta.dirname, "../../db/migrations");
@@ -86,4 +88,15 @@ it.each(["guard", "db", "registry"] as const)(
 it("does not claim a refusal when a result cannot be delivered after admission", async () => {
   calls.admit.mockResolvedValue({ ...accepted, message: input });
   await expect(send(input)).rejects.toThrow("unconfirmed");
+});
+
+it("confirms reconcile only after the live reload succeeds", async () => {
+  const input = JSON.stringify({
+    action: "reconcile",
+    target: { id: "example", transactionId: `txn1_${"a".repeat(24)}`, deltas: [] },
+  });
+  calls.wait.mockRejectedValueOnce(Error("unconfirmed"));
+  await expect(send(input)).rejects.toThrow("unconfirmed");
+  expect(calls.wait).toHaveBeenCalledExactlyOnceWith(accepted.jobId);
+  expect(await send(input)).toEqual({ outcome: "reconciled" });
 });

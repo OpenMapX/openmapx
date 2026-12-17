@@ -171,6 +171,7 @@ export {
   parseCommunityRepositoryRecord,
   type RecordedCommunityState,
   type RecordedManifest,
+  RecordedRepositoryIncompatible,
   readCommunityRepositoryRecord,
   type VerifiedCommunityService,
   verifyRecordedRepository,
@@ -409,6 +410,18 @@ export {
   readExtensionsSubnet,
 } from "./extension-networks";
 export {
+  type ExtensionDecision,
+  type ExtensionRecord,
+  hostOnlyGeneratedKeys,
+  integrationSettingProjection,
+  readExtensionRecord,
+  readExtensionValues,
+  restoreExtensionValues,
+  stableExtensionRecords,
+  writeExtensionRecord,
+  writeExtensionValues,
+} from "./extension-records";
+export {
   checkedExtensionInspections,
   componentTarget,
   describeExtensionSettings,
@@ -445,6 +458,7 @@ export {
   checkExtensionStateSources,
   type InstalledExtension,
   restoreExtensionState,
+  verifyIntegrationFiles,
   writeExtensionState,
 } from "./extension-state-archive";
 export { readExternalProxyNetwork } from "./external-proxy";
@@ -488,6 +502,7 @@ export {
   MAX_RECORDED_INVENTORY_BYTES,
   MAX_TOTAL_RECORDED_FILES,
   parseIntegrationRecord,
+  readIntegrationManifest,
   readIntegrationRecords,
   readIntegrationRecordsAt,
   recordedInventoryBytes,

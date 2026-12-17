@@ -26,6 +26,16 @@ import {
   currentConfigurationGeneration,
 } from "../configuration-generation";
 import { serviceSelectionPath, writeServiceSelectionFile } from "../deployment";
+import {
+  type ExtensionRecord,
+  readExtensionRecord,
+  readExtensionValues,
+  restoreExtensionValues,
+  stableExtensionRecords,
+  writeExtensionRecord,
+  writeExtensionValues,
+} from "../extension-records";
+import { restoreExtensionState, writeExtensionState } from "../extension-state-archive";
 import { ensureInstanceId, readInstanceId } from "../instance-id";
 import {
   checkRecoveryKitSources,
@@ -42,7 +52,7 @@ import type { LoadedService } from "../types";
 
 vi.mock("node:fs", async (original) => {
   const actual = await original<typeof import("node:fs")>();
-  return { ...actual, readSync: vi.fn(actual.readSync) };
+  return { ...actual, renameSync: vi.fn(actual.renameSync), readSync: vi.fn(actual.readSync) };
 });
 
 vi.mock("../../erasure-journal", async (original) => {
@@ -963,5 +973,186 @@ describe("reading a key file", () => {
     expect(() => readKeyFile(join(tmp, "missing"), "The key file")).toThrow(
       "The key file cannot be read; render the configuration first",
     );
+  });
+});
+
+describe("host extension recovery", () => {
+  const id = "maps-demo";
+  const ref = `txn1_${"a".repeat(24)}`;
+  const parent: ExtensionRecord = {
+    version: 1,
+    id,
+    previous: null,
+    pending: null,
+    next: {
+      transactionId: ref,
+      manifest: {
+        id,
+        name: "Maps demo",
+        services: [{ service: "demo-server", repo: "https://github.com/example/demo.git" }],
+        config: [
+          {
+            key: "accessToken",
+            secret: true,
+            targets: [{ component: "service:demo-server", key: "TOKEN" }],
+          },
+          {
+            key: "mixed",
+            secret: true,
+            targets: [
+              { component: "service:demo-server", key: "SHARED" },
+              { component: "integration:map-demo", key: "shared" },
+            ],
+          },
+          { key: "label", targets: [{ component: "integration:map-demo", key: "label" }] },
+        ],
+        version: "1.0.0",
+        platform: "1.0",
+        integrations: [
+          { id: "map-demo", artifact: "https://example.org/demo.tar.gz", sha256: "e".repeat(64) },
+        ],
+      },
+      sourceTrust: "community",
+      sourceUrl: "https://example.org/manifest.json",
+      approvedGrants: {},
+      state: "retained",
+      settingsRef: ref,
+      integrations: {
+        "map-demo": { transactionId: `itx1_${"c".repeat(24)}`, digest: "f".repeat(64) },
+      },
+      repositories: {},
+      retainedClaims: [
+        { kind: "integration", name: "map-demo", source: "https://example.org/manifest.json" },
+      ],
+    },
+  };
+  const archive = { readInstalledExtensions: async () => [] };
+  it("keeps retained parents in the instance archive and only referenced values in the private kit", async () => {
+    const infra = await infraWithKeysJournalAndGeneration();
+    const sealed = { ciphertext: "private-test-input", iv: "iv", tag: "tag", keyVersion: 1 };
+    const values = [
+      { key: "accessToken", sealed },
+      { key: "mixed", sealed: { ...sealed, ciphertext: "shared" } },
+    ];
+    const { manifest } = parent.next;
+    expect(() =>
+      writeExtensionValues(infra, manifest, ref, [{ key: "accessToken", value: "plain" }]),
+    ).toThrow(/manifest/);
+    expect(() => writeExtensionValues(infra, manifest, ref, [{ key: "label", sealed }])).toThrow(
+      /manifest/,
+    );
+    writeExtensionValues(infra, manifest, ref, values);
+    writeExtensionValues(infra, manifest, ref.replaceAll("a", "b"), [
+      { key: "label", value: "staged" },
+    ]);
+    writeExtensionRecord(infra, parent);
+    await writeExtensionState(infra, join(tmp, "state.gz"), archive);
+    await writeRecoveryKit(infra, join(tmp, "kit.tar"));
+    const kit = await readRecoveryKit(join(tmp, "kit.tar"));
+    expect(kit.unknownPaths).toEqual([]);
+    expect(kit.entries.get("extension-settings.json")?.bytes.toString()).not.toContain("staged");
+    const restored = join(tmp, "fresh");
+    await restoreExtensionState(restored, join(tmp, "state.gz"));
+    expect(stableExtensionRecords(restored)).toEqual([parent.next]);
+    expect(() => readExtensionValues(restored, parent.next)).toThrow();
+    expect(() => restoreExtensionValues(restored, new Map())).toThrow(/do not match/);
+    expect(() =>
+      restoreExtensionValues(
+        restored,
+        new Map([
+          [
+            "extension-settings.json",
+            {
+              bytes: Buffer.from(
+                JSON.stringify([{ id, ref, values: [{ key: "mixed", value: "plain" }] }]),
+              ),
+            },
+          ],
+        ]),
+      ),
+    ).toThrow(/manifest/);
+    restoreExtensionValues(restored, kit.entries);
+    restoreExtensionValues(restored, kit.entries);
+    expect(readExtensionValues(restored, parent.next)).toEqual(values);
+  });
+  it("allows settings to change only the transaction and private reference", async () => {
+    const infra = await infraWithKeysJournalAndGeneration();
+    const previous = { ...parent.next, state: "enabled" as const };
+    const transactionId = `txn1_${"b".repeat(24)}`;
+    const next = { ...previous, transactionId, settingsRef: transactionId };
+    const edit: ExtensionRecord = {
+      ...parent,
+      previous,
+      next,
+      pending: {
+        action: "settings",
+        phase: "published",
+        transactionId,
+        selectionBefore: { roots: [], source: "file" },
+        addedRoots: [],
+        runningBefore: [],
+        resourcesBefore: { roles: [], schemas: [], volumes: [], networks: [] },
+      },
+    };
+    writeExtensionRecord(infra, edit);
+    const changes: Partial<ExtensionRecord["next"]>[] = [
+      { manifest: { ...next.manifest, version: "2.0.0" } },
+      { state: "disabled" },
+      { sourceTrust: "verified" },
+      { sourceUrl: "https://example.org/replaced.json" },
+      { catalogUrl: "https://example.org/catalog.json" },
+      { approvedGrants: { "demo-server": ["gpu"] } },
+      {
+        repositories: {
+          ["a".repeat(16)]: { transactionId, commit: "b".repeat(40), digest: "c".repeat(64) },
+        },
+      },
+      {
+        integrations: {
+          "map-demo": { transactionId: `itx1_${"b".repeat(24)}`, digest: "d".repeat(64) },
+        },
+      },
+      { retainedClaims: [] },
+    ];
+    for (const change of changes)
+      expect(() =>
+        writeExtensionRecord(infra, { ...edit, next: { ...next, ...change } }),
+      ).toThrow();
+    expect(readExtensionRecord(infra, id)).toEqual(edit);
+  });
+
+  it("keeps the previous complete decision on interrupted replace and refuses pending snapshots", async () => {
+    const infra = await infraWithKeysJournalAndGeneration();
+    writeExtensionRecord(infra, parent);
+    const transactionId = `txn1_${"b".repeat(24)}`;
+    const intent: ExtensionRecord = {
+      ...parent,
+      previous: parent.next,
+      next: { ...parent.next, transactionId },
+      pending: {
+        action: "purge",
+        phase: "prepared",
+        transactionId,
+        selectionBefore: { roots: ["postgis"], source: "file" },
+        addedRoots: [],
+        runningBefore: ["postgis"],
+        resourcesBefore: { roles: ["demo"], schemas: [], volumes: [], networks: [] },
+      },
+    };
+    vi.mocked(renameSync).mockImplementationOnce(() => {
+      throw Error("interrupted");
+    });
+    expect(() => writeExtensionRecord(infra, intent)).toThrow(/interrupted/);
+    expect(readExtensionRecord(infra, id)).toEqual(parent);
+    if (!intent.pending) throw Error("Missing intent");
+    for (const phase of ["prepared", "published"] as const) {
+      const record = { ...intent, pending: { ...intent.pending, phase } };
+      writeExtensionRecord(infra, record);
+      expect(readExtensionRecord(infra, id)).toEqual(record);
+      await expect(writeExtensionState(infra, join(tmp, "state.gz"), archive)).rejects.toThrow(
+        /in progress/,
+      );
+      await expect(writeRecoveryKit(infra, join(tmp, "kit.tar"))).rejects.toThrow(/in progress/);
+    }
   });
 });

@@ -1914,6 +1914,77 @@ describe("resume", () => {
 describe("steps 4 to 9", () => {
   const demo = [{ id: "demo-ext", version: "1.2.0" }];
 
+  it("restores host records and private values before rendering, then reconciles after role provisioning and start", async () => {
+    const id = "demo-ext";
+    const transactionId = `txn1_${"d".repeat(24)}`;
+    const values = [{ key: "label", value: "private-instance-setting" }];
+    await addBackup("b1", {
+      extensions: demo,
+      prepare(source) {
+        const path = coreServices.integrationRecordPath(source, id);
+        const child = JSON.parse(readFileSync(path, "utf8"));
+        const artifact = "https://example.org/demo.tar.gz";
+        child.source = { ...child.source, kind: "artifact", url: artifact };
+        writeFileSync(path, JSON.stringify(child));
+        coreServices.writeExtensionRecord(source, {
+          version: 1,
+          id,
+          pending: null,
+          previous: null,
+          next: {
+            transactionId,
+            state: "enabled",
+            sourceTrust: "community",
+            approvedGrants: {},
+            settingsRef: transactionId,
+            manifest: {
+              id,
+              name: "Demo",
+              version: "1.2.0",
+              platform: "1.0",
+              integrations: [{ id, artifact, sha256: child.source.sha256 }],
+              config: [
+                { key: "label", targets: [{ component: "integration:demo-ext", key: "label" }] },
+              ],
+            },
+            repositories: {},
+            integrations: {
+              [id]: {
+                transactionId: `itx1_${"e".repeat(24)}`,
+                digest: sha256(coreServices.fingerprintJson(child.files)),
+              },
+            },
+          },
+        });
+        coreServices.restoreExtensionValues(
+          source,
+          new Map([
+            [
+              "extension-settings.json",
+              { bytes: Buffer.from(JSON.stringify([{ id, ref: transactionId, values }])) },
+            ],
+          ]),
+        );
+      },
+    });
+    const render = vi.fn(async () => {
+      const record = coreServices.readExtensionRecord(infra, id);
+      if (!record) throw Error("Missing parent before render");
+      expect(coreServices.readExtensionValues(infra, record.next)).toEqual(values);
+      return { enabledServiceIds: ["postgis", "api"] };
+    });
+    const reconcileExtensions = vi.fn(async (directory: string) => {
+      expect(calls).toContain("provision demo-ext");
+      expect(calls.at(-1)).toBe("up");
+      expect(coreServices.readExtensionRecord(directory, id)?.next.transactionId).toBe(
+        transactionId,
+      );
+    });
+    await expect(run({}, { render, reconcileExtensions })).resolves.toBe(0);
+    expect(render).toHaveBeenCalledTimes(2);
+    expect(reconcileExtensions).toHaveBeenCalledExactlyOnceWith(infra);
+    expect(printed()).not.toContain("private-instance-setting");
+  });
   it("takes a restore-instance lease on every service once the extension records exist, and records it first", async () => {
     await addBackup("b1", { extensions: demo });
     await expect(run()).resolves.toBe(0);
