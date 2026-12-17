@@ -523,7 +523,8 @@ it("checks a new denial before restarting a published update and allows disable 
       expect(read()).toMatchObject({ previous: { transactionId: old }, pending: { superseded } });
       return call(request);
     });
-  await executeExtensionChange({ id, action: "disable" });
+  effects.links.mockRejectedValueOnce(killed());
+  await expect(executeExtensionChange({ id, action: "disable" })).rejects.toThrow(/sample-backup/);
   await recover();
   expect(read()?.next.state).toBe("disabled");
   expect(running).toBe(false);
@@ -709,6 +710,13 @@ it("keeps a generated service key through a dropped declaration and a later rein
   await executeExtensionChange(update);
   expect(token()).toBeUndefined();
   expect(read()?.next.dormantGenerated).toEqual(["token"]);
+  await offer("2.1.0");
+  await executeExtensionChange(update);
+  expect(token()).toBeUndefined();
+  expect(read()?.next.dormantGenerated).toEqual(["token"]);
+  await executeExtensionChange({ id, action: "settings", setFile: [`token=${secret}`] });
+  expect(token()).toBe("private-test-value");
+  expect(read()?.next.dormantGenerated).toEqual(["token"]);
   await offer("3.0.0");
   generated();
   await executeExtensionChange(update);
@@ -728,59 +736,64 @@ it("refuses a mixed enum mismatch and overlong plain settings before publishing"
   expect(read()?.pending).toBeNull();
 }, 60000);
 
-it("preserves a generated key after a service wrote retained data before the writer died", async () => {
-  const review = vi.mocked(reviewHostExtension).getMockImplementation();
-  if (!review) throw Error();
-  vi.mocked(reviewHostExtension).mockImplementationOnce(async (...args) => {
-    const result = await review(...args);
-    result.resolved.manifest.config = result.resolved.manifest.config?.filter(
-      (e) => e.key !== "token",
-    );
-    return result;
-  });
-  await executeExtensionChange(install);
-  await offer("2.0.0");
-  const next = vi.mocked(reviewHostExtension).getMockImplementation();
-  if (!next) throw Error();
-  vi.mocked(reviewHostExtension).mockImplementation(async (...args) => {
-    const result = await next(...args);
-    const token = result.resolved.manifest.config?.find((e) => e.key === "token");
-    if (!token) throw Error();
-    token.generated = true;
-    return result;
-  });
-  const volume = "retained-data";
-  effects.docker.mockImplementation(async (_file, args: string[]) => ({
-    stdout:
-      args[0] === "volume" && args[1] === "ls"
-        ? volume
-        : args[1] === "inspect"
-          ? JSON.stringify({
-              [services.EXTENSION_LABEL]: id,
-              "com.docker.compose.project": services.STACK_PROJECT,
-            })
-          : "",
-    exitCode: 0,
-    stderr: "",
-  }));
-  const key = () =>
-    services.readAppliedConfiguration(infra).serviceSecrets.find((s) => s.serviceId === svc)?.values
-      .TOKEN;
-  let first: unknown;
-  effects.up.mockImplementationOnce(async () => {
-    running = true;
-    first = key();
-    throw killed();
-  });
-  await expect(executeExtensionChange(update)).rejects.toThrow(/control resolve/);
-  expect(first).toBeTruthy();
-  await expect(recover()).rejects.toThrow(/undone.*sample-backup/);
-  await recover();
-  expect(read()?.next.dormantGenerated).toEqual(["token"]);
-  expect(effects.docker.mock.calls.some(([, args]) => args[1] === "rm")).toBe(false);
-  await executeExtensionChange(update);
-  expect(key()).toBe(first);
-}, 60000);
+it.each([true, false])(
+  "preserves a generated key after a service wrote retained data before the writer died (declared before %s)",
+  async (declared) => {
+    const review = vi.mocked(reviewHostExtension).getMockImplementation();
+    if (!review) throw Error();
+    vi.mocked(reviewHostExtension).mockImplementationOnce(async (...args) => {
+      const result = await review(...args);
+      if (!declared)
+        result.resolved.manifest.config = result.resolved.manifest.config?.filter(
+          (e) => e.key !== "token",
+        );
+      return result;
+    });
+    await executeExtensionChange(install);
+    await offer("2.0.0");
+    const next = vi.mocked(reviewHostExtension).getMockImplementation();
+    if (!next) throw Error();
+    vi.mocked(reviewHostExtension).mockImplementation(async (...args) => {
+      const result = await next(...args);
+      const token = result.resolved.manifest.config?.find((e) => e.key === "token");
+      if (!token) throw Error();
+      token.generated = true;
+      return result;
+    });
+    const volume = "retained-data";
+    effects.docker.mockImplementation(async (_file, args: string[]) => ({
+      stdout:
+        args[0] === "volume" && args[1] === "ls"
+          ? volume
+          : args[1] === "inspect"
+            ? JSON.stringify({
+                [services.EXTENSION_LABEL]: id,
+                "com.docker.compose.project": services.STACK_PROJECT,
+              })
+            : "",
+      exitCode: 0,
+      stderr: "",
+    }));
+    const key = () =>
+      services.readAppliedConfiguration(infra).serviceSecrets.find((s) => s.serviceId === svc)
+        ?.values.TOKEN;
+    let first: unknown;
+    effects.up.mockImplementationOnce(async () => {
+      running = true;
+      first = key();
+      throw killed();
+    });
+    await expect(executeExtensionChange(update)).rejects.toThrow(/control resolve/);
+    expect(first).toBeTruthy();
+    await expect(recover()).rejects.toThrow(/undone.*sample-backup/);
+    await recover();
+    expect(read()?.next.dormantGenerated).toEqual(["token"]);
+    expect(effects.docker.mock.calls.some(([, args]) => args[1] === "rm")).toBe(false);
+    await executeExtensionChange(update);
+    expect(key()).toBe(first);
+  },
+  60000,
+);
 
 it("keeps a killed Compose 137 lease until operator resolution", async () => {
   effects.holdUnknown = true;
@@ -1016,9 +1029,157 @@ it("does not inject settings into a retired provider or a replacement owner", as
       domain: "example.test",
       selectedRoots: [svc],
       serviceConfigs: [],
-      serviceSecrets: [],
+      serviceSecrets: services.readAppliedConfiguration(infra).serviceSecrets,
     };
+    expect(input.serviceSecrets.find((s) => s.serviceId === svc)?.values.TOKEN).toBe(
+      "private-test-value",
+    );
     overlayHostValues(infra, input, inventory);
-    expect(input.serviceSecrets).toEqual([]);
+    expect(input.serviceSecrets.find((s) => s.serviceId === svc)?.values.TOKEN).toBeUndefined();
   }
+}, 60000);
+
+it("never delivers a dormant generated secret to SQL or to another source", async () => {
+  const change = (mode: "generate" | "mixed" | "foreign" | "ordinary") => {
+    const review = vi.mocked(reviewHostExtension).getMockImplementation();
+    if (!review) throw Error();
+    vi.mocked(reviewHostExtension).mockImplementationOnce(async (...args) => {
+      const result = await review(...args);
+      const entry = result.resolved.manifest.config?.find((c) => c.key === "token");
+      if (!entry) throw Error();
+      entry.generated = mode !== "ordinary";
+      if (mode === "foreign")
+        result.resolved.sourceUrl = "https://other.example.test/extension.json";
+      if (mode === "mixed" || mode === "ordinary")
+        entry.targets.push({ component: `integration:${client}`, key: "password" });
+      return result;
+    });
+  };
+  change("generate");
+  await executeExtensionChange(install);
+  await offer("2.0.0");
+  change("ordinary");
+  await executeExtensionChange(update);
+  expect(read()?.next.dormantGenerated).toEqual(["token"]);
+  const prior = read();
+  if (!prior) throw Error();
+  expect(services.readExtensionValues(infra, prior.next).some((v) => v.key === "token")).toBe(
+    false,
+  );
+  expect(services.readExtensionValues(infra, prior.next, true)).toContainEqual(
+    expect.objectContaining({ key: "token", dormant: true }),
+  );
+  await offer("3.0.0");
+  change("foreign");
+  await expect(executeExtensionChange(update)).rejects.toThrow(/another source/);
+  change("mixed");
+  await expect(executeExtensionChange(update)).rejects.toThrow(/dormant/);
+  expect(read()).toEqual(prior);
+}, 60000);
+
+it("takes over a denied update's fence and refreshes the last settled consumer", async () => {
+  await executeExtensionChange(install);
+  const baseline = services.currentConfigurationGeneration(infra);
+  await offer("2.0.0");
+  vi.mocked(sendHostExtension).mockRejectedValueOnce(Error("offline"));
+  await expect(executeExtensionChange(update)).rejects.toThrow(/offline/);
+  const record = read();
+  if (!record?.pending || !baseline) throw Error();
+  record.pending.consumers = ["data-manager"];
+  services.writeExtensionRecord(infra, record);
+  vi.spyOn(services, "configurationImageReference").mockReturnValue("local:1");
+  const pins = vi.spyOn(services, "readGenerationImageIds").mockReturnValue({});
+  await expect(recover()).rejects.toThrow(/Consumer image/);
+  expect(effects.prepare).not.toHaveBeenCalled();
+  pins.mockImplementation(
+    (_infra, rev): Record<string, string> => (rev === baseline ? { "data-manager": "image" } : {}),
+  );
+  let live = baseline;
+  effects.consumers.mockImplementation(() => [
+    { serviceId: "data-manager", imageId: "image", state: "running", revisionId: live },
+  ]);
+  effects.recreate.mockRejectedValueOnce(killed()).mockImplementation(async ({ revisionId }) => {
+    live = revisionId;
+  });
+  await expect(recover()).rejects.toThrow(/control resolve/);
+  expect(read()?.pending?.fence?.phase).toBe("prepared");
+  vi.mocked(sendHostExtension).mockRejectedValueOnce(Error("denied"));
+  await expect(recover()).rejects.toThrow(/denied.*disable/);
+  await executeExtensionChange({ id, action: "disable" });
+  expect(effects.settle).toHaveBeenCalledWith(expect.objectContaining({ outcome: "contained" }));
+  expect(live).toBe(services.currentConfigurationGeneration(infra));
+  expect(read()?.pending).toBeNull();
+}, 60000);
+
+it("rejects a selection edit between inspection and intent publication", async () => {
+  const write = services.withConfigurationGenerationWriter;
+  vi.spyOn(services, "withConfigurationGenerationWriter").mockImplementationOnce((...args) => {
+    services.writeServiceSelectionFile(infra, ["other"]);
+    return write(...args);
+  });
+  await expect(executeExtensionChange(install)).rejects.toThrow(/selection/);
+  expect(services.readDesiredSelection(infra).roots).toEqual(["other"]);
+  expect(read()).toBeNull();
+});
+
+it("forces recreation for unchanged service images and rotated secret mount contents", async () => {
+  await executeExtensionChange({ ...install, setFile: [`token=${secret}`] });
+  const review = vi.mocked(reviewHostExtension).getMockImplementation();
+  if (!review) throw Error();
+  const prior = await review({ id }, true);
+  await offer("2.0.0");
+  const updated = vi.mocked(reviewHostExtension).getMockImplementation();
+  if (!updated) throw Error();
+  vi.mocked(reviewHostExtension).mockImplementationOnce(async (...args) => {
+    const result = await updated(...args);
+    result.resolved.manifest.services = prior.resolved.manifest.services;
+    result.inspections.repositories = prior.inspections.repositories;
+    result.inspected = prior.inspected;
+    return result;
+  });
+  await executeExtensionChange(update);
+  expect(effects.up.mock.lastCall?.[0]).toContain("--force-recreate");
+  writeFileSync(secret, "rotated");
+  await executeExtensionChange({ id, action: "settings", setFile: [`token=${secret}`] });
+  expect(effects.up.mock.lastCall?.[0]).toContain("--force-recreate");
+  expect(
+    services.readAppliedConfiguration(infra).serviceSecrets.find((s) => s.serviceId === svc)?.values
+      .TOKEN,
+  ).toBe("rotated");
+}, 60000);
+
+it("stops a published purge before deleting a replacement or a newly admitted name", async () => {
+  await executeExtensionChange(install);
+  await executeExtensionChange({ id, action: "remove" });
+  let created = "original";
+  let listed = "sample-data";
+  const labels = JSON.stringify({
+    [services.EXTENSION_LABEL]: id,
+    "com.docker.compose.project": services.STACK_PROJECT,
+  });
+  effects.docker.mockImplementation(async (_file, args: string[]) => ({
+    stdout:
+      args[0] === "volume" && args[1] === "ls"
+        ? listed
+        : args[1] === "inspect"
+          ? args[3]?.includes("CreatedAt")
+            ? created + " " + labels
+            : labels
+          : "",
+    stderr: "",
+    exitCode: 0,
+  }));
+  const call = vi.mocked(sendHostExtension).getMockImplementation();
+  if (!call) throw Error();
+  vi.mocked(sendHostExtension).mockImplementationOnce(call).mockRejectedValueOnce(killed());
+  await expect(executeExtensionChange({ id, action: "purge", confirmed: true })).rejects.toThrow(
+    /control resolve/,
+  );
+  listed += "\nlate-data";
+  await expect(recover()).rejects.toThrow(/owner/);
+  listed = "sample-data";
+  created = "replacement";
+  await expect(recover()).rejects.toThrow(/Purge resource changed/);
+  expect(effects.docker.mock.calls.some(([, args]) => args[1] === "rm")).toBe(false);
+  expect(read()?.pending?.action).toBe("purge");
 }, 60000);

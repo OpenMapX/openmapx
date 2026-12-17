@@ -963,6 +963,7 @@ function extensionBackupOptions(extensionId: string, ids: string[], rootDir?: st
 export async function prepareExtensionBackup(
   record: coreServices.ExtensionRecord,
   registry: InstanceType<typeof ServiceRegistry>,
+  publishIntent?: () => Promise<void>,
 ) {
   const { pending, id } = record;
   if (pending?.action !== "update" || pending.phase !== "prepared" || pending.backup)
@@ -977,7 +978,8 @@ export async function prepareExtensionBackup(
     held?.targets.includes(service),
   );
   pending.backup = { name: options.name, services, complete: false };
-  coreServices.writeExtensionRecord(infraDir, record);
+  if (publishIntent) await publishIntent();
+  else coreServices.writeExtensionRecord(infraDir, record);
   await createBackup({ ...options, underExtensionLease: true });
   pending.backup.complete = true;
   coreServices.writeExtensionRecord(infraDir, record);

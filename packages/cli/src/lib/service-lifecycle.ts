@@ -644,6 +644,7 @@ export async function leasedServiceStart(
     action: "start" | "update";
     noDeps?: boolean;
     beforeDependencies?: (ids: string[]) => void;
+    forceRecreate?: boolean;
   },
   deadlineAt: () => number,
   beforeDockerEffect: (revision: string, conflict: string, signal?: AbortSignal) => Promise<void>,
@@ -742,7 +743,11 @@ export async function leasedServiceStart(
     const code = await dockerComposeStream([
       "up",
       "-d",
-      ...(ids.includes("data-manager") ? ["--no-recreate"] : []),
+      ...(ids.includes("data-manager")
+        ? ["--no-recreate"]
+        : options.forceRecreate
+          ? ["--force-recreate"]
+          : []),
       "--no-deps",
       ...ids,
     ]);

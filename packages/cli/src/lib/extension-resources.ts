@@ -10,6 +10,13 @@ type ExecFile = (
   options: { signal: AbortSignal; timeout: number; maxBuffer: number },
 ) => Promise<{ stdout: string; stderr: string }>;
 
+type Removal = {
+  extensionId: string;
+  keep?: readonly string[];
+  checkOnly?: boolean;
+  verify?: (key: string, identity: string) => void;
+};
+
 export interface ExtensionResourcesOptions {
   infraDir?: string;
   execFile: ExecFile;
@@ -198,10 +205,7 @@ export function createExtensionResources(options: ExtensionResourcesOptions) {
     foreign: await foreignVolumes(operation.extensionId, operation.volumes ?? [], signal),
   });
 
-  const removeVolumes = async (
-    operation: { extensionId: string; keep?: readonly string[]; checkOnly?: boolean },
-    signal: AbortSignal,
-  ) => {
+  const removeVolumes = async (operation: Removal, signal: AbortSignal) => {
     const result = {
       removed: [] as string[],
       inUse: [] as string[],
@@ -239,7 +243,7 @@ export function createExtensionResources(options: ExtensionResourcesOptions) {
         if (!DOCKER_OBJECT_NAME.test(name)) throw new Error("Invalid recorded mount");
         if (!existing.has(name)) {
           if (
-            operation.checkOnly &&
+            (operation.checkOnly || operation.verify) &&
             lines(await docker(["volume", "ls", "--format", "{{.Name}}"], signal)).includes(name)
           )
             throw Error("A recorded mount was replaced");
@@ -264,7 +268,8 @@ export function createExtensionResources(options: ExtensionResourcesOptions) {
           continue;
         }
         if (anonymous(labels)) names.add(name);
-        else if (operation.checkOnly) throw Error("A recorded mount was replaced");
+        else if (operation.checkOnly || operation.verify)
+          throw Error("A recorded mount was replaced");
       }
     }
     for (const name of names) {
@@ -275,13 +280,25 @@ export function createExtensionResources(options: ExtensionResourcesOptions) {
           (volume) => name === `${services.STACK_PROJECT}_${volume}` || owned.get(name) === volume,
         )
       ) {
+        if (operation.verify) throw Error("A volume belongs to the platform");
         result.platformOwned.push(name);
         continue;
       }
       const users = lines(await docker(["ps", "-a", "--filter", `volume=${name}`, "-q"], signal));
       if (users.length > 0) {
+        if (operation.verify) throw Error("An extension volume is still attached");
         result.inUse.push(name);
         continue;
+      }
+      if (operation.verify) {
+        const identity = (
+          await docker(
+            ["volume", "inspect", "--format", "{{.CreatedAt}} {{json .Labels}}", name],
+            signal,
+          )
+        ).trim();
+        if (!identity) throw Error("Unidentified extension volume");
+        operation.verify("volume:" + name, services.sha256Hex(Buffer.from(identity)));
       }
       if (operation.checkOnly) continue;
       await docker(["volume", "rm", name], signal, DOCKER_REMOVE_TIMEOUT_MS);
@@ -291,10 +308,7 @@ export function createExtensionResources(options: ExtensionResourcesOptions) {
     return result;
   };
 
-  const removeNetworks = async (
-    operation: { extensionId: string; keep?: readonly string[]; checkOnly?: boolean },
-    signal: AbortSignal,
-  ) => {
+  const removeNetworks = async (operation: Removal, signal: AbortSignal) => {
     const result = { removed: [] as string[], inUse: [] as string[] };
     for (const name of await labelled("network", operation.extensionId, signal)) {
       if (operation.keep?.includes(name)) continue;
@@ -307,12 +321,21 @@ export function createExtensionResources(options: ExtensionResourcesOptions) {
         .trim()
         .split(/ (?=\d+$)/);
       if (!ownedLabels(labels, operation.extensionId) || !/^\d+$/.test(containers)) {
-        if (operation.checkOnly) throw Error("An extension network was replaced");
+        if (operation.checkOnly || operation.verify)
+          throw Error("An extension network was replaced");
         continue;
       }
       if (Number(containers) > 0) {
+        if (operation.verify) throw Error("An extension network is still attached");
         result.inUse.push(name);
         continue;
+      }
+      if (operation.verify) {
+        const identity = (
+          await docker(["network", "inspect", "--format", "{{.Id}}", name], signal)
+        ).trim();
+        if (!identity) throw Error("Unidentified extension network");
+        operation.verify("network:" + name, services.sha256Hex(Buffer.from(identity)));
       }
       if (operation.checkOnly) continue;
       await docker(["network", "rm", name], signal, DOCKER_REMOVE_TIMEOUT_MS);

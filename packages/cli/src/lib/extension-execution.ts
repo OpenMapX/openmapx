@@ -15,6 +15,7 @@ import {
   assertRecoveryBase,
   loadedRegistry,
   refreshConsumers,
+  releaseSupersededFence,
   renderExtension,
   repairOwnedServices,
   restoreRuntime,
@@ -38,9 +39,7 @@ const serviceIds = (decision?: services.ExtensionDecision | null) =>
 function guidance(id: string, pending: Intent["pending"], error: unknown, undone = false) {
   const unknown = hostEffectUnreported(error);
   const disable =
-    pending.phase === "published" &&
-    !pending.fence &&
-    ["install", "update", "enable"].includes(pending.action);
+    pending.phase === "published" && ["install", "update", "enable"].includes(pending.action);
   const instruction = unknown
     ? "Inspect the containers and run openmapx control resolve before recovery."
     : undone
@@ -69,16 +68,16 @@ function stable(infra: string, next: services.ExtensionDecision) {
 function keepGenerated(infra: string, record: Intent, previous: services.ExtensionDecision) {
   if (!record.pending.revision || !["update", "install"].includes(record.pending.action))
     return previous;
-  const prior = services.readExtensionValues(infra, previous);
+  const prior = services.readExtensionValues(infra, previous, true);
   const added = services
     .readExtensionValues(infra, record.next)
     .filter(
       (item) =>
         "sealed" in item &&
         record.next.manifest.config?.some((c) => c.key === item.key && c.generated) &&
-        !prior.some((v) => v.key === item.key) &&
-        !previous.manifest.config?.some((c) => c.key === item.key),
-    );
+        !prior.some((v) => v.key === item.key && "sealed" in v),
+    )
+    .map((v) => ({ ...v, dormant: true as const }));
   if (!added.length) return previous;
   const dormantGenerated = [...(previous.dormantGenerated ?? []), ...added.map((v) => v.key)];
   const settingsRef = transaction();
@@ -102,7 +101,7 @@ async function reconcile(infra: string, { next, id, pending }: Intent) {
 }
 async function undo(infra: string, record: Intent, signal: AbortSignal) {
   const { id, previous, pending } = record;
-  assertRecoveryBase(record);
+  if (pending.revision) assertRecoveryBase(record);
   if (await recoverExtensionBackup(id)) {
     services.sweepExtensionValues(infra, id);
     return;
@@ -142,6 +141,8 @@ async function finish(infra: string, record: Intent, signal: AbortSignal, replay
     services.deleteExtensionRecord(infra, id, pending.transactionId);
     return;
   }
+  if (pending.superseded && pending.fence && !pending.revision)
+    await releaseSupersededFence(record);
   if (pending.fence) {
     // All child settlements and hardlinks precede the fence. Repeating them
     // while Data Manager is excluded can block the very recovery we need.
@@ -207,6 +208,8 @@ async function begin(
   const prior = old?.next;
   const store = extensionComponents(infra, signal);
   const registry = await loadedRegistry();
+  const revisionBefore = services.currentConfigurationGeneration(infra);
+  if (!revisionBefore) throw Error("An applied configuration is required");
   const selectionBefore = services.readDesiredSelection(infra);
   selectedRootsForEdit();
   applyServiceSelection(registry);
@@ -260,8 +263,6 @@ async function begin(
     )
       throw Error("Retained claims changed");
   }
-  const revisionBefore = services.currentConfigurationGeneration(infra);
-  if (!revisionBefore) throw Error("An applied configuration is required");
   const runningBefore = [...(await listRunningServices(ctxFromRepo()))];
   const addedRoots = (next.manifest.services ?? [])
     .filter(
@@ -288,15 +289,44 @@ async function begin(
       roles: review?.preview.databaseRoles.map((r) => r.name) ?? [],
     },
   };
+  // Both teardown and a disable superseding a denied activation need a
+  // settled consumer image. A missing pin is repairable before publication.
+  if (action !== "purge" && (prior?.manifest.services?.length || next.manifest.services?.length)) {
+    const baseline = old?.pending?.revisionBefore ?? revisionBefore;
+    const images = services.readGenerationImageIds(infra, baseline);
+    if (
+      Object.keys(services.PLATFORM_CAPABILITY_CONSUMERS).some(
+        (consumer) =>
+          (runningBefore.includes(consumer) || old?.pending?.consumers?.includes(consumer)) &&
+          !images[consumer],
+      )
+    )
+      throw Error("Render the missing consumer image before changing the extension");
+  }
+  if (action === "purge")
+    record.pending.resourcesBefore.purgeInventory = await store.purgeInventory(next);
   if (action === "remove") next.retainedVolumes = record.pending.resourcesBefore.volumes;
   if (old?.pending) {
     record.previous = old.previous;
     record.pending.superseded = old.next.transactionId;
     record.pending.deltaRef = old.pending.deltaRef;
+    record.pending.backup = old.pending.backup;
+    record.pending.consumerBaseline = old.pending.revisionBefore;
+    record.pending.supersededConsumers = old.pending.consumers;
+    record.pending.fence = old.pending.fence;
   }
+  const publishIntent = () =>
+    services.withConfigurationGenerationWriter(
+      infra,
+      async () => {
+        assertRecoveryBase(record);
+        services.writeExtensionRecord(infra, record);
+      },
+      signal,
+    );
   if (action === "disable" || action === "remove" || action === "purge") {
     record.pending.phase = "published";
-    services.writeExtensionRecord(infra, record);
+    await publishIntent();
   } else {
     if (action === "install" || action === "update" || action === "settings")
       await stageHostValues(
@@ -307,8 +337,8 @@ async function begin(
         review?.transfers,
         review?.schemas ?? priorChildren?.schemas,
       );
-    if (action === "update") await prepareExtensionBackup(record, registry);
-    else services.writeExtensionRecord(infra, record);
+    if (action === "update") await prepareExtensionBackup(record, registry, publishIntent);
+    else await publishIntent();
     if (review) {
       await store.publish(record);
       await store.provision(id);
@@ -378,8 +408,7 @@ export async function executeExtensionChange(
           !replay &&
           (action !== "disable" ||
             pending.phase !== "published" ||
-            !["install", "update", "enable"].includes(pending.action) ||
-            pending.fence)
+            !["install", "update", "enable"].includes(pending.action))
         )
           throw Error("Recover the pending extension first");
         try {

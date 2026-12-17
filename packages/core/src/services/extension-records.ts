@@ -77,6 +77,11 @@ const recordSchema = z
         deltaRef: transactionId.optional(),
         superseded: transactionId.optional(),
         consumers: ids.optional(),
+        consumerBaseline: z
+          .string()
+          .regex(/^cfg1_[A-Za-z0-9_-]{43}$/)
+          .optional(),
+        supersededConsumers: ids.optional(),
         changedServices: ids.optional(),
         dependencies: ids.optional(),
         fence: z
@@ -95,6 +100,9 @@ const recordSchema = z
           })
           .optional(),
         resourcesBefore: z.strictObject({
+          purgeInventory: z
+            .record(z.string().max(280), z.union([digest, z.literal("absent")]))
+            .optional(),
           volumes: names,
           networks: names,
           roles: names,
@@ -118,7 +126,8 @@ const recordSchema = z
       return false;
     if (
       pending.backup &&
-      (pending.action !== "update" || (!pending.backup.complete && pending.phase !== "prepared"))
+      ((pending.action !== "update" && !(pending.superseded && pending.backup.complete)) ||
+        (!pending.backup.complete && pending.phase !== "prepared"))
     )
       return false;
     if (
@@ -176,8 +185,19 @@ export function writeExtensionRecord(infraDir: string, record: ExtensionRecord) 
   if (value.pending?.phase !== "prepared" && value.next.state !== "retained") {
     const keys = hostOnlyGeneratedKeys(value);
     if (keys.length) {
-      const saved = readExtensionValues(infraDir, value.next);
-      if (keys.some((key) => !saved.some((item) => item.key === key && "sealed" in item)))
+      const saved = readExtensionValues(infraDir, value.next, true);
+      if (
+        keys.some(
+          (key) =>
+            !saved.some(
+              (item) =>
+                item.key === key &&
+                "sealed" in item &&
+                (!("dormant" in item) ||
+                  !value.next.manifest.config?.some((c) => c.key === key && c.generated)),
+            ),
+        )
+      )
         throw new Error("Missing private copy of a generated extension setting");
     }
   }
@@ -261,24 +281,32 @@ export function hostOnlyGeneratedKeys({ previous, next }: ExtensionRecord) {
     .map((entry) => entry.key);
 }
 
+// Dormant secrets stay in the same private transaction, even if a later
+// manifest uses the name for an unrelated active setting.
+const privateValues = z
+  .array(z.union([values.element, values.element.options[1].extend({ dormant: z.literal(true) })]))
+  .max(512);
+
 function checkedValues(
   manifest: ExtensionDecision["manifest"],
   input: unknown,
   dormant: readonly string[] = [],
 ) {
-  const parsed = values.parse(input);
+  const parsed = privateValues.parse(input);
   const keys = new Set<string>();
   for (const item of parsed) {
     const definition = manifest.config?.find((entry) => entry.key === item.key);
     const sealed = "sealed" in item;
+    const hidden = "dormant" in item;
+    const slot = hidden ? `dormant:${item.key}` : item.key;
     if (
-      keys.has(item.key) ||
-      (definition
-        ? (definition.secret === true) !== sealed
-        : !sealed || !dormant.includes(item.key))
+      keys.has(slot) ||
+      (hidden
+        ? !dormant.includes(item.key)
+        : !definition || (definition.secret === true) !== sealed)
     )
       throw new Error("Extension settings do not match the manifest");
-    keys.add(item.key);
+    keys.add(slot);
   }
   return parsed;
 }
@@ -287,7 +315,7 @@ export function writeExtensionValues(
   infraDir: string,
   manifest: ExtensionDecision["manifest"],
   ref: string,
-  input: z.infer<typeof values>,
+  input: z.infer<typeof privateValues>,
   dormant?: readonly string[],
 ) {
   const path = privatePath(infraDir, manifest.id, ref);
@@ -303,6 +331,7 @@ export function writeExtensionValues(
 export function readExtensionValues(
   infraDir: string,
   { manifest, settingsRef, dormantGenerated }: ExtensionDecision,
+  includeDormant = false,
 ) {
   if (!settingsRef) return [];
   const path = privatePath(infraDir, manifest.id, settingsRef);
@@ -310,7 +339,9 @@ export function readExtensionValues(
   assertOwnDirectory(dirname(path), process.geteuid?.() ?? 0);
   const bytes = readOwnedStateFile(path, maxBytes, () => true);
   if (!bytes) throw new Error("Missing private extension settings");
-  return checkedValues(manifest, JSON.parse(bytes.toString("utf8")), dormantGenerated);
+  return checkedValues(manifest, JSON.parse(bytes.toString("utf8")), dormantGenerated).filter(
+    (item) => includeDormant || !("dormant" in item),
+  );
 }
 
 export function extensionSettingsEntry(infraDir: string) {
@@ -319,7 +350,7 @@ export function extensionSettingsEntry(infraDir: string) {
     .map((x) => ({
       id: x.manifest.id,
       ref: x.settingsRef,
-      values: readExtensionValues(infraDir, x),
+      values: readExtensionValues(infraDir, x, true),
     }));
   if (!rows.length) return null;
   const bytes = Buffer.from(JSON.stringify(rows));
@@ -333,7 +364,7 @@ export function restoreExtensionValues(
   const entry = entries.get(EXTENSION_SETTINGS_KIT_PATH);
   const rows = entry
     ? z
-        .array(z.strictObject({ id: componentIdSchema, ref: transactionId, values }))
+        .array(z.strictObject({ id: componentIdSchema, ref: transactionId, values: privateValues }))
         .max(512)
         .parse(JSON.parse(entry.bytes.toString("utf8")))
     : [];

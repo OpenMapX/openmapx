@@ -27,16 +27,16 @@ export function overlayHostValues(
     for (const entry of manifest.config ?? []) {
       const value = values.find((v) => v.key === entry.key);
       for (const { serviceId, key } of services.settingServiceTargets(manifest.id, entry.targets)) {
+        const plain = configs.get(serviceId);
+        const secret = secrets.get(serviceId);
+        if (plain) delete plain[key];
+        if (secret) delete secret[key];
         const service = loaded.find((s) => s.manifest.id === serviceId);
         const consumer = Object.hasOwn(services.PLATFORM_CAPABILITY_CONSUMERS, serviceId);
         if (!service || (consumer ? !service.isBuiltIn : service.extension?.id !== manifest.id))
           continue;
         if (env[services.serviceConfigEnvName(serviceId, key)] !== undefined)
           throw Error("A managed extension setting has an environment override");
-        const plain = configs.get(serviceId);
-        const secret = secrets.get(serviceId);
-        if (plain) delete plain[key];
-        if (secret) delete secret[key];
         if (!value) continue;
         if (
           consumer &&
@@ -79,10 +79,9 @@ export function overlayHostValues(
     if (record.pending && record.pending.transactionId !== transactionId)
       throw Error("Recover the pending extension change before rendering");
     if (record.previous) project(record.previous, []);
-    if (record.next.state !== "retained")
-      project(
-        record.next,
-        record.next.state === "enabled" ? services.readExtensionValues(infra, record.next) : [],
-      );
+    project(
+      record.next,
+      record.next.state === "enabled" ? services.readExtensionValues(infra, record.next) : [],
+    );
   }
 }

@@ -1041,11 +1041,17 @@ describe("host extension recovery", () => {
     expect(() => writeExtensionValues(infra, manifest, ref, [{ key: "label", sealed }])).toThrow(
       /manifest/,
     );
-    writeExtensionValues(infra, manifest, ref, values);
+    const hidden = {
+      key: "mixed",
+      dormant: true as const,
+      sealed: { ...sealed, ciphertext: "dormant" },
+    };
+    const next = { ...parent.next, dormantGenerated: ["mixed"] };
+    writeExtensionValues(infra, manifest, ref, [...values, hidden], next.dormantGenerated);
     writeExtensionValues(infra, manifest, ref.replaceAll("a", "b"), [
       { key: "label", value: "staged" },
     ]);
-    writeExtensionRecord(infra, parent);
+    writeExtensionRecord(infra, { ...parent, next });
     await writeExtensionState(infra, join(tmp, "state.gz"), archive);
     await writeRecoveryKit(infra, join(tmp, "kit.tar"));
     const kit = await readRecoveryKit(join(tmp, "kit.tar"));
@@ -1053,7 +1059,7 @@ describe("host extension recovery", () => {
     expect(kit.entries.get("extension-settings.json")?.bytes.toString()).not.toContain("staged");
     const restored = join(tmp, "fresh");
     await restoreExtensionState(restored, join(tmp, "state.gz"));
-    expect(stableExtensionRecords(restored)).toEqual([parent.next]);
+    expect(stableExtensionRecords(restored)).toEqual([next]);
     expect(() => readExtensionValues(restored, parent.next)).toThrow();
     expect(() => restoreExtensionValues(restored, new Map())).toThrow(/do not match/);
     expect(() =>
@@ -1073,7 +1079,8 @@ describe("host extension recovery", () => {
     ).toThrow(/manifest/);
     restoreExtensionValues(restored, kit.entries);
     restoreExtensionValues(restored, kit.entries);
-    expect(readExtensionValues(restored, parent.next)).toEqual(values);
+    expect(readExtensionValues(restored, next)).toEqual(values);
+    expect(readExtensionValues(restored, next, true)).toEqual([...values, hidden]);
   });
   it("allows settings to change only the transaction and private reference", async () => {
     const infra = await infraWithKeysJournalAndGeneration();

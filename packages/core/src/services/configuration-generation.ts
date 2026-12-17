@@ -2221,6 +2221,8 @@ export async function makeGenerationCurrent(
     expectedCurrentRevisionId?: string | null;
     /** Preserve separately saved roots while repairing a switch under an existing writer. */
     desiredSelection?: DesiredSelection;
+    /** Complete the post-pointer work for the interrupted extension switch only. */
+    finishStack?: Pick<CommitConfigurationOptions, "services" | "releaseServiceFiles">;
     writer?: ConfigurationGenerationWriter;
     env?: Readonly<Record<string, string | undefined>>;
   } = {},
@@ -2268,7 +2270,38 @@ export async function makeGenerationCurrent(
       { revisionId, ...readAppliedComposeSelection(infraDir, revisionId) },
       options.env,
     );
-    if (dynamic)
+    if (options.finishStack && dynamic) {
+      const input = readGenerationConfiguration(infraDir, revisionId);
+      const release =
+        options.finishStack.releaseServiceFiles ??
+        releaseServiceFiles(options.finishStack.services);
+      const { serviceFiles, overrides, resolved, rendered } = renderConfiguration({
+        infraDir,
+        services: options.finishStack.services,
+        input,
+        release: input.release,
+        releaseServiceFiles: release,
+        allowMissingSelected: options.desiredSelection?.source === "default",
+      });
+      const expected = readOwnGenerationFile(
+        join(dirname(configurationGenerationComposeFile(infraDir, revisionId)), OVERRIDE_INPUTS),
+        [0o400n, 0o600n],
+      );
+      if (
+        serializeOverrideInputs(serviceFiles, overrides, new Set(resolved.enabledIdsOrdered)) !==
+        expected
+      )
+        throw Error("Service overrides changed since the extension generation was committed");
+      staleOverrides(infraDir, overrides, { record: true });
+      const problems = writeStackFiles(
+        infraDir,
+        resolved.enabled,
+        dynamic.routes.toString("utf8"),
+        serviceFiles,
+        rendered.writableBindDirs ?? [],
+      );
+      if (problems.length) throw Error(problems.join("\n"));
+    } else if (dynamic)
       writeTraefikDynamicDirectory(infraDir, dynamic.files, dynamic.routes, operatorDynamic);
     return { previousRevisionId, routesRestored: dynamic !== null };
   };

@@ -12,6 +12,10 @@
 #       and nothing was changed; "elsewhere" means the role still owns or
 #       holds something in another database (a database a restore kept, say),
 #       which no command run in this database can drop, and nothing was changed
+#   openmapx-extension-roles inspect-removal <role> <extensionId>
+#       stdout: inventory digest | absent | foreign | invalid | busy | elsewhere
+#   openmapx-extension-roles remove-recorded <role> <extensionId> <digest|absent>
+#       as remove, refusing a changed role or set of schemas
 #   openmapx-extension-roles inspect <role>
 #       stdout line 1: absent | untagged | tagged | invalid
 #       after "tagged", line 2 is the tag
@@ -192,7 +196,14 @@ SQL
 }
 
 remove() {
-  [ "$#" -eq 2 ] || answer invalid
+  local expected=""
+  case "$verb" in
+    inspect-removal) [ "$#" -eq 2 ] || answer invalid; expected=inspect ;;
+    remove-recorded) [ "$#" -eq 3 ] || answer invalid
+      [[ $3 =~ ^[0-9a-f]{64}$ || $3 = absent ]] || answer invalid
+      expected="$3" ;;
+    *) [ "$#" -eq 2 ] || answer invalid ;;
+  esac
   local role="$1" extension="$2"
   valid_role "$role" || answer invalid
   valid_extension_id "$extension" || answer invalid
@@ -222,8 +233,18 @@ remove() {
   errors="$(mktemp)"
   # shellcheck disable=SC2064 # the path is fixed now, on purpose
   trap "rm -f '$errors'" EXIT
-  output="$(run_psql "$deadline" "$lock_wait" -v ext_role="$role" -v ext_id="$extension" 2>"$errors" <<'SQL'
+  output="$(run_psql "$deadline" "$lock_wait" -v ext_role="$role" -v ext_id="$extension" -v expected="$expected" 2>"$errors" <<'SQL'
 \set VERBOSITY sqlstate
+-- Pin the role, its tag and its owned schemas across a host purge retry.
+WITH ownership AS (
+  SELECT r.oid, pg_catalog.shobj_description(r.oid, 'pg_authid') AS tag,
+    (SELECT jsonb_agg(jsonb_build_array(n.oid,n.nspname) ORDER BY n.oid)
+       FROM pg_catalog.pg_namespace n WHERE n.nspowner = r.oid) AS schemas
+    FROM pg_catalog.pg_roles r WHERE r.rolname = :'ext_role'
+), inventory AS (
+  SELECT *, encode(sha256(convert_to(jsonb_build_array(oid,tag,schemas)::text,'UTF8')),'hex') AS identity
+  FROM ownership
+)
 SELECT CASE
     WHEN r.oid IS NULL THEN 'absent'
     WHEN NOT starts_with(coalesce(pg_catalog.shobj_description(r.oid, 'pg_authid'), ''),
@@ -234,9 +255,15 @@ SELECT CASE
         AND (d.dbid NOT IN (0, (SELECT oid FROM pg_catalog.pg_database
                                 WHERE datname = current_database()))
           OR (d.dbid = 0 AND d.deptype = 'o'))) THEN 'elsewhere'
+    WHEN :'expected' <> '' AND EXISTS (
+      SELECT FROM pg_catalog.pg_namespace n
+      WHERE (n.nspowner = r.oid) <> (n.nspname = ANY(string_to_array(split_part(r.tag,';schemas=',2),',')))
+    ) THEN 'foreign'
+    WHEN :'expected' = 'inspect' THEN r.identity
+    WHEN :'expected' <> '' AND :'expected' <> r.identity THEN 'invalid'
     ELSE 'removed'
   END AS ext_verdict
-  FROM (VALUES (1)) AS one LEFT JOIN pg_catalog.pg_roles r ON r.rolname = :'ext_role'
+  FROM (VALUES (1)) AS one LEFT JOIN inventory r ON true
 \gset
 \echo :ext_verdict
 SELECT :'ext_verdict' = 'removed' AS ext_proceed
@@ -334,7 +361,7 @@ verb="$1"
 shift
 case "$verb" in
   provision) provision "$@" ;;
-  remove) remove "$@" ;;
+  remove | inspect-removal | remove-recorded) remove "$@" ;;
   inspect) inspect "$@" ;;
   inspect-schema | remove-schema) schema "$verb" "$@" ;;
   *) answer invalid ;;

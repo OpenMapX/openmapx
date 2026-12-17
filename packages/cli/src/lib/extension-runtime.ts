@@ -9,6 +9,7 @@ import { hostConvergeEffects as effects, waitForRecreatedService } from "./host-
 import { currentHostLease } from "./host-effect";
 import { repoPaths } from "./paths";
 import { releaseDataAdmission } from "./release-data-admission";
+import { selectedReleaseServiceFiles } from "./release-service-files";
 import { leasedServiceStart } from "./service-lifecycle";
 import {
   applyServiceSelection,
@@ -67,7 +68,14 @@ export async function renderExtension(record: Intent, signal: AbortSignal) {
         services.currentConfigurationGeneration(infraDir) === pending.revision
       ) {
         if (!equal(live, roots)) throw changed();
+        const selected = await selectedReleaseServiceFiles(
+          services.readGenerationConfiguration(infraDir, pending.revision).release,
+        );
         await services.makeGenerationCurrent(infraDir, pending.revision, {
+          finishStack: {
+            services: registry.list(),
+            releaseServiceFiles: selected && selected !== "none" ? selected.files : undefined,
+          },
           writer,
           expectedCurrentRevisionId: pending.revision,
           desiredSelection: services.readDesiredSelection(infraDir),
@@ -93,12 +101,14 @@ export async function renderExtension(record: Intent, signal: AbortSignal) {
     signal,
   );
   if (pending.revisionBefore && pending.consumers === undefined) {
-    const before = pending.revisionBefore;
+    const before = pending.consumerBaseline ?? pending.revisionBefore;
     pending.consumers = Object.keys(services.PLATFORM_CAPABILITY_CONSUMERS).filter(
       (id) =>
-        pending.runningBefore.includes(id) &&
-        consumerInputs(infraDir, before, id) !== consumerInputs(infraDir, revision, id),
+        pending.supersededConsumers?.includes(id) ||
+        (pending.runningBefore.includes(id) &&
+          consumerInputs(infraDir, before, id) !== consumerInputs(infraDir, revision, id)),
     );
+    if (pending.phase === "prepared" && pending.consumers.length) await consumerImages(record);
     services.writeExtensionRecord(infraDir, record);
   }
   await effects.applyLinks(repoPaths().root, revision);
@@ -159,6 +169,7 @@ async function startAndWait(
       action: "start",
       // Rollback restores only services from the saved running set.
       noDeps: !intent,
+      forceRecreate: true,
       beforeDependencies:
         intent?.pending.phase === "prepared"
           ? (dependencies) => {
@@ -298,12 +309,59 @@ export async function repairOwnedServices(record: Intent, signal: AbortSignal) {
   );
 }
 
+/** A disable takes over the old fence before it changes the running services. */
+export async function releaseSupersededFence(record: Intent) {
+  const { pending } = record;
+  const { fence, superseded, revisionBefore } = pending;
+  if (!fence || !superseded || !revisionBefore) throw changed();
+  const { infraDir, root: rootDir } = repoPaths();
+  const updateId = fence.id;
+  if (fence.phase === "preparing") {
+    await releaseDataAdmission.settle({
+      rootDir,
+      updateId,
+      owner: fence.owner,
+      fromRevisionId: revisionBefore,
+      manifestDigest: services.sha256Hex(Buffer.from(superseded)),
+      outcome: "unused",
+    });
+  } else
+    await releaseDataAdmission.settle({
+      rootDir,
+      updateId,
+      outcome: fence.phase === "applied" ? "applied" : "contained",
+    });
+  delete pending.fence;
+  services.writeExtensionRecord(infraDir, record);
+}
+
+async function consumerImages({ pending }: Intent) {
+  const { infraDir } = repoPaths();
+  const { revision } = pending;
+  current(infraDir, revision);
+  const images = services.readGenerationImageIds(
+    infraDir,
+    pending.consumerBaseline ?? pending.revisionBefore ?? revision,
+  );
+  const compose = readFileSync(
+    services.configurationGenerationComposeFile(infraDir, revision),
+    "utf8",
+  );
+  for (const id of pending.consumers ?? []) {
+    const reference = services.configurationImageReference(compose, id);
+    if (!images[id] || (await effects.imageIdOf(reference)) !== images[id])
+      throw Error("Consumer image changed");
+  }
+  return images;
+}
+
 export async function refreshConsumers(record: Intent, signal: AbortSignal) {
   const { infraDir, root } = repoPaths();
   const { pending } = record;
   if (!pending.consumers?.length) return;
   const revision = pending.revision;
   current(infraDir, revision);
+  const images = await consumerImages(record);
   const lease = currentHostLease();
   if (!lease) throw changed();
   const manifestDigest = services.sha256Hex(Buffer.from(pending.transactionId));
@@ -340,20 +398,12 @@ export async function refreshConsumers(record: Intent, signal: AbortSignal) {
   else await releaseDataAdmission.settle({ rootDir: root, updateId, outcome: "applied" });
   for (const serviceId of pending.consumers) {
     current(infraDir, revision);
-    const reference = services.configurationImageReference(
-      readFileSync(services.configurationGenerationComposeFile(infraDir, revision), "utf8"),
-      serviceId,
-    );
-    const expected: string | undefined = services.readGenerationImageIds(
-      infraDir,
-      pending.revisionBefore ?? revision,
-    )[serviceId];
+    const expected: string | undefined = images[serviceId];
     const inventory = (await effects.inventory(infraDir)).filter((c) => c.serviceId === serviceId);
     if (
       !expected ||
       inventory.length > 1 ||
-      (inventory.length && inventory[0]?.imageId !== expected) ||
-      (await effects.imageIdOf(reference)) !== expected
+      (inventory.length && inventory[0]?.imageId !== expected)
     )
       throw Error("Consumer image changed");
     const stale =

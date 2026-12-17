@@ -284,6 +284,27 @@ export function extensionComponents(infraDir: string, signal: AbortSignal) {
     const result = await services.provisionExtensionDatabaseRoles(infraDir, id, roles);
     if (result.refused.length) throw Error("Database role ownership could not be established");
   }
+  async function purgeInventory(next: Decision, expected?: Record<string, string>) {
+    const id = next.manifest.id;
+    const seen: Record<string, string> = {};
+    const verify = (key: string, identity: string) => {
+      if (expected && expected[key] !== identity) throw Error("Purge resource changed: " + key);
+      seen[key] = identity;
+    };
+    const check = { extensionId: id, checkOnly: true, verify };
+    await resources.removeVolumes(check, signal);
+    await resources.removeNetworks(check, signal);
+    for (const claim of next.retainedClaims ?? []) {
+      if (claim.kind !== "database-role") continue;
+      const key = "role:" + claim.name;
+      const result = (await roles.run(["inspect-removal", claim.name, id])).trim();
+      if (result === "absent" && expected) continue;
+      if (result !== "absent" && !/^[0-9a-f]{64}$/.test(result)) throw mismatch();
+      verify(key, result);
+    }
+    return seen;
+  }
+
   async function dropResources({ id, pending, next }: Intent, undo: boolean) {
     const before = pending.resourcesBefore;
     if (
@@ -299,7 +320,12 @@ export function extensionComponents(infraDir: string, signal: AbortSignal) {
             !before.roles.includes(r) && existsSync(services.provisionedRoleStateFile(infraDir, r)),
         )
       : next.retainedClaims?.filter((c) => c.kind === "database-role").map((c) => c.name);
+    const inventory = before.purgeInventory;
+    const verify = (key: string, identity: string) => {
+      if (inventory?.[key] !== identity) throw Error("Purge resource changed: " + key);
+    };
     if (!undo) {
+      if (!inventory) throw mismatch();
       const existing = await baseline(id);
       for (const group of ["volume", "network"] as const) {
         const key = group === "volume" ? "volumes" : "networks";
@@ -318,31 +344,25 @@ export function extensionComponents(infraDir: string, signal: AbortSignal) {
       ]);
       if ((await stackContainers(infraDir)).some((c) => ids.has(c.serviceId)))
         throw Error("An extension container is still present");
-      const check = { extensionId: id, checkOnly: true };
-      const volumes = await resources.removeVolumes(check, signal);
-      if (
-        volumes.inUse.length ||
-        volumes.platformOwned.length ||
-        (await resources.removeNetworks(check, signal)).inUse.length
-      )
-        throw Error("An extension resource is still attached or reserved");
-      for (const name of names ?? []) {
-        const owner = services.parseRoleInspection(
-          await roles.run(["inspect", name], {
-            timeoutMs: services.EXTENSION_ROLE_PROVISION_TIMEOUT_MS,
-          }),
-        );
-        if (owner.state !== "absent" && (owner.state !== "tagged" || owner.extensionId !== id))
-          throw mismatch();
-      }
-      await removeNetworks(id);
+      await purgeInventory(next, inventory);
+      await resources.removeNetworks({ extensionId: id, verify }, signal);
     }
-    const removed = await services.removeExtensionDatabaseRoles(
-      infraDir,
-      { extensionId: id, roles: names ?? [] },
-      roles,
-    );
-    if (removed.refused.length) throw mismatch();
+    for (const role of names ?? []) {
+      const expected = inventory?.["role:" + role];
+      if (!undo && !expected) throw mismatch();
+      if (!undo) await purgeInventory(next, inventory);
+      const removed = await services.removeExtensionDatabaseRoles(
+        infraDir,
+        { extensionId: id, roles: [role] },
+        undo
+          ? roles
+          : {
+              run: (_args, options) =>
+                roles.run(["remove-recorded", role, id, expected ?? "absent"], options),
+            },
+      );
+      if (removed.refused.length) throw mismatch();
+    }
     if (undo && before.grants?.length) {
       for (const grant of before.newSchemaGrants ?? []) {
         for (const schema of grant.schemas) {
@@ -355,12 +375,14 @@ export function extensionComponents(infraDir: string, signal: AbortSignal) {
       if (restored.refused.length) throw mismatch();
     }
     if (undo && !pending.revision) return;
+    if (!undo) await purgeInventory(next, inventory);
     const result = await resources.removeVolumes(
-      { extensionId: id, ...(undo ? { keep: before.volumes } : {}) },
+      { extensionId: id, ...(undo ? { keep: before.volumes } : { verify }) },
       signal,
     );
     if (result.inUse.length || result.platformOwned.length) throw mismatch();
     if (undo) await removeNetworks(id, before.networks);
+    else if (Object.keys(await purgeInventory(next, inventory)).length) throw mismatch();
   }
   async function removeNetworks(id: string, keep: string[] = []) {
     if ((await resources.removeNetworks({ extensionId: id, keep }, signal)).inUse.length)
@@ -393,6 +415,7 @@ export function extensionComponents(infraDir: string, signal: AbortSignal) {
   }
   return {
     baseline,
+    purgeInventory,
     verify,
     publish,
     settle,

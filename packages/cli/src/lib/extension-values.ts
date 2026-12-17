@@ -33,9 +33,22 @@ export async function stageHostValues(
   refuseSecretsOnCommandLine({ settings: config }, collected);
   if (collected.fromStandardInput) await readSettingFromStandardInput(collected);
   const supplied = collected.settings ?? {};
-  const old = new Map(
-    (previous ? services.readExtensionValues(infra, previous) : []).map((v) => [v.key, v]),
-  );
+  const stored = previous ? services.readExtensionValues(infra, previous, true) : [];
+  const old = new Map(stored.filter((v) => !("dormant" in v)).map((v) => [v.key, v]));
+  const dormant = new Map<string, Extract<Values[number], { dormant: true }>>();
+  for (const item of stored) {
+    if (!("sealed" in item)) continue;
+    const generated = previous?.manifest.config?.some((e) => e.key === item.key && e.generated);
+    if (!("dormant" in item) && !generated) continue;
+    if (previous?.sourceUrl !== next.sourceUrl || previous?.catalogUrl !== next.catalogUrl)
+      throw Error("A generated extension setting belongs to another source");
+    const entry = config.find((e) => e.key === item.key);
+    if ("dormant" in item) dormant.set(item.key, item);
+    else if (!entry?.generated || !hostKey(entry)) {
+      dormant.set(item.key, { ...item, dormant: true });
+      old.delete(item.key);
+    }
+  }
   const manifests = new Map([...inspected].map(([id, s]) => [id, s.manifest]));
   const saved: Values = [],
     deltas: Values = [];
@@ -65,6 +78,13 @@ export async function stageHostValues(
     );
     let value = old.get(key) ?? transfers.find((v) => v.key === key);
     let text = Object.hasOwn(supplied, key) ? supplied[key] : undefined;
+    const hidden = dormant.get(key);
+    if (hidden && entry.generated) {
+      if (!host || integration)
+        throw Error("Cannot transfer a dormant generated secret to an integration");
+      value = { key, sealed: hidden.sealed };
+      dormant.delete(key);
+    }
     if (value && "sealed" in value !== !!entry.secret) value = undefined;
     if (!value && host && text === undefined) {
       if (entry.generated) text = randomBytes(services.GENERATED_SECRET_BYTES).toString("hex");
@@ -130,17 +150,9 @@ export async function stageHostValues(
     if (host && !("value" in value && value.value === "")) saved.push(value);
     if (integration && (host || text !== undefined || old.has(key))) deltas.push(value);
   }
-  // A dropped generated key may still seal retained data. It has no
-  // recipients until a later manifest declares it again.
-  const dormant = [...old.values()].filter(
-    (item) =>
-      "sealed" in item &&
-      !config.some((e) => e.key === item.key) &&
-      (previous?.dormantGenerated?.includes(item.key) ||
-        previous?.manifest.config?.some((e) => e.key === item.key && e.generated)),
-  );
-  if (dormant.length) next.dormantGenerated = dormant.map((v) => v.key);
-  saved.push(...dormant);
+  if (dormant.size) next.dormantGenerated = [...dormant.keys()];
+  else delete next.dormantGenerated;
+  saved.push(...dormant.values());
   if (saved.length)
     services.writeExtensionValues(
       infra,
