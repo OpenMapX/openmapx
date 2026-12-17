@@ -296,23 +296,71 @@ describe("extension cases behind their switches", () => {
     expect(lines[at + 1]?.trim()).toBe("fi");
   });
 
-  it.each(cases)(
-    "runs $variable with the store extension on the step that runs $script",
-    ({ script: file, variable }) => {
-      const text = readFileSync(resolve(root, `.github/workflows/${file}.yml`), "utf8");
-      const parsed = parse(text) as {
-        jobs: Record<string, { steps: (Step & { env?: Record<string, unknown> })[] }>;
-      };
-      const steps = Object.values(parsed.jobs).flatMap((job) => job.steps);
-      const run = steps.filter((step) => step.run === `bash scripts/ci/${file}.sh`);
-      expect(run.length).toBeGreaterThan(0);
+  it.each(cases)("runs $variable on the step that runs $script", ({ script: file, variable }) => {
+    const text = readFileSync(resolve(root, `.github/workflows/${file}.yml`), "utf8");
+    const parsed = parse(text) as {
+      jobs: Record<string, { steps: (Step & { env?: Record<string, unknown> })[] }>;
+    };
+    const steps = Object.values(parsed.jobs).flatMap((job) => job.steps);
+    const run = steps.filter((step) => step.run === `bash scripts/ci/${file}.sh`);
+    expect(run.length).toBeGreaterThan(0);
+    if (file === "install-smoke") {
+      expect(run.map((step) => step.env?.[variable])).toEqual([
+        "$" +
+          "{{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'packed-examples' || '' }}",
+      ]);
+    } else {
       expect(run.some((step) => String(step.env?.[variable]).includes("openconditions"))).toBe(
         true,
       );
-      // No other step, and no workflow-wide value, turns the case on.
-      expect(text.split(variable)).toHaveLength(run.length + 1);
-    },
-  );
+    }
+    // No other step, and no workflow-wide value, turns the case on.
+    expect(text.split(variable)).toHaveLength(run.length + 1);
+  });
+
+  it("observes the injected failure before offline disable, recovery and health checks", () => {
+    const stubs = `
+      extension_id=packed-examples
+      postgis_query() { echo observatory; }
+      wait_services_healthy() { echo "healthy $*"; }
+      docker() { echo "docker $*" >&2; }
+      openmapx() { echo "$*"; }
+      installed_extension_field() { echo false; }
+      curl() { echo 404; }
+      admin_api() {
+        case "$2" in
+          /api/integrations/geocoding/geocode*) echo '[{"id":"sample-search:observatory","provider":"sample-search"}]' ;;
+          /api/places/sample-search%3Aobservatory) echo '{"facts":[{"label":"Telescope","value":"Sample refractor"}]}' ;;
+          /api/integrations/sample-overlay/items) echo '{"type":"FeatureCollection","features":[{"id":"observatory","geometry":{"type":"Point","coordinates":[13.405,52.52]}}]}' ;;
+          /api/admin/integrations/sample-overlay) echo "$DETAIL" ;;
+          /api/status) echo '{"unavailable":false,"services":[{"id":"postgresql","status":"up"},{"id":"redis","status":"up"}]}' ;;
+          *) exit 1 ;;
+        esac
+      }
+      exercise_packed_examples 2>&1`;
+    const detail = {
+      loadState: "failed",
+      loadErrorPhase: "setup",
+      loadError: "packed example refused startup",
+    };
+    const result = sourced(stubs, { DETAIL: JSON.stringify(detail) });
+    expect(result.status, result.stdout).toBe(0);
+    expect(result.stdout.match(/^(docker|ext|healthy) .+$/gm)).toEqual([
+      "docker restart openmapx-api",
+      "healthy api",
+      "docker stop openmapx-api",
+      "ext disable packed-examples --offline",
+      "docker start openmapx-api",
+      "healthy api",
+      "ext recover packed-examples",
+    ]);
+    const unexpected = sourced(stubs, {
+      DETAIL: JSON.stringify({ ...detail, loadError: "missing table" }),
+    });
+    expect(unexpected.status).not.toBe(0);
+    expect(unexpected.stdout).toContain("Did not observe the injected setup failure");
+    expect(unexpected.stdout).not.toContain("ext disable");
+  });
 
   it("skips the lifecycle case without its switch and runs it after the fresh install with it", () => {
     // Every step that touches Docker or the checkout is replaced, the exit

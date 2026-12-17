@@ -28,7 +28,7 @@
 # (dispatcher keys override matching keys printed by --settings).
 # INSTALL_SMOKE_LIFECYCLE_EXTENSION names an extension to install on the first
 # project and take through disable, enable, uninstall and data removal; empty
-# or unset skips that case.
+# or unset skips that case. packed-examples builds the examples from this checkout.
 # INSTALL_SMOKE_OPERATIONS=1 uses an isolated, initially empty host Docker
 # configuration and adds the operations case on the first project: log driver,
 # host status and storage, a stopped core service noticed across an API restart,
@@ -200,7 +200,13 @@ on_exit() {
   exit "$status"
 }
 openmapx() {
-  pnpm --silent openmapx "$@"
+  if [[ -n "${PACKED_EXAMPLE_DIR:-}" && "$1" == ext && "${3:-}" == packed-examples &&
+      ( "$2" == preview || "$2" == install ) ]]; then
+    pnpm -C packages/cli exec node --experimental-test-module-mocks --import tsx \
+      --import "$root/scripts/ci/packed-example-downloads.mjs" src/index.ts "$@"
+  else
+    pnpm --silent openmapx "$@"
+  fi
 }
 
 # Runs a command, shows its output and keeps it in $work/$1.log for assertions.
@@ -505,7 +511,7 @@ install_case_extension() {
   fi
 }
 
-# Runs a read-only SQL query as the superuser over the local socket inside the
+# Runs a smoke fixture SQL statement as the superuser over the local socket inside the
 # smoke stack's postgis container, searching only pg_catalog and pg_temp.
 postgis_query() {
   local postgis
@@ -914,6 +920,148 @@ case_retry_after_failed_start() {
   assert_check_clean
 }
 
+record_extension_baseline() {
+  step "Record database and Docker baseline"
+  baseline_roles="$(snapshot_database_roles)" || fail "could not list baseline database roles"
+  [[ -n "$baseline_roles" ]] || fail "baseline database roles list is empty"
+  baseline_databases="$(snapshot_databases)" || fail "could not list baseline databases"
+  [[ -n "$baseline_databases" ]] || fail "baseline databases list is empty"
+  baseline_schemas="$(snapshot_database_schemas)" || fail "could not list baseline database schemas"
+  [[ -n "$baseline_schemas" ]] || fail "baseline database schemas list is empty"
+  baseline_volumes="$(snapshot_project_volumes)" || fail "could not list baseline project volumes"
+  baseline_networks="$(snapshot_project_networks)" || fail "could not list baseline project networks"
+}
+
+assert_extension_baseline() {
+  step "Verify database and Docker state match the baseline"
+  local after_roles after_databases after_schemas after_volumes after_networks
+  after_roles="$(snapshot_database_roles)" || fail "could not list database roles after removal"
+  after_databases="$(snapshot_databases)" || fail "could not list databases after removal"
+  after_schemas="$(snapshot_database_schemas)" ||
+    fail "could not list database schemas after removal"
+  after_volumes="$(snapshot_project_volumes)" ||
+    fail "could not list project volumes after removal"
+  after_networks="$(snapshot_project_networks)" ||
+    fail "could not list project networks after removal"
+  assert_snapshot_matches "database roles" "$baseline_roles" "$after_roles"
+  assert_snapshot_matches "databases" "$baseline_databases" "$after_databases"
+  assert_snapshot_matches "database schemas" "$baseline_schemas" "$after_schemas"
+  assert_snapshot_matches "project volumes" "$baseline_volumes" "$after_volumes"
+  [[ -z "$(extension_volumes "$extension_id")" ]] || fail "a volume of $extension_id is left"
+  assert_snapshot_matches "project networks" "$baseline_networks" "$after_networks"
+}
+
+catalog_redis() {
+  docker exec -i "$(service_containers redis)" sh -ec '
+    export REDISCLI_AUTH="$(cat /run/secrets/redis-password)"
+    exec redis-cli --raw "$@"
+  ' sh "$@"
+}
+
+case_packed_examples() {
+  local baseline_roles baseline_databases baseline_schemas baseline_volumes baseline_networks
+  local packed="$work/packed" baseline_containers
+  record_extension_baseline
+  baseline_containers="$(snapshot_project_containers)"
+
+  step "Scaffold and pack the search, place information and map examples"
+  pnpm -C packages/extension-cli build
+  node scripts/ci/pack-extension-examples.mjs "$packed"
+
+  # Preserve the selected store and its withdrawal data. Only the two host
+  # commands that fetch the sample archives use the local download fixture.
+  admin_api GET /api/admin/extensions/catalog >/dev/null
+  catalog_redis GET extstore:catalog >"$packed/catalog.json"
+  node -e '
+    const catalog = require(process.argv[1]);
+    const entry = require(process.argv[2]);
+    if (catalog.entries.some(e => e.id === entry.id)) throw Error("Duplicate example id");
+    catalog.entries.push(entry);
+    process.stdout.write(JSON.stringify(catalog));
+  ' "$packed/catalog.json" "$packed/entry.json" | catalog_redis -x SET extstore:catalog | grep -x OK >/dev/null
+  PACKED_EXAMPLE_DIR="$packed" install_case_extension --allow-stateless packed-examples
+  catalog_redis DEL extstore:catalog >/dev/null
+  [[ "$extension_id" == packed-examples ]] || fail "unexpected installed extension"
+
+  # Select only the local provider for the next generation. A fresh stack
+  # has no saved order. Fail on conflict instead of replacing operator data.
+  postgis_query "INSERT INTO public.integration_config (integration_id, config)
+    VALUES ('geocoding', '{\"providerOrder\":[\"sample-search\"]}')" >/dev/null
+  check_disable_enable
+
+  exercise_packed_examples
+  finish_extension_lifecycle
+  [[ "$(postgis_query "SELECT count(*) FROM (
+      SELECT integration_id FROM public.extension_migration
+      UNION ALL SELECT integration_id FROM public.integration_task_run
+    ) AS records WHERE integration_id = 'sample-overlay'")" == 0 ]] ||
+    fail "purge left sample migrations or scheduled task records"
+  assert_extension_baseline
+  assert_snapshot_matches "project containers" "$baseline_containers" "$(snapshot_project_containers)"
+}
+
+exercise_packed_examples() {
+  local deadline
+  step "Check search, place knowledge, GeoJSON and scheduled cleanup"
+  admin_api GET '/api/integrations/geocoding/geocode?q=Sample%20Observatory' | node -e '
+    const [place] = JSON.parse(require("node:fs").readFileSync(0));
+    if (place?.id !== "sample-search:observatory" || place.provider !== "sample-search")
+      throw Error("Sample search result missing");
+  '
+  admin_api GET /api/places/sample-search%3Aobservatory | node -e '
+    const place = JSON.parse(require("node:fs").readFileSync(0));
+    if (!place.facts?.some(f => f.label === "Telescope" && f.value === "Sample refractor"))
+      throw Error("Sample knowledge missing");
+  '
+  admin_api GET /api/integrations/sample-overlay/items | node -e '
+    const body = JSON.parse(require("node:fs").readFileSync(0));
+    const point = body.features.find(f => f.id === "observatory")?.geometry;
+    if (body.type !== "FeatureCollection" || point?.type !== "Point" ||
+        point.coordinates[0] !== 13.405 || point.coordinates[1] !== 52.52)
+      throw Error("Sample overlay point missing");
+  '
+  deadline=$((SECONDS + 120))
+  until [[ "$(postgis_query "SELECT id FROM ext_sample_overlay.item
+      WHERE EXISTS (SELECT 1 FROM public.integration_task_run WHERE integration_id = 'sample-overlay'
+        AND task_name = 'refresh-items' AND status = 'succeeded') ORDER BY id")" == observatory ]]; do
+    (( SECONDS < deadline )) || fail "scheduled cleanup did not leave just the current item"
+    sleep 3
+  done
+
+  step "Make the installed overlay fail during setup"
+  postgis_query "DELETE FROM public.integration_config WHERE integration_id = 'geocoding';
+    INSERT INTO ext_sample_overlay.item (id, title, lng, lat) VALUES ('fail-load', 'Fail', 0, 0)" >/dev/null
+  docker restart openmapx-api >/dev/null
+  wait_services_healthy api
+  admin_api GET /api/admin/integrations/sample-overlay | node -e '
+    const overlay = JSON.parse(require("node:fs").readFileSync(0));
+    if (overlay.loadState !== "failed" || overlay.loadErrorPhase !== "setup" ||
+        !overlay.loadError?.includes("packed example refused startup"))
+      throw Error("Did not observe the injected setup failure");
+  '
+
+  step "Disable with the API stopped and recover online"
+  docker stop openmapx-api >/dev/null
+  openmapx ext disable "$extension_id" --offline
+  docker start openmapx-api >/dev/null
+  wait_services_healthy api
+  openmapx ext recover "$extension_id"
+  [[ "$(installed_extension_field "$extension_id" enabled)" == false ]] ||
+    fail "offline disable did not persist"
+  [[ "$(curl -ksS --max-time 30 -o /dev/null -w '%{http_code}' https://localhost/api/integrations/sample-overlay/items)" == 404 ]] ||
+    fail "disabled overlay route still available"
+  admin_api GET /api/status | node -e '
+    const body = JSON.parse(require("node:fs").readFileSync(0));
+    const up = id => body.services?.some(s => s.id === id && s.status === "up");
+    if (body.unavailable !== false || !up("postgresql") || !up("redis"))
+      throw Error("API dependencies unhealthy after recovery");
+  '
+}
+
+snapshot_project_containers() {
+  docker ps --all --filter "label=com.docker.compose.project=$project" --format '{{.Names}}' | LC_ALL=C sort
+}
+
 # Installs the store extension named by INSTALL_SMOKE_STORE_EXTENSION (a
 # catalogue id or HTTPS extension.json URL), verifies it with the
 # openmapx-acceptance.mjs asset shipped beside its manifest across install,
@@ -924,16 +1072,8 @@ case_store_extension() {
   [[ -n "$ext" ]] || return 0
   step "Case: store extension"
 
-  step "Record database and Docker baseline"
   local baseline_roles baseline_databases baseline_schemas baseline_volumes baseline_networks
-  baseline_roles="$(snapshot_database_roles)" || fail "could not list baseline database roles"
-  [[ -n "$baseline_roles" ]] || fail "baseline database roles list is empty"
-  baseline_databases="$(snapshot_databases)" || fail "could not list baseline databases"
-  [[ -n "$baseline_databases" ]] || fail "baseline databases list is empty"
-  baseline_schemas="$(snapshot_database_schemas)" || fail "could not list baseline database schemas"
-  [[ -n "$baseline_schemas" ]] || fail "baseline database schemas list is empty"
-  baseline_volumes="$(snapshot_project_volumes)" || fail "could not list baseline project volumes"
-  baseline_networks="$(snapshot_project_networks)" || fail "could not list baseline project networks"
+  record_extension_baseline
 
   [[ -s "$cookie_file" ]] || create_admin_session
 
@@ -1017,22 +1157,7 @@ case_store_extension() {
 
   run_acceptance_phase "$acceptance_script" removed
 
-  step "Verify database and Docker state match the baseline"
-  local after_roles after_databases after_schemas after_volumes after_networks
-  after_roles="$(snapshot_database_roles)" || fail "could not list database roles after removal"
-  after_databases="$(snapshot_databases)" || fail "could not list databases after removal"
-  after_schemas="$(snapshot_database_schemas)" ||
-    fail "could not list database schemas after removal"
-  after_volumes="$(snapshot_project_volumes)" ||
-    fail "could not list project volumes after removal"
-  after_networks="$(snapshot_project_networks)" ||
-    fail "could not list project networks after removal"
-  assert_snapshot_matches "database roles" "$baseline_roles" "$after_roles"
-  assert_snapshot_matches "databases" "$baseline_databases" "$after_databases"
-  assert_snapshot_matches "database schemas" "$baseline_schemas" "$after_schemas"
-  assert_snapshot_matches "project volumes" "$baseline_volumes" "$after_volumes"
-  [[ -z "$(extension_volumes "$extension_id")" ]] || fail "a volume of $extension_id is left"
-  assert_snapshot_matches "project networks" "$baseline_networks" "$after_networks"
+  assert_extension_baseline
 }
 
 # An installed extension is disabled, enabled, uninstalled with its data kept
@@ -1044,6 +1169,10 @@ case_extension_lifecycle() {
   step "Case: extension lifecycle"
   local ext="$INSTALL_SMOKE_LIFECYCLE_EXTENSION"
   [[ -s "$cookie_file" ]] || create_admin_session
+  if [[ "$ext" == packed-examples ]]; then
+    case_packed_examples
+    return
+  fi
   install_case_extension "$ext"
 
   check_disable_enable

@@ -71,10 +71,10 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
 
-      # Share the installed store fixture across the lifecycle and acceptance checks.
+      # Exercise the packed examples separately from store acceptance on scheduled and manual runs.
       - name: Install, start and check the stack
         env:
-          INSTALL_SMOKE_LIFECYCLE_EXTENSION: ${{ github.event_name == 'schedule' && 'openconditions' || github.event_name == 'workflow_dispatch' && (inputs.store_extension || 'openconditions') || '' }}
+          INSTALL_SMOKE_LIFECYCLE_EXTENSION: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'packed-examples' || '' }}
           INSTALL_SMOKE_OPERATIONS: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '1' || '' }}
           INSTALL_SMOKE_STORE_EXTENSION: ${{ github.event_name == 'schedule' && 'openconditions' || github.event_name == 'workflow_dispatch' && (inputs.store_extension || 'openconditions') || '' }}
           INSTALL_SMOKE_ACCEPTANCE_SHA256: ${{ inputs.acceptance_sha256 }}

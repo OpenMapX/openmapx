@@ -40,6 +40,9 @@
         "fixtures/product-release-probe.mjs",
         // The nightly restore rehearsal runs this S3 helper with tsx from its shell script.
         "ci/restore-rehearsal-s3.ts",
+        // The install smoke builds the examples and preloads their CLI download fixture.
+        "ci/pack-extension-examples.mjs",
+        "ci/packed-example-downloads.mjs",
         // Exact native package candidates and synthetic publish handoff probe.
         "fixtures/package-release-probe.mjs",
         // Bounded candidate IO race and adversarial tar-path subprocess.
