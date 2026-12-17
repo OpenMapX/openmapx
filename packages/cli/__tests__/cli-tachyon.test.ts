@@ -71,6 +71,41 @@ function registry(files: Record<string, Buffer>, corrupt?: string) {
   });
 }
 
+it("previews and installs the whole catalogue on a fresh instance, including world places", async () => {
+  const de = shard("de");
+  const world = shard("world");
+  registry({ de, world });
+  await changeTachyon(root, "download", [], true);
+  expect(console.log).toHaveBeenCalledWith(
+    expect.stringContaining(`${de.length + world.length} bytes`),
+  );
+  expect(existsSync(join(live, "de.idx"))).toBe(false);
+  await changeTachyon(root, "download", []);
+  expect(readFileSync(join(live, "de.idx"))).toEqual(de);
+  expect(readFileSync(join(live, "world.idx"))).toEqual(world);
+});
+
+it("refreshes only installed indexes until planet is requested, skipping current files", async () => {
+  registry({ de: shard("de"), nl: shard("nl"), world: shard("world") });
+  writeFileSync(join(live, "de.idx"), shard("de", 3));
+  await changeTachyon(root, "download", []);
+  expect(readFileSync(join(live, "de.idx"))).toEqual(shard("de"));
+  expect(existsSync(join(live, "nl.idx"))).toBe(false);
+  expect(existsSync(join(live, "world.idx"))).toBe(false);
+  await changeTachyon(root, "download", ["planet"]);
+  expect(console.log).toHaveBeenCalledWith(
+    expect.stringContaining(`${shard("nl").length + shard("world").length} bytes`),
+  );
+  expect(readFileSync(join(live, "nl.idx"))).toEqual(shard("nl"));
+  expect(readFileSync(join(live, "world.idx"))).toEqual(shard("world"));
+});
+
+it("rejects unsafe catalogue keys before staging a worldwide download", async () => {
+  registry({ de: shard("de"), world: shard("world"), "../escape": shard("../escape") });
+  await expect(changeTachyon(root, "download", [])).rejects.toThrow("Invalid Tachyon index code");
+  expect(existsSync(join(live, "de.idx"))).toBe(false);
+});
+
 it("preserves the previous v3 file across a repeat download and rolls back only that country", async () => {
   const active = join(live, "de.idx");
   writeFileSync(active, shard("de", 3));

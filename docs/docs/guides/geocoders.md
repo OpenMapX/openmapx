@@ -11,7 +11,7 @@ A geocoder turns names and addresses into coordinates and can look up an address
 | ----------------------- | --------------------------------------------------- | ---------------------------------------------- |
 | MapTiler                | Hosted address search                               | Obtain a key with geocoding access             |
 | [Photon](#photon)       | Local search as you type                            | Download a prebuilt index                      |
-| [Tachyon](#tachyon)     | Local search for selected countries                 | Download or build a file per country           |
+| [Tachyon](#tachyon)     | Worldwide or regional address search                | Download indexes or build from a Photon dump   |
 | [Nominatim](#nominatim) | Local OpenStreetMap lookup and reverse geocoding    | Import an extract into a dedicated database    |
 | [Pelias](#pelias)       | Addresses and places with Who's On First boundaries | Build an index and run four services           |
 | [Entur](#entur)         | Norwegian place and transit-stop search             | Identify your application and choose a country |
@@ -90,18 +90,23 @@ Look for Berlin in `features` and [select](#pointing-the-app-at-your-geocoder) `
 
 Ranking can differ from Photon. Tachyon uses the map zoom and ignores Photon's location bias scale. OpenMapX requests English, German, French or Italian by base language and uses local names for other languages.
 
-### Prepare a country index
+### Download Tachyon indexes {/* #prepare-a-country-index */}
 
-Download one or more indexes by two-letter country code. For example, to cover Germany and the Netherlands and include major places worldwide, run:
+On an empty installation the default download includes every available country and the global places index. Allow about **11 GB** for the initial transfer and **40 GB of SSD space** for the live files, a rollback copy and a staged refresh. The service has a 2 GiB memory limit and reads indexes from disk as needed.
+
+Preview the transfer size first. The preview fetches the catalogue and checks existing files without downloading indexes.
 
 ```bash
-openmapx data tachyon download de nl world
+openmapx data tachyon download --dry-run
+openmapx data tachyon download
 openmapx data tachyon status
 ```
 
-Omit `world` for regional coverage only. It adds towns and prominent landmarks outside your countries, without street or house-number coverage there. This can help searches for distant destinations and can add more places with the same name. The command updates only the indexes you name. Omitting an installed index leaves it in place.
+For a smaller installation, pass two-letter country codes on the first download. For example, `openmapx data tachyon download de nl world` covers Germany and the Netherlands. The optional `world` index adds towns and prominent landmarks elsewhere, without street or house-number coverage there. It can also add more places with the same name.
 
-The CLI contacts GitHub Container Registry directly for [Tachyon's prebuilt files](https://github.com/marselnenaj/tachyon/blob/v0.2.6/docs/pipeline.md). GitHub receives the download requests, including which indexes you fetch. Neither GitHub nor GraphHopper receives searches through this download process. The CLI checks each file's size and SHA-256 against the publisher's catalogue, then checks the format, country, data date and sources before installing any downloads. Allow disk space for the active, staged and previous files.
+If you already have indexes, `download` refreshes only the installed files. Use `openmapx data tachyon download planet` to expand to the full catalogue, including any newly published countries. Naming specific codes updates only those files. No download removes other indexes.
+
+The CLI contacts GitHub Container Registry directly for [Tachyon's prebuilt files](https://github.com/marselnenaj/tachyon/blob/v0.2.6/docs/pipeline.md). GitHub receives the download requests, including which indexes you fetch. Neither GitHub nor GraphHopper receives searches through this download process. The CLI checks each file's size and SHA-256 against the publisher's catalogue, then checks the format, country, data date and sources before installing any downloads.
 
 Check the country codes, dates and sources in `status`, then [start and test the service](#start-and-test-tachyon). Status describes files on disk. Use `/health` to see what the running server has loaded.
 
@@ -173,9 +178,11 @@ curl -fsS 'http://127.0.0.1:8789/api?q=Berlin&limit=1'
 
 Expect `ready: true`, your country in `index.shards` and a matching place in `features`. Use a place inside your coverage. Docker checks readiness with `/tachyon healthcheck`. If readiness fails, check the file permissions and run `openmapx check`. Once ready, [select Photon Geocoding](#pointing-the-app-at-your-geocoder) even if Tachyon is your only engine.
 
+Even after `ready: true`, the first searches can exceed OpenMapX's four-second request timeout while Tachyon reads from disk. Try a few addresses in the areas you use and repeat the searches. If they keep timing out, check storage performance and memory pressure or use a smaller regional set. [Fallback rules](#choosing-between-photon-and-tachyon) apply to timeouts.
+
 ### Refresh or roll back {/* #refreshing-and-sizing */}
 
-Repeat the download command with the codes to refresh, or repeat the [local build](#build-from-a-photon-dump) with a fresh dump. OpenMapX does not schedule refreshes. Use one writer at a time. **Never overwrite or truncate a live file in place.** Each replacement is an atomic rename. A set of countries can change one at a time. Tachyon checks for changes every 30 seconds.
+For prebuilt data, run `openmapx data tachyon download` to refresh installed files. For custom indexes, repeat the [local build](#build-from-a-photon-dump) with a fresh dump. The download command can replace locally built files with prebuilt ones. OpenMapX does not schedule refreshes. Use one writer at a time. **Never overwrite or truncate a live file in place.** Each replacement is an atomic rename. A set of countries can change one at a time. Tachyon checks for changes every 30 seconds.
 
 Repeat the [health check and sample search](#start-and-test-tachyon). For changed files, check that `reloads` increased, `reloadFailed` stayed unchanged and `index.shards` shows the expected dates. A successful search alone can come from the old index.
 

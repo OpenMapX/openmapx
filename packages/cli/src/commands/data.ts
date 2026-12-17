@@ -193,21 +193,25 @@ export function registerDataCommands(program: Command): void {
       if (!tachyonStatus(repoPaths().infraDir)) completeCliCommand(1);
     });
   for (const action of ["download", "rollback"] as const) {
-    tachyon
-      .command(`${action} <indexes...>`)
-      .description(
-        action === "download"
-          ? "Install or refresh country codes and optional world places (e.g. de nl world)"
-          : "Restore previous files for the given codes",
-      )
-      .action(async (indexes: string[]) => {
-        try {
-          await changeTachyon(repoPaths().infraDir, action, indexes);
-        } catch (error) {
-          log.err((error as Error).message);
-          completeCliCommand(1);
-        }
-      });
+    const command =
+      action === "download"
+        ? tachyon
+            .command("download [indexes...]")
+            .description(
+              "Install worldwide on first use or refresh installed indexes. Use planet for all, or codes for a region (e.g. de nl world).",
+            )
+            .option("--dry-run", "Show the download size without fetching index files")
+        : tachyon
+            .command("rollback <indexes...>")
+            .description("Restore previous files for the given codes");
+    command.action(async (indexes: string[], options: { dryRun?: boolean }) => {
+      try {
+        await changeTachyon(repoPaths().infraDir, action, indexes, options.dryRun);
+      } catch (error) {
+        log.err((error as Error).message);
+        completeCliCommand(1);
+      }
+    });
   }
 
   data

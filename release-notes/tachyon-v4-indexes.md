@@ -4,11 +4,11 @@ impacts: [migration]
 
 ## What changes
 
-Tachyon 0.2.6 reads both v3 and v4 indexes. New builds and prebuilt downloads use v4.
+Tachyon 0.2.6 reads both v3 and v4 indexes. New builds and prebuilt downloads use v4. On an empty installation, `openmapx data tachyon download` defaults to worldwide coverage (about 11 GB). With existing indexes it refreshes only those files. Use `--dry-run` to preview the download size.
 
 ## Who is affected
 
-Operators running local Tachyon who refresh their index files.
+Operators installing local Tachyon or refreshing its index files.
 
 ## Required action
 

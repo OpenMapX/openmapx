@@ -13,14 +13,14 @@ Use the [integration directory](../guides/integration-directory.mdx) to look up 
 
 Start with one feature and an area you know. For a hosted provider, check the account plan, allowed uses, attribution, request limits and data sent before enabling it. For local services, check [capacity](../install/requirements.md) and allow room for the current data and its replacement during refresh.
 
-| Feature                                                | Hosted options                                                                  | Run locally                                                                                 |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| [Base map](../guides/map-tiles.md)                     | OpenFreeMap without a key or MapTiler with one                                  | TileServer GL for your region and offline packages                                          |
-| [Address search](../guides/geocoders.md)               | MapTiler with a key by default, or another selected provider                    | Photon downloads an index. Tachyon needs a country file. Nominatim and Pelias need imports. |
-| [Directions](../guides/routing-engines.md)             | Stadia with a key, or OSRM's limited demo for light use                         | Valhalla for multiple modes, OSRM for regional driving or BRouter for cycling               |
-| [Public transit](../guides/transit-engines.md)         | Transitous for eligible open-source, non-commercial use, or a regional provider | MOTIS for managed refresh or OpenTripPlanner for a regional graph                           |
-| [OpenStreetMap queries](../guides/osm-data-queries.md) | Public Overpass servers are allowed by default                                  | regol-server for snapshots or Overpass for replication                                      |
-| [Location history](../guides/dawarich.md)              | Connect an existing Dawarich instance                                           | Add the managed Dawarich services                                                           |
+| Feature                                                | Hosted options                                                                  | Run locally                                                                   |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| [Base map](../guides/map-tiles.md)                     | OpenFreeMap without a key or MapTiler with one                                  | TileServer GL for your region and offline packages                            |
+| [Address search](../guides/geocoders.md)               | MapTiler with a key by default, or another selected provider                    | Photon and Tachyon use prebuilt indexes. Nominatim and Pelias need imports.   |
+| [Directions](../guides/routing-engines.md)             | Stadia with a key, or OSRM's limited demo for light use                         | Valhalla for multiple modes, OSRM for regional driving or BRouter for cycling |
+| [Public transit](../guides/transit-engines.md)         | Transitous for eligible open-source, non-commercial use, or a regional provider | MOTIS for managed refresh or OpenTripPlanner for a regional graph             |
+| [OpenStreetMap queries](../guides/osm-data-queries.md) | Public Overpass servers are allowed by default                                  | regol-server for snapshots or Overpass for replication                        |
+| [Location history](../guides/dawarich.md)              | Connect an existing Dawarich instance                                           | Add the managed Dawarich services                                             |
 
 To reduce costs, start with the default [service selection](../install/managing-services.md). Add local engines one at a time and stagger imports. Choose the smallest region that covers actual journeys, including border crossings. Photon and BRouter have separate region settings. Transit feed selection is independent of the street map. Use [targeted data builds](../install/preparing-data.md) to avoid rebuilding unrelated engines.
 

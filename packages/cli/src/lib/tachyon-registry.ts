@@ -3,6 +3,7 @@ import { open } from "node:fs/promises";
 import { z } from "zod";
 import { cliAcquisitionOptions } from "./execution-deadline";
 
+export const codePattern = /^(?:[a-z]{2}|world)$/;
 const repo = "marselnenaj/tachyon/shards";
 const registry = `https://ghcr.io/v2/${repo}`;
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
@@ -70,7 +71,7 @@ async function* blob(hash: string, bytes: number, signal: AbortSignal) {
 
 // Resolve all indexes from one catalogue. Fetch the exact blobs it names, never
 // a second mutable country tag that may already refer to a different snapshot.
-export async function tachyonCatalog(codes: string[]) {
+export async function tachyonCatalog(selection: string[] | "planet") {
   const signal = deadline(60_000);
   const manifest = await json(await request("manifests/v4-index", signal));
   const { layers } = z
@@ -95,7 +96,12 @@ export async function tachyonCatalog(codes: string[]) {
   const { shards } = z
     .object({ format: z.literal("v4"), shards: z.record(z.string(), z.unknown()) })
     .parse(JSON.parse(Buffer.concat(chunks).toString()));
+  const codes = selection === "planet" ? Object.keys(shards) : selection;
+  if (selection === "planet" && (!codes.includes("world") || codes.length < 2))
+    throw Error("Incomplete worldwide Tachyon catalogue");
   return codes.map((code) => {
+    // The full catalogue supplies file names, so constrain its keys like CLI input.
+    if (!codePattern.test(code)) throw Error("Invalid Tachyon index code");
     if (!shards[code]) throw Error(`No prebuilt Tachyon index for ${code}`);
     const {
       data_date,

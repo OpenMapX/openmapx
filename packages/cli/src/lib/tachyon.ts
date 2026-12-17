@@ -14,11 +14,10 @@ import { join } from "node:path";
 import { z } from "zod";
 import { assertCliExecutionAvailable } from "./execution-deadline";
 import { openUpdateRefusal } from "./open-update-guard";
-import { formatBytes, log } from "./output";
+import { log } from "./output";
 import { sha256File } from "./sha256-file";
-import { downloadTachyonIndex, tachyonCatalog } from "./tachyon-registry";
+import { codePattern, downloadTachyonIndex, tachyonCatalog } from "./tachyon-registry";
 
-const codePattern = /^(?:[a-z]{2}|world)$/;
 // Keep in sync with the conditional register credits on the Tachyon source.
 // A new supplier requires a terms and attribution review before installation.
 const registers: Record<string, RegExp> = {
@@ -102,22 +101,64 @@ export function tachyonStatus(infraDir: string) {
   return !failed;
 }
 
+function downloadSize(bytes: number) {
+  if (bytes < 1e6) return `${bytes} bytes`;
+  return bytes < 1e9 ? `${(bytes / 1e6).toFixed(2)} MB` : `${(bytes / 1e9).toFixed(2)} GB`;
+}
+
+async function planDownload(dir: string, requested: string[]) {
+  // A new installation gets all published indexes. A regional installation
+  // must explicitly request planet to expand its coverage.
+  let selection: string[] | "planet" = requested;
+  if (!requested.length) {
+    const files = lstatSync(dir, { throwIfNoEntry: false }) ? readdirSync(dir) : [];
+    const installed = files
+      .filter((file) => file.endsWith(".idx"))
+      .map((file) => file.slice(0, -4));
+    selection = installed.length ? installed : "planet";
+  } else if (requested.length === 1 && requested[0] === "planet") {
+    selection = "planet";
+  }
+  if (selection !== "planet" && selection.some((code) => !codePattern.test(code)))
+    throw Error("Use planet alone, or two-letter country codes and optional world");
+  const indexes = await tachyonCatalog(selection);
+  const changes = [];
+  let bytes = 0;
+  for (const index of indexes) {
+    const active = join(dir, index.name);
+    const current = regular(active);
+    if (current?.size === index.bytes && (await sha256File(active)) === index.sha256) continue;
+    changes.push({ index, active, current });
+    bytes += index.bytes;
+  }
+  log.info(
+    `${selection === "planet" ? "Worldwide" : "Selected"} Tachyon indexes: ${changes.length} of ${indexes.length} to download, ${downloadSize(bytes)}`,
+  );
+  return changes;
+}
+
 export async function changeTachyon(
   infraDir: string,
   action: "download" | "rollback",
   requested: string[],
+  dryRun = false,
 ) {
   const codes = [...new Set(requested.map((code) => code.toLowerCase()))];
-  if (!codes.length || codes.some((code) => !codePattern.test(code)))
+  if (action === "rollback" && (!codes.length || codes.some((code) => !codePattern.test(code))))
     throw Error("Use two-letter country codes or world");
   const root = join(infraDir, "data");
   const dir = join(root, "tachyon");
   for (const path of [root, dir]) {
     const stat = lstatSync(path, { throwIfNoEntry: false });
     if (!stat) {
+      if (dryRun) continue;
       mkdirSync(path, { mode: 0o755 });
       chmodSync(path, 0o755);
     } else if (!stat.isDirectory()) throw Error(`Expected a directory at ${path}`);
+  }
+  if (dryRun) {
+    await planDownload(dir, codes);
+    return;
   }
   // An exclusive, same-filesystem staging directory serializes host writers.
   const stage = join(dir, ".update");
@@ -126,15 +167,9 @@ export async function changeTachyon(
   try {
     const pending: string[] = [];
     if (action === "download") {
-      for (const index of await tachyonCatalog(codes)) {
-        const active = join(dir, index.name);
-        const current = regular(active);
-        if (current?.size === index.bytes && (await sha256File(active)) === index.sha256) {
-          log.info(`${index.name} is current (${index.date})`);
-          continue;
-        }
+      for (const { index, active, current } of await planDownload(dir, codes)) {
         const path = join(stage, index.name);
-        log.info(`Downloading ${index.name} (${formatBytes(index.bytes)}, ${index.date})`);
+        log.info(`Downloading ${index.name} (${downloadSize(index.bytes)}, ${index.date})`);
         await downloadTachyonIndex(index, path);
         const meta = inspect(path, index.code);
         if (meta.version !== 4 || meta.rev !== 2 || meta.data_date !== index.date)

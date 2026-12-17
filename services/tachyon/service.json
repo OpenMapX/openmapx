@@ -2,7 +2,7 @@
   "id": "tachyon",
   "name": "Tachyon",
   "version": "1.0.0",
-  "description": "Photon-compatible OSM geocoder. Prepare at least one country index in data/tachyon before enabling.",
+  "description": "Photon-compatible OSM geocoder. Run openmapx data tachyon download before starting. Worldwide coverage needs about 40 GB of SSD space for indexes and updates. You can also select countries.",
   "license": "MIT",
   "quality": "built-in",
   "homepage": "https://github.com/marselnenaj/tachyon",
