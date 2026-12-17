@@ -12,4 +12,4 @@ Operators using HTTP with a DNS name or public IP address, or credentials embedd
 
 ## Required action
 
-Before upgrading, serve the engine over HTTPS with a trusted certificate and remove URL credentials. After upgrading, set the full header value under **Admin → Integrations → Credentials → Endpoint authorization** where needed. Check the source on **Health**, run the check and try a query. Remove the credential before changing to another server.
+Before upgrading, serve the engine over HTTPS with a trusted certificate and remove URL credentials. After upgrading, set the full header value under **Admin → Integrations → Credentials → Endpoint authorization** where needed. Use separate origins for authenticated MOTIS and its Transitous fallback. Configure an OTP endpoint or select the service if you previously relied on the implicit localhost URL. Check the source on **Health** and try a query. Remove the credential before changing to another server.
