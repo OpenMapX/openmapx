@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import { OpsAgentBusyError } from "@openmapx/cli/extension-store";
 import {
   abandonUnstartedLease,
   acquireArtifactTargetLease,
@@ -50,7 +51,6 @@ import { planConfigurationMaintenance } from "./maintenance-source";
 import type { OpsResourceClaimer } from "./policy";
 import { productionRegisteredServiceIds } from "./production-runtime";
 import {
-  OpsAgentBusyError,
   type OpsExecutionContext,
   OpsExecutionFailure,
   OpsHostUpdateRequiredError,

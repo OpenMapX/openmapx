@@ -1,4 +1,6 @@
 import { join } from "node:path";
+import { CommunityRepositoryStore } from "@openmapx/cli/community-repositories";
+import { IntegrationStore } from "@openmapx/cli/integration-store";
 import {
   leaseStoreDirectory,
   loadControlStartup,
@@ -13,14 +15,12 @@ import {
   runScheduledBackupRetention,
 } from "./administrative-runtime";
 import { startOpsAgentServer } from "./bootstrap";
-import { CommunityRepositoryStore } from "./community-repositories";
 import { loadOpsAgentConfig } from "./config";
 import { configurationCandidateSource } from "./configuration-candidate-source";
 import { configurationPayloadSource } from "./configuration-payload-source";
 import { describeDeploymentUserAtStart } from "./deployment-user-at-start";
 import { runContainedProcess } from "./docker-runtime";
 import { dockerHostPathProbe } from "./extension-resources-runtime";
-import { IntegrationStore } from "./integration-store";
 import { openOpsJobJournal } from "./journal";
 import { createProductionRegistryResourceClaimer } from "./policy";
 import {

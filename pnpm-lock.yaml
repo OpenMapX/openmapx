@@ -547,12 +547,12 @@ importers:
       '@fastify/rate-limit':
         specifier: 11.2.2
         version: 11.2.2
+      '@openmapx/cli':
+        specifier: workspace:^
+        version: link:../../packages/cli
       '@openmapx/core':
         specifier: workspace:^
         version: link:../../packages/core
-      '@openmapx/integration-framework':
-        specifier: workspace:^
-        version: link:../../packages/integration-framework
       fastify:
         specifier: ^5.12.7
         version: 5.12.8

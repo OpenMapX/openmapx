@@ -21,7 +21,7 @@ import {
 } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { type LeaseStore, provisionControlDirectories } from "@openmapx/core/build-artifacts";
-import { CommunityRepositoryStore } from "../community-repositories";
+import { CommunityRepositoryStore } from "@openmapx/cli/community-repositories";
 import type { DockerRuntimeOptions } from "../docker-runtime";
 import { createProductionRegistryResourceClaimer } from "../policy";
 import {

@@ -80,6 +80,7 @@ import {
   LocalDeadlineExceededError,
   withLocalDeadline,
 } from "../lib/execution-deadline";
+import { extensionRoleHelper } from "../lib/extension-role-helper";
 import { applyGeneratedHardlinksBeforeStart } from "../lib/hardlinks";
 import {
   HostAttemptStillRunning,
@@ -225,6 +226,22 @@ function operatorFiles(): string[] {
   );
 }
 
+export function restoreExtensionRoleHelper(): coreServices.ExtensionRoleHelper {
+  return extensionRoleHelper(async (args, options) => {
+    const result = await execa("docker", args, {
+      ...cliProcessOptions(options.timeout),
+      reject: false,
+      maxBuffer: options.maxBuffer,
+      ...(options.stdin === undefined ? {} : { input: options.stdin }),
+    });
+    if (result.exitCode !== 0)
+      throw new Error(
+        `The database role helper failed (exit ${result.exitCode}): ${String(result.stderr ?? "").trim()}`,
+      );
+    return String(result.stdout ?? "");
+  });
+}
+
 export function defaultDeps(rootDir: string): RestoreInstanceDeps {
   return {
     docker: async (args) => {
@@ -280,7 +297,7 @@ export function defaultDeps(rootDir: string): RestoreInstanceDeps {
       coreServices.provisionExtensionDatabaseRoles(
         join(rootDir, "infra", "docker"),
         extensionId,
-        extensionRoleHelper(),
+        restoreExtensionRoleHelper(),
       ),
     withBackupStoreLock: (run) =>
       coreServices.withBackupStoreLock(join(rootDir, "infra", "docker"), run),
@@ -316,38 +333,6 @@ export function defaultDeps(rootDir: string): RestoreInstanceDeps {
     },
     checkFacts: () => gatherCheckFacts({ infraDir: join(rootDir, "infra", "docker"), probe: true }),
     exit: (code) => process.exit(code),
-  };
-}
-
-/** The role helper in the PostGIS container, reached through `docker exec`. */
-function extensionRoleHelper(): coreServices.ExtensionRoleHelper {
-  const container = coreServices.serviceContainerName(coreServices.CORE_SERVICE_ID.postgis);
-  return {
-    run: async (args, options) => {
-      const result = await execa(
-        "docker",
-        [
-          "exec",
-          ...(options?.stdin === undefined ? [] : ["-i"]),
-          container,
-          coreServices.EXTENSION_ROLES_HELPER,
-          ...args,
-        ],
-        {
-          ...cliProcessOptions(
-            options?.timeoutMs ?? coreServices.EXTENSION_ROLE_PROVISION_TIMEOUT_MS,
-          ),
-          reject: false,
-          maxBuffer: 64 * 1024,
-          ...(options?.stdin === undefined ? {} : { input: options.stdin }),
-        },
-      );
-      if (result.exitCode !== 0)
-        throw new Error(
-          `The database role helper failed (exit ${result.exitCode}): ${String(result.stderr ?? "").trim()}`,
-        );
-      return String(result.stdout ?? "");
-    },
   };
 }
 

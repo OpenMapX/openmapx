@@ -1,5 +1,7 @@
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
+import type { CommunityRepositoryStore } from "@openmapx/cli/community-repositories";
+import type { IntegrationStore } from "@openmapx/cli/integration-store";
 import {
   type ControlInstallation,
   type LeaseStore,
@@ -18,10 +20,7 @@ import {
 import { inspectAgentContainer } from "./agent-container";
 import { BackupClaims } from "./backup-claims";
 import { BackupStreams } from "./backup-streams/store";
-import {
-  type CommunityRepositoryStore,
-  installCommunityRepositoryRuntime,
-} from "./community-repositories";
+import { installCommunityRepositoryRuntime } from "./community-repositories-runtime";
 import type { ConfigurationCandidateSource } from "./configuration-candidate-source";
 import { installConfigurationHardlinksRuntime } from "./configuration-hardlinks-runtime";
 import {
@@ -32,7 +31,7 @@ import {
 import { installExtensionDatabaseRuntime } from "./extension-database-runtime";
 import { installExtensionResourcesRuntime } from "./extension-resources-runtime";
 import { installHostStorageRuntime } from "./host-storage-runtime";
-import { type IntegrationStore, installIntegrationRuntime } from "./integration-store";
+import { installIntegrationRuntime } from "./integration-store-runtime";
 import {
   assertOwnedMaintenanceRecreateRuntime,
   registerConfigurationMaintenanceSource,

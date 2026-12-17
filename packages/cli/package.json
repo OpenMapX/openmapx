@@ -8,6 +8,26 @@
     "openmapx": "src/index.ts"
   },
   "exports": {
+    "./community-repositories": {
+      "types": "./src/lib/community-repositories.ts",
+      "default": "./src/lib/community-repositories.ts"
+    },
+    "./extension-resources": {
+      "types": "./src/lib/extension-resources.ts",
+      "default": "./src/lib/extension-resources.ts"
+    },
+    "./extension-role-helper": {
+      "types": "./src/lib/extension-role-helper.ts",
+      "default": "./src/lib/extension-role-helper.ts"
+    },
+    "./extension-store": {
+      "types": "./src/lib/extension-store.ts",
+      "default": "./src/lib/extension-store.ts"
+    },
+    "./integration-store": {
+      "types": "./src/lib/integration-store.ts",
+      "default": "./src/lib/integration-store.ts"
+    },
     "./tile-pmtiles": {
       "types": "./src/lib/tile-pmtiles.ts",
       "default": "./src/lib/tile-pmtiles.ts"

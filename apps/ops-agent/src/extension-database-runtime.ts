@@ -1,4 +1,5 @@
 import { join, resolve } from "node:path";
+import { extensionRoleHelper } from "@openmapx/cli/extension-role-helper";
 import { services } from "@openmapx/core/server";
 import type { OpsRuntime } from "./runtime";
 
@@ -18,36 +19,6 @@ export interface ExtensionDatabaseRuntimeOptions {
   execFile: ExtensionDatabaseExecFile;
 }
 
-const POSTGIS_CONTAINER = services.serviceContainerName(services.CORE_SERVICE_ID.postgis);
-
-/** The fixed role helper in the database container, reached through `docker exec`. */
-function roleHelper(
-  execFile: ExtensionDatabaseExecFile,
-  signal: AbortSignal,
-): services.ExtensionRoleHelper {
-  return {
-    run: async (args, options) =>
-      (
-        await execFile(
-          "docker",
-          [
-            "exec",
-            ...(options?.stdin === undefined ? [] : ["-i"]),
-            POSTGIS_CONTAINER,
-            services.EXTENSION_ROLES_HELPER,
-            ...args,
-          ],
-          {
-            signal,
-            timeout: options?.timeoutMs ?? services.EXTENSION_ROLE_PROVISION_TIMEOUT_MS,
-            maxBuffer: 64 * 1024,
-            ...(options?.stdin === undefined ? {} : { stdin: options.stdin }),
-          },
-        )
-      ).stdout,
-  };
-}
-
 /** `extensionDatabase.provision` and `extensionDatabase.remove`. */
 export function installExtensionDatabaseRuntime(
   runtime: OpsRuntime,
@@ -56,11 +27,16 @@ export function installExtensionDatabaseRuntime(
   // The provisioning reads the records two levels above the infra directory.
   if (resolve(options.infraDir) !== resolve(join(options.rootDir, "infra", "docker")))
     throw new Error("The extension database runtime needs the checkout's infra directory");
+  const roleHelper = (signal: AbortSignal) =>
+    extensionRoleHelper(
+      async (args, settings) =>
+        (await options.execFile("docker", args, { ...settings, signal })).stdout,
+    );
   runtime["extensionDatabase.provision"] = (operation, context) =>
     services.provisionExtensionDatabaseRoles(
       options.infraDir,
       operation.extensionId,
-      roleHelper(options.execFile, context.signal),
+      roleHelper(context.signal),
     );
   runtime["extensionDatabase.remove"] = (operation, context) =>
     services.removeExtensionDatabaseRoles(
@@ -69,7 +45,7 @@ export function installExtensionDatabaseRuntime(
         extensionId: operation.extensionId,
         ...(operation.roles ? { roles: operation.roles } : {}),
       },
-      roleHelper(options.execFile, context.signal),
+      roleHelper(context.signal),
       options.uid,
     );
 }

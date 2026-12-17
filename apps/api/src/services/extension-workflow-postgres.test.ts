@@ -9,11 +9,9 @@ import { itemAt } from "@openmapx/core/item-at";
 import { packageIntegration } from "@openmapx/integration-framework/installer";
 import { eq } from "drizzle-orm";
 import { afterAll, assert, beforeAll, expect, it, vi } from "vitest";
+import { IntegrationStore } from "../../../../packages/cli/src/lib/integration-store";
 import { ownedServiceHost } from "../../../ops-agent/src/__fixtures__/owned-service-host";
-import {
-  IntegrationStore,
-  installIntegrationRuntime,
-} from "../../../ops-agent/src/integration-store";
+import { installIntegrationRuntime } from "../../../ops-agent/src/integration-store-runtime";
 import { openOpsJobJournal } from "../../../ops-agent/src/journal";
 import { buildOpsAgentServer } from "../../../ops-agent/src/server";
 import * as schema from "../db/schema";

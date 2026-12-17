@@ -3,7 +3,7 @@ import { dirname } from "node:path";
 import { opsOperationFingerprint, type OpsOperation } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { composePathHost } from "../../../../packages/core/src/services/__fixtures__/compose-path-host";
-import { CommunityRepositoryStore } from "../community-repositories";
+import { CommunityRepositoryStore } from "@openmapx/cli/community-repositories";
 import type { DockerRuntimeOptions } from "../docker-runtime";
 import { createProductionRegistryResourceClaimer, denyAllTrustedOpsData } from "../policy";
 import { createProductionOpsRuntime, productionOwnedServices } from "../production-runtime";
