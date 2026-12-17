@@ -8,7 +8,7 @@ Reverse lookups skip managed Nominatim and Pelias outside the current OSM extrac
 
 ## Who is affected
 
-Operators running managed Nominatim or Pelias with a regional extract. Repeated reverse lookups can use more hosted quota because lookups involving a known extract bypass the shared cache.
+Operators running managed Nominatim or Pelias with a regional extract. Points outside the extract can reach a listed hosted provider even when the local geocoder is healthy.
 
 ## Required action
 

@@ -144,21 +144,23 @@ export function setup(ctx: HostIntegrationContext): void {
       }
 
       const effectiveLang = lang ?? "en";
+      let classificationFailed = false;
       try {
         const lookup = prepareReverseLookup(ctx, lat, lng, effectiveLang);
         // Nearby points in one rounded cache cell may straddle an extract edge.
-        const result = lookup.regional
+        classificationFailed = lookup.coverageKey === null;
+        const result = classificationFailed
           ? await lookup.run()
           : await ctx.cache.withCache(
-              `cache:geocode:rev:${geocodingCacheIdentity(ctx)}:${round(lat, 4)}:${round(lng, 4)}:${effectiveLang}`,
+              `cache:geocode:rev:${geocodingCacheIdentity(ctx)}${lookup.coverageKey}:${round(lat, 4)}:${round(lng, 4)}:${effectiveLang}`,
               TTL_REVERSE,
               lookup.run,
             );
-        reply.header("Cache-Control", lookup.regional ? "no-store" : "public, max-age=86400");
+        reply.header("Cache-Control", classificationFailed ? "no-store" : "public, max-age=86400");
         reply.send(result);
       } catch (err) {
         ctx.log.error("reverse geocode upstream failed", err);
-        reply.header("Cache-Control", "no-cache");
+        reply.header("Cache-Control", classificationFailed ? "no-store" : "no-cache");
         reply.send(null);
       }
     },

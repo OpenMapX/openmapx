@@ -128,11 +128,49 @@ describe.each(adapters)("managed $name", (adapter) => {
     expect(hosted.calls).toHaveLength(1);
   });
 
+  it("caches repeated outside lookups for a day", async () => {
+    const { reverse, local, hosted, cache, header } = harness(adapter);
+    for (let i = 0; i < 2; i++) {
+      expect(await reverse(...tokyo)).toMatchObject({ provider: "geocoding-maptiler" });
+    }
+    expect(local).not.toHaveBeenCalled();
+    expect(hosted.calls).toHaveLength(1);
+    expect([...cache.ttls.values()]).toEqual([86400]);
+    expect(header).toHaveBeenCalledWith("Cache-Control", "public, max-age=86400");
+  });
+
+  it("separates points on opposite sides of the extract in the same rounded cell", async () => {
+    const { reverse, local, hosted, cache } = harness(adapter);
+    // Both longitudes round to 16.0000, the eastern edge of the fixture.
+    expect(await reverse(52, 16.00001)).toMatchObject({ provider: "geocoding-maptiler" });
+    expect(await reverse(52, 15.99999)).toBeNull();
+    expect(local).toHaveBeenCalledOnce();
+    expect(hosted.calls).toHaveLength(1);
+    expect(cache.values.size).toBe(2);
+  });
+
+  it("does not cache a fallback after a classification failure", async () => {
+    const { reverse, local, hosted, cache, header } = harness(adapter);
+    coverage({
+      get outer(): CoveragePolygon["outer"] {
+        throw new Error("Unreadable boundary");
+      },
+      exclusions: [],
+    });
+    for (let i = 0; i < 2; i++) {
+      expect(await reverse(...berlin)).toMatchObject({ provider: "geocoding-maptiler" });
+    }
+    expect(local).not.toHaveBeenCalled();
+    expect(hosted.calls).toHaveLength(2);
+    expect(cache.values.size).toBe(0);
+    expect(header).toHaveBeenCalledWith("Cache-Control", "no-store");
+  });
+
   it("stops on an empty covered lookup and re-evaluates coverage and order for the same point", async () => {
     const { reverse, local, hosted, order, cache, header } = harness(adapter);
     expect(await reverse(...berlin)).toBeNull();
-    expect(cache.values.size).toBe(0);
-    expect(header).toHaveBeenCalledWith("Cache-Control", "no-store");
+    expect(cache.values.size).toBe(1);
+    expect(header).toHaveBeenCalledWith("Cache-Control", "public, max-age=86400");
     expect(hosted.calls).toHaveLength(0);
     coverage({
       outer: germany.outer,

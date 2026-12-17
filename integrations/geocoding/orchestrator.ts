@@ -156,7 +156,13 @@ export function prepareReverseLookup(
     },
   );
   return {
-    regional: failed || chain.some(({ coverage }) => coverage !== "unknown"),
+    // Keep the existing key when no selected provider has a known boundary.
+    coverageKey: failed
+      ? null
+      : chain
+          .filter(({ coverage }) => coverage !== "unknown")
+          .map(({ candidate, coverage }) => `:${candidate.integrationId}=${coverage}`)
+          .join(""),
     async run() {
       for (const {
         candidate: { provider, integrationId },

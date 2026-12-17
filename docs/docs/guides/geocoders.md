@@ -33,7 +33,7 @@ For reverse lookup, managed Nominatim and Pelias use the recorded boundary of th
 
 Keep the imported database or index aligned with the current extract when switching regions. OpenMapX cannot verify which file a running geocoder imported. Without a known boundary, an empty result can reach the next provider. The same applies to custom endpoints, hosted services and the separate Photon and Tachyon datasets.
 
-Text searches and autocomplete can still reach the next listed geocoder on an empty answer. A location hint only affects ranking. Remove hosted providers that must never receive queries. When the reverse lookup order includes a geocoder with a known extract, repeated lookups bypass the shared cache and can use more hosted quota.
+Text searches and autocomplete can still reach the next listed geocoder on an empty answer. A location hint only affects ranking. Remove hosted providers that must never receive queries. OpenMapX caches reverse lookups for a day to save hosted quota. Nearby points on opposite sides of a known extract boundary use separate cache entries.
 
 If the results come from another provider, check the selected order, the provider's **Health** tab and the local query examples below. During a switch, keep the previous index until you have verified the replacement.
 
