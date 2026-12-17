@@ -317,6 +317,7 @@ export async function renderComposeWithWriter(
   // The agent's stores, owner-only, before the generation mounts one into
   // the API.
   coreServices.prepareAgentStores(paths.infraDir);
+  await coreServices.migrateBackupChecks(paths.infraDir);
   // Data Manager's catalog pin store, owner-only, before the generation mounts
   // it. The host's render creates it; the agent neither mounts nor reads it.
   if (!runsInAgent()) ensurePlatformPrivateDirectory(join(paths.infraDir, "catalog-pins"));

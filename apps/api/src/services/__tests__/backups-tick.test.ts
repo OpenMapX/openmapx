@@ -573,14 +573,17 @@ describe("runBackupsTick, copy step", () => {
     expect(enqueueCalls("backup.copy.run")).toEqual([]);
   });
 
-  it("enqueues nothing without a target, an instance id or a readable listing", async () => {
+  it("enqueues nothing without a target, ownership evidence or a readable listing", async () => {
     state.targetId = null;
     await runBackupsTick(deps, signal);
     state.targetId = TARGET;
     state.sidecarObjects = null;
     await runBackupsTick(deps, signal);
     state.sidecarObjects = new Map();
-    state.inventory = { ...(state.inventory as BackupInventory), instanceId: null };
+    const inventory = state.inventory as BackupInventory;
+    state.inventory = { ...inventory, missingKeys: true };
+    await runBackupsTick(deps, signal);
+    state.inventory = { ...inventory, instanceId: null };
     await runBackupsTick(deps, signal);
     expect(enqueueCalls("backup.copy.run")).toEqual([]);
   });

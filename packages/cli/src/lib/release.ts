@@ -12,7 +12,12 @@ export type ReleaseDockerRunner = (
 ) => Promise<{ stdout: string; exitCode: number; stderr: string }>;
 
 async function defaultDocker(args: string[]) {
-  const result = await execa("docker", args, { ...cliProcessOptions(), reject: false });
+  // A timed-out manifest copy still needs to remove its temporary container.
+  const options =
+    args[0] === "rm" && args[1] === "-f"
+      ? { timeout: 5000, forceKillAfterDelay: 2000 }
+      : cliProcessOptions();
+  const result = await execa("docker", args, { ...options, reject: false });
   return {
     stdout: result.stdout ?? "",
     stderr: result.stderr ?? "",

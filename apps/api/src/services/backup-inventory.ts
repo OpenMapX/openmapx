@@ -6,7 +6,10 @@ import { INFRA_DIR } from "./admin-ops";
 function codeUnitOrder(left: string, right: string) {
   return left < right ? -1 : left > right ? 1 : 0;
 }
-export type BackupInventory = Omit<ReceivedOpsResultFor<"backup.list">, "nextCursor">;
+export type BackupInventory = Omit<ReceivedOpsResultFor<"backup.list">, "nextCursor"> & {
+  /** An instance ID still identifies the backup schedule even when key comparison is unavailable. */
+  missingKeys?: true;
+};
 export async function readBackupInventoryPages(
   metadata: HostStatus["backup"],
 ): Promise<BackupInventory> {
@@ -25,6 +28,7 @@ export async function readBackupInventoryPages(
     if (!nextCursor)
       return {
         ...store,
+        ...(!metadata?.keys ? { missingKeys: true } : {}),
         backups: backups.sort(
           (a, b) =>
             codeUnitOrder(b.createdAt, a.createdAt) || codeUnitOrder(a.backupId, b.backupId),

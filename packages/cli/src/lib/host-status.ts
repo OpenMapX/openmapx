@@ -198,7 +198,7 @@ export async function publishHostStatus(
                 updateId: held.attempt.updateId,
                 attemptId: held.attempt.attemptId,
                 state:
-                  held.state === "running" || held.state === "stopped" ? held.state : "unverified",
+                  held.state === "outside" || held.state === "unknown" ? "unverified" : held.state,
               },
             }
           : {}),

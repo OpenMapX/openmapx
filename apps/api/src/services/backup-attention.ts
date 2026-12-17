@@ -52,7 +52,10 @@ const LISTED_PRUNE_PROBLEMS = 12;
 export interface BackupAttentionInput {
   now: Date;
   scheduleEnabled: boolean;
-  inventory: Pick<BackupInventory, "backups" | "instanceId" | "lastPrune" | "retentionDays">;
+  inventory: Pick<
+    BackupInventory,
+    "backups" | "instanceId" | "missingKeys" | "lastPrune" | "retentionDays"
+  >;
   /** Newest first, finished or parked. A parked run has no `finishedAt` and counts from `createdAt`. */
   scheduledRuns: Array<{
     status: JobStatus;
@@ -166,14 +169,14 @@ function days(ms: number): number {
  */
 export function readBackupStaleness(
   input: Pick<BackupAttentionInput, "now" | "scheduleEnabled" | "scheduledRuns"> & {
-    inventory: Pick<BackupAttentionInput["inventory"], "backups" | "instanceId">;
+    inventory: Pick<BackupAttentionInput["inventory"], "backups" | "instanceId" | "missingKeys">;
     staleFallbackSince?: string | null;
   },
 ):
   | { stale: false }
   | { stale: true; severity: "warning" | "critical"; since: string; newestBackupId: string | null }
   | null {
-  if (input.inventory.instanceId === null) return null;
+  if (input.inventory.instanceId === null || input.inventory.missingKeys) return null;
   if (!input.scheduleEnabled) return { stale: false };
   const now = input.now.getTime();
   const newest = newestRestorableInstance(input.inventory.backups);
@@ -232,7 +235,8 @@ export function evaluateBackupAttention(input: BackupAttentionInput): {
     resolve.push(K.scheduledFailed);
   }
 
-  const newest = newestRestorableInstance(input.inventory.backups);
+  const ownershipKnown = input.inventory.instanceId !== null && !input.inventory.missingKeys;
+  const newest = ownershipKnown ? newestRestorableInstance(input.inventory.backups) : null;
   const newestAgeMs = newest ? now - Date.parse(newest.createdAt) : null;
 
   const staleness = readBackupStaleness(input);
@@ -275,7 +279,7 @@ export function evaluateBackupAttention(input: BackupAttentionInput): {
         { date },
       ),
     );
-  } else if (input.inventory.instanceId !== null) {
+  } else if (ownershipKnown) {
     resolve.push(K.expiring);
   }
 

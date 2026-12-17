@@ -31,7 +31,8 @@ export const hostStatusSchema = z.strictObject({
         .strictObject({
           updateId: z.uuid(),
           attemptId: z.uuid(),
-          state: OPS_RESULT_SCHEMAS["release.status"].shape.hostAttempt.unwrap(),
+          // Null confirms that this attempt no longer holds a lease.
+          state: OPS_RESULT_SCHEMAS["release.status"].shape.hostAttempt.unwrap().nullable(),
         })
         .optional(),
     }),

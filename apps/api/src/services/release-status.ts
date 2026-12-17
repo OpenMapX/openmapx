@@ -28,13 +28,16 @@ export async function readReleaseStatus(
     if (!update) return { ...display, update: null, progress: null, open: false };
     const progress = services.readReleaseProgress(INFRA_DIR, update.updateId);
     const open = current?.update.updateId === update.updateId;
+    const latest = open ? services.newestReleaseAttempt(INFRA_DIR, update.updateId) : null;
+    const hostAttempt =
+      latest?.launchedBy === "host-cli"
+        ? attempt?.updateId === update.updateId && attempt.attemptId === latest.attemptId
+          ? attempt.state
+          : "unverified"
+        : null;
     return {
       ...display,
-      ...(open &&
-      attempt?.updateId === update.updateId &&
-      services.newestReleaseAttempt(INFRA_DIR, update.updateId)?.attemptId === attempt.attemptId
-        ? { hostAttempt: attempt.state }
-        : {}),
+      ...(hostAttempt ? { hostAttempt } : {}),
       update: reportedReleaseUpdate(update),
       progress: progress ? reportedReleaseProgress(progress) : null,
       open,

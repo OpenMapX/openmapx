@@ -8,7 +8,7 @@
  * only when its time or outcome is. A restore test's `skipped` or `reason`
  * that a later release added reads as `other`.
  */
-import { mkdirSync, readdirSync } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync, renameSync, unlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import { BoundedRegularFileSizeError, readBoundedRegularFile } from "../bounded-regular-file";
@@ -21,7 +21,7 @@ import {
   receivedBackupRestoreTestReasonSchema,
   receivedBackupRestoreTestSkipSchema,
 } from "../ops/backup-prune";
-import { atomicWrite } from "../release-files";
+import { atomicWrite, fsyncDirectory } from "../release-files";
 import { BACKUP_MAX_COMPONENTS, type BackupManifest } from "./backup-manifest";
 import { withRecoverableLock } from "./recoverable-lock";
 
@@ -32,6 +32,7 @@ export {
 };
 
 /** Relative to `infra/docker`. */
+const LEGACY_CHECKS_FILE = "state/ops-agent/backup-checks.json";
 export const BACKUP_CHECKS_FILE = "state/ops-agent/backup-status/backup-checks.json";
 /**
  * Relative to `infra/docker`: the lock one restore test holds for its whole
@@ -245,9 +246,9 @@ function parse(raw: unknown): BackupCheckRecord {
 
 let warnedDirectory: string | undefined;
 
-function readRecord(infraDir: string, writing = false): BackupCheckRecord {
+function readFileRecord(infraDir: string, file: string, writing: boolean): BackupCheckRecord {
   try {
-    const { bytes } = readBoundedRegularFile(join(infraDir, BACKUP_CHECKS_FILE), {
+    const { bytes } = readBoundedRegularFile(join(infraDir, file), {
       maxBytes: BACKUP_CHECKS_MAX_BYTES,
       label: "The backup check record",
     });
@@ -262,6 +263,33 @@ function readRecord(infraDir: string, writing = false): BackupCheckRecord {
     }
     return empty();
   }
+}
+
+// Read the old file first. A writer publishes the merged record before
+// removing the old one, so even a lock-free listing sees the old checks.
+function readRecord(infraDir: string, writing = false): BackupCheckRecord {
+  const prior = readFileRecord(infraDir, LEGACY_CHECKS_FILE, writing);
+  const current = readFileRecord(infraDir, BACKUP_CHECKS_FILE, writing);
+  current.backups = { ...prior.backups, ...current.backups };
+  current.lastPrune ??= prior.lastPrune;
+  if (prior.restoreTests.length) {
+    const tests = [...current.restoreTests, ...prior.restoreTests];
+    current.restoreTests = tests
+      .filter(
+        (test, index) =>
+          tests.findIndex((other) => other.at === test.at && other.backup === test.backup) ===
+          index,
+      )
+      .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+      .slice(0, BACKUP_RESTORE_TESTS_MAX);
+  }
+  return current;
+}
+
+/** Prepare the read-only mount even on an upgrade without a pre-update backup. */
+export async function migrateBackupChecks(infraDir: string): Promise<void> {
+  if (lstatSync(join(infraDir, LEGACY_CHECKS_FILE), { throwIfNoEntry: false }))
+    await writeChecks(infraDir);
 }
 
 /**
@@ -353,7 +381,7 @@ function serialize(record: BackupCheckRecord, keep: Set<string>): string {
 
 /**
  * Reads the record, lets `change` edit it and writes it back by
- * write-then-rename with mode 0600, serialized by a lock file beside it.
+ * write-then-rename with mode 0600, serialized by the original writer lock.
  * Only known fields are written, and entries of backups no longer in the
  * store are dropped. A record above the read bound is refused rather than
  * replaced by one that lost every check.
@@ -362,11 +390,28 @@ export async function updateBackupChecks(
   infraDir: string,
   change: (record: BackupCheckRecord) => void,
 ): Promise<void> {
+  await writeChecks(infraDir, change);
+}
+
+async function writeChecks(infraDir: string, change?: (record: BackupCheckRecord) => void) {
+  const legacy = join(infraDir, LEGACY_CHECKS_FILE);
   const path = join(infraDir, BACKUP_CHECKS_FILE);
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  await withRecoverableLock(`${path}.lock`, { purpose: "backup-checks" }, () => {
-    const record = readRecord(infraDir, true);
-    change(record);
-    atomicWrite(path, serialize(record, existingBackups(infraDir)), 0o600);
+  await withRecoverableLock(`${legacy}.lock`, { purpose: "backup-checks" }, () => {
+    const old = lstatSync(legacy, { throwIfNoEntry: false });
+    if (old && (!old.isFile() || old.uid !== (process.geteuid?.() ?? 0)))
+      throw Error(`Unsafe backup check record at ${legacy}`);
+    if (!change && !old) return;
+    if (!change && !lstatSync(path, { throwIfNoEntry: false })) {
+      renameSync(legacy, path);
+      fsyncDirectory(dirname(path));
+    } else {
+      const record = readRecord(infraDir, true);
+      change?.(record);
+      const keep = change ? existingBackups(infraDir) : new Set(Object.keys(record.backups));
+      atomicWrite(path, serialize(record, keep), 0o600);
+      if (old) unlinkSync(legacy);
+    }
+    if (old) fsyncDirectory(dirname(legacy));
   });
 }

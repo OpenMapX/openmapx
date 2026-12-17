@@ -179,6 +179,8 @@ export async function renderCandidate(input: {
   for (const id of Object.keys(held))
     if (pins[id] !== undefined) throw new Error(`Release-pinned service ${id} cannot be held`);
   if (input.commit) {
+    coreServices.prepareAgentStores(infraDir);
+    await coreServices.migrateBackupChecks(infraDir);
     const committed = await coreServices.commitConfigurationGeneration({
       ...configuration,
       ...(input.expectedCurrentRevisionId === undefined

@@ -46,9 +46,13 @@ async function readCheckRow(): Promise<UpdateCheckRow | null | "unreadable"> {
   }
 }
 
-function checkOutcome(row: UpdateCheckRow, lastAttemptAt: Date) {
+export function checkOutcome(
+  row: Pick<UpdateCheckRow, "lastSuccessAt" | "lastError">,
+  lastAttemptAt: Date,
+  now = Date.now(),
+) {
   if (row.lastSuccessAt && row.lastSuccessAt >= lastAttemptAt) return "succeeded" as const;
-  const age = Date.now() - lastAttemptAt.getTime();
+  const age = now - lastAttemptAt.getTime();
   return row.lastError === null && age >= 0 && age < HOST_UPDATE_CHECK_MS
     ? ("checking" as const)
     : ("failed" as const);

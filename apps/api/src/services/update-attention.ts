@@ -15,6 +15,7 @@ import { sanitizeLogString } from "../utils/safe-log-fields";
 import { listAttentionKeys, raiseAttention, resolveAttention } from "./attention";
 import type { ReleaseStatus, ReleaseStatusUnavailable } from "./release-status";
 import { releaseOutcomeBanner } from "./update-banners";
+import { checkOutcome } from "./update-summary";
 
 const SOURCE = "updates";
 const UPDATES_ACTION: AttentionAction = { label: "Open Updates", href: "/admin/system/updates" };
@@ -57,7 +58,7 @@ export interface UpdateAttentionInput {
     /** When the check last asked the registry; overwritten by every attempt. */
     lastAttemptAt: Date | null;
     lastSuccessAt: Date | null;
-    /** The last attempt's recorded error, bounded and sanitized; null after a success. */
+    /** The last attempt's recorded error, bounded and sanitized; null after a success or while awaiting a result. */
     lastError: string | null;
     /** When the instance was set up, as its first account's creation; null before one exists. */
     installedAt: Date | null;
@@ -132,11 +133,13 @@ function availableItem(inspection: ReceivedOpsResultFor<"release.inspect">): Att
 function checkItems(input: UpdateAttentionInput, plan: UpdateAttentionPlan): void {
   const { lastAttemptAt, lastSuccessAt, lastError, installedAt, automaticCheck } = input.check;
   const now = input.now.getTime();
+  const outcome = lastAttemptAt && checkOutcome(input.check, lastAttemptAt, now);
+  if (automaticCheck && outcome === "checking") return;
   const since = lastSuccessAt ?? installedAt;
   const failing =
     automaticCheck &&
     lastAttemptAt !== null &&
-    lastError !== null &&
+    outcome === "failed" &&
     since !== null &&
     now - since.getTime() > CHECK_FAILING_AFTER_MS;
   if (!failing) {
@@ -151,7 +154,7 @@ function checkItems(input: UpdateAttentionInput, plan: UpdateAttentionPlan): voi
       K.checkFailing,
       "info",
       "The update check has not succeeded for 7 days",
-      `The last attempt failed: ${lastError} New releases are not found until a check succeeds; run openmapx update check on the host to try again.`,
+      `The last attempt failed: ${lastError ?? "The host did not record a result."} New releases are not found until a check succeeds; run openmapx update check on the host to try again.`,
     ),
   );
 }

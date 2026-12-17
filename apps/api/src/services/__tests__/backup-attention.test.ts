@@ -3,7 +3,7 @@ import {
   type AttentionInput,
   attentionInputSchema,
 } from "@openmapx/core/api-contracts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   BACKUP_ATTENTION_SOURCE,
   BACKUPS_ACTION,
@@ -12,6 +12,9 @@ import {
   newestRestorableInstance,
   readBackupStaleness,
 } from "../backup-attention";
+import { readBackupInventoryPages } from "../backup-inventory";
+
+vi.mock("../admin-ops", () => ({ INFRA_DIR: "/no-backup-inventory/infra/docker" }));
 
 const NOW = new Date("2026-12-10T12:00:00.000Z");
 const HOUR = 3_600_000;
@@ -76,7 +79,6 @@ const succeeded = (finishedAt = hoursAgo(1)): ScheduledRun => ({
 });
 
 interface Overrides {
-  missingOwner?: boolean;
   scheduleEnabled?: boolean;
   backups?: Entry[];
   newestInstanceAgeHours?: number;
@@ -94,17 +96,33 @@ interface Overrides {
   verify?: Partial<Pick<BackupAttentionInput, "restoreTests" | "verifyWeekly" | "monitoredSince">>;
 }
 
-it("does not raise or clear ownership-based alerts before host identity is known", () => {
-  const result = evaluate({
-    missingOwner: true,
-    backups: [{ ...instance({ ageHours: 1 }), foreign: true }],
-    scheduledRuns: [succeeded(hoursAgo(300))],
-  });
-  for (const key of ["backup-stale", "backup-expiring"]) {
-    expect(result.raise.map((item) => item.key)).not.toContain(key);
-    expect(result.resolve).not.toContain(key);
-  }
-});
+it.each([
+  { instanceId: null, keys: { secretsKey: "a", erasureJournalKey: "b" }, foreign: true },
+  { instanceId: "local", keys: null, foreign: false },
+])(
+  "does not raise or clear ownership-based alerts with incomplete evidence ($instanceId, $keys)",
+  async ({ instanceId, keys, foreign }) => {
+    const inventory = await readBackupInventoryPages({
+      instanceId,
+      keys,
+      retentionDays: 30,
+      verifying: false,
+    });
+    const result = evaluateBackupAttention({
+      now: NOW,
+      scheduleEnabled: true,
+      inventory: {
+        ...inventory,
+        backups: [{ ...instance({ ageHours: 1 }), foreign, incompatibleKeys: !keys }],
+      },
+      scheduledRuns: [succeeded(hoursAgo(300))],
+    });
+    for (const key of ["backup-stale", "backup-expiring"]) {
+      expect(result.raise.map((item) => item.key)).not.toContain(key);
+      expect(result.resolve).not.toContain(key);
+    }
+  },
+);
 
 function evaluate(overrides: Overrides = {}) {
   const backups =
@@ -123,7 +141,7 @@ function evaluate(overrides: Overrides = {}) {
     now: NOW,
     scheduleEnabled: overrides.scheduleEnabled ?? true,
     inventory: {
-      instanceId: overrides.missingOwner ? null : "local",
+      instanceId: "local",
       backups,
       lastPrune:
         overrides.lastPrune === undefined ? { at: hoursAgo(1), ok: true } : overrides.lastPrune,

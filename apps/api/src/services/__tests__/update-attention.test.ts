@@ -423,9 +423,21 @@ describe("planUpdateAttention", () => {
   });
 
   it("raises check-failing only when the latest attempt failed", () => {
-    expect(
-      keys(planUpdateAttention(input({ check: { lastSuccessAt: daysAgo(8), lastError: null } }))),
-    ).not.toContain("platform-update-check-failing");
+    const claim = { lastSuccessAt: daysAgo(8), lastError: null };
+    const pending = planUpdateAttention(
+      input({ check: { ...claim, lastAttemptAt: new Date(now.getTime() - 1000) } }),
+    );
+    expect(keys(pending)).not.toContain("platform-update-check-failing");
+    expect(pending.resolve).not.toContain("platform-update-check-failing");
+    const expired = planUpdateAttention(
+      input({ check: { ...claim, lastAttemptAt: new Date(now.getTime() - 60_000) } }),
+    );
+    expect(expired.raise).toContainEqual(
+      expect.objectContaining({
+        key: "platform-update-check-failing",
+        detail: expect.stringContaining("did not record a result"),
+      }),
+    );
     expect(
       keys(
         planUpdateAttention(

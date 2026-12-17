@@ -174,6 +174,7 @@ async function enqueueCopy(
   const newest = newestCopyable(inventory.backups);
   if (
     instanceId === null ||
+    inventory.missingKeys ||
     newest === null ||
     backupExportEncryption(inventory.recipients) !== "on"
   )

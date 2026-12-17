@@ -464,6 +464,32 @@ describe.runIf(process.env.OPENMAPX_RUN_DATABASE_TESTS === "1")(
         expect(restoreTest).not.toHaveBeenCalled();
       });
 
+      it("reads legacy failures before count retention without a new backup", async () => {
+        configure(`${idle}BACKUPS_KEEP_LOCAL=1\nBACKUPS_VERIFY_WEEKLY=false\n`);
+        daily(12);
+        daily(13);
+        const failed = daily(14);
+        const old = join(infra, "state/ops-agent/backup-checks.json");
+        mkdirSync(join(infra, "state/ops-agent"), { recursive: true });
+        writeFileSync(
+          old,
+          JSON.stringify({
+            version: 1,
+            backups: {
+              d14: {
+                components: services.componentDigests(failed),
+                integrity: { ok: false, at: SLOT },
+                restoreTest: null,
+              },
+            },
+          }),
+        );
+        await expect(run()).resolves.toBe("idle");
+        expect(remove.mock.calls).toEqual([["d12"]]);
+        expect(store()).toEqual(["d13", "d14"]);
+        expect(lstatSync(old, { throwIfNoEntry: false })).toBeUndefined();
+      });
+
       it("keeps three by default, with imports, damaged and failed backups left alone", async () => {
         configure(idle);
         for (const day of [10, 11, 12, 13, 14]) daily(day);

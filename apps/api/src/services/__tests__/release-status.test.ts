@@ -31,6 +31,7 @@ it("reads the live update fence even without timer status and refuses unreadable
     });
     await expect(readReleaseStatus()).resolves.toMatchObject({
       open: true,
+      hostAttempt: "unverified",
       update: { updateId: update.updateId },
     });
     const attempt = {
@@ -41,6 +42,8 @@ it("reads the live update fence even without timer status and refuses unreadable
     snapshot.mockReturnValue({ release: { attempt } });
     expect(await readReleaseStatus()).toMatchObject({ open: true, hostAttempt: "running" });
     snapshot.mockReturnValue({ release: { attempt: { ...attempt, attemptId: update.updateId } } });
+    expect(await readReleaseStatus()).toMatchObject({ open: true, hostAttempt: "unverified" });
+    snapshot.mockReturnValue({ release: { attempt: { ...attempt, state: null } } });
     expect(await readReleaseStatus()).not.toHaveProperty("hostAttempt");
     services.writeReleaseRecordAtomically(
       join(dir, "progress.json"),
