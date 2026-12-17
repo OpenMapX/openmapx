@@ -353,6 +353,19 @@ const kindOnly = <T extends OpsOperationKind>(kind: T) => z.strictObject({ kind:
 const serviceOperation = <T extends OpsOperationKind>(kind: T) =>
   z.strictObject({ kind: z.literal(kind), serviceId: serviceIdSchema });
 
+export const serviceRepositoryInspectionSchema = z.strictObject({
+  kind: z.literal("serviceRepository.inspect"),
+  url: gitRepositoryUrlSchema,
+  ref: gitRefSchema.optional(),
+  // Only these services are read and validated; others in the repository
+  // are skipped.
+  serviceIds: repositoryServiceIdsSchema.optional(),
+});
+export const catalogIntegrationInspectionSchema = z.strictObject({
+  kind: z.literal("catalogIntegration.inspect"),
+  source: integrationSourceSchema,
+});
+
 export const opsOperationSchema = z.discriminatedUnion("kind", [
   kindOnly("docker.status"),
   kindOnly("stack.status"),
@@ -444,14 +457,7 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
   kindOnly("host.storage.inspect"),
   // Clones a repository into staging, validates its services and discards the
   // clone. Validation problems are part of the result, not a failure.
-  z.strictObject({
-    kind: z.literal("serviceRepository.inspect"),
-    url: gitRepositoryUrlSchema,
-    ref: gitRefSchema.optional(),
-    // Only these services are read and validated; others in the repository
-    // are skipped.
-    serviceIds: repositoryServiceIdsSchema.optional(),
-  }),
+  serviceRepositoryInspectionSchema,
   // Installs the exact commit as the repository's checkout. The previous
   // checkout is kept until the transaction is settled.
   z
@@ -516,10 +522,7 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("extensionNetworks.remove"), extensionId: serviceIdSchema }),
   // Fetches an integration archive into staging, validates it and discards it.
   // Validation problems are part of the result, not a failure.
-  z.strictObject({
-    kind: z.literal("catalogIntegration.inspect"),
-    source: integrationSourceSchema,
-  }),
+  catalogIntegrationInspectionSchema,
   // A package keeps the previous copy until settlement. Without extensionId,
   // the host CLI commits at publication. The API and CLI share the api
   // principal, so ownership alone cannot authenticate a host request.

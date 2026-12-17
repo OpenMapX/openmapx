@@ -12,7 +12,9 @@ import {
   adminExtensionPreviewRequestSchema,
 } from "./extension-admin/preview";
 
-export const HOST_EXTENSION_REQUEST_BYTES = 1024 * 1024;
+// A review can carry fields from the trusted integration registry (4 MiB),
+// community manifests (768 KiB), repository paths and observation metadata.
+export const HOST_EXTENSION_REQUEST_BYTES = 6 * 1024 * 1024;
 export const HOST_EXTENSION_RESPONSE_BYTES = 4 * 1024 * 1024;
 function oneSelector(input: { id?: string; manifestUrl?: string }) {
   return (input.id === undefined) !== (input.manifestUrl === undefined);

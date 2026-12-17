@@ -791,12 +791,7 @@ export async function reviewExtensionInstall(
   const inspected = inspectedServices(opts, inspections);
   const components = coreServices.extensionReviewComponents(inspected, integrations, inspections);
   const manifests = new Map([...inspected].map(([id, { manifest }]) => [id, manifest]));
-  const settings = describeExtensionSettings(
-    opts.manifest,
-    manifests,
-    new Map(),
-    state.storedSettingKeys,
-  );
+  const settings = describeExtensionSettings(opts.manifest, manifests, state.storedSettingKeys);
   const problems = await reviewProblems(opts, inspected, integrations, inspections, state);
   // Which other extension the install would compete with for a capability is
   // part of what is approved, though it depends on the instance.

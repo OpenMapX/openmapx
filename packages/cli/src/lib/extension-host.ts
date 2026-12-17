@@ -12,6 +12,10 @@ import {
   hostExtensionRequestSchema,
   hostExtensionResponseSchema,
 } from "@openmapx/core/api-contracts";
+import {
+  catalogIntegrationInspectionSchema,
+  serviceRepositoryInspectionSchema,
+} from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { execa } from "execa";
 import { CommunityRepositoryStore } from "./community-repositories";
@@ -179,13 +183,11 @@ type Resolved = Extract<HostExtensionResponse, { outcome: "resolved" }>;
 async function inspectLocally(
   resolved: Resolved,
   stagingRoot: string,
+  signal: AbortSignal,
 ): Promise<HostExtensionInspections> {
   const { root, infraDir } = repoPaths();
   const { manifest } = resolved;
   const uid = process.geteuid?.() ?? 0;
-  const options = cliProcessOptions(180_000);
-  const timeout = AbortSignal.timeout(options.timeout ?? 180_000);
-  const signal = options.cancelSignal ? AbortSignal.any([options.cancelSignal, timeout]) : timeout;
   const result: HostExtensionInspections = {
     identity: services.extensionReviewIdentity(resolved),
     repositories: [],
@@ -228,12 +230,12 @@ async function inspectLocally(
       missingHostPaths,
       services: entries,
     } = await store.inspect(
-      {
+      serviceRepositoryInspectionSchema.parse({
         kind: "serviceRepository.inspect",
         url: component.repo,
         ref: component.ref,
         serviceIds: declared.filter((s) => s.repo === component.repo).map((s) => s.service),
-      },
+      }),
       signal,
       stagingRoot,
     );
@@ -253,7 +255,10 @@ async function inspectLocally(
   });
   for (const { id, artifact, sha256 } of manifest.integrations ?? []) {
     const checked = await integrations.inspect(
-      { kind: "catalogIntegration.inspect", source: { kind: "artifact", url: artifact, sha256 } },
+      catalogIntegrationInspectionSchema.parse({
+        kind: "catalogIntegration.inspect",
+        source: { kind: "artifact", url: artifact, sha256 },
+      }),
       signal,
       stagingRoot,
     );
@@ -262,14 +267,35 @@ async function inspectLocally(
     const { backend, frontend, configSchema } = checked.manifest;
     const hasEntry = (section: unknown) =>
       typeof (section as { entry?: unknown } | null)?.entry === "string";
+    // Review checks declared recipients, their types and secret markers. Only
+    // a supplied default needs the field's complete validation constraints.
+    const fields = (
+      configSchema as { properties?: Record<string, Record<string, unknown>> } | undefined
+    )?.properties;
+    const projected = new Map<string, Record<string, unknown>>();
+    for (const entry of manifest.config ?? []) {
+      for (const target of entry.targets) {
+        if (!("component" in target) || target.component !== `integration:${id}`) continue;
+        if (!fields || !Object.hasOwn(fields, target.key)) continue;
+        const field = fields[target.key];
+        if (!field) continue;
+        projected.set(
+          target.key,
+          entry.default && !entry.secret
+            ? field
+            : {
+                type: field.type,
+                "x-openmapx-secret": field["x-openmapx-secret"],
+              },
+        );
+      }
+    }
     result.integrations.push({
       id,
       sha256,
       backend: hasEntry(backend),
       web: hasEntry(frontend),
-      ...(configSchema && typeof configSchema === "object"
-        ? { configSchema: configSchema as Record<string, unknown> }
-        : {}),
+      ...(projected.size ? { configSchema: { properties: Object.fromEntries(projected) } } : {}),
     });
   }
   return result;
@@ -281,13 +307,19 @@ export async function previewHostExtension(target: AdminExtensionPreviewRequest)
   try {
     // An agent restart cleans its own staging names. A host review must
     // neither race that cleanup nor write into an installed store.
-    const scratch = mkdtempSync(join(realpathSync(tmpdir()), "openmapx-preview-"));
-    let inspections: HostExtensionInspections;
-    try {
-      inspections = await inspectLocally(resolved, scratch);
-    } finally {
-      rmSync(scratch, { recursive: true, force: true });
-    }
+    const options = cliProcessOptions(180_000);
+    const timeout = AbortSignal.timeout(options.timeout ?? 180_000);
+    const signal = options.cancelSignal
+      ? AbortSignal.any([options.cancelSignal, timeout])
+      : timeout;
+    const inspections = await withInstalledCommandSignals(signal, async (cancelSignal) => {
+      const scratch = mkdtempSync(join(realpathSync(tmpdir()), "openmapx-preview-"));
+      try {
+        return await inspectLocally(resolved, scratch, cancelSignal);
+      } finally {
+        rmSync(scratch, { recursive: true, force: true });
+      }
+    });
     const { inspected, integrations, repositories } = services.checkedExtensionInspections(
       resolved,
       inspections,
@@ -300,7 +332,6 @@ export async function previewHostExtension(target: AdminExtensionPreviewRequest)
     const settings = services.describeExtensionSettings(
       manifest,
       new Map([...inspected].map(([id, entry]) => [id, entry.manifest])),
-      new Map(),
       new Set(),
     );
     // The API alone knows the other providers and stored keys. Rebuild

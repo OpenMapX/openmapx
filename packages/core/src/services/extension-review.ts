@@ -84,7 +84,6 @@ export function entryRequired(
 export function describeExtensionSettings(
   manifest: ExtensionManifest,
   services: ReadonlyMap<string, ServiceManifest>,
-  _integrations: ReadonlyMap<string, { configSchema?: Record<string, unknown> }>,
   stored: ReadonlySet<string>,
 ): Array<{
   key: string;

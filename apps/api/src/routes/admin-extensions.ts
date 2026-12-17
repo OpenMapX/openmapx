@@ -398,18 +398,16 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
       (key) => attentions.get(key)?.code !== "value-must-be-entered-again",
     );
     return {
-      settings: describeExtensionSettings(manifest, services, integrations, new Set(usable)).map(
-        (setting) => {
-          const row = rows.get(setting.key);
-          const value = setting.secret ? null : row?.value;
-          const attention = attentions.get(setting.key);
-          return {
-            ...setting,
-            ...(typeof value === "string" ? { value } : {}),
-            ...(attention ? { attention } : {}),
-          };
-        },
-      ),
+      settings: describeExtensionSettings(manifest, services, new Set(usable)).map((setting) => {
+        const row = rows.get(setting.key);
+        const value = setting.secret ? null : row?.value;
+        const attention = attentions.get(setting.key);
+        return {
+          ...setting,
+          ...(typeof value === "string" ? { value } : {}),
+          ...(attention ? { attention } : {}),
+        };
+      }),
     };
   });
 
