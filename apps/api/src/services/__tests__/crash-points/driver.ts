@@ -1296,11 +1296,28 @@ export class CrashHost {
     return `${existsSync(file) ? readFileSync(file, "utf8") : ""}${live}`;
   }
 
-  async cli(args: string[], options: { env?: Record<string, string> } = {}): Promise<CliResult> {
+  async extensionInterruption(step: "prepare" | "publish" | "recover") {
+    return this.cli([step], { extensionFixture: true });
+  }
+
+  async cli(
+    args: string[],
+    options: { env?: Record<string, string>; extensionFixture?: boolean } = {},
+  ): Promise<CliResult> {
     return new Promise((resolve) => {
       const child = spawn(
         process.execPath,
-        ["--import", TSX, join(REPO, "packages/cli/src/index.ts"), ...args],
+        [
+          "--import",
+          TSX,
+          join(
+            REPO,
+            options.extensionFixture
+              ? "packages/cli/__tests__/helpers/extension-interruption.ts"
+              : "packages/cli/src/index.ts",
+          ),
+          ...args,
+        ],
         {
           cwd: this.hostDir,
           env: {
@@ -1322,7 +1339,9 @@ export class CrashHost {
       child.stderr.on("data", (chunk: Buffer) => {
         stderr += chunk.toString("utf8");
       });
-      child.once("close", (code) => resolve({ code: code ?? 1, stdout, stderr }));
+      child.once("close", (code, signal) =>
+        resolve({ code: code ?? (signal === "SIGKILL" ? 137 : 1), stdout, stderr }),
+      );
     });
   }
 
