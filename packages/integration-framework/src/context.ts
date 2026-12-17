@@ -415,6 +415,8 @@ export interface ProviderHealthHandle {
     latencyMs: number,
     outcome: ProviderHealthFailureOutcome,
     operatorMessage?: string,
+    /** Serial fallback chains can skip the usual sampling period for a transport outage. */
+    openImmediately?: boolean,
   ): Promise<void>;
   /** Read the deterministic state and atomically claim an eligible half-open probe. */
   getSnapshot(providerId: string): Promise<ProviderHealthSnapshot>;

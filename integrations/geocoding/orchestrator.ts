@@ -10,6 +10,7 @@ import {
   resolveCapturedContributors,
   UNLISTED_BY_DOMAIN,
 } from "@openmapx/integration-framework";
+import { runWithProviderHealth } from "@openmapx/integration-framework/provider-execution";
 import { type ContributingRecord, withContributors } from "@openmapx/mobility-core/contributors";
 import type { GeocodingProvider } from "@openmapx/provider-kit/geocoding";
 
@@ -103,7 +104,9 @@ export function getGeocodingProvider(ctx: HostIntegrationContext): GeocodingProv
       for (const { provider, integrationId } of chain) {
         try {
           const catalogue = captureIntegrationContributorCatalogue(ctx, "geocoding");
-          const results = await provider.geocode(query, lang, proximity);
+          const results = await runWithProviderHealth(ctx.providerHealth, integrationId, () =>
+            provider.geocode(query, lang, proximity),
+          );
           if (results.length > 0) return tagProvider(catalogue, results, integrationId);
         } catch (err) {
           failure = err;
@@ -120,7 +123,9 @@ export function getGeocodingProvider(ctx: HostIntegrationContext): GeocodingProv
       for (const { provider, integrationId } of chain) {
         try {
           const catalogue = captureIntegrationContributorCatalogue(ctx, "geocoding");
-          const results = await provider.autocomplete(query, lang, bias);
+          const results = await runWithProviderHealth(ctx.providerHealth, integrationId, () =>
+            provider.autocomplete(query, lang, bias),
+          );
           if (results.length > 0) return tagProvider(catalogue, results, integrationId);
         } catch (err) {
           failure = err;
@@ -174,9 +179,9 @@ export function prepareReverseLookup(
         try {
           const catalogue = captureIntegrationContributorCatalogue(ctx, "geocoding");
           const coveredLookup = coverage === "covered" && provider.reverseGeocodeInExtract;
-          const result = coveredLookup
-            ? await coveredLookup(lat, lng, lang)
-            : await provider.reverseGeocode(lat, lng, lang);
+          const result = await runWithProviderHealth(ctx.providerHealth, integrationId, () =>
+            coveredLookup ? coveredLookup(lat, lng, lang) : provider.reverseGeocode(lat, lng, lang),
+          );
           if (result) return tagRecord(catalogue, result, integrationId);
           if (coveredLookup) return null;
         } catch (err) {

@@ -42,6 +42,29 @@ function ctxWith(
 }
 
 describe("geocoding orchestrator served-provider tagging", () => {
+  it("rejects instead of reporting a consensus miss when a listed geocoder is cooling down", async () => {
+    const order = ["geocoding-local", "geocoding-other"];
+    const ctx = ctxWith(
+      [
+        ["geocoding-local", provider([result("hit")])],
+        ["geocoding-other", provider([])],
+      ],
+      order,
+    );
+    const geocoder = getGeocodingProvider({
+      ...ctx,
+      providerHealth: {
+        isHealthy: async (id) => id !== "geocoding-local",
+        recordSuccess: vi.fn(),
+        recordFailure: vi.fn(),
+        getSnapshot: vi.fn(),
+      },
+    });
+    await expect(geocoder.geocode("Berlin")).rejects.toThrow("cooling down");
+    await expect(geocoder.autocomplete("Berlin")).rejects.toThrow("cooling down");
+    await expect(geocoder.reverseGeocode(52, 13)).rejects.toThrow("cooling down");
+  });
+
   it("tags single-provider results with the serving integration id", async () => {
     const ctx = ctxWith([["geocoding-maptiler", provider([result("a")])]]);
     const results = await getGeocodingProvider(ctx).geocode("q");

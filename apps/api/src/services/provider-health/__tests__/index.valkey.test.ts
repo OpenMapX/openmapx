@@ -1,3 +1,7 @@
+import {
+  ProviderTimeoutError,
+  runWithProviderHealth,
+} from "@openmapx/integration-framework/provider-execution";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createDisposableValkeyFixture } from "../../__tests__/support/disposable-valkey-fixture";
 import { ProviderHealth } from "../index.js";
@@ -15,6 +19,46 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
     }, 30_000);
     beforeEach(async () => {
       await fixture.client.flushdb();
+    });
+
+    it.each([
+      ["routing-local", "geocoding-local"],
+      ["geocoding-local", "routing-local"],
+    ])("gives %s one attempt per cooldown without delaying %s", async (id, other) => {
+      let now = Date.now();
+      const health = await ProviderHealth.init({ redis: fixture.client, now: () => now });
+      const fail = () =>
+        runWithProviderHealth(health, id, async () => {
+          throw new ProviderTimeoutError();
+        });
+      await expect(fail()).rejects.toBeInstanceOf(ProviderTimeoutError);
+      expect(await health.isHealthy(id)).toBe(false);
+      expect(await runWithProviderHealth(health, other, async () => "ok")).toBe("ok");
+      now += 300_000;
+      await expect(fail()).rejects.toBeInstanceOf(ProviderTimeoutError);
+      now += 300_000;
+      expect(await health.isHealthy(id)).toBe(false);
+      now += 300_000;
+      // Admission refused the trial. A real request can still take it immediately.
+      await expect(
+        runWithProviderHealth(
+          health,
+          id,
+          async () => [],
+          async () => {
+            throw new Error("quota");
+          },
+        ),
+      ).rejects.toThrow("quota");
+      await runWithProviderHealth(health, id, async () => {
+        expect(await health.isHealthy(id)).toBe(false);
+        return [];
+      });
+      expect(await health.getSnapshot(id)).toMatchObject({
+        state: "degraded",
+        failureCount: 2,
+        successCount: 1,
+      });
     });
 
     it("degrades at two consecutive counted failures and at a 25% window rate", async () => {
