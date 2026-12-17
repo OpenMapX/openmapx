@@ -65,6 +65,7 @@ const recordSchema = z
         action: z.enum(["install", "update", "enable", "disable", "remove", "purge", "settings"]),
         selectionBefore: z.strictObject({ source: z.enum(["env", "file", "default"]), roots: ids }),
         addedRoots: ids,
+        deselectedRoots: ids.optional(),
         runningBefore: ids,
         revisionBefore: z
           .string()
@@ -122,6 +123,13 @@ const recordSchema = z
     if (
       pending.transactionId !== next.transactionId ||
       previous?.transactionId === next.transactionId
+    )
+      return false;
+    if (
+      pending.deselectedRoots &&
+      (pending.phase !== "published" ||
+        !["disable", "remove"].includes(pending.action) ||
+        pending.deselectedRoots.some((root) => !pending.selectionBefore.roots.includes(root)))
     )
       return false;
     if (

@@ -32,6 +32,7 @@ const confirmation = "a".repeat(64);
 const install = { id, action: "install", confirmation } as const;
 const update = { id, action: "update", confirmation } as const;
 const recover = () => executeExtensionChange({ id, action: "recover" });
+let observed = svc;
 let f: Fixture, infra: string, secret: string, installed: string | null, running: boolean;
 // These process-edge faults end the writer. Stand in for the operator's
 // explicit lease resolution so the next call can enter with a fresh owner.
@@ -84,7 +85,15 @@ vi.mock("../src/lib/docker", async (original) => ({
   pulledImageIds: async () => ({}),
   dockerCompose: async () => ({
     exitCode: 0,
-    stdout: JSON.stringify({ services: { [svc]: { image: "local" } } }),
+    stdout: JSON.stringify({
+      services: {
+        [svc]: { image: "local" },
+        "other-service": {
+          image: "other",
+          depends_on: { [svc]: { condition: "service_started" } },
+        },
+      },
+    }),
   }),
   dockerComposeStream: effects.up,
 }));
@@ -125,7 +134,7 @@ vi.mock("../src/lib/host-converge", () => ({
 vi.mock("../src/release-helper/plan", () => ({ stackContainers: async () => inventory() }));
 vi.mock("../src/release-helper/render", () => ({
   inspectListedContainers: async () =>
-    running ? [JSON.stringify({ service: svc, state: "running", health: "healthy" })] : [],
+    running ? [JSON.stringify({ service: observed, state: "running", health: "healthy" })] : [],
   helperDocker: async (args: string[]) => {
     if (args[1] === "ls") return effects.listed();
     if (args[1] === "rm") running = false;
@@ -136,7 +145,7 @@ function inventory() {
   return running
     ? [
         {
-          serviceId: svc,
+          serviceId: observed,
           imageId: "image",
           state: "running",
           containerId: "c".repeat(64),
@@ -148,7 +157,17 @@ function inventory() {
 
 const git = (...args: string[]) =>
   execFileSync("git", args, { cwd: join(f.root, "git"), encoding: "utf8" }).trim();
-async function offer(version: string, role = false) {
+const provider = { id, svc, client, repo };
+async function offer(version: string, role = false, dependent?: "selection" | "compose") {
+  const { id, svc, client, repo } = dependent
+    ? {
+        id: "other-extension",
+        svc: "other-service",
+        client: "other-client",
+        repo: "https://github.com/example/other",
+      }
+    : provider;
+  observed = svc;
   const src = join(f.root, "git");
   const manifest = {
     id: svc,
@@ -156,7 +175,9 @@ async function offer(version: string, role = false) {
     platform: "1.0",
     version,
     quality: "community" as const,
+    ...(dependent === "selection" ? { selectionDependencies: [provider.svc] } : {}),
     container: {
+      ...(dependent === "compose" ? { dependsOn: [{ service: provider.svc }] } : {}),
       image: "registry.example.test/sample",
       tag: version,
       digest: `sha256:${"a".repeat(64)}`,
@@ -299,7 +320,7 @@ beforeEach(async () => {
     if (request.action === "preflight")
       return { outcome: "admitted", claims: [{ kind: "extension", name: id, source: repo }] };
     if (request.action !== "reconcile") throw Error();
-    const live = read();
+    const live = services.readExtensionRecord(infra, request.target.id);
     if (!live || live.next.transactionId !== request.target.transactionId) throw Error("stale");
     expect(request.target.deltas.every((d) => d.key === "zone")).toBe(true);
     installed = live.next.state === "retained" ? null : live.next.manifest.version;
@@ -1183,3 +1204,67 @@ it("stops a published purge before deleting a replacement or a newly admitted na
   expect(effects.docker.mock.calls.some(([, args]) => args[1] === "rm")).toBe(false);
   expect(read()?.pending?.action).toBe("purge");
 }, 60000);
+
+it.each(["selection", "compose"] as const)(
+  "requires explicit deselection after a denied update with a %s dependency",
+  async (dependency) => {
+    const { disableSelectedServices, enableSelectedServices } = await import(
+      "../src/lib/service-selection"
+    );
+    await executeExtensionChange(install);
+    installed = null;
+    running = false;
+    await offer("1.0.1", false, dependency);
+    await executeExtensionChange({ ...install, id: "other-extension" });
+    installed = "1.0.0";
+    await offer("2.0.0");
+    const baseline = read();
+    for (const action of ["disable", "remove"] as const) {
+      await expect(executeExtensionChange({ id, action })).rejects.toThrow(
+        "openmapx services disable other-service",
+      );
+      expect(read()).toEqual(baseline);
+      expect(running).toBe(true);
+    }
+    // An operator-selected root also pulls the provider in transitively.
+    const path = join(f.root, "services/alpha/service.json");
+    writeFileSync(
+      path,
+      JSON.stringify({
+        ...JSON.parse(readFileSync(path, "utf8")),
+        selectionDependencies: ["other-service"],
+      }),
+    );
+    vi.mocked(sendHostExtension).mockRejectedValueOnce(Error("critical advisory"));
+    await expect(executeExtensionChange(update)).rejects.toThrow(/critical advisory/);
+    const disable = { id, action: "disable" } as const;
+    await expect(executeExtensionChange(disable)).rejects.toThrow(
+      "openmapx ext disable sample-maps --deselect other-service",
+    );
+    expect(running).toBe(false);
+    await expect(recover()).rejects.toThrow("openmapx ext disable sample-maps --deselect alpha");
+    await expect(disableSelectedServices(["alpha"])).rejects.toThrow(/recovery/);
+    await expect(enableSelectedServices(["unrelated"])).rejects.toThrow(/recovery/);
+    await expect(executeExtensionChange({ id: "unrelated", action: "disable" })).rejects.toThrow(
+      /pending/,
+    );
+    await expect(
+      executeExtensionChange({ ...disable, deselect: ["other-service", "unrelated"] }),
+    ).rejects.toThrow(/listed blocking root/);
+    expect(read()?.pending?.deselectedRoots).toBeUndefined();
+    await expect(
+      executeExtensionChange({ ...disable, deselect: ["other-service"] }),
+    ).rejects.toThrow("openmapx ext disable sample-maps --deselect alpha");
+    expect(read()?.pending?.deselectedRoots).toEqual(["other-service"]);
+    expect(services.readDesiredSelection(infra).roots).toContain("alpha");
+    effects.links.mockRejectedValueOnce(killed());
+    await expect(executeExtensionChange({ ...disable, deselect: ["alpha"] })).rejects.toThrow(
+      /resolve/,
+    );
+    await recover();
+    await recover();
+    expect(read()).toMatchObject({ pending: null, next: { state: "disabled" } });
+    expect(services.readDesiredSelection(infra).roots).toEqual([]);
+  },
+  60000,
+);

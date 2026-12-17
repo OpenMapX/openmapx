@@ -13,6 +13,8 @@ import {
 import { reviewHostExtension, sendHostExtension } from "./extension-host";
 import {
   assertRecoveryBase,
+  checkDependentRoots,
+  ExtensionSelectionError,
   loadedRegistry,
   refreshConsumers,
   releaseSupersededFence,
@@ -29,7 +31,8 @@ import { applyServiceSelection, selectedRootsForEdit } from "./service-selection
 
 type Change = { id: string } & (
   | ({ action: "install" | "update"; confirmation: string; manifestUrl?: string } & SettingInputs)
-  | { action: "enable" | "disable" | "remove" | "recover" }
+  | { action: "enable" | "remove" | "recover" }
+  | { action: "disable"; deselect?: string[] }
   | { action: "purge"; confirmed: boolean }
   | ({ action: "settings" } & SettingInputs)
 );
@@ -119,7 +122,13 @@ async function undo(infra: string, record: Intent, signal: AbortSignal) {
   else services.deleteExtensionRecord(infra, id, pending.transactionId);
   services.sweepExtensionValues(infra, id);
 }
-async function finish(infra: string, record: Intent, signal: AbortSignal, replay: boolean) {
+async function finish(
+  infra: string,
+  record: Intent,
+  signal: AbortSignal,
+  replay: boolean,
+  deselect?: string[],
+) {
   const { id, next, pending } = record;
   const store = extensionComponents(infra, signal);
   if (pending.action === "purge") {
@@ -167,6 +176,15 @@ async function finish(infra: string, record: Intent, signal: AbortSignal, replay
       if (!pending.revision) await reconcile(infra, record);
       if (pending.superseded) await store.settle(record, "commit");
       await store.removeContainers(record);
+      if (!pending.revision)
+        await services.withConfigurationGenerationWriter(
+          infra,
+          async () => {
+            assertRecoveryBase(record);
+            checkDependentRoots(record, await loadedRegistry(), true, deselect);
+          },
+          signal,
+        );
       if (pending.action === "remove") {
         const transactionId = transaction();
         const removing: Intent = {
@@ -320,6 +338,8 @@ async function begin(
       infra,
       async () => {
         assertRecoveryBase(record);
+        if (!old?.pending && (action === "disable" || action === "remove"))
+          checkDependentRoots(record, registry, false);
         services.writeExtensionRecord(infra, record);
       },
       signal,
@@ -402,7 +422,20 @@ export async function executeExtensionChange(
           throw Error("Review the extension again");
         services.sweepExtensionValues(infra, id);
         const pending = old?.pending;
-        const replay = old && pending && (pending.action === action || action === "recover");
+        const deselect = action === "disable" ? input.deselect : undefined;
+        if (
+          deselect?.length &&
+          (!pending ||
+            !["disable", "remove"].includes(pending.action) ||
+            pending.phase !== "published" ||
+            pending.revision ||
+            old?.next.state !== "disabled")
+        )
+          throw new ExtensionSelectionError(
+            "Use --deselect only to resolve a pending disable or removal.",
+          );
+        const replay =
+          old && pending && (pending.action === action || action === "recover" || deselect?.length);
         if (
           pending &&
           !replay &&
@@ -414,7 +447,7 @@ export async function executeExtensionChange(
         try {
           if (replay) {
             if (pending.phase === "published")
-              return await finish(infra, { ...old, pending }, signal, true);
+              return await finish(infra, { ...old, pending }, signal, true, deselect);
             await undo(infra, { ...old, pending }, signal);
             throw guidance(id, pending, undefined, true);
           }
