@@ -59,6 +59,7 @@ vi.mock("@openmapx/core/server", async (original) => {
 vi.mock("../extension-preview", () => ({
   reviewExtensionInstallRequest: (...a: unknown[]) => ports.review(...a),
 }));
+vi.mock("../extension-host-decision", () => ({ missingHostExtensionParents: async () => [] }));
 vi.mock("../extension-state", () => ({
   installedExtensionRecord: (...a: unknown[]) => ports.installedRecord(...a),
 }));

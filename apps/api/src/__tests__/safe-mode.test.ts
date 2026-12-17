@@ -157,7 +157,7 @@ describe("apiRuntimeDirectory", () => {
     });
     expect(manifest.container.environment.OPENMAPX_SAFE_MODE).toBe("${OPENMAPX_SAFE_MODE:-}");
     expect(readFileSync(join(repository, "apps", "api", "Dockerfile"), "utf8")).toMatch(
-      /RUN mkdir -p [^&]*\/var\/lib\/openmapx\/runtime /,
+      /RUN mkdir -p [^&]*\/var\/lib\/openmapx\/runtime(?:\s|$)/,
     );
   });
 });
