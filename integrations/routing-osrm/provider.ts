@@ -33,6 +33,30 @@ const PUBLIC_DEMO_CEILING = Object.freeze({ perMinute: 60, perDay: 10_000 });
  */
 const OSRM_NO_ROUTE_CODES = new Set(["NoRoute", "NoSegment"]);
 
+const OSRM_NO_TRIP_CODES = new Set(["NoTrips", "NoSegment"]);
+
+/** Only an explicit HTTP 400 with a matching code constitutes a no-route answer. */
+async function fetchOsrmPath<T>(url: URL, label: string, emptyCodes?: ReadonlySet<string>) {
+  let upstreamCode: string | undefined;
+  try {
+    return await fetchJson<T>(url.toString(), {
+      errorMessage: ({ status, body }) => {
+        upstreamCode = osrmErrorCode(body);
+        return `${label} error ${status}`;
+      },
+    });
+  } catch (error) {
+    if (
+      error instanceof FetchJsonHttpError &&
+      error.status === 400 &&
+      upstreamCode &&
+      emptyCodes?.has(upstreamCode)
+    )
+      return null;
+    throw error;
+  }
+}
+
 /** The `code` of an OSRM error body, when it has one. */
 export function osrmErrorCode(body: string | undefined): string | undefined {
   if (!body) return undefined;
@@ -465,24 +489,7 @@ export const osrmService: RoutingProvider = {
     }
     if (exclude.length > 0) url.searchParams.set("exclude", exclude.join(","));
 
-    // OSRM answers a trip it cannot route with HTTP 400 and a code saying so;
-    // that is an answer (no route), not a failure to answer.
-    let upstreamCode: string | undefined;
-    const data = await fetchJson<OsrmResponse>(url.toString(), {
-      errorMessage: ({ status, body }) => {
-        upstreamCode = osrmErrorCode(body);
-        return `OSRM error ${status}`;
-      },
-    }).catch((error: unknown) => {
-      if (
-        error instanceof FetchJsonHttpError &&
-        error.status === 400 &&
-        upstreamCode &&
-        OSRM_NO_ROUTE_CODES.has(upstreamCode)
-      )
-        return null;
-      throw error;
-    });
+    const data = await fetchOsrmPath<OsrmResponse>(url, "OSRM", OSRM_NO_ROUTE_CODES);
     if (data === null || (data.code === "Ok" && data.routes.length === 0)) {
       return { waypoints, routes: [], activeRouteIndex: 0 };
     }
@@ -516,9 +523,13 @@ export const osrmService: RoutingProvider = {
     url.searchParams.set("roundtrip", "false");
     if (exclude.length > 0) url.searchParams.set("exclude", exclude.join(","));
 
-    const data = await fetchJson<OsrmTripResponse>(url.toString(), {
-      errorMessage: ({ status }) => `OSRM trip error ${status}`,
-    });
+    // Keep falling through on HTTP errors for optimizers of unknown extent.
+    const data = await fetchOsrmPath<OsrmTripResponse>(
+      url,
+      "OSRM trip",
+      this?.getCoverage?.()?.length ? OSRM_NO_TRIP_CODES : undefined,
+    );
+    if (data === null) return { waypoints, routes: [], activeRouteIndex: 0 };
     if (data.code !== "Ok" || data.trips.length === 0) {
       throw new Error("OSRM returned no trips");
     }

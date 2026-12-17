@@ -144,6 +144,10 @@ Use `createTileProxyHandler` from `@openmapx/integration-framework/tile-proxy` f
 
 Choose an existing [typed provider contract](https://github.com/OpenMapX/openmapx/tree/main/packages/integration-framework/src/contracts). Declare only operations and coverage you can supply. Validate untrusted replies. Distinguish a valid empty result from a provider declining a request or failing. Avoid manufacturing zero-valued data.
 
+For [reverse geocoding](../guides/geocoders.md), only managed Nominatim and Pelias use the current OSM extract. Skip a provider outside its boundary. Inside, return `null` for a successful lookup with no match and throw on failure so the next geocoder can try. An empty text search or autocomplete response still allows fallback. Test both sides of the boundary and verify which provider received the coordinates.
+
+A regional `RoutingProvider` or `TransitProvider` can implement `getCoverage()`. Return the current boundaries as closed rings of `[longitude, latitude]` pairs in `outer` and `exclusions`, or return `undefined` when unknown. Transit’s `coverage.bbox` still limits discovery. Test a route with both ends inside that crosses a gap and a box that straddles the boundary. A covered road engine’s explicit no-route answer stops fallback. A street polygon cannot establish timetable coverage, so an empty managed MOTIS plan allows another planner to answer. Throw on failure or decline a request you cannot serve. Keep the provider and credits of the answer and preserve the incomplete marker when consuming [directions](../guides/routing-engines.md) or [transit plans](../guides/transit-engines.md).
+
 | Feature                                      | Example or guidance                                                                                                    |
 | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | Routing and geocoding                        | [Valhalla](https://github.com/OpenMapX/openmapx/tree/main/integrations/routing-valhalla), [Entur](./entur-geocoder.md) |

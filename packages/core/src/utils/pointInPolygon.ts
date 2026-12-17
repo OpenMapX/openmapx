@@ -9,6 +9,15 @@ function pointInRing(point: LngLat, ring: number[][]): boolean {
     const [xi = Number.NaN, yi = Number.NaN] = current;
     const [xj = Number.NaN, yj = Number.NaN] = previous ?? current;
     previous = current;
+    // Include each ring's edges consistently. Hole edges therefore remain excluded.
+    if (
+      x >= Math.min(xi, xj) &&
+      x <= Math.max(xi, xj) &&
+      y >= Math.min(yi, yj) &&
+      y <= Math.max(yi, yj) &&
+      (x - xi) * (yj - yi) === (y - yi) * (xj - xi)
+    )
+      return true;
     const intersects = yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi;
     if (intersects) inside = !inside;
   }

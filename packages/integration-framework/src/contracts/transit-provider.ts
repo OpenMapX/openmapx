@@ -1,4 +1,5 @@
 import type { BBox, TemporalCapabilities } from "@openmapx/core";
+import type { CoveragePolygon } from "@openmapx/core/coverage";
 
 // The chained-plan shapes need both `TripSchedule` (core) and `TripItinerary`
 // (mobility-core), so they are defined in core — which depends on both — and
@@ -204,6 +205,8 @@ export type { VehicleJourney };
 export type TimetableEntry = Departure;
 
 export interface TransitProvider {
+  /** Live regional boundaries. Undefined when the engine's extent is unknown. */
+  getCoverage?(): readonly CoveragePolygon[] | undefined;
   readonly id: string;
   readonly prefix: string;
   /**

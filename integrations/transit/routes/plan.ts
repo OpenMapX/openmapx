@@ -42,7 +42,7 @@ export function createPlanHandlers(orchestrator: TransitOrchestrator, session: R
         reply.status(400).send({ error: endpoints.error });
         return;
       }
-      reply.header("Cache-Control", "private, max-age=60");
+      reply.header("Cache-Control", "no-store");
       // Read per request, like the host reads its session secret.
       const parsed = parsePlanOptions(q, endpoints.value, sessionSecret());
       if (!parsed.ok) {
@@ -159,11 +159,16 @@ export function createPlanHandlers(orchestrator: TransitOrchestrator, session: R
           anchor: request.anchor,
           baseRequest: request.baseRequest,
           planTrip: (segmentRequest) =>
-            orchestrator.planTrip(segmentRequest, request.waypoints.length),
+            orchestrator.planTrip(
+              segmentRequest,
+              request.waypoints.length,
+              undefined,
+              request.waypoints,
+            ),
           capabilities,
           numItinerariesPerSegment: request.numItineraries,
         });
-        reply.header("Cache-Control", "private, max-age=30");
+        reply.header("Cache-Control", "no-store");
         reply.send(plan);
       } catch (error) {
         if (error instanceof TransitChainUnavailableError) {

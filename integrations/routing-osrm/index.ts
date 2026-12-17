@@ -1,3 +1,4 @@
+import { getOsmQueryEngineState } from "@openmapx/core/utils/osm-query-state";
 import {
   type IntegrationContext,
   resolveIntegrationContributors,
@@ -6,9 +7,20 @@ import {
 import { osrmService, setOsrmUrl } from "./provider.js";
 
 export function setup(ctx: IntegrationContext): void {
-  ctx.onActivate(() => setOsrmUrl(ctx.resolvePlatformEndpoint("osrm")?.url));
+  let managed = false;
+  ctx.onActivate(() => {
+    const endpoint = ctx.resolvePlatformEndpoint("osrm");
+    managed = endpoint?.source === "service";
+    setOsrmUrl(endpoint?.url);
+  });
 
   ctx.registerRoutingProvider(
-    withRoutingContributors(osrmService, () => resolveIntegrationContributors(ctx, ["osrm"])),
+    withRoutingContributors(
+      {
+        ...osrmService,
+        getCoverage: () => (managed ? getOsmQueryEngineState().extractCoverage : undefined),
+      },
+      () => resolveIntegrationContributors(ctx, ["osrm"]),
+    ),
   );
 }

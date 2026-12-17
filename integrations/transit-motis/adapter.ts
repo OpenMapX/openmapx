@@ -127,19 +127,15 @@ async function requireRawStop(instance: MotisInstance, stopId: string): Promise<
 /** Fetch stops within a bounding box. */
 export async function getStops(instance: MotisInstance, bbox: BBox): Promise<TransitStop[]> {
   const [west, south, east, north] = bbox;
-  try {
-    const { data } = await motisStops({
-      client: instance.client,
-      query: {
-        min: `${south},${west}`,
-        max: `${north},${east}`,
-      },
-    });
-    if (!data || !Array.isArray(data)) return [];
-    return data.flatMap((place) => normalizeStop(instance, place) ?? []);
-  } catch {
-    return [];
-  }
+  const { data } = await motisStops({
+    client: instance.client,
+    query: {
+      min: `${south},${west}`,
+      max: `${north},${east}`,
+    },
+  });
+  if (!Array.isArray(data)) throw new Error("MOTIS stops unavailable");
+  return data.flatMap((place) => normalizeStop(instance, place) ?? []);
 }
 
 /**
@@ -218,27 +214,23 @@ export async function getRoutesInBbox(
   zoom = 12,
 ): Promise<TransitRoute[]> {
   const [west, south, east, north] = bbox;
-  try {
-    const { data } = await motisRoutesApi({
-      client: instance.client,
-      query: { min: `${south},${west}`, max: `${north},${east}`, zoom },
-    });
-    if (!data?.routes?.length) return [];
+  const { data } = await motisRoutesApi({
+    client: instance.client,
+    query: { min: `${south},${west}`, max: `${north},${east}`, zoom },
+  });
+  if (!Array.isArray(data?.routes)) throw new Error("MOTIS routes unavailable");
 
-    return data.routes
-      .map((_, routeIndex) => {
-        // One oversized or malformed pattern must not blank the whole overlay.
-        try {
-          return mapMotisRoute(data, routeIndex, activeEpoch);
-        } catch (error) {
-          console.error("MOTIS bbox route mapping failed", { routeIndex, error });
-          return null;
-        }
-      })
-      .filter((route): route is TransitRoute => route !== null);
-  } catch {
-    return [];
-  }
+  return data.routes
+    .map((_, routeIndex) => {
+      // One oversized or malformed pattern must not blank the whole overlay.
+      try {
+        return mapMotisRoute(data, routeIndex, activeEpoch);
+      } catch (error) {
+        console.error("MOTIS bbox route mapping failed", { routeIndex, error });
+        return null;
+      }
+    })
+    .filter((route): route is TransitRoute => route !== null);
 }
 
 /** Fetch a single stop by ID (using stoptimes with n=0). */

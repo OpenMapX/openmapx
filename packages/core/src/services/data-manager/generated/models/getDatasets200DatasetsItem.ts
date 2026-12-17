@@ -21,4 +21,5 @@ export type GetDatasets200DatasetsItem = {
   osmReplicationUrl?: string;
   osmBoundary?: GetDatasets200DatasetsItemOsmBoundary;
   current?: boolean;
+  motisCurrent?: boolean;
 };

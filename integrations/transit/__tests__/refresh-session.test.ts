@@ -259,3 +259,46 @@ it("keeps a refreshed itinerary's next token on the planner that issued the firs
     "transit-acme/transit-acme:acme-itin-2",
   ]);
 });
+
+it("preserves partial coverage across replay and successor refreshes, then uses a new search's coverage", async () => {
+  const ctx = twoRefreshingPlanners();
+  const planner = { integrationId: "transit-acme", providerId: "transit-acme" };
+  const search = (isPartial: boolean) => ({
+    data: { datasetEpoch: "epoch", itineraries: [{ ...itinerary }] },
+    attributions: [],
+    freshness: { isPartial },
+    planner,
+  });
+  const refreshTrip = vi.fn().mockImplementation(async () => ({
+    status: "ok",
+    result: { data: { ...itinerary }, attributions: [], freshness: {} },
+  }));
+  const orchestrator = {
+    refreshTrip,
+    planTrip: async () => search(false),
+  } as unknown as TransitOrchestrator;
+  const session = createRefreshSession(ctx, orchestrator, SECRET);
+  const origin = session.originForPlan(search(true) as never, "fingerprint", {} as never);
+  if (!origin) throw new Error("expected refresh origin");
+  const redeem = async (token?: string) => {
+    const verified = session.verify(token);
+    if (!verified.ok) throw new Error(verified.error);
+    const response = await session.refresh(verified.id);
+    expect(response.status).toBe(200);
+    return response.body as {
+      freshness: { isPartial?: boolean };
+      data: { itinerary: TripItinerary };
+    };
+  };
+  const token = await session.issueForSearch(itinerary, origin);
+  const first = await redeem(token);
+  expect(first.freshness.isPartial).toBe(true);
+  expect(await redeem(token)).toEqual(first);
+  expect(refreshTrip).toHaveBeenCalledOnce();
+  const second = await redeem(first.data.itinerary.refreshToken);
+  expect(second.freshness.isPartial).toBe(true);
+  refreshTrip.mockResolvedValueOnce({ status: "gone", result: { data: null } });
+  const fallback = await redeem(second.data.itinerary.refreshToken);
+  expect(fallback.freshness.isPartial).toBe(false);
+  expect((await redeem(fallback.data.itinerary.refreshToken)).freshness.isPartial).toBeFalsy();
+});

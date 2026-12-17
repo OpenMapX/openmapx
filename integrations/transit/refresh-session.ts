@@ -31,6 +31,7 @@ interface SearchRefreshState {
   instance: string;
   datasetEpoch: string;
   requestFingerprint: string;
+  isPartial?: boolean;
   itineraryId: string;
   request: TripPlanRequest;
 }
@@ -48,6 +49,7 @@ export interface SearchRefreshOrigin {
   instance: string;
   datasetEpoch: string;
   requestFingerprint: string;
+  isPartial?: boolean;
   request: TripPlanRequest;
 }
 
@@ -143,6 +145,7 @@ export function createRefreshSession(
       instance: plan.instance ?? planner.providerId,
       datasetEpoch: plan.datasetEpoch,
       requestFingerprint,
+      ...(planned.freshness?.isPartial && { isPartial: true }),
       request,
     };
   }
@@ -224,7 +227,9 @@ export function createRefreshSession(
     let itinerary = refreshed.data;
     let fallbackOccurred = false;
     let resultAttributions = refreshed.attributions;
-    let resultFreshness = refreshed.freshness;
+    let resultFreshness = state.isPartial
+      ? { ...refreshed.freshness, isPartial: true }
+      : refreshed.freshness;
     // Where the next token points. A refreshed itinerary stays with the
     // planner that issued the token; a replanned one belongs to the planner
     // that was called for the new search, with that planner's itinerary id
@@ -238,6 +243,7 @@ export function createRefreshSession(
         instance: state.instance,
         datasetEpoch: epoch,
         requestFingerprint: state.requestFingerprint,
+        ...(resultFreshness?.isPartial && { isPartial: true }),
         request: state.request,
       };
     }

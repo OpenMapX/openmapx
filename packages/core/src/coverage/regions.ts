@@ -156,6 +156,73 @@ function geometryOf(polygon: CoveragePolygon): IsochroneGeometry {
   return geometry;
 }
 
+type Point = readonly [number, number];
+
+/** Split a straight leg at every ring crossing. Membership is constant
+ * between crossings, including for a narrow inlet or an exclusion ring. */
+function legCovered(polygon: CoveragePolygon, from: Point, to: Point): boolean {
+  const dx = to[0] - from[0];
+  const dy = to[1] - from[1];
+  const cuts = [0, 1];
+  for (const ring of [...polygon.outer, ...polygon.exclusions]) {
+    let a = ring.at(-1);
+    for (const b of ring) {
+      if (a) {
+        const ex = b[0] - a[0],
+          ey = b[1] - a[1];
+        const denominator = dx * ey - dy * ex;
+        if (denominator !== 0) {
+          const x = a[0] - from[0],
+            y = a[1] - from[1];
+          const t = (x * ey - y * ex) / denominator;
+          const u = (x * dy - y * dx) / denominator;
+          if (t > 0 && t < 1 && u >= 0 && u <= 1) cuts.push(t);
+        }
+      }
+      a = b;
+    }
+  }
+  cuts.sort((a, b) => a - b);
+  return cuts.every((end, i) => {
+    const start = cuts[i - 1];
+    if (start === undefined || start === end) return true;
+    const t = (start + end) / 2;
+    return pointInIsochroneGeometry([from[0] + t * dx, from[1] + t * dy], geometryOf(polygon));
+  });
+}
+
+/** As for boxes, split the short way across the dateline at the seam.
+ * Do not interpret a Pacific crossing as a trip through Greenwich. */
+function routeLegCovered(polygon: CoveragePolygon, from: Point, to: Point): boolean {
+  if (Math.abs(to[0] - from[0]) <= 180) return legCovered(polygon, from, to);
+  const [east, west] = from[0] > to[0] ? [from, to] : [to, from];
+  const span = 360 + west[0] - east[0];
+  const latitude = span ? east[1] + ((180 - east[0]) / span) * (west[1] - east[1]) : east[1];
+  return legCovered(polygon, east, [180, latitude]) && legCovered(polygon, [-180, latitude], west);
+}
+
+/** All consecutive legs must fit in one extract. Unknown keeps the engine in order. */
+export function relateRouteCoverage(
+  coverage: readonly CoveragePolygon[] | undefined,
+  points: readonly Point[],
+): CoverageAnswer {
+  if (!coverage?.length || !points.length) return "unknown";
+  let anyInside = false;
+  for (const polygon of coverage) {
+    const inside = points.map((p) => relatePolygon(polygon, p) === "covered");
+    anyInside ||= inside.some(Boolean);
+    if (
+      inside.every(Boolean) &&
+      points.every((point, i) => {
+        const previous = points[i - 1];
+        return !previous || routeLegCovered(polygon, previous, point);
+      })
+    )
+      return "covered";
+  }
+  return anyInside ? "partial" : "not-covered";
+}
+
 /** One box `[west, south, east, north]` that does not cross the antimeridian. */
 function relateBox(polygon: CoveragePolygon, box: Wgs84Bounds): CoverageAnswer {
   const [west, south, east, north] = box;
@@ -170,7 +237,23 @@ function relateBox(polygon: CoveragePolygon, box: Wgs84Bounds): CoverageAnswer {
   const boundaryInBox = [...polygon.outer, ...polygon.exclusions].some((ring) =>
     ring.some(([lon, lat]) => lon > west && lon < east && lat > south && lat < north),
   );
-  if (!boundaryInBox && inside.every(Boolean)) return "covered";
+  if (!boundaryInBox && inside.every(Boolean)) {
+    // A diamond-shaped hole can touch all four sides without a vertex strictly inside.
+    if (
+      polygon.exclusions.some(
+        (ring) =>
+          ring.length > 0 &&
+          ring.every(([x, y]) => x >= west && x <= east && y >= south && y <= north),
+      )
+    )
+      return "partial";
+    return corners.every((corner, i) => {
+      const previous = corners.at(i - 1);
+      return previous && legCovered(polygon, previous, corner);
+    })
+      ? "covered"
+      : "partial";
+  }
   if (!boundaryInBox && !inside.some(Boolean)) return "not-covered";
   return "partial";
 }
@@ -194,8 +277,8 @@ function relatePolygon(polygon: CoveragePolygon, area: CoverageArea): CoverageAn
  * Relate a request's area to a provider's coverage: one or more region
  * boundaries. The area is covered when one boundary holds all of it, not
  * covered when it reaches none, and otherwise partial. A box is judged by its
- * corners and by whether a boundary vertex lies inside it; a boundary edge
- * that crosses a box without a vertex inside it is not seen.
+ * corners and by whether a boundary vertex lies inside it; a box with all corners
+ * inside must also have all four edges inside.
  */
 export function relateCoverage(
   coverage: readonly CoveragePolygon[] | undefined,

@@ -7,7 +7,8 @@ import { setupLocal } from "./local.js";
 export function setup(ctx: HostIntegrationContext): void {
   ctx.onActivate(() => attribution.set(ctx.manifest.dataSources ?? []));
   // The self-hosted MOTIS, if any: the service, the `endpoint` setting or MOTIS_URL.
-  const localUrl = ctx.resolvePlatformEndpoint("motis")?.url;
+  const endpoint = ctx.resolvePlatformEndpoint("motis");
+  const localUrl = endpoint?.url;
   const transitous = {
     transitousUrl: ctx.resolvePlatformEndpoint("transitous")?.url,
     transitousUserAgent: ctx.config.transitousUserAgent as string | undefined,
@@ -20,6 +21,6 @@ export function setup(ctx: HostIntegrationContext): void {
   }
   const instances = createTransitMotisInstances({ localUrl, ...transitous });
   ctx.log.info(`[transit-motis] configured local MOTIS endpoint: ${localUrl}`);
-  setupLocal(ctx, instances);
+  setupLocal(ctx, instances, endpoint.source === "service");
   setupCloud(ctx, instances.transitousInstance, "fallback");
 }

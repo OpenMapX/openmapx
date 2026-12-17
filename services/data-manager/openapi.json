@@ -39546,6 +39546,9 @@
                           },
                           "current": {
                             "type": "boolean"
+                          },
+                          "motisCurrent": {
+                            "type": "boolean"
                           }
                         },
                         "required": [

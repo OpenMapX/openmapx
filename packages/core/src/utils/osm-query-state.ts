@@ -13,6 +13,9 @@ type OsmQueryEngine = {
 };
 export type OsmQueryEngineState = {
   engines: OsmQueryEngine[];
+  /** Independent of which OSM query engines are enabled. */
+  extractCoverage?: readonly CoveragePolygon[];
+  motisCoverage?: readonly CoveragePolygon[];
   /** A render-time seed alone cannot establish that no other engine is enabled. */
   selectionVerified: boolean;
   allowPublicOverpass: boolean;

@@ -9,6 +9,7 @@ import { closeSync, fstatSync, openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { stops } from "@motis-project/motis-client";
 import { applyDeutschlandticketFilter } from "@openmapx/core";
+import { getOsmQueryEngineState } from "@openmapx/core/utils/osm-query-state";
 import type {
   AttributionIndexHandle,
   HostIntegrationContext,
@@ -160,7 +161,11 @@ async function planWithInstance(
   );
 }
 
-export function setupLocal(ctx: HostIntegrationContext, instances: TransitMotisInstances): void {
+export function setupLocal(
+  ctx: HostIntegrationContext,
+  instances: TransitMotisInstances,
+  managed = false,
+): void {
   const { motisLocalInstance, motisLocalReachabilityInstance, transitousInstance } = instances;
   let cachedLocalReachable = false;
   let cachedLocalReachableAt = 0;
@@ -212,11 +217,12 @@ export function setupLocal(ctx: HostIntegrationContext, instances: TransitMotisI
   const wrapLocalRT = <T>(data: T) => wrapLocalWithFeedAttribution(data, attributionIndex, true);
 
   // Register local-first MOTIS provider.
-  // For bbox/search/plan we only expose this provider to avoid fan-out to both local + cloud.
+  // The orchestrator selects one provider for a viewport or plan.
   ctx.registerTransitProvider({
     id: "transit-motis-local",
     prefix: "ms:",
     coverage: { all: true },
+    getCoverage: () => (managed ? getOsmQueryEngineState().motisCoverage : undefined),
     priority: 1,
     role: "baseline",
     attribution: attributionLocal(),
@@ -618,11 +624,10 @@ export function setupLocal(ctx: HostIntegrationContext, instances: TransitMotisI
       );
     },
     async getVehicleRadar(bbox) {
-      if (await isMotisReachableCached()) {
-        return wrapLocalRT(await getMotisVehicleRadar(motisLocalInstance, bbox));
-      }
-      requireHostedFallback();
-      return wrapTransitousRT(await getMotisVehicleRadar(transitousInstance, bbox));
+      if (!(await isMotisReachableCached())) throw new Error("local MOTIS unavailable");
+      return wrapLocalRT(
+        await getMotisVehicleRadar(motisLocalInstance, bbox, 13, { throwOnError: true }),
+      );
     },
     async getStopTransfers(stopId) {
       const localId = withPrefix(stopId, "ms:");

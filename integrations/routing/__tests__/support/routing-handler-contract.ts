@@ -8,6 +8,7 @@ import { stubClosureExclusions } from "./closure-exclusion-stub.js";
 export interface RoutingProviderFixture {
   integrationId: string;
   providerId: string;
+  getCoverage?: RoutingProvider["getCoverage"];
   getRoute: RoutingProvider["getRoute"];
   optimizeRoute?: RoutingProvider["optimizeRoute"];
   getMatrix?: RoutingProvider["getMatrix"];
@@ -86,6 +87,7 @@ export function createRoutingHandlerEnvironment(options: RoutingHandlerEnvironme
               [
                 {
                   id: fixture.providerId,
+                  getCoverage: fixture.getCoverage,
                   supportedModes: ["driving", "walking", "cycling"] as TravelMode[],
                   priority: fixture.priority,
                   supportsExclusions: fixture.supportsExclusions,
