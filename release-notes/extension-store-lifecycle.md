@@ -124,9 +124,8 @@ attention item says so.
   longer read or written.
 - The compiled-in `DEFAULT_EXTENSION_CATALOG_COMMIT` is gone; the recorded
   commit is `PINNED_CATALOG_COMMIT`.
-- Operations agent contract: the result of `communityServices.inspect` gains
-  `incompatible`, `release.inspect` and `system.inspect` may carry the two
-  extension-compatibility fields, and `service.remove` is accepted for a
+- The operations agent can report extension compatibility in `release.inspect`
+  and `system.inspect`. It accepts `service.remove` for a
   service the release has set aside. The API and the CLI ignore keys they do
   not know in an agent's answers and read a refusal by its class, so this
   release keeps working beside a newer agent during a rollback.

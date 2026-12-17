@@ -582,10 +582,10 @@ export function installTrustedConfigurationRuntime(
       missingSettings: failure?.missingSettings ?? null,
     };
   };
-  runtime["configuration.inspect"] = (operation, context) =>
+  runtime["configuration.inspect"] = (_operation, context) =>
     coreServices.withConfigurationGenerationWriter(
       options.infraDir,
-      async () => coreServices.inspectAppliedConfiguration(options.infraDir, operation),
+      async () => coreServices.inspectAppliedConfiguration(options.infraDir),
       context.signal,
     );
   runtime["stack.render"] = (operation, context) =>
@@ -635,11 +635,4 @@ export function installTrustedConfigurationRuntime(
       failures,
       context,
     );
-  runtime["serviceSelection.inspect"] = async () => {
-    try {
-      return coreServices.readDesiredSelection(options.infraDir, options.env ?? process.env);
-    } catch {
-      throw new Error(FAILED);
-    }
-  };
 }

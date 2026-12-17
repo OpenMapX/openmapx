@@ -10,11 +10,12 @@ import {
   readFileSync,
   readlinkSync,
   realpathSync,
-  rmSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { parseEnv } from "node:util";
-import { atomicWrite } from "../release-files";
+import z from "zod/v4";
+import { componentIdSchema } from "../component-id";
+import { atomicWrite, durableUnlink } from "../release-files";
 import { DEFAULT_SELECTED_SERVICE_IDS } from "./core-service-ids";
 import { normalizeServiceIds, parseServiceIdList, SERVICE_SELECTION_ENV } from "./selection";
 
@@ -389,9 +390,92 @@ export function loadIntegrationSchemas(rootDir: string): Map<string, Record<stri
   return new Map([...found].sort(([a], [b]) => a.localeCompare(b)));
 }
 
+// This directory alone is mounted by the API. Invalidate before changing
+// either authority. An interrupted write leaves the view unavailable until
+// the next publish, even if it reapplies the same generation.
+const selectionView = (infraDir: string, name: "desired" | "applied") =>
+  join(infraDir, "state/api/selection", `${name}.json`);
+
+const revisionId = z.string().regex(/^cfg1_[A-Za-z0-9_-]{43}$/);
+const ids = z.array(componentIdSchema).max(256);
+const appliedSchema = z.strictObject({
+  revisionId,
+  enabledServiceIds: ids,
+  osmQueryEngines: z
+    .array(
+      z.strictObject({
+        serviceId: componentIdSchema,
+        port: z.number().int().min(1).max(65535),
+      }),
+    )
+    .max(256),
+});
+const desiredSchema = z.strictObject({
+  revisionId,
+  source: z.enum(["env", "file", "default"]),
+  roots: ids,
+});
+
+function readSelectionFile(infraDir: string, name: "desired" | "applied") {
+  const bytes = readOwnedStateFile(selectionView(infraDir, name), 128 * 1024);
+  if (!bytes) throw new Error("Service selection unavailable");
+  return JSON.parse(bytes.toString("utf8")) as unknown;
+}
+
+export function readServiceSelectionView(infraDir: string) {
+  try {
+    const desired = desiredSchema.parse(readSelectionFile(infraDir, "desired"));
+    const applied = appliedSchema.parse(readSelectionFile(infraDir, "applied"));
+    if (
+      desired.revisionId === applied.revisionId &&
+      applied.osmQueryEngines.every((engine) =>
+        applied.enabledServiceIds.includes(engine.serviceId),
+      )
+    ) {
+      return { applied, desired: { roots: desired.roots, source: desired.source } };
+    }
+  } catch {
+    // Don't report paths or untrusted contents to callers.
+  }
+  throw new Error("Service selection unavailable");
+}
+
+export function invalidateAppliedSelection(infraDir: string) {
+  durableUnlink(selectionView(infraDir, "applied"));
+}
+
+export function publishAppliedSelection(
+  infraDir: string,
+  applied: z.infer<typeof appliedSchema>,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+) {
+  const path = selectionView(infraDir, "applied");
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  publishDesiredSelection(infraDir, env, applied.revisionId);
+  atomicWrite(path, JSON.stringify(appliedSchema.parse(applied)));
+}
+
+function publishDesiredSelection(
+  infraDir: string,
+  env: Readonly<Record<string, string | undefined>>,
+  revision?: string,
+) {
+  // Before the first render there is no applied selection to pair it with.
+  if (!revision && !existsSync(selectionView(infraDir, "applied"))) return;
+  const revisionId =
+    revision ?? appliedSchema.parse(readSelectionFile(infraDir, "applied")).revisionId;
+  const desired = readDesiredSelection(infraDir, env);
+  atomicWrite(
+    selectionView(infraDir, "desired"),
+    JSON.stringify(desiredSchema.parse({ revisionId, ...desired })),
+  );
+}
+
 /** Removes the operator's selection file, so the default selection applies again. */
 export function removeServiceSelectionFile(infraDir: string): void {
-  rmSync(serviceSelectionPath(infraDir), { force: true });
+  durableUnlink(selectionView(infraDir, "desired"));
+  durableUnlink(serviceSelectionPath(infraDir));
+  publishDesiredSelection(infraDir, process.env);
 }
 
 /** Replace `service-selection.json` atomically, with `mode` whatever the umask. */
@@ -402,5 +486,7 @@ export function writeServiceSelectionFile(
 ): void {
   const path = serviceSelectionPath(infraDir);
   mkdirSync(join(infraDir, "state", "ops-agent"), { recursive: true, mode: 0o700 });
+  durableUnlink(selectionView(infraDir, "desired"));
   atomicWrite(path, `${JSON.stringify({ selected: normalizeServiceIds(roots) }, null, 2)}\n`, mode);
+  publishDesiredSelection(infraDir, process.env);
 }

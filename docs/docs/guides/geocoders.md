@@ -58,7 +58,7 @@ Both engines use [Photon Geocoding](./integration-directory.mdx#geocoding-photon
 
 **Photon endpoint URL** takes precedence over the API's `PHOTON_URL`. With Tachyon alone, an explicit alternate can receive search text, map locations and coordinates. To avoid this, clear both settings, including any [environment override](../administration/integrations-administration.md#the-config-cascade). OpenMapX never adds public Photon as an alternate. Later providers in **Provider order** can still receive the request.
 
-The table uses the selection applied to the API. If the operations agent is unavailable at API startup, the container can temporarily supply an older selection. With neither engine in that selection and no configured URL, searches can reach public Photon. Verify the applied selection before sending private queries.
+The table uses the selection applied to the API. If the API cannot verify the host’s selection files at startup, it temporarily uses the selection from when its container was created. With neither engine in that selection and no configured URL, searches can reach public Photon. Verify the applied selection before sending private queries.
 
 The integration's **Health** check probes only the first engine's `/status`. If it fails but search still works, check the result's source and test [Photon](#photon) or [Tachyon](#start-and-test-tachyon) directly.
 

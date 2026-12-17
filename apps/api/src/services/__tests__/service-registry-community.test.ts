@@ -75,11 +75,9 @@ afterEach(() => {
 });
 
 describe("community services in the API registry", () => {
-  it("lists the services the operations agent reports, with their repository", async () => {
+  it("lists the recorded services, with their repository", async () => {
     process.env.OPS_AGENT_URL = "http://ops-agent:8787";
-    readMock.mockResolvedValueOnce(
-      snapshot([communityService("svc-one", "1".repeat(16))], ["svc-two was rejected"]),
-    );
+    readMock.mockResolvedValueOnce(snapshot([communityService("svc-one", "1".repeat(16))]));
     const registry = await loadRegistry();
 
     await registry.initServiceRegistry();
@@ -91,10 +89,9 @@ describe("community services in the API registry", () => {
       extension: { id: "bundle-x", approvedGrants: ["gpu"] },
     });
     expect(registry.communityServiceRepository("svc-one")).toBe("1".repeat(16));
-    expect(registry.getServiceRegistryWarnings()).toContain("svc-two was rejected");
   });
 
-  it("keeps the last reported services while the agent is unreachable and retries", async () => {
+  it("keeps the last reported services while the mount is unavailable and retries", async () => {
     process.env.OPS_AGENT_URL = "http://ops-agent:8787";
     readMock.mockResolvedValueOnce(snapshot([communityService("svc-one", "1".repeat(16))]));
     const registry = await loadRegistry();
@@ -105,7 +102,7 @@ describe("community services in the API registry", () => {
 
     expect(registry.getServiceRegistry().get("svc-one")).toBeDefined();
     expect(registry.getServiceRegistryWarnings()).toContain(
-      "The operations agent is unreachable; community services are shown as last reported.",
+      "Community service records unavailable; community services are shown as last reported.",
     );
 
     readMock.mockResolvedValueOnce(snapshot([communityService("svc-two", "2".repeat(16))]));
@@ -194,7 +191,7 @@ describe("community services in the API registry", () => {
 
     expect(registry.getServiceRegistry().get("svc-one")).toMatchObject({ enabled: true });
     expect(registry.getServiceRegistryWarnings()).not.toEqual(
-      expect.arrayContaining([expect.stringContaining("unreachable")]),
+      expect.arrayContaining([expect.stringContaining("records unavailable")]),
     );
   });
 
@@ -206,6 +203,25 @@ describe("community services in the API registry", () => {
     await registry.initServiceRegistry();
     expect(registry.getServiceRegistry().get("svc-one")).toMatchObject({ enabled: false });
 
+    readMock.mockResolvedValueOnce(snapshot([communityService("svc-one", "1".repeat(16))]));
+    await expect(registry.initServiceRegistry({ strict: true })).rejects.toThrow(
+      "selection unavailable",
+    );
+    const directory = join(tmp, "infra", "docker", "state", "api", "selection");
+    mkdirSync(directory, { recursive: true });
+    const revisionId = `cfg1_${"d".repeat(43)}`;
+    writeFileSync(
+      join(directory, "applied.json"),
+      JSON.stringify({
+        revisionId,
+        enabledServiceIds: ["api", "postgis", "svc-one"],
+        osmQueryEngines: [],
+      }),
+    );
+    writeFileSync(
+      join(directory, "desired.json"),
+      JSON.stringify({ revisionId, source: "file", roots: ["svc-one"] }),
+    );
     // A configuration apply enables svc-one in memory while the container's
     // baked OPENMAPX_APPLIED_SERVICES still holds the boot-time selection.
     registry.getServiceRegistry().applyEnabledIds(new Set(["api", "postgis", "svc-one"]));

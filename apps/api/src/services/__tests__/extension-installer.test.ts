@@ -191,7 +191,7 @@ import {
 } from "../../integration-host";
 import { dockerComposeAction } from "../../utils/docker-compose";
 import { getServiceSelectionSummary } from "../admin-cli";
-import { JobObservationPending } from "../admin-job-failure";
+import { AdminJobFailure, JobObservationPending } from "../admin-job-failure";
 import { executeAdminJobOperation } from "../admin-job-ops";
 import { renderAndPersistCompose, serviceStart } from "../admin-ops";
 import {
@@ -1590,6 +1590,49 @@ describe("installExtension", () => {
         "secretsKey",
       ]);
       expect(resolveAttention).toHaveBeenCalledWith(`extension-rollback:${JOB_ID}`);
+    });
+
+    it("undoes roots saved before projection failure even if rollback needs a restart", async () => {
+      const ctx = makeCtx();
+      writeSelectionMock.mockImplementationOnce(async ({ selectedRoots }) => {
+        // The agent saved the roots but could not publish the view before the switch.
+        vi.mocked(getServiceSelectionSummary).mockResolvedValue({
+          source: "file",
+          selectedRoots,
+        } as never);
+        throw new AdminJobFailure("Configuration did not complete", {
+          configuration: { outcome: "not_committed", reason: "failed" },
+        });
+      });
+      settleMock.mockImplementationOnce(async ({ repository, outcome }) => {
+        // The checkout is gone. The projection is unreadable until the agent restarts.
+        vi.mocked(getServiceRegistry).mockReturnValue({
+          list: () => [],
+          get: () => undefined,
+          applyEnabledIds,
+        } as never);
+        initRegistryMock.mockRejectedValueOnce(
+          new Error("Committed service selection unavailable"),
+        );
+        return { repository, outcome, changed: true };
+      });
+      await expect(installExtension(ctx, opts)).rejects.toMatchObject({
+        reason: "recovery_required",
+      });
+      expect(ctx.checkpointResult).toMatchObject({ failedStep: "selection.enable" });
+      expect(writeSelectionMock).toHaveBeenCalledTimes(1);
+      vi.setSystemTime(Date.now() + 3 * 60_000);
+      await expect(installExtension(resumedFrom(ctx), opts)).rejects.toMatchObject({
+        result: { failedStep: "selection.enable", rollback: { outcome: "completed" } },
+      });
+      expect(writeSelectionMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ selectedRoots: [] }),
+      );
+      expect(composeMock).not.toHaveBeenCalled();
+      expect(settleMock.mock.calls.map(([request]) => request.outcome)).toEqual([
+        "rollback",
+        "release",
+      ]);
     });
 
     it("keeps a selection change made between the failure and a retried rollback", async () => {

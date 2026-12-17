@@ -81,8 +81,6 @@ export const RELEASE_RECOVERY_READ_KINDS = new Set<OpsOperationKind>([
   "backup.list",
   "system.inspect",
   "host.storage.inspect",
-  "communityServices.inspect",
-  "serviceSelection.inspect",
   "postgis.capacity.inspect",
   // The API's recovery reads its prepared candidate while a handoff is pending.
   "configuration.candidate.read",

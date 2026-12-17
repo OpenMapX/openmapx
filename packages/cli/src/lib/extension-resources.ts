@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isComponentId } from "@openmapx/core/component-id";
@@ -306,4 +307,95 @@ export function createExtensionResources(options: ExtensionResourcesOptions) {
   };
 
   return { inspectVolumes, removeVolumes, removeNetworks };
+}
+
+const HOST_PATH = /^\/(?:[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*)?$/;
+const IMAGE_ID = /^sha256:[a-f0-9]{64}$/;
+const CONTAINER_ID = /^[a-f0-9]{64}$/;
+/** On every host-directory probe container. */
+const PROBE_LABEL = "org.openmapx.probe=host-path";
+
+/**
+ * Whether a directory exists on the host, as Docker sees it. The agent's own
+ * file system does not show the host's, so it asks Docker to create, without
+ * starting, a container that binds the directory the way Compose's long
+ * syntax does, which refuses a source that does not exist. A failed create
+ * says nothing on its own, so the same create with `control`, a directory the
+ * host has (the checkout's infra directory), must succeed first.
+ *
+ * Every probe container carries `PROBE_LABEL` and is removed on every way out,
+ * with its own deadline rather than the operation's signal, which may already
+ * be aborted. A create that failed, timed out or was aborted may still have
+ * created one. Scope cleanup to this create, even during concurrent reviews.
+ */
+export function dockerHostPathProbe(
+  execFile: ExtensionResourcesOptions["execFile"],
+  control: string,
+  container = services.serviceContainerName("ops-agent"),
+): (source: string, signal: AbortSignal) => Promise<boolean> {
+  const docker = async (args: string[], signal: AbortSignal) =>
+    (await execFile("docker", args, { signal, timeout: DOCKER_TIMEOUT_MS, maxBuffer: 64 * 1024 }))
+      .stdout;
+  const cleanupSignal = () => AbortSignal.timeout(DOCKER_TIMEOUT_MS);
+  const removeLabelled = async (label: string) => {
+    const ids = (
+      await docker(
+        ["container", "ls", "--all", "--quiet", "--no-trunc", "--filter", `label=${label}`],
+        cleanupSignal(),
+      )
+    )
+      .split("\n")
+      .map((id) => id.trim());
+    for (const id of ids.filter((candidate) => CONTAINER_ID.test(candidate)))
+      await docker(["container", "rm", "-f", id], cleanupSignal()).catch(() => {});
+  };
+  /** Whether Docker created the container; throws when its answer says neither. */
+  const creates = async (source: string, image: string, signal: AbortSignal) => {
+    const label = `org.openmapx.probe-id=${randomUUID()}`;
+    let id: string;
+    try {
+      id = (
+        await docker(
+          [
+            "container",
+            "create",
+            services.NO_PULL_FLAG,
+            "--label",
+            PROBE_LABEL,
+            "--label",
+            label,
+            "--network",
+            "none",
+            "--mount",
+            `type=bind,source=${source},target=/openmapx-probe,readonly`,
+            "--entrypoint",
+            "true",
+            image,
+          ],
+          signal,
+        )
+      ).trim();
+    } catch (error) {
+      await removeLabelled(label).catch(() => {});
+      if (signal.aborted) throw error;
+      return false;
+    }
+    if (!CONTAINER_ID.test(id)) {
+      await removeLabelled(label).catch(() => {});
+      throw new Error("Docker cannot check host directories");
+    }
+    await docker(["container", "rm", "-f", id], cleanupSignal()).catch(() =>
+      removeLabelled(label).catch(() => {}),
+    );
+    return true;
+  };
+  return async (source, signal) => {
+    if (!HOST_PATH.test(source)) return false;
+    const image = (
+      await docker(["container", "inspect", "--format", "{{.Image}}", container], signal)
+    ).trim();
+    if (!IMAGE_ID.test(image) || !(await creates(control, image, signal)))
+      throw new Error("Docker cannot check host directories");
+    return creates(source, image, signal);
+  };
 }

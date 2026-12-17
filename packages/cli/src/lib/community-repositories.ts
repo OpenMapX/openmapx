@@ -12,13 +12,9 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { join, relative, sep } from "node:path";
+import { join, sep } from "node:path";
 import { normalizeGrants } from "@openmapx/core/api-contracts";
-import {
-  MAX_PROTOCOL_NUMBER_LENGTH,
-  type OpsOperation,
-  type OpsResultFor,
-} from "@openmapx/core/ops";
+import type { OpsOperation, OpsResultFor } from "@openmapx/core/ops";
 import {
   assertAllowedGitUrl,
   services as coreServices,
@@ -45,12 +41,10 @@ import { readCommunityRepository } from "./read-community-repository";
  * become services.
  */
 
-const REPOSITORY = /^[a-f0-9]{16}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const BACKUP = /^\.backup-([a-f0-9]{16})-(txn1_[a-f0-9]{24})$/;
 const STAGE = /^\.stage-[a-f0-9]{24}$/;
-// communityServices.inspect returns every installed manifest in one result of
-// at most 1 MiB, so installed manifests must fit with room to spare.
+// Keep the installed manifests within the existing inventory byte limit.
 const MAX_LISTED_MANIFEST_BYTES = 768 * 1024;
 // Bounds of the inspect and installed-services results.
 const MAX_REPOSITORY_SERVICES = 64;
@@ -91,10 +85,9 @@ export interface CommunityRepositoryStoreOptions {
   loadAuthority: () => Promise<{
     revisionId: string;
     services: readonly coreServices.LoadedService[];
-    retiredServices?: readonly Omit<
-      OpsResultFor<"communityServices.inspect">["incompatible"][number],
-      "hasContainer"
-    >[];
+    retiredServices?: readonly (Omit<coreServices.IncompatibleCommunityRepository, "serviceIds"> & {
+      serviceId: string;
+    })[];
   }>;
   clone?: CommunityRepositoryClone;
   /**
@@ -199,20 +192,21 @@ export class CommunityRepositoryStore {
     ref: string,
     signal: AbortSignal,
     only?: readonly string[],
+    stagingRoot = this.community,
   ): Promise<{
     directory: string;
     commit: string;
     reading: ReturnType<typeof readCommunityRepository>;
   }> {
-    this.ensureCommunity();
-    const directory = join(this.community, `.stage-${randomBytes(12).toString("hex")}`);
+    if (stagingRoot === this.community) this.ensureCommunity();
+    const directory = join(stagingRoot, `.stage-${randomBytes(12).toString("hex")}`);
     try {
       const cloned = await this.clone({ url, ref, targetDir: directory, signal });
       if (cloned.directory !== directory || !COMMIT.test(cloned.commit)) {
         throw new Error(PUBLISH_REJECTED);
       }
       normalizePermissions(directory);
-      const filesystem = new TrustedAuthorityFilesystem(this.community, this.options.uid);
+      const filesystem = new TrustedAuthorityFilesystem(stagingRoot, this.options.uid);
       try {
         return {
           directory,
@@ -251,7 +245,7 @@ export class CommunityRepositoryStore {
   /**
    * Why installing `staged` as `repository` would conflict with the rest of the
    * deployment: a service id already in use, or more manifest bytes than
-   * communityServices.inspect can report.
+   * the inventory can hold.
    */
   private async conflicts(
     repository: string,
@@ -388,6 +382,7 @@ export class CommunityRepositoryStore {
   async inspect(
     operation: Extract<OpsOperation, { kind: "serviceRepository.inspect" }>,
     signal: AbortSignal,
+    stagingRoot?: string,
   ): Promise<OpsResultFor<"serviceRepository.inspect">> {
     const { canonical } = assertAllowedGitUrl(operation.url);
     const repository = communityRepositoryId(canonical);
@@ -396,6 +391,7 @@ export class CommunityRepositoryStore {
       operation.ref ?? "HEAD",
       signal,
       operation.serviceIds,
+      stagingRoot,
     );
     try {
       const problems = [...staged.reading.problems];
@@ -647,81 +643,12 @@ export class CommunityRepositoryStore {
     });
   }
 
-  /**
-   * Installed community services and repositories, as the authority snapshot
-   * sees them. A service this release cannot run is listed as incompatible,
-   * with whether `owned` holds a container for it; one the inventory cannot
-   * tell about counts as having one, so the caller keeps cleaning up.
-   */
-  async list(
-    owned?: OwnedServiceResolver,
-    signal: AbortSignal = AbortSignal.timeout(15_000),
-  ): Promise<OpsResultFor<"communityServices.inspect">> {
+  async list() {
     if (this.needsRecovery) await this.serialize(async () => undefined);
     const authority = await this.options.loadAuthority();
-    const retired = authority.retiredServices ?? [];
-    let containers: ReadonlySet<string> | null = null;
-    if (retired.length > 0 && owned) {
-      try {
-        const inventory = owned.inspectInventory
-          ? await owned.inspectInventory(signal)
-          : { services: await owned.inspectOwnedServices(signal), unverifiedServiceIds: [] };
-        containers = new Set([
-          ...inventory.services.map((container) => container.serviceId),
-          ...inventory.unverifiedServiceIds,
-        ]);
-      } catch {
-        containers = null;
-      }
-    }
-    const incompatible = retired.map((service) => ({
-      repository: service.repository,
-      serviceId: service.serviceId,
-      extensionId: service.extensionId,
-      requiredPlatform: service.requiredPlatform.slice(0, MAX_PROTOCOL_NUMBER_LENGTH),
-      reason: service.reason,
-      hasContainer: containers?.has(service.serviceId) ?? true,
-    }));
-    const services = authority.services
-      .filter((service) => !service.isBuiltIn)
-      .map((service) => ({
-        repository: relative(this.community, service.directory).split(sep)[0] ?? "",
-        directory: service.directory,
-        manifest: service.manifest as unknown as Record<string, unknown>,
-        extensionId: service.extension?.id ?? null,
-        approvedGrants: [...(service.extension?.approvedGrants ?? [])],
-      }));
-    const repositories = new Set<string>();
-    if (existsSync(this.community)) {
-      for (const name of readdirSync(this.community)) {
-        if (REPOSITORY.test(name)) repositories.add(name);
-        const record = communityRecordRepository(name);
-        if (record) repositories.add(record);
-      }
-    }
     return {
-      revisionId: authority.revisionId,
-      repositories: [...repositories].sort().map((repository) => {
-        const record = this.readRecord(repository);
-        const pending =
-          record?.pending && record.pending.phase !== "prepared" ? record.pending : null;
-        return {
-          repository,
-          url: record?.url ?? null,
-          commit: record?.commit ?? null,
-          extensionId: record?.extensionId ?? null,
-          pending: pending
-            ? {
-                transactionId: pending.transactionId,
-                phase: pending.phase as "published" | "rolledBack",
-                previousCommit: pending.previous?.commit ?? null,
-                recovery: pending.recovery,
-              }
-            : null,
-        };
-      }),
-      services,
-      incompatible,
+      ...coreServices.communityInventory(this.community, authority.services, this.options.uid),
+      incompatible: authority.retiredServices ?? [],
     };
   }
 }

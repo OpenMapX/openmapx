@@ -48,7 +48,6 @@ const PUBLISH_REJECTED = "The integration could not be installed";
 const OWNERSHIP_REJECTED = "The integration belongs to another owner";
 
 const {
-  acceptedManifestDigests,
   INTEGRATION_RECORD_VERSION,
   integrationRecordsDirectory,
   integrationUploadsDirectory,
@@ -58,7 +57,6 @@ const {
   readIntegrationRecords,
   recordedInventoryBytes,
   recordedSourceBytes,
-  sha256Hex,
 } = coreServices;
 type IntegrationRecord = coreServices.IntegrationRecord;
 type IntegrationInstallation = coreServices.IntegrationInstallation;
@@ -261,10 +259,14 @@ export class IntegrationStore {
   }
 
   /** Fetch, verify, extract and validate `source` in a fresh staging directory. */
-  private async stage(source: IntegrationSource, signal: AbortSignal): Promise<Staged> {
+  private async stage(
+    source: IntegrationSource,
+    signal: AbortSignal,
+    stagingRoot = this.custom,
+  ): Promise<Staged> {
     const normalizedSource = canonicalSource(source);
-    this.ensureDirectories();
-    const work = join(this.custom, `.agent-stage-${randomBytes(12).toString("hex")}`);
+    if (stagingRoot === this.custom) this.ensureDirectories();
+    const work = join(stagingRoot, `.agent-stage-${randomBytes(12).toString("hex")}`);
     mkdirSync(work, { mode: 0o755 });
     try {
       const archive = join(work, "archive.tar.gz");
@@ -413,10 +415,11 @@ export class IntegrationStore {
   async inspect(
     operation: Extract<OpsOperation, { kind: "catalogIntegration.inspect" }>,
     signal: AbortSignal,
+    stagingRoot?: string,
   ): Promise<OpsResultFor<"catalogIntegration.inspect">> {
     let staged: Staged;
     try {
-      staged = await this.stage(operation.source, signal);
+      staged = await this.stage(operation.source, signal, stagingRoot);
     } catch (error) {
       return {
         integrationId: null,
@@ -579,53 +582,7 @@ export class IntegrationStore {
   }
 
   /** Every record, with its manifest checked now, and the directories without one. */
-  async list(): Promise<OpsResultFor<"installedIntegrations.inspect">> {
-    const { records, unreadable } = this.reading();
-    const integrations = [...records.values()].map((record) => {
-      let status: "ok" | "needs_reinstall" = record.status;
-      let reason = record.reason;
-      if (status === "ok") {
-        const accepted = acceptedManifestDigests(record);
-        let actual: string | null = null;
-        try {
-          const fd = openSync(
-            join(this.target(record.integrationId), "manifest.json"),
-            constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-          );
-          try {
-            if (fstatSync(fd).isFile()) actual = sha256Hex(readFileSync(fd));
-          } finally {
-            closeSync(fd);
-          }
-        } catch {
-          actual = null;
-        }
-        if (!actual || !accepted.has(actual)) {
-          status = "needs_reinstall";
-          reason = "Its manifest.json no longer matches what the operations agent installed.";
-        }
-      }
-      return {
-        integrationId: record.integrationId,
-        extensionId: record.extensionId,
-        status,
-        reason,
-        source: record.source,
-        files: record.files,
-        pending:
-          record.pending?.phase === "published"
-            ? { transactionId: record.pending.transactionId }
-            : null,
-      };
-    });
-    const unrecorded: string[] = [];
-    if (existsSync(this.custom)) {
-      for (const entry of readdirSync(this.custom, { withFileTypes: true })) {
-        if (!entry.isDirectory() || !INTEGRATION_ID.test(entry.name)) continue;
-        if (!records.has(entry.name)) unrecorded.push(entry.name);
-      }
-    }
-    for (const id of unreadable) if (!unrecorded.includes(id)) unrecorded.push(id);
-    return { integrations, unrecorded: unrecorded.sort().slice(0, 256) };
+  async list() {
+    return coreServices.installedIntegrationInventory(this.reading(), this.custom);
   }
 }

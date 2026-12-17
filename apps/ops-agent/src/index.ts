@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { CommunityRepositoryStore } from "@openmapx/cli/community-repositories";
+import { dockerHostPathProbe } from "@openmapx/cli/extension-resources";
 import { IntegrationStore } from "@openmapx/cli/integration-store";
 import {
   leaseStoreDirectory,
@@ -20,7 +21,6 @@ import { configurationCandidateSource } from "./configuration-candidate-source";
 import { configurationPayloadSource } from "./configuration-payload-source";
 import { describeDeploymentUserAtStart } from "./deployment-user-at-start";
 import { runContainedProcess } from "./docker-runtime";
-import { dockerHostPathProbe } from "./extension-resources-runtime";
 import { openOpsJobJournal } from "./journal";
 import { createProductionRegistryResourceClaimer } from "./policy";
 import {
@@ -97,6 +97,8 @@ async function main(): Promise<void> {
       join(paths.infraDir, ".env"),
     );
     if (environmentProblem) process.stderr.write(`${environmentProblem}\n`);
+    // Repair an interrupted publication before resolving potentially stale roots.
+    await initializeTrustedConfigurationRuntime(paths.infraDir);
     // The operator's selection can name installed community services as well
     // as built-in ones.
     const startAuthority = await createTrustedConfigurationAuthorityLoader({
@@ -127,6 +129,7 @@ async function main(): Promise<void> {
       [...builtInServices, ...communityServices],
       services.readDesiredSelection(paths.infraDir),
       startRetiredIds,
+      paths.infraDir,
     );
     for (const service of builtInServices) {
       service.enabled = bootstrapEnabledServiceIds.has(service.manifest.id);
@@ -163,7 +166,6 @@ async function main(): Promise<void> {
       ],
     });
     if (controlStartup.reason) console.error(controlStartup.reason);
-    await initializeTrustedConfigurationRuntime(paths.infraDir);
     const authorityLoader = createTrustedConfigurationAuthorityLoader({
       ...authorityOptions,
       builtInServices,

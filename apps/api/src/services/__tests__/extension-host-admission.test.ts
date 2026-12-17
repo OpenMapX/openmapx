@@ -247,12 +247,30 @@ function nothingQueued() {
 }
 
 describe("admitHostExtension: preview", () => {
+  const inspections = { identity: "a".repeat(64), repositories: [], integrations: [] };
+  it("resolves source and installed state before local inspection", async () => {
+    expect(
+      await admitHostExtension({ action: "resolve", target: { id: MANIFEST.id } }),
+    ).toMatchObject({
+      outcome: "resolved",
+      manifest: MANIFEST,
+      sourceTrust: "verified",
+      installedVersion: null,
+    });
+    expect(ports.review).not.toHaveBeenCalled();
+    nothingQueued();
+  });
   it("answers the full review of the catalogue entry, with its own trust", async () => {
-    const result = await admitHostExtension({ action: "preview", target: { id: MANIFEST.id } });
+    const result = await admitHostExtension({
+      action: "preview",
+      inspections,
+      target: { id: MANIFEST.id },
+    });
     expect(result).toEqual({ outcome: "preview", preview: preview() });
     expect(ports.kill).toHaveBeenCalledWith({ maxAgeMs: 0 });
     expect(ports.review).toHaveBeenCalledWith(
       expect.objectContaining({ manifest: MANIFEST, sourceTrust: "verified" }),
+      inspections,
     );
     expect(ports.transaction).not.toHaveBeenCalled();
     expect(ports.releaseStatus).not.toHaveBeenCalled();
@@ -262,11 +280,13 @@ describe("admitHostExtension: preview", () => {
   it("reviews a direct manifest as community, whatever the request claims", async () => {
     const result = await admitHostExtension({
       action: "preview",
+      inspections,
       target: { manifestUrl: "https://example.test/extension.json" },
     });
     expect(result.outcome).toBe("preview");
     expect(ports.review).toHaveBeenCalledWith(
       expect.objectContaining({ manifest: MANIFEST, sourceTrust: "community" }),
+      inspections,
     );
   });
 
@@ -344,7 +364,9 @@ describe("admitHostExtension: preview", () => {
     ],
   ])("refuses an extension %s", async (_case, arrange, reason) => {
     arrange();
-    expect(await admitHostExtension({ action: "preview", target: { id: MANIFEST.id } })).toEqual({
+    expect(
+      await admitHostExtension({ action: "preview", inspections, target: { id: MANIFEST.id } }),
+    ).toEqual({
       outcome: "refused",
       reason,
     });
@@ -353,7 +375,11 @@ describe("admitHostExtension: preview", () => {
 
   it("answers an unexpected failure without its message", async () => {
     ports.review.mockRejectedValue(new Error(`agent said ${SECRET} at https://user:pw@host/`));
-    const result = await admitHostExtension({ action: "preview", target: { id: MANIFEST.id } });
+    const result = await admitHostExtension({
+      action: "preview",
+      inspections,
+      target: { id: MANIFEST.id },
+    });
     expect(result).toEqual({ outcome: "refused", reason: "unavailable" });
     expect(JSON.stringify(result)).not.toContain(SECRET);
     expect(ports.log).toHaveBeenCalledWith(

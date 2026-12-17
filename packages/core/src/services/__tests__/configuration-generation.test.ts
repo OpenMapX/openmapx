@@ -52,6 +52,7 @@ import {
   GENERATED_COMPOSE_FILE,
   readDesiredSelection,
   readServiceSelectionFile,
+  readServiceSelectionView,
   SERVICE_SELECTION_FILE,
   serviceSelectionPath,
   stackComposeArgs,
@@ -295,6 +296,93 @@ describe("configuration generations", () => {
     expect(() => readAppliedServiceIds(infraDir, services)).toThrow(
       /generations but none is current/,
     );
+  });
+
+  it("exposes only the matching desired and applied selection across switches and rollback", async () => {
+    const { infraDir } = checkout();
+    const api = service("api");
+    api.manifest.bindMounts = [
+      {
+        source: "@infra:state/api/selection",
+        target: "/app/infra/docker/state/api/selection",
+        readOnly: true,
+      },
+    ];
+    const read = () => readServiceSelectionView(infraDir);
+    expect(read).toThrow("unavailable");
+    const commit = () =>
+      commitConfigurationGeneration({
+        infraDir,
+        services: [...services, api],
+        input: input({
+          selectedRoots: ["alpha", "api"],
+          serviceSecrets: [{ serviceId: "alpha", values: { PRIVATE_SETTING: "synthetic-secret" } }],
+        }),
+      });
+    const first = await commit();
+    const current = join(infraDir, CURRENT_CONFIGURATION);
+    const compose = parseYaml(readFileSync(join(current, GENERATED_COMPOSE_FILE), "utf8"));
+    const mount = join(
+      current,
+      compose.services.api.volumes.find((v: string) => v.includes("/api/selection:")).split(":")[0],
+    );
+    expect(
+      readFileSync(join(current, GENERATED_SECRETS_DIRNAME, "alpha", "PRIVATE_SETTING"), "utf8"),
+    ).toContain("synthetic-secret");
+    expect(readdirSync(mount).sort()).toEqual(["applied.json", "desired.json"]);
+    for (const name of readdirSync(mount))
+      expect(readFileSync(join(mount, name), "utf8")).not.toContain("synthetic-secret");
+    expect(read().applied.revisionId).toBe(first.revisionId);
+    writeServiceSelectionFile(infraDir, ["beta"]);
+    expect(read().desired).toEqual({ source: "file", roots: ["beta"] });
+    const file = join(mount, "applied.json");
+    const stale = readFileSync(file);
+    const second = await commit();
+    expect(read().applied.revisionId).toBe(second.revisionId);
+    writeFileSync(file, stale);
+    expect(read).toThrow("unavailable");
+    rmSync(file);
+    expect(read).toThrow("unavailable");
+    await makeGenerationCurrent(infraDir, first.revisionId);
+    expect(read().applied.revisionId).toBe(first.revisionId);
+    expect(read().desired.roots).toEqual(["alpha", "api"]);
+  });
+
+  it("repairs the selection before rollback if invalidation fails before pointer replacement", async () => {
+    const { infraDir } = checkout();
+    const commit = (selectedRoots: string[]) =>
+      commitConfigurationGeneration({ infraDir, services, input: input({ selectedRoots }) });
+    writeServiceSelectionFile(infraDir, ["alpha", "beta"]);
+    const first = await commit(["alpha", "beta"]);
+    // The data plan is invalidated after applied.json and before the rename.
+    const plan = join(infraDir, "state/data-manager/applied/plan.json");
+    rmSync(plan);
+    mkdirSync(plan);
+    await expect(commit(["alpha", "beta"])).rejects.toMatchObject({
+      result: { outcome: "not_committed" },
+    });
+    expect(readServiceSelectionView(infraDir)).toMatchObject({
+      applied: { revisionId: first.revisionId, enabledServiceIds: ["alpha", "beta"] },
+      desired: { roots: ["alpha", "beta"] },
+    });
+    // A process death in the same window skips the writer's error handler.
+    rmSync(join(infraDir, "state/api/selection/applied.json"));
+    await initializeConfigurationGenerations(infraDir);
+    const recovered = readServiceSelectionView(infraDir);
+    expect(recovered.applied.revisionId).toBe(first.revisionId);
+    rmSync(plan, { recursive: true });
+    const previous = recovered.desired.roots.filter((id) => id !== "beta");
+    writeServiceSelectionFile(infraDir, previous);
+    // The failed install has removed beta's repository by the time rollback renders.
+    const rollback = await commitConfigurationGeneration({
+      infraDir,
+      services: [service("alpha")],
+      input: input({ selectedRoots: previous }),
+    });
+    expect(readServiceSelectionView(infraDir)).toMatchObject({
+      applied: { revisionId: rollback.revisionId, enabledServiceIds: ["alpha"] },
+      desired: { roots: ["alpha"] },
+    });
   });
 
   it("only exposes the applied plan to Data Manager across commits and rollback", async () => {

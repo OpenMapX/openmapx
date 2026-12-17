@@ -3,7 +3,7 @@ import { findRepoRoot, services } from "@openmapx/core/server";
 import { parseOsmQueryEngineSeed } from "@openmapx/core/utils/platform-endpoints";
 import { setPhotonServices } from "@openmapx/integration-framework";
 import { readCommunityServices } from "./community-service-inventory";
-import { createApiOpsClient } from "./ops-client";
+
 import {
   loadOsmQuerySettings,
   recomputeOsmQueryEngineState,
@@ -61,18 +61,17 @@ function appliedServiceIds(
   return selection.enabledIds;
 }
 
-const COMMUNITY_READ_TIMEOUT_MS = 15_000;
 const COMMUNITY_RETRY_MS = 60_000;
 const SELECTION_UNAVAILABLE =
   "Committed service selection unavailable; retaining the container seed.";
-const AGENT_UNREACHABLE = "The operations agent is unreachable";
+const COMMUNITY_UNAVAILABLE = "Community service records unavailable";
 
 interface CommunityServices {
   services: services.LoadedService[];
   repositoryByService: Map<string, string>;
 }
 
-/** The last community services the operations agent reported. */
+/** The last verified community services. */
 let lastCommunityServices: CommunityServices | null = null;
 let communityRetry: NodeJS.Timeout | null = null;
 // A timer hands off its recovery obligation to any superseding init.
@@ -111,28 +110,19 @@ function scheduleCommunityRetry(): void {
   communityRetry.unref();
 }
 
-/**
- * Community services from the operations agent, which owns its community
- * store; the API container has no host checkout. While the
- * agent is unreachable the last reported list stays in use and a retry is
- * scheduled, unless `strict` asks for the failure instead. An API run on the
- * host without an agent configured (development) returns null and reads the
- * agent's repository records from the checkout instead.
- */
-async function readAgentCommunityServices(
+/** Retry a missing mount at boot. Changes require a fresh read. */
+async function readMountedCommunityServices(
   strict: boolean,
   generation: number,
 ): Promise<CommunityServices | null> {
-  if (!process.env.OPS_AGENT_URL?.trim()) return null;
+  if (process.env.NODE_ENV !== "production" && !process.env.OPS_AGENT_URL?.trim()) return null;
   try {
-    const snapshot = await readCommunityServices({
-      signal: AbortSignal.timeout(COMMUNITY_READ_TIMEOUT_MS),
-    });
+    const snapshot = await readCommunityServices();
     if (generation !== registryGeneration) return null;
     for (let index = warnings.length - 1; index >= 0; index -= 1) {
-      if (warnings[index]?.startsWith(AGENT_UNREACHABLE)) warnings.splice(index, 1);
+      if (warnings[index]?.startsWith(COMMUNITY_UNAVAILABLE)) warnings.splice(index, 1);
     }
-    warnings.push(...snapshot.problems);
+
     lastCommunityServices = {
       services: snapshot.services.map((service) => ({
         // Nothing verifies a repository's own label, so the admin never shows
@@ -156,8 +146,8 @@ async function readAgentCommunityServices(
     if (generation !== registryGeneration) return null;
     warnings.push(
       lastCommunityServices
-        ? `${AGENT_UNREACHABLE}; community services are shown as last reported.`
-        : `${AGENT_UNREACHABLE}; community services are not shown yet.`,
+        ? `${COMMUNITY_UNAVAILABLE}; community services are shown as last reported.`
+        : `${COMMUNITY_UNAVAILABLE}; community services are not shown yet.`,
     );
     scheduleCommunityRetry();
   }
@@ -176,32 +166,22 @@ function hasCommittedSelection(): boolean {
 
 /** The protected API container survives selection applies. Its env may be
  * older than the active generation even after a process restart. */
-async function restoreAppliedSelection(generation: number): Promise<void> {
-  if (hasCommittedSelection() || !parseServiceIdList(process.env[APPLIED_SERVICES_ENV])) {
+function restoreAppliedSelection(strict: boolean): void {
+  const baked = parseServiceIdList(process.env[APPLIED_SERVICES_ENV]);
+  if (!baked && process.env.NODE_ENV !== "production") {
     selectionWarning = undefined;
-    return;
-  }
-  if (!process.env.OPS_AGENT_URL?.trim()) {
-    selectionWarning =
-      "Container selection unverified because OPS_AGENT_URL is unset. Configure the operations agent and restart the API.";
-    logWarning?.(selectionWarning);
     return;
   }
   try {
-    const result = await createApiOpsClient().execute(
-      { kind: "configuration.inspect", includeServiceSelection: true },
-      { signal: AbortSignal.timeout(COMMUNITY_READ_TIMEOUT_MS) },
-    );
-    if (result.execution !== "sync" || !result.value.revisionId || !result.value.serviceSelection)
-      throw new Error("Missing committed selection");
-    // A concurrent apply while we waited is newer than this observation.
-    if (generation !== registryGeneration || hasCommittedSelection()) return;
-    appliedIds = new Set(result.value.serviceSelection.enabledServiceIds);
-    engineSeed = result.value.serviceSelection.osmQueryEngines;
+    const { applied } = services.readServiceSelectionView(join(findRepoRoot(), "infra", "docker"));
+    appliedIds = new Set(applied.enabledServiceIds);
+    engineSeed = applied.osmQueryEngines;
     selectionSource = "committed";
     selectionWarning = undefined;
   } catch {
-    if (generation !== registryGeneration || hasCommittedSelection()) return;
+    // At boot only, retain the explicitly unverified render seed until a
+    // retry succeeds. Never admit a change on the strength of the seed.
+    if (strict || !baked) throw new Error("Committed service selection unavailable");
     if (selectionWarning !== SELECTION_UNAVAILABLE) logWarning?.(SELECTION_UNAVAILABLE);
     selectionWarning = SELECTION_UNAVAILABLE;
     scheduleCommunityRetry();
@@ -226,9 +206,7 @@ class ApiServiceRegistry extends ServiceRegistry {
 
 /**
  * Load the registry and the services the applied generation enabled. With
- * `strict`, an unreachable operations agent fails the call instead of falling
- * back to the last reported community services; an extension change must see
- * what the agent holds now.
+ * `strict`, a change must see the current records.
  */
 export async function initServiceRegistry(options: { strict?: boolean } = {}): Promise<void> {
   // Reset warnings on each init so a hot-reload path doesn't accumulate stale entries.
@@ -246,7 +224,7 @@ async function initializeRegistry(
   generation: number,
   mode: "init" | "strict" | "refresh",
 ): Promise<void> {
-  const community = await readAgentCommunityServices(mode === "strict", generation);
+  const community = await readMountedCommunityServices(mode === "strict", generation);
   if (generation !== registryGeneration) return;
   const rootDir = findRepoRoot();
   const next = new ApiServiceRegistry({
@@ -256,7 +234,7 @@ async function initializeRegistry(
   });
   await next.load();
   if (generation !== registryGeneration) return;
-  await restoreAppliedSelection(generation);
+  restoreAppliedSelection(mode === "strict");
   if (generation !== registryGeneration) return;
 
   // A retry keeps the last apply, including providers the registry only now loads.
@@ -264,7 +242,7 @@ async function initializeRegistry(
   let enabledIds = appliedIds;
   if (mode !== "refresh") {
     const baked = parseServiceIdList(process.env[APPLIED_SERVICES_ENV]);
-    if (baked === null || !hasCommittedSelection()) {
+    if ((baked === null && process.env.NODE_ENV !== "production") || !hasCommittedSelection()) {
       enabledIds = appliedServiceIds(rootDir, next.list());
       selectionSource = baked === null ? "host" : "seed";
     }
@@ -302,7 +280,7 @@ export async function initServiceRegistryAtBoot(log: {
   }
 }
 
-/** The repository a community service was installed from, as the operations agent reports it. */
+/** The repository a community service was installed from, as recorded at installation. */
 export function communityServiceRepository(serviceId: string): string | undefined {
   return lastCommunityServices?.repositoryByService.get(serviceId);
 }

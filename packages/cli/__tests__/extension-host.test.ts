@@ -1,3 +1,8 @@
+import { existsSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { HOST_EXTENSION_REQUEST_BYTES } from "@openmapx/core/api-contracts";
+import { opsOperationSchema } from "@openmapx/core/ops";
+import { services } from "@openmapx/core/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { withLocalDeadline } from "../src/lib/execution-deadline";
 import {
@@ -9,6 +14,8 @@ import {
 } from "../src/lib/extension-host";
 
 const mocks = vi.hoisted(() => ({
+  inspect: vi.fn(),
+  repository: vi.fn(),
   list: vi.fn(),
   docker: vi.fn(),
   run: vi.fn(),
@@ -18,24 +25,46 @@ const mocks = vi.hoisted(() => ({
   pin: vi.fn(),
   open: vi.fn(),
 }));
+vi.mock("../src/lib/community-repositories", () => ({
+  CommunityRepositoryStore: class {
+    constructor(
+      private options: {
+        hostPathExists: (source: string, signal: AbortSignal) => Promise<boolean>;
+      },
+    ) {}
+    inspect(operation: unknown, signal: AbortSignal, scratch: string) {
+      return mocks.repository(operation, signal, scratch, this.options.hostPathExists);
+    }
+  },
+}));
+vi.mock("../src/lib/integration-store", () => ({
+  IntegrationStore: class {
+    inspect = mocks.inspect;
+  },
+}));
 vi.mock("../src/lib/paths", () => ({
-  repoPaths: () => ({ infraDir: "/installation/infra/docker" }),
+  repoPaths: () => ({ root: "/installation", infraDir: "/installation/infra/docker" }),
 }));
 vi.mock("../src/lib/agent-integrations", () => ({ runsInAgent: mocks.agent }));
 vi.mock("../src/lib/control-audit", () => ({ appendControlAudit: mocks.audit }));
 vi.mock("../src/release-helper/plan", () => ({ stackContainers: mocks.list }));
 vi.mock("../src/release-helper/render", () => ({ helperDocker: mocks.docker }));
 vi.mock("execa", () => ({ execa: mocks.run }));
-vi.mock("@openmapx/core/server", () => ({
-  services: {
-    currentConfigurationGeneration: mocks.current,
-    openReleaseUpdate: mocks.open,
-    configurationGenerationComposeFile: () => import.meta.filename,
-    configurationImageReference: () => "api:local",
-    readServiceReleaseImageSelection: mocks.pin,
-    composeEnvironment: () => ({ PATH: "safe" }),
-  },
-}));
+vi.mock("@openmapx/core/server", async (original) => {
+  const actual = await original<typeof import("@openmapx/core/server")>();
+  return {
+    ...actual,
+    services: {
+      ...actual.services,
+      currentConfigurationGeneration: mocks.current,
+      openReleaseUpdate: mocks.open,
+      configurationGenerationComposeFile: () => import.meta.filename,
+      configurationImageReference: () => "api:local",
+      readServiceReleaseImageSelection: mocks.pin,
+      composeEnvironment: () => ({ PATH: "safe" }),
+    },
+  };
+});
 const jobId = "28a72fd3-d742-499e-9478-dcc24cd390d5";
 const accepted = JSON.stringify({ outcome: "queued", jobId });
 const id = "example";
@@ -48,12 +77,12 @@ const api = {
   revisionId: "previous",
 };
 const preview = {
-  extension: { id, name: "Example", version: "2" },
-  sourceTrust: "community",
+  extension: { id, name: "Example", version: "2.0.0" },
+  sourceTrust: "community" as const,
   sourceUrl: null,
   changelog: null,
-  code: { backend: false, web: false },
-  integrations: [],
+  code: { backend: true, web: false },
+  integrations: [{ id: "demo", sha256: "c".repeat(64), backend: true, web: false }],
   services: [],
   databaseRoles: [],
   missingHostPaths: [],
@@ -123,14 +152,202 @@ describe("operator admission through the installed API", () => {
     expect(JSON.stringify(mocks.audit.mock.calls)).not.toContain(target.confirmation);
     expect(JSON.stringify(mocks.audit.mock.calls)).toContain(jobId);
   });
-  it("sends a review without a mutation and returns the typed preview", async () => {
-    mocks.run.mockResolvedValue({
-      stdout: JSON.stringify({ outcome: "preview", preview }),
-      exitCode: 0,
+  it.each([false, true])(
+    "recomputes the reviewed digest from a local archive (changed %s)",
+    async (changed) => {
+      const resolved = {
+        outcome: "resolved",
+        sourceTrust: "community" as const,
+        installedVersion: null,
+        manifest: {
+          ...preview.extension,
+          platform: "1.0",
+          integrations: [
+            { id: "demo", artifact: "https://example.test/demo.tar.gz", sha256: "c".repeat(64) },
+          ],
+        },
+      };
+      mocks.inspect.mockResolvedValue({
+        valid: true,
+        integrationId: "demo",
+        manifest: { backend: { entry: "index.js" } },
+      });
+      const shown = {
+        ...preview,
+        integrations: changed
+          ? preview.integrations.map((entry) => ({ ...entry, sha256: "d".repeat(64) }))
+          : preview.integrations,
+      };
+      shown.confirmation = services.extensionReviewFingerprint(resolved, shown);
+      mocks.run
+        .mockResolvedValueOnce({ stdout: JSON.stringify(resolved), exitCode: 0 })
+        .mockResolvedValueOnce({
+          stdout: JSON.stringify({ outcome: "preview", preview: shown }),
+          exitCode: 0,
+        });
+      const result = previewHostExtension({ id });
+      if (changed) await expect(result).rejects.toThrow("Review the extension again");
+      else await expect(result).resolves.toEqual(shown);
+      expect(mocks.inspect).toHaveBeenCalledOnce();
+      expect(mocks.run.mock.calls.map((call) => JSON.parse(call[2].input).action)).toEqual([
+        "resolve",
+        "preview",
+      ]);
+      expect(mocks.audit).not.toHaveBeenCalled();
+    },
+  );
+  it.each(["_release", "release-1"])(
+    "applies the execution ref validator before cloning %s",
+    async (ref) => {
+      const repo = "https://github.com/example/demo.git";
+      const manifest = {
+        ...preview.extension,
+        platform: "1.0",
+        services: [{ repo, service: "demo", ref }],
+      };
+      mocks.run.mockResolvedValueOnce({
+        exitCode: 0,
+        stdout: JSON.stringify({
+          outcome: "resolved",
+          manifest,
+          installedVersion: null,
+          sourceTrust: "community",
+        }),
+      });
+      mocks.repository.mockResolvedValueOnce({ valid: false });
+      const admitted = opsOperationSchema.safeParse({
+        kind: "serviceRepository.inspect",
+        url: repo,
+        serviceIds: ["demo"],
+        ref,
+      }).success;
+      expect(admitted).toBe(ref !== "_release");
+      await expect(previewHostExtension({ id })).rejects.toThrow();
+      expect(mocks.repository).toHaveBeenCalledTimes(admitted ? 1 : 0);
+      expect(mocks.run).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("fits 256 integrations and keeps only target fields and constraints for defaults", async () => {
+    const integrations = Array.from({ length: 256 }, (_, i) => ({
+      id: `demo-${i}`,
+      artifact: `https://example.test/${i}.tar.gz`,
+      sha256: "c".repeat(64),
+    }));
+    const config = [
+      {
+        key: "region",
+        default: "eu",
+        targets: integrations
+          .slice(0, 16)
+          .map(({ id }) => ({ component: `integration:${id}`, key: "region" })),
+      },
+      { key: "auth", secret: true, targets: [{ component: "integration:demo-16", key: "token" }] },
+    ];
+    const manifest = { ...preview.extension, platform: "1.0", integrations, config };
+    mocks.run
+      .mockResolvedValueOnce({
+        exitCode: 0,
+        stdout: JSON.stringify({
+          outcome: "resolved",
+          manifest,
+          installedVersion: null,
+          sourceTrust: "community",
+        }),
+      })
+      .mockResolvedValueOnce({
+        exitCode: 0,
+        stdout: JSON.stringify({ outcome: "refused", reason: "review" }),
+      });
+    const region = {
+      type: "string",
+      enum: ["eu", ...Array.from({ length: 14 }, (_, i) => String(i).padStart(8192, "x"))],
+    };
+    const token = {
+      type: "string",
+      "x-openmapx-secret": true,
+      description: "Not needed for review",
+    };
+    const large = { properties: { region, token } };
+    expect(Buffer.byteLength(JSON.stringify(large))).toBeLessThan(
+      services.MAX_INTEGRATION_MANIFEST_BYTES,
+    );
+    for (const [index, entry] of integrations.entries()) {
+      mocks.inspect.mockResolvedValueOnce({
+        valid: true,
+        integrationId: entry.id,
+        manifest: { configSchema: index < 32 ? large : { properties: { token } } },
+      });
+    }
+    await expect(previewHostExtension({ id })).rejects.toThrow("The host refused");
+    expect(mocks.inspect).toHaveBeenCalledTimes(256);
+    const input = mocks.run.mock.calls[1]?.[2].input;
+    expect(Buffer.byteLength(input)).toBeGreaterThan(1024 * 1024);
+    expect(Buffer.byteLength(input)).toBeLessThan(HOST_EXTENSION_REQUEST_BYTES);
+    const observations = JSON.parse(input).inspections.integrations;
+    expect(observations[0].configSchema).toEqual({ properties: { region } });
+    expect(observations[16].configSchema).toEqual({
+      properties: { token: { type: "string", "x-openmapx-secret": true } },
     });
-    await expect(previewHostExtension({ id })).resolves.toEqual(preview);
-    expect(mocks.audit).not.toHaveBeenCalled();
+    expect(observations[17]).not.toHaveProperty("configSchema");
   });
+
+  it.each(["SIGINT", "SIGTERM"] as const)(
+    "cleans local staging on %s during inspection",
+    async (signal) => {
+      const before = process.listeners(signal);
+      const manifest = {
+        ...preview.extension,
+        platform: "1.0",
+        services: [{ repo: "https://github.com/example/demo.git", service: "demo" }],
+      };
+      mocks.run.mockResolvedValueOnce({
+        exitCode: 0,
+        stdout: JSON.stringify({
+          outcome: "resolved",
+          manifest,
+          installedVersion: null,
+          sourceTrust: "community",
+        }),
+      });
+      const interrupt = () =>
+        process
+          .listeners(signal)
+          .find((handler) => !before.includes(handler))
+          ?.call(process, signal);
+      const leftover = "f".repeat(64);
+      mocks.run.mockImplementation(async (_file, args, options) => {
+        if (args[1] === "inspect") return { stdout: api.imageId };
+        if (args[1] === "create") {
+          interrupt();
+          options.cancelSignal.throwIfAborted();
+        }
+        return { stdout: args[1] === "ls" ? leftover : "" };
+      });
+      let directory = "";
+      mocks.repository.mockImplementationOnce(async (_op, abort, scratch, probe) => {
+        directory = scratch;
+        writeFileSync(join(scratch, "partial"), "unfinished checkout");
+        if (signal === "SIGINT") interrupt();
+        else await probe("/srv/example", abort);
+        abort.throwIfAborted();
+      });
+      await expect(previewHostExtension({ id })).rejects.toThrow();
+      expect(directory).not.toBe("");
+      expect(mocks.repository.mock.calls[0]?.[1].aborted).toBe(true);
+      expect(existsSync(directory)).toBe(false);
+      expect(process.listeners(signal)).toEqual(before);
+      if (signal === "SIGTERM") {
+        expect(mocks.run.mock.calls.map((call) => call[1])).toContainEqual([
+          "container",
+          "rm",
+          "-f",
+          leftover,
+        ]);
+      }
+    },
+  );
+
   it("allows a checked development image and sends an update", async () => {
     mocks.pin.mockReturnValue({ imageReference: null });
     await expect(updateHostExtension(target)).resolves.toEqual({ jobId });
@@ -184,7 +401,10 @@ describe("operator admission through the installed API", () => {
       updateHostExtension({
         ...target,
         settings: Object.fromEntries(
-          Array.from({ length: 80 }, (_, i) => [String(i), "x".repeat(16_384)]),
+          Array.from({ length: HOST_EXTENSION_REQUEST_BYTES / 16_384 }, (_, i) => [
+            String(i),
+            "x".repeat(16_384),
+          ]),
         ),
       }),
     ).rejects.toBeInstanceOf(HostExtensionError);

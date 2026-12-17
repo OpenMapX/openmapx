@@ -1,6 +1,6 @@
-import { randomUUID } from "node:crypto";
+import { join } from "node:path";
 import type { OpsOperation, OpsResultFor } from "@openmapx/core/ops";
-import { services as coreServices } from "@openmapx/core/server";
+import { services as coreServices, findRepoRoot } from "@openmapx/core/server";
 import { eq } from "drizzle-orm";
 import { db } from "../db";
 import { installedIntegration } from "../db/schema";
@@ -26,7 +26,9 @@ export type IntegrationSource = Extract<
   OpsOperation,
   { kind: "catalogIntegration.publish" }
 >["source"];
-export type InstalledIntegrationsSnapshot = OpsResultFor<"installedIntegrations.inspect">;
+export type InstalledIntegrationsSnapshot = ReturnType<
+  typeof coreServices.installedIntegrationInventory
+>;
 export type AgentInstalledIntegration = InstalledIntegrationsSnapshot["integrations"][number];
 
 interface OperationOptions {
@@ -109,15 +111,19 @@ export async function removeIntegration(
 }
 
 /** Every integration the agent records, with its file digests, and the directories it does not. */
-export function readInstalledIntegrations(
+export async function readInstalledIntegrations(
   options: { signal?: AbortSignal } = {},
 ): Promise<InstalledIntegrationsSnapshot> {
-  return executeAndWait(
-    createApiOpsClient(),
-    { kind: "installedIntegrations.inspect" },
-    createDurableOpsKey("integrations.installed.inspect", randomUUID()),
-    { signal: options.signal },
-  );
+  options.signal?.throwIfAborted();
+  const infraDir = join(findRepoRoot(), "infra", "docker");
+  const records =
+    process.env.NODE_ENV === "production"
+      ? coreServices.readIntegrationRecordsAt(DEPLOYED_INTEGRATION_RECORDS_DIR)
+      : coreServices.readIntegrationRecords(infraDir);
+  const custom =
+    process.env.OPENMAPX_CUSTOM_INTEGRATIONS_DIR?.trim() ||
+    coreServices.agentStatePaths(infraDir).customIntegrations;
+  return coreServices.installedIntegrationInventory(records, custom);
 }
 
 // ---------------------------------------------------------------------------

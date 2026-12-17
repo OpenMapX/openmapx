@@ -6,11 +6,12 @@
  * extension manifest, the inspected repositories and integration archives,
  * and the instance's registry and stored settings.
  */
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import {
   type AdminExtensionInstallPreview,
   type ApprovedGrants,
   approvedGrantsSchema,
+  type HostExtensionInspections,
 } from "@openmapx/core/api-contracts";
 import { services as coreServices } from "@openmapx/core/server";
 import { serviceRefError } from "@openmapx/extension-contracts/extension";
@@ -26,7 +27,11 @@ import {
   planDatabaseRoles,
 } from "@openmapx/extension-contracts/service";
 import { inspectIntegration } from "./agent-integrations";
-import { inspectServiceRepository, type RepositoryInspection } from "./community-repositories";
+import {
+  hashUrl,
+  inspectServiceRepository,
+  type RepositoryInspection,
+} from "./community-repositories";
 import { assertComponentOwnership } from "./extension-component-ownership";
 import { criticalAdvisoryFor } from "./extension-critical-advisory";
 import { ExtensionPreflightError, REVOCATION_UNVERIFIED_MESSAGE } from "./extension-errors";
@@ -108,21 +113,7 @@ function changesSummary(
   return parts.join("; ");
 }
 
-/**
- * Canonical JSON with object keys in code-unit order, so the fingerprint is
- * the same whatever collation the runtime's locale gives `localeCompare`.
- */
-function fingerprintJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(fingerprintJson).join(",")}]`;
-  if (value && typeof value === "object")
-    return `{${Object.entries(value as Record<string, unknown>)
-      .filter(([, child]) => child !== undefined)
-      .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
-      .map(([key, child]) => `${JSON.stringify(key)}:${fingerprintJson(child)}`)
-      .join(",")}}`;
-  return JSON.stringify(value);
-}
-
+const { fingerprintJson, extensionHostPorts: hostPorts } = coreServices;
 /** An update that asks for more than was approved, submitted without a fresh review. */
 export class ExtensionReviewRequiredError extends ExtensionPreflightError {
   constructor(
@@ -397,16 +388,6 @@ export function approvedGrantsFor(
 
 function hostPortKey(port: { host: number; protocol: string; bindAddress: string }): string {
   return `${port.host}/${port.protocol}/${port.bindAddress}`;
-}
-
-function hostPorts(manifest: ServiceManifest) {
-  return (manifest.exposure?.hostPorts ?? []).map((port) => ({
-    host: port.host,
-    container: port.container,
-    protocol: port.protocol ?? "tcp",
-    // Must match the community default in renderServiceSnippet.
-    bindAddress: port.bindAddress ?? "127.0.0.1",
-  }));
 }
 
 /**
@@ -808,80 +789,19 @@ export async function reviewExtensionInstall(
   state: ReviewState,
 ): Promise<ExtensionInstallPreview> {
   const inspected = inspectedServices(opts, inspections);
-  const services = [...inspected]
-    .map(([id, { manifest, commit, optional }]) => {
-      const grants = coreServices.describeGrants(manifest);
-      return {
-        id,
-        name: manifest.name,
-        version: manifest.version,
-        optional,
-        repositoryCommit: commit,
-        imageDigest: manifest.container.digest ?? "",
-        hostPorts: hostPorts(manifest),
-        grants: grants.map((grant) => ({
-          id: grant.id,
-          kind: grant.kind,
-          ...(grant.subject === undefined ? {} : { subject: grant.subject }),
-          risk: grant.risk,
-        })),
-        securityRating: coreServices.computeServiceSecurityRating(manifest, grants),
-      };
-    })
-    .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
-  const integrationList = [...integrations.values()]
-    .map(({ id, sha256, backend, web }) => ({ id, sha256, backend, web }))
-    .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
-  const code = {
-    backend: integrationList.some((integration) => integration.backend),
-    web: integrationList.some((integration) => integration.web),
-  };
+  const components = coreServices.extensionReviewComponents(inspected, integrations, inspections);
   const manifests = new Map([...inspected].map(([id, { manifest }]) => [id, manifest]));
-  const settings = describeExtensionSettings(
-    opts.manifest,
-    manifests,
-    new Map(),
-    state.storedSettingKeys,
-  );
+  const settings = describeExtensionSettings(opts.manifest, manifests, state.storedSettingKeys);
   const problems = await reviewProblems(opts, inspected, integrations, inspections, state);
-  const databaseRoles = planDatabaseRoles([...manifests.values()]).roles.map((role) => ({
-    name: role.name,
-    serviceIds: [...role.serviceIds],
-    createSchemas: [...role.createSchemas],
-    searchPath: [...role.searchPath],
-  }));
-  const missingHostPaths = [
-    ...new Set(
-      [...inspections.values()].flatMap((inspection) => inspection.missingHostPaths ?? []),
-    ),
-  ].sort();
   // Which other extension the install would compete with for a capability is
   // part of what is approved, though it depends on the instance.
   const capabilities = providedCapabilities(opts.manifest.id, manifests, state);
   const sourceUrl = opts.sourceUrl ?? null;
-  const fingerprint = createHash("sha256")
-    .update(
-      fingerprintJson({
-        manifest: opts.manifest,
-        sourceTrust: opts.sourceTrust,
-        sourceUrl,
-        catalogUrl: opts.catalogUrl,
-        code,
-        integrations: integrationList,
-        services,
-        databaseRoles,
-        missingHostPaths,
-        providedCapabilities: capabilities,
-        settings: settings.map(({ key, secret, generated, required, targets }) => ({
-          key,
-          secret,
-          generated,
-          required,
-          targets,
-        })),
-      }),
-    )
-    .digest("hex");
+  const fingerprint = coreServices.extensionReviewFingerprint(opts, {
+    ...components,
+    providedCapabilities: capabilities,
+    settings,
+  });
   return {
     extension: {
       id: opts.manifest.id,
@@ -891,11 +811,7 @@ export async function reviewExtensionInstall(
     sourceTrust: opts.sourceTrust,
     sourceUrl,
     changelog: opts.manifest.changelog ?? opts.catalogChangelog ?? null,
-    code,
-    integrations: integrationList,
-    services,
-    databaseRoles,
-    missingHostPaths,
+    ...components,
     providedCapabilities: capabilities,
     settings,
     changes: state.installed ? reviewChanges(opts, inspected, integrations, settings, state) : null,
@@ -917,7 +833,10 @@ export async function previewExtensionInstall(
  * install or update checks the entered values against them before it queues,
  * as the job checks them again.
  */
-export async function reviewExtensionInstallRequest(opts: InstallExtensionOptions): Promise<{
+export async function reviewExtensionInstallRequest(
+  opts: InstallExtensionOptions,
+  local?: HostExtensionInspections,
+): Promise<{
   preview: ExtensionInstallPreview;
   targets: {
     services: Map<string, ServiceManifest>;
@@ -928,14 +847,33 @@ export async function reviewExtensionInstallRequest(opts: InstallExtensionOption
   await preflightExtensionInstall(normalized);
   await assertNotRevoked(normalized.manifest.id, normalized.manifest.version);
   const identity = randomUUID();
-  const inspections = await inspectExtensionServiceRepos(normalized, {
-    namespace: "extension.preview.inspect",
-    identity,
-  });
-  const integrations = await inspectExtensionIntegrations(normalized, {
-    namespace: "extension.preview.integration",
-    identity,
-  });
+  const checked = local ? coreServices.checkedExtensionInspections(normalized, local) : undefined;
+  const inspections = checked
+    ? new Map(
+        [...checked.repositories].map(([url, repo]) => [
+          url,
+          {
+            ...repo,
+            repository: hashUrl(url),
+            valid: true,
+            problems: [],
+            services: repo.services.map(({ manifest, path }) => ({
+              path,
+              manifest: manifest as unknown as ServiceManifest,
+            })),
+          },
+        ]),
+      )
+    : await inspectExtensionServiceRepos(normalized, {
+        namespace: "extension.preview.inspect",
+        identity,
+      });
+  const integrations =
+    checked?.integrations ??
+    (await inspectExtensionIntegrations(normalized, {
+      namespace: "extension.preview.integration",
+      identity,
+    }));
   const preview = await reviewExtensionInstall(
     // The normalized options are the job's; the changelog fallback is shown only.
     opts.catalogChangelog ? { ...normalized, catalogChangelog: opts.catalogChangelog } : normalized,

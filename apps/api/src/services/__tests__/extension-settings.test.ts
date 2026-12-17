@@ -474,9 +474,7 @@ describe("checking entered values against their target fields", () => {
 
 describe("describing extension settings", () => {
   it("says what a human must or may enter", () => {
-    expect(
-      describeExtensionSettings(manifest, services, integrations, new Set(["secretsKey"])),
-    ).toEqual([
+    expect(describeExtensionSettings(manifest, services, new Set(["secretsKey"]))).toEqual([
       {
         key: "secretsKey",
         secret: true,
@@ -522,7 +520,7 @@ describe("describing extension settings", () => {
       },
     ]);
     expect(
-      describeExtensionSettings(withOptional, services, integrations, new Set()).find(
+      describeExtensionSettings(withOptional, services, new Set()).find(
         (entry) => entry.key === "crowdLicense",
       ),
     ).toEqual({

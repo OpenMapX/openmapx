@@ -31,7 +31,7 @@ import { getServiceRegistry } from "./service-registry";
  * What the extension and each of its components require, from what this
  * release holds for them:
  * - the extension: its stored `extension.json`;
- * - a service: the `platform` of the manifest the operations agent loaded, the
+ * - a service: the `platform` of the verified service manifest, the
  *   `platform` a set-aside repository's manifest requires, or "" when this
  *   release's manifest rules refuse it (never met, so always incompatible);
  * - an integration: the manifest the integration loader holds, also for one it
@@ -48,9 +48,9 @@ export async function extensionRequirements(extensionId: string): Promise<Compon
 
 /**
  * The requirements of the named installed extensions, from one inventory read
- * at most. When the operations agent cannot be asked, their service
+ * at most. When repository records are unavailable, their service
  * components are left out of the comparison, so a list still answers; the
- * enable job asks the agent again before it changes anything.
+ * enable job checks the records again before it changes anything.
  */
 export async function installedExtensionRequirements(
   ids: readonly string[],
@@ -310,12 +310,14 @@ async function reconcileNow(): Promise<ExtensionReconciliation> {
       environment ? community?.incompatible.map(({ serviceId }) => serviceId) : [],
     );
     const disabledServices = new Set<string>();
-    const leftContainers = new Set(
-      (community?.incompatible ?? [])
-        .filter((entry) => entry.hasContainer)
-        .map((entry) => entry.serviceId),
-    );
+    // Retired ids have no runnable service definition. Their containers
+    // are observed alongside the regular Docker inventory, never inferred
+    // from a repository record. Unknown ownership still requires cleanup.
     const inspection = await readServicesInspect();
+    const leftContainers = new Set(
+      (inspection.ok ? inspection.result.retiredContainerIds : undefined) ??
+        community?.incompatible.map(({ serviceId }) => serviceId),
+    );
     if (inspection.ok) {
       for (const service of inspection.result.services)
         if (service.containerId) leftContainers.add(service.serviceId);

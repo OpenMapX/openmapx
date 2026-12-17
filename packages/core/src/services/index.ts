@@ -159,6 +159,7 @@ export {
   type CommunityRepositoryRecovery,
   type CommunityRepositorySource,
   CommunityServiceRecordsError,
+  communityInventory,
   communityRecordFileName,
   communityRecordRepository,
   type IncompatibleCommunityRepository,
@@ -354,6 +355,7 @@ export {
   readDesiredSelection,
   readOwnedStateFile,
   readServiceSelectionFile,
+  readServiceSelectionView,
   removeServiceSelectionFile,
   SERVICE_SELECTION_FILE,
   STACK_PROJECT,
@@ -406,6 +408,18 @@ export {
   platformServiceNetworkName,
   readExtensionsSubnet,
 } from "./extension-networks";
+export {
+  checkedExtensionInspections,
+  componentTarget,
+  describeExtensionSettings,
+  entryRequired,
+  extensionHostPorts,
+  extensionReviewComponents,
+  extensionReviewFingerprint,
+  extensionReviewIdentity,
+  fingerprintJson,
+  requiredKeys,
+} from "./extension-review";
 export {
   canonicalExtensionLocator,
   compareSemver,
@@ -466,6 +480,7 @@ export {
   type IntegrationRecord,
   type IntegrationRecordsReading,
   type IntegrationSource,
+  installedIntegrationInventory,
   integrationRecordPath,
   integrationRecordsDirectory,
   integrationUploadsDirectory,

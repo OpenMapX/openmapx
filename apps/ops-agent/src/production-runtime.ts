@@ -419,6 +419,15 @@ export async function createProductionOpsRuntime(
     }
     return {
       ...(monitoringPausedSince ? { monitoringPausedSince } : {}),
+      ...(authority.retiredServiceIds?.size
+        ? {
+            retiredContainerIds: [...authority.retiredServiceIds].filter(
+              (id) =>
+                unverified.has(id) ||
+                inventory.services.some((service) => service.serviceId === id),
+            ),
+          }
+        : {}),
       services: authority.services.map((service) => {
         const snapshot = inventory.services.find((entry) => entry.serviceId === service.serviceId);
         const scoped = { ...authority, services: [service] };

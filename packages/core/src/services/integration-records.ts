@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   closeSync,
   constants,
+  existsSync,
   fstatSync,
   lstatSync,
   openSync,
@@ -11,6 +12,7 @@ import {
 import { join } from "node:path";
 import { COMPONENT_ID_PATTERN } from "../component-id";
 import { agentStatePaths } from "./agent-state";
+import { readRegularFileBytes } from "./built-in-service-source";
 import { canonicalExtensionLocator } from "./extension-schema";
 
 /**
@@ -22,6 +24,13 @@ import { canonicalExtensionLocator } from "./extension-schema";
  */
 
 export const INTEGRATION_RECORD_VERSION = 1;
+export const MAX_INTEGRATION_MANIFEST_BYTES = 128 * 1024;
+
+export function readIntegrationManifest(directory: string): Buffer {
+  if (!lstatSync(directory).isDirectory()) throw new Error("Invalid integration directory");
+  return readRegularFileBytes(join(directory, "manifest.json"), MAX_INTEGRATION_MANIFEST_BYTES);
+}
+
 /** A record holds three file lists while a transaction is pending. */
 const MAX_RECORD_BYTES = 4 * 1024 * 1024;
 const MAX_RECORDS = 256;
@@ -352,4 +361,47 @@ export function acceptedManifestDigests(record: IntegrationRecord): Set<string> 
     if (next) digests.add(next);
   }
   return digests;
+}
+
+/** Inspect the same verified records used at load time, including unsettled publishes. */
+export function installedIntegrationInventory(reading: IntegrationRecordsReading, custom: string) {
+  const { records, unreadable } = reading;
+  const integrations = [...records.values()].map((record) => {
+    let status: "ok" | "needs_reinstall" = record.status;
+    let reason = record.reason;
+    if (status === "ok") {
+      const accepted = acceptedManifestDigests(record);
+      let actual: string | null = null;
+      try {
+        actual = sha256Hex(readIntegrationManifest(join(custom, record.integrationId)));
+      } catch {
+        actual = null;
+      }
+      if (!actual || !accepted.has(actual)) {
+        status = "needs_reinstall";
+        reason = "Its manifest.json no longer matches what the operations agent installed.";
+      }
+    }
+    return {
+      integrationId: record.integrationId,
+      extensionId: record.extensionId,
+      status,
+      reason,
+      source: record.source,
+      files: record.files,
+      pending:
+        record.pending?.phase === "published"
+          ? { transactionId: record.pending.transactionId }
+          : null,
+    };
+  });
+  const unrecorded: string[] = [];
+  if (existsSync(custom)) {
+    for (const entry of readdirSync(custom, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !COMPONENT_ID_PATTERN.test(entry.name)) continue;
+      if (!records.has(entry.name)) unrecorded.push(entry.name);
+    }
+  }
+  for (const id of unreadable) if (!unrecorded.includes(id)) unrecorded.push(id);
+  return { integrations, unrecorded: unrecorded.sort().slice(0, 256) };
 }

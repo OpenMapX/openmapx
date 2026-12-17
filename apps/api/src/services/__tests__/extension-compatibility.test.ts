@@ -114,7 +114,15 @@ function resetState(): void {
   community.services = [];
   community.incompatible = [];
   loadedIntegrations.clear();
-  inspect.mockResolvedValue({ ok: true, result: { services: [] } });
+  inspect.mockImplementation(async () => ({
+    ok: true,
+    result: {
+      services: [],
+      retiredContainerIds: community.incompatible
+        .filter((entry) => entry.hasContainer)
+        .map((entry) => entry.serviceId),
+    },
+  }));
   selection.source = "file";
   selection.roots = [];
   selection.dependencies = [];

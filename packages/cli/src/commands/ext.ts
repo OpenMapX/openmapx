@@ -53,19 +53,18 @@ const hostRefusal = (error: unknown) =>
   error instanceof HostExtensionError ? error.message : null;
 
 /**
- * Reads the settings, takes a fresh review of `target` and checks the
- * reviewed confirmation against it and that no secret came with `--set`,
- * all before any setting is sent. The review is a check, never consent.
+ * Check local bytes and the operator's confirmation before reading settings.
+ * The review is a check, never consent.
  */
 async function reviewedChange(
   target: AdminExtensionPreviewRequest,
   opts: SettingsOptions & { confirmation: string },
 ) {
-  const collected = collectSettings(opts.set, opts.setFile);
-  if (collected.fromStandardInput) await readSettingFromStandardInput(collected);
   const preview = validatedPreview(await previewHostExtension(target));
   const confirmation = requireReviewedConfirmation(preview, opts.confirmation);
+  const collected = collectSettings(opts.set, opts.setFile);
   refuseSecretsOnCommandLine(preview, collected);
+  if (collected.fromStandardInput) await readSettingFromStandardInput(collected);
   const { settings } = collected;
   return { confirmation, ...(settings ? { settings } : {}) };
 }

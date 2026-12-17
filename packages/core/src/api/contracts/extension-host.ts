@@ -1,5 +1,9 @@
 /** Local stdin/stdout protocol between the host CLI and the installed API image.
  * No HTTP operation accepts these requests. */
+import {
+  extensionLocatorSchema,
+  extensionManifestSchema,
+} from "@openmapx/extension-contracts/extension";
 import z from "zod/v4";
 import { componentIdSchema } from "../../component-id";
 import {
@@ -8,7 +12,9 @@ import {
   adminExtensionPreviewRequestSchema,
 } from "./extension-admin/preview";
 
-export const HOST_EXTENSION_REQUEST_BYTES = 1024 * 1024;
+// A review can carry fields from the trusted integration registry (4 MiB),
+// community manifests (768 KiB), repository paths and observation metadata.
+export const HOST_EXTENSION_REQUEST_BYTES = 6 * 1024 * 1024;
 export const HOST_EXTENSION_RESPONSE_BYTES = 4 * 1024 * 1024;
 function oneSelector(input: { id?: string; manifestUrl?: string }) {
   return (input.id === undefined) !== (input.manifestUrl === undefined);
@@ -16,6 +22,41 @@ function oneSelector(input: { id?: string; manifestUrl?: string }) {
 
 const { confirmation, settings } = adminExtensionInstallRequestSchema.shape;
 const installedTarget = z.strictObject({ id: componentIdSchema });
+// Only observations travel from the operator. Manifest identity and trust
+// are resolved again in the API. The command bounds the entire input too.
+const digest = z.string().regex(/^[a-f0-9]{64}$/);
+const hostInspections = z.strictObject({
+  identity: digest,
+  repositories: z
+    .array(
+      z.strictObject({
+        url: z.string().max(2048),
+        commit: z.string().regex(/^[a-f0-9]{40}$/),
+        missingHostPaths: z.array(z.string().max(4096)).max(64),
+        services: z
+          .array(
+            z.strictObject({
+              path: z.string().max(512),
+              manifest: z.record(z.string(), z.unknown()),
+            }),
+          )
+          .max(64),
+      }),
+    )
+    .max(256),
+  integrations: z
+    .array(
+      z.strictObject({
+        id: componentIdSchema,
+        sha256: digest,
+        backend: z.boolean(),
+        web: z.boolean(),
+        configSchema: z.record(z.string(), z.unknown()).optional(),
+      }),
+    )
+    .max(256),
+});
+export type HostExtensionInspections = z.infer<typeof hostInspections>;
 export const hostExtensionRequestSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("enable"), target: installedTarget }),
   z.strictObject({ action: z.literal("disable"), target: installedTarget }),
@@ -25,7 +66,12 @@ export const hostExtensionRequestSchema = z.discriminatedUnion("action", [
     target: installedTarget.extend({ data: z.enum(["keep", "remove"]) }),
   }),
   z.strictObject({
+    action: z.literal("resolve"),
+    target: adminExtensionPreviewRequestSchema.refine(oneSelector),
+  }),
+  z.strictObject({
     action: z.literal("preview"),
+    inspections: hostInspections,
     target: adminExtensionPreviewRequestSchema.refine(oneSelector),
   }),
   z.strictObject({
@@ -39,6 +85,14 @@ export const hostExtensionRequestSchema = z.discriminatedUnion("action", [
 ]);
 
 export const hostExtensionResponseSchema = z.discriminatedUnion("outcome", [
+  z.strictObject({
+    outcome: z.literal("resolved"),
+    manifest: extensionManifestSchema,
+    sourceTrust: z.enum(["community", "verified"]),
+    sourceUrl: extensionLocatorSchema.optional(),
+    catalogUrl: extensionLocatorSchema.optional(),
+    installedVersion: z.string().nullable(),
+  }),
   z.strictObject({ outcome: z.literal("preview"), preview: adminExtensionInstallPreviewSchema }),
   z.strictObject({ outcome: z.literal("queued"), jobId: z.uuid() }),
   z.strictObject({
