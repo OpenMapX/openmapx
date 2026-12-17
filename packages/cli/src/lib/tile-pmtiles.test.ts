@@ -10,6 +10,7 @@ import { assert, describe, expect, it } from "vitest";
 import {
   extractPmtilesPackage,
   inspectPmtiles,
+  openLocalPmtiles,
   readPmtilesTile,
   validatePmtilesPackage,
 } from "./tile-pmtiles";
@@ -147,6 +148,13 @@ describe("direct MBTiles to PMTiles area extraction", () => {
         request: request(),
       });
 
+      const local = openLocalPmtiles(output);
+      try {
+        expect(local.readCompressed(1, 1, 1)).toEqual(Buffer.from("inside-south"));
+        expect(local.readCompressed(1, 0, 1)).toBeUndefined();
+      } finally {
+        local.close();
+      }
       expect(result.minZoom).toBe(1);
       expect(result.maxZoom).toBe(1);
       expect(result.bounds).toEqual(source.sourceBounds);

@@ -1,8 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   closeSync,
+  constants,
   createReadStream,
   existsSync,
+  fstatSync,
   mkdirSync,
   openSync,
   readSync,
@@ -132,12 +134,12 @@ function decodeDirectory(encoded: Buffer, compression: number): TileEntry[] {
   if (compression !== INTERNAL_COMPRESSION_GZIP) {
     throw new Error(`unsupported PMTiles internal compression ${compression}`);
   }
-  const buffer = gunzipSync(encoded);
+  const buffer = gunzipSync(encoded, { maxOutputLength: 8 * 1024 * 1024 });
   let cursor = 0;
   const countResult = readVarint(buffer, cursor);
   cursor = countResult.next;
   const count = Number(countResult.value);
-  if (!Number.isSafeInteger(count) || count <= 0)
+  if (!Number.isSafeInteger(count) || count <= 0 || count > Math.min(buffer.length / 4, 250000))
     throw new Error("invalid PMTiles directory count");
 
   const entries: TileEntry[] = Array.from({ length: count }, () => ({
@@ -172,6 +174,15 @@ function decodeDirectory(encoded: Buffer, compression: number): TileEntry[] {
       result.value === 0n && index > 0
         ? previousOffset + BigInt(previousLength)
         : result.value - 1n;
+    if (
+      entry.offset < 0n ||
+      !Number.isSafeInteger(entry.length) ||
+      entry.length <= 0 ||
+      !Number.isSafeInteger(entry.runLength) ||
+      (index && entry.tileId <= previousTileId)
+    )
+      throw Error("Invalid PMTiles directory entry");
+    previousTileId = entry.tileId;
     previousOffset = entry.offset;
     previousLength = entry.length;
   });
@@ -423,16 +434,15 @@ function buildDirectorySections(entries: TileEntry[]): DirectorySections {
 }
 
 function readDirectoryEntry(entries: TileEntry[], tileId: bigint): TileEntry | undefined {
-  for (const [index, entry] of entries.entries()) {
-    if (entry.runLength === 0) {
-      const nextEntry = entries[index + 1];
-      if (tileId >= entry.tileId && (!nextEntry || tileId < nextEntry.tileId)) return entry;
-      if (entry.tileId > tileId) return undefined;
-      continue;
-    }
-    if (tileId >= entry.tileId && tileId < entry.tileId + BigInt(entry.runLength)) return entry;
-    if (entry.tileId > tileId) return undefined;
+  let low = 0,
+    high = entries.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if ((entries[mid]?.tileId ?? -1n) <= tileId) low = mid + 1;
+    else high = mid;
   }
+  const entry = entries[low - 1];
+  if (entry && (!entry.runLength || tileId < entry.tileId + BigInt(entry.runLength))) return entry;
   return undefined;
 }
 
@@ -646,29 +656,96 @@ export async function readPmtilesTile(
   x: number,
   y: number,
 ): Promise<Buffer | undefined> {
-  const header = readHeader(path);
-  if (
-    zoom < header.minZoom ||
-    zoom > header.maxZoom ||
-    x < 0 ||
-    y < 0 ||
-    x >= 2 ** zoom ||
-    y >= 2 ** zoom
-  ) {
-    return undefined;
+  const source = openLocalPmtiles(path);
+  try {
+    const data = source.readCompressed(zoom, x, y);
+    return data && tilePayload(data, source.header.tileCompression);
+  } finally {
+    source.close();
   }
-  const tileId = zxyToTileId(zoom, x, y);
-  const rootEntries = decodeDirectory(
-    readRange(path, header.rootOffset, header.rootLength),
-    header.internalCompression,
-  );
-  let entry = readDirectoryEntry(rootEntries, tileId);
-  if (entry?.runLength === 0) {
-    if (header.leafLength === 0n) return undefined;
-    const leaf = readRange(path, header.leafOffset + entry.offset, BigInt(entry.length));
-    entry = readDirectoryEntry(decodeDirectory(leaf, header.internalCompression), tileId);
+}
+
+/** Pin one generation throughout an extraction, including after a rename. */
+export function openLocalPmtiles(path: string) {
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    const stat = fstatSync(fd);
+    let bytesRead = 0;
+    function read(offset: bigint, length: bigint) {
+      if (
+        !stat.isFile() ||
+        offset < 0n ||
+        length <= 0n ||
+        length > 16777216n ||
+        offset + length > BigInt(stat.size)
+      )
+        throw Error("Invalid PMTiles range");
+      const buf = Buffer.alloc(Number(length));
+      if (readSync(fd, buf, 0, buf.length, Number(offset)) !== buf.length)
+        throw Error("Truncated PMTiles range");
+      bytesRead += buf.length;
+      return buf;
+    }
+    const header = parseHeader(read(0n, 127n));
+    if (
+      header.tileType !== TILE_TYPE_MVT ||
+      ![1, 2].includes(header.tileCompression) ||
+      header.tileDataOffset + header.tileDataLength > BigInt(stat.size)
+    )
+      throw Error("Unsupported or truncated PMTiles data");
+    const root = decodeDirectory(
+      read(header.rootOffset, header.rootLength),
+      header.internalCompression,
+    );
+    const metadata = JSON.parse(
+      gunzipSync(read(header.metadataOffset, header.metadataLength), {
+        maxOutputLength: 4194304,
+      }).toString(),
+    ) as Record<string, unknown>;
+    const leaves = new Map<bigint, TileEntry[]>();
+    function readCompressed(zoom: number, x: number, y: number) {
+      if (
+        zoom < header.minZoom ||
+        zoom > header.maxZoom ||
+        x < 0 ||
+        y < 0 ||
+        x >= 2 ** zoom ||
+        y >= 2 ** zoom
+      )
+        return undefined;
+      const id = zxyToTileId(zoom, x, y);
+      let entry = readDirectoryEntry(root, id);
+      if (entry?.runLength === 0) {
+        if (entry.offset + BigInt(entry.length) > header.leafLength)
+          throw Error("Invalid PMTiles leaf");
+        let leaf = leaves.get(entry.offset);
+        if (!leaf) {
+          leaf = decodeDirectory(
+            read(header.leafOffset + entry.offset, BigInt(entry.length)),
+            header.internalCompression,
+          );
+          if (leaves.size >= 4) leaves.delete(leaves.keys().next().value ?? -1n);
+          leaves.set(entry.offset, leaf);
+        }
+        entry = readDirectoryEntry(leaf, id);
+      }
+      if (!entry) return undefined;
+      if (!entry.runLength || entry.offset + BigInt(entry.length) > header.tileDataLength)
+        throw Error("Invalid PMTiles tile");
+      return read(header.tileDataOffset + entry.offset, BigInt(entry.length));
+    }
+    return {
+      stat,
+      header,
+      metadata,
+      readCompressed,
+      get bytesRead() {
+        return bytesRead;
+      },
+      close: () => closeSync(fd),
+    };
+  } catch (error) {
+    closeSync(fd);
+    throw error;
   }
-  if (!entry || entry.runLength === 0) return undefined;
-  const tile = readRange(path, header.tileDataOffset + entry.offset, BigInt(entry.length));
-  return tilePayload(tile, header.tileCompression);
 }
