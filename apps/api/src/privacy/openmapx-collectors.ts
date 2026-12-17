@@ -578,6 +578,7 @@ export async function* streamOpenMapxRegistrationRecords(
             lat: savedPlace.lat,
             lng: savedPlace.lng,
             placeId: savedPlace.placeId,
+            ids: savedPlace.ids,
             note: savedPlace.note,
             sortOrder: savedPlace.sortOrder,
             createdAt: savedPlace.createdAt,
@@ -600,6 +601,7 @@ export async function* streamOpenMapxRegistrationRecords(
             lat: labeledPlace.lat,
             lng: labeledPlace.lng,
             placeId: labeledPlace.placeId,
+            ids: labeledPlace.ids,
           })
           .from(labeledPlace)
           .where(eq(labeledPlace.userId, context.userId))

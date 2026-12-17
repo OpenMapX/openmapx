@@ -36,19 +36,24 @@ function toRelative(absolute: string): string {
   return `${url.pathname}${url.search}`;
 }
 
-function placeAppUrl(place: PublicSharePlace): string {
+function placeAppUrl(place: PublicSharePlace, token: string): string {
   const id =
     place.placeId ?? makeId("coordinate", { coordinate: coordinateId([place.lng, place.lat]) });
-  return toRelative(
-    buildLocationShareUrl("http://share.invalid/", {
-      id,
-      coordinates: [place.lng, place.lat],
-      name: place.name,
-    }),
+  return (
+    toRelative(
+      buildLocationShareUrl("http://share.invalid/", {
+        id,
+        savedReference: true,
+        coordinates: [place.lng, place.lat],
+        name: place.name || coordinateId([place.lng, place.lat]),
+      }),
+    ) +
+    "#sharedPlace=" +
+    encodeURIComponent(token)
   );
 }
 
-export function SharedViewClient({ share }: { share: PublicShare | null }) {
+export function SharedViewClient({ share, token }: { share: PublicShare | null; token: string }) {
   const t = useTranslations("share");
   const tSaved = useTranslations("saved");
   const locale = useLocale();
@@ -135,7 +140,9 @@ export function SharedViewClient({ share }: { share: PublicShare | null }) {
                   >
                     <PlaceIcon sx={{ color: "text.secondary", mt: 0.25 }} fontSize="small" />
                     <Box sx={{ flex: 1, minWidth: 0 }}>
-                      <Typography sx={{ fontWeight: 500 }}>{place.name}</Typography>
+                      <Typography sx={{ fontWeight: 500 }}>
+                        {place.name || coordinateId([place.lng, place.lat])}
+                      </Typography>
                       {place.address && (
                         <Typography variant="body2" sx={{ color: "text.secondary" }}>
                           {place.address}
@@ -154,7 +161,11 @@ export function SharedViewClient({ share }: { share: PublicShare | null }) {
                         </Typography>
                       )}
                     </Box>
-                    <Button size="small" href={placeAppUrl(place)} sx={{ textTransform: "none" }}>
+                    <Button
+                      size="small"
+                      href={placeAppUrl(place, token)}
+                      sx={{ textTransform: "none" }}
+                    >
                       {t("openPlace")}
                     </Button>
                   </Box>

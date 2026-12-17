@@ -206,6 +206,35 @@ it("opens the saved place from a marker and filters its selected symbol", () => 
   expect(fake.state.filters.get("saved-places-layer")).toEqual(["!=", ["get", "id"], "saved"]);
 });
 
+it("keeps the other Shell station visible despite shared brand and account references", () => {
+  const refs = { wikidata: "Q110716465", instagram: "shell" };
+  places = [{ ...originalPlaces[0], name: "Shell", placeId: "osm:node/1", ids: refs }];
+  usePlaceStore.getState().setSelectedPlace({
+    id: "osm:node/2",
+    primaryScheme: "osm",
+    ids: { osm: "node/2", ...refs },
+    name: "Shell",
+    address: "",
+    coordinates: [8, 50],
+  });
+  render(<SavedPlacesLayer />);
+  expect(fake.state.filters.get("saved-places-layer")).not.toEqual(["!=", ["get", "id"], "saved"]);
+});
+
+it("filters the same marker for an Overture selection sharing the saved restaurant's OSM ID", () => {
+  places = [{ ...originalPlaces[0], placeId: "osm:node/123" }];
+  usePlaceStore.getState().setSelectedPlace({
+    id: "overture:00000000-0000-4000-8000-000000000001",
+    primaryScheme: "overture",
+    ids: { overture: "00000000-0000-4000-8000-000000000001", osm: "node/123" },
+    name: "Restaurant",
+    address: "",
+    coordinates: [8, 50],
+  });
+  render(<SavedPlacesLayer />);
+  expect(fake.state.filters.get("saved-places-layer")).toEqual(["!=", ["get", "id"], "saved"]);
+});
+
 it("offers the shared accessible hover pin and pointer cursor", () => {
   const view = render(<SavedPlacesLayer />);
   paintMarker();

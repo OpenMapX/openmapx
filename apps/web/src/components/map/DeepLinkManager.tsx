@@ -44,7 +44,7 @@ import {
   type MapLayer,
   OVERLAY_REGISTRY,
   PANEL,
-  type Place,
+  type PlaceSelection,
   parseStreetLevelRef,
   runOverlayTransaction,
   type TravelMode,
@@ -98,6 +98,7 @@ import {
   writeBikeParams,
   writePlaceParams,
 } from "@/lib/deepLink";
+import { restoreSavedPlace } from "@/lib/openSavedPlace";
 
 type SubscribableStore = {
   subscribe: (listener: () => void) => () => void;
@@ -409,12 +410,20 @@ function clearPanelState(): void {
   useTravelTimeStore.getState().deactivate();
 }
 
-function makePlace(link: ParsedDeepLink["place"]): Place | null {
+function makePlace(link: ParsedDeepLink["place"]): PlaceSelection | null {
   if (!link) return null;
   return createPlace({
     ...idsFromPrimaryOrCoords(link.id, link.coords),
     name: link.name,
-    address: link.name,
+    ...(link.savedReference
+      ? {
+          savedReference: true,
+          savedRow: window.location.hash.startsWith("#sharedPlace=")
+            ? "shared"
+            : (new URLSearchParams(window.location.hash.slice(1)).get("savedRow") ?? undefined),
+        }
+      : {}),
+    address: link.savedReference ? "" : link.name,
     coordinates: link.coords,
     category: link.category,
     rawCategory: link.rawCategory,
@@ -427,6 +436,16 @@ function applyPlace(link: ParsedDeepLink["place"]): void {
   if (!place) return;
 
   usePlaceStore.getState().setSelectedPlace(place);
+  if (place.savedRow) {
+    const revision = usePlaceStore.getState().selectionRevision;
+    void restoreSavedPlace(place.id, window.location.hash)
+      .then((snapshot) => {
+        if (snapshot) usePlaceStore.getState().enrichSelectedPlace(revision, snapshot);
+      })
+      .catch(() => {
+        /* Keep the exact pin when its snapshot is inaccessible. */
+      });
+  }
   useSearchStore.getState().setQuery(place.name);
 
   // Context panels are restored first. The sidebar store chooses the full
@@ -667,9 +686,10 @@ function restoreNavigation(map: maplibregl.Map | null): boolean {
   return true;
 }
 
-function encodePlace(params: URLSearchParams, place: Place): void {
+function encodePlace(params: URLSearchParams, place: PlaceSelection): void {
   writePlaceParams(params, {
     id: place.id,
+    savedReference: place.savedReference,
     coordinates: place.coordinates,
     name: place.name,
     category: place.category,
@@ -877,6 +897,9 @@ function encodeCurrentUrl(map: maplibregl.Map | null): string {
 
   const search = params.toString();
   url.search = search ? `?${search}` : "";
+  const row = usePlaceStore.getState().selectedPlace?.savedRow;
+  if (row && row !== "shared") url.hash = `savedRow=${row}`;
+  else if (!row && /^#(?:savedRow|sharedPlace)=/.test(url.hash)) url.hash = "";
   return `${url.pathname}${url.search}${url.hash}`;
 }
 

@@ -1,9 +1,13 @@
 import { OPENSTREETMAP_ATTRIBUTION } from "@openmapx/mobility-core/attribution";
 import { assert, describe, expect, it } from "vitest";
+import { validSavedIdentity } from "../../types/placeIds";
 import { routeJsonSchema } from "../schema";
 import {
+  savedCheckQuerySchema,
   savedCreateListSchema,
+  savedCreatePlaceSchema,
   savedFieldContributorsSchema,
+  savedIdsSchema,
   savedImportSchema,
   savedLabelWrittenSchema,
   savedListCreatedSchema,
@@ -14,6 +18,67 @@ import {
 } from "./saved";
 
 describe("canonical saved wire shapes", () => {
+  it("accepts at most sixteen durable identities with bounded scheme:value pairs", () => {
+    const ids = Object.fromEntries(
+      [
+        "gtfs",
+        "nsr",
+        "entur",
+        "coops",
+        "pegel",
+        "ioc",
+        "ca-iwls",
+        "kartverket",
+        "oa",
+        "eva",
+        "openseamap-harbour",
+        "yelp",
+        "tripadvisor",
+        "instagram",
+        "facebook",
+        "google-maps",
+      ].map((scheme) => [
+        scheme,
+        "1".repeat(
+          Math.min(
+            199 - scheme.length,
+            scheme === "facebook"
+              ? 100
+              : scheme === "instagram" || scheme === "google-maps"
+                ? 30
+                : 200,
+          ),
+        ),
+      ]),
+    );
+    expect(savedIdsSchema.parse(ids)).toEqual(ids);
+    const placeId = `eva:${ids.eva}`;
+    expect(savedCheckQuerySchema.safeParse({ placeId, ids: JSON.stringify(ids) }).success).toBe(
+      true,
+    );
+    const input = { placeId, ids, name: "Place", lat: 1, lng: 1 };
+    expect(savedCreatePlaceSchema.safeParse(input).success).toBe(true);
+    expect(validSavedIdentity({ ...input, placeId: "osm:node/1" })).toBe(false);
+    expect(validSavedIdentity({ ...input, placeId: "eva:123" })).toBe(false);
+    for (const invalid of [
+      { ...ids, osm: "node/1" },
+      { unknown: "42" },
+      { osm: "node/0" },
+      { gers: "junk" },
+      { wikidata: "brand" },
+      { gtfs: "a\0b" },
+      { instagram: "user\tname" },
+      { ...ids, osm: "1" },
+      { osm: "x".repeat(197) },
+      { "bad:key": "1" },
+      { saved: "1" },
+      { label: "1" },
+      { coordinate: "1" },
+      { "style-poi": "1" },
+    ]) {
+      expect(savedIdsSchema.safeParse(invalid).success).toBe(false);
+    }
+  });
   it("distinguishes creation receipts and acknowledgements from complete list records", () => {
     const created = {
       id: "0193e4a0-0000-7000-8000-000000000001",

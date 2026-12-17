@@ -1,14 +1,23 @@
-import type { SavedConflictCode } from "@openmapx/core/api-contracts";
-import { coordinateIdPosition, savedRowKey } from "@openmapx/core/place-ids";
+import {
+  type CreateSavedPlaceInput,
+  type SavedConflictCode,
+  savedIdsSchema,
+} from "@openmapx/core/api-contracts";
+import {
+  coordinateIdPosition,
+  isPlaceAlias,
+  parseId,
+  savedMatchKeys,
+  savedPlaceIds,
+  savedRowKey,
+  validSavedIdentity,
+} from "@openmapx/core/place-ids";
 import {
   isSystemSavedList,
   MAX_SAVED_LISTS_PER_USER,
   MAX_SAVED_PLACES_PER_USER,
 } from "@openmapx/core/saved-lists";
-import {
-  parseSavedPlaceContributors,
-  SAVED_PLACE_FIELDS,
-} from "@openmapx/core/saved-place-contributors";
+import { SAVED_PLACE_FIELDS } from "@openmapx/core/saved-place-contributors";
 import {
   EXPORT_CONTENT_TYPE,
   EXPORT_EXTENSION,
@@ -18,7 +27,7 @@ import {
   placesToGpx,
   placesToKml,
 } from "@openmapx/core/saved-place-export";
-import { and, between, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, between, eq, isNull, ne, or, sql } from "drizzle-orm";
 import type { FastifyPluginAsync } from "fastify";
 import { db } from "../db/index";
 import {
@@ -34,6 +43,46 @@ import { getUserId, requireAuthHook } from "../utils/require-auth";
 import { declareRouteAuth } from "../utils/route-auth";
 import { registerSavedImportRoute, registerSavedRoute } from "./saved-contract";
 
+/** Consult the server's declarations, including runtime data sources. A client
+ * cannot loosen a source's restrictions by changing the licence on a receipt. */
+async function restrictedSources() {
+  const { getAllIntegrations } = await import("../integration-host");
+  return new Set(
+    getAllIntegrations().flatMap(({ manifest }) =>
+      (manifest.dataSources ?? [])
+        .filter(
+          (source) =>
+            source.dataUseClass === "restricted" || source.redistribution?.sourceData === "no",
+        )
+        .map((source) => source.sourceId),
+    ),
+  );
+}
+
+function capturePlace(
+  place: Pick<CreateSavedPlaceInput, "name" | "address" | "placeId" | "ids" | "fieldContributors">,
+  restricted: ReadonlySet<string>,
+) {
+  if (!validSavedIdentity(place)) return false;
+  const captured = savedPlaceIds({ id: place.placeId ?? "", ids: place.ids });
+  place.placeId = captured.placeId;
+  const primary = parseId(place.placeId);
+  if (
+    (primary && restricted.has(primary.scheme)) ||
+    Object.keys(place.ids ?? {}).some((id) => restricted.has(id)) ||
+    Object.values(place.fieldContributors ?? {}).some((receipts) =>
+      receipts.some((receipt) => restricted.has(receipt.sourceId)),
+    )
+  ) {
+    // Both tables require a name. Display the user's label or the position instead.
+    place.name = "";
+    delete place.address;
+    delete place.fieldContributors;
+    delete place.ids;
+  } else if (place.ids) place.ids = captured.ids;
+  return true;
+}
+
 /** A saved place as its owner reads it; the storage format stays internal. */
 function savedPlaceColumns() {
   return {
@@ -44,6 +93,7 @@ function savedPlaceColumns() {
     lat: savedPlace.lat,
     lng: savedPlace.lng,
     placeId: savedPlace.placeId,
+    ids: savedPlace.ids,
     fieldContributors: savedPlace.fieldContributors,
     note: savedPlace.note,
     sortOrder: savedPlace.sortOrder,
@@ -82,9 +132,60 @@ const DEFAULT_LISTS: { name: string; icon: string; sortOrder: number }[] = [
 
 type SavedTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
+// Save and check must agree. Only file import uses the extra proximity
+// heuristic for records without identifiers.
+async function savedMembership(
+  connection: typeof db | SavedTransaction,
+  userId: string,
+  placeId: string,
+  ids?: CreateSavedPlaceInput["ids"],
+  listId?: string,
+) {
+  const position = coordinateIdPosition(placeId);
+  return position
+    ? (
+        await connection
+          .select({ listId: savedPlace.listId, lat: savedPlace.lat, lng: savedPlace.lng })
+          .from(savedPlace)
+          .innerJoin(savedList, eq(savedPlace.listId, savedList.id))
+          .where(
+            and(
+              eq(savedList.userId, userId),
+              listId ? eq(savedPlace.listId, listId) : undefined,
+              isNull(savedPlace.placeId),
+              between(savedPlace.lat, position.lat - 1e-6, position.lat + 1e-6),
+              between(savedPlace.lng, position.lng - 1e-6, position.lng + 1e-6),
+            ),
+          )
+      ).filter((row) => savedRowKey({ placeId: null, lat: row.lat, lng: row.lng }) === placeId)
+    : await connection
+        .select({ listId: savedPlace.listId })
+        .from(savedPlace)
+        .innerJoin(savedList, eq(savedPlace.listId, savedList.id))
+        .where(
+          and(
+            eq(savedList.userId, userId),
+            listId ? eq(savedPlace.listId, listId) : undefined,
+            or(
+              ...savedMatchKeys(placeId, ids).map((key) => {
+                const parsed = parseId(key);
+                const primary = eq(savedPlace.placeId, key);
+                return parsed && isPlaceAlias(parsed.scheme)
+                  ? or(
+                      primary,
+                      sql`${savedPlace.ids} @> ${JSON.stringify({ [parsed.scheme]: parsed.value })}::jsonb`,
+                    )
+                  : primary;
+              }),
+            ),
+          ),
+        );
+}
+
 const CONFLICT_ERRORS: Record<SavedConflictCode, string> = {
   SAVED_LIST_LIMIT: `Accounts can have at most ${MAX_SAVED_LISTS_PER_USER} saved lists`,
   SAVED_PLACE_LIMIT: `Accounts can save at most ${MAX_SAVED_PLACES_PER_USER} places`,
+  SAVED_PLACE_DUPLICATE: "This place is already in the list",
   SAVED_LIST_NAME_TAKEN: "A list with this name already exists",
 };
 
@@ -241,13 +342,9 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
           .status(400)
           .send({ error: "Specify exactly one listId or non-reserved list name" });
       }
-      for (const place of places) {
-        if (place.fieldContributors === undefined) continue;
-        const captured = parseSavedPlaceContributors(place.fieldContributors);
-        if (captured === undefined)
-          return reply.status(400).send({ error: "Invalid fieldContributors" });
-        place.fieldContributors = captured;
-      }
+      const restricted = await restrictedSources();
+      if (!places.every((place) => capturePlace(place, restricted)))
+        return reply.status(400).send({ error: "Invalid saved place ids" });
       const result = await db
         .transaction(async (tx) => {
           await lockSavedQuota(tx, userId);
@@ -287,6 +384,7 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
               lat: savedPlace.lat,
               lng: savedPlace.lng,
               placeId: savedPlace.placeId,
+              ids: savedPlace.ids,
               sortOrder: savedPlace.sortOrder,
             })
             .from(savedPlace)
@@ -495,12 +593,9 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
       return reply.status(400).send({ error: "name, lat, and lng are required" });
     }
 
-    const captured =
-      body.fieldContributors === undefined
-        ? undefined
-        : parseSavedPlaceContributors(body.fieldContributors);
-    if (body.fieldContributors !== undefined && captured === undefined)
-      return reply.status(400).send({ error: "Invalid fieldContributors" });
+    if (!capturePlace(body, await restrictedSources()))
+      return reply.status(400).send({ error: "Invalid saved place ids" });
+    const captured = body.fieldContributors;
     const outcome = await db.transaction(async (tx) => {
       await lockSavedQuota(tx, userId);
       const list = await tx
@@ -512,6 +607,9 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
       if ((await countSavedPlaces(tx, userId)) >= MAX_SAVED_PLACES_PER_USER) {
         return "limit" as const;
       }
+      const key = savedRowKey({ ...body, placeId: body.placeId ?? null });
+      const matches = await savedMembership(tx, userId, key, body.ids, listId);
+      if (matches.length) return "duplicate" as const;
       const [created] = await tx
         .insert(savedPlace)
         .values({
@@ -521,6 +619,7 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
           lat: body.lat,
           lng: body.lng,
           placeId: body.placeId ?? null,
+          ids: body.ids ?? null,
           ...fieldContributorsColumns(captured),
           note: body.note ?? null,
         })
@@ -529,6 +628,8 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
       return created;
     });
     if (outcome === "missing") return reply.status(404).send({ error: "List not found" });
+    if (outcome === "duplicate")
+      return reply.status(409).send(conflictBody("SAVED_PLACE_DUPLICATE"));
     if (outcome === "limit") return reply.status(409).send(conflictBody("SAVED_PLACE_LIMIT"));
 
     return {
@@ -539,6 +640,7 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
       lat: body.lat,
       lng: body.lng,
       placeId: body.placeId ?? null,
+      ...(body.ids ? { ids: body.ids } : {}),
       note: body.note ?? null,
       ...(captured === undefined ? {} : { fieldContributors: captured }),
     };
@@ -550,7 +652,13 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
     const { id } = req.params;
 
     const [existing] = await db
-      .select({ placeId: savedPlace.id, listUserId: savedList.userId })
+      .select({
+        name: savedPlace.name,
+        address: savedPlace.address,
+        ids: savedPlace.ids,
+        fieldContributors: savedPlace.fieldContributors,
+        listUserId: savedList.userId,
+      })
       .from(savedPlace)
       .innerJoin(savedList, eq(savedPlace.listId, savedList.id))
       .where(eq(savedPlace.id, id))
@@ -562,6 +670,17 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
 
     const body = req.body;
 
+    // Capture strips all provider fields together. Keep that projection even
+    // after the source disappears and its declaration is no longer available.
+    if (
+      (body.name !== undefined || body.address !== undefined) &&
+      existing.name === "" &&
+      existing.address === null &&
+      existing.ids === null &&
+      existing.fieldContributors === null
+    ) {
+      return reply.status(400).send({ error: "This place cannot store provider details" });
+    }
     const updates: Record<string, unknown> = {};
     if (body.name !== undefined) updates.name = body.name;
     if (body.address !== undefined) updates.address = body.address;
@@ -636,6 +755,7 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
         lat: labeledPlace.lat,
         lng: labeledPlace.lng,
         placeId: labeledPlace.placeId,
+        ids: labeledPlace.ids,
         fieldContributors: labeledPlace.fieldContributors,
       })
       .from(labeledPlace)
@@ -651,18 +771,16 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
     if (!label) return reply.status(400).send({ error: "Label must not be blank" });
     const body = req.body;
 
-    const captured =
-      body.fieldContributors === undefined
-        ? undefined
-        : parseSavedPlaceContributors(body.fieldContributors);
-    if (body.fieldContributors !== undefined && captured === undefined)
-      return reply.status(400).send({ error: "Invalid fieldContributors" });
+    if (!capturePlace(body, await restrictedSources()))
+      return reply.status(400).send({ error: "Invalid saved place ids" });
+    const captured = body.fieldContributors;
     const fields = {
       name: body.name,
       address: body.address ?? null,
       lat: body.lat,
       lng: body.lng,
       placeId: body.placeId ?? null,
+      ids: body.ids ?? null,
       ...fieldContributorsColumns(captured),
       icon: body.icon ?? null,
     };
@@ -742,27 +860,19 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
     // A session-local place stores no id: its rows are those without one at
     // the same coordinates, compared exactly as the client's coordinate id.
     const position = coordinateIdPosition(placeId);
-    const rows = position
-      ? (
-          await db
-            .select({ listId: savedPlace.listId, lat: savedPlace.lat, lng: savedPlace.lng })
-            .from(savedPlace)
-            .innerJoin(savedList, eq(savedPlace.listId, savedList.id))
-            .where(
-              and(
-                eq(savedList.userId, userId),
-                isNull(savedPlace.placeId),
-                between(savedPlace.lat, position.lat - 1e-6, position.lat + 1e-6),
-                between(savedPlace.lng, position.lng - 1e-6, position.lng + 1e-6),
-              ),
-            )
-        ).filter((row) => savedRowKey({ placeId: null, lat: row.lat, lng: row.lng }) === placeId)
-      : await db
-          .select({ listId: savedPlace.listId })
-          .from(savedPlace)
-          .innerJoin(savedList, eq(savedPlace.listId, savedList.id))
-          .where(and(eq(savedPlace.placeId, placeId), eq(savedList.userId, userId)));
-
+    let ids: CreateSavedPlaceInput["ids"];
+    if (req.query.ids !== undefined) {
+      try {
+        if (position)
+          return reply.status(400).send({ error: "Coordinates cannot include durable IDs" });
+        ids = savedIdsSchema.parse(JSON.parse(req.query.ids));
+        if (!validSavedIdentity({ placeId, ids }))
+          return reply.status(400).send({ error: "Invalid saved place ids" });
+      } catch {
+        return reply.status(400).send({ error: "Invalid saved place ids" });
+      }
+    }
+    const rows = await savedMembership(db, userId, placeId, ids);
     return { listIds: [...new Set(rows.map((r) => r.listId))] };
   });
 };

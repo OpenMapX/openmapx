@@ -522,6 +522,11 @@ function PlaceDetailContentInner({ place, isLoading, onClose }: Props) {
           )}
         </Box>
 
+        {place.liveDetailsUnavailable && (
+          <Typography role="status" variant="body2" color="textSecondary">
+            {t("liveDetailsUnavailable")}
+          </Typography>
+        )}
         <AttributionStrip attributions={headerAttributions} provenanceDisplay="details" />
 
         {/* Inline action row, sheet only. It sits above the tabs here so it

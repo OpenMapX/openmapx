@@ -41,11 +41,11 @@ import {
   isFoodPlace,
   isLodging,
   isSystemSavedList,
-  persistablePlaceId,
+  matchesSavedPlace,
   plusCodeUrl,
   safeHref,
+  savedPlaceIds,
   savedPlaceKey,
-  savedRowKey,
   shortenPlusCode,
   useDeleteLabel,
   useIsSaved,
@@ -407,13 +407,13 @@ export function PlaceOverviewTab({
   const deleteLabelMutation = useDeleteLabel();
   const isAuthenticated = Boolean(session?.user);
   const placeKey = savedPlaceKey(place);
-  const { data: savedInListIds } = useIsSaved(isAuthenticated ? placeKey : null);
+  const { data: savedInListIds } = useIsSaved(isAuthenticated ? placeKey : null, place.ids);
   const { data: allLists } = useSavedLists();
   const { data: labeledPlaces } = useLabeledPlaces();
 
   const savedInLists = allLists?.filter((l) => savedInListIds?.includes(l.id)) ?? [];
   const [firstSavedList, secondSavedList] = savedInLists;
-  const existingLabel = labeledPlaces?.find((lp) => savedRowKey(lp) === placeKey);
+  const existingLabel = labeledPlaces?.find((lp) => matchesSavedPlace(place, lp));
 
   const resolveListName = (name: string) =>
     isSystemSavedList(name) ? tSaved(name.slice(1)) : name;
@@ -439,7 +439,7 @@ export function PlaceOverviewTab({
       address: place.address ?? undefined,
       lat: place.coordinates[1],
       lng: place.coordinates[0],
-      placeId: persistablePlaceId(place.id),
+      ...savedPlaceIds(place),
       fieldContributors: captureSavedPlaceContributors(place),
     });
     setLabelDialogOpen(false);

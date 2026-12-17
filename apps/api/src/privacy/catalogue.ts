@@ -219,7 +219,7 @@ const registrationDefinitions: SubjectDataRegistration[] = [
   },
   {
     id: "saved-places",
-    version: 1,
+    version: 2,
     category: "saved-content",
     source: "openmapx-db",
     strategy: "collector",
@@ -237,7 +237,7 @@ const registrationDefinitions: SubjectDataRegistration[] = [
   },
   {
     id: "labeled-places",
-    version: 1,
+    version: 2,
     category: "saved-content",
     source: "openmapx-db",
     strategy: "collector",

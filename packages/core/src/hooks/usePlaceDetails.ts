@@ -17,10 +17,18 @@ export function usePlaceDetails(
   name?: string,
   lang?: string,
   hasAddress?: boolean,
+  savedReference?: boolean,
 ) {
   const request =
     placeId !== null
-      ? buildPlaceDetailsRequest({ id: placeId, coordinates, name, lang, hasAddress })
+      ? buildPlaceDetailsRequest({
+          id: placeId,
+          coordinates,
+          name,
+          lang,
+          hasAddress,
+          savedReference,
+        })
       : null;
   const fallbackRetry = useQueryClient().getDefaultOptions().queries?.retry;
   return useQuery({
@@ -37,7 +45,7 @@ export function usePlaceDetails(
     // A saved list loads details for each row, sharing the per-client
     // expensive budget with photos and the image proxy; wait out a 429.
     ...rateLimitAwareRetry(fallbackRetry),
-    staleTime: 30_000,
+    staleTime: savedReference ? 0 : 30_000,
     refetchInterval: 60_000,
     gcTime: DETAIL_QUERY_POLICY.gcTime,
     select: (data) =>

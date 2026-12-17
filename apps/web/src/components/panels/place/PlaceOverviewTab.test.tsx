@@ -517,7 +517,7 @@ describe("replacing a place's label", () => {
   });
 
   // Answers writes with 503: the assertions only inspect which writes were sent.
-  function stubLabelApi(existing: string) {
+  function stubLabelApi(existing: string, placeId = ENRICHED.id) {
     const writes: { method: string; path: string; body: unknown }[] = [];
     const json = (status: number, body: unknown) =>
       new Response(JSON.stringify(body), {
@@ -543,7 +543,8 @@ describe("replacing a place's label", () => {
               address: null,
               lat: 52.5,
               lng: 13.4,
-              placeId: ENRICHED.id,
+              placeId,
+              ids: { wikidata: "Q42", instagram: "shell" },
               fieldContributors: null,
             },
           ],
@@ -561,7 +562,7 @@ describe("replacing a place's label", () => {
     render(
       <>
         <PlaceOverviewTab
-          place={ENRICHED}
+          place={{ ...ENRICHED, ids: { ...ENRICHED.ids, instagram: "shell" } }}
           isLoading={false}
           onNavigateToInfo={() => {}}
           onOpenDepartures={() => {}}
@@ -572,6 +573,16 @@ describe("replacing a place's label", () => {
       { wrapper: createQueryWrapper() },
     );
   }
+
+  it("does not replace another outlet's label on a shared brand or account", async () => {
+    const writes = stubLabelApi("office", "osm:node/2");
+    const user = userEvent.setup();
+    renderSignedIn();
+    await user.click(await screen.findByText("addLabel"));
+    await user.click(screen.getByRole("button", { name: "home" }));
+    await screen.findByRole("alert");
+    expect(writes[0]?.body).not.toHaveProperty("replaces");
+  });
 
   it("sends one replacing write and keeps the old label when that write fails", async () => {
     const writes = stubLabelApi("office");

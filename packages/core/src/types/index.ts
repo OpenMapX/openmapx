@@ -166,6 +166,7 @@ export type {
   PlaceIds,
   PlacePhoto,
   PlaceReviewLink,
+  PlaceSelection,
 } from "./place";
 export {
   coordinateId,
@@ -173,9 +174,11 @@ export {
   idsFromPrimary,
   idsFromPrimaryOrCoords,
   isPersistablePlaceId,
+  matchesSavedPlace,
   persistablePlaceId,
   SESSION_LOCAL_PLACE_ID_SCHEMES,
   type SessionLocalPlaceIdScheme,
+  savedPlaceIds,
   savedPlaceKey,
   savedRowKey,
 } from "./placeIds";

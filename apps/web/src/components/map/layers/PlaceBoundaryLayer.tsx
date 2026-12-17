@@ -59,6 +59,7 @@ export function PlaceBoundaryLayer() {
     selectedPlace?.name,
     undefined,
     Boolean(selectedPlace?.address),
+    selectedPlace?.savedReference,
   );
 
   const boundary = data?.boundary ?? null;

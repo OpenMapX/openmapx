@@ -109,7 +109,10 @@ export function PlaceActionButtons({ place, layout = "circles" }: Props) {
   const { setWaypoint, open: openDirections } = useDirectionsStore();
   const { setSelectedPlace } = usePlaceStore();
   const { data: session } = useSession();
-  const { data: savedInListIds } = useIsSaved(session?.user ? savedPlaceKey(place) : null);
+  const { data: savedInListIds } = useIsSaved(
+    session?.user ? savedPlaceKey(place) : null,
+    place.ids,
+  );
   const isSaved = savedInListIds && savedInListIds.length > 0;
 
   const handleDirections = () => {

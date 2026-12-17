@@ -5,6 +5,7 @@ import type {
   LabeledPlace,
   LngLat,
   Place,
+  PlaceSelection,
   SearchResult,
 } from "@openmapx/core";
 import {
@@ -21,6 +22,7 @@ import {
   contributorsForRecords,
 } from "@openmapx/mobility-core/contributors";
 import type { TransitStop } from "@openmapx/mobility-core/transit";
+import { savedPlaceToPlace } from "@/lib/openSavedPlace";
 
 /** A selection's record in the search history: the text and the destination it named. */
 export interface SearchHistoryEntry {
@@ -32,7 +34,7 @@ export interface SearchHistoryEntry {
 export type SearchTarget =
   | {
       kind: "place";
-      place: Place;
+      place: PlaceSelection;
       /** Areas are framed by their boundary instead of a fixed zoom. */
       flyTo?: LngLat;
       /** A transit place whose stop is looked up near it, under this name. */
@@ -138,20 +140,28 @@ export function resolveSearchAction(
   });
 
   if (row.type === "labeled_place" && row.coordinates) {
+    const identity = idsFromPrimaryOrCoords(row.placeId ?? row.id, row.coordinates);
     return select({
       kind: "place",
       flyTo: row.coordinates,
-      place: createPlace({
-        ...idsFromPrimaryOrCoords(row.placeId ?? row.id, row.coordinates),
-        ...searchSelectionContributors(
-          row,
-          row.sublabel ? "sublabel" : "label",
-          row.sublabel ? "sublabel" : "label",
-        ),
-        name: row.sublabel?.split(" — ")[0] ?? row.label,
-        address: row.sublabel?.split(" — ")[1] ?? row.sublabel ?? row.label,
-        coordinates: row.coordinates,
-      }),
+      place: {
+        savedReference: true,
+        savedRow: `label:${row.id.replace(/^labeled-/, "")}`,
+        ...createPlace({
+          ...identity,
+          ids: { ...row.ids, ...identity.ids },
+          ...(row.fieldContributors
+            ? { fieldContributors: row.fieldContributors, contributors: row.contributors }
+            : searchSelectionContributors(
+                row,
+                row.sublabel ? "sublabel" : "label",
+                row.sublabel ? "sublabel" : "label",
+              )),
+          name: row.sublabel?.split(" — ")[0] || row.label,
+          address: row.sublabel?.split(" — ")[1] ?? row.sublabel ?? row.label,
+          coordinates: row.coordinates,
+        }),
+      },
     });
   }
   if (row.type === "transit_stop" && row.transitStop) {
@@ -238,12 +248,7 @@ export function resolveLabeledPlaceAction(place: LabeledPlace, stopSearch: boole
     target: {
       kind: "place",
       flyTo: coordinates,
-      place: createPlace({
-        ...idsFromPrimaryOrCoords(place.placeId ?? place.id, coordinates),
-        name: place.name,
-        address: place.address ?? place.name,
-        coordinates,
-      }),
+      place: savedPlaceToPlace(place),
     },
   };
 }

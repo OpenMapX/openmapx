@@ -332,6 +332,7 @@ it("keeps a saved point where it was saved when a nearby record loads", async ()
   const { result, unmount } = renderHook(() => useMergedPlace(selected));
   expect(result.current.place?.coordinates).toEqual([8.123456, 50.654321]);
   expect(result.current.place?.address).toBe("Street 1");
+  expect(result.current.place?.ids).toEqual(selected.ids);
   expect(savedPlaceKey(result.current.place ?? selected)).toBe(savedPlaceKey(selected));
   expect(result.current.place?.fieldContributors?.coordinates).toBeUndefined();
   unmount();

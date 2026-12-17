@@ -17,6 +17,8 @@ Use **Info** for facts, accessibility details and links to the original records.
 
 For food delivery or hotel prices, check the store, dates and address on the external site. It may open a search instead of a specific business. Links can include affiliate identifiers. The destination receives the search when you follow the link and handles any purchase.
 
+When you reopen a [saved place](./saved-places.md), OpenMapX looks up its exact record. If the provider is unavailable or has removed the place, the panel shows **Live details are unavailable** alongside the saved information and its credits. The pin stays at the saved coordinates. Choose **Directions** to use that point as your destination.
+
 ## Check the source
 
 Look at the credits beside the information you want to use. Photos can come from [nearby streets](./street-level-imagery.md) and may show another building. Opening a photo's original source connects to that website.

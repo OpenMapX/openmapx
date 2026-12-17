@@ -14,7 +14,7 @@ import { SavePlaceDialog } from "./SavePlaceDialog";
 
 const place = createPlace({
   primaryScheme: "osm",
-  ids: { osm: "p1" },
+  ids: { osm: "node/1" },
   name: "Place",
   address: "",
   coordinates: [8, 50],
@@ -178,6 +178,32 @@ function setup(initial = false, savedPlace = place) {
   };
 }
 describe("saved-place membership intent", () => {
+  it.each([true, false])(
+    "removes only a unique primary when multiple rows match (exact %s)",
+    async (exact) => {
+      const fixture = setup(true);
+      await waitFor(() => expect(screen.getByRole("checkbox")).toBeChecked());
+      const other = {
+        ...row,
+        placeId: "fuel:2",
+        ids: { osm: "node/1" },
+        id: "0193e4a0-0000-7000-8000-000000000102",
+        note: "Keep me",
+      };
+      if (!exact) fixture.rows[0] = { ...other, id: row.id, placeId: "fuel:3" };
+      fixture.rows.unshift(other);
+      await userEvent.click(screen.getByText("Trip"));
+      if (exact) {
+        await waitFor(() => expect(fixture.remove).toHaveBeenCalledOnce());
+        expect(
+          String(vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === "DELETE")?.[0]),
+        ).toContain(row.id);
+      } else {
+        await screen.findByRole("alert");
+        expect(fixture.remove).not.toHaveBeenCalled();
+      }
+    },
+  );
   it("invalidates only pending membership when saving a mirrored list fails", async () => {
     session.pending = true;
     const { client, lists } = setup();
@@ -319,7 +345,7 @@ describe("saved-place membership intent", () => {
     await userEvent.click(screen.getByText("Trip"));
     const other = createPlace({
       primaryScheme: "osm",
-      ids: { osm: "p2" },
+      ids: { osm: "node/2" },
       name: "Other",
       address: "",
       coordinates: [9, 51],
@@ -352,7 +378,7 @@ describe("saved-place membership intent", () => {
 
 const other = createPlace({
   primaryScheme: "osm",
-  ids: { osm: "p2" },
+  ids: { osm: "node/2" },
   name: "Other",
   address: "",
   coordinates: [9, 51],
@@ -500,7 +526,7 @@ describe("saved-place failure and creation reconciliation", () => {
       "0193e4a0-0000-7000-8000-000000000001",
     ]);
     expect(screen.getByRole("checkbox")).toBeChecked();
-    expect(fixture.rows).toEqual([row]);
+    expect(fixture.rows).toEqual([{ ...row, ids: place.ids }]);
     await reopen(fixture);
     await waitFor(() => expect(screen.getByRole("checkbox")).toBeChecked());
   });

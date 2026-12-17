@@ -1493,6 +1493,18 @@ describe("GET /places/:id", () => {
     }
   });
 
+  it("refuses nearby substitutes after a saved provider is disabled", async () => {
+    mockIsEnabledIntegrationScheme.mockReturnValue(false);
+    mockLookupByNameAndCoords.mockResolvedValue(MOCK_PLACE);
+    const response = await app.inject({
+      method: "GET",
+      url: "/places/scooter-sharing:old?lat=52.52&lng=13.37&name=Cafe&savedReference=1",
+    });
+    expect(response.statusCode).toBe(404);
+    expect(mockLookupByNameAndCoords).not.toHaveBeenCalled();
+    expect(mockLookupByCoords).not.toHaveBeenCalled();
+  });
+
   it("coord-falls-back for a config-disabled integration scheme with lat/lng/name", async () => {
     // Shared links for optional schemes without an exact identity requirement
     // can still fall back to a name and coordinates.
@@ -1990,24 +2002,26 @@ describe("published ambient GERS details without the search provider", () => {
       expect.objectContaining({ ambientGeneration: "published-generation" }),
     );
   });
-  it("never substitutes a nearby result for a missing Overture deep link", async () => {
-    // Prague is inside the Germany publication bounds but outside its import.
-    // The request is indistinguishable from an automatic saved-list lookup.
-    mockAmbientPlace.mockResolvedValueOnce(null);
-    mockIsEnabledIntegrationScheme.mockReturnValue(false);
-    mockLookupByNameAndCoords.mockResolvedValue(MOCK_PLACE);
-    const response = await app.inject({
-      method: "GET",
-      url: "/places/overture:gers-prague?lat=50.08&lng=14.42&name=Saved",
-    });
-    expect(response.statusCode).toBe(404);
-    expect(response.headers["cache-control"]).toBe("no-store");
-    expect(mockAmbientPlace).toHaveBeenCalledWith(expect.anything(), "gers-prague");
-    expect(mockCacheGet).not.toHaveBeenCalled();
-    expect(mockWithCache).not.toHaveBeenCalled();
-    expect(mockLookupByNameAndCoords).not.toHaveBeenCalled();
-    expect(mockLookupByCoords).not.toHaveBeenCalled();
-  });
+  it.each(["", "&savedReference=1"])(
+    "never substitutes a nearby result for a missing Overture publication %s",
+    async (saved) => {
+      // Prague is inside the Germany publication bounds but outside its import.
+      mockAmbientPlace.mockResolvedValueOnce(null);
+      mockIsEnabledIntegrationScheme.mockReturnValue(false);
+      mockLookupByNameAndCoords.mockResolvedValue(MOCK_PLACE);
+      const response = await app.inject({
+        method: "GET",
+        url: `/places/overture:gers-prague?lat=50.08&lng=14.42&name=Saved${saved}`,
+      });
+      expect(response.statusCode).toBe(404);
+      expect(response.headers["cache-control"]).toBe("no-store");
+      expect(mockAmbientPlace).toHaveBeenCalledWith(expect.anything(), "gers-prague");
+      expect(mockCacheGet).not.toHaveBeenCalled();
+      expect(mockWithCache).not.toHaveBeenCalled();
+      expect(mockLookupByNameAndCoords).not.toHaveBeenCalled();
+      expect(mockLookupByCoords).not.toHaveBeenCalled();
+    },
+  );
 
   it("keeps Overture IDs exact if a reload removes the resolver before dispatch", async () => {
     const resolver = vi

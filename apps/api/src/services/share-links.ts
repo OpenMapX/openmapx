@@ -24,7 +24,6 @@ import {
   parseSavedPlaceContributors,
   type SavedPlaceFieldContributors,
 } from "@openmapx/core/saved-place-contributors";
-import type { ExportPlace } from "@openmapx/core/saved-place-export";
 import { shareLink } from "../db/share-link-schema";
 
 export type {
@@ -216,6 +215,7 @@ export function listSnapshotFrom(
     lng: number;
     note: string | null;
     placeId: string | null;
+    ids?: Record<string, string> | null;
     fieldContributors?: SavedPlaceFieldContributors | null;
   }>,
 ): StoredListSnapshot | null {
@@ -229,6 +229,7 @@ export function listSnapshotFrom(
       lng: place.lng,
       note: place.note,
       placeId: place.placeId,
+      ...(place.ids ? { ids: place.ids } : {}),
       ...(place.fieldContributors == null ? {} : { fieldContributors: place.fieldContributors }),
     })),
   });
@@ -240,7 +241,7 @@ export function parseStoredListSnapshot(value: unknown): StoredListSnapshot | nu
   if (typeof name !== "string") return null;
   if (icon !== null && typeof icon !== "string") return null;
   if (!Array.isArray(places) || places.length > MAX_SNAPSHOT_PLACES) return null;
-  const parsed: ExportPlace[] = [];
+  const parsed: unknown[] = [];
   for (const candidate of places) {
     if (typeof candidate !== "object" || candidate === null) return null;
     const place = candidate as Record<string, unknown>;
@@ -258,6 +259,7 @@ export function parseStoredListSnapshot(value: unknown): StoredListSnapshot | nu
       lat: place.lat,
       lng: place.lng,
       note: typeof place.note === "string" ? place.note : null,
+      ...(place.ids === undefined ? {} : { ids: place.ids }),
       placeId: typeof place.placeId === "string" ? place.placeId : null,
     });
   }

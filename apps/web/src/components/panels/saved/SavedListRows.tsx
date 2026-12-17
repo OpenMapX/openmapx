@@ -5,13 +5,13 @@ import {
   type CategoryPlace,
   directPlaceDetailsId,
   type Place,
+  type PlaceSelection,
   presentOpeningHoursInfo,
   resolveDistanceReference,
   type SavedPlace,
   useMapStore,
   useOpeningHoursClock,
   usePlaceDetails,
-  useReverseGeocoding,
 } from "@openmapx/core";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import { captureFieldContributors } from "@openmapx/mobility-core/contributors";
@@ -180,7 +180,7 @@ function SavedPlaceResolver({
   identity,
   onComplete,
 }: {
-  place: Place;
+  place: PlaceSelection;
   identity: string;
   onComplete: (key: string, place: Place | null | undefined) => void;
 }) {
@@ -192,36 +192,18 @@ function SavedPlaceResolver({
     place.name,
     undefined,
     Boolean(place.address),
+    place.savedReference,
   );
-  const reverse = useReverseGeocoding(
-    place.primaryScheme === "coordinate" ? place.coordinates : null,
-  );
-  const query = detailsId === null ? reverse : details;
   useEffect(() => {
-    if (query.isFetching) return;
-    if (query.data !== undefined || query.isError) {
-      const resolved =
-        detailsId === null
-          ? reverse.data
-            ? {
-                ...place,
-                address: reverse.data.address ?? "",
-                city: reverse.data.city,
-                fieldContributors: captureFieldContributors(reverse.data, "address"),
-              }
-            : null
-          : (details.data ?? null);
-      onComplete(identity, resolved);
-    } else if (query.isPaused) onComplete(identity, undefined);
+    if (details.isFetching) return;
+    if (detailsId === null || details.isError) onComplete(identity, null);
+    else if (details.data !== undefined || details.isPaused) onComplete(identity, details.data);
   }, [
-    query.data,
-    query.isError,
-    query.isFetching,
-    query.isPaused,
     detailsId,
-    reverse.data,
     details.data,
-    place,
+    details.isError,
+    details.isFetching,
+    details.isPaused,
     identity,
     onComplete,
   ]);

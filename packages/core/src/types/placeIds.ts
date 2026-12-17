@@ -19,20 +19,130 @@ export type SessionLocalPlaceIdScheme = (typeof SESSION_LOCAL_PLACE_ID_SCHEMES)[
 /** The longest place id the server stores. */
 export const MAX_PERSISTED_PLACE_ID_LENGTH = 200;
 
-/**
- * True when `id` follows the id grammar, names a durable record and is one the
- * server stores: within its length and on a single line, as the saved-place
- * contract requires. A client that keeps an id the server refuses would have a
- * whole save or import refused for it.
- */
+export const MAX_SAVED_PLACE_IDS = 16;
+
+const gersId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const stationId = /^[\w.:/-]+$/;
+// Secondary references have a closed vocabulary. Providers can still register
+// their own primary record schemes, including ones unknown to this client.
+const referenceFormats = new Map<string, RegExp>([
+  ["osm", /^(?:node|way|relation)[/:][1-9]\d{0,18}$/],
+  ["overture", gersId],
+  ["gers", gersId],
+  ["wikidata", /^Q[1-9]\d*$/],
+  ["eva", /^\d+$/],
+  ["gtfs", stationId],
+  ["nsr", stationId],
+  ["entur", stationId],
+  ["coops", stationId],
+  ["pegel", stationId],
+  ["ioc", stationId],
+  ["ca-iwls", stationId],
+  ["kartverket", stationId],
+  ["oa", stationId],
+  ["openseamap-harbour", /^\d+$/],
+  ["instagram", /^@?[a-z0-9._]{1,30}$/i],
+  ["facebook", /^[a-z0-9][a-z0-9._-]{2,99}$/i],
+  ["google-maps", /^\d{5,30}$/],
+  ["yelp", /^[a-z0-9][a-z0-9_-]*$/i],
+  ["foursquare", /^[a-f0-9]{24}$/i],
+  ["tripadvisor", /^(?:\d+|\/?[a-z]+_Review[-/]g\d+-d\d+-[\w.-]+\.html)$/i],
+]);
+
+function validValue(scheme: string, value: string) {
+  return (
+    scheme.length + 1 + value.length <= MAX_PERSISTED_PLACE_ID_LENGTH &&
+    !/[\p{Cc}\p{Cs}\u2028\u2029]/u.test(value) &&
+    (referenceFormats.get(scheme)?.test(value) ?? !!value.trim())
+  );
+}
+
+export function isSavedReference(scheme: string, value: string) {
+  return referenceFormats.has(scheme) && validValue(scheme, value);
+}
+
 export function isPersistablePlaceId(id: string): boolean {
   const parsed = parseId(id);
   return (
     parsed !== null &&
     !(SESSION_LOCAL_PLACE_ID_SCHEMES as readonly string[]).includes(parsed.scheme) &&
-    id.length <= MAX_PERSISTED_PLACE_ID_LENGTH &&
-    !/[\n\r\u2028\u2029]/.test(id)
+    ![
+      "instagram",
+      "facebook",
+      "website",
+      "phone",
+      "twitter",
+      "url",
+      "youtube",
+      "linkedin",
+      "telegram",
+      "pinterest",
+      "reddit",
+      "social",
+    ].includes(parsed.scheme) &&
+    validValue(parsed.scheme, parsed.value)
   );
+}
+
+export function validSavedIdentity({
+  placeId,
+  ids,
+}: {
+  placeId?: string | null;
+  ids?: PlaceIds | null;
+}) {
+  const primary = placeId && parseId(placeId);
+  if (!primary) return !placeId;
+  return Object.hasOwn(ids ?? {}, primary.scheme)
+    ? ids?.[primary.scheme] === primary.value
+    : Object.keys(ids ?? {}).length < MAX_SAVED_PLACE_IDS;
+}
+
+// A brand's Wikidata item, an account or a review profile can describe
+// multiple outlets. Only an OSM element or a GERS feature bridges providers.
+export function isPlaceAlias(scheme: string) {
+  return scheme === "osm" || scheme === "overture" || scheme === "gers";
+}
+
+export function savedMatchKeys(id: string | null | undefined, ids?: PlaceIds | null) {
+  const primary = persistablePlaceId(id);
+  const keys = new Set<string>(primary ? [primary] : []);
+  for (const [scheme, value] of Object.entries({ ...ids, ...idsFromPrimary(primary)?.ids })) {
+    if (!isPlaceAlias(scheme) || !isSavedReference(scheme, value)) continue;
+    if (scheme === "osm") {
+      keys.add(`osm:${value.replace(":", "/")}`);
+      keys.add(`osm:${value.replace("/", ":")}`);
+    } else {
+      keys.add(`overture:${value}`);
+      keys.add(`gers:${value}`);
+    }
+  }
+  return [...keys];
+}
+
+export function savedPlaceIds(place: Pick<Place, "id"> & { ids?: PlaceIds }) {
+  const primary = persistablePlaceId(place.id);
+  const ids = Object.fromEntries(
+    Object.entries({ ...place.ids, ...idsFromPrimary(primary)?.ids }).filter(([scheme, value]) =>
+      isSavedReference(scheme, value),
+    ),
+  );
+  const first = Object.keys(ids).find(isPlaceAlias);
+  return {
+    placeId: primary ?? (first ? makeId(first, ids) : null),
+    ...(Object.keys(ids).length ? { ids } : {}),
+  };
+}
+
+export function matchesSavedPlace(
+  place: Place,
+  row: { placeId: string | null; ids?: PlaceIds | null; lat: number; lng: number },
+) {
+  const ids = savedMatchKeys(place.id, place.ids);
+  const stored = savedMatchKeys(row.placeId, row.ids);
+  return ids.length || stored.length
+    ? ids.some((id) => stored.includes(id))
+    : savedRowKey({ lat: row.lat, lng: row.lng, placeId: null }) === savedPlaceKey(place);
 }
 
 /** The id to store for a place: its own when durable, otherwise none. */
@@ -50,9 +160,10 @@ export function persistablePlaceId(id: string | null | undefined): string | null
  */
 export function savedPlaceKey(place: {
   id: string;
+  ids?: PlaceIds;
   coordinates: readonly [number, number];
 }): string {
-  return persistablePlaceId(place.id) ?? `coordinate:${coordinateId(place.coordinates)}`;
+  return savedPlaceIds(place).placeId ?? `coordinate:${coordinateId(place.coordinates)}`;
 }
 
 /** The position a `coordinate:` id names, or null for any other id. */

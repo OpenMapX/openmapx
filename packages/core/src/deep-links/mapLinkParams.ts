@@ -23,6 +23,7 @@ export const MAP_LINK_PARAMS = {
   /** The place's coordinates: `lat,lng`. */
   placeLocation: "placeLocation",
   placeName: "placeName",
+  savedReference: "savedReference",
   /** The place's display category. */
   placeCategory: "placeCategory",
   /** The place's source category tag, such as `amenity/cafe`. */

@@ -39,6 +39,7 @@ interface PlaceByIdQuery {
   lng?: string;
   name?: string;
   lang?: string;
+  savedReference?: string;
   hasAddress?: string;
 }
 
@@ -97,6 +98,7 @@ export const placesRoute: FastifyPluginAsync = async (fastify) => {
           lng: { type: "string" },
           name: { type: "string" },
           lang: { type: "string" },
+          savedReference: { type: "string", enum: ["1"] },
           hasAddress: { type: "string" },
         },
       },
@@ -109,6 +111,7 @@ export const placesRoute: FastifyPluginAsync = async (fastify) => {
       const lngInput = Number.parseFloat(req.query.lng ?? "");
       const placeRequest = buildPlaceDetailsRequest({
         id: rawId,
+        savedReference: req.query.savedReference === "1",
         coordinates:
           Number.isFinite(latInput) && Number.isFinite(lngInput) ? [lngInput, latInput] : undefined,
         name: req.query.name,
@@ -130,6 +133,18 @@ export const placesRoute: FastifyPluginAsync = async (fastify) => {
           return reply.header("Cache-Control", "no-store").status(404).send({
             error: "No published place data for this reference",
           });
+        }
+        // Check before the cache as well as dispatch: a disabled provider may
+        // still have live entries, and a freeform lookup can have identical hints.
+        const exact =
+          placeRequest.identity.savedReference ||
+          parsedId?.scheme === "saved" ||
+          parsedId?.scheme === "label";
+        if (exact && !published && (!parsedId || !getPlaceResolver(parsedId.scheme))) {
+          return reply
+            .header("Cache-Control", "no-store")
+            .status(404)
+            .send({ error: "Live place details unavailable" });
         }
         // The enriched place holds hero photos, so a photo integration the
         // policy now disallows must not be replayed from the cached place.
@@ -205,13 +220,14 @@ export const placesRoute: FastifyPluginAsync = async (fastify) => {
                 }
                 // No resolver registered for this scheme. The coord-fallback
                 // below would happily snap to the nearest OSM POI — fine for
-                // freeform UI schemes (saved labels, basemap POI clicks,
+                // freeform UI schemes (basemap POI clicks,
                 // street-level imagery drops) that aren't backed by any integration,
                 // dangerous for an integration whose `setup()` failed and
                 // never got to register its resolver. The manifest registry
                 // tells us which is which: enabled integration schemes are strict.
                 // Exact references stay exact even if a resolver disappears during a reload.
                 if (
+                  exact ||
                   parsedId.scheme === "osm" ||
                   parsedId.scheme === "overture" ||
                   isEnabledIntegrationScheme(parsedId.scheme)
@@ -229,7 +245,7 @@ export const placesRoute: FastifyPluginAsync = async (fastify) => {
               }
 
               // Coord-fallback path for schemes without a registered resolver
-              // (saved-label handles, coordinate fallbacks, opaque deep-link
+              // (coordinate fallbacks, opaque deep-link
               // ids). Requires lat/lng/name — without them there's nothing to do.
               const lat = latQ;
               const lng = lngQ;

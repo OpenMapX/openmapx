@@ -124,6 +124,14 @@ export interface PlaceReviewLink {
  */
 export type PlaceIds = Ids;
 
+/** The origin of a selection belongs to the client, not the provider's record. */
+export interface PlaceSelection extends Place {
+  /** Opened from a stored snapshot. Never resolve by proximity. */
+  savedReference?: boolean;
+  /** Owner-scoped row locator, or "shared" for a public list. Never contains the share token. */
+  savedRow?: string;
+}
+
 export interface Place extends Identified, ContributingRecord {
   /** Captured suppliers of individually displayed fields. */
   fieldContributors?: FieldContributors;

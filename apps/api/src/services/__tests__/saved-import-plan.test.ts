@@ -53,6 +53,29 @@ describe("planSavedImport", () => {
 });
 
 describe("planSavedImport durable ids", () => {
+  it("keeps neighboring branches with distinct IDs even at the same rounded position", () => {
+    const first = {
+      name: "Cafe",
+      lat: 52,
+      lng: 13,
+      placeId: "osm:node/1",
+      ids: { overture: "00000000-0000-4000-8000-000000000001" },
+    };
+    const second = {
+      ...first,
+      placeId: "osm:node/2",
+      ids: { overture: "00000000-0000-4000-8000-000000000002" },
+    };
+    const plan = planSavedImport(
+      [],
+      [
+        first,
+        second,
+        { ...first, placeId: "overture:00000000-0000-4000-8000-000000000001", lat: 53 },
+      ],
+    );
+    expect(plan.accepted.map((row) => row.place)).toEqual([first, second]);
+  });
   it("skips a place whose id the list or the batch already holds", () => {
     const plan = planSavedImport(
       [{ name: "A", lat: 1, lng: 1, placeId: "osm:node/1", sortOrder: 0 }],

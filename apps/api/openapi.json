@@ -1876,6 +1876,16 @@
               }
             },
             "additionalProperties": false
+          },
+          "ids": {
+            "type": "object",
+            "propertyNames": {
+              "$ref": "#/components/schemas/Saved_importSavedPlaces_body___schema11"
+            },
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Saved_importSavedPlaces_body___schema12"
+            },
+            "maxProperties": 16
           }
         },
         "required": [
@@ -2344,6 +2354,14 @@
         "items": {
           "$ref": "#/components/schemas/Saved_importSavedPlaces_body___schema2"
         }
+      },
+      "Saved_importSavedPlaces_body___schema11": {
+        "type": "string"
+      },
+      "Saved_importSavedPlaces_body___schema12": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 198
       },
       "Saved_updateSavedList_400___schema0": {
         "type": "object",
@@ -3242,6 +3260,14 @@
           "$ref": "#/components/schemas/Saved_listSavedListPlaces_200___schema2"
         }
       },
+      "Saved_listSavedListPlaces_200___schema11": {
+        "type": "string"
+      },
+      "Saved_listSavedListPlaces_200___schema12": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 198
+      },
       "Saved_listSavedListPlaces_400___schema0": {
         "type": "object",
         "properties": {
@@ -4139,6 +4165,14 @@
           "$ref": "#/components/schemas/Saved_createSavedPlace_200___schema2"
         }
       },
+      "Saved_createSavedPlace_200___schema11": {
+        "type": "string"
+      },
+      "Saved_createSavedPlace_200___schema12": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 198
+      },
       "Saved_createSavedPlace_400___schema0": {
         "type": "object",
         "properties": {
@@ -4814,6 +4848,14 @@
         "items": {
           "$ref": "#/components/schemas/Saved_createSavedPlace_body___schema1"
         }
+      },
+      "Saved_createSavedPlace_body___schema10": {
+        "type": "string"
+      },
+      "Saved_createSavedPlace_body___schema11": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 198
       },
       "Saved_updateSavedPlace_400___schema0": {
         "type": "object",
@@ -5707,6 +5749,14 @@
           "$ref": "#/components/schemas/Saved_listSavedLabels_200___schema1"
         }
       },
+      "Saved_listSavedLabels_200___schema10": {
+        "type": "string"
+      },
+      "Saved_listSavedLabels_200___schema11": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 198
+      },
       "Saved_listSavedLabels_400___schema0": {
         "type": "object",
         "properties": {
@@ -6598,6 +6648,14 @@
         "items": {
           "$ref": "#/components/schemas/Saved_writeSavedLabel_body___schema1"
         }
+      },
+      "Saved_writeSavedLabel_body___schema10": {
+        "type": "string"
+      },
+      "Saved_writeSavedLabel_body___schema11": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 198
       },
       "Saved_deleteSavedLabel_400___schema0": {
         "type": "object",
@@ -9064,6 +9122,16 @@
             },
             "additionalProperties": false
           },
+          "ids": {
+            "type": "object",
+            "propertyNames": {
+              "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema11"
+            },
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema12"
+            },
+            "maxProperties": 16
+          },
           "note": {
             "anyOf": [
               {
@@ -9544,14 +9612,22 @@
         }
       },
       "Sharing_resolvePublicShare_200___schema11": {
+        "type": "string"
+      },
+      "Sharing_resolvePublicShare_200___schema12": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 198
+      },
+      "Sharing_resolvePublicShare_200___schema13": {
         "minItems": 2,
         "maxItems": 10,
         "type": "array",
         "items": {
-          "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema12"
+          "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema14"
         }
       },
-      "Sharing_resolvePublicShare_200___schema12": {
+      "Sharing_resolvePublicShare_200___schema14": {
         "type": "object",
         "properties": {
           "lat": {
@@ -9575,7 +9651,7 @@
         ],
         "additionalProperties": false
       },
-      "Sharing_resolvePublicShare_200___schema13": {
+      "Sharing_resolvePublicShare_200___schema15": {
         "type": "string",
         "enum": [
           "driving",
@@ -9584,16 +9660,16 @@
           "motorcycle"
         ]
       },
-      "Sharing_resolvePublicShare_200___schema14": {
-        "type": "boolean"
-      },
-      "Sharing_resolvePublicShare_200___schema15": {
-        "type": "boolean"
-      },
       "Sharing_resolvePublicShare_200___schema16": {
         "type": "boolean"
       },
       "Sharing_resolvePublicShare_200___schema17": {
+        "type": "boolean"
+      },
+      "Sharing_resolvePublicShare_200___schema18": {
+        "type": "boolean"
+      },
+      "Sharing_resolvePublicShare_200___schema19": {
         "type": "string",
         "enum": [
           "trekking",
@@ -9602,7 +9678,7 @@
           "mountain"
         ]
       },
-      "Sharing_resolvePublicShare_200___schema18": {
+      "Sharing_resolvePublicShare_200___schema20": {
         "type": "string",
         "enum": [
           "default",
@@ -9610,26 +9686,26 @@
           "strongly-avoid"
         ]
       },
-      "Sharing_resolvePublicShare_200___schema19": {
-        "type": "boolean"
-      },
-      "Sharing_resolvePublicShare_200___schema20": {
-        "type": "boolean"
-      },
       "Sharing_resolvePublicShare_200___schema21": {
+        "type": "boolean"
+      },
+      "Sharing_resolvePublicShare_200___schema22": {
+        "type": "boolean"
+      },
+      "Sharing_resolvePublicShare_200___schema23": {
         "type": "number",
         "minimum": 5,
         "maximum": 60
       },
-      "Sharing_resolvePublicShare_200___schema22": {
+      "Sharing_resolvePublicShare_200___schema24": {
         "minItems": 2,
         "maxItems": 10,
         "type": "array",
         "items": {
-          "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema23"
+          "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema25"
         }
       },
-      "Sharing_resolvePublicShare_200___schema23": {
+      "Sharing_resolvePublicShare_200___schema25": {
         "anyOf": [
           {
             "type": "object",
@@ -162487,6 +162563,17 @@
           },
           {
             "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "in": "query",
+            "name": "savedReference",
+            "required": false
+          },
+          {
+            "schema": {
               "type": "string"
             },
             "in": "query",
@@ -167512,6 +167599,15 @@
           {
             "schema": {
               "type": "string",
+              "maxLength": 6497
+            },
+            "in": "query",
+            "name": "ids",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
               "maxLength": 200,
               "pattern": "^(?:coordinate:-?\\d{1,2}\\.\\d{6},-?\\d{1,3}\\.\\d{6}|(?!(?:style-poi|saved|label|coordinate):)[a-z][a-z0-9-]*:.+)$"
             },
@@ -168349,6 +168445,23 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "ids": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "propertyNames": {
+                                  "$ref": "#/components/schemas/Saved_listSavedLabels_200___schema10"
+                                },
+                                "additionalProperties": {
+                                  "$ref": "#/components/schemas/Saved_listSavedLabels_200___schema11"
+                                },
+                                "maxProperties": 16
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -169173,6 +169286,16 @@
                       }
                     },
                     "additionalProperties": false
+                  },
+                  "ids": {
+                    "type": "object",
+                    "propertyNames": {
+                      "$ref": "#/components/schemas/Saved_writeSavedLabel_body___schema10"
+                    },
+                    "additionalProperties": {
+                      "$ref": "#/components/schemas/Saved_writeSavedLabel_body___schema11"
+                    },
+                    "maxProperties": 16
                   },
                   "icon": {
                     "type": "string",
@@ -171923,7 +172046,8 @@
                       "enum": [
                         "SAVED_LIST_LIMIT",
                         "SAVED_PLACE_LIMIT",
-                        "SAVED_LIST_NAME_TAKEN"
+                        "SAVED_LIST_NAME_TAKEN",
+                        "SAVED_PLACE_DUPLICATE"
                       ]
                     }
                   },
@@ -172775,7 +172899,8 @@
                       "enum": [
                         "SAVED_LIST_LIMIT",
                         "SAVED_PLACE_LIMIT",
-                        "SAVED_LIST_NAME_TAKEN"
+                        "SAVED_LIST_NAME_TAKEN",
+                        "SAVED_PLACE_DUPLICATE"
                       ]
                     }
                   },
@@ -174362,7 +174487,8 @@
                       "enum": [
                         "SAVED_LIST_LIMIT",
                         "SAVED_PLACE_LIMIT",
-                        "SAVED_LIST_NAME_TAKEN"
+                        "SAVED_LIST_NAME_TAKEN",
+                        "SAVED_PLACE_DUPLICATE"
                       ]
                     }
                   },
@@ -175627,6 +175753,23 @@
                               }
                             ]
                           },
+                          "ids": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "propertyNames": {
+                                  "$ref": "#/components/schemas/Saved_listSavedListPlaces_200___schema11"
+                                },
+                                "additionalProperties": {
+                                  "$ref": "#/components/schemas/Saved_listSavedListPlaces_200___schema12"
+                                },
+                                "maxProperties": 16
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "note": {
                             "type": [
                               "string",
@@ -176469,6 +176612,16 @@
                     },
                     "additionalProperties": false
                   },
+                  "ids": {
+                    "type": "object",
+                    "propertyNames": {
+                      "$ref": "#/components/schemas/Saved_createSavedPlace_body___schema10"
+                    },
+                    "additionalProperties": {
+                      "$ref": "#/components/schemas/Saved_createSavedPlace_body___schema11"
+                    },
+                    "maxProperties": 16
+                  },
                   "note": {
                     "anyOf": [
                       {
@@ -176548,6 +176701,23 @@
                             }
                           },
                           "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "ids": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "propertyNames": {
+                            "$ref": "#/components/schemas/Saved_createSavedPlace_200___schema11"
+                          },
+                          "additionalProperties": {
+                            "$ref": "#/components/schemas/Saved_createSavedPlace_200___schema12"
+                          },
+                          "maxProperties": 16
                         },
                         {
                           "type": "null"
@@ -176935,7 +177105,8 @@
                       "enum": [
                         "SAVED_LIST_LIMIT",
                         "SAVED_PLACE_LIMIT",
-                        "SAVED_LIST_NAME_TAKEN"
+                        "SAVED_LIST_NAME_TAKEN",
+                        "SAVED_PLACE_DUPLICATE"
                       ]
                     }
                   },
@@ -182628,37 +182799,37 @@
                           "type": "object",
                           "properties": {
                             "waypoints": {
-                              "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema11"
-                            },
-                            "mode": {
                               "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema13"
                             },
-                            "avoidHighways": {
-                              "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema14"
-                            },
-                            "avoidTolls": {
+                            "mode": {
                               "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema15"
                             },
-                            "avoidFerries": {
+                            "avoidHighways": {
                               "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema16"
                             },
-                            "bikeProfile": {
+                            "avoidTolls": {
                               "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema17"
                             },
-                            "bikeHillPreference": {
+                            "avoidFerries": {
                               "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema18"
                             },
-                            "bikePreferQuietRoads": {
+                            "bikeProfile": {
                               "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema19"
                             },
-                            "bikePreferSmoothSurfaces": {
+                            "bikeHillPreference": {
                               "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema20"
                             },
-                            "bikeSpeedKmh": {
+                            "bikePreferQuietRoads": {
                               "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema21"
                             },
-                            "schedules": {
+                            "bikePreferSmoothSurfaces": {
                               "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema22"
+                            },
+                            "bikeSpeedKmh": {
+                              "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema23"
+                            },
+                            "schedules": {
+                              "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema24"
                             }
                           },
                           "required": [

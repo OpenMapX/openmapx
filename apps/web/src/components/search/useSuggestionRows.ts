@@ -27,6 +27,7 @@ import {
   usePresetSuggest,
   useSearchSuggestions,
 } from "@openmapx/core";
+import { savedPlaceContributorsForPlace } from "@openmapx/core/saved-place-contributors";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import { useTranslations } from "next-intl";
 import { useMemo } from "react";
@@ -217,6 +218,8 @@ export function useSuggestionRows({
             {
               id: `labeled-${lp.id}`,
               // Opens the same place the Labels list opens, saved state included.
+              ids: lp.ids ?? undefined,
+              ...savedPlaceContributorsForPlace(lp.fieldContributors),
               placeId: lp.placeId ?? makeId("label", { label: lp.id }),
               label,
               sublabel: lp.name + (lp.address ? ` — ${lp.address}` : ""),

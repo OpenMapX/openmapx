@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  matchesSavedPlace,
   PANEL,
   type SavedPlace,
   usePlaceStore,
@@ -24,7 +25,7 @@ import { useMapOverlayInteraction } from "@/integration-api/map/useMapOverlayInt
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { listMarkerIcon } from "@/lib/listIcon";
 import { createMarkerSvg } from "@/lib/markerSvg";
-import { openSavedPlace, savedPlaceToPlace } from "@/lib/openSavedPlace";
+import { openSavedPlace } from "@/lib/openSavedPlace";
 import { onHoverPinElement, withinHoverPinBox } from "../hoverPin";
 import { resultMarkerLayers } from "../resultMarkerLayers";
 
@@ -104,7 +105,7 @@ export function SavedPlacesLayer() {
   const selectedId = useMemo(
     () =>
       shown && selectedPlace
-        ? (places.find((place) => savedPlaceToPlace(place).id === selectedPlace.id)?.id ?? null)
+        ? (places.find((place) => matchesSavedPlace(selectedPlace, place))?.id ?? null)
         : null,
     [shown, selectedPlace, places],
   );

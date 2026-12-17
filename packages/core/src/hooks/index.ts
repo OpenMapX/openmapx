@@ -190,6 +190,7 @@ export { useRouteInGermany } from "./useRouteInGermany";
 export {
   type ImportPlacesInput,
   type ImportPlacesResult,
+  savedCheckKey,
   useCarSavedPlaces,
   useCreateList,
   useDeleteLabel,

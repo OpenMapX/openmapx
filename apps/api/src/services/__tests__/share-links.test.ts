@@ -131,7 +131,20 @@ describe("list snapshot + public projections", () => {
     createdAt: new Date(),
   };
 
-  it("snapshot keeps only public place fields — no ids", () => {
+  it.each(["live", "snapshot"] as const)("round-trips durable identities in a %s share", (mode) => {
+    const ids = { osm: "node/123", overture: "00000000-0000-4000-8000-000000000001" };
+    const snapshot = listSnapshotFrom({ name: "Dinner", icon: null }, [{ ...dbPlace, ids }]);
+    const stored = parseStoredListSnapshot(JSON.parse(JSON.stringify(snapshot)));
+    if (!stored) throw new Error("Missing snapshot");
+    expect(toPublicListShare(mode, stored).places[0]).toMatchObject({
+      ids,
+      placeId: dbPlace.placeId,
+    });
+    expect(
+      parseStoredListSnapshot({ ...stored, places: [{ ...dbPlace, ids: { saved: "internal" } }] }),
+    ).toBeNull();
+  });
+  it("snapshot keeps only public place fields — no database ids", () => {
     const snap = listSnapshotFrom({ name: "$favorites", icon: "heart" }, [dbPlace]);
     if (!snap) throw new Error("Snapshot rejected");
     expect(snap.places[0]).toEqual({

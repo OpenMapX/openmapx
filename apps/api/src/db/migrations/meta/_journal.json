@@ -169,6 +169,13 @@
       "when": 1797476961519,
       "tag": "0023_basemap_hosted_fallback",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797520874844,
+      "tag": "0024_saved_place_ids",
+      "breakpoints": true
     }
   ]
 }
