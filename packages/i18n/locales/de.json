@@ -5171,7 +5171,7 @@
     "filterSource": "Quelle",
     "application": "Anwendung",
     "startAgainFrom": "Erneut starten über {page}",
-    "originPage": "{page, select, services {Dienste} backups {Sicherungen} extensions {Erweiterungen} other {Updates}}",
+    "originPage": "{page, select, services {Dienste} backups {Sicherungen} other {Updates}}",
     "dataManager": "Datenmanager",
     "integrationTask": "Geplante Aufgabe",
     "integrationTaskLabel": "{integration}: {task}",

@@ -19,7 +19,7 @@ Backend code runs in the OpenMapX API process with access to instance credential
 2. On the host, run `openmapx ext preview <id>`. For a direct install, replace the ID with a public HTTPS URL for `extension.json` in both the preview and install commands. Omit credentials, queries and fragments. Direct installs always have community trust.
 3. Check which integrations run server or browser code. For each service, check the repository commit, image digest, [access](#service-security-rating), exposed ports and bind addresses. Verify what data each component sends outside your instance and which components receive each secret. Resolve any problems before proceeding.
 4. Run `openmapx ext install <id> --confirmation <fingerprint>` with the fingerprint from that review. Supply required settings as shown in the [CLI example](#use-the-cli). OpenMapX creates generated secrets for you. If the review changes, inspect it again.
-5. Follow the queued job in **Admin → Activity**. Wait for success, then check **Extensions → Installed**, **Integrations** for loaded providers and **System → Services** for running containers. Test the feature in the app. Optional services can still be off and provider credentials missing.
+5. Wait for the host command to finish, then check **Extensions → Installed**, **Integrations** for loaded providers and **System → Services** for running containers. Test the feature in the app. Optional services can still be off and provider credentials missing.
 
 ### Trust tiers
 
@@ -39,7 +39,7 @@ The service rating (1–8) describes declared access. Read the factors even for 
 
 OpenMapX reserves component names, provisions requested database roles, stores approved settings, starts required services and waits for them before loading integrations. Optional services remain stopped. Services with a health check must pass it. Others must run unchanged for 30 seconds. The wait can take up to 15 minutes.
 
-The API reads the installation records from a read-only mount each time it loads integrations. It checks files against their recorded digests as it reads them. If the records directory is missing or unreadable, built-in integrations remain available and installed integrations are skipped. Avoid editing managed repositories, manifests or bundles on disk. A changed service manifest can prevent the operations agent from starting. Check **System → Health** and the API and agent logs. If a repair finished after API startup, reload integrations so the API reads the restored records. Preserve recovery state and restore the matching installation or reinstall from a trusted source if files are still missing or damaged.
+The API checks the host decision, the component files and the database inventory whenever it loads installed code. An extension loads only when all three agree and the extension is enabled. Restart each serve-only API process after a change so it reads the new state. Check **System → Health** and the API logs for files that are missing, changed or unreadable. Preserve recovery state. Editing managed files can also prevent rendering the stack. If an earlier installation has extension files or database rows without host records, rebuild the instance and reinstall the extensions from trusted sources.
 
 ## Add OpenConditions {/* #example-openconditions */}
 
@@ -49,11 +49,11 @@ The API reads the installation records from a read-only mount each time it loads
 
 1. Run `openmapx ext preview openconditions` on the host. Review the server and browser code, database grants, networks and any credentials shared between components.
 2. Set `instanceId` to a stable identifier for this installation. **Keep it unchanged once recorded.** OpenMapX provisions shared secrets and database access. Leave those values under extension management.
-3. Follow the [CLI example](#use-the-cli), then check **Admin → Activity** for success. Expect `openconditions-ingest` and `openconditions-contributions-api` to start and the `openconditions` and `crowd-reports` integrations to load.
+3. Follow the [CLI example](#use-the-cli), then check that the command succeeded. Expect `openconditions-ingest` and `openconditions-contributions-api` to start and the `openconditions` and `crowd-reports` integrations to load.
 4. In **Admin → System → Services → openconditions-ingest**, look up the variables for your feed keys under **Credentials** and other options under **Configuration**. On the host, run `chmod 600 infra/docker/.env`, set those variables in [the private file](../install/managing-services.md#configuring-a-service) and run `openmapx services update openconditions-ingest`. Check the service logs and look for a known observation in the feed's coverage. Verify [OSM query access](../guides/osm-data-queries.md#openconditions) if a feed needs map data.
 5. Enable heavy ingestion or federation only if you intend to run those optional services. For traffic-flow tiles also configure [Martin](../guides/map-tiles.md#martin-overlays). Without a flow tile provider, Martin can be healthy while the layer stays empty.
 
-When an extension adds or removes a road conditions feed, OpenMapX queues **Apply service configuration** for Data Manager if it is enabled. Check this separate job in **Admin → Activity**. If it fails or OpenMapX could not queue it, finish any pending host update. On the host, run `openmapx compose render` followed by `openmapx system converge` to replace Data Manager with the new configuration.
+The host refreshes a running Data Manager when an extension changes a road conditions endpoint or credential. Wait for the command to finish before starting a data job. If it stops early, [recover the extension](#preview-admission-and-failures).
 
 Consult the [OpenConditions repository](https://github.com/OpenConditions/openconditions) for feed selection, licensing, regional graph coverage, reporting and federation.
 
@@ -63,7 +63,7 @@ For a single integration without `extension.json`, use the host CLI. **Admin →
 
 Review the archive and its source before installing it. A backend integration runs inside the API and can access instance data and credentials. Web code runs in visitors' browsers. Verify the SHA-256 against a value you trust. A checksum identifies the archive but cannot establish who published it.
 
-Check that the operations agent is running and healthy. Replace `<artifact>` with the local path or a direct HTTPS URL without credentials, a query string or a fragment. Replace `<sha256>` with the 64 hexadecimal digits of the reviewed archive’s SHA-256.
+On the host, replace `<artifact>` with the local path or a direct HTTPS URL without credentials, a query string or a fragment. Replace `<sha256>` with the 64 hexadecimal digits of the reviewed archive’s SHA-256.
 
 ```bash
 openmapx integrations install <artifact> --artifact --sha256 <sha256>
@@ -81,9 +81,9 @@ openmapx services restart api
 
 ## Update or change settings {/* #updating-uninstalling-and-the-kill-switch */}
 
-On **Installed**, open **Settings** to edit extension-managed values. The individual service and integration forms identify settings owned by the extension. Update the bundle as a unit.
+On **Installed**, open **Settings** to edit values used only by integrations. A setting that reaches any service or platform capability is read-only in Admin, including when an integration also receives it. On the host, run `openmapx ext settings <id> --set key=value` for ordinary values. For a secret, use `--set-file token=/private/path` or read one secret from standard input with `--set-file token=-`. Replace the example keys with names from the review. The host applies the affected services and updates any integration that shares the value. Preserve private settings in your [recovery kit](./backup-and-restore.md).
 
-Check **Installed** for a newer compatible version. **Show pre-releases** opts in for that extension. On the host, run `openmapx ext preview <id>` and check the new code, access, ports and secret recipients. Run `openmapx ext update <id> --confirmation <fingerprint>`. Every update needs confirmation, even when permissions stay the same. Before it queues the update, the command creates a backup named `pre-extension-update-<id>-<time>` of the OpenMapX database and the extension's backup-enabled service volumes. If the backup fails, nothing is queued. [Preserve host recovery state separately](./backup-and-restore.md).
+Check **Installed** for a newer compatible version. **Show pre-releases** opts in for that extension. On the host, run `openmapx ext preview <id>` and check the new code, access, ports and secret recipients. Run `openmapx ext update <id> --confirmation <fingerprint>`. Every update needs confirmation, even when permissions stay the same. Before it changes any components, the command creates a backup named `pre-extension-update-<id>-<time>` of the OpenMapX database and the extension's backup-enabled service volumes. If the backup fails, the update stops before replacing components. [Preserve host recovery state separately](./backup-and-restore.md).
 
 Updating a disabled extension enables it on success. A changed publisher or trust tier blocks the update even after confirmation. The publisher is the original catalogue URL or, for a direct installation, the full manifest URL. The default catalogue retains its identity when switching between latest and pinned. An override has its own identity.
 
@@ -91,9 +91,9 @@ If the publisher removed a component, uninstall before installing the replacemen
 
 ### Disabling and enabling
 
-Run `openmapx ext disable <id>` on the host. This keeps the files, approvals, settings and data. It unloads integrations and removes service containers. Check the job and actual running state. If reload failed, old code may still serve requests. When a disabled extension's services are still selected or running, for example after an offline disable, **Needs attention** says so. Run `openmapx ext disable <id>` again to finish.
+Run `openmapx ext disable <id>` on the host. This keeps the files, approvals, settings and data. It unloads integrations and removes service containers. Check the command result and actual running state. If reload failed, old code may still serve requests. When a disabled extension's services are still selected or running, for example after an offline disable, **Needs attention** says so. Run `openmapx ext disable <id>` again to finish.
 
-Host commands such as `openmapx compose up` can start selected services again. Remove dependent services named on the admin overview from [service selection](../install/managing-services.md) so they cannot restart a disabled service. If `OPENMAPX_ENABLED_SERVICES` controls selection, remove affected services and dependent roots there and run `openmapx compose up` to apply it to the agent.
+If another selected service needs this extension, the command lists the blocking roots. Review each one before running the suggested `openmapx services disable <root>` command. Then retry the disable or removal. If a previous change has already left the extension pending, use `openmapx ext disable <id> --deselect <root>` for each listed root you want to take out of selection. Repeat the option to name more than one. This changes selection only and leaves other extensions installed. The host keeps unnamed dependents selected and refuses unrelated edits until recovery finishes. If `OPENMAPX_ENABLED_SERVICES` controls selection, review the [service selection instructions](../install/managing-services.md) first.
 
 Run `openmapx ext enable <id>` after addressing any [critical advisory](#revocations-and-installed-extensions). This starts the required services again and loads the integrations unless safe mode defers loading. Failed startup leaves the extension disabled. Resolve version incompatibilities by updating or uninstalling it.
 
@@ -103,13 +103,12 @@ At startup and every five minutes until a check completes, the API compares each
 
 ### Uninstall and remove data {/* #uninstalling-and-what-happens-to-the-data */}
 
-On the host, choose what happens to storage when you remove the extension’s containers, networks, repositories and integrations.
+Remove the extension first. Purge only when you are ready to lose its data.
 
-- `openmapx ext remove <id> --keep-data` retains volumes, settings, credentials, database roles and schemas, and reserved names. Reinstall with the same ID, publisher and trust tier. If erasure requests remain pending, enable a safe version to process them or remove the data.
-- `openmapx ext remove <id> --remove-data` irreversibly deletes those resources, including recorded anonymous volumes.
-- To delete retained data later, check the extension ID under **Installed** and run `openmapx ext purge <id>`. Review detached, unrecorded volumes separately.
+- `openmapx ext remove <id>` retains volumes, settings, credentials, database roles and schemas, and reserved names. Reinstall with the same ID, publisher and trust tier. If erasure requests remain pending, enable a safe version to process them before purging.
+- Check the ID with `openmapx ext retained`. Run `openmapx ext purge <id>` to irreversibly delete retained data, including recorded anonymous volumes. Review detached, unrecorded volumes separately.
 
-For either destructive choice, confirm at the prompt. Only pass `--yes` after verifying the extension ID and the data you will lose.
+Confirm the purge at the prompt. Only pass `--yes` after verifying the extension ID and the data you will lose.
 
 Neither choice deletes old backups, audit records or Activity jobs. Exports can omit unavailable extension handlers. Erasures received while disabled can run on reactivation. Requests received after uninstall cannot rely on that replay. Check retained data separately.
 
@@ -117,19 +116,19 @@ A partial removal leaves the remaining data listed. Wait for active database ses
 
 ## Recover a failed change {/* #preview-admission-and-failures */}
 
-Open **Admin → Activity** and inspect the original job. Admin can show progress but cannot cancel a host extension change or a local safety disable. A timeout or lost connection leaves the outcome uncertain. A job ID confirms only that OpenMapX accepted the request. Avoid submitting it again while a job is active.
+If a command stops or loses its connection, run `openmapx control status` and check whether the original process and its effects have finished. Resolve an uncertain operation with [the host controls](../install/upgrading.md) only after verifying the outcome. Then run `openmapx ext recover <id>` on the host. Use the extension ID. A retry of the original command also resumes its pending decision. Complete recovery before changing other extensions or running a backup.
 
-| Symptom                      | Action                                                                                                                                             |
-| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Review expired or changed    | Fetch a fresh review and check the new version, access, settings and port bindings.                                                                |
-| API unavailable              | Check that the selected instance is running its current API container. Follow [safe mode](./safe-mode.md) if extension code prevents startup.      |
-| Image pull failed            | Check DNS, registry availability and limits. Community images must be publicly accessible. The agent withholds host registry credentials.          |
-| Service never became healthy | Inspect the service logs, memory, required settings, data preparation and dependency health.                                                       |
-| Pending recovery             | Read which rollback steps failed. Fix those conditions and use **Retry recovery** after automatic retries finish. Check for services left stopped. |
+| Symptom                      | Action                                                                                                                                         |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Review expired or changed    | Fetch a fresh review and check the new version, access, settings and port bindings.                                                            |
+| API unavailable              | Check that the selected instance is running its current API container. Follow [safe mode](./safe-mode.md) if extension code prevents startup.  |
+| Image pull failed            | Check DNS, registry availability and limits. Community images must be publicly accessible. The host withholds host registry credentials.       |
+| Service never became healthy | Inspect the service logs, memory, required settings, data preparation and dependency health.                                                   |
+| Pending recovery             | Fix the reported problem and run `openmapx ext recover <id>`. For a dependency conflict see [Disabling and enabling](#disabling-and-enabling). |
 
-Failed installs and updates attempt rollback. If undoing the change fails, the job retains ownership and retries after 2, 10 and 30 minutes. It cannot be cancelled. Until recovery finishes, you cannot install or update any extension or make other lifecycle changes to the affected extension. If the selection names a service that disappeared, restore it or correct the selection before retrying.
+If preparation stopped before publication, recovery restores the previous running state and reports when to review and run the change again. It does not repeat the pre-update backup. After publication it finishes the recorded change. Keep the backup named by the command.
 
-Rollback leaves a service stopped if the host operator deselected it or disabled an extension it needs. **Retry recovery** respects those decisions. Check **Admin → Activity** for the services left stopped and any volumes kept.
+If a live reload failed after the database commit, the new state is still recorded. Repair the problem and recover, or run `openmapx ext disable <id>` when the error offers that option. Restart serve-only API processes to unload old code.
 
 If installed code prevents startup, follow [Safe mode and recovery](./safe-mode.md). Safe mode skips extension code in the API but leaves service containers running. Offline disable requires a running PostGIS service.
 

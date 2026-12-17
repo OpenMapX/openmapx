@@ -70,9 +70,9 @@ describe("cancelable on a live status update", () => {
     },
   };
   const pending = () =>
-    job({ type: "extension.install", status: "running", cancelable: false, result: recovering });
+    job({ type: "integration.reload", status: "running", cancelable: false, result: recovering });
 
-  it("stays false for an extension job pending recovery, as the platform says", () => {
+  it("stays false for a job pending recovery, as the platform says", () => {
     expect(
       reduceJobEvent(pending(), "status", { type: "status", status: "running" })?.cancelable,
     ).toBe(false);
@@ -108,14 +108,8 @@ describe("cancelable on a live status update", () => {
     ).toBe(false);
   });
 
-  it.each([
-    "extension.install",
-    "extension.enable",
-    "extension.disable",
-    "extension.remove",
-    "extension.purge",
-  ] as const)("respects the server's non-cancelable snapshot when %s starts", (type) => {
-    const queued = job({ type, status: "queued", cancelable: false });
+  it("respects the server's non-cancelable snapshot when a reload starts", () => {
+    const queued = job({ type: "integration.reload", status: "queued", cancelable: false });
     expect(
       reduceJobEvent(queued, "status", { type: "status", status: "running" })?.cancelable,
     ).toBe(false);

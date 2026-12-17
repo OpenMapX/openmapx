@@ -157,9 +157,7 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
     ? "services"
     : data.type.startsWith("backup.")
       ? "backups"
-      : data.type.startsWith("extension.")
-        ? "extensions"
-        : "updates";
+      : "updates";
   const originPageLabel = t("originPage", { page: originPageKind });
   const diagnostics =
     result.diagnostics &&

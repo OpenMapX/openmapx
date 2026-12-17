@@ -93,6 +93,36 @@ function mount(onClose = vi.fn()) {
 }
 
 describe("the settings of an installed extension", () => {
+  it("leaves a mixed secret on the host while saving an integration-only edit", async () => {
+    const mixed: AdminExtensionSetting = {
+      key: "mixedToken",
+      secret: true,
+      required: true,
+      generated: false,
+      hasValue: false,
+      targets: [
+        { component: "integration:ingest", key: "TOKEN" },
+        { component: "service:relay", key: "TOKEN" },
+      ],
+    };
+    respond = (_url, init) =>
+      init.method !== "PUT" ? Response.json({ settings: [...SETTINGS, mixed] }) : undefined;
+    mount();
+    expect(
+      await screen.findByText(
+        (_, node) =>
+          node?.tagName === "CODE" &&
+          node.textContent === "openmapx ext settings <id> --set-file <key>=-",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText(/mixedToken/)).toBeNull();
+    const instance = screen.getByLabelText(/instanceId/);
+    await userEvent.clear(instance);
+    await userEvent.type(instance, "new.example.org");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(String(puts()[0]?.init.body)).not.toContain("mixedToken");
+  });
   it("loads the settings, saves only the changed value and closes", async () => {
     const onClose = mount();
     expect(await screen.findByRole("dialog", { name: "Settings of Demo" })).toBeInTheDocument();

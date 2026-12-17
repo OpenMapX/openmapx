@@ -1,6 +1,5 @@
 const JOB_TYPE_ORIGIN_PAGES: Readonly<Record<string, string>> = {
   "backup.": "/admin/system/backups",
-  "extension.": "/admin/extensions",
   "system.update": "/admin/system/updates",
 };
 

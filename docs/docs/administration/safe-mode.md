@@ -23,15 +23,17 @@ Look for **Safe mode** under **Admin → Integrations**. Settings and credential
 
 ## Disable an extension without the API
 
-If the API is healthy, run `openmapx ext disable EXTENSION_ID` on the host and check **Admin → Activity**. If the API is unavailable and PostgreSQL is running, use the offline command below. Replace `EXTENSION_ID` with the installed extension ID. A single extension can contain several integrations, each with a different ID.
+If the API is healthy, run `openmapx ext disable EXTENSION_ID` on the host and wait for the command to finish. If the API is unavailable and PostgreSQL is running, use the offline command below. Replace `EXTENSION_ID` with the installed extension ID. A single extension can contain several integrations, each with a different ID.
 
 ```bash
-openmapx extensions disable EXTENSION_ID --offline
+openmapx ext disable EXTENSION_ID --offline
 ```
 
 The command marks the extension disabled in PostgreSQL and records the change in the audit log. It checks this installation's service records and stops the extension's containers, including newly started services that an interrupted update did not yet record in PostgreSQL. If PostgreSQL is down, recover it first.
 
 If the command reports that services may still be running, check the stack and retry the offline disable. If the records disagree, verify ownership before using `openmapx services stop SERVICE_ID`. If a stop times out, check `openmapx control status` and follow the lease recovery instructions before retrying. A disabled database entry alone does not confirm that the services stopped. Restart a running API with `openmapx services restart api` to unload any integration code still in memory.
+
+Once the API is available, run `openmapx ext recover EXTENSION_ID` to finish applying the disable. Restart each serve-only API process.
 
 ## Leave safe mode
 
