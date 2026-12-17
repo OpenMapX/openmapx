@@ -233,29 +233,37 @@ function relateBox(polygon: CoveragePolygon, box: Wgs84Bounds): CoverageAnswer {
     [west, north],
   ];
   const inside = corners.map((corner) => pointInIsochroneGeometry(corner, geometryOf(polygon)));
-  // The boundary reaches into the box whenever one of its vertices does.
-  const boundaryInBox = [...polygon.outer, ...polygon.exclusions].some((ring) =>
-    ring.some(([lon, lat]) => lon > west && lon < east && lat > south && lat < north),
-  );
-  if (!boundaryInBox && inside.every(Boolean)) {
-    // A diamond-shaped hole can touch all four sides without a vertex strictly inside.
-    if (
-      polygon.exclusions.some(
-        (ring) =>
-          ring.length > 0 &&
-          ring.every(([x, y]) => x >= west && x <= east && y >= south && y <= north),
-      )
-    )
-      return "partial";
-    return corners.every((corner, i) => {
-      const previous = corners.at(i - 1);
-      return previous && legCovered(polygon, previous, corner);
-    })
-      ? "covered"
-      : "partial";
+  if (inside.some(Boolean) && !inside.every(Boolean)) return "partial";
+  // A thin strip can cross the box without containing a corner or placing
+  // a vertex inside. Clip each edge to the open interior so a coincident
+  // edge (e.g. the dateline) alone does not split a covered box.
+  for (const ring of [...polygon.outer, ...polygon.exclusions]) {
+    let a = ring.at(-1);
+    for (const b of ring) {
+      if (a && crossesInterior(a, b, box)) return "partial";
+      a = b;
+    }
   }
-  if (!boundaryInBox && !inside.some(Boolean)) return "not-covered";
-  return "partial";
+  return inside[0] ? "covered" : "not-covered";
+}
+
+function crossesInterior([x, y]: Point, [u, v]: Point, [west, south, east, north]: Wgs84Bounds) {
+  if (
+    Math.max(x, u) <= west ||
+    Math.min(x, u) >= east ||
+    Math.max(y, v) <= south ||
+    Math.min(y, v) >= north
+  )
+    return false;
+  if (x === u || y === v) return true;
+  const left = (west - x) / (u - x),
+    right = (east - x) / (u - x);
+  const bottom = (south - y) / (v - y),
+    top = (north - y) / (v - y);
+  return (
+    Math.max(0, Math.min(left, right), Math.min(bottom, top)) <
+    Math.min(1, Math.max(left, right), Math.max(bottom, top))
+  );
 }
 
 function relatePolygon(polygon: CoveragePolygon, area: CoverageArea): CoverageAnswer {
@@ -277,8 +285,7 @@ function relatePolygon(polygon: CoveragePolygon, area: CoverageArea): CoverageAn
  * Relate a request's area to a provider's coverage: one or more region
  * boundaries. The area is covered when one boundary holds all of it, not
  * covered when it reaches none, and otherwise partial. A box is judged by its
- * corners and by whether a boundary vertex lies inside it; a box with all corners
- * inside must also have all four edges inside.
+ * corners and by whether a boundary reaches into its interior.
  */
 export function relateCoverage(
   coverage: readonly CoveragePolygon[] | undefined,
