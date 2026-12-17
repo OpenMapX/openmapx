@@ -1,9 +1,12 @@
+import { durablePlaceIds } from "@openmapx/core/place-ids";
+
 /** A saved place as the import planner compares it. */
 interface PlacedName {
   name: string;
   lat: number;
   lng: number;
   placeId?: string | null;
+  ids?: Record<string, string> | null;
 }
 
 /** Grid cells are 1e-5° wide, so a duplicate is always in a place's cell or a neighbour. */
@@ -33,9 +36,13 @@ export function planSavedImport<T extends PlacedName>(
     cells.set(key, cell);
   };
   const placeIds = new Set<string>();
+  const keys = (place: PlacedName) =>
+    Object.entries(durablePlaceIds(place.placeId, place.ids)).map(
+      ([scheme, value]) => `${scheme}:${value}`,
+    );
   for (const place of existing) {
     remember(place);
-    if (place.placeId) placeIds.add(place.placeId);
+    for (const id of keys(place)) placeIds.add(id);
   }
   let order = existing.reduce((max, place) => Math.max(max, place.sortOrder), -1);
   const accepted: Array<{ place: T; sortOrder: number }> = [];
@@ -52,9 +59,9 @@ export function planSavedImport<T extends PlacedName>(
         );
       }
     }
-    if (duplicate || (place.placeId && placeIds.has(place.placeId))) continue;
+    if (duplicate || keys(place).some((id) => placeIds.has(id))) continue;
     remember(place);
-    if (place.placeId) placeIds.add(place.placeId);
+    for (const id of keys(place)) placeIds.add(id);
     accepted.push({ place, sortOrder: ++order });
   }
   return { accepted, skippedDuplicates: incoming.length - accepted.length };

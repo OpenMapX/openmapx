@@ -414,6 +414,7 @@ function makePlace(link: ParsedDeepLink["place"]): Place | null {
   return createPlace({
     ...idsFromPrimaryOrCoords(link.id, link.coords),
     name: link.name,
+    ...(link.savedReference ? { savedReference: true } : {}),
     address: link.name,
     coordinates: link.coords,
     category: link.category,
@@ -670,6 +671,7 @@ function restoreNavigation(map: maplibregl.Map | null): boolean {
 function encodePlace(params: URLSearchParams, place: Place): void {
   writePlaceParams(params, {
     id: place.id,
+    savedReference: place.savedReference,
     coordinates: place.coordinates,
     name: place.name,
     category: place.category,

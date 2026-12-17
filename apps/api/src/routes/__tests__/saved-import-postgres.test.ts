@@ -8,7 +8,21 @@ import { buildTestApp } from "../../test/app";
 import { createMigratedPostgresFixture } from "../../test/postgres-fixture";
 import { administrationSdkFetch } from "./helpers/administration-sdk-fetch";
 
+vi.mock("../../integration-host", () => ({
+  getAllIntegrations: () => [
+    {
+      manifest: {
+        dataSources: [
+          { sourceId: "blocked", dataUseClass: "restricted" },
+          { sourceId: "private", redistribution: { sourceData: "no" } },
+          { sourceId: "osm", dataUseClass: "attribution" },
+        ],
+      },
+    },
+  ],
+}));
 const connection = vi.hoisted(() => ({
+  userId: "import-user",
   db: null as unknown as Awaited<ReturnType<typeof createMigratedPostgresFixture>>["db"],
 }));
 vi.mock("../../db/index", () => ({
@@ -18,7 +32,7 @@ vi.mock("../../db/index", () => ({
 }));
 vi.mock("../../utils/require-auth", () => ({
   requireAuthHook: async () => {},
-  getUserId: () => "import-user",
+  getUserId: () => connection.userId,
 }));
 
 const BULK_LIST = "0193e4a0-0000-7000-8000-0000000000d1";
@@ -50,6 +64,137 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
     const send = (target: unknown, places: object[] = [point]) =>
       app.inject({ method: "POST", url: "/api/saved/lists/import", payload: { target, places } });
 
+    it("matches either durable ID, exports saved and labelled identities and erases them with their owner", async () => {
+      const userId = "reference-owner";
+      await fixture.db
+        .insert(user)
+        .values({ id: userId, name: "Owner", email: "owner@example.test" });
+      connection.userId = userId;
+      try {
+        const ids = { osm: "node:7", overture: "gers-7" };
+        const restaurant = { ...point, placeId: "overture:gers-7", ids, address: "Market 1" };
+        const { listId } = (await send({ name: "Dinner" }, [restaurant])).json();
+        const check = async (placeId: string, keys?: Record<string, string>) => {
+          const query = new URLSearchParams({ placeId });
+          if (keys) query.set("ids", JSON.stringify(keys));
+          const response = await app.inject({ method: "GET", url: `/api/saved/check?${query}` });
+          expect(response.statusCode).toBe(200);
+          return response.json().listIds;
+        };
+        expect(await check("osm:node:7")).toEqual([listId]);
+        expect(await check("osm:node:8")).toEqual([]);
+        expect(
+          (
+            await send({ listId }, [{ ...point, name: "New name", placeId: "osm:node:7", lat: 53 }])
+          ).json(),
+        ).toMatchObject({ skippedDuplicates: 1 });
+        const add = (payload: object) =>
+          app.inject({ method: "POST", url: `/api/saved/lists/${listId}/places`, payload });
+        expect((await add({ ...point, placeId: "osm:node:8" })).statusCode).toBe(200);
+        expect(await check("overture:gers-8", { osm: "node:8" })).toEqual([listId]);
+        expect(await check("overture:gers-9", { osm: "node:9" })).toEqual([]);
+        const places = (
+          await app.inject({ method: "GET", url: `/api/saved/lists/${listId}/places` })
+        ).json().places;
+        expect(places).toContainEqual(expect.objectContaining(restaurant));
+        const label = await app.inject({
+          method: "PUT",
+          url: "/api/saved/labels/Lunch",
+          payload: restaurant,
+        });
+        expect(label.statusCode).toBe(200);
+        expect(
+          (await app.inject({ method: "GET", url: "/api/saved/labels" })).json().labels,
+        ).toMatchObject([{ ...restaurant, label: "Lunch" }]);
+        const { streamOpenMapxRegistrationRecords } = await import(
+          "../../privacy/openmapx-collectors"
+        );
+        for (const kind of ["saved-places", "labeled-places"]) {
+          const exported = [];
+          for await (const row of streamOpenMapxRegistrationRecords(kind, {
+            userId,
+            cutoffAt: new Date(Date.now() + 60000),
+            database: fixture.db,
+          }))
+            exported.push(row.data);
+          expect(exported).toContainEqual(
+            expect.objectContaining({ ids, placeId: restaurant.placeId }),
+          );
+        }
+        await fixture.db.delete(user).where(eq(user.id, userId));
+        expect(
+          await fixture.db.select().from(savedPlace).where(eq(savedPlace.listId, listId)),
+        ).toEqual([]);
+        expect(
+          await fixture.db.select().from(labeledPlace).where(eq(labeledPlace.userId, userId)),
+        ).toEqual([]);
+      } finally {
+        connection.userId = "import-user";
+      }
+    });
+    it("keeps coordinates, primary ID and personal annotations when a source forbids capture", async () => {
+      const userId = "restricted-owner";
+      await fixture.db
+        .insert(user)
+        .values({ id: userId, name: "Owner", email: "restricted@example.test" });
+      connection.userId = userId;
+      try {
+        const restricted = {
+          ...point,
+          address: "High Street",
+          placeId: "osm:node:42",
+          ids: { osm: "node:42", overture: "gers" },
+          fieldContributors: { name: [{ sourceId: "blocked", name: "Provider" }] },
+        };
+        const { listId } = (
+          await send({ name: "Trip" }, [{ ...restricted, note: "Dinner" }])
+        ).json();
+        const url = `/api/saved/lists/${listId}/places`;
+        const result = await app.inject({
+          method: "POST",
+          url,
+          payload: { ...restricted, placeId: "private:2", fieldContributors },
+        });
+        expect(result.json()).toMatchObject({ name: "", address: null, placeId: "private:2" });
+        const rows = (await app.inject({ method: "GET", url })).json().places;
+        expect(rows).toHaveLength(2);
+        for (const row of rows)
+          expect(row).toMatchObject({
+            lat: 52,
+            lng: 13,
+            name: "",
+            address: null,
+            ids: null,
+            fieldContributors: null,
+          });
+        expect(rows).toContainEqual(
+          expect.objectContaining({ note: "Dinner", placeId: "osm:node:42" }),
+        );
+        expect(
+          (
+            await app.inject({
+              method: "PUT",
+              url: "/api/saved/labels/Dinner",
+              payload: restricted,
+            })
+          ).statusCode,
+        ).toBe(200);
+        expect(
+          (await app.inject({ method: "GET", url: "/api/saved/labels" })).json().labels,
+        ).toMatchObject([
+          {
+            label: "Dinner",
+            placeId: "osm:node:42",
+            name: "",
+            address: null,
+            ids: null,
+            fieldContributors: null,
+          },
+        ]);
+      } finally {
+        connection.userId = "import-user";
+      }
+    });
     it("suffixes concurrent new-list imports and serializes duplicate membership", async () => {
       const responses = await Promise.all([send({ name: "Trip" }), send({ name: "Trip" })]);
       expect(responses.map((r) => r.statusCode)).toEqual([200, 200]);

@@ -7,6 +7,7 @@ export interface PlaceDetailsRequestInput {
   coordinates?: LngLat;
   name?: string;
   lang?: string;
+  savedReference?: boolean;
   hasAddress?: boolean;
 }
 
@@ -16,6 +17,7 @@ export interface PlaceDetailsIdentity {
   lat: number | null;
   name: string | null;
   lang: string | null;
+  savedReference?: boolean;
   hasAddress: boolean;
 }
 
@@ -46,6 +48,7 @@ export function buildPlaceDetailsRequest(input: PlaceDetailsRequestInput): Place
   const hasAddress = input.hasAddress ?? false;
   const identity: PlaceDetailsIdentity = {
     id: input.id,
+    ...(input.savedReference ? { savedReference: true } : {}),
     lng: coordinatesValid ? lng : null,
     lat: coordinatesValid ? lat : null,
     name,
@@ -59,6 +62,7 @@ export function buildPlaceDetailsRequest(input: PlaceDetailsRequestInput): Place
   }
   if (name) params.name = name;
   if (requestedLang) params.lang = requestedLang;
+  if (input.savedReference) params.savedReference = "1";
   if (hasAddress) params.hasAddress = "1";
   return { identity, params };
 }

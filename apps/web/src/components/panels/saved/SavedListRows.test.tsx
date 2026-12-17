@@ -258,34 +258,22 @@ describe("saved result rows", () => {
     }
   });
 
-  it("uses the card's reverse-geocoding cache for coordinate identities", async () => {
-    getMock.mockResolvedValue({
-      address: "Public coordinate address",
-      contributors: [{ sourceId: "reverse", name: "Reverse supplier" }],
-    });
+  it("keeps a saved coordinate pin on its stored point without asking for a nearby address", async () => {
     const place = { ...saved("coordinate", "coordinate:8,51"), address: null };
     const view = setup([place]);
     show();
-    await waitFor(() => expect(screen.getByText("Public coordinate address")).toBeInTheDocument());
-    expect(apiClient.get).toHaveBeenCalledTimes(1);
-    expect(apiClient.get).toHaveBeenCalledWith(
-      "/api/integrations/geocoding/geocode/reverse",
-      { lat: "51", lng: "8" },
-      expect.any(Object),
-    );
-    expect(screen.getByText("Reverse supplier")).toBeInTheDocument();
-    expect(document.querySelector("img")).toBeNull();
+    expect(screen.getByText(place.name)).toBeInTheDocument();
     function CoordinateCard() {
       const { place: merged } = useMergedPlace(savedPlaceToPlace(place));
-      return <span>{merged?.address}</span>;
+      return <span>{merged?.name}</span>;
     }
     view.rerender(
       <QueryClientProvider client={view.client}>
         <CoordinateCard />
       </QueryClientProvider>,
     );
-    expect(screen.getByText("Public coordinate address")).toBeInTheDocument();
-    expect(apiClient.get).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(place.name)).toBeInTheDocument();
+    expect(apiClient.get).not.toHaveBeenCalled();
   });
 
   it("limits concurrent details to three and reuses the place-card query cache", async () => {
@@ -315,6 +303,7 @@ describe("saved result rows", () => {
         place.name,
         undefined,
         Boolean(place.address),
+        place.savedReference,
       );
       return <span>{query.data?.photos?.[0]?.author}</span>;
     }
@@ -324,6 +313,7 @@ describe("saved result rows", () => {
       </QueryClientProvider>,
     );
     expect(screen.getByText("Public photographer")).toBeInTheDocument();
-    expect(apiClient.get).toHaveBeenCalledTimes(8);
+    // Show the cached card immediately and check that its publication still exists.
+    expect(apiClient.get).toHaveBeenCalledTimes(9);
   });
 });

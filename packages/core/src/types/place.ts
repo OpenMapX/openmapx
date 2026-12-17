@@ -125,6 +125,8 @@ export interface PlaceReviewLink {
 export type PlaceIds = Ids;
 
 export interface Place extends Identified, ContributingRecord {
+  /** Opened from a stored snapshot. Never resolve by proximity. */
+  savedReference?: boolean;
   /** Captured suppliers of individually displayed fields. */
   fieldContributors?: FieldContributors;
   name: string;

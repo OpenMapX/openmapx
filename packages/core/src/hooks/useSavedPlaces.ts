@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import * as sdk from "../api/saved-sdk";
 import { sessionOwner } from "../auth/sessionOwner";
 import { useSession } from "../auth/useSession";
+import { durablePlaceIds } from "../types/placeIds";
 import { expectedOwner, personalWrite } from "./personalWrite";
 
 export type { ImportPlacesInput, ImportPlacesResult } from "../api/contracts/saved";
@@ -63,13 +64,28 @@ export function useLabeledPlaces() {
   });
 }
 
-export function useIsSaved(placeId: string | null) {
+export function savedCheckKey(
+  owner: ReturnType<typeof useSavedOwner>,
+  placeId: string | null,
+  ids?: Record<string, string>,
+) {
+  const keys = durablePlaceIds(placeId, ids);
+  return ["savedCheck", owner, placeId, ...(Object.keys(keys).length > 1 ? [keys] : [])] as const;
+}
+export function useIsSaved(placeId: string | null, ids?: Record<string, string>) {
   const owner = useSavedOwner();
+  const queryKey = savedCheckKey(owner, placeId, ids);
   return useQuery({
-    queryKey: ["savedCheck", owner, placeId],
+    queryKey,
     queryFn: ({ signal }) =>
       sdk
-        .checkSavedPlace({ placeId: placeId ?? "" }, { ...expectedOwner(owner), signal })
+        .checkSavedPlace(
+          {
+            placeId: placeId ?? "",
+            ...(queryKey[3] ? { ids: JSON.stringify(queryKey[3]) } : {}),
+          },
+          { ...expectedOwner(owner), signal },
+        )
         .then(sdk.unwrapSavedResponse)
         .then((r) => r.listIds),
     enabled: typeof owner === "string" && placeId !== null,

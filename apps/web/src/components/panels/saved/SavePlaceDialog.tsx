@@ -14,9 +14,10 @@ import type { Place } from "@openmapx/core";
 import {
   CALLER_SHOWS_ERRORS,
   expectedOwner,
-  persistablePlaceId,
+  matchesSavedPlace,
+  savedCheckKey,
+  savedPlaceIds,
   savedPlaceKey,
-  savedRowKey,
   useCreateList,
   useIsSaved,
   useRemovePlace,
@@ -51,7 +52,7 @@ export function SavePlaceDialog({ open, onClose, place }: Props) {
   const { data: lists, isLoading: listsLoading } = useSavedLists();
   // Session-local places store no id; they are matched by their coordinates.
   const placeKey = savedPlaceKey(place);
-  const { data: savedInListIds } = useIsSaved(open ? placeKey : null);
+  const { data: savedInListIds } = useIsSaved(open ? placeKey : null, place.ids);
 
   const savePlaceMutation = useSavePlace(CALLER_SHOWS_ERRORS);
   const removePlaceMutation = useRemovePlace(CALLER_SHOWS_ERRORS);
@@ -141,7 +142,7 @@ export function SavePlaceDialog({ open, onClose, place }: Props) {
                   address: capturedPlace.address || null,
                   lat: capturedPlace.coordinates[1],
                   lng: capturedPlace.coordinates[0],
-                  placeId: persistablePlaceId(capturedPlace.id),
+                  ...savedPlaceIds(capturedPlace),
                   fieldContributors: captureSavedPlaceContributors(capturedPlace),
                 });
                 current.savedId = saved.id;
@@ -152,7 +153,7 @@ export function SavePlaceDialog({ open, onClose, place }: Props) {
                     await listSavedListPlaces(listId, expectedOwner(owner)),
                   );
                   current.savedId =
-                    response.places.find((p) => savedRowKey(p) === capturedKey)?.id ?? null;
+                    response.places.find((p) => matchesSavedPlace(capturedPlace, p))?.id ?? null;
                   if (!current.savedId) {
                     current.present = false;
                     continue;
@@ -167,16 +168,19 @@ export function SavePlaceDialog({ open, onClose, place }: Props) {
             }
             // Discard any membership response captured between the serialized writes.
             await queryClient.cancelQueries({
-              queryKey: ["savedCheck", owner, capturedKey],
+              queryKey: savedCheckKey(owner, capturedKey, capturedPlace.ids),
               exact: true,
             });
             if (current.present !== current.desired) continue;
-            queryClient.setQueryData<string[]>(["savedCheck", owner, capturedKey], (previous) => {
-              const next = new Set(previous ?? []);
-              if (current.present) next.add(listId);
-              else next.delete(listId);
-              return [...next];
-            });
+            queryClient.setQueryData<string[]>(
+              savedCheckKey(owner, capturedKey, capturedPlace.ids),
+              (previous) => {
+                const next = new Set(previous ?? []);
+                if (current.present) next.add(listId);
+                else next.delete(listId);
+                return [...next];
+              },
+            );
             // Retire intent explicitly: structural sharing can suppress the
             // membership effect when the final server result is unchanged.
             operations.current.delete(key);
@@ -190,7 +194,7 @@ export function SavePlaceDialog({ open, onClose, place }: Props) {
         } finally {
           current.running = false;
           void queryClient.invalidateQueries({
-            queryKey: ["savedCheck", owner, capturedKey],
+            queryKey: savedCheckKey(owner, capturedKey, capturedPlace.ids),
             exact: true,
           });
         }

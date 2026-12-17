@@ -1367,6 +1367,7 @@
     "opensOnAt": "Öffnet {day} um {time}"
   },
   "place": {
+    "liveDetailsUnavailable": "Aktuelle Details sind nicht verfügbar.",
     "overview": "Übersicht",
     "reviews": "Bewertungen",
     "ratedReviews": "Bewertungen mit Sternen",

@@ -14,6 +14,10 @@ In **Saved → Lists**, choose **Favorites**, **Want to go**, **Starred places**
 
 Choose **Add a label** on the place's **Overview** tab to set **Home**, **Work** or another label. Find these under **Saved → Labeled** and near the top of [search](./search.md). A new label replaces the old one only when the change succeeds.
 
+OpenMapX recognizes a saved place across providers when their records share an identifier. For example, an Overture restaurant with the same OpenStreetMap ID as your saved restaurant shows as saved. A nearby branch with a different ID stays separate. Pins without a provider ID match by their coordinates.
+
+Lists and labels keep the place name, address, coordinates, identifiers and source credits so you can [reopen the place](./places.md) even if live details disappear. If a source declares its data restricted or forbids redistribution, OpenMapX keeps only the place ID, coordinates and your own label or note.
+
 Offline, the browser may display the last saved copy while checking your session. After the check, only the signed-in account can use its copy. A confirmed sign-out removes it. Reconnect before retrying failed edits.
 
 ## Importing places
@@ -59,7 +63,7 @@ Links can be given an optional expiry (Never, 1, 7, or 30 days), **reset** (the 
 
 Each account can hold 100 share links, including expired links until deleted. Snapshot lists support at most 1,000 places. Live list reads also return at most 1,000 entries, so use smaller lists when sharing a large collection.
 
-Anyone with the URL can read the shared content. The page omits account identity and asks search engines not to index it; that does not prevent recipients from copying or forwarding it. Place names, notes, addresses, and locations can still identify you. Review them before creating a link.
+Anyone with the URL can read the shared content. The page omits account identity and asks search engines not to index it; that does not prevent recipients from copying or forwarding it. Shared places include their provider identifiers and credits when available. Place names, notes, addresses and locations can still identify you. Review them before creating a link.
 
 The database stores a hash of the bearer token, while the list or snapshot content remains readable to the server. A revoked link cannot retract copies a recipient already saved.
 

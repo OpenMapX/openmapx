@@ -163,3 +163,33 @@ it("does not snap elsewhere when the directly referenced OSM object is unavailab
   view.unmount();
   client.clear();
 });
+
+it.each(["overture", "fuel"])(
+  "keeps the credited saved snapshot when %s can no longer resolve it",
+  async (primaryScheme) => {
+    useDataSourceStore.getState().clearSelection();
+    const credit = { sourceId: primaryScheme, name: "Original supplier" };
+    const snapshot: Place = {
+      id: `${primaryScheme}:1`,
+      primaryScheme,
+      ids: { [primaryScheme]: "1", osm: "node/1" },
+      name: "Cafe",
+      address: "Main Street 1",
+      coordinates: [6, 51],
+      savedReference: true,
+      fieldContributors: { name: [credit], address: [credit] },
+      contributors: [credit],
+    };
+    const get = vi.spyOn(apiClient, "get").mockRejectedValue(new Error("No matching record"));
+    const client = createTestQueryClient();
+    const view = renderHook(() => useMergedPlace(snapshot), {
+      wrapper: createQueryWrapper(client),
+    });
+    await waitFor(() => expect(view.result.current.place?.liveDetailsUnavailable).toBe(true));
+    expect(view.result.current.place).toMatchObject(snapshot);
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(get.mock.calls[0]?.[1]).toMatchObject({ savedReference: "1" });
+    view.unmount();
+    client.clear();
+  },
+);

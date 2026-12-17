@@ -4,9 +4,12 @@ import { makeId, parseId } from "../identified";
 import {
   coordinateId,
   coordinateIdPosition,
+  createPlace,
   isPersistablePlaceId,
+  matchesSavedPlace,
   persistablePlaceId,
   SESSION_LOCAL_PLACE_ID_SCHEMES,
+  savedPlaceIds,
   savedPlaceKey,
   savedRowKey,
 } from "../placeIds";
@@ -35,6 +38,27 @@ describe("place id grammar", () => {
 });
 
 describe("saved place keys", () => {
+  it("matches either shared identity, but not another branch at the same address", () => {
+    const ids = { overture: "gers", osm: "node/1" };
+    const place = createPlace({
+      ids,
+      primaryScheme: "overture",
+      coordinates: [6, 51],
+      name: "Cafe",
+      address: "Main Street",
+    });
+    const row = { placeId: "osm:node/1", lat: 51, lng: 6 };
+    expect(matchesSavedPlace(place, row)).toBe(true);
+    expect(matchesSavedPlace(place, { ...row, placeId: "osm:node/2" })).toBe(false);
+    expect(matchesSavedPlace(place, { ...row, placeId: null })).toBe(false);
+    expect(
+      matchesSavedPlace(place, { ...row, placeId: "provider:1", ids: { overture: "gers" } }),
+    ).toBe(true);
+    expect(
+      savedPlaceIds({ ...place, ids: { ...ids, saved: "private", overture: "wrong" } }),
+    ).toEqual({ placeId: "overture:gers", ids });
+    expect(savedPlaceKey({ ...place, id: "label:row" })).toBe("overture:gers");
+  });
   it("match a durable place by its id and a session-local one by its position", () => {
     expect(savedPlaceKey({ id: "osm:node/1", coordinates: [13.4, 52.5] })).toBe("osm:node/1");
     for (const scheme of SESSION_LOCAL_PLACE_ID_SCHEMES)

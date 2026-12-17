@@ -62,6 +62,7 @@ export interface LabeledPointDeepLink {
 }
 
 export interface DeepLinkPlace {
+  savedReference?: boolean;
   id: string;
   coords: LngLat;
   name: string;
@@ -184,6 +185,7 @@ export function formatCameraParam(camera: CameraDeepLink): string {
 }
 
 export interface LocationShareTarget {
+  savedReference?: boolean;
   id: string;
   coordinates: LngLat;
   name: string;
@@ -211,6 +213,7 @@ export function writePlaceParams(
 ): void {
   params.set(P.place, place.id);
   params.set(P.placeLocation, formatLngLat(place.coordinates));
+  if (place.savedReference) params.set(P.savedReference, "1");
   if (place.name) params.set(P.placeName, place.name);
   if (place.category) params.set(P.placeCategory, place.category);
   if (place.rawCategory) params.set(P.placeRawCategory, place.rawCategory);
@@ -498,6 +501,7 @@ export function parseDeepLinkSearch(search: string | URLSearchParams): ParsedDee
     placeId && placeCoords
       ? {
           id: placeId,
+          ...(params.get(P.savedReference) === "1" ? { savedReference: true } : {}),
           coords: placeCoords,
           name: params.get(P.placeName) ?? "",
           category: params.get(P.placeCategory) ?? undefined,

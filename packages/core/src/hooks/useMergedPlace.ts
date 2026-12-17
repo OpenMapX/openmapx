@@ -31,6 +31,7 @@ import { useReverseGeocoding } from "./useReverseGeocoding";
 /** Display-only enrichment; these derived fields are not part of the place API. */
 export interface MergedPlace extends Place {
   addressLocality?: string;
+  liveDetailsUnavailable?: boolean;
 }
 
 /**
@@ -310,7 +311,11 @@ export function useMergedPlace(selectedPlace: Place | null): {
     ? directPlaceDetailsId(selectedPlace, isDataSourcePlace)
     : null;
 
-  const { data: nominatimDetails, isLoading: nominatimLoading } = usePlaceDetails(
+  const {
+    data: resolved,
+    isLoading: nominatimLoading,
+    isError,
+  } = usePlaceDetails(
     placeDetailsId,
     selectedPlace?.coordinates,
     selectedPlace?.name,
@@ -318,7 +323,9 @@ export function useMergedPlace(selectedPlace: Place | null): {
     // Skip the server's Nominatim/Overpass address fallback when the client
     // already has one (data-source bridges populate address from the provider).
     Boolean(selectedPlace?.address),
+    selectedPlace?.savedReference,
   );
+  const nominatimDetails = selectedPlace?.savedReference && isError ? undefined : resolved;
 
   const isVehicle = selectedPlace ? isMovingDataSourcePlace(selectedPlace) : false;
   const addressForReverse = selectedPlace
@@ -328,12 +335,13 @@ export function useMergedPlace(selectedPlace: Place | null): {
   const cityForReverse =
     selectedPlace?.city || (!conflictingOsmIds ? nominatimDetails?.city : undefined);
   const needsReverseGeo =
-    isCoordinatePlace ||
-    (isDataSourcePlace &&
-      (isVehicle ||
-        !addressForReverse ||
-        !hasUsablePlaceAddress(addressForReverse, { allowReverse: true }) ||
-        !cityForReverse?.trim()));
+    !selectedPlace?.savedReference &&
+    (isCoordinatePlace ||
+      (isDataSourcePlace &&
+        (isVehicle ||
+          !addressForReverse ||
+          !hasUsablePlaceAddress(addressForReverse, { allowReverse: true }) ||
+          !cityForReverse?.trim())));
   const { data: reverseGeo } = useReverseGeocoding(
     needsReverseGeo ? (selectedPlace?.coordinates ?? null) : null,
   );
@@ -342,7 +350,8 @@ export function useMergedPlace(selectedPlace: Place | null): {
   // so the matching hook can resolve the data source even when the original
   // selectedPlace has no category info (e.g. from a share link).
   const placeForMatch = (() => {
-    if (!selectedPlace || selectedPlace.dataSourceDetail) return null;
+    if (!selectedPlace || selectedPlace.savedReference || selectedPlace.dataSourceDetail)
+      return null;
     if (nominatimDetails?.osmTags || nominatimDetails?.rawCategory) {
       return {
         ...selectedPlace,
@@ -366,6 +375,11 @@ export function useMergedPlace(selectedPlace: Place | null): {
     matchedDetail,
     isDataSourcePlace,
   );
+
+  if (selectedPlace.savedReference) {
+    place.savedReference = true;
+    place.liveDetailsUnavailable = !nominatimDetails && !nominatimLoading;
+  }
 
   // Keep the computed verdict with the exact raw schedule that won merging.
   // A matched data source's route evaluates its own hours; hours no candidate

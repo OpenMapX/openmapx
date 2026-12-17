@@ -1,14 +1,15 @@
-import type { SavedConflictCode } from "@openmapx/core/api-contracts";
-import { coordinateIdPosition, savedRowKey } from "@openmapx/core/place-ids";
+import {
+  type CreateSavedPlaceInput,
+  type SavedConflictCode,
+  savedIdsSchema,
+} from "@openmapx/core/api-contracts";
+import { coordinateIdPosition, durablePlaceIds, savedRowKey } from "@openmapx/core/place-ids";
 import {
   isSystemSavedList,
   MAX_SAVED_LISTS_PER_USER,
   MAX_SAVED_PLACES_PER_USER,
 } from "@openmapx/core/saved-lists";
-import {
-  parseSavedPlaceContributors,
-  SAVED_PLACE_FIELDS,
-} from "@openmapx/core/saved-place-contributors";
+import { SAVED_PLACE_FIELDS } from "@openmapx/core/saved-place-contributors";
 import {
   EXPORT_CONTENT_TYPE,
   EXPORT_EXTENSION,
@@ -18,7 +19,7 @@ import {
   placesToGpx,
   placesToKml,
 } from "@openmapx/core/saved-place-export";
-import { and, between, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, between, eq, isNull, ne, or, sql } from "drizzle-orm";
 import type { FastifyPluginAsync } from "fastify";
 import { db } from "../db/index";
 import {
@@ -34,6 +35,43 @@ import { getUserId, requireAuthHook } from "../utils/require-auth";
 import { declareRouteAuth } from "../utils/route-auth";
 import { registerSavedImportRoute, registerSavedRoute } from "./saved-contract";
 
+/** Consult the server's declarations, including runtime data sources. A client
+ * cannot loosen a source's restrictions by changing the licence on a receipt. */
+async function restrictedSources() {
+  const { getAllIntegrations } = await import("../integration-host");
+  return new Set(
+    getAllIntegrations().flatMap(({ manifest }) =>
+      (manifest.dataSources ?? [])
+        .filter(
+          (source) =>
+            source.dataUseClass === "restricted" || source.redistribution?.sourceData === "no",
+        )
+        .map((source) => source.sourceId),
+    ),
+  );
+}
+
+function capturePlace(
+  place: Pick<CreateSavedPlaceInput, "name" | "address" | "placeId" | "ids" | "fieldContributors">,
+  restricted: ReadonlySet<string>,
+) {
+  const ids = durablePlaceIds(place.placeId, place.ids);
+  const primary = Object.keys(ids)[0];
+  if (primary) place.placeId ??= `${primary}:${ids[primary]}`;
+  if (
+    Object.keys(ids).some((id) => restricted.has(id)) ||
+    Object.values(place.fieldContributors ?? {}).some((receipts) =>
+      receipts.some((receipt) => restricted.has(receipt.sourceId)),
+    )
+  ) {
+    // Both tables require a name. Display the user's label or the position instead.
+    place.name = "";
+    delete place.address;
+    delete place.fieldContributors;
+    delete place.ids;
+  } else if (place.ids) place.ids = ids;
+}
+
 /** A saved place as its owner reads it; the storage format stays internal. */
 function savedPlaceColumns() {
   return {
@@ -44,6 +82,7 @@ function savedPlaceColumns() {
     lat: savedPlace.lat,
     lng: savedPlace.lng,
     placeId: savedPlace.placeId,
+    ids: savedPlace.ids,
     fieldContributors: savedPlace.fieldContributors,
     note: savedPlace.note,
     sortOrder: savedPlace.sortOrder,
@@ -241,13 +280,8 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
           .status(400)
           .send({ error: "Specify exactly one listId or non-reserved list name" });
       }
-      for (const place of places) {
-        if (place.fieldContributors === undefined) continue;
-        const captured = parseSavedPlaceContributors(place.fieldContributors);
-        if (captured === undefined)
-          return reply.status(400).send({ error: "Invalid fieldContributors" });
-        place.fieldContributors = captured;
-      }
+      const restricted = await restrictedSources();
+      for (const place of places) capturePlace(place, restricted);
       const result = await db
         .transaction(async (tx) => {
           await lockSavedQuota(tx, userId);
@@ -287,6 +321,7 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
               lat: savedPlace.lat,
               lng: savedPlace.lng,
               placeId: savedPlace.placeId,
+              ids: savedPlace.ids,
               sortOrder: savedPlace.sortOrder,
             })
             .from(savedPlace)
@@ -495,12 +530,8 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
       return reply.status(400).send({ error: "name, lat, and lng are required" });
     }
 
-    const captured =
-      body.fieldContributors === undefined
-        ? undefined
-        : parseSavedPlaceContributors(body.fieldContributors);
-    if (body.fieldContributors !== undefined && captured === undefined)
-      return reply.status(400).send({ error: "Invalid fieldContributors" });
+    capturePlace(body, await restrictedSources());
+    const captured = body.fieldContributors;
     const outcome = await db.transaction(async (tx) => {
       await lockSavedQuota(tx, userId);
       const list = await tx
@@ -521,6 +552,7 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
           lat: body.lat,
           lng: body.lng,
           placeId: body.placeId ?? null,
+          ids: body.ids ?? null,
           ...fieldContributorsColumns(captured),
           note: body.note ?? null,
         })
@@ -539,6 +571,7 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
       lat: body.lat,
       lng: body.lng,
       placeId: body.placeId ?? null,
+      ...(body.ids ? { ids: body.ids } : {}),
       note: body.note ?? null,
       ...(captured === undefined ? {} : { fieldContributors: captured }),
     };
@@ -636,6 +669,7 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
         lat: labeledPlace.lat,
         lng: labeledPlace.lng,
         placeId: labeledPlace.placeId,
+        ids: labeledPlace.ids,
         fieldContributors: labeledPlace.fieldContributors,
       })
       .from(labeledPlace)
@@ -651,18 +685,15 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
     if (!label) return reply.status(400).send({ error: "Label must not be blank" });
     const body = req.body;
 
-    const captured =
-      body.fieldContributors === undefined
-        ? undefined
-        : parseSavedPlaceContributors(body.fieldContributors);
-    if (body.fieldContributors !== undefined && captured === undefined)
-      return reply.status(400).send({ error: "Invalid fieldContributors" });
+    capturePlace(body, await restrictedSources());
+    const captured = body.fieldContributors;
     const fields = {
       name: body.name,
       address: body.address ?? null,
       lat: body.lat,
       lng: body.lng,
       placeId: body.placeId ?? null,
+      ids: body.ids ?? null,
       ...fieldContributorsColumns(captured),
       icon: body.icon ?? null,
     };
@@ -742,6 +773,16 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
     // A session-local place stores no id: its rows are those without one at
     // the same coordinates, compared exactly as the client's coordinate id.
     const position = coordinateIdPosition(placeId);
+    let ids = durablePlaceIds(placeId);
+    if (req.query.ids !== undefined) {
+      try {
+        if (position)
+          return reply.status(400).send({ error: "Coordinates cannot include durable IDs" });
+        ids = durablePlaceIds(placeId, savedIdsSchema.parse(JSON.parse(req.query.ids)));
+      } catch {
+        return reply.status(400).send({ error: "Invalid saved place ids" });
+      }
+    }
     const rows = position
       ? (
           await db
@@ -761,7 +802,17 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
           .select({ listId: savedPlace.listId })
           .from(savedPlace)
           .innerJoin(savedList, eq(savedPlace.listId, savedList.id))
-          .where(and(eq(savedPlace.placeId, placeId), eq(savedList.userId, userId)));
+          .where(
+            and(
+              eq(savedList.userId, userId),
+              or(
+                ...Object.entries(ids).flatMap(([scheme, value]) => [
+                  eq(savedPlace.placeId, `${scheme}:${value}`),
+                  sql`${savedPlace.ids} @> ${JSON.stringify({ [scheme]: value })}::jsonb`,
+                ]),
+              ),
+            ),
+          );
 
     return { listIds: [...new Set(rows.map((r) => r.listId))] };
   });

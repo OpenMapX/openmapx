@@ -4,6 +4,7 @@ import { routeJsonSchema } from "../schema";
 import {
   savedCreateListSchema,
   savedFieldContributorsSchema,
+  savedIdsSchema,
   savedImportSchema,
   savedLabelWrittenSchema,
   savedListCreatedSchema,
@@ -14,6 +15,23 @@ import {
 } from "./saved";
 
 describe("canonical saved wire shapes", () => {
+  it("accepts at most sixteen durable identities with bounded scheme:value pairs", () => {
+    const ids = Object.fromEntries(
+      Array.from({ length: 16 }, (_, i) => [`provider${i}`, "record"]),
+    );
+    expect(savedIdsSchema.parse(ids)).toEqual(ids);
+    for (const invalid of [
+      { ...ids, osm: "1" },
+      { osm: "x".repeat(197) },
+      { "bad:key": "1" },
+      { saved: "1" },
+      { label: "1" },
+      { coordinate: "1" },
+      { "style-poi": "1" },
+    ]) {
+      expect(savedIdsSchema.safeParse(invalid).success).toBe(false);
+    }
+  });
   it("distinguishes creation receipts and acknowledgements from complete list records", () => {
     const created = {
       id: "0193e4a0-0000-7000-8000-000000000001",

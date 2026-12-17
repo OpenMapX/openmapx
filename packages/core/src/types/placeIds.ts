@@ -35,6 +35,42 @@ export function isPersistablePlaceId(id: string): boolean {
   );
 }
 
+/** Bound both saved JSON and the membership query. The primary always wins. */
+export const MAX_SAVED_PLACE_IDS = 16;
+
+export function durablePlaceIds(id: string | null | undefined, ids?: PlaceIds | null): PlaceIds {
+  const primary = idsFromPrimary(persistablePlaceId(id));
+  const result = new Map(Object.entries(primary?.ids ?? {}));
+  for (const [scheme, value] of Object.entries(ids ?? {})) {
+    if (result.size >= MAX_SAVED_PLACE_IDS) break;
+    if (
+      !result.has(scheme) &&
+      ID_SCHEME_PATTERN.test(scheme) &&
+      isPersistablePlaceId(`${scheme}:${value}`)
+    )
+      result.set(scheme, value);
+  }
+  return Object.fromEntries(result);
+}
+
+export function savedPlaceIds(place: Pick<Place, "id"> & { ids?: PlaceIds }) {
+  const ids = durablePlaceIds(place.id, place.ids);
+  const first = Object.keys(ids)[0];
+  return { placeId: first ? makeId(first, ids) : null, ...(first ? { ids } : {}) };
+}
+
+/** Any shared durable identity is sufficient. Only unidentified pins compare by position. */
+export function matchesSavedPlace(
+  place: Place,
+  row: { placeId: string | null; ids?: PlaceIds | null; lat: number; lng: number },
+) {
+  const ids = durablePlaceIds(place.id, place.ids);
+  const stored = durablePlaceIds(row.placeId, row.ids);
+  return Object.keys(ids).length || Object.keys(stored).length
+    ? Object.entries(ids).some(([scheme, value]) => stored[scheme] === value)
+    : savedRowKey(row) === savedPlaceKey(place);
+}
+
 /** The id to store for a place: its own when durable, otherwise none. */
 export function persistablePlaceId(id: string | null | undefined): string | null {
   return id && isPersistablePlaceId(id) ? id : null;
@@ -50,9 +86,10 @@ export function persistablePlaceId(id: string | null | undefined): string | null
  */
 export function savedPlaceKey(place: {
   id: string;
+  ids?: PlaceIds;
   coordinates: readonly [number, number];
 }): string {
-  return persistablePlaceId(place.id) ?? `coordinate:${coordinateId(place.coordinates)}`;
+  return savedPlaceIds(place).placeId ?? `coordinate:${coordinateId(place.coordinates)}`;
 }
 
 /** The position a `coordinate:` id names, or null for any other id. */

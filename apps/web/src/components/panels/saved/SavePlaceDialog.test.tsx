@@ -500,7 +500,7 @@ describe("saved-place failure and creation reconciliation", () => {
       "0193e4a0-0000-7000-8000-000000000001",
     ]);
     expect(screen.getByRole("checkbox")).toBeChecked();
-    expect(fixture.rows).toEqual([row]);
+    expect(fixture.rows).toEqual([{ ...row, ids: place.ids }]);
     await reopen(fixture);
     await waitFor(() => expect(screen.getByRole("checkbox")).toBeChecked());
   });

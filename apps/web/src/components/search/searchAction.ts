@@ -21,6 +21,7 @@ import {
   contributorsForRecords,
 } from "@openmapx/mobility-core/contributors";
 import type { TransitStop } from "@openmapx/mobility-core/transit";
+import { savedPlaceToPlace } from "@/lib/openSavedPlace";
 
 /** A selection's record in the search history: the text and the destination it named. */
 export interface SearchHistoryEntry {
@@ -138,16 +139,21 @@ export function resolveSearchAction(
   });
 
   if (row.type === "labeled_place" && row.coordinates) {
+    const identity = idsFromPrimaryOrCoords(row.placeId ?? row.id, row.coordinates);
     return select({
       kind: "place",
       flyTo: row.coordinates,
       place: createPlace({
-        ...idsFromPrimaryOrCoords(row.placeId ?? row.id, row.coordinates),
-        ...searchSelectionContributors(
-          row,
-          row.sublabel ? "sublabel" : "label",
-          row.sublabel ? "sublabel" : "label",
-        ),
+        ...identity,
+        ids: { ...row.ids, ...identity.ids },
+        savedReference: true,
+        ...(row.fieldContributors
+          ? { fieldContributors: row.fieldContributors, contributors: row.contributors }
+          : searchSelectionContributors(
+              row,
+              row.sublabel ? "sublabel" : "label",
+              row.sublabel ? "sublabel" : "label",
+            )),
         name: row.sublabel?.split(" — ")[0] ?? row.label,
         address: row.sublabel?.split(" — ")[1] ?? row.sublabel ?? row.label,
         coordinates: row.coordinates,
@@ -238,12 +244,7 @@ export function resolveLabeledPlaceAction(place: LabeledPlace, stopSearch: boole
     target: {
       kind: "place",
       flyTo: coordinates,
-      place: createPlace({
-        ...idsFromPrimaryOrCoords(place.placeId ?? place.id, coordinates),
-        name: place.name,
-        address: place.address ?? place.name,
-        coordinates,
-      }),
+      place: savedPlaceToPlace(place),
     },
   };
 }

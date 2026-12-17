@@ -42,8 +42,9 @@ function placeAppUrl(place: PublicSharePlace): string {
   return toRelative(
     buildLocationShareUrl("http://share.invalid/", {
       id,
+      savedReference: true,
       coordinates: [place.lng, place.lat],
-      name: place.name,
+      name: place.name || coordinateId([place.lng, place.lat]),
     }),
   );
 }
@@ -135,7 +136,9 @@ export function SharedViewClient({ share }: { share: PublicShare | null }) {
                   >
                     <PlaceIcon sx={{ color: "text.secondary", mt: 0.25 }} fontSize="small" />
                     <Box sx={{ flex: 1, minWidth: 0 }}>
-                      <Typography sx={{ fontWeight: 500 }}>{place.name}</Typography>
+                      <Typography sx={{ fontWeight: 500 }}>
+                        {place.name || coordinateId([place.lng, place.lat])}
+                      </Typography>
                       {place.address && (
                         <Typography variant="body2" sx={{ color: "text.secondary" }}>
                           {place.address}

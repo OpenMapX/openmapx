@@ -3,6 +3,25 @@ import z from "zod/v4";
 import { parseSavedPlaceContributors } from "../../../saved-place-contributors";
 import { SAVED_EXPORT_FORMATS } from "../../../saved-place-export";
 
+import {
+  ID_SCHEME_PATTERN,
+  isPersistablePlaceId,
+  MAX_SAVED_PLACE_IDS,
+} from "../../../types/placeIds";
+
+export const savedIdsSchema = z
+  .record(z.string(), z.string().min(1).max(198))
+  .refine(
+    (ids) =>
+      Object.keys(ids).length <= MAX_SAVED_PLACE_IDS &&
+      Object.entries(ids).every(
+        ([scheme, value]) =>
+          ID_SCHEME_PATTERN.test(scheme) && isPersistablePlaceId(`${scheme}:${value}`),
+      ),
+    "Invalid saved place ids",
+  )
+  .meta({ maxProperties: MAX_SAVED_PLACE_IDS });
+
 const id = z.uuid();
 const timestamp = z.iso.datetime({ offset: true });
 const latitude = z.number().min(-90).max(90);
@@ -46,6 +65,7 @@ const location = {
   lng: longitude,
   placeId: z.string().nullable(),
   fieldContributors: captured,
+  ids: savedIdsSchema.nullable().optional(),
 };
 export const savedPlaceSchema = z.strictObject({
   id,
@@ -99,6 +119,8 @@ export const savedLabelParamsSchema = z.object({ label: z.string().min(1) });
  * matches the stored rows without an id at those coordinates.
  */
 export const savedCheckQuerySchema = z.object({
+  /** JSON-encoded secondary IDs; query parameters are strings on the wire. */
+  ids: z.string().max(4096).optional(),
   placeId: z
     .string()
     .max(200)
@@ -134,6 +156,7 @@ const placeInput = {
   lng: longitude,
   placeId: persistedPlaceIdSchema.nullable().optional(),
   fieldContributors: savedFieldContributorsSchema.optional(),
+  ids: savedIdsSchema.optional(),
 };
 export const savedCreatePlaceSchema = z.object({
   ...placeInput,
@@ -141,7 +164,7 @@ export const savedCreatePlaceSchema = z.object({
   note: z.string().max(2000).nullable().optional(),
 });
 export const savedUpdatePlaceSchema = savedCreatePlaceSchema
-  .omit({ placeId: true, fieldContributors: true })
+  .omit({ placeId: true, ids: true, fieldContributors: true })
   .partial()
   .extend({ name: z.string().max(500).optional(), sortOrder: integer.optional() });
 export const savedWriteLabelSchema = z.object({
@@ -165,6 +188,7 @@ export const savedImportSchema = z.strictObject({
         placeId: persistedPlaceIdSchema.optional(),
         note: z.string().max(2000).optional(),
         fieldContributors: savedFieldContributorsSchema.optional(),
+        ids: savedIdsSchema.optional(),
       }),
     )
     .min(1)

@@ -1367,6 +1367,7 @@
     "opensOnAt": "Opens {day} at {time}"
   },
   "place": {
+    "liveDetailsUnavailable": "Live details are unavailable.",
     "overview": "Overview",
     "reviews": "Reviews",
     "ratedReviews": "rated reviews",

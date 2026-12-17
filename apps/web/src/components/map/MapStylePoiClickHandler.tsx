@@ -290,6 +290,7 @@ export function MapStylePoiClickHandler() {
   const { data: session } = useSession();
   const { data: savedInListIds } = useIsSaved(
     session?.user && hoveredPlace ? savedPlaceKey(hoveredPlace) : null,
+    hoveredPlace?.ids,
   );
 
   const map = mapRef.current;

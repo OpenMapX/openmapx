@@ -1,6 +1,8 @@
 import {
+  coordinateId,
   createPlace,
   idsFromPrimary,
+  type LabeledPlace,
   PANEL,
   type SavedPlace,
   usePlaceStore,
@@ -8,15 +10,18 @@ import {
 } from "@openmapx/core";
 import { savedPlaceContributorsForPlace } from "@openmapx/core/saved-place-contributors";
 
-export function savedPlaceToPlace(place: SavedPlace) {
+export function savedPlaceToPlace(place: SavedPlace | LabeledPlace) {
+  const scheme = "label" in place ? "label" : "saved";
   const identity = (place.placeId ? idsFromPrimary(place.placeId) : null) ?? {
-    primaryScheme: "saved",
-    ids: { saved: place.id },
+    primaryScheme: scheme,
+    ids: { [scheme]: place.id },
   };
   return createPlace({
     ...identity,
+    ids: { ...place.ids, ...identity.ids },
+    savedReference: true,
     ...savedPlaceContributorsForPlace(place.fieldContributors),
-    name: place.name,
+    name: place.name || ("label" in place ? place.label : coordinateId([place.lng, place.lat])),
     address: place.address ?? "",
     coordinates: [place.lng, place.lat],
   });
