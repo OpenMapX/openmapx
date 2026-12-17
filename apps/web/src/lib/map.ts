@@ -96,6 +96,15 @@ export function baseMapVectorCredits(env: ClientEnv): Attribution[] {
   return credits;
 }
 
+export function offlineMapCredits(
+  packages: readonly { manifest: Pick<OfflineMapPackageManifest, "attribution"> }[],
+): Attribution[] {
+  const credits = [OSM_ATTRIBUTION, OPENMAPTILES_ATTRIBUTION];
+  if (packages.some(({ manifest }) => manifest.attribution.includes("OpenFreeMap")))
+    credits.push(OPENFREEMAP_ATTRIBUTION);
+  return credits;
+}
+
 /** Which OpenMapX style variant to load — keyed on the resolved colour scheme. */
 export type MapStyleVariant = "light" | "dark";
 

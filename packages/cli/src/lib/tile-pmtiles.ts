@@ -27,10 +27,16 @@ const TILE_COMPRESSION_NONE = 1;
 const TILE_COMPRESSION_GZIP = 2;
 const TILE_TYPE_MVT = 1;
 
+export function pmtilesIdentity(stat: import("node:fs").Stats) {
+  return [stat.dev, stat.ino, stat.size, stat.mtimeMs].join(":");
+}
+
 export type PmtilesPackageOptions = (
   | { sourceMbtilesPath: string; sourcePmtilesPath?: never }
   | { sourcePmtilesPath: string; sourceMbtilesPath?: never }
 ) & {
+  sourceIdentity?: string;
+  maxPackageBytes?: number;
   destinationPath: string;
   request: CanonicalOfflinePackageRequest;
 };
@@ -545,6 +551,8 @@ export async function extractPmtilesPackage(
     let metadata: Map<string, string>;
     if (options.sourcePmtilesPath !== undefined) {
       pm = openLocalPmtiles(options.sourcePmtilesPath);
+      if (options.sourceIdentity && pmtilesIdentity(pm.stat) !== options.sourceIdentity)
+        throw Error("offline package source changed before extraction");
       metadata = new Map([
         ["json", JSON.stringify({ vector_layers: pm.metadata.vector_layers })],
         ["compression", pm.header.tileCompression === 2 ? "gzip" : "none"],
@@ -594,6 +602,14 @@ export async function extractPmtilesPackage(
         else if (tileCompression !== detected) {
           throw new Error("MBTiles contains mixed tile compression");
         }
+        // Long runs of identical tiles can fit the byte quota yet consume
+        // millions of directory objects before sorting. Bound both resources.
+        if (
+          (pm && tileEntries.length >= 1_000_000) ||
+          (options.maxPackageBytes !== undefined &&
+            tileSpoolBytes + data.length > options.maxPackageBytes)
+        )
+          throw Error("offline package extraction limit exceeded");
         tileEntries.push({
           tileId: zxyToTileId(zoom, row.tile_column, y),
           offset: 0n,
@@ -647,6 +663,11 @@ export async function extractPmtilesPackage(
         latitude: (bounds.south + bounds.north) / 2,
       },
     });
+    if (
+      options.maxPackageBytes !== undefined &&
+      tileOffset + tileDataOffset > BigInt(options.maxPackageBytes)
+    )
+      throw Error("offline package extraction limit exceeded");
     archiveFd = openSync(temporaryPath, "wx");
     for (const section of [header, directories.root, metadataBuffer, directories.leaves]) {
       writeAll(archiveFd, section);

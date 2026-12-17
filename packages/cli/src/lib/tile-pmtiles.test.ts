@@ -156,6 +156,19 @@ describe("direct MBTiles to PMTiles area extraction", () => {
         local.close();
       }
       const subset = join(root, "subset.pmtiles");
+      for (const [limit, reason] of [
+        [{ maxPackageBytes: 1 }, /limit/],
+        [{ sourceIdentity: "stale" }, /source changed/],
+      ] as const) {
+        await expect(
+          extractPmtilesPackage({
+            sourcePmtilesPath: output,
+            destinationPath: subset,
+            request: request(),
+            ...limit,
+          }),
+        ).rejects.toThrow(reason);
+      }
       await extractPmtilesPackage({
         sourcePmtilesPath: output,
         destinationPath: subset,

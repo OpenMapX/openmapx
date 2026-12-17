@@ -3,6 +3,7 @@ import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node
 import { join, relative } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { activeWorld, worldFile } from "@openmapx/cli/openfreemap";
+import { pmtilesIdentity } from "@openmapx/cli/tile-pmtiles";
 import { OFFLINE_PACKAGE_ALGORITHM_VERSION, type OfflinePackageBbox } from "@openmapx/core";
 import type { OfflinePackageSourceCatalog } from "./types.js";
 
@@ -127,10 +128,14 @@ function glyphsVersion(fontsDirectory: string, dataDir: string): string {
 function worldSource(dataDir: string) {
   if (process.env.TILESERVER_BASEMAP?.trim().toLowerCase() !== "openfreemap") return;
   try {
-    const { active } = activeWorld(dataDir);
+    const { active, stat } = activeWorld(dataDir);
     // Pass the immutable digest path so a switch between admission and worker
     // startup cannot substitute another generation under the same request key.
-    return { path: worldFile(dataDir, active), version: `openfreemap-${active.sha256}` };
+    return {
+      identity: pmtilesIdentity(stat),
+      path: worldFile(dataDir, active),
+      version: `openfreemap-${active.sha256}`,
+    };
   } catch {
     throw new OfflinePackageSourceError("source-unavailable", "OpenFreeMap world unavailable");
   }
@@ -149,6 +154,7 @@ export function getOpenMapxPackageSource(
   if (world)
     return {
       pmtilesPath: world.path,
+      sourceIdentity: world.identity,
       fontsDirectory,
       packageRoot: join(dataDir, "offline-packages"),
       descriptor: {
@@ -215,7 +221,7 @@ function sourcePathFingerprint(dataDir: string): string {
     mbtiles.dev,
     mbtiles.ino,
     mbtiles.size,
-    Math.trunc(mbtiles.mtimeMs),
+    mbtiles.mtimeMs,
     Math.trunc(mbtiles.ctimeMs),
     fonts.dev,
     fonts.ino,

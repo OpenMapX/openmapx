@@ -10,7 +10,7 @@ import type { OfflinePackageAccountingStore } from "./accounting.js";
 
 export type OfflinePackageSourceCatalog = (
   | { mbtilesPath: string; pmtilesPath?: never }
-  | { pmtilesPath: string; mbtilesPath?: never }
+  | { pmtilesPath: string; sourceIdentity: string; mbtilesPath?: never }
 ) & {
   descriptor: OfflinePackageSourceDescriptor;
   fontsDirectory: string;

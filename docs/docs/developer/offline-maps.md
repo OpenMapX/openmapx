@@ -9,7 +9,7 @@ Offline packages retain selected OpenMapX map coverage and support continuation 
 
 ## What a package contains
 
-The data-manager extracts an immutable PMTiles archive from the deployment's OpenMapTiles-schema MBTiles source. The browser also pins the versioned glyph PBFs required by the configured OpenMapX light and dark styles.
+The data-manager extracts an immutable PMTiles archive from the deployment's local OpenMapTiles data, either a regional MBTiles file or the active worldwide OpenFreeMap PMTiles archive. The browser also pins the versioned glyph PBFs required by the configured OpenMapX light and dark styles.
 
 Preparing a new area and checking its preparation status require a signed-in OpenMapX session. Already-downloaded areas remain visible, removable, and usable on the device after sign-out. Capability discovery, immutable manifests, glyphs, and content-addressed archive downloads remain public so an issued download URL can finish without exposing account metadata.
 
@@ -68,6 +68,6 @@ Planning a new route, arbitrary rerouting, live traffic, live transit, search, a
 
 ## Source and attribution boundary
 
-Offline preparation uses only the deployment's self-hosted OpenMapX MBTiles and glyph inputs. It never fetches a style from a repository or packages a MapTiler-hosted dataset. Visible package credits are therefore OpenStreetMap and OpenMapTiles. The online source additionally credits MapTiler or OpenFreeMap when that hosted provider is selected. Downloaded local packages keep only their own data/style credits. OpenFreeMap changes the online source, not the prepared regional package dataset or its compatibility requirements.
+Offline preparation uses local vector tiles and glyphs. It never fetches a hosted style or packages a hosted dataset. Both sources credit OpenStreetMap and OpenMapTiles. Packages extracted from the [local worldwide archive](../guides/map-tiles.md#host-a-worldwide-basemap) also credit OpenFreeMap. The package manifest keeps those credits when the online provider changes. World exports are limited to one million tile entries and the configured package size. A source change during extraction requires a fresh request.
 
 See [Self-hosting map tiles](../guides/map-tiles.md) for the two source inputs and deployment variables.
