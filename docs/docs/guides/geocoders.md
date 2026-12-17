@@ -97,7 +97,7 @@ For worldwide coverage, keep `PHOTON_REGION=planet`. [Photon recommends](https:/
 
 ## Tachyon
 
-[Tachyon](https://github.com/marselnenaj/tachyon/tree/v0.2.6) reads one index file (a shard) per country. Prepare at least one country **before starting Tachyon**. On existing installations, upgrade the service to 0.2.6 before downloading v4 indexes. Run the commands as the deployment user from the instance directory on the Docker host. You can use Tachyon without installing Photon.
+[Tachyon](https://github.com/marselnenaj/tachyon/tree/v0.2.10) reads one index file (a shard) per country. Prepare at least one country **before starting Tachyon**. If you still run Tachyon 0.1.29, upgrade the service before downloading v4 indexes. Run the commands as the deployment user from the instance directory on the Docker host. You can use Tachyon without installing Photon.
 
 Ranking can differ from Photon. Tachyon uses the map zoom and ignores Photon's location bias scale. OpenMapX requests English, German, French or Italian by base language and uses local names for other languages.
 
@@ -117,13 +117,13 @@ For a smaller installation, pass two-letter country codes on the first download.
 
 If you already have indexes, `download` refreshes only the installed files. Use `openmapx data tachyon download planet` to expand to the full catalogue, including any newly published countries. Naming specific codes updates only those files. No download removes other indexes.
 
-The CLI contacts GitHub Container Registry directly for [Tachyon's prebuilt files](https://github.com/marselnenaj/tachyon/blob/v0.2.6/docs/pipeline.md). GitHub receives the download requests, including which indexes you fetch. Neither GitHub nor GraphHopper receives searches through this download process. The CLI checks each file's size and SHA-256 against the publisher's catalogue, then checks the format, country, data date and sources before installing any downloads.
+The CLI contacts GitHub Container Registry directly for [Tachyon's prebuilt files](https://github.com/marselnenaj/tachyon/blob/v0.2.10/docs/pipeline.md). GitHub receives the download requests, including which indexes you fetch. Neither GitHub nor GraphHopper receives searches through this download process. The CLI checks each file's size and SHA-256 against the publisher's catalogue, then checks the format, country, data date and sources before installing any downloads.
 
-Check the country codes, dates and sources in `status`, then [start and test the service](#start-and-test-tachyon). Status describes files on disk. Use `/health` to see what the running server has loaded.
+Check the country codes, dates and sources in `status`, then [start and test the service](#start-and-test-tachyon). Status describes files on disk. Run `openmapx check` to see the loaded indexes, their data dates and reload counts since startup. For large sets, the summary shows a count. Use `/health` for the full list.
 
 ### Tachyon address registers
 
-Keep the [OpenStreetMap attribution](https://www.openstreetmap.org/copyright) for data from GraphHopper's Photon dumps. Tachyon may merge official addresses into prebuilt country indexes. The following credits apply where the named register appears in `openmapx data tachyon status`. Tachyon converts coordinates and combines the addresses with OpenStreetMap streets. See [Tachyon's source notes](https://github.com/marselnenaj/tachyon/blob/v0.2.6/docs/registers.md).
+Keep the [OpenStreetMap attribution](https://www.openstreetmap.org/copyright) for data from GraphHopper's Photon dumps. Tachyon may merge official addresses into prebuilt country indexes. The following credits apply where the named register appears in `openmapx data tachyon status`. Tachyon converts coordinates and combines the addresses with OpenStreetMap streets. See [Tachyon's source notes](https://github.com/marselnenaj/tachyon/blob/v0.2.10/docs/registers.md).
 
 - Austria — © [Österreichisches Adressregister, BEV](https://www.bev.gv.at/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - Belgium — [BeST Address, BOSA and the Regions of Belgium](https://opendata.bosa.be/), Open Data / CC0.
@@ -205,7 +205,7 @@ Each check compares the publisher's v4 catalogue with the SHA-256 files saved by
 
 For **manual updates**, use `download` for prebuilt files or repeat the [local build](#build-from-a-photon-dump) with a fresh dump. Use one writer at a time. **Never overwrite or truncate a live file in place.** Each replacement is an atomic rename. A set of countries can change one at a time. Tachyon checks for changes every 30 seconds.
 
-Repeat the [health check and sample search](#start-and-test-tachyon). For changed files, check that `reloads` increased, `reloadFailed` stayed unchanged and `index.shards` shows the expected dates. A successful search alone can come from the old index.
+Repeat the [health check and sample search](#start-and-test-tachyon). For changed files, check that `reloads` increased, `reloadFailed` stayed unchanged and `index.shards` shows the expected dates. A successful search alone can come from the old index. The failure count includes earlier attempts, even after a successful reload.
 
 If a reload fails, restore the previous file **before** restarting. Each changed download keeps the last file as `<code>.idx.previous`. A repeat download of identical data leaves it intact. To restore Germany, check for `de.idx.previous` and run:
 
@@ -216,7 +216,7 @@ openmapx data tachyon rollback de
 
 Rollback consumes the saved copy and pauses automatic updates for that file until you run `download` for it again. For a manual build, use `mv -f "$stage/previous.idx" "$live/$country.idx"` instead. For a first download with no previous copy, move the unwanted file out of `infra/docker/data/tachyon`. Keep at least one working country file. Repeat the checks. If an interrupted command left `infra/docker/data/tachyon/.update`, confirm no download or rollback is running, move that directory outside the index directory and inspect it before retrying. If it contains a `<code>.idx.previous` without a matching `<code>.idx`, the replacement may have succeeded before the CLI saved the backup. Keep that previous file for recovery.
 
-**Before downgrading** to Tachyon 0.1.29, restore v3 files and move any remaining v4 files outside the index directory. Tachyon 0.2.6 reads existing v3 files. Keep a separate copy of them if you might downgrade after multiple refreshes.
+**Before downgrading** to Tachyon 0.1.29, restore v3 files and move any remaining v4 files outside the index directory. The current version reads existing v3 files. Keep a separate copy of them if you might downgrade after multiple refreshes.
 
 ## Nominatim
 

@@ -14,8 +14,8 @@
   },
   "container": {
     "image": "ghcr.io/marselnenaj/tachyon",
-    "tag": "0.2.6",
-    "digest": "sha256:2009bed12d1a44afde3aa814675af2a521158ca3cc3794dee245a8dac08e4dd4",
+    "tag": "0.2.10",
+    "digest": "sha256:966de980e8e1a99539882b2f884ea9fa63e7713546cfa13c77feab05eebef5d6",
     "expose": [8789],
     "memory": "2g",
     "restart": "unless-stopped",
