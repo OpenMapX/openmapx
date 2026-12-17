@@ -228,12 +228,24 @@ describe("reverseGeocode", () => {
     expect(result?.city).toBe("Berlin, Berlin");
   });
 
-  it("returns null on HTTP error", async () => {
-    mockFetch.mockResolvedValueOnce(mockNotOk(500));
+  it("preserves HTTP failures and deadlines for the geocoding circuit breaker", async () => {
     const { nominatimService } = await loadModule();
+    mockFetch.mockResolvedValueOnce(mockNotOk(503));
+    await expect(nominatimService.reverseGeocode(52.52, 13.37)).rejects.toMatchObject({
+      status: 503,
+    });
 
-    const result = await nominatimService.reverseGeocode(52.52, 13.37);
-    expect(result).toBeNull();
+    vi.useFakeTimers();
+    try {
+      mockFetch.mockReturnValueOnce(new Promise<never>(() => {}));
+      const failure = expect(nominatimService.reverseGeocode(52.52, 13.37)).rejects.toMatchObject({
+        name: "TimeoutError",
+      });
+      await vi.advanceTimersByTimeAsync(4_000);
+      await failure;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("returns null when response contains error field", async () => {
