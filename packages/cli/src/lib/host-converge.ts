@@ -262,6 +262,10 @@ async function recreateService(input: {
       `docker compose could not recreate it: ${dockerReason(error)}`,
     );
   }
+  await waitForRecreatedService(serviceId, signal);
+}
+
+export async function waitForRecreatedService(serviceId: string, signal: AbortSignal) {
   const containerId = await serviceContainer(serviceId);
   const until = Date.now() + RELEASE_HEALTH_WAIT_MS;
   for (;;) {
@@ -391,7 +395,7 @@ export function owedDataLinks(
   }
 }
 
-const defaultDeps: HostConvergeDeps = {
+export const hostConvergeEffects: HostConvergeDeps = {
   inAgent: runsInAgent,
   openUpdate: (infraDir) => openUpdateRefusal(infraDir, "system converge"),
   serviceIds: registeredServiceIds,
@@ -571,6 +575,7 @@ async function convergeUnderLease(
   held: { operationKey: string; deadlineAt: number },
 ): Promise<ConvergeRun> {
   const { infraDir, revisionId, signal } = input;
+  services.stableExtensionRecords(infraDir);
   const rootDir = dirname(dirname(infraDir));
   // An update or a configuration change may have taken place before the lease.
   const open = deps.openUpdate(infraDir);
@@ -750,7 +755,7 @@ export async function runHostConverge(
   input: HostConvergeInput,
   partial: Partial<HostConvergeDeps> = {},
 ): Promise<number> {
-  const deps: HostConvergeDeps = { ...defaultDeps, ...partial };
+  const deps: HostConvergeDeps = { ...hostConvergeEffects, ...partial };
   try {
     return await convergeFromHost(input, deps);
   } catch (error) {

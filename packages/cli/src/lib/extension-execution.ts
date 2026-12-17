@@ -1,0 +1,442 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { services } from "@openmapx/core/server";
+import { prepareExtensionBackup, recoverExtensionBackup } from "../commands/backup";
+import { ctxFromRepo, listRunningServices, readBackupDatabaseState } from "./backup-common";
+import { requireReviewedConfirmation } from "./extension-admin";
+import {
+  extensionComponents,
+  type Intent,
+  reviewedDecision,
+  transaction,
+} from "./extension-components";
+import { reviewHostExtension, sendHostExtension } from "./extension-host";
+import {
+  assertRecoveryBase,
+  loadedRegistry,
+  refreshConsumers,
+  releaseSupersededFence,
+  renderExtension,
+  repairOwnedServices,
+  restoreRuntime,
+} from "./extension-runtime";
+import { type SettingInputs, stageHostValues } from "./extension-values";
+import { hostEffectUnreported, registeredServiceIds, withHostTargets } from "./host-effect";
+import { hostOnlyRefusal } from "./host-only";
+import { openUpdateRefusal } from "./open-update-guard";
+import { repoPaths } from "./paths";
+import { applyServiceSelection, selectedRootsForEdit } from "./service-selection";
+
+type Change = { id: string } & (
+  | ({ action: "install" | "update"; confirmation: string; manifestUrl?: string } & SettingInputs)
+  | { action: "enable" | "disable" | "remove" | "recover" }
+  | { action: "purge"; confirmed: boolean }
+  | ({ action: "settings" } & SettingInputs)
+);
+type Review = Awaited<ReturnType<typeof reviewHostExtension>>;
+const serviceIds = (decision?: services.ExtensionDecision | null) =>
+  decision?.manifest.services?.map((s) => s.service) ?? [];
+function guidance(id: string, pending: Intent["pending"], error: unknown, undone = false) {
+  const unknown = hostEffectUnreported(error);
+  const disable =
+    pending.phase === "published" && ["install", "update", "enable"].includes(pending.action);
+  const instruction = unknown
+    ? "Inspect the containers and run openmapx control resolve before recovery."
+    : undone
+      ? "Review and run the change again."
+      : `Run openmapx ext recover ${id}${disable ? ` or openmapx ext disable ${id}` : ""}.`;
+  const backup = pending.backup?.complete ? ` Backup: ${pending.backup.name}` : "";
+  const detail = error instanceof Error ? ` ${error.message}` : "";
+  const message =
+    (undone ? "Extension preparation was undone." : "Extension change incomplete.") +
+    detail +
+    " " +
+    instruction +
+    backup;
+  return Object.assign(Error(message, { cause: error }), { isTerminated: unknown });
+}
+function stable(infra: string, next: services.ExtensionDecision) {
+  services.writeExtensionRecord(infra, {
+    version: 1,
+    id: next.manifest.id,
+    previous: null,
+    next,
+    pending: null,
+  });
+}
+/** A failed start may already have sealed retained data with a newly generated key. */
+function keepGenerated(infra: string, record: Intent, previous: services.ExtensionDecision) {
+  if (!record.pending.revision || !["update", "install"].includes(record.pending.action))
+    return previous;
+  const prior = services.readExtensionValues(infra, previous, true);
+  const added = services
+    .readExtensionValues(infra, record.next)
+    .filter(
+      (item) =>
+        "sealed" in item &&
+        record.next.manifest.config?.some((c) => c.key === item.key && c.generated) &&
+        !prior.some((v) => v.key === item.key && "sealed" in v),
+    )
+    .map((v) => ({ ...v, dormant: true as const }));
+  if (!added.length) return previous;
+  const dormantGenerated = [...(previous.dormantGenerated ?? []), ...added.map((v) => v.key)];
+  const settingsRef = transaction();
+  services.writeExtensionValues(
+    infra,
+    previous.manifest,
+    settingsRef,
+    [...prior, ...added],
+    dormantGenerated,
+  );
+  return { ...previous, settingsRef, dormantGenerated };
+}
+async function reconcile(infra: string, { next, id, pending }: Intent) {
+  const deltas = pending.deltaRef
+    ? services.readExtensionValues(infra, { ...next, settingsRef: pending.deltaRef })
+    : [];
+  await sendHostExtension({
+    action: "reconcile",
+    target: { id, transactionId: next.transactionId, deltas },
+  });
+}
+async function undo(infra: string, record: Intent, signal: AbortSignal) {
+  const { id, previous, pending } = record;
+  if (pending.revision) assertRecoveryBase(record);
+  if (await recoverExtensionBackup(id)) {
+    services.sweepExtensionValues(infra, id);
+    return;
+  }
+  const store = extensionComponents(infra, signal);
+  if (pending.revision) await store.removeContainers(record, true);
+  const installing = pending.action === "install" || pending.action === "update";
+  if (installing) {
+    await store.settle(record, "rollback");
+  }
+  if (installing || pending.revision) await store.dropResources(record, true);
+  await restoreRuntime(record, signal);
+  if (installing) await store.settle(record, "release");
+  if (previous) stable(infra, keepGenerated(infra, record, previous));
+  else services.deleteExtensionRecord(infra, id, pending.transactionId);
+  services.sweepExtensionValues(infra, id);
+}
+async function finish(infra: string, record: Intent, signal: AbortSignal, replay: boolean) {
+  const { id, next, pending } = record;
+  const store = extensionComponents(infra, signal);
+  if (pending.action === "purge") {
+    store.verify(next);
+    const admission = await sendHostExtension({
+      action: "preflight",
+      target: { id, operation: "purge", transactionId: pending.transactionId },
+    });
+    if (admission.outcome !== "admitted") throw Error("Purge was not admitted");
+    if (admission.claims.length) {
+      if (
+        services.fingerprintJson(admission.claims) !== services.fingerprintJson(next.retainedClaims)
+      )
+        throw Error("Retained claims changed");
+      await store.dropResources(record, false);
+    }
+    await reconcile(infra, record);
+    services.sweepExtensionValues(infra, id, pending.transactionId);
+    services.deleteExtensionRecord(infra, id, pending.transactionId);
+    return;
+  }
+  if (pending.superseded && pending.fence && !pending.revision)
+    await releaseSupersededFence(record);
+  if (pending.fence) {
+    // All child settlements and hardlinks precede the fence. Repeating them
+    // while Data Manager is excluded can block the very recovery we need.
+    store.verify(next);
+    if (next.state === "enabled" && pending.action !== "settings")
+      await sendHostExtension({
+        action: "preflight",
+        target: { id, operation: "resume", transactionId: pending.transactionId },
+      });
+    await repairOwnedServices(record, signal);
+  } else if (next.state === "retained") {
+    await store.removeCode(record);
+    await store.removeNetworks(id);
+    await renderExtension(record, signal);
+    await reconcile(infra, record);
+  } else {
+    store.verify(next);
+    if (pending.action === "disable" || pending.action === "remove") {
+      // Confirm unload in the live API before removing a single container.
+      // A revision is reserved only after unload. A failed switch can
+      // temporarily leave the API's selection projection unavailable.
+      if (!pending.revision) await reconcile(infra, record);
+      if (pending.superseded) await store.settle(record, "commit");
+      await store.removeContainers(record);
+      if (pending.action === "remove") {
+        const transactionId = transaction();
+        const removing: Intent = {
+          ...record,
+          previous: next,
+          next: { ...next, state: "retained", transactionId },
+          pending: { ...pending, transactionId },
+        };
+        services.writeExtensionRecord(infra, removing);
+        return finish(infra, removing, signal, false);
+      }
+      await renderExtension(record, signal);
+    } else if (replay) {
+      if (next.state === "enabled" && pending.action !== "settings")
+        await sendHostExtension({
+          action: "preflight",
+          target: { id, operation: "resume", transactionId: pending.transactionId },
+        });
+      await renderExtension(record, signal);
+    }
+    await reconcile(infra, record);
+    if (pending.action === "install" || pending.action === "update")
+      await store.settle(record, "commit");
+  }
+  await refreshConsumers(record, signal);
+  stable(infra, next);
+  services.sweepExtensionValues(infra, id);
+}
+
+async function begin(
+  input: Change,
+  old: services.ExtensionRecord | null,
+  review: Review | undefined,
+  signal: AbortSignal,
+) {
+  const { id, action } = input;
+  if (action === "recover") return;
+  const { infraDir: infra } = repoPaths();
+  const prior = old?.next;
+  const store = extensionComponents(infra, signal);
+  const registry = await loadedRegistry();
+  const revisionBefore = services.currentConfigurationGeneration(infra);
+  if (!revisionBefore) throw Error("An applied configuration is required");
+  const selectionBefore = services.readDesiredSelection(infra);
+  selectedRootsForEdit();
+  applyServiceSelection(registry);
+  const priorChildren = prior
+    ? store.verify(
+        action === "disable" || action === "remove" ? { ...prior, state: "disabled" } : prior,
+      )
+    : undefined;
+  let next: services.ExtensionDecision;
+  if (action === "install" || action === "update") {
+    if (
+      !review ||
+      review.resolved.manifest.id !== id ||
+      (action === "install"
+        ? review.resolved.installedVersion !== null || (prior && prior.state !== "retained")
+        : !prior ||
+          prior.state === "retained" ||
+          prior.manifest.version !== review.resolved.installedVersion)
+    )
+      throw Error("The reviewed extension changed");
+    requireReviewedConfirmation(review.preview, input.confirmation);
+    next = reviewedDecision(review);
+  } else {
+    if (!prior || (prior.state === "retained") !== (action === "purge"))
+      throw Error("Extension state does not allow this operation");
+    if (action === "purge" && !input.confirmed)
+      throw Error("Confirm permanent removal of extension data");
+    const result = await sendHostExtension({
+      action: "preflight",
+      target: {
+        id,
+        operation: action,
+        ...(old?.pending ? { transactionId: old.pending.transactionId } : {}),
+      },
+    });
+    if (result.outcome !== "admitted") throw Error("Extension preflight refused");
+    next = {
+      ...prior,
+      transactionId: transaction(),
+      state:
+        action === "enable"
+          ? "enabled"
+          : action === "remove" || action === "disable"
+            ? "disabled"
+            : prior.state,
+    };
+    if (action === "remove") next.retainedClaims = result.claims;
+    if (
+      action === "purge" &&
+      services.fingerprintJson(result.claims) !== services.fingerprintJson(prior.retainedClaims)
+    )
+      throw Error("Retained claims changed");
+  }
+  const runningBefore = [...(await listRunningServices(ctxFromRepo()))];
+  const addedRoots = (next.manifest.services ?? [])
+    .filter(
+      (s) =>
+        !selectionBefore.roots.includes(s.service) &&
+        (!s.optional || registry.get(s.service)?.enabled),
+    )
+    .map((s) => s.service);
+  const record: Intent = {
+    version: 1,
+    id,
+    previous: prior ?? null,
+    next,
+    pending: {
+      action,
+      phase: "prepared",
+      transactionId: next.transactionId,
+      revisionBefore,
+      selectionBefore,
+      runningBefore,
+
+      addedRoots,
+      resourcesBefore: await store.baseline(id, review),
+      roles: review?.preview.databaseRoles.map((r) => r.name) ?? [],
+    },
+  };
+  // Both teardown and a disable superseding a denied activation need a
+  // settled consumer image. A missing pin is repairable before publication.
+  if (action !== "purge" && (prior?.manifest.services?.length || next.manifest.services?.length)) {
+    const baseline = old?.pending?.revisionBefore ?? revisionBefore;
+    const images = services.readGenerationImageIds(infra, baseline);
+    if (
+      Object.keys(services.PLATFORM_CAPABILITY_CONSUMERS).some(
+        (consumer) =>
+          (runningBefore.includes(consumer) || old?.pending?.consumers?.includes(consumer)) &&
+          !images[consumer],
+      )
+    )
+      throw Error("Render the missing consumer image before changing the extension");
+  }
+  if (action === "purge")
+    record.pending.resourcesBefore.purgeInventory = await store.purgeInventory(next);
+  if (action === "remove") next.retainedVolumes = record.pending.resourcesBefore.volumes;
+  if (old?.pending) {
+    record.previous = old.previous;
+    record.pending.superseded = old.next.transactionId;
+    record.pending.deltaRef = old.pending.deltaRef;
+    record.pending.backup = old.pending.backup;
+    record.pending.consumerBaseline = old.pending.revisionBefore;
+    record.pending.supersededConsumers = old.pending.consumers;
+    record.pending.fence = old.pending.fence;
+  }
+  const publishIntent = () =>
+    services.withConfigurationGenerationWriter(
+      infra,
+      async () => {
+        assertRecoveryBase(record);
+        services.writeExtensionRecord(infra, record);
+      },
+      signal,
+    );
+  if (action === "disable" || action === "remove" || action === "purge") {
+    record.pending.phase = "published";
+    await publishIntent();
+  } else {
+    if (action === "install" || action === "update" || action === "settings")
+      await stageHostValues(
+        infra,
+        record,
+        input,
+        review?.inspected ?? new Map(registry.list().map((s) => [s.manifest.id, s])),
+        review?.transfers,
+        review?.schemas ?? priorChildren?.schemas,
+      );
+    if (action === "update") await prepareExtensionBackup(record, registry, publishIntent);
+    else await publishIntent();
+    if (review) {
+      await store.publish(record);
+      await store.provision(id);
+    }
+    await renderExtension(record, signal);
+    record.pending.phase = "published";
+    services.writeExtensionRecord(infra, record);
+  }
+  await finish(infra, record, signal, false);
+}
+
+/** Library entry point. Production commands continue to enqueue the agent-backed jobs. */
+export async function executeExtensionChange(
+  input: Change,
+  signal = AbortSignal.timeout(2 * 3600_000),
+) {
+  const { infraDir: infra } = repoPaths();
+  const { id, action } = input;
+  const refusal = hostOnlyRefusal(`ext ${action}`);
+  if (refusal) throw Error(refusal);
+  const initial = services.readExtensionRecord(infra, id);
+  const base = () =>
+    services.fingerprintJson({
+      revision: services.currentConfigurationGeneration(infra),
+      selection: services.readDesiredSelection(infra),
+    });
+  const reviewedBase =
+    !initial?.pending && (action === "install" || action === "update") ? base() : null;
+  const review =
+    !initial?.pending && (action === "install" || action === "update")
+      ? await reviewHostExtension(
+          action === "install" && input.manifestUrl ? { manifestUrl: input.manifestUrl } : { id },
+          true,
+        )
+      : undefined;
+  mkdirSync(join(infra, "backups"), { recursive: true, mode: 0o700 });
+  return services.withBackupStoreLock(
+    infra,
+    async () => {
+      const all = services.extensionRecords(infra);
+      if (all.some((r) => r.pending && r.id !== id))
+        throw Error("Recover the pending extension first");
+      const targets = [
+        ...services.RELEASE_BUILT_IN_SERVICE_IDS,
+        ...(!initial?.pending ? await registeredServiceIds() : initial.pending.runningBefore),
+        ...all.flatMap((r) => [...serviceIds(r.next), ...serviceIds(r.previous)]),
+        ...(review?.inspected.keys() ?? []),
+      ];
+      return withHostTargets({ kind: `extension.${action}`, targets }, async () => {
+        signal.throwIfAborted();
+        const refusal = openUpdateRefusal(infra, "extension change");
+        if (refusal) throw Error(refusal);
+        services.assertNoRestoreInProgress(infra);
+        if ((await readBackupDatabaseState()).replayPending)
+          throw Error("Finish restore replay before changing extensions");
+        const old = services.readExtensionRecord(infra, id);
+        if (
+          (reviewedBase && base() !== reviewedBase) ||
+          services.fingerprintJson(initial) !== services.fingerprintJson(old)
+        )
+          throw Error("Review the extension again");
+        services.sweepExtensionValues(infra, id);
+        const pending = old?.pending;
+        const replay = old && pending && (pending.action === action || action === "recover");
+        if (
+          pending &&
+          !replay &&
+          (action !== "disable" ||
+            pending.phase !== "published" ||
+            !["install", "update", "enable"].includes(pending.action))
+        )
+          throw Error("Recover the pending extension first");
+        try {
+          if (replay) {
+            if (pending.phase === "published")
+              return await finish(infra, { ...old, pending }, signal, true);
+            await undo(infra, { ...old, pending }, signal);
+            throw guidance(id, pending, undefined, true);
+          }
+          await begin(input, old, review, signal);
+        } catch (error) {
+          const live = services.readExtensionRecord(infra, id);
+          if (!live?.pending) {
+            services.sweepExtensionValues(infra, id);
+            throw error;
+          }
+          if (!replay && live.pending.phase === "prepared" && !hostEffectUnreported(error)) {
+            try {
+              await undo(infra, { ...live, pending: live.pending }, signal);
+            } catch (failure) {
+              throw guidance(id, live.pending, failure);
+            }
+            throw guidance(id, live.pending, error, true);
+          }
+          throw guidance(id, live.pending, error);
+        }
+      });
+    },
+    signal,
+  );
+}

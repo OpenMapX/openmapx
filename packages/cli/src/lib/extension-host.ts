@@ -71,7 +71,7 @@ async function installedApi(infraDir: string): Promise<string> {
   return id;
 }
 
-async function send(request: HostExtensionRequest) {
+export async function sendHostExtension(request: HostExtensionRequest) {
   const refusal = hostOnlyRefusal(`ext ${request.action}`);
   if (refusal) throw new HostExtensionError(refusal);
   const parsed = hostExtensionRequestSchema.safeParse(request);
@@ -79,7 +79,8 @@ async function send(request: HostExtensionRequest) {
   const input = JSON.stringify(parsed.data);
   if (Buffer.byteLength(input) > HOST_EXTENSION_REQUEST_BYTES)
     throw new HostExtensionError(REFUSALS.invalid);
-  const readOnly = request.action === "preview" || request.action === "resolve";
+  const readOnly =
+    request.action === "preview" || request.action === "resolve" || request.action === "preflight";
   const action = `extension.${request.action}`;
   let infraDir: string;
   let id: string;
@@ -157,13 +158,15 @@ async function send(request: HostExtensionRequest) {
     if (
       response.outcome !== "refused" &&
       response.outcome !==
-        (request.action === "resolve"
-          ? "resolved"
-          : readOnly
-            ? "preview"
-            : request.action === "reconcile"
-              ? "reconciled"
-              : "queued")
+        (request.action === "preflight"
+          ? "admitted"
+          : request.action === "resolve"
+            ? "resolved"
+            : readOnly
+              ? "preview"
+              : request.action === "reconcile"
+                ? "reconciled"
+                : "queued")
     )
       throw new Error();
   } catch {
@@ -187,20 +190,9 @@ async function send(request: HostExtensionRequest) {
 }
 type Resolved = Extract<HostExtensionResponse, { outcome: "resolved" }>;
 
-/** Inspect in disposable staging directories. Never publish or recover a store here. */
-async function inspectLocally(
-  resolved: Resolved,
-  stagingRoot: string,
-  signal: AbortSignal,
-): Promise<HostExtensionInspections> {
+export function extensionStores() {
   const { root, infraDir } = repoPaths();
-  const { manifest } = resolved;
   const uid = process.geteuid?.() ?? 0;
-  const result: HostExtensionInspections = {
-    identity: services.extensionReviewIdentity(resolved),
-    repositories: [],
-    integrations: [],
-  };
   const store = new CommunityRepositoryStore({
     rootDir: root,
     uid,
@@ -228,6 +220,35 @@ async function inspectLocally(
       services.serviceContainerName("api"),
     ),
   });
+  const integrations = new IntegrationStore({
+    rootDir: root,
+    uid,
+    builtInIds: () =>
+      new Set(
+        (
+          services.embeddedBuiltInIntegrationManifests() ??
+          services.checkoutBuiltInIntegrationManifests(root)
+        ).ids,
+      ),
+  });
+  return { store, integrations };
+}
+
+/** Inspect in disposable staging directories. Never publish or recover a store here. */
+async function inspectLocally(
+  resolved: Resolved,
+  stagingRoot: string,
+  signal: AbortSignal,
+  schemas: Map<string, { configSchema?: Record<string, unknown> }>,
+): Promise<HostExtensionInspections> {
+  const { store, integrations } = extensionStores();
+  const { manifest } = resolved;
+
+  const result: HostExtensionInspections = {
+    identity: services.extensionReviewIdentity(resolved),
+    repositories: [],
+    integrations: [],
+  };
   const declared = manifest.services ?? [];
   for (const component of declared) {
     if (result.repositories.some((repo) => repo.url === component.repo)) continue;
@@ -250,17 +271,6 @@ async function inspectLocally(
     if (!valid || url !== component.repo) throw new HostExtensionError(REFUSALS.review);
     result.repositories.push({ url, commit, missingHostPaths, services: entries });
   }
-  const integrations = new IntegrationStore({
-    rootDir: root,
-    uid,
-    builtInIds: () =>
-      new Set(
-        (
-          services.embeddedBuiltInIntegrationManifests() ??
-          services.checkoutBuiltInIntegrationManifests(root)
-        ).ids,
-      ),
-  });
   for (const { id, artifact, sha256 } of manifest.integrations ?? []) {
     const checked = await integrations.inspect(
       catalogIntegrationInspectionSchema.parse({
@@ -273,6 +283,7 @@ async function inspectLocally(
     if (!checked.valid || checked.integrationId !== id || !checked.manifest)
       throw new HostExtensionError(REFUSALS.review);
     const { backend, frontend, configSchema } = checked.manifest;
+    schemas.set(id, { configSchema: configSchema as Record<string, unknown> | undefined });
     const hasEntry = (section: unknown) =>
       typeof (section as { entry?: unknown } | null)?.entry === "string";
     // Review checks declared recipients, their types and secret markers. Only
@@ -310,7 +321,14 @@ async function inspectLocally(
 }
 
 export async function previewHostExtension(target: AdminExtensionPreviewRequest) {
-  const resolved = await send({ action: "resolve", target });
+  return (await reviewHostExtension(target)).preview;
+}
+
+export async function reviewHostExtension(
+  target: AdminExtensionPreviewRequest,
+  includeTransfers = false,
+) {
+  const resolved = await sendHostExtension({ action: "resolve", target });
   if (resolved.outcome !== "resolved") throw new HostExtensionError(REFUSALS.unavailable);
   try {
     // An agent restart cleans its own staging names. A host review must
@@ -320,10 +338,11 @@ export async function previewHostExtension(target: AdminExtensionPreviewRequest)
     const signal = options.cancelSignal
       ? AbortSignal.any([options.cancelSignal, timeout])
       : timeout;
+    const schemas = new Map<string, { configSchema?: Record<string, unknown> }>();
     const inspections = await withInstalledCommandSignals(signal, async (cancelSignal) => {
       const scratch = mkdtempSync(join(realpathSync(tmpdir()), "openmapx-preview-"));
       try {
-        return await inspectLocally(resolved, scratch, cancelSignal);
+        return await inspectLocally(resolved, scratch, cancelSignal, schemas);
       } finally {
         rmSync(scratch, { recursive: true, force: true });
       }
@@ -332,7 +351,12 @@ export async function previewHostExtension(target: AdminExtensionPreviewRequest)
       resolved,
       inspections,
     );
-    const result = await send({ action: "preview", target, inspections });
+    const result = await sendHostExtension({
+      action: "preview",
+      target,
+      inspections,
+      ...(includeTransfers ? { includeTransfers: true } : {}),
+    });
     if (result.outcome !== "preview") throw new HostExtensionError(REFUSALS.unavailable);
     const { preview } = result;
     const { manifest } = resolved;
@@ -359,14 +383,14 @@ export async function previewHostExtension(target: AdminExtensionPreviewRequest)
       (preview.confirmation !== null && preview.confirmation !== expected)
     )
       throw new HostExtensionError(REFUSALS.review);
-    return preview;
+    return { preview, resolved, inspections, inspected, schemas, transfers: result.transfers };
   } catch (error) {
     if (error instanceof HostExtensionError) throw error;
     throw new HostExtensionError(REFUSALS.unavailable);
   }
 }
 async function enqueue(request: Exclude<HostExtensionRequest, { action: "preview" | "resolve" }>) {
-  const result = await send(request);
+  const result = await sendHostExtension(request);
   if (result.outcome !== "queued") throw new HostExtensionError(UNKNOWN);
   const { jobId } = result;
   try {
@@ -412,7 +436,7 @@ export async function reconcileRestoredExtensions(infraDir: string) {
     const deltas = services
       .readExtensionValues(infraDir, record)
       .filter((value) => config.some((entry) => entry.key === value.key));
-    await send({
+    await sendHostExtension({
       action: "reconcile",
       target: {
         id: record.manifest.id,

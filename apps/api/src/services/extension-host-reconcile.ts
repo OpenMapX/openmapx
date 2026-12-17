@@ -180,6 +180,26 @@ async function projectRemoval(
   return { integrations, changed: purge ? claims.length > 0 : installed };
 }
 
+/** Repeat the deletion checks before the host drops any resource, including on replay. */
+export async function admitRecordedPurge(id: string, transactionId: string) {
+  return pool.begin(async (client) => {
+    const tx = extensionDataDatabase(client);
+    await lockExtension(tx, id);
+    const record = hostDecision(id, transactionId);
+    if (record.pending?.action !== "purge" || (await lockedExtensionState(tx, id, "purge")).active)
+      refuseDecision();
+    verifiedChildren(record.next);
+    const [installed] = await tx
+      .select()
+      .from(installedExtension)
+      .where(eq(installedExtension.id, id))
+      .for("update");
+    const { changed } = await projectRemoval(tx, record, !!installed);
+    // No claims remain after a committed purge. A lost reply must never cause another local deletion.
+    return changed ? (record.next.retainedClaims ?? []) : [];
+  });
+}
+
 /** Stable records repair inventory. Only an outstanding host decision may edit settings. */
 export async function reconcileHostExtension({ id, transactionId, deltas }: Target) {
   // This command mutates extension state even when its only job is a reload.
@@ -206,7 +226,8 @@ export async function reconcileHostExtension({ id, transactionId, deltas }: Targ
           (current.installationKind !== "catalog" ||
             !current.lastOperationId ||
             (current.lastOperationId !== transactionId &&
-              current.lastOperationId !== previous?.transactionId)))
+              current.lastOperationId !== previous?.transactionId &&
+              current.lastOperationId !== pending?.superseded)))
       )
         refuseDecision();
       const { config } = services.integrationSettingProjection(next.manifest);
@@ -276,7 +297,13 @@ export async function reconcileHostExtension({ id, transactionId, deltas }: Targ
           ({ afterCommit } = await purgeExtensionRows(tx, client, id, integrations));
       } else {
         const applyEdits =
-          !duplicate && (action === "install" || action === "update" || action === "settings");
+          !duplicate &&
+          (action === "install" ||
+            action === "update" ||
+            action === "settings" ||
+            (pending?.superseded &&
+              current?.lastOperationId !== pending.superseded &&
+              !!pending.deltaRef) === true);
         repaired = await projectInstalled(tx, next, children, deltas, applyEdits);
         if (applyEdits || repaired) {
           const transferred = services.hostOnlyGeneratedKeys(record);

@@ -41,8 +41,14 @@ function exitOutcome(code: number): Outcome {
 /** A process killed, timed out or cut off from the daemon did not report how
  * far it got, nor did a hardlink plan data-manager never answered for. */
 export function hostEffectUnreported(error: unknown): boolean {
-  const value = error as { signal?: unknown; timedOut?: unknown; isTerminated?: unknown };
+  const value = error as {
+    exitCode?: number;
+    signal?: unknown;
+    timedOut?: unknown;
+    isTerminated?: unknown;
+  };
   return (
+    (typeof value?.exitCode === "number" && exitOutcome(value.exitCode) === "unknown") ||
     Boolean(value?.signal) ||
     value?.timedOut === true ||
     value?.isTerminated === true ||
@@ -124,9 +130,15 @@ export function guidedSettlementFailure<E>(error: E): E {
   return error;
 }
 
-const heldLeases = new AsyncLocalStorage<{ leaseId: string; owner: ExecutionRef }>();
+const heldLeases = new AsyncLocalStorage<{
+  leaseId: string;
+  owner: ExecutionRef;
+  targets: readonly string[];
+}>();
 /** The lease the running host effect holds, for requests made under it. */
-export function currentHostLease(): { leaseId: string; owner: ExecutionRef } | undefined {
+export function currentHostLease():
+  | { leaseId: string; owner: ExecutionRef; targets: readonly string[] }
+  | undefined {
   return heldLeases.getStore();
 }
 
@@ -193,7 +205,7 @@ export async function withHostTargets<T>(
     };
     let result: T;
     try {
-      result = await heldLeases.run({ leaseId: lease.leaseId, owner }, run);
+      result = await heldLeases.run({ leaseId: lease.leaseId, owner, targets: root.targets }, run);
     } catch (error) {
       // The effect's own error is what the caller sees; a settlement that
       // also fails leaves the targets held for the operator.
@@ -216,7 +228,7 @@ export async function withHostTargets<T>(
   }
   let result: T;
   try {
-    result = await heldLeases.run({ leaseId: lease.leaseId, owner }, run);
+    result = await heldLeases.run({ leaseId: lease.leaseId, owner, targets: root.targets }, run);
   } catch (error) {
     if (input.contained?.(error)) await finish("contained", true);
     else await finish(hostEffectUnreported(error) ? "unknown" : "contained");
@@ -292,7 +304,7 @@ export async function withServiceLease<T>(
       });
     }
   }
-  const held = { leaseId: lease.leaseId, owner };
+  const held = { leaseId: lease.leaseId, owner, targets: [input.serviceId] };
   let result: T;
   try {
     result = await heldLeases.run(held, run);

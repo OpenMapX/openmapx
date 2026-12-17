@@ -178,6 +178,10 @@
       "types": "./src/component-id.ts",
       "default": "./src/component-id.ts"
     },
+    "./services/extension-children": {
+      "types": "./src/services/extension-children.ts",
+      "default": "./src/services/extension-children.ts"
+    },
     "./services/backup-schedule": {
       "types": "./src/services/backup-schedule.ts",
       "default": "./src/services/backup-schedule.ts"

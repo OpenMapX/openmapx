@@ -25,7 +25,9 @@ import {
   BackupPreflightError,
   createBackup,
   discoverBackupableServices,
+  prepareExtensionBackup,
   pruneExpiredBackups,
+  recoverExtensionBackup,
   verifyBackup,
 } from "../src/commands/backup";
 import {
@@ -1585,3 +1587,182 @@ it("refuses to verify a backup whose manifest names another backup", async () =>
   writeFileSync(join(directory, "manifest.json"), JSON.stringify({ ...raw, name: "other" }));
   await expect(verifyBackup("named", { rootDir: root })).rejects.toThrow("names another backup");
 });
+
+it.each([true, false])(
+  "restores only a running backup target after interruption (running=%s)",
+  async (initial) => {
+    dumpAndTwoTarServices({
+      fenceHeld: false,
+      replayPending: false,
+      installedExtensions: [{ id: "sample-ext", version: "1.0.0" }],
+    });
+    const infra = infraDir();
+    coreServices.prepareAgentStores(infra);
+    const { community } = coreServices.agentStatePaths(infra);
+    const url = "https://example.test/one.git";
+    const repository = createHash("sha256").update(url).digest("hex").slice(0, 16);
+    const svc = "sample-service";
+    const id = "sample-ext";
+    const commit = "a".repeat(40);
+    const transactionId = `txn1_${"b".repeat(24)}`;
+    const checkout = join(community, repository, "svc");
+    mkdirSync(checkout, { recursive: true });
+    const bytes = Buffer.from(
+      JSON.stringify({
+        id: svc,
+        name: svc,
+        version: "1.0.0",
+        platform: "1.0",
+        quality: "community",
+        container: {
+          image: "registry.example.test/maps",
+          tag: "1",
+          digest: `sha256:${"a".repeat(64)}`,
+          memory: "256m",
+        },
+        volumes: [
+          {
+            name: "openmapx-sample-service-data",
+            mountAt: "/data",
+            backup: true,
+            backupMode: "tar",
+          },
+        ],
+      }),
+    );
+    expect(coreServices.communityServiceManifestProblems(JSON.parse(bytes.toString()))).toEqual([]);
+    writeFileSync(join(checkout, "service.json"), bytes);
+    const manifests = [{ path: "svc", sha256: coreServices.manifestSha256(bytes) }];
+    const repoPath = join(community, coreServices.communityRecordFileName(repository));
+    writeFileSync(
+      repoPath,
+      JSON.stringify({
+        version: 1,
+        repository,
+        url,
+        commit,
+        extensionId: id,
+        manifests,
+        approvedGrants: {},
+        pending: null,
+      }),
+      { mode: 0o600 },
+    );
+    coreServices.writeExtensionRecord(infra, {
+      version: 1,
+      id,
+      pending: null,
+      previous: null,
+      next: {
+        state: "enabled",
+        transactionId,
+        manifest: {
+          id,
+          name: id,
+          version: "1.0.0",
+          platform: "1.0",
+          services: [{ repo: url, ref: commit, service: svc }],
+        },
+        sourceUrl: "https://example.test/ext.json",
+        sourceTrust: "community",
+        approvedGrants: {},
+        settingsRef: null,
+        integrations: {},
+        repositories: {
+          [repository]: {
+            commit,
+            transactionId,
+            digest: coreServices.sha256Hex(Buffer.from(coreServices.fingerprintJson(manifests))),
+          },
+        },
+      },
+    });
+    vi.stubEnv("OPENMAPX_ENABLED_SERVICES", "postgis,sample-service");
+
+    const registry = new coreServices.ServiceRegistry({ rootDir: root });
+    await registry.load();
+    registry.applyEnabledIds(new Set(["postgis", svc]));
+    const stable = coreServices.readExtensionRecord(infra, id);
+    if (!stable) throw Error("missing fixture");
+    const txn = `txn1_${"c".repeat(24)}`;
+    const intent: coreServices.ExtensionRecord = {
+      ...stable,
+      previous: stable.next,
+      next: { ...stable.next, transactionId: txn },
+      pending: {
+        action: "update",
+        transactionId: txn,
+        phase: "prepared",
+        selectionBefore: { source: "file", roots: [svc] },
+        runningBefore: [],
+        addedRoots: [],
+        resourcesBefore: { volumes: [], networks: [], roles: [], schemas: [] },
+      },
+    };
+    const normal = vi.mocked(execa).getMockImplementation();
+    if (!normal) throw Error("missing mock");
+    let running = initial;
+    let crashed: coreServices.ExtensionRecord | null = null;
+    vi.mocked(execa).mockImplementation(((cmd: string, args: string[], options: unknown) => {
+      if (args.includes("ps"))
+        return Promise.resolve({
+          exitCode: 0,
+          stdout: JSON.stringify([{ Service: svc, State: running ? "running" : "exited" }]),
+          stderr: "",
+        });
+      if (args.includes("stop")) running = false;
+      if (args.includes("start")) running = true;
+      return Reflect.apply(normal, undefined, [cmd, args, options]);
+    }) as never);
+
+    vi.mocked(tarVolumeToFile).mockImplementationOnce(async () => {
+      expect(leaseOf(svc)?.ownerKind).toBe("extension.update");
+      expect(running).toBe(false);
+      crashed = coreServices.readExtensionRecord(infra, id);
+      throw Error("archive interrupted");
+    });
+    const targets = ["postgis", svc];
+    mkdirSync(join(infra, "backups"), { recursive: true });
+    await coreServices.withBackupStoreLock(infra, () =>
+      withHostTargets({ kind: "extension.update", targets }, async () => {
+        await expect(prepareExtensionBackup(intent, registry)).rejects.toThrow(
+          "archive interrupted",
+        );
+        expect(crashed).toMatchObject({
+          pending: {
+            runningBefore: initial ? [svc] : [],
+            backup: { complete: false, services: [svc] },
+          },
+        });
+        expect(coreServices.readExtensionRecord(infra, id)).toEqual(crashed);
+        // Reproduce SIGKILL before the archive's in-process restart.
+        running = false;
+        events.length = 0;
+        expect(await recoverExtensionBackup(id)).toBe(true);
+        expect(await recoverExtensionBackup(id)).toBe(false);
+        expect(events).toEqual(initial ? [`start:${svc}`] : []);
+        expect(running).toBe(initial);
+        expect(coreServices.readExtensionRecord(infra, id)).toEqual(stable);
+        expect(tarVolumeToFile).toHaveBeenCalledTimes(1);
+        // A fresh operator request may now run. Its successful backup is
+        // service-scoped and recovery never archives it a second time.
+        const retry = {
+          ...intent,
+          pending: intent.pending ? { ...intent.pending, backup: undefined } : null,
+        };
+        await prepareExtensionBackup(retry, registry);
+        const backup = coreServices.readExtensionRecord(infra, id)?.pending?.backup;
+        if (!backup?.complete) throw Error("Missing published backup");
+        const manifest = readBackupManifest(join(infra, "backups", backup.name, "manifest.json"));
+        expect(manifest.scope).toBe("services");
+        expect(manifest.labels).toMatchObject({
+          "openmapx.purpose": "pre-extension-update",
+          "openmapx.extension": id,
+        });
+        expect(manifest.services.map((s) => s.id).sort()).toEqual(["postgis", svc]);
+        expect(await recoverExtensionBackup(id)).toBe(false);
+        expect(tarVolumeToFile).toHaveBeenCalledTimes(2);
+      }),
+    );
+  },
+);

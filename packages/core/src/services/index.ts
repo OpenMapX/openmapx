@@ -384,13 +384,18 @@ export {
   EXTENSION_ROLE_REMOVE_TIMEOUT_MS,
   EXTENSION_ROLES_HELPER,
   type ExtensionRoleHelper,
+  parseRoleInspection,
   provisionExtensionDatabaseRoles,
+  provisionedRoleStateFile,
   type RefusedDatabaseRole,
   type RefusedDatabaseRoleRemoval,
   readProvisionedRolePassword,
+  recordedRoleGrant,
   removeExtensionDatabaseRoles,
+  restoreRoleGrants,
   scramSha256Verifier,
 } from "./extension-database-provisioning";
+export * from "./extension-health";
 export {
   DEFAULT_EXTENSIONS_SUBNET,
   EXTENSION_LABEL,
@@ -410,14 +415,18 @@ export {
   readExtensionsSubnet,
 } from "./extension-networks";
 export {
+  deleteExtensionRecord,
   type ExtensionDecision,
   type ExtensionRecord,
+  extensionRecords,
   hostOnlyGeneratedKeys,
   integrationSettingProjection,
   readExtensionRecord,
   readExtensionValues,
   restoreExtensionValues,
+  settingServiceTargets,
   stableExtensionRecords,
+  sweepExtensionValues,
   writeExtensionRecord,
   writeExtensionValues,
 } from "./extension-records";
@@ -795,6 +804,7 @@ export {
   watchdogDependentsOf,
   watchdogRefusal,
 } from "./service-watchdog";
+export * from "./setting-secrets";
 export { TRAEFIK_ROUTES_FILE } from "./traefik-files";
 export {
   renderTraefikDynamicConfiguration,

@@ -116,6 +116,7 @@ const SERVER = [
   "./services/backup-schedule",
   "./services/config-env-names",
   "./services/configuration-schema",
+  "./services/extension-children",
   "./services/secret-key",
   "./services/trusted-integration-schemas",
   "./storage",

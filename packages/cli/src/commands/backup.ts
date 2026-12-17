@@ -340,6 +340,8 @@ export interface CreateBackupOptions {
    * line option sets it.
    */
   hostUpdateId?: string;
+  /** A host extension update already leases all the archive targets. */
+  underExtensionLease?: boolean;
 }
 
 /** The update a host update's pre-update backup is taken for, and the lease it runs under. */
@@ -738,84 +740,91 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
       if (archives.length === 0) continue;
       assertForward();
       log.info(kleur.bold(`◆ ${svc.id}`));
-      await withServiceLease(
-        {
-          kind: "backup.create",
-          serviceId: svc.id,
-          signal: controller.signal,
-          // An interrupted archive has stopped its writer and started the service again.
-          contained: (error) => error instanceof BackupInterruptedError,
-          ...(opts.leaseWaitMs === undefined ? {} : { waitMs: opts.leaseWaitMs }),
-          ...(opts.leasePollMs === undefined ? {} : { pollMs: opts.leasePollMs }),
-        },
-        async () => {
+      const archiveService = async () => {
+        assertForward();
+        let stopRequested = false;
+        let failure: { error: unknown } | undefined;
+        try {
+          const running = await listRunningServices(ctx);
           assertForward();
-          let stopRequested = false;
-          let failure: { error: unknown } | undefined;
-          try {
-            const running = await listRunningServices(ctx);
+          if (running.has(svc.id)) {
+            log.dim(`  stopping ${svc.id}…`);
+            // A refused/lost stop acknowledgement may still have stopped it.
+            stopRequested = true;
+            await dockerCompose(ctx, ["stop", svc.id], {
+              signal: controller.signal,
+              killGraceMs: 500,
+            });
+          }
+          for (const v of archives) {
             assertForward();
-            if (running.has(svc.id)) {
-              log.dim(`  stopping ${svc.id}…`);
-              // A refused/lost stop acknowledgement may still have stopped it.
-              stopRequested = true;
-              await dockerCompose(ctx, ["stop", svc.id], {
-                signal: controller.signal,
-                killGraceMs: 500,
-              });
-            }
-            for (const v of archives) {
-              assertForward();
-              const realVol = volumeNames.get(v.volumeName) ?? v.volumeName;
-              const file = `${svc.id}__${v.volumeName}.tar.gz`;
-              if (helperImage === undefined) throw new Error("No archive helper image resolved");
-              log.dim(`  tar ${realVol} → ${file}`);
-              const archive = tarVolumeToFile(realVol, backupDir, file, controller.signal, {
-                helperImage,
-              });
-              // The rollback only waits for the writer to settle.
-              activeWriter = archive.then(
-                () => undefined,
-                () => undefined,
-              );
-              const { sizeBytes, sha256 } = await archive;
-              assertForward();
-              components.push({
-                kind: "volume",
-                service: svc.id,
-                volume: v.volumeName,
-                // Persist the resolved on-host volume name so restore works even
-                // if the compose project name changes between backup and restore.
-                resolvedName: realVol,
-                file,
-                sizeBytes,
-                sha256,
-              });
-              manifest.componentOrder.push(file);
-            }
-          } catch (error) {
-            failure = { error };
+            const realVol = volumeNames.get(v.volumeName) ?? v.volumeName;
+            const file = `${svc.id}__${v.volumeName}.tar.gz`;
+            if (helperImage === undefined) throw new Error("No archive helper image resolved");
+            log.dim(`  tar ${realVol} → ${file}`);
+            const archive = tarVolumeToFile(realVol, backupDir, file, controller.signal, {
+              helperImage,
+            });
+            // The rollback only waits for the writer to settle.
+            activeWriter = archive.then(
+              () => undefined,
+              () => undefined,
+            );
+            const { sizeBytes, sha256 } = await archive;
+            assertForward();
+            components.push({
+              kind: "volume",
+              service: svc.id,
+              volume: v.volumeName,
+              // Persist the resolved on-host volume name so restore works even
+              // if the compose project name changes between backup and restore.
+              resolvedName: realVol,
+              file,
+              sizeBytes,
+              sha256,
+            });
+            manifest.componentOrder.push(file);
           }
-          if (stopRequested) {
-            log.dim(`  starting ${svc.id}…`);
-            try {
-              await startStoppedService(svc.id);
-            } catch (cause) {
-              if (failure)
-                log.warn(`Backup of ${svc.id} failed: ${(failure.error as Error).message}`);
-              // The service may still be stopped: its lease stays held with an
-              // unknown outcome for `openmapx control resolve`.
-              throw Object.assign(
-                new Error(`${svc.id} could not be started again: ${(cause as Error).message}`, {
-                  cause,
-                }),
-                { isTerminated: true },
-              );
-            }
+        } catch (error) {
+          failure = { error };
+        }
+        if (stopRequested) {
+          log.dim(`  starting ${svc.id}…`);
+          try {
+            await startStoppedService(svc.id);
+          } catch (cause) {
+            if (failure)
+              log.warn(`Backup of ${svc.id} failed: ${(failure.error as Error).message}`);
+            // The service may still be stopped: its lease stays held with an
+            // unknown outcome for `openmapx control resolve`.
+            throw Object.assign(
+              new Error(`${svc.id} could not be started again: ${(cause as Error).message}`, {
+                cause,
+              }),
+              { isTerminated: true },
+            );
           }
-          if (failure) throw failure.error;
-        },
-      );
+        }
+        if (failure) throw failure.error;
+      };
+      if (opts.underExtensionLease) {
+        if (!currentHostLease()?.targets.includes(svc.id))
+          throw new BackupPreflightError("Missing extension backup lease");
+        await archiveService();
+      } else {
+        await withServiceLease(
+          {
+            kind: "backup.create",
+            serviceId: svc.id,
+            signal: controller.signal,
+            // An interrupted archive has stopped its writer and started the service again.
+            contained: (error) => error instanceof BackupInterruptedError,
+            ...(opts.leaseWaitMs === undefined ? {} : { waitMs: opts.leaseWaitMs }),
+            ...(opts.leasePollMs === undefined ? {} : { pollMs: opts.leasePollMs }),
+          },
+          archiveService,
+        );
+      }
     }
 
     // An instance backup carries what a fresh host needs beyond the database:
@@ -934,16 +943,71 @@ export async function createPreExtensionUpdateBackup(
   const extensionServiceIds = extensionBackupServiceIds(registry.enabled(), extensionId);
   mkdirSync(join(infraDir, "backups"), { recursive: true, mode: 0o700 });
   return coreServices.withBackupStoreLock(infraDir, () =>
-    createBackup({
-      ...(opts.rootDir === undefined ? {} : { rootDir: opts.rootDir }),
-      name: `pre-extension-update-${extensionId}-${defaultBackupName()}`,
-      serviceIds: [CORE_SERVICE_ID.postgis, ...extensionServiceIds],
-      labels: {
-        [coreServices.BACKUP_RESERVED_LABELS.purpose]: "pre-extension-update",
-        [coreServices.BACKUP_RESERVED_LABELS.extension]: extensionId,
-      },
-    }),
+    createBackup(extensionBackupOptions(extensionId, extensionServiceIds, opts.rootDir)),
   );
+}
+
+function extensionBackupOptions(extensionId: string, ids: string[], rootDir?: string) {
+  return {
+    ...(rootDir === undefined ? {} : { rootDir }),
+    name: `pre-extension-update-${extensionId}-${defaultBackupName()}`,
+    serviceIds: [CORE_SERVICE_ID.postgis, ...ids],
+    labels: {
+      [coreServices.BACKUP_RESERVED_LABELS.purpose]: "pre-extension-update",
+      [coreServices.BACKUP_RESERVED_LABELS.extension]: extensionId,
+    },
+  };
+}
+
+/** The caller holds both the store lock and the service leases through settlement. */
+export async function prepareExtensionBackup(
+  record: coreServices.ExtensionRecord,
+  registry: InstanceType<typeof ServiceRegistry>,
+  publishIntent?: () => Promise<void>,
+) {
+  const { pending, id } = record;
+  if (pending?.action !== "update" || pending.phase !== "prepared" || pending.backup)
+    throw new Error("Expected a fresh update");
+  const services = extensionBackupServiceIds(registry.enabled(), id);
+  const options = extensionBackupOptions(id, services);
+  const held = currentHostLease();
+  if (!options.serviceIds.every((service) => held?.targets.includes(service)))
+    throw new BackupPreflightError("Missing extension backup lease");
+  const { infraDir } = repoPaths();
+  pending.runningBefore = [...(await listRunningServices(ctxFromRepo()))].filter((service) =>
+    held?.targets.includes(service),
+  );
+  pending.backup = { name: options.name, services, complete: false };
+  if (publishIntent) await publishIntent();
+  else coreServices.writeExtensionRecord(infraDir, record);
+  await createBackup({ ...options, underExtensionLease: true });
+  pending.backup.complete = true;
+  coreServices.writeExtensionRecord(infraDir, record);
+}
+
+/** A dead archive writer leaves exactly the same stopped container as an operator stop. */
+export async function recoverExtensionBackup(id: string) {
+  const { infraDir } = repoPaths();
+  const record = coreServices.readExtensionRecord(infraDir, id);
+  const pending = record?.pending;
+  if (!record?.previous || !pending?.backup || pending.backup.complete) return false;
+  const ctx = ctxFromRepo();
+  const running = await listRunningServices(ctx);
+  for (const service of pending.backup.services) {
+    if (!pending.runningBefore.includes(service) || running.has(service)) continue;
+    if (!currentHostLease()?.targets.includes(service))
+      throw new Error("Missing extension recovery lease");
+    await dockerCompose(ctx, ["start", service]);
+    if (!(await listRunningServices(ctx)).has(service))
+      throw new Error("Extension backup target did not restart");
+  }
+  coreServices.writeExtensionRecord(infraDir, {
+    ...record,
+    next: record.previous,
+    previous: null,
+    pending: null,
+  });
+  return true;
 }
 
 // ─── List ──────────────────────────────────────────────────────────────────

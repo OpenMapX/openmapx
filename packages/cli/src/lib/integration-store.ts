@@ -22,7 +22,7 @@ import {
   extractIntegrationArchive,
   validateStagedIntegration,
 } from "@openmapx/integration-framework/installer";
-import { boundedProblems, OpsAgentBusyError, syncDirectory } from "./extension-store";
+import { boundedProblems, OpsAgentBusyError, retireChild, syncDirectory } from "./extension-store";
 
 /**
  * The operations agent's installed integrations.
@@ -364,12 +364,18 @@ export class IntegrationStore {
   private restorePrevious(record: IntegrationRecord, pending: IntegrationPending): void {
     const target = this.target(record.integrationId);
     const backup = this.backupPath(record.integrationId, pending.transactionId);
-    if (existsSync(backup)) {
-      rmSync(target, { recursive: true, force: true });
-      renameSync(backup, target);
-    } else if (!pending.replaced) {
-      rmSync(target, { recursive: true, force: true });
-    }
+    const verify = (path: string, side: IntegrationInstallation) => {
+      if (!lstatSync(path).isDirectory() || !coreServices.verifyIntegrationFiles(path, side.files))
+        throw Error(OWNERSHIP_REJECTED);
+    };
+    if (existsSync(backup) || !pending.replaced) {
+      if (!pending.replaced && existsSync(backup)) throw Error(OWNERSHIP_REJECTED);
+      if (pending.previous && pending.replaced && pending.next.extensionId)
+        verify(backup, pending.previous);
+      if (lstatSync(target, { throwIfNoEntry: false })) verify(target, pending.next);
+      retireChild(target, pending.transactionId);
+      if (pending.replaced) renameSync(backup, target);
+    } else if (pending.previous && pending.next.extensionId) verify(target, pending.previous);
     syncDirectory(this.custom);
     if (pending.previous === null) {
       this.deleteRecord(record.integrationId);
@@ -444,8 +450,11 @@ export class IntegrationStore {
   publish(
     operation: Extract<OpsOperation, { kind: "catalogIntegration.publish" }>,
     signal: AbortSignal,
+    transactionId?: string,
   ): Promise<OpsResultFor<"catalogIntegration.publish">> {
     return this.serialize(async () => {
+      if (transactionId !== undefined && !/^itx1_[a-f0-9]{24}$/.test(transactionId))
+        throw Error("Invalid transaction id");
       signal?.throwIfAborted();
       const { integrationId } = operation;
       const source = canonicalSource(operation.source);
@@ -473,7 +482,7 @@ export class IntegrationStore {
           files: staged.files,
         };
         const pending: IntegrationPending = {
-          transactionId: `itx1_${randomBytes(12).toString("hex")}`,
+          transactionId: transactionId ?? `itx1_${randomBytes(12).toString("hex")}`,
           phase: "prepared",
           replaced: existsSync(target),
           previous: record ? installation(record) : null,
@@ -564,6 +573,7 @@ export class IntegrationStore {
   remove(
     operation: Extract<OpsOperation, { kind: "catalogIntegration.remove" }>,
     signal?: AbortSignal,
+    retiredTransaction?: string,
   ): Promise<OpsResultFor<"catalogIntegration.remove">> {
     return this.serialize(async () => {
       signal?.throwIfAborted();
@@ -574,7 +584,7 @@ export class IntegrationStore {
       if (record?.pending) throw new OpsAgentBusyError();
       this.assertOwner(integrationId, record, extensionId);
       const existed = existsSync(target) || record !== null;
-      rmSync(target, { recursive: true, force: true });
+      retireChild(target, retiredTransaction);
       if (existsSync(this.custom)) syncDirectory(this.custom);
       if (record) this.deleteRecord(integrationId);
       return { integrationId, removed: existed };

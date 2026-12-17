@@ -1,0 +1,133 @@
+/** Checkout-only entry point for the Linux crash driver. */
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import { join } from "node:path";
+import { services } from "@openmapx/core/server";
+import { packageIntegration } from "@openmapx/integration-framework/installer";
+import { prepareExtensionBackup } from "../../src/commands/backup";
+import { executeExtensionChange } from "../../src/lib/extension-execution";
+import { loadedRegistry } from "../../src/lib/extension-runtime";
+import { withHostTargets } from "../../src/lib/host-effect";
+import { IntegrationStore } from "../../src/lib/integration-store";
+import { repoPaths } from "../../src/lib/paths";
+
+const id = "test-interruption";
+async function exercise() {
+  const { root, infraDir } = repoPaths();
+  const child = "test-interruption-client";
+  if (process.argv[2] === "recover") {
+    try {
+      await executeExtensionChange({ id, action: "recover" });
+    } catch (error) {
+      if (!(error instanceof Error) || !error.message.includes("run the change again")) throw error;
+    }
+    const stable = services.readExtensionRecord(infraDir, id);
+    if (!stable || stable.pending || stable.next.manifest.version !== "1.0.0")
+      throw Error("Pending backup was not undone");
+    if (
+      services.readIntegrationRecords(infraDir).records.has(child) ||
+      fs.existsSync(join(services.agentStatePaths(infraDir).customIntegrations, child))
+    )
+      throw Error("Integration checkout survived undo");
+    console.log("Restored 1.0.0");
+    return;
+  }
+  const previous: services.ExtensionDecision = {
+    manifest: {
+      id,
+      name: id,
+      platform: "1.0",
+      version: "1.0.0",
+      services: [{ repo: "https://example.test/one.git", service: "test-provider" }],
+    },
+    transactionId: `txn1_${"1".repeat(24)}`,
+    state: "enabled",
+    sourceTrust: "community",
+    approvedGrants: {},
+    settingsRef: null,
+    integrations: {},
+    repositories: {},
+  };
+  services.writeExtensionRecord(infraDir, {
+    id,
+    version: 1,
+    next: previous,
+    pending: null,
+    previous: null,
+  });
+  const transactionId = `txn1_${"2".repeat(24)}`;
+  const registry = await loadedRegistry();
+  const publish = process.argv[2] === "publish";
+  const record: services.ExtensionRecord = {
+    id,
+    version: 1,
+    previous,
+    next: { ...previous, transactionId, manifest: { ...previous.manifest, version: "2.0.0" } },
+    pending: {
+      transactionId,
+      phase: "prepared",
+      action: "update",
+      selectionBefore: services.readDesiredSelection(infraDir),
+      runningBefore: [],
+      addedRoots: [],
+      resourcesBefore: { volumes: [], networks: [], roles: [], schemas: [] },
+    },
+  };
+  const killAt = publish
+    ? join(services.agentStatePaths(infraDir).customIntegrations, child)
+    : join(services.agentStatePaths(infraDir).extensions, `${id}.json`);
+  const rename = fs.renameSync;
+  fs.renameSync = (from, to) => {
+    rename(from, to);
+    if (to === killAt) process.kill(process.pid, "SIGKILL");
+  };
+  syncBuiltinESMExports();
+  fs.mkdirSync(join(infraDir, "backups"), { recursive: true });
+  await services.withBackupStoreLock(infraDir, () =>
+    withHostTargets(
+      { kind: "extension.update", targets: registry.list().map((s) => s.manifest.id) },
+      async () => {
+        if (!publish) return prepareExtensionBackup(record, registry);
+        // The parent pins the child transaction before the store renames its tree.
+        const source = join(infraDir, "fixture");
+        const outFile = join(infraDir, "client.tar.gz");
+        fs.mkdirSync(source);
+        fs.writeFileSync(
+          join(source, "manifest.json"),
+          JSON.stringify({
+            id: child,
+            name: child,
+            version: "1.0.0",
+            domains: ["map-overlay"],
+            quality: "community",
+            platform: "1.0",
+          }),
+        );
+        await packageIntegration({ rootDir: root, source, outFile });
+        const artifact = "https://example.test/client.tar.gz";
+        const sha256 = services.sha256Hex(fs.readFileSync(outFile));
+        const childId = `itx1_${"3".repeat(24)}`;
+        record.next.manifest.integrations = [{ id: child, artifact, sha256 }];
+        record.next.integrations[child] = { transactionId: childId, digest: "0".repeat(64) };
+        services.writeExtensionRecord(infraDir, record);
+        const store = new IntegrationStore({
+          rootDir: root,
+          uid: process.geteuid?.() ?? 0,
+          builtInIds: () => new Set(),
+          download: async ({ destination }) => fs.copyFileSync(outFile, destination),
+        });
+        await store.publish(
+          {
+            kind: "catalogIntegration.publish",
+            extensionId: id,
+            integrationId: child,
+            source: { kind: "artifact", url: artifact, sha256 },
+          },
+          AbortSignal.timeout(30000),
+          childId,
+        );
+      },
+    ),
+  );
+}
+void exercise();

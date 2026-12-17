@@ -6,6 +6,9 @@ import { agentStatePaths } from "../agent-state";
 import {
   type ExtensionRoleHelper,
   provisionExtensionDatabaseRoles,
+  readProvisionedRolePassword,
+  recordedRoleGrant,
+  restoreRoleGrants,
   scramSha256Verifier,
 } from "../extension-database-provisioning";
 import { writeRecordedRepository } from "./__fixtures__/recorded-repository";
@@ -87,4 +90,35 @@ describe("provisionExtensionDatabaseRoles", () => {
     });
     expect(helper.run).not.toHaveBeenCalled();
   });
+});
+
+it("restores retained role grants after an interrupted reinstall without rotating its password", async () => {
+  const id = "demo-ext",
+    role = "demo_writer";
+  const helper: ExtensionRoleHelper = {
+    run: async (args) =>
+      args[0] === "inspect" ? "tagged\nopenmapx:extension=demo-ext;schemas=demo\n" : "updated\n",
+  };
+  await provisionExtensionDatabaseRoles(infraDir, id, helper);
+  const saved = recordedRoleGrant(infraDir, id, role);
+  if (!saved) throw Error();
+  const password = readProvisionedRolePassword(infraDir, role, id);
+  expect(saved).toEqual({ role, schemas: ["demo"], searchPath: ["demo", "extensions"] });
+  await expect(
+    restoreRoleGrants(
+      infraDir,
+      id,
+      {
+        run: async (args) => {
+          if (args[0] === "inspect") return "tagged\nopenmapx:extension=demo-ext;schemas=demo\n";
+          throw Error("interrupted");
+        },
+      },
+      [{ role, schemas: ["new"], searchPath: ["new"] }],
+    ),
+  ).rejects.toThrow("interrupted");
+  expect(() => recordedRoleGrant(infraDir, id, role)).toThrow();
+  for (let i = 0; i < 2; i++) await restoreRoleGrants(infraDir, id, helper, [saved]);
+  expect(recordedRoleGrant(infraDir, id, role)).toEqual(saved);
+  expect(readProvisionedRolePassword(infraDir, role, id)).toBe(password);
 });

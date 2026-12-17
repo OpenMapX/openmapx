@@ -9,6 +9,7 @@ import { containerBindMounts } from "../lib/container-mounts";
 import { assertCliDeploymentSecrets } from "../lib/deployment-secret-policy";
 import { dockerComposeStream, engineDocker, localImageIds, pulledImageIds } from "../lib/docker";
 import { assertCliExecutionAvailable } from "../lib/execution-deadline";
+import { overlayHostValues } from "../lib/extension-overlay";
 import { applyGeneratedHardlinksBeforeStart } from "../lib/hardlinks";
 import { leasedHostEffect } from "../lib/host-effect";
 import { refuseInAgent } from "../lib/host-only";
@@ -57,6 +58,7 @@ const {
 } = coreServices;
 
 export interface RenderRepoOptions {
+  extensionTransactionId?: string;
   rootDir?: string;
   domain?: string;
   services?: string[];
@@ -472,6 +474,7 @@ export async function renderComposeWithWriter(
       ? {}
       : { restoreInstanceRunId: opts.restoreInstanceRunId }),
   };
+  overlayHostValues(paths.infraDir, configuration.input, services, opts.extensionTransactionId);
   const acquire = (references: Readonly<Record<string, string>>) =>
     pulledImageIds(references, services, { infraDir: paths.infraDir, warn: log.warn });
   const engines = await coreServices.holdEngineServices(
@@ -481,6 +484,19 @@ export async function renderComposeWithWriter(
       await acquire({ [id]: image });
     },
   );
+  if (opts.extensionTransactionId) {
+    const owner = coreServices
+      .extensionRecords(paths.infraDir)
+      .find((r) => r.pending?.transactionId === opts.extensionTransactionId);
+    if (
+      !owner ||
+      (owner.next.state === "enabled" &&
+        engines.holds.some((h) =>
+          owner.next.manifest.services?.some((s) => s.service === h.serviceId),
+        ))
+    )
+      throw Error("An engine hold prevents starting the reviewed extension image");
+  }
   const committed = await writer.commit({
     ...configuration,
     services: engines.services,

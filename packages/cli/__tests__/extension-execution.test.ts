@@ -1,0 +1,1185 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { services } from "@openmapx/core/server";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { heldTargets } from "../../core/src/build-artifacts/__fixtures__/held-targets";
+import { renderComposeForRepo } from "../src/commands/compose";
+import { CommunityRepositoryStore } from "../src/lib/community-repositories";
+import { executeExtensionChange } from "../src/lib/extension-execution";
+import { extensionStores, reviewHostExtension, sendHostExtension } from "../src/lib/extension-host";
+import { artifact, type Fixture, fixture } from "./fixtures/integration-store";
+
+vi.mock("@openmapx/core/server", async (original) => {
+  const actual = await original<typeof import("@openmapx/core/server")>();
+  return {
+    ...actual,
+    services: {
+      ...actual.services,
+      captureReleaseServiceAuthority: () =>
+        actual.services.captureReleaseServiceAuthority(
+          fileURLToPath(new URL("../../../", import.meta.url)),
+        ),
+    },
+  };
+});
+const id = "sample-maps",
+  svc = "sample-provider",
+  client = "sample-client";
+const repo = "https://github.com/example/sample-maps";
+const confirmation = "a".repeat(64);
+const install = { id, action: "install", confirmation } as const;
+const update = { id, action: "update", confirmation } as const;
+const recover = () => executeExtensionChange({ id, action: "recover" });
+let f: Fixture, infra: string, secret: string, installed: string | null, running: boolean;
+// These process-edge faults end the writer. Stand in for the operator's
+// explicit lease resolution so the next call can enter with a fresh owner.
+vi.mock("../src/lib/host-effect", async (original) => {
+  const actual = await original<typeof import("../src/lib/host-effect")>();
+  return {
+    ...actual,
+    withHostTargets: (
+      input: Parameters<typeof actual.withHostTargets>[0],
+      run: () => Promise<unknown>,
+    ) =>
+      actual.withHostTargets(
+        {
+          ...input,
+          contained: (error) => !effects.holdUnknown && actual.hostEffectUnreported(error),
+        },
+        run,
+      ),
+  };
+});
+const read = () => services.readExtensionRecord(infra, id);
+const effects = vi.hoisted(() => ({
+  holdUnknown: false,
+  links: vi.fn(),
+  up: vi.fn(),
+  docker: vi.fn(),
+  backup: vi.fn(),
+  role: vi.fn(),
+  listed: vi.fn(),
+  prepare: vi.fn(),
+  verify: vi.fn(),
+  settle: vi.fn(),
+  recreate: vi.fn(),
+  healthy: vi.fn(),
+  consumers: vi.fn(),
+}));
+vi.mock("../src/commands/backup-restore-instance", async (original) => ({
+  ...(await original<typeof import("../src/commands/backup-restore-instance")>()),
+  restoreExtensionRoleHelper: () => ({ run: effects.role }),
+}));
+vi.mock("../src/lib/extension-host", () => ({
+  reviewHostExtension: vi.fn(),
+  extensionStores: vi.fn(),
+  sendHostExtension: vi.fn(),
+}));
+vi.mock("../src/lib/docker", async (original) => ({
+  ...(await original<typeof import("../src/lib/docker")>()),
+  dockerDaemonReachable: async () => true,
+  localImageIds: async () => ({}),
+  pulledImageIds: async () => ({}),
+  dockerCompose: async () => ({
+    exitCode: 0,
+    stdout: JSON.stringify({ services: { [svc]: { image: "local" } } }),
+  }),
+  dockerComposeStream: effects.up,
+}));
+vi.mock("../src/lib/image-acquisition", async (original) => ({
+  ...(await original<typeof import("../src/lib/image-acquisition")>()),
+  ensureComposeImages: vi.fn(),
+}));
+vi.mock("../src/lib/backup-common", async (original) => ({
+  ...(await original<typeof import("../src/lib/backup-common")>()),
+  readBackupDatabaseState: async () => ({ replayPending: false }),
+  listRunningServices: async () => new Set(running ? [svc] : []),
+}));
+vi.mock("../src/commands/backup", async (original) => ({
+  ...(await original<typeof import("../src/commands/backup")>()),
+  prepareExtensionBackup: effects.backup,
+}));
+vi.mock("execa", async (original) => ({
+  ...(await original<typeof import("execa")>()),
+  execa: effects.docker,
+}));
+vi.mock("../src/lib/release-data-admission", () => ({
+  releaseDataAdmission: {
+    prepare: effects.prepare,
+    verify: effects.verify,
+    settle: effects.settle,
+  },
+}));
+vi.mock("../src/lib/host-converge", () => ({
+  waitForRecreatedService: effects.healthy,
+  hostConvergeEffects: {
+    applyLinks: effects.links,
+    inventory: async () => [...inventory(), ...effects.consumers()],
+    drift: async () => ({ "data-manager": "current" }),
+    imageIdOf: async () => "image",
+    recreate: effects.recreate,
+  },
+}));
+vi.mock("../src/release-helper/plan", () => ({ stackContainers: async () => inventory() }));
+vi.mock("../src/release-helper/render", () => ({
+  inspectListedContainers: async () =>
+    running ? [JSON.stringify({ service: svc, state: "running", health: "healthy" })] : [],
+  helperDocker: async (args: string[]) => {
+    if (args[1] === "ls") return effects.listed();
+    if (args[1] === "rm") running = false;
+    return args.includes("{{json .Mounts}}") ? "[]" : "";
+  },
+}));
+function inventory() {
+  return running
+    ? [
+        {
+          serviceId: svc,
+          imageId: "image",
+          state: "running",
+          containerId: "c".repeat(64),
+          revisionId: services.currentConfigurationGeneration(infra),
+        },
+      ]
+    : [];
+}
+
+const git = (...args: string[]) =>
+  execFileSync("git", args, { cwd: join(f.root, "git"), encoding: "utf8" }).trim();
+async function offer(version: string, role = false) {
+  const src = join(f.root, "git");
+  const manifest = {
+    id: svc,
+    name: svc,
+    platform: "1.0",
+    version,
+    quality: "community" as const,
+    container: {
+      image: "registry.example.test/sample",
+      tag: version,
+      digest: `sha256:${"a".repeat(64)}`,
+      memory: "256m",
+      healthcheck: { type: "exec", command: ["true"] },
+    },
+    ...(role
+      ? {
+          requests: {
+            platformServices: ["postgis"],
+            database: { roles: [{ name: "demo_writer", privileges: ["create-schema:demo"] }] },
+          },
+        }
+      : {}),
+    configSchema: {
+      type: "object",
+      properties: {
+        TOKEN: { type: "string", "x-openmapx-secret": true },
+        ZONE: { type: "string" },
+      },
+    },
+  };
+  expect(services.communityServiceManifestProblems(manifest)).toEqual([]);
+  writeFileSync(join(src, "provider/service.json"), JSON.stringify(manifest));
+  git("add", "provider/service.json");
+  git(
+    "-c",
+    "user.name=Fixture",
+    "-c",
+    "user.email=fixture@example.invalid",
+    "-c",
+    "commit.gpgsign=false",
+    "commit",
+    "-qm",
+    version,
+  );
+  const commit = git("rev-parse", "HEAD");
+  const pin = await artifact(f, client, { description: version });
+  const extension: services.ExtensionDecision["manifest"] = {
+    id,
+    name: id,
+    version,
+    platform: "1.0",
+    services: [{ repo, ref: commit, service: svc }],
+    integrations: [{ id: client, artifact: pin.url, sha256: pin.sha256 }],
+    config: [
+      { key: "token", secret: true, targets: [{ component: `service:${svc}`, key: "TOKEN" }] },
+      {
+        key: "zone",
+        default: "",
+        targets: [
+          { component: `service:${svc}`, key: "ZONE" },
+          { component: `integration:${client}`, key: "region" },
+        ],
+      },
+    ],
+  };
+  vi.mocked(reviewHostExtension).mockImplementation(
+    async () =>
+      ({
+        preview: {
+          confirmation,
+          databaseRoles: role ? [{ name: "demo_writer", createSchemas: ["demo"] }] : [],
+          providedCapabilities: [],
+        },
+        resolved: {
+          manifest: extension,
+          installedVersion: installed,
+          sourceTrust: "community",
+          sourceUrl: "https://example.test/extension.json",
+        },
+        inspected: new Map([[svc, { manifest, commit, optional: false }]]),
+        inspections: { repositories: [{ url: repo, commit }], integrations: [{ id: client }] },
+      }) as unknown as Awaited<ReturnType<typeof reviewHostExtension>>,
+  );
+  return pin;
+}
+
+beforeEach(async () => {
+  vi.clearAllMocks();
+  effects.holdUnknown = false;
+  f = fixture();
+  infra = join(f.root, "infra/docker");
+  mkdirSync(join(f.root, "git/provider"), { recursive: true });
+  git("init", "-q");
+  mkdirSync(join(f.root, "services/alpha"), { recursive: true });
+  writeFileSync(
+    join(f.root, "services/alpha/service.json"),
+    JSON.stringify({
+      id: "alpha",
+      name: "alpha",
+      version: "1.0.0",
+      quality: "built-in",
+      container: { image: "fixture/alpha", tag: "1" },
+    }),
+  );
+  writeFileSync(join(f.root, "pnpm-workspace.yaml"), "packages: []\n");
+  for (const [k, v] of Object.entries({
+    OPENMAPX_ROOT_DIR: f.root,
+    OPENMAPX_RELEASE: "local",
+    OPENMAPX_ENABLED_SERVICES: "",
+    DOMAIN: "example.test",
+    POSTGRES_PASSWORD: "p".repeat(24),
+    BETTER_AUTH_SECRET: "a".repeat(32),
+  }))
+    vi.stubEnv(k, v);
+  services.writeServiceSelectionFile(infra, ["alpha"]);
+  await renderComposeForRepo({ rootDir: f.root, domain: "example.test" });
+  secret = join(f.root, "token");
+  writeFileSync(secret, "private-test-value\n", { mode: 0o600 });
+  const store = new CommunityRepositoryStore({
+    rootDir: f.root,
+    uid: process.geteuid?.() ?? 0,
+    loadAuthority: async () => ({ revisionId: "fixture", services: [] }),
+    clone: async ({ targetDir, ref }) => {
+      mkdirSync(targetDir, { recursive: true });
+      execFileSync("tar", ["-xf", "-", "-C", targetDir], {
+        input: execFileSync("git", ["archive", String(ref)], { cwd: join(f.root, "git") }),
+      });
+      return { directory: targetDir, commit: String(ref) };
+    },
+  });
+  vi.mocked(extensionStores).mockReturnValue({ store, integrations: f.store });
+  installed = null;
+  running = false;
+  effects.consumers.mockReturnValue([]);
+  effects.listed.mockReturnValue("");
+  effects.links.mockResolvedValue(undefined);
+  effects.docker.mockImplementation(async () => ({ stdout: "", stderr: "", exitCode: 0 }));
+  effects.up.mockImplementation(async () => {
+    running = true;
+    return 0;
+  });
+  effects.backup.mockImplementation(async (record: services.ExtensionRecord) => {
+    if (!record.pending) throw Error();
+    record.pending.backup = { name: "sample-backup", complete: true, services: [svc] };
+    services.writeExtensionRecord(infra, record);
+  });
+  vi.mocked(sendHostExtension).mockImplementation(async (request) => {
+    if (request.action === "preflight")
+      return { outcome: "admitted", claims: [{ kind: "extension", name: id, source: repo }] };
+    if (request.action !== "reconcile") throw Error();
+    const live = read();
+    if (!live || live.next.transactionId !== request.target.transactionId) throw Error("stale");
+    expect(request.target.deltas.every((d) => d.key === "zone")).toBe(true);
+    installed = live.next.state === "retained" ? null : live.next.manifest.version;
+    return { outcome: "reconciled" };
+  });
+  await offer("1.0.0");
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+it("installs pinned files, updates once, changes private settings, retains, reinstalls and purges", async () => {
+  await executeExtensionChange(install);
+  expect(read()?.next.manifest.version).toBe("1.0.0");
+  expect(running).toBe(true);
+  await offer("2.0.0");
+  await executeExtensionChange(update);
+  expect(read()?.next.manifest.version).toBe("2.0.0");
+  expect(effects.backup).toHaveBeenCalledTimes(1);
+  await executeExtensionChange({ id, action: "disable" });
+  expect(running).toBe(false);
+  await executeExtensionChange({ id, action: "disable" });
+  await executeExtensionChange({ id, action: "enable" });
+  expect(running).toBe(true);
+  await expect(
+    executeExtensionChange({ id, action: "settings", set: ["token=unsafe"] }),
+  ).rejects.toThrow(/secret/);
+  await executeExtensionChange({
+    id,
+    action: "settings",
+    setFile: [`token=${secret}`],
+    set: ["zone=eu"],
+  });
+  const saved = services.readAppliedConfiguration(infra);
+  expect(saved.serviceSecrets.find((s) => s.serviceId === svc)?.values.TOKEN).toBe(
+    "private-test-value",
+  );
+  expect(JSON.stringify(read())).not.toContain("private-test-value");
+  expect(readFileSync(join(infra, ".env"), "utf8")).not.toContain("private-test-value");
+  await executeExtensionChange({ id, action: "remove" });
+  expect(read()?.next.state).toBe("retained");
+  expect(existsSync(join(services.agentStatePaths(infra).customIntegrations, client))).toBe(false);
+  await executeExtensionChange(install);
+  expect(
+    services.readAppliedConfiguration(infra).serviceSecrets.find((s) => s.serviceId === svc)?.values
+      .TOKEN,
+  ).toBe("private-test-value");
+  await executeExtensionChange({ id, action: "remove" });
+  await expect(executeExtensionChange({ id, action: "purge", confirmed: false })).rejects.toThrow(
+    /Confirm/,
+  );
+  await executeExtensionChange({ id, action: "purge", confirmed: true });
+  await recover();
+  await recover();
+  expect(read()).toBeNull();
+}, 60000);
+it("leaves version one intact on backup refusal or archive substitution", async () => {
+  await executeExtensionChange(install);
+  const first = read();
+  const pin = await offer("2.0.0");
+  effects.backup.mockRejectedValueOnce(Error("no room"));
+  await expect(executeExtensionChange(update)).rejects.toThrow("no room");
+  expect(read()).toEqual(first);
+  writeFileSync(pin.path, "substitution");
+  await expect(executeExtensionChange(update)).rejects.toThrow();
+  expect(read()).toEqual(first);
+  await recover();
+  await recover();
+  expect(read()).toEqual(first);
+}, 60000);
+
+const killed = () => Object.assign(Error("writer interrupted"), { isTerminated: true });
+it.each(["repository", "integration", "selection", "started"] as const)(
+  "undoes preparation twice after interruption at %s",
+  async (point) => {
+    await executeExtensionChange(install);
+    const first = read();
+    const revision = services.currentConfigurationGeneration(infra);
+    await offer("2.0.0");
+    const { store, integrations } = extensionStores();
+    if (point === "repository") {
+      const publish = store.publish.bind(store);
+      vi.spyOn(store, "publish").mockImplementationOnce(async (...args) => {
+        await publish(...args);
+        throw killed();
+      });
+    }
+    if (point === "integration") {
+      const publish = integrations.publish.bind(integrations);
+      vi.spyOn(integrations, "publish").mockImplementationOnce(async (...args) => {
+        await publish(...args);
+        throw killed();
+      });
+    }
+    if (point === "selection") effects.links.mockRejectedValueOnce(killed());
+    if (point === "started")
+      effects.up.mockImplementationOnce(async () => {
+        running = true;
+        throw killed();
+      });
+    await expect(executeExtensionChange(update)).rejects.toThrow("writer interrupted");
+    expect(read()?.pending?.phase).toBe("prepared");
+    await expect(executeExtensionChange({ id, action: "remove" })).rejects.toThrow(/pending/);
+    await expect(recover()).rejects.toThrow(/undone/);
+    await recover();
+    expect(services.currentConfigurationGeneration(infra)).toBe(revision);
+    expect(read()).toEqual(first);
+    expect(running).toBe(true);
+    expect(effects.backup).toHaveBeenCalledTimes(1);
+    expect(services.readIntegrationRecords(infra).records.get(client)?.pending).toBeNull();
+    expect(services.loadRecordedCommunityServices(f.root)[0]?.service.manifest.version).toBe(
+      "1.0.0",
+    );
+  },
+  60000,
+);
+
+it.each(["published", "commit", "settled"] as const)(
+  "finishes a published update after interruption at %s",
+  async (point) => {
+    await executeExtensionChange(install);
+    await offer("2.0.0");
+    const call = vi.mocked(sendHostExtension).getMockImplementation();
+    if (!call) throw Error();
+    if (point === "settled") {
+      const { store } = extensionStores();
+      const settle = store.settle.bind(store);
+      vi.spyOn(store, "settle").mockImplementationOnce(async (op) => {
+        await settle(op);
+        throw Error("lost settlement");
+      });
+    } else
+      vi.mocked(sendHostExtension).mockImplementationOnce(async (request) => {
+        if (point === "commit") await call(request);
+        throw Error("offline");
+      });
+    await expect(executeExtensionChange(update)).rejects.toThrow(/sample-backup/);
+    const txn = read()?.pending?.transactionId;
+    expect(txn).toBeTruthy();
+    running = false;
+    await executeExtensionChange(update);
+    await recover();
+    await recover();
+    expect(read()?.next.transactionId).toBe(txn);
+    expect(read()?.pending).toBeNull();
+    expect(running).toBe(true);
+    expect(installed).toBe("2.0.0");
+    expect(effects.backup).toHaveBeenCalledTimes(1);
+  },
+  60000,
+);
+
+it("does not tear down before live unload and resumes kept removal without purging", async () => {
+  await executeExtensionChange(install);
+  const call = vi.mocked(sendHostExtension).getMockImplementation();
+  if (!call) throw Error();
+  vi.mocked(sendHostExtension)
+    .mockImplementationOnce(call)
+    .mockRejectedValueOnce(Error("no reload"));
+  await expect(executeExtensionChange({ id, action: "remove" })).rejects.toThrow(/incomplete/);
+  expect(running).toBe(true);
+  await expect(executeExtensionChange({ id, action: "purge", confirmed: true })).rejects.toThrow(
+    /pending/,
+  );
+  const { store } = extensionStores();
+  const remove = store.remove.bind(store);
+  vi.spyOn(store, "remove").mockImplementationOnce(async (...args) => {
+    await remove(...args);
+    throw killed();
+  });
+  await expect(recover()).rejects.toThrow(/interrupted/);
+  expect(read()?.next.state).toBe("retained");
+  await recover();
+  await recover();
+  expect(read()?.pending).toBeNull();
+  expect(read()?.next.state).toBe("retained");
+  expect(running).toBe(false);
+  vi.mocked(sendHostExtension)
+    .mockImplementationOnce(call)
+    .mockRejectedValueOnce(Error("reply lost"));
+  await expect(executeExtensionChange({ id, action: "purge", confirmed: true })).rejects.toThrow(
+    /incomplete/,
+  );
+  expect(read()?.pending?.action).toBe("purge");
+  await recover();
+  await recover();
+  expect(read()).toBeNull();
+}, 60000);
+
+it("leaves no intent if review is offline, or the selection drifts during review", async () => {
+  const review = vi.mocked(reviewHostExtension).getMockImplementation();
+  if (!review) throw Error();
+  vi.mocked(reviewHostExtension).mockRejectedValueOnce(Error("offline"));
+  await expect(executeExtensionChange(install)).rejects.toThrow("offline");
+  vi.mocked(reviewHostExtension).mockImplementationOnce(async (...args) => {
+    const result = await review(...args);
+    services.writeServiceSelectionFile(infra, ["other"]);
+    return result;
+  });
+  await expect(executeExtensionChange(install)).rejects.toThrow(/again/);
+  expect(read()).toBeNull();
+  expect(effects.up).not.toHaveBeenCalled();
+});
+
+it("checks a new denial before restarting a published update and allows disable over the earlier SQL revision", async () => {
+  await executeExtensionChange(install);
+  const old = read()?.next.transactionId;
+  await offer("2.0.0");
+  vi.mocked(sendHostExtension).mockRejectedValueOnce(Error("denied"));
+  await expect(executeExtensionChange(update)).rejects.toThrow(/sample-backup/);
+  const superseded = read()?.pending?.transactionId;
+  running = false;
+  vi.mocked(sendHostExtension).mockRejectedValueOnce(Error("critical"));
+  await expect(recover()).rejects.toThrow("critical");
+  expect(running).toBe(false);
+  const call = vi.mocked(sendHostExtension).getMockImplementation();
+  if (!call) throw Error();
+  vi.mocked(sendHostExtension)
+    .mockImplementationOnce(call)
+    .mockImplementationOnce(async (request) => {
+      expect(read()).toMatchObject({ previous: { transactionId: old }, pending: { superseded } });
+      return call(request);
+    });
+  effects.links.mockRejectedValueOnce(killed());
+  await expect(executeExtensionChange({ id, action: "disable" })).rejects.toThrow(/sample-backup/);
+  await recover();
+  expect(read()?.next.state).toBe("disabled");
+  expect(running).toBe(false);
+}, 60000);
+
+it("preserves a retained volume and refuses a foreign replacement before purge", async () => {
+  await executeExtensionChange(install);
+  const name = "sample-volume";
+  effects.docker.mockImplementation(async (_file, args: string[]) => ({
+    stdout:
+      args[0] === "volume" && args[1] === "ls"
+        ? name
+        : args[1] === "inspect"
+          ? JSON.stringify({
+              [services.EXTENSION_LABEL]: id,
+              "com.docker.compose.project": services.STACK_PROJECT,
+            })
+          : "",
+    stderr: "",
+    exitCode: 0,
+  }));
+  await executeExtensionChange({ id, action: "remove" });
+  expect(read()?.next.retainedVolumes).toEqual([name]);
+  effects.docker.mockImplementation(async () => ({ stdout: "", stderr: "", exitCode: 0 }));
+  effects.listed.mockReturnValue(name);
+  await expect(executeExtensionChange({ id, action: "purge", confirmed: true })).rejects.toThrow(
+    /incomplete/,
+  );
+  await expect(recover()).rejects.toThrow(/owner/);
+  expect(effects.docker.mock.calls.some(([, args]) => args[1] === "rm")).toBe(false);
+  expect(read()?.pending?.action).toBe("purge");
+}, 60000);
+
+it.each(["preparing", "prepared", "applied", "settled"] as const)(
+  "resumes consumer exclusion from %s without replacing a healthy consumer twice",
+  async (phase) => {
+    await executeExtensionChange(install);
+    const record = read();
+    const revision = services.currentConfigurationGeneration(infra);
+    if (!record || !revision) throw Error();
+    const next = { ...record.next, transactionId: `txn1_${"d".repeat(24)}` };
+    services.writeExtensionRecord(infra, {
+      ...record,
+      previous: record.next,
+      next,
+      pending: {
+        phase: "published",
+        action: "settings",
+        revision,
+        revisionBefore: revision,
+        transactionId: next.transactionId,
+        selectionBefore: services.readDesiredSelection(infra),
+        addedRoots: [],
+        runningBefore: [svc, "data-manager"],
+        consumers: ["data-manager"],
+        resourcesBefore: { volumes: [], networks: [], roles: [], schemas: [] },
+      },
+    });
+    vi.spyOn(services, "configurationImageReference").mockReturnValue("local:1");
+    vi.spyOn(services, "readGenerationImageIds").mockReturnValue({ "data-manager": "image" });
+    let live = "previous";
+    effects.consumers.mockImplementation(() => [
+      { serviceId: "data-manager", imageId: "image", state: "running", revisionId: live },
+    ]);
+    effects.recreate.mockImplementation(async () => {
+      live = revision;
+      if (phase === "prepared") throw killed();
+    });
+    if (phase === "preparing") effects.prepare.mockRejectedValueOnce(killed());
+    if (phase === "applied" || phase === "settled") effects.settle.mockRejectedValueOnce(killed());
+    await expect(recover()).rejects.toThrow(/interrupted/);
+    expect(read()?.pending?.fence?.phase).toBe(phase === "settled" ? "applied" : phase);
+    if (phase === "settled") {
+      live = "previous";
+      running = false;
+    }
+    effects.links.mockClear();
+    await recover();
+    await recover();
+    expect(effects.links).not.toHaveBeenCalled();
+    expect(effects.recreate).toHaveBeenCalledTimes(phase === "settled" ? 2 : 1);
+    if (phase === "settled") {
+      expect(effects.prepare).toHaveBeenCalledTimes(2);
+      expect(running).toBe(true);
+    }
+    if (phase !== "preparing" && phase !== "settled")
+      expect(effects.healthy).toHaveBeenCalledOnce();
+    expect(effects.settle).toHaveBeenLastCalledWith(
+      expect.objectContaining({ outcome: "applied" }),
+    );
+    expect(read()?.pending).toBeNull();
+  },
+  60000,
+);
+
+it.each([true, false])(
+  "undo after role creation preserves prior grants and removes only a new role (retained=%s)",
+  async (retained) => {
+    let exists = false;
+    const inspect = () =>
+      exists ? "tagged\nopenmapx:extension=sample-maps;schemas=demo\n" : "absent\n";
+    const removed = vi.fn();
+    effects.role.mockImplementation(async ([action]) => {
+      if (action === "inspect") return inspect();
+      if (action === "inspect-schema") return "owned";
+      if (action === "remove") {
+        removed();
+        exists = false;
+        return "removed\ndemo\n";
+      }
+      exists = true;
+      return "created\n";
+    });
+    const dir = join(f.root, "services/postgis");
+    mkdirSync(dir);
+    writeFileSync(
+      join(dir, "service.json"),
+      JSON.stringify({
+        id: "postgis",
+        name: "PostGIS",
+        quality: "built-in",
+        version: "1.0.0",
+        container: { image: "fixture/postgis", tag: "1" },
+      }),
+    );
+    await offer("1.0.1", true);
+    if (retained) {
+      await executeExtensionChange(install);
+      await executeExtensionChange({ id, action: "remove" });
+    }
+    const first = read();
+    const prior = services.readProvisionedRolePassword(infra, "demo_writer", id);
+    expect(Boolean(prior)).toBe(retained);
+    effects.role.mockImplementationOnce(async () => inspect());
+    if (retained) effects.role.mockImplementationOnce(async () => "owned");
+    effects.role
+      .mockImplementationOnce(async () => inspect())
+      .mockImplementationOnce(async () => {
+        exists = true;
+        throw killed();
+      });
+    await expect(executeExtensionChange(install)).rejects.toThrow("interrupted");
+    expect(exists).toBe(true);
+    await expect(recover()).rejects.toThrow("undone");
+    await recover();
+    expect(read()).toEqual(first);
+    expect(exists).toBe(retained);
+    expect(removed).toHaveBeenCalledTimes(retained ? 0 : 1);
+    expect(services.readProvisionedRolePassword(infra, "demo_writer", id)).toBe(prior);
+  },
+  60000,
+);
+
+it("keeps a generated service key through a dropped declaration and a later reintroduction", async () => {
+  const generated = () => {
+    const review = vi.mocked(reviewHostExtension).getMockImplementation();
+    if (!review) throw Error();
+    vi.mocked(reviewHostExtension).mockImplementationOnce(async (...args) => {
+      const result = await review(...args);
+      const token = result.resolved.manifest.config?.find((c) => c.key === "token");
+      if (!token) throw Error();
+      token.generated = true;
+      return result;
+    });
+  };
+  const token = () =>
+    services.readAppliedConfiguration(infra).serviceSecrets.find((s) => s.serviceId === svc)?.values
+      .TOKEN;
+  generated();
+  await executeExtensionChange(install);
+  const original = token();
+  expect(original).toBeTruthy();
+  await offer("2.0.0");
+  const review = vi.mocked(reviewHostExtension).getMockImplementation();
+  if (!review) throw Error();
+  vi.mocked(reviewHostExtension).mockImplementationOnce(async (...args) => {
+    const result = await review(...args);
+    result.resolved.manifest.config = result.resolved.manifest.config?.filter(
+      (c) => c.key !== "token",
+    );
+    return result;
+  });
+  await executeExtensionChange(update);
+  expect(token()).toBeUndefined();
+  expect(read()?.next.dormantGenerated).toEqual(["token"]);
+  await offer("2.1.0");
+  await executeExtensionChange(update);
+  expect(token()).toBeUndefined();
+  expect(read()?.next.dormantGenerated).toEqual(["token"]);
+  await executeExtensionChange({ id, action: "settings", setFile: [`token=${secret}`] });
+  expect(token()).toBe("private-test-value");
+  expect(read()?.next.dormantGenerated).toEqual(["token"]);
+  await offer("3.0.0");
+  generated();
+  await executeExtensionChange(update);
+  expect(token()).toBe(original);
+}, 60000);
+
+it("refuses a mixed enum mismatch and overlong plain settings before publishing", async () => {
+  await executeExtensionChange(install);
+  const old = read();
+  for (const zone of ["elsewhere", "x".repeat(8193)]) {
+    await expect(
+      executeExtensionChange({ id, action: "settings", set: [`zone=${zone}`] }),
+    ).rejects.toThrow(/setting/i);
+    expect(read()).toEqual(old);
+  }
+  await executeExtensionChange({ id, action: "settings", set: ["zone=eu"] });
+  expect(read()?.pending).toBeNull();
+}, 60000);
+
+it.each([true, false])(
+  "preserves a generated key after a service wrote retained data before the writer died (declared before %s)",
+  async (declared) => {
+    const review = vi.mocked(reviewHostExtension).getMockImplementation();
+    if (!review) throw Error();
+    vi.mocked(reviewHostExtension).mockImplementationOnce(async (...args) => {
+      const result = await review(...args);
+      if (!declared)
+        result.resolved.manifest.config = result.resolved.manifest.config?.filter(
+          (e) => e.key !== "token",
+        );
+      return result;
+    });
+    await executeExtensionChange(install);
+    await offer("2.0.0");
+    const next = vi.mocked(reviewHostExtension).getMockImplementation();
+    if (!next) throw Error();
+    vi.mocked(reviewHostExtension).mockImplementation(async (...args) => {
+      const result = await next(...args);
+      const token = result.resolved.manifest.config?.find((e) => e.key === "token");
+      if (!token) throw Error();
+      token.generated = true;
+      return result;
+    });
+    const volume = "retained-data";
+    effects.docker.mockImplementation(async (_file, args: string[]) => ({
+      stdout:
+        args[0] === "volume" && args[1] === "ls"
+          ? volume
+          : args[1] === "inspect"
+            ? JSON.stringify({
+                [services.EXTENSION_LABEL]: id,
+                "com.docker.compose.project": services.STACK_PROJECT,
+              })
+            : "",
+      exitCode: 0,
+      stderr: "",
+    }));
+    const key = () =>
+      services.readAppliedConfiguration(infra).serviceSecrets.find((s) => s.serviceId === svc)
+        ?.values.TOKEN;
+    let first: unknown;
+    effects.up.mockImplementationOnce(async () => {
+      running = true;
+      first = key();
+      throw killed();
+    });
+    await expect(executeExtensionChange(update)).rejects.toThrow(/control resolve/);
+    expect(first).toBeTruthy();
+    await expect(recover()).rejects.toThrow(/undone.*sample-backup/);
+    await recover();
+    expect(read()?.next.dormantGenerated).toEqual(["token"]);
+    expect(effects.docker.mock.calls.some(([, args]) => args[1] === "rm")).toBe(false);
+    await executeExtensionChange(update);
+    expect(key()).toBe(first);
+  },
+  60000,
+);
+
+it("keeps a killed Compose 137 lease until operator resolution", async () => {
+  effects.holdUnknown = true;
+  const { dockerComposeStream } =
+    await vi.importActual<typeof import("../src/lib/docker")>("../src/lib/docker");
+  const { execa } = await vi.importActual<typeof import("execa")>("execa");
+  effects.up.mockImplementationOnce(async (args: string[]) => {
+    effects.docker.mockImplementationOnce(() =>
+      execa("sh", ["-c", "kill -KILL $$"], { reject: false }),
+    );
+    const code = await dockerComposeStream(args);
+    expect(code).toBe(137);
+    return code;
+  });
+  await expect(executeExtensionChange(install)).rejects.toThrow(/control resolve/);
+  expect(read()?.pending?.phase).toBe("prepared");
+  expect(heldTargets(infra)).toContain(svc);
+  await expect(recover()).rejects.toThrow();
+  expect(read()?.pending?.phase).toBe("prepared");
+}, 60000);
+
+it("refuses a replayed purge if erasures appeared or a checkout was replaced", async () => {
+  await executeExtensionChange(install);
+  await executeExtensionChange({ id, action: "remove" });
+  const call = vi.mocked(sendHostExtension).getMockImplementation();
+  if (!call) throw Error();
+  vi.mocked(sendHostExtension).mockImplementationOnce(call).mockRejectedValueOnce(killed());
+  await expect(executeExtensionChange({ id, action: "purge", confirmed: true })).rejects.toThrow(
+    /control resolve/,
+  );
+  vi.mocked(sendHostExtension).mockRejectedValueOnce(Error("erasures pending"));
+  await expect(recover()).rejects.toThrow(/erasures pending/);
+  expect(read()?.pending?.action).toBe("purge");
+  const mounts = join(services.agentStatePaths(infra).directory, "anonymous-volumes", id);
+  mkdirSync(mounts, { recursive: true });
+  writeFileSync(join(mounts, "anonymous"), "");
+  effects.docker.mockImplementation(async (_file, args: string[]) => ({
+    stdout:
+      args[0] === "ps"
+        ? "outside-container"
+        : args.includes("label=com.docker.volume.anonymous")
+          ? "anonymous"
+          : args[1] === "inspect"
+            ? JSON.stringify({ "com.docker.volume.anonymous": "" })
+            : "",
+    exitCode: 0,
+    stderr: "",
+  }));
+  await expect(recover()).rejects.toThrow(/attached/);
+  expect(read()?.pending?.action).toBe("purge");
+  expect(effects.role).not.toHaveBeenCalled();
+  effects.docker.mockImplementation(async () => ({ stdout: "", exitCode: 0, stderr: "" }));
+  const [hash] = Object.keys(read()?.next.repositories ?? {});
+  if (!hash) throw Error();
+  const path = join(services.agentStatePaths(infra).community, hash);
+  mkdirSync(path);
+  await expect(recover()).rejects.toThrow(/owner/);
+  expect(existsSync(path)).toBe(true);
+  expect(effects.docker.mock.calls.some(([, args]) => args[1] === "rm")).toBe(false);
+  rmSync(path, { recursive: true });
+  await recover();
+  await recover();
+  expect(read()).toBeNull();
+}, 60000);
+
+it("sweeps interrupted private staging while preserving the live transaction", async () => {
+  await executeExtensionChange({ ...install, setFile: [`token=${secret}`] });
+  const old = read()?.next;
+  if (!old) throw Error();
+  services.writeExtensionValues(
+    infra,
+    old.manifest,
+    `txn1_${"2".repeat(24)}`,
+    services.readExtensionValues(infra, old),
+  );
+  await recover();
+  expect(readdirSync(join(infra, "state/extension-settings", id))).toEqual([
+    `${old.settingsRef}.json`,
+  ]);
+}, 60000);
+
+it.each(["before", "current", "plan.json", "applied.json", "generated-routes.yml"])(
+  "finishes a disabled generation interrupted at %s",
+  async (point) => {
+    await executeExtensionChange(install);
+    const before = services.currentConfigurationGeneration(infra);
+    const plan = join(infra, "state/data-manager/applied/plan.json");
+    const routes = join(infra, "state/ops-agent/traefik/dynamic/generated-routes.yml");
+    // Reserve a real disabled generation and leave the published decision pending.
+    effects.links.mockRejectedValueOnce(killed());
+    await expect(executeExtensionChange({ id, action: "disable" })).rejects.toThrow();
+    const revision = read()?.pending?.revision;
+    if (!before || !revision) throw Error();
+    await services.makeGenerationCurrent(infra, before, {
+      desiredSelection: services.readDesiredSelection(infra),
+    });
+    rmSync(routes, { force: true });
+    const child = spawnSync(
+      process.execPath,
+      [
+        "--import",
+        "tsx",
+        "--input-type=module",
+        "-e",
+        `
+      import fs from "node:fs";
+      import {syncBuiltinESMExports} from "node:module";
+      import {services} from "@openmapx/core/server";
+      const [infra,revision,point]=process.argv.slice(1);
+      const rename=fs.renameSync;
+      fs.renameSync=(from,to)=>{
+        if(point==="before" && to.endsWith("/current"))process.kill(process.pid,"SIGKILL");
+        rename(from,to);
+        if(to.endsWith("/"+point))process.kill(process.pid,"SIGKILL");
+      };
+      syncBuiltinESMExports();
+      await services.makeGenerationCurrent(infra,revision,{desiredSelection:services.readDesiredSelection(infra)});
+    `,
+        infra,
+        revision,
+        point,
+      ],
+      { cwd: fileURLToPath(new URL("../", import.meta.url)), encoding: "utf8", timeout: 30000 },
+    );
+    expect(child.signal, child.stderr).toBe("SIGKILL");
+    expect(services.currentConfigurationGeneration(infra)).toBe(
+      point === "before" ? before : revision,
+    );
+    await recover();
+    await recover();
+    const active = services.currentConfigurationGeneration(infra);
+    if (point !== "before") expect(active).toBe(revision);
+    expect(services.readServiceSelectionView(infra).applied.revisionId).toBe(active);
+    expect(JSON.parse(readFileSync(plan, "utf8")).revisionId).toBe(active);
+    expect(existsSync(routes)).toBe(true);
+    expect(read()?.pending).toBeNull();
+  },
+  60000,
+);
+
+it.each(["file", "default"] as const)(
+  "undo restores separately saved %s roots on every retry",
+  async (source) => {
+    await executeExtensionChange(install);
+    const current = read();
+    const revisionBefore = services.currentConfigurationGeneration(infra);
+    if (!current || !revisionBefore) throw Error();
+    if (source === "default") services.removeServiceSelectionFile(infra);
+    else services.writeServiceSelectionFile(infra, [svc]);
+    const selectionBefore = services.readDesiredSelection(infra);
+    const next = { ...current.next, transactionId: `txn1_${"7".repeat(24)}` };
+    const pending = {
+      action: "settings" as const,
+      phase: "prepared" as const,
+      transactionId: next.transactionId,
+      revisionBefore,
+      revision: revisionBefore,
+      selectionBefore,
+      runningBefore: [],
+      addedRoots: [],
+      resourcesBefore: { roles: [], schemas: [], networks: [], volumes: [] },
+    };
+    services.writeExtensionRecord(infra, { ...current, next, previous: current.next, pending });
+    effects.links.mockRejectedValueOnce(killed());
+    await expect(recover()).rejects.toThrow(/control resolve/);
+    expect(services.readDesiredSelection(infra)).toEqual(selectionBefore);
+    await expect(recover()).rejects.toThrow(/undone/);
+    await recover();
+    expect(services.readDesiredSelection(infra)).toEqual(selectionBefore);
+    expect(services.readServiceSelectionView(infra).applied.revisionId).toBe(revisionBefore);
+  },
+  60000,
+);
+
+it("does not undo over an unrelated selection edit or replacement integration", async () => {
+  await executeExtensionChange(install);
+  await offer("2.0.0");
+  effects.links.mockRejectedValueOnce(killed());
+  await expect(executeExtensionChange(update)).rejects.toThrow(/control resolve/);
+  const desired = services.readDesiredSelection(infra);
+  const { disableSelectedServices } = await import("../src/lib/service-selection");
+  await expect(disableSelectedServices([svc])).rejects.toThrow(/recovery/);
+  services.writeServiceSelectionFile(infra, ["operator"]);
+  await expect(recover()).rejects.toThrow(/selection/);
+  expect(services.readDesiredSelection(infra).roots).toEqual(["operator"]);
+  services.writeServiceSelectionFile(infra, desired.roots);
+  const replacement = join(
+    services.agentStatePaths(infra).customIntegrations,
+    client,
+    "manifest.json",
+  );
+  writeFileSync(replacement, "replacement");
+  await expect(recover()).rejects.toThrow();
+  expect(readFileSync(replacement, "utf8")).toBe("replacement");
+}, 60000);
+
+it("refuses a PostgreSQL engine hold before starting an extension", async () => {
+  const actual = services.holdEngineServices;
+  vi.spyOn(services, "holdEngineServices").mockImplementationOnce(async (...args) => {
+    const result = await actual(...args);
+    result.holds.push({ serviceId: svc, heldImage: "retained", imageMajor: 18, foundMajors: [17] });
+    return result;
+  });
+  await expect(executeExtensionChange(install)).rejects.toThrow(/engine hold/);
+  expect(effects.up).not.toHaveBeenCalled();
+  expect(read()).toBeNull();
+}, 60000);
+
+it("rechecks the full integration constraints on a transferred setting", async () => {
+  await executeExtensionChange(install);
+  const old = read();
+  await offer("2.0.0");
+  const review = vi.mocked(reviewHostExtension).getMockImplementation();
+  if (!review) throw Error();
+  vi.mocked(reviewHostExtension).mockImplementationOnce(async (...args) => ({
+    ...(await review(...args)),
+    schemas: new Map([[client, { configSchema: { properties: { region: { enum: ["eu"] } } } }]]),
+    transfers: [{ key: "zone", value: "obsolete" }],
+  }));
+  await expect(executeExtensionChange(update)).rejects.toThrow(/Invalid extension setting/);
+  expect(read()).toEqual(old);
+  expect(effects.backup).not.toHaveBeenCalled();
+}, 60000);
+
+it("does not inject settings into a retired provider or a replacement owner", async () => {
+  await executeExtensionChange({ ...install, setFile: [`token=${secret}`] });
+  const { overlayHostValues } = await import("../src/lib/extension-overlay");
+  const { loadedRegistry } = await import("../src/lib/extension-runtime");
+  const loaded = (await loadedRegistry()).get(svc);
+  if (!loaded) throw Error();
+  for (const inventory of [[], [{ ...loaded, extension: { id: "other", approvedGrants: [] } }]]) {
+    const input = {
+      domain: "example.test",
+      selectedRoots: [svc],
+      serviceConfigs: [],
+      serviceSecrets: services.readAppliedConfiguration(infra).serviceSecrets,
+    };
+    expect(input.serviceSecrets.find((s) => s.serviceId === svc)?.values.TOKEN).toBe(
+      "private-test-value",
+    );
+    overlayHostValues(infra, input, inventory);
+    expect(input.serviceSecrets.find((s) => s.serviceId === svc)?.values.TOKEN).toBeUndefined();
+  }
+}, 60000);
+
+it("never delivers a dormant generated secret to SQL or to another source", async () => {
+  const change = (mode: "generate" | "mixed" | "foreign" | "ordinary") => {
+    const review = vi.mocked(reviewHostExtension).getMockImplementation();
+    if (!review) throw Error();
+    vi.mocked(reviewHostExtension).mockImplementationOnce(async (...args) => {
+      const result = await review(...args);
+      const entry = result.resolved.manifest.config?.find((c) => c.key === "token");
+      if (!entry) throw Error();
+      entry.generated = mode !== "ordinary";
+      if (mode === "foreign")
+        result.resolved.sourceUrl = "https://other.example.test/extension.json";
+      if (mode === "mixed" || mode === "ordinary")
+        entry.targets.push({ component: `integration:${client}`, key: "password" });
+      return result;
+    });
+  };
+  change("generate");
+  await executeExtensionChange(install);
+  await offer("2.0.0");
+  change("ordinary");
+  await executeExtensionChange(update);
+  expect(read()?.next.dormantGenerated).toEqual(["token"]);
+  const prior = read();
+  if (!prior) throw Error();
+  expect(services.readExtensionValues(infra, prior.next).some((v) => v.key === "token")).toBe(
+    false,
+  );
+  expect(services.readExtensionValues(infra, prior.next, true)).toContainEqual(
+    expect.objectContaining({ key: "token", dormant: true }),
+  );
+  await offer("3.0.0");
+  change("foreign");
+  await expect(executeExtensionChange(update)).rejects.toThrow(/another source/);
+  change("mixed");
+  await expect(executeExtensionChange(update)).rejects.toThrow(/dormant/);
+  expect(read()).toEqual(prior);
+}, 60000);
+
+it("takes over a denied update's fence and refreshes the last settled consumer", async () => {
+  await executeExtensionChange(install);
+  const baseline = services.currentConfigurationGeneration(infra);
+  await offer("2.0.0");
+  vi.mocked(sendHostExtension).mockRejectedValueOnce(Error("offline"));
+  await expect(executeExtensionChange(update)).rejects.toThrow(/offline/);
+  const record = read();
+  if (!record?.pending || !baseline) throw Error();
+  record.pending.consumers = ["data-manager"];
+  services.writeExtensionRecord(infra, record);
+  vi.spyOn(services, "configurationImageReference").mockReturnValue("local:1");
+  const pins = vi.spyOn(services, "readGenerationImageIds").mockReturnValue({});
+  await expect(recover()).rejects.toThrow(/Consumer image/);
+  expect(effects.prepare).not.toHaveBeenCalled();
+  pins.mockImplementation(
+    (_infra, rev): Record<string, string> => (rev === baseline ? { "data-manager": "image" } : {}),
+  );
+  let live = baseline;
+  effects.consumers.mockImplementation(() => [
+    { serviceId: "data-manager", imageId: "image", state: "running", revisionId: live },
+  ]);
+  effects.recreate.mockRejectedValueOnce(killed()).mockImplementation(async ({ revisionId }) => {
+    live = revisionId;
+  });
+  await expect(recover()).rejects.toThrow(/control resolve/);
+  expect(read()?.pending?.fence?.phase).toBe("prepared");
+  vi.mocked(sendHostExtension).mockRejectedValueOnce(Error("denied"));
+  await expect(recover()).rejects.toThrow(/denied.*disable/);
+  await executeExtensionChange({ id, action: "disable" });
+  expect(effects.settle).toHaveBeenCalledWith(expect.objectContaining({ outcome: "contained" }));
+  expect(live).toBe(services.currentConfigurationGeneration(infra));
+  expect(read()?.pending).toBeNull();
+}, 60000);
+
+it("rejects a selection edit between inspection and intent publication", async () => {
+  const write = services.withConfigurationGenerationWriter;
+  vi.spyOn(services, "withConfigurationGenerationWriter").mockImplementationOnce((...args) => {
+    services.writeServiceSelectionFile(infra, ["other"]);
+    return write(...args);
+  });
+  await expect(executeExtensionChange(install)).rejects.toThrow(/selection/);
+  expect(services.readDesiredSelection(infra).roots).toEqual(["other"]);
+  expect(read()).toBeNull();
+});
+
+it("forces recreation for unchanged service images and rotated secret mount contents", async () => {
+  await executeExtensionChange({ ...install, setFile: [`token=${secret}`] });
+  const review = vi.mocked(reviewHostExtension).getMockImplementation();
+  if (!review) throw Error();
+  const prior = await review({ id }, true);
+  await offer("2.0.0");
+  const updated = vi.mocked(reviewHostExtension).getMockImplementation();
+  if (!updated) throw Error();
+  vi.mocked(reviewHostExtension).mockImplementationOnce(async (...args) => {
+    const result = await updated(...args);
+    result.resolved.manifest.services = prior.resolved.manifest.services;
+    result.inspections.repositories = prior.inspections.repositories;
+    result.inspected = prior.inspected;
+    return result;
+  });
+  await executeExtensionChange(update);
+  expect(effects.up.mock.lastCall?.[0]).toContain("--force-recreate");
+  writeFileSync(secret, "rotated");
+  await executeExtensionChange({ id, action: "settings", setFile: [`token=${secret}`] });
+  expect(effects.up.mock.lastCall?.[0]).toContain("--force-recreate");
+  expect(
+    services.readAppliedConfiguration(infra).serviceSecrets.find((s) => s.serviceId === svc)?.values
+      .TOKEN,
+  ).toBe("rotated");
+}, 60000);
+
+it("stops a published purge before deleting a replacement or a newly admitted name", async () => {
+  await executeExtensionChange(install);
+  await executeExtensionChange({ id, action: "remove" });
+  let created = "original";
+  let listed = "sample-data";
+  const labels = JSON.stringify({
+    [services.EXTENSION_LABEL]: id,
+    "com.docker.compose.project": services.STACK_PROJECT,
+  });
+  effects.docker.mockImplementation(async (_file, args: string[]) => ({
+    stdout:
+      args[0] === "volume" && args[1] === "ls"
+        ? listed
+        : args[1] === "inspect"
+          ? args[3]?.includes("CreatedAt")
+            ? created + " " + labels
+            : labels
+          : "",
+    stderr: "",
+    exitCode: 0,
+  }));
+  const call = vi.mocked(sendHostExtension).getMockImplementation();
+  if (!call) throw Error();
+  vi.mocked(sendHostExtension).mockImplementationOnce(call).mockRejectedValueOnce(killed());
+  await expect(executeExtensionChange({ id, action: "purge", confirmed: true })).rejects.toThrow(
+    /control resolve/,
+  );
+  listed += "\nlate-data";
+  await expect(recover()).rejects.toThrow(/owner/);
+  listed = "sample-data";
+  created = "replacement";
+  await expect(recover()).rejects.toThrow(/Purge resource changed/);
+  expect(effects.docker.mock.calls.some(([, args]) => args[1] === "rm")).toBe(false);
+  expect(read()?.pending?.action).toBe("purge");
+}, 60000);

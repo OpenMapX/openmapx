@@ -1,11 +1,9 @@
-import { lstatSync } from "node:fs";
 import { join } from "node:path";
-import { assertAllowedGitUrl, findRepoRoot, services } from "@openmapx/core/server";
+import { findRepoRoot, services } from "@openmapx/core/server";
+import { verifyExtensionChildren } from "@openmapx/core/services/extension-children";
 import {
   extensionManifestRequirement,
-  type IntegrationProtocols,
   incompatibleRequirements,
-  integrationIncompatibility,
 } from "@openmapx/extension-contracts/platform";
 import { eq, inArray } from "drizzle-orm";
 import { db } from "../db";
@@ -16,14 +14,13 @@ import {
   serviceRepository,
 } from "../db/schema";
 import { DEPLOYED_INTEGRATION_RECORDS_DIR } from "./agent-integrations";
-import { hashUrl } from "./community-repositories";
 import { ExtensionPreflightError } from "./extension-errors";
 import { claimsOf, extensionNameClaims } from "./extension-name-claims";
 import { assertNotRevoked } from "./extension-preview";
 
 const same = (a: unknown, b: unknown) =>
   services.fingerprintJson(a) === services.fingerprintJson(b);
-const digest = (list: unknown) => services.sha256Hex(Buffer.from(services.fingerprintJson(list)));
+
 export function refuseDecision(): never {
   throw new ExtensionPreflightError("Extension records do not match the host decision");
 }
@@ -43,7 +40,6 @@ export function hostDecision(id: string, transactionId?: string) {
 /** Re-read the pinned child on disk. A prepared child can still describe
  * either checkout, so only published or settled bytes are admissible. */
 export function verifiedChildren(next: services.ExtensionDecision) {
-  const { manifest, state } = next;
   const infra = join(findRepoRoot(), "infra", "docker");
   const { community, customIntegrations } = services.agentStatePaths(infra);
   const custom =
@@ -54,141 +50,8 @@ export function verifiedChildren(next: services.ExtensionDecision) {
       ? DEPLOYED_INTEGRATION_RECORDS_DIR
       : services.integrationRecordsDirectory(infra),
   );
-  if (
-    !lstatSync(community).isDirectory() ||
-    !lstatSync(custom).isDirectory() ||
-    records.unreadable.length
-  )
-    refuseDecision();
-  const inventory = services.communityInventory(community, []);
-  const absent = state === "retained";
-  const checked = new Map<
-    string,
-    { manifest: { container: { digest: string } }; commit: string }
-  >();
-  const manifests = new Map<string, services.ServiceManifest>();
-  const schemas = new Map<string, { configSchema?: Record<string, unknown> }>();
-  const pendingServiceRepoRows = [];
-  const pendingIntegrationRows = [];
-  const repos = new Map((manifest.services ?? []).map((s) => [s.repo, s.ref]));
-  if (
-    repos.size !== Object.keys(next.repositories).length ||
-    (manifest.integrations ?? []).length !== Object.keys(next.integrations).length
-  )
-    refuseDecision();
-  for (const [repo, ref] of repos) {
-    const url = assertAllowedGitUrl(repo).canonical;
-    const hash = hashUrl(url);
-    const pin = next.repositories[hash];
-    const child = services.readCommunityRepositoryRecord(community, hash);
-    const directory = join(community, hash);
-    if (!pin) refuseDecision();
-    if (absent) {
-      if (child || lstatSync(directory, { throwIfNoEntry: false })) refuseDecision();
-      continue;
-    }
-    if (
-      !child ||
-      child.extensionId !== manifest.id ||
-      child.url !== url ||
-      child.commit !== pin.commit ||
-      (ref && /^[a-f0-9]{40}$/.test(ref) && ref !== child.commit) ||
-      digest(child.manifests) !== pin.digest ||
-      (child.pending &&
-        (child.pending.phase !== "published" || child.pending.transactionId !== pin.transactionId))
-    )
-      refuseDecision();
-    const expected = (manifest.services ?? []).filter((s) => s.repo === repo);
-    let inventory: { id: string; digest: unknown }[];
-    try {
-      const verified = services.verifyRecordedRepository(directory, { ...child, pending: null });
-      inventory = verified.map(({ service: { manifest } }) => {
-        manifests.set(manifest.id, manifest);
-        return { id: manifest.id, digest: manifest.container.digest };
-      });
-    } catch (error) {
-      if (state !== "disabled" || !(error instanceof services.RecordedRepositoryIncompatible))
-        throw error;
-      inventory = error.inventory;
-    }
-    if (inventory.length !== expected.length) refuseDecision();
-    for (const { id, digest } of inventory) {
-      if (
-        !expected.some((s) => s.service === id) ||
-        checked.has(id) ||
-        typeof digest !== "string" ||
-        !/^sha256:[a-f0-9]{64}$/.test(digest) ||
-        !same(child.approvedGrants[id] ?? [], next.approvedGrants[id] ?? [])
-      )
-        refuseDecision();
-      checked.set(id, { manifest: { container: { digest } }, commit: pin.commit });
-    }
-    pendingServiceRepoRows.push({
-      hash,
-      url,
-      lastSha: pin.commit,
-      pinnedRef: ref ?? null,
-      lastTransactionId: pin.transactionId,
-    });
-  }
-  for (const { id, artifact, sha256 } of manifest.integrations ?? []) {
-    const pin = next.integrations[id];
-    const child = records.records.get(id);
-    const directory = join(custom, id);
-    if (!pin) refuseDecision();
-    if (absent) {
-      if (child || lstatSync(directory, { throwIfNoEntry: false })) refuseDecision();
-      continue;
-    }
-    if (
-      !child ||
-      child.extensionId !== manifest.id ||
-      child.status !== "ok" ||
-      child.source?.kind !== "artifact" ||
-      child.source.url !== services.canonicalExtensionLocator(artifact) ||
-      child.source.sha256 !== sha256 ||
-      (child.pending &&
-        (child.pending.phase !== "published" ||
-          child.pending.transactionId !== pin.transactionId)) ||
-      digest(child.files) !== pin.digest
-    )
-      refuseDecision();
-    const bytes = services.readIntegrationManifest(directory);
-    if (
-      services.sha256Hex(bytes) !==
-        child.files.find((file) => file.path === "manifest.json")?.sha256 ||
-      !services.verifyIntegrationFiles(directory, child.files)
-    )
-      refuseDecision();
-    const data = JSON.parse(bytes.toString("utf8")) as IntegrationProtocols & {
-      configSchema?: Record<string, unknown>;
-    };
-    if (data.id !== id || (state === "enabled" && integrationIncompatibility(data)))
-      refuseDecision();
-    schemas.set(id, data);
-    pendingIntegrationRows.push({
-      id,
-      repository: next.sourceUrl ?? artifact,
-      transactionId: pin.transactionId,
-    });
-  }
-  if (
-    inventory.repositories.some(
-      (r) => r.extensionId === manifest.id && (absent || !next.repositories[r.repository]),
-    ) ||
-    [...records.records.values()].some(
-      (r) => r.extensionId === manifest.id && (absent || !next.integrations[r.integrationId]),
-    )
-  )
-    refuseDecision();
-  return {
-    services: checked,
-    manifests,
-    claims: extensionNameClaims(next, manifests),
-    schemas,
-    pendingServiceRepoRows,
-    pendingIntegrationRows,
-  };
+  const children = verifyExtensionChildren(next, community, custom, records, refuseDecision);
+  return { ...children, claims: extensionNameClaims(next, children.manifests) };
 }
 
 export async function projectionMatches(

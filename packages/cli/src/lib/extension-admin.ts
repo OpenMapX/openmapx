@@ -288,7 +288,7 @@ export function collectSettings(
  * the review says which settings are secret.
  */
 export function refuseSecretsOnCommandLine(
-  preview: AdminExtensionInstallPreview,
+  preview: { settings: ReadonlyArray<{ key: string; secret?: boolean | undefined }> },
   collected: CollectedSettings,
 ): void {
   const secret = new Set(
