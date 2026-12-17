@@ -67,6 +67,14 @@ describe("planServiceBuilds", () => {
     const plan = await planServiceBuilds({ rootDir: tmp, mode: "all" });
 
     expect(plan.map((item) => item.id)).toEqual(["osrm", "otp", "tileserver"]);
+    vi.stubEnv("TILESERVER_BASEMAP", "openfreemap");
+    try {
+      expect(
+        (await planServiceBuilds({ rootDir: tmp, mode: "all" })).map((item) => item.id),
+      ).toEqual(["osrm", "otp"]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("preserves explicit build order while deduplicating repeated ids", async () => {

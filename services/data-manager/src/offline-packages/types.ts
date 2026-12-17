@@ -8,12 +8,14 @@ import type {
 } from "@openmapx/core";
 import type { OfflinePackageAccountingStore } from "./accounting.js";
 
-export interface OfflinePackageSourceCatalog {
+export type OfflinePackageSourceCatalog = (
+  | { mbtilesPath: string; pmtilesPath?: never }
+  | { pmtilesPath: string; sourceIdentity: string; mbtilesPath?: never }
+) & {
   descriptor: OfflinePackageSourceDescriptor;
-  mbtilesPath: string;
   fontsDirectory: string;
   packageRoot: string;
-}
+};
 
 export interface OfflinePackagePreparation {
   jobId: string;
@@ -53,11 +55,8 @@ export interface OfflinePackageLogger {
   warn(message: string, fields: Record<string, unknown>): void;
 }
 
-export interface OfflinePackageExtractorOptions {
-  sourceMbtilesPath: string;
-  destinationPath: string;
-  request: CanonicalOfflinePackageRequest;
-}
+export type OfflinePackageExtractorOptions =
+  import("@openmapx/cli/tile-pmtiles").PmtilesPackageOptions;
 
 export interface OfflinePackageExtractionMetadata {
   byteLength: number;

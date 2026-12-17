@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -8,6 +9,7 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -160,6 +162,15 @@ describe("offline package source catalog", () => {
     expect(existsSync(join(dataDir, "tile-mbtiles", "tiles.pmtiles"))).toBe(false);
   });
 
+  it("does not export an old regional archive when the managed world map is missing", () => {
+    const dataDir = createDataDir();
+    vi.stubEnv("TILESERVER_BASEMAP", "openfreemap");
+    try {
+      expect(() => getOpenMapxPackageSource(dataDir)).toThrow(OfflinePackageSourceError);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
   it("returns a typed unavailable error when the source is missing", () => {
     const dataDir = mkdtempSync(join(tmpdir(), "openmapx-offline-missing-"));
     roots.push(dataDir);
@@ -828,6 +839,51 @@ function artifactFixture(maxQueuedJobs = 64, maxTrackedJobs = 1_024) {
 }
 
 describe("offline worker tracking", () => {
+  it("drops a world export if the pinned file changes in place during extraction", async () => {
+    const { generatorOptions, storage, extract } = artifactFixture();
+    const dataDir = join(storage.packageRoot, "..");
+    const dir = join(dataDir, "openfreemap");
+    mkdirSync(join(dir, "live"), { recursive: true });
+    const path = join(dir, fixtureArchiveSha256 + ".pmtiles");
+    writeFileSync(path, "12345678");
+    linkSync(path, join(dir, "live/planet.pmtiles"));
+    writeFileSync(
+      join(dir, "state.json"),
+      JSON.stringify({
+        active: {
+          run: "20261214_190122_pt",
+          osmDate: "2026-12-07",
+          sha256: fixtureArchiveSha256,
+          bytes: 8,
+          etag: '"abc"',
+        },
+      }),
+    );
+    vi.stubEnv("TILESERVER_BASEMAP", "openfreemap");
+    try {
+      const source = createOpenMapxPackageSourceFactory(dataDir);
+      expect(source().descriptor.attribution).toContain("OpenFreeMap");
+      const generator = new OfflinePackageGenerator({
+        ...generatorOptions,
+        source,
+        extractor: async (options) => {
+          const result = await extract(options);
+          writeFileSync(path, "abcdefgh");
+          utimesSync(path, 1, 1);
+          return result;
+        },
+      });
+      const job = await generator.prepare(principal, request);
+      await vi.waitFor(async () =>
+        expect((await generator.getJob(principal, job.jobId))?.errorMessage).toContain(
+          "source changed",
+        ),
+      );
+      expect(extract).toHaveBeenCalledWith(expect.objectContaining({ sourcePmtilesPath: path }));
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
   it.each(["reload", "capacity"])(
     "keeps work admitted during a pending durable snapshot for %s",
     async (operation) => {

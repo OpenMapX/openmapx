@@ -14,8 +14,11 @@ export const mapConfigRoute: FastifyPluginAsync = async (app) => {
     // Advertise what the tileserver serves. While it cannot be asked, keep the
     // self-hosted basemap and leave street detail out.
     const datasets = tileserver ? await tileserverDatasets() : null;
-    const local = tileserver && (datasets?.basemap ?? true);
-    const boundary = local ? freshBasemapCoverage() : undefined;
+    // A missing worldwide archive is a local outage. Regional PBF coverage
+    // describes street detail only and must never authorize external tiles.
+    const world = process.env.TILESERVER_BASEMAP?.trim().toLowerCase() === "openfreemap";
+    const local = world || (tileserver && (datasets?.basemap ?? true));
+    const boundary = local && !world ? freshBasemapCoverage() : undefined;
     // A missing boundary or unavailable settings store never opts a local map in.
     const fallback =
       boundary?.length &&
@@ -28,7 +31,11 @@ export const mapConfigRoute: FastifyPluginAsync = async (app) => {
       ...(fallback && boundary === freshBasemapCoverage() ? { fallbackCoverage: boundary } : {}),
       hostedBasemapProvider: settings.hostedBasemapProvider,
       maptilerConfigured: Boolean(settings.maptilerApiKey),
-      selfHostedTilesUrl: local ? "/tiles/data/openmapx.json" : "",
+      selfHostedTilesUrl: world
+        ? "/tiles/data/world.json"
+        : local
+          ? "/tiles/data/openmapx.json"
+          : "",
       selfHostedGlyphsUrl: local ? "/tiles" : "",
       streetDetailTilesUrl: datasets?.streetDetail ? "/tiles/data/street_detail.json" : "",
     };

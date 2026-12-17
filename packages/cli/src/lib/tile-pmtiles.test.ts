@@ -10,6 +10,7 @@ import { assert, describe, expect, it } from "vitest";
 import {
   extractPmtilesPackage,
   inspectPmtiles,
+  openLocalPmtiles,
   readPmtilesTile,
   validatePmtilesPackage,
 } from "./tile-pmtiles";
@@ -147,6 +148,35 @@ describe("direct MBTiles to PMTiles area extraction", () => {
         request: request(),
       });
 
+      const local = openLocalPmtiles(output);
+      try {
+        expect(local.readCompressed(1, 1, 1)).toEqual(Buffer.from("inside-south"));
+        expect(local.readCompressed(1, 0, 1)).toBeUndefined();
+      } finally {
+        local.close();
+      }
+      const subset = join(root, "subset.pmtiles");
+      for (const [limit, reason] of [
+        [{ maxPackageBytes: 1 }, /limit/],
+        [{ sourceIdentity: "stale" }, /source changed/],
+      ] as const) {
+        await expect(
+          extractPmtilesPackage({
+            sourcePmtilesPath: output,
+            destinationPath: subset,
+            request: request(),
+            ...limit,
+          }),
+        ).rejects.toThrow(reason);
+      }
+      await extractPmtilesPackage({
+        sourcePmtilesPath: output,
+        destinationPath: subset,
+        request: request(),
+      });
+      expect(await readPmtilesTile(subset, 1, 1, 0)).toEqual(Buffer.from("inside-north"));
+      expect(await readPmtilesTile(subset, 1, 1, 1)).toEqual(Buffer.from("inside-south"));
+      expect(await readPmtilesTile(subset, 1, 0, 1)).toBeUndefined();
       expect(result.minZoom).toBe(1);
       expect(result.maxZoom).toBe(1);
       expect(result.bounds).toEqual(source.sourceBounds);

@@ -28,6 +28,10 @@
       "types": "./src/lib/integration-store.ts",
       "default": "./src/lib/integration-store.ts"
     },
+    "./openfreemap": {
+      "types": "./src/lib/openfreemap.ts",
+      "default": "./src/lib/openfreemap.ts"
+    },
     "./tile-pmtiles": {
       "types": "./src/lib/tile-pmtiles.ts",
       "default": "./src/lib/tile-pmtiles.ts"

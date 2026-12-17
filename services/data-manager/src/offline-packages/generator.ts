@@ -673,7 +673,13 @@ export class OfflinePackageGenerator {
       temporaryPath = this.storage.temporaryArchivePath(job.jobId);
       if (this.closed) throw new Error("Offline package generator closed");
       const result = await this.extractor({
-        sourceMbtilesPath: source.mbtilesPath,
+        ...(source.pmtilesPath !== undefined
+          ? {
+              sourcePmtilesPath: source.pmtilesPath,
+              sourceIdentity: source.sourceIdentity,
+              maxPackageBytes: this.maxPackageBytes,
+            }
+          : { sourceMbtilesPath: source.mbtilesPath }),
         destinationPath: temporaryPath,
         request: job.request,
       });
@@ -724,6 +730,15 @@ export class OfflinePackageGenerator {
       });
       if (leaseLost || !(await this.accounting.renew(job.jobId, this.workerId, this.leaseMs))) {
         throw new Error("offline package durable generation lease was lost");
+      }
+      if (source.pmtilesPath) {
+        const latest = await this.sourceFactory();
+        if (
+          !latest.pmtilesPath ||
+          latest.sourceIdentity !== source.sourceIdentity ||
+          !sameSourceDescriptor(job.request.source, latest.descriptor)
+        )
+          throw Error("offline package source changed during extraction");
       }
       await this.storage.publishPackage({ archivePath: temporaryPath, manifest });
       temporaryPath = undefined;

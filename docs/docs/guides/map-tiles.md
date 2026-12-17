@@ -29,6 +29,62 @@ Each vector tile comes from one source. Only tiles wholly inside the boundary st
 
 The first hosted tile also triggers a request for the provider’s TileJSON metadata. Tile coordinates reveal roughly where people look. OpenFreeMap receives the browser’s IP address directly. MapTiler requests go through the API and count toward your quota. The hosted provider appears in the map credits alongside OpenStreetMap and OpenMapTiles while its tiles are visible.
 
+## Host a worldwide basemap
+
+Use the [OpenFreeMap planet archive](https://btrfs.openfreemap.com/) to serve worldwide vector tiles without building them from an OpenStreetMap extract. This changes the basemap only. You can still run regional routing, search and street detail. The server contacts OpenFreeMap to check and download releases, exposing its IP address. Browsers fetch the managed tiles and fonts locally. The regional hosted fallback stays off for this source, even during an outage.
+
+### Plan disk space and updates
+
+Each release is one PMTiles file, about 88 GB. A replacement downloads the entire new file in resumable ranges. Budget around 200 GB for two generations on one local filesystem supporting hard links, plus space for fonts, any existing regional data and offline packages. The downloader requires 5 GiB free beyond the remaining download. Open files can delay space reclamation.
+
+**Automatic replacement is on by default in worldwide mode.** Data Manager checks at 03:00 on the first day of each month in its container time zone. At current sizes, twelve replacements transfer about 1 TB. Set one of these values in `infra/docker/.env` to change the schedule or opt out, then run `openmapx services start data-manager` to apply changes.
+
+```dotenv
+# Every Sunday at 04:30
+OPENFREEMAP_REFRESH_CRON="30 4 * * 0"
+# Or disable scheduled checks and replacements
+# OPENFREEMAP_REFRESH_CRON=off
+```
+
+With space for only one copy, disable the schedule. There is no in-place update. To replace it, plan downtime, stop Data Manager and TileServer GL, copy the entire `infra/docker/data/openfreemap/` directory to external storage preserving hard links, and verify the backup against the SHA-256 from `status` before freeing space. Repeat the initial installation. To restore, stop both services, put the verified directory back and run `openmapx data openfreemap recover` before starting them.
+
+### Install and verify
+
+From the instance directory, preview the exact size and date. The first download and activation are always manual. Stop an existing TileServer GL before initial activation. Skip the font download if the glyphs are already installed.
+
+```bash
+openmapx data openfreemap download --dry-run
+openmapx data download fonts
+openmapx services enable tileserver
+openmapx data openfreemap download
+openmapx data openfreemap activate
+```
+
+Set `TILESERVER_BASEMAP=openfreemap` in `infra/docker/.env`. Remove explicit tile and glyph URL overrides and use the OpenMapX style. Leave `BASEMAP_PROVIDER` alone. It selects a hosted provider.
+
+```bash
+openmapx services start data-manager tileserver api
+openmapx data openfreemap status
+curl -fsS http://127.0.0.1:8080/data/world.json
+curl -fsS http://127.0.0.1:8080/data/world/0/0/0.pbf -o /dev/null
+curl -fsS http://127.0.0.1:8080/fonts/Noto%20Sans%20Regular/0-255.pbf -o /dev/null
+```
+
+Adjust the port if you changed it. Compare the served `osm_date` with the active OSM date in `status`. Reload the map, check labels in a distant city and keep the OpenFreeMap, OpenMapTiles and OpenStreetMap credits visible. Browser and proxy caches can show older tiles until they expire.
+
+Bulk builds skip TileServer GL in this mode. For optional [street detail](#street-detail), prepare a regional extract, stop TileServer GL, run `openmapx services build tileserver --region europe/germany` with your region and start the service again. The build refuses to replace an existing regional `tiles.mbtiles`. Back it up outside the build directory first and move it aside. To revert, restore or [build local tiles](#tileserver-gl-inputs) with `TILESERVER_BASEMAP=build`, then apply all three services again. Switching modes leaves the world archive on disk.
+
+### Refresh or recover the map
+
+Run `openmapx data openfreemap refresh` to trigger the scheduled workflow immediately, even with scheduling off. It checks the running server and verifies the active file before recycling an older rollback copy. It validates the download against the published SHA-256, archive metadata and sample tiles before switching. TileServer GL briefly reloads. If the new date and a tile cannot be served, OpenMapX restores the previous file and holds the failed release. Check Data Manager logs and repeat the probes above.
+
+Use `openmapx data openfreemap status` before taking action:
+
+- Run `openmapx data openfreemap rollback` to return to the previous copy. Verify the served date again. The rejected copy is held so the next timer cannot immediately undo your decision.
+- For manual replacement, use `download` and `activate` as above. If the second slot contains a previous copy, `openmapx data openfreemap prune --previous` gives up that rollback option. A manual download or held release pauses automatic replacement.
+- Repeat an interrupted download to resume it. If the pinned release disappeared or the checksum failed, `openmapx data openfreemap prune --staged` discards a partial, staged or held copy and allows a new attempt.
+- After an interrupted switch, run `openmapx data openfreemap recover`. It finishes an interrupted rollback, restores the last committed map after an interrupted upgrade or completes a first installation. It verifies the archive before relinking it. If a partial file was replaced outside OpenMapX, move it aside before resuming. Check the probes again before pruning anything.
+
 ## Build local tiles {/* #tileserver-gl-inputs */}
 
 Start with a working [installation](../install/getting-started.md) and Data Manager. Reserve space for the OpenStreetMap extract, build workspace, active tiles and replacements. For a larger build host, see [Preparing data](../install/preparing-data.md). To keep a hosted base map and add only street detail, [choose that mode first](#street-detail).
@@ -84,7 +140,7 @@ The managed web container does not forward `NEXT_PUBLIC_TERRAIN_DEM_ENCODING` or
 
 ## Offline packages
 
-[Offline maps](../features/offline-maps.md) require local `tiles.mbtiles` and glyphs. Packages contain checksummed vector data, fonts, coverage and attribution. They omit terrain, street detail and forests. Existing downloads keep their original data after a server rebuild. Prepare and download the area again to refresh it.
+[Offline maps](../features/offline-maps.md) require local glyphs and either `tiles.mbtiles` or the active worldwide PMTiles archive. Packages contain checksummed vector data, fonts, coverage and attribution. They omit terrain, street detail and forests. Existing downloads keep their original data after a server rebuild. Prepare and download the area again to refresh it.
 
 ## Martin overlays
 

@@ -1,7 +1,9 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import type { DatasetMetadata } from "@openmapx/core/data-manager-contracts";
 import * as dm from "@openmapx/core/data-manager-sdk";
+import { services as coreServices } from "@openmapx/core/server";
 import type { Command } from "commander";
 import {
   ArtifactImportCommittedError,
@@ -32,6 +34,10 @@ import {
 } from "../lib/env-defaults";
 import { cliAcquisitionOptions, constrainCliDataManagerTransport } from "../lib/execution-deadline";
 import { applyGeneratedHardlinks, logAppliedHardlinks } from "../lib/hardlinks";
+import { refuseInAgent } from "../lib/host-only";
+import { openUpdateRefusal } from "../lib/open-update-guard";
+import { activeWorld, manageWorld, worldFile, worldHealth, worldState } from "../lib/openfreemap";
+import { availableBytes, resolvePlanetRelease } from "../lib/openfreemap-download";
 import { formatBytes, log, routeLogsToStderr, table } from "../lib/output";
 import { repoPaths } from "../lib/paths";
 import { changeTachyon, tachyonStatus } from "../lib/tachyon";
@@ -184,6 +190,88 @@ function dataManagerHint(): void {
 
 export function registerDataCommands(program: Command): void {
   const data = program.command("data").description("Manage source data");
+
+  const world = data
+    .command("openfreemap")
+    .description("Manage the local worldwide PMTiles basemap");
+  for (const name of [
+    "status",
+    "download",
+    "refresh",
+    "activate",
+    "rollback",
+    "recover",
+    "prune",
+  ] as const) {
+    const command = world.command(name);
+    if (name === "download")
+      command.option("--dry-run", "Report the release size without downloading");
+    if (name === "prune")
+      command
+        .option("--previous", "Remove the rollback copy")
+        .option("--staged", "Remove a pending or rejected archive");
+    command.action(async (options: { dryRun?: boolean; previous?: boolean; staged?: boolean }) => {
+      refuseInAgent("data openfreemap");
+      try {
+        const { infraDir } = repoPaths();
+        const dataDir = join(infraDir, "data");
+        const signal = cliAcquisitionOptions().signal;
+        const state = worldState(dataDir);
+        const available = () =>
+          availableBytes(statSync(dataDir, { throwIfNoEntry: false }) ? dataDir : infraDir);
+        if (name === "status" || options.dryRun) {
+          if (state.switching)
+            log.warn("Interrupted switch: run openmapx data openfreemap recover");
+          const latest = options.dryRun
+            ? state.other?.kind === "partial"
+              ? state.other.release
+              : await resolvePlanetRelease(signal)
+            : undefined;
+          for (const [label, pin] of [
+            ["active on disk", state.active],
+            [state.other?.kind, state.other?.release],
+            ["download", latest],
+          ] as const) {
+            if (!pin) continue;
+            const size = statSync(worldFile(dataDir, pin), { throwIfNoEntry: false })?.size ?? 0;
+            log.info(
+              `${label}: ${pin.run}, OSM ${pin.osmDate}, ${size}/${pin.bytes} bytes, SHA-256 ${pin.sha256}`,
+            );
+          }
+          log.info(`Available: ${formatBytes(available())}. Downloads reserve 5 GiB.`);
+          if (state.active && !state.switching) activeWorld(dataDir);
+          return;
+        }
+        if (name === "prune" && !!options.previous === !!options.staged)
+          throw Error("Select exactly one of --previous or --staged");
+        if (
+          name === "refresh" &&
+          process.env.TILESERVER_BASEMAP?.trim().toLowerCase() !== "openfreemap"
+        )
+          throw Error("Select TILESERVER_BASEMAP=openfreemap first");
+        const guard = () => {
+          coreServices.assertNoRestoreInProgress(infraDir);
+          const reason = openUpdateRefusal(infraDir, `data openfreemap ${name}`);
+          if (reason) throw Error(reason);
+        };
+        guard();
+        log.info(
+          await manageWorld(
+            dataDir,
+            name === "prune" ? (options.previous ? "previous" : "staged") : name,
+            {
+              guard,
+              signal,
+              health: worldHealth(Number(process.env.TILESERVER_HOST_PORT || 8080)),
+            },
+          ),
+        );
+      } catch (error) {
+        log.err((error as Error).message);
+        completeCliCommand(1);
+      }
+    });
+  }
 
   const tachyon = data.command("tachyon").description("Manage local Tachyon indexes");
   tachyon

@@ -3,6 +3,7 @@
     "paths": {
       "root": "/data",
       "mbtiles": "/data/mbtiles",
+      "pmtiles": "/data/world",
       "fonts": "/data/fonts"
     },
     "maxScaleFactor": 3,
@@ -11,6 +12,9 @@
   },
   "styles": {},
   "data": {
+    "world": {
+      "pmtiles": "planet.pmtiles"
+    },
     "openmapx": {
       "mbtiles": "tiles.mbtiles"
     },

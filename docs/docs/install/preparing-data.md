@@ -51,6 +51,7 @@ Use explicit IDs. `openmapx services build-all` and `openmapx data update` can b
 ### Other engines and formats
 
 - For TileServer GL or local offline packages, run `openmapx data download fonts`. See [map tiles](../guides/map-tiles.md).
+- For a [worldwide basemap](../guides/map-tiles.md#host-a-worldwide-basemap), use the prebuilt OpenFreeMap archive instead of a planet extract. Preview the transfer with `openmapx data openfreemap download --dry-run`. Monthly replacement is enabled by default in worldwide mode.
 - [Photon](../guides/geocoders.md#photon) downloads a prebuilt index. For [Tachyon](../guides/geocoders.md#tachyon), run `openmapx data tachyon download --dry-run` to preview the size, then `openmapx data tachyon download` before first start. The default is worldwide. You can also choose specific countries or build your own indexes.
 - Valhalla, Nominatim, Overpass and regol build inside their containers. Overpass also needs `openmapx data convert overpass europe/monaco` after each new extract. [regol](../guides/osm-data-queries.md) reads one PBF directly.
 - For regional Nominatim or Overpass replication, set the correct extract's diff feed through `NOMINATIM_REPLICATION_URL` or `OVERPASS_DIFF_URL`. The planet feed can import unrelated changes. Nominatim also needs `NOMINATIM_UPDATE_MODE=continuous` to apply diffs.

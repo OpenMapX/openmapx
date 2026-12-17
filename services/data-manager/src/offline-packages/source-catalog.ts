@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { activeWorld, worldFile } from "@openmapx/cli/openfreemap";
+import { pmtilesIdentity } from "@openmapx/cli/tile-pmtiles";
 import { OFFLINE_PACKAGE_ALGORITHM_VERSION, type OfflinePackageBbox } from "@openmapx/core";
 import type { OfflinePackageSourceCatalog } from "./types.js";
 
@@ -123,15 +125,49 @@ function glyphsVersion(fontsDirectory: string, dataDir: string): string {
   return `openmapx-glyphs-${hash.digest("hex").slice(0, 32)}`;
 }
 
+function worldSource(dataDir: string) {
+  if (process.env.TILESERVER_BASEMAP?.trim().toLowerCase() !== "openfreemap") return;
+  try {
+    const { active, stat } = activeWorld(dataDir);
+    // Pass the immutable digest path so a switch between admission and worker
+    // startup cannot substitute another generation under the same request key.
+    return {
+      identity: pmtilesIdentity(stat),
+      path: worldFile(dataDir, active),
+      version: `openfreemap-${active.sha256}`,
+    };
+  } catch {
+    throw new OfflinePackageSourceError("source-unavailable", "OpenFreeMap world unavailable");
+  }
+}
+
 export function getOpenMapxPackageSource(
   dataDir = process.env.DATA_DIR ?? "/data",
 ): OfflinePackageSourceCatalog {
-  const mbtilesPath = join(dataDir, SOURCE_RELATIVE_PATH);
+  const world = worldSource(dataDir);
+  const mbtilesPath = world?.path ?? join(dataDir, SOURCE_RELATIVE_PATH);
   assertRegularPath(mbtilesPath, "OpenMapX MBTiles source");
 
   const fontsDirectory = join(dataDir, "tile-fonts");
   assertDirectoryPath(fontsDirectory, "OpenMapX font directory");
 
+  if (world)
+    return {
+      pmtilesPath: world.path,
+      sourceIdentity: world.identity,
+      fontsDirectory,
+      packageRoot: join(dataDir, "offline-packages"),
+      descriptor: {
+        datasetId: "openmapx",
+        datasetVersion: world.version,
+        sourceMaxZoom: 14,
+        sourceBounds: { west: -180, south: -85.05113, east: 180, north: 85.05113 },
+        tileSchema: "openmaptiles",
+        glyphsVersion: glyphsVersion(fontsDirectory, dataDir),
+        packageAlgorithmVersion: OFFLINE_PACKAGE_ALGORITHM_VERSION,
+        attribution: [...DEFAULT_ATTRIBUTION, "OpenFreeMap"],
+      },
+    };
   let db: DatabaseSync | undefined;
   try {
     db = new DatabaseSync(mbtilesPath, { readOnly: true });
@@ -173,17 +209,19 @@ export function getOpenMapxPackageSource(
 }
 
 function sourcePathFingerprint(dataDir: string): string {
-  const mbtilesPath = join(dataDir, SOURCE_RELATIVE_PATH);
+  const world = worldSource(dataDir);
+  const mbtilesPath = world?.path ?? join(dataDir, SOURCE_RELATIVE_PATH);
   const fontsDirectory = join(dataDir, "tile-fonts");
   assertRegularPath(mbtilesPath, "OpenMapX MBTiles source");
   assertDirectoryPath(fontsDirectory, "OpenMapX font directory");
   const mbtiles = statSync(mbtilesPath);
   const fonts = statSync(fontsDirectory);
   return [
+    world?.version,
     mbtiles.dev,
     mbtiles.ino,
     mbtiles.size,
-    Math.trunc(mbtiles.mtimeMs),
+    mbtiles.mtimeMs,
     Math.trunc(mbtiles.ctimeMs),
     fonts.dev,
     fonts.ino,

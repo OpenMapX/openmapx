@@ -71,7 +71,7 @@ COPY --parents \
     services/postgis/scripts/extension-roles.sh \
     services/postgis/scripts/initdb-extensions.sh \
     services/postgis/scripts/sync-password.sh \
-    services/tileserver/config/config.json \
+    services/tileserver/config/ \
     services/traefik/config/ \
     services/valhalla/config/valhalla.json \
     services/valhalla/scripts/traffic-watchdog.py \

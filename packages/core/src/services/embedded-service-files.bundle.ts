@@ -111,6 +111,12 @@ export function embeddedBuiltInServiceFiles(): EmbeddedServiceFiles | null {
         url: new URL("../../../../services/tileserver/config/config.json", import.meta.url),
       },
       {
+        serviceId: "tileserver",
+        path: "config/reload.cjs",
+        executable: false,
+        url: new URL("../../../../services/tileserver/config/reload.cjs", import.meta.url),
+      },
+      {
         serviceId: "traefik",
         path: "config/dynamic/auth.yml.example",
         executable: false,

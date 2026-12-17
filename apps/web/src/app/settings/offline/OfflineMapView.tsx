@@ -7,7 +7,7 @@ import { MapCredits } from "@/components/map/MapCredits";
 import { useStandaloneMap, useStandaloneMapVariant } from "@/components/map/useStandaloneMap";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
-import { baseMapVectorCredits, loadOpenMapXStyle } from "@/lib/map";
+import { loadOpenMapXStyle, offlineMapCredits } from "@/lib/map";
 import {
   configureDefaultOfflinePackageResolver,
   getDefaultOfflinePackageResolver,
@@ -137,9 +137,7 @@ export function OfflineMapView({ packages, fitTo, height = 360 }: Props) {
       }}
     >
       <Box ref={containerRef} sx={{ position: "absolute", inset: 0 }} />
-      {packages.length === 0 ? null : (
-        <MapCredits attributions={baseMapVectorCredits({ ...env, tilesUrl: "offline-package" })} />
-      )}
+      {packages.length === 0 ? null : <MapCredits attributions={offlineMapCredits(packages)} />}
     </Box>
   );
 }

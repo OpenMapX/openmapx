@@ -1,8 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   closeSync,
+  constants,
   createReadStream,
   existsSync,
+  fstatSync,
   mkdirSync,
   openSync,
   readSync,
@@ -25,11 +27,19 @@ const TILE_COMPRESSION_NONE = 1;
 const TILE_COMPRESSION_GZIP = 2;
 const TILE_TYPE_MVT = 1;
 
-export interface PmtilesPackageOptions {
-  sourceMbtilesPath: string;
+export function pmtilesIdentity(stat: import("node:fs").Stats) {
+  return [stat.dev, stat.ino, stat.size, stat.mtimeMs].join(":");
+}
+
+export type PmtilesPackageOptions = (
+  | { sourceMbtilesPath: string; sourcePmtilesPath?: never }
+  | { sourcePmtilesPath: string; sourceMbtilesPath?: never }
+) & {
+  sourceIdentity?: string;
+  maxPackageBytes?: number;
   destinationPath: string;
   request: CanonicalOfflinePackageRequest;
-}
+};
 
 export interface PmtilesPackageMetadata {
   byteLength: number;
@@ -132,12 +142,12 @@ function decodeDirectory(encoded: Buffer, compression: number): TileEntry[] {
   if (compression !== INTERNAL_COMPRESSION_GZIP) {
     throw new Error(`unsupported PMTiles internal compression ${compression}`);
   }
-  const buffer = gunzipSync(encoded);
+  const buffer = gunzipSync(encoded, { maxOutputLength: 8 * 1024 * 1024 });
   let cursor = 0;
   const countResult = readVarint(buffer, cursor);
   cursor = countResult.next;
   const count = Number(countResult.value);
-  if (!Number.isSafeInteger(count) || count <= 0)
+  if (!Number.isSafeInteger(count) || count <= 0 || count > Math.min(buffer.length / 4, 250000))
     throw new Error("invalid PMTiles directory count");
 
   const entries: TileEntry[] = Array.from({ length: count }, () => ({
@@ -172,6 +182,15 @@ function decodeDirectory(encoded: Buffer, compression: number): TileEntry[] {
       result.value === 0n && index > 0
         ? previousOffset + BigInt(previousLength)
         : result.value - 1n;
+    if (
+      entry.offset < 0n ||
+      !Number.isSafeInteger(entry.length) ||
+      entry.length <= 0 ||
+      !Number.isSafeInteger(entry.runLength) ||
+      (index && entry.tileId <= previousTileId)
+    )
+      throw Error("Invalid PMTiles directory entry");
+    previousTileId = entry.tileId;
     previousOffset = entry.offset;
     previousLength = entry.length;
   });
@@ -423,16 +442,15 @@ function buildDirectorySections(entries: TileEntry[]): DirectorySections {
 }
 
 function readDirectoryEntry(entries: TileEntry[], tileId: bigint): TileEntry | undefined {
-  for (const [index, entry] of entries.entries()) {
-    if (entry.runLength === 0) {
-      const nextEntry = entries[index + 1];
-      if (tileId >= entry.tileId && (!nextEntry || tileId < nextEntry.tileId)) return entry;
-      if (entry.tileId > tileId) return undefined;
-      continue;
-    }
-    if (tileId >= entry.tileId && tileId < entry.tileId + BigInt(entry.runLength)) return entry;
-    if (entry.tileId > tileId) return undefined;
+  let low = 0,
+    high = entries.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if ((entries[mid]?.tileId ?? -1n) <= tileId) low = mid + 1;
+    else high = mid;
   }
+  const entry = entries[low - 1];
+  if (entry && (!entry.runLength || tileId < entry.tileId + BigInt(entry.runLength))) return entry;
   return undefined;
 }
 
@@ -497,10 +515,26 @@ export async function validatePmtilesPackage(
   return metadata;
 }
 
+// Feed the same TMS rows into the bounded offline archive writer as SQLite.
+function* pmRows(
+  source: ReturnType<typeof openLocalPmtiles>,
+  zoom: number,
+  xMin: number,
+  xMax: number,
+  yMin: number,
+  yMax: number,
+) {
+  for (let x = xMin; x <= xMax; x++)
+    for (let y = yMin; y <= yMax; y++) {
+      const data = source.readCompressed(zoom, x, y);
+      if (data) yield { tile_column: x, tile_row: 2 ** zoom - 1 - y, tile_data: data };
+    }
+}
+
 export async function extractPmtilesPackage(
   options: PmtilesPackageOptions,
 ): Promise<PmtilesPackageMetadata> {
-  if (!existsSync(options.sourceMbtilesPath)) {
+  if (options.sourceMbtilesPath !== undefined && !existsSync(options.sourceMbtilesPath)) {
     throw new Error(`MBTiles source does not exist: ${options.sourceMbtilesPath}`);
   }
   const temporaryPath = `${options.destinationPath}.part-${randomUUID()}`;
@@ -509,14 +543,25 @@ export async function extractPmtilesPackage(
   if (existsSync(options.destinationPath)) {
     throw new Error(`PMTiles destination already exists: ${options.destinationPath}`);
   }
-  const sourceBytesRead = statSync(options.sourceMbtilesPath).size;
+  let pm: ReturnType<typeof openLocalPmtiles> | undefined;
   let db: DatabaseSync | undefined;
   let tileSpoolFd: number | undefined;
   let archiveFd: number | undefined;
   try {
-    db = new DatabaseSync(options.sourceMbtilesPath, { readOnly: true });
-    const metadata = readMbtilesMetadata(db);
-    const tileRows = db.prepare(
+    let metadata: Map<string, string>;
+    if (options.sourcePmtilesPath !== undefined) {
+      pm = openLocalPmtiles(options.sourcePmtilesPath);
+      if (options.sourceIdentity && pmtilesIdentity(pm.stat) !== options.sourceIdentity)
+        throw Error("offline package source changed before extraction");
+      metadata = new Map([
+        ["json", JSON.stringify({ vector_layers: pm.metadata.vector_layers })],
+        ["compression", pm.header.tileCompression === 2 ? "gzip" : "none"],
+      ]);
+    } else {
+      db = new DatabaseSync(options.sourceMbtilesPath, { readOnly: true });
+      metadata = readMbtilesMetadata(db);
+    }
+    const tileRows = db?.prepare(
       `SELECT zoom_level, tile_column, tile_row, tile_data
          FROM tiles
          WHERE zoom_level BETWEEN ? AND ?
@@ -539,7 +584,11 @@ export async function extractPmtilesPackage(
       const yMax = latToTileY(options.request.effective.bbox.south, zoom);
       const tmsMin = tileCount - 1 - yMax;
       const tmsMax = tileCount - 1 - yMin;
-      const rows = tileRows.iterate(zoom, zoom, xMin, xMax, tmsMin, tmsMax) as Iterable<{
+      const rows = (
+        pm
+          ? pmRows(pm, zoom, xMin, xMax, yMin, yMax)
+          : tileRows?.iterate(zoom, zoom, xMin, xMax, tmsMin, tmsMax)
+      ) as Iterable<{
         tile_column: number;
         tile_row: number;
         tile_data: Uint8Array;
@@ -553,6 +602,14 @@ export async function extractPmtilesPackage(
         else if (tileCompression !== detected) {
           throw new Error("MBTiles contains mixed tile compression");
         }
+        // Long runs of identical tiles can fit the byte quota yet consume
+        // millions of directory objects before sorting. Bound both resources.
+        if (
+          (pm && tileEntries.length >= 1_000_000) ||
+          (options.maxPackageBytes !== undefined &&
+            tileSpoolBytes + data.length > options.maxPackageBytes)
+        )
+          throw Error("offline package extraction limit exceeded");
         tileEntries.push({
           tileId: zxyToTileId(zoom, row.tile_column, y),
           offset: 0n,
@@ -606,6 +663,11 @@ export async function extractPmtilesPackage(
         latitude: (bounds.south + bounds.north) / 2,
       },
     });
+    if (
+      options.maxPackageBytes !== undefined &&
+      tileOffset + tileDataOffset > BigInt(options.maxPackageBytes)
+    )
+      throw Error("offline package extraction limit exceeded");
     archiveFd = openSync(temporaryPath, "wx");
     for (const section of [header, directories.root, metadataBuffer, directories.leaves]) {
       writeAll(archiveFd, section);
@@ -625,7 +687,7 @@ export async function extractPmtilesPackage(
     return {
       ...inspected,
       attribution: options.request.source.attribution,
-      sourceBytesRead,
+      sourceBytesRead: pm?.bytesRead ?? statSync(options.sourceMbtilesPath ?? "").size,
       destinationBytesWritten: inspected.byteLength,
       temporaryBytesPeak: inspected.byteLength + tileSpoolBytes,
     };
@@ -636,6 +698,7 @@ export async function extractPmtilesPackage(
     rmSync(tileSpoolPath, { force: true });
     throw error;
   } finally {
+    pm?.close();
     db?.close();
   }
 }
@@ -646,29 +709,96 @@ export async function readPmtilesTile(
   x: number,
   y: number,
 ): Promise<Buffer | undefined> {
-  const header = readHeader(path);
-  if (
-    zoom < header.minZoom ||
-    zoom > header.maxZoom ||
-    x < 0 ||
-    y < 0 ||
-    x >= 2 ** zoom ||
-    y >= 2 ** zoom
-  ) {
-    return undefined;
+  const source = openLocalPmtiles(path);
+  try {
+    const data = source.readCompressed(zoom, x, y);
+    return data && tilePayload(data, source.header.tileCompression);
+  } finally {
+    source.close();
   }
-  const tileId = zxyToTileId(zoom, x, y);
-  const rootEntries = decodeDirectory(
-    readRange(path, header.rootOffset, header.rootLength),
-    header.internalCompression,
-  );
-  let entry = readDirectoryEntry(rootEntries, tileId);
-  if (entry?.runLength === 0) {
-    if (header.leafLength === 0n) return undefined;
-    const leaf = readRange(path, header.leafOffset + entry.offset, BigInt(entry.length));
-    entry = readDirectoryEntry(decodeDirectory(leaf, header.internalCompression), tileId);
+}
+
+/** Pin one generation throughout an extraction, including after a rename. */
+export function openLocalPmtiles(path: string) {
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    const stat = fstatSync(fd);
+    let bytesRead = 0;
+    function read(offset: bigint, length: bigint) {
+      if (
+        !stat.isFile() ||
+        offset < 0n ||
+        length <= 0n ||
+        length > 16777216n ||
+        offset + length > BigInt(stat.size)
+      )
+        throw Error("Invalid PMTiles range");
+      const buf = Buffer.alloc(Number(length));
+      if (readSync(fd, buf, 0, buf.length, Number(offset)) !== buf.length)
+        throw Error("Truncated PMTiles range");
+      bytesRead += buf.length;
+      return buf;
+    }
+    const header = parseHeader(read(0n, 127n));
+    if (
+      header.tileType !== TILE_TYPE_MVT ||
+      ![1, 2].includes(header.tileCompression) ||
+      header.tileDataOffset + header.tileDataLength > BigInt(stat.size)
+    )
+      throw Error("Unsupported or truncated PMTiles data");
+    const root = decodeDirectory(
+      read(header.rootOffset, header.rootLength),
+      header.internalCompression,
+    );
+    const metadata = JSON.parse(
+      gunzipSync(read(header.metadataOffset, header.metadataLength), {
+        maxOutputLength: 4194304,
+      }).toString(),
+    ) as Record<string, unknown>;
+    const leaves = new Map<bigint, TileEntry[]>();
+    function readCompressed(zoom: number, x: number, y: number) {
+      if (
+        zoom < header.minZoom ||
+        zoom > header.maxZoom ||
+        x < 0 ||
+        y < 0 ||
+        x >= 2 ** zoom ||
+        y >= 2 ** zoom
+      )
+        return undefined;
+      const id = zxyToTileId(zoom, x, y);
+      let entry = readDirectoryEntry(root, id);
+      if (entry?.runLength === 0) {
+        if (entry.offset + BigInt(entry.length) > header.leafLength)
+          throw Error("Invalid PMTiles leaf");
+        let leaf = leaves.get(entry.offset);
+        if (!leaf) {
+          leaf = decodeDirectory(
+            read(header.leafOffset + entry.offset, BigInt(entry.length)),
+            header.internalCompression,
+          );
+          if (leaves.size >= 4) leaves.delete(leaves.keys().next().value ?? -1n);
+          leaves.set(entry.offset, leaf);
+        }
+        entry = readDirectoryEntry(leaf, id);
+      }
+      if (!entry) return undefined;
+      if (!entry.runLength || entry.offset + BigInt(entry.length) > header.tileDataLength)
+        throw Error("Invalid PMTiles tile");
+      return read(header.tileDataOffset + entry.offset, BigInt(entry.length));
+    }
+    return {
+      stat,
+      header,
+      metadata,
+      readCompressed,
+      get bytesRead() {
+        return bytesRead;
+      },
+      close: () => closeSync(fd),
+    };
+  } catch (error) {
+    closeSync(fd);
+    throw error;
   }
-  if (!entry || entry.runLength === 0) return undefined;
-  const tile = readRange(path, header.tileDataOffset + entry.offset, BigInt(entry.length));
-  return tilePayload(tile, header.tileCompression);
 }

@@ -20,7 +20,7 @@ vi.mock("@mui/material/styles", async (importOriginal) => ({
 }));
 
 vi.mock("@/lib/map", () => ({
-  baseMapVectorCredits: () => [],
+  offlineMapCredits: () => [],
   loadOpenMapXStyle: vi.fn().mockResolvedValue({
     version: 8,
     sources: { openmaptiles: { type: "vector", tiles: [] } },

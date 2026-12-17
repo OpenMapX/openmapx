@@ -7,6 +7,7 @@ import {
   MAPTILER_ATTRIBUTION,
   OPENMAPTILES_ATTRIBUTION,
   OSM_ATTRIBUTION,
+  offlineMapCredits,
 } from "./map";
 
 let generation = 0;
@@ -22,7 +23,6 @@ export function captureNativeBasemapRequest(input: ClientEnv) {
       ? [OSM_ATTRIBUTION, MAPTILER_ATTRIBUTION]
       : baseMapVectorCredits(env).filter((r) => r.sourceId !== "openmaptiles"),
   );
-  const offline = snapshotContributors([OSM_ATTRIBUTION]);
   const design = snapshotContributors(
     [OPENMAPTILES_ATTRIBUTION],
     hostedStyle ? [MAPTILER_ATTRIBUTION] : [],
@@ -30,7 +30,11 @@ export function captureNativeBasemapRequest(input: ClientEnv) {
   const id = ++generation;
   return {
     env,
-    bind(style: Record<string, unknown>, isOffline: boolean): NativeBasemapCandidate {
+    bind(
+      style: Record<string, unknown>,
+      isOffline: boolean,
+      packages: Parameters<typeof offlineMapCredits>[0] = [],
+    ): NativeBasemapCandidate {
       const prepared = structuredClone(style) as unknown as StyleSpecification;
       prepared.metadata = {
         ...(prepared.metadata && typeof prepared.metadata === "object" ? prepared.metadata : {}),
@@ -42,7 +46,13 @@ export function captureNativeBasemapRequest(input: ClientEnv) {
         styleContributors: design,
         sourceContributors:
           prepared.sources.openmaptiles?.type === "vector"
-            ? { openmaptiles: isOffline ? offline : online }
+            ? {
+                openmaptiles: isOffline
+                  ? snapshotContributors(
+                      offlineMapCredits(packages).filter((r) => r.sourceId !== "openmaptiles"),
+                    )
+                  : online,
+              }
             : {},
       };
     },

@@ -86,6 +86,7 @@ async function loadStyleForViewport(
   const candidate = acquisition.bind(
     withoutNativeBuildingExtrusions(selected.style),
     selected.offline,
+    packageRecords,
   );
   fallback?.apply(candidate);
   return candidate;
