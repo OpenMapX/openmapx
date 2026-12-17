@@ -11,7 +11,7 @@ A geocoder turns names and addresses into coordinates and can look up an address
 | ----------------------- | --------------------------------------------------- | ---------------------------------------------- |
 | MapTiler                | Hosted address search                               | Obtain a key with geocoding access             |
 | [Photon](#photon)       | Local search as you type                            | Download a prebuilt index                      |
-| [Tachyon](#tachyon)     | Local search for selected countries                 | Build and refresh a file per country           |
+| [Tachyon](#tachyon)     | Worldwide or regional address search                | Download indexes or build from a Photon dump   |
 | [Nominatim](#nominatim) | Local OpenStreetMap lookup and reverse geocoding    | Import an extract into a dedicated database    |
 | [Pelias](#pelias)       | Addresses and places with Who's On First boundaries | Build an index and run four services           |
 | [Entur](#entur)         | Norwegian place and transit-stop search             | Identify your application and choose a country |
@@ -88,15 +88,44 @@ Look for Berlin in `features` and [select](#pointing-the-app-at-your-geocoder) `
 
 ## Tachyon
 
-[Tachyon](https://github.com/marselnenaj/tachyon/tree/v0.1.29) uses one read-only index file (a shard) per country. Build it from a GraphHopper Photon dump without installing Photon. GraphHopper receives no search queries. Keep the [OpenStreetMap attribution](https://www.openstreetmap.org/copyright) for the data.
+[Tachyon](https://github.com/marselnenaj/tachyon/tree/v0.2.6) reads one index file (a shard) per country. Prepare at least one country **before starting Tachyon**. On existing installations, upgrade the service to 0.2.6 before downloading v4 indexes. Run the commands as the deployment user from the instance directory on the Docker host. You can use Tachyon without installing Photon.
 
 Ranking can differ from Photon. Tachyon uses the map zoom and ignores Photon's location bias scale. OpenMapX requests English, German, French or Italian by base language and uses local names for other languages.
 
-### Prepare a country index
+### Download Tachyon indexes {/* #prepare-a-country-index */}
 
-Build at least one shard **before starting Tachyon**. Run the commands in one Bash session as the deployment user, from the instance directory on the Docker host. You need `md5sum` and `jq`. The example reads the image and digest from your installed service.
+On an empty installation the default download includes every available country and the global places index. Allow about **11 GB** for the initial transfer and **40 GB of SSD space** for the live files, a rollback copy and a staged refresh. The service has a 2 GiB memory limit and reads indexes from disk as needed.
 
-Allow space for the dump, the build and both versions of the index. The server defaults to a 2 GiB memory limit. The build runs separately and can use more. For scale, one four-thread build for Germany used 4.85 GiB including file cache and produced a 673 MB index from a 2.37 GB download. Measure your own region before scheduling builds.
+Preview the transfer size first. The preview fetches the catalogue and checks existing files without downloading indexes.
+
+```bash
+openmapx data tachyon download --dry-run
+openmapx data tachyon download
+openmapx data tachyon status
+```
+
+For a smaller installation, pass two-letter country codes on the first download. For example, `openmapx data tachyon download de nl world` covers Germany and the Netherlands. The optional `world` index adds towns and prominent landmarks elsewhere, without street or house-number coverage there. It can also add more places with the same name.
+
+If you already have indexes, `download` refreshes only the installed files. Use `openmapx data tachyon download planet` to expand to the full catalogue, including any newly published countries. Naming specific codes updates only those files. No download removes other indexes.
+
+The CLI contacts GitHub Container Registry directly for [Tachyon's prebuilt files](https://github.com/marselnenaj/tachyon/blob/v0.2.6/docs/pipeline.md). GitHub receives the download requests, including which indexes you fetch. Neither GitHub nor GraphHopper receives searches through this download process. The CLI checks each file's size and SHA-256 against the publisher's catalogue, then checks the format, country, data date and sources before installing any downloads.
+
+Check the country codes, dates and sources in `status`, then [start and test the service](#start-and-test-tachyon). Status describes files on disk. Use `/health` to see what the running server has loaded.
+
+### Tachyon address registers
+
+Keep the [OpenStreetMap attribution](https://www.openstreetmap.org/copyright) for data from GraphHopper's Photon dumps. Tachyon may merge official addresses into prebuilt country indexes. The following credits apply where the named register appears in `openmapx data tachyon status`. Tachyon converts coordinates and combines the addresses with OpenStreetMap streets. See [Tachyon's source notes](https://github.com/marselnenaj/tachyon/blob/v0.2.6/docs/registers.md).
+
+- Austria — © [Österreichisches Adressregister, BEV](https://www.bev.gv.at/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- Belgium — [BeST Address, BOSA and the Regions of Belgium](https://opendata.bosa.be/), Open Data / CC0.
+- Switzerland — © [swisstopo, Amtliches Gebäudeadressverzeichnis](https://www.swisstopo.admin.ch/), Open Data.
+- Czechia — [RÚIAN, ČÚZK](https://vdp.cuzk.cz/), Open Data.
+- France — [Base Adresse Nationale, IGN/Etalab](https://adresse.data.gouv.fr/), [Licence Ouverte 2.0](https://www.etalab.gouv.fr/licence-ouverte-open-licence/).
+- Luxembourg — [BD-Adresses, ACT Luxembourg](https://data.public.lu/), CC0.
+
+### Build from a Photon dump
+
+To use only OpenStreetMap data or choose another snapshot, run the commands below in one Bash session with `md5sum` and `jq`. Allow space for the dump, the build and both versions of the index. The server defaults to a 2 GiB memory limit. The build runs separately and can use more. For additional searchable names, add a flag such as `--name-langs nl,es,pl` to the build. This does not change the available display languages.
 
 For a small test, choose a dated `release` dump with a matching `.md5` file in [GraphHopper's Andorra directory](https://download1.graphhopper.com/public/europe/andorra/). Replace `YYMMDD` with the six digits in its filename. For another country, change the directory, filename and two-letter country code together.
 
@@ -144,25 +173,31 @@ openmapx services start tachyon
 ```
 
 ```bash
-curl -fsS --retry 30 --retry-connrefused --retry-delay 2 --max-time 5 \
+curl -fsS --retry 30 --retry-all-errors --retry-delay 2 --max-time 5 \
   http://127.0.0.1:8789/health
-curl -fsS 'http://127.0.0.1:8789/api?q=Andorra&limit=1'
+curl -fsS 'http://127.0.0.1:8789/api?q=Berlin&limit=1'
 ```
 
-Expect `ready: true`, your country in `index.shards` and a matching place in `features`. Use a place inside your coverage. The image has no Docker health check. If readiness fails, check the file permissions and run `openmapx check`. Once ready, [select Photon Geocoding](#pointing-the-app-at-your-geocoder) even if Tachyon is your only engine.
+Expect `ready: true`, your country in `index.shards` and a matching place in `features`. Use a place inside your coverage. Docker checks readiness with `/tachyon healthcheck`. If readiness fails, check the file permissions and run `openmapx check`. Once ready, [select Photon Geocoding](#pointing-the-app-at-your-geocoder) even if Tachyon is your only engine.
+
+Even after `ready: true`, the first searches can exceed OpenMapX's four-second request timeout while Tachyon reads from disk. Try a few addresses in the areas you use and repeat the searches. If they keep timing out, check storage performance and memory pressure or use a smaller regional set. [Fallback rules](#choosing-between-photon-and-tachyon) apply to timeouts.
 
 ### Refresh or roll back {/* #refreshing-and-sizing */}
 
-OpenMapX does not schedule Tachyon builds. Repeat the [build and installation](#prepare-a-country-index) with a fresh dump. **Never overwrite or truncate the live file in place.** Tachyon keeps it mapped while opening the replacement and checks for changes every 30 seconds.
+For prebuilt data, run `openmapx data tachyon download` to refresh installed files. For custom indexes, repeat the [local build](#build-from-a-photon-dump) with a fresh dump. The download command can replace locally built files with prebuilt ones. OpenMapX does not schedule refreshes. Use one writer at a time. **Never overwrite or truncate a live file in place.** Each replacement is an atomic rename. A set of countries can change one at a time. Tachyon checks for changes every 30 seconds.
 
-Repeat the [health check and sample search](#start-and-test-tachyon). In `/health`, check that `reloads` increased, `reloadFailed` stayed unchanged and `index.shards` shows the new data date. Keep the staging directory until all checks pass. A successful search alone can come from the old index.
+Repeat the [health check and sample search](#start-and-test-tachyon). For changed files, check that `reloads` increased, `reloadFailed` stayed unchanged and `index.shards` shows the expected dates. A successful search alone can come from the old index.
 
-If the reload fails, restore the previous file **before** restarting. Run these commands only if the staging directory contains `previous.idx`, then repeat the checks.
+If a reload fails, restore the previous file **before** restarting. Each changed download keeps the last file as `<code>.idx.previous`. A repeat download of identical data leaves it intact. To restore Germany, check for `de.idx.previous` and run:
 
 ```bash
-mv -f "$stage/previous.idx" "$live/$country.idx"
-openmapx services restart tachyon
+openmapx data tachyon status
+openmapx data tachyon rollback de
 ```
+
+Rollback consumes the saved copy. For a manual build, use `mv -f "$stage/previous.idx" "$live/$country.idx"` instead. For a first download with no previous copy, move the unwanted file out of `infra/docker/data/tachyon`. Keep at least one working country file. Repeat the checks. If an interrupted command left `infra/docker/data/tachyon/.update`, confirm no download or rollback is running, move that directory outside the index directory and inspect it before retrying. If it contains a `<code>.idx.previous` without a matching `<code>.idx`, the replacement may have succeeded before the CLI saved the backup. Keep that previous file for recovery.
+
+**Before downgrading** to Tachyon 0.1.29, restore v3 files and move any remaining v4 files outside the index directory. Tachyon 0.2.6 reads existing v3 files. Keep a separate copy of them if you might downgrade after multiple refreshes.
 
 ## Nominatim
 

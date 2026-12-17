@@ -1430,14 +1430,18 @@
         "licenses": [
           {
             "text": "MIT (software)",
-            "url": "https://github.com/marselnenaj/tachyon/blob/v0.1.29/LICENSE"
+            "url": "https://github.com/marselnenaj/tachyon/blob/v0.2.6/LICENSE"
           },
           {
             "text": "ODbL-1.0 (OSM data)",
             "url": "https://www.openstreetmap.org/copyright"
+          },
+          {
+            "text": "Address register credits and terms by country (where included)",
+            "url": "https://docs.openmapx.org/guides/geocoders#tachyon-address-registers"
           }
         ],
-        "credit": "© OpenStreetMap contributors",
+        "credit": "© OpenStreetMap contributors · Address registers where used",
         "sent": "Search text or coordinates, optional map center and zoom, location bias, result limit and language",
         "exposure": "server-only",
         "commercial": "yes",

@@ -15,7 +15,7 @@
     "tachyon": {
       "purpose": "Local search, autocomplete and reverse geocoding with Tachyon",
       "dataSent": "Search text or coordinates, optional map center and zoom, location bias, result limit and language",
-      "dataReceived": "GeoJSON features with names, addresses, coordinates and available OSM identifiers and tags"
+      "dataReceived": "Names, addresses, coordinates and available OSM tags and identifiers. Prebuilt indexes can include national address registers."
     }
   }
 }

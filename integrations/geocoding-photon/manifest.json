@@ -84,8 +84,8 @@
       "sourceId": "tachyon",
       "name": "Tachyon",
       "url": "https://github.com/marselnenaj/tachyon",
-      "attribution": "© <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap contributors</a>",
-      "notes": "Local Tachyon service using OSM data from a GraphHopper Photon dump. The dump publisher receives no searches.",
+      "attribution": "© <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap contributors</a> · <a href=\"https://docs.openmapx.org/guides/geocoders#tachyon-address-registers\">Address registers where used</a>",
+      "notes": "Local indexes from Photon dumps or Tachyon's prebuilt catalogue. GitHub receives requests for selected downloads, without search text or coordinates.",
       "commercialUse": "yes",
       "providerCountry": "XX",
       "providerPrivacyUrl": "https://github.com/marselnenaj/tachyon",
@@ -111,16 +111,29 @@
               "kind": "spdx",
               "expression": "ODbL-1.0"
             }
+          },
+          {
+            "scope": "data",
+            "subject": "Optional national address registers in prebuilt indexes",
+            "license": {
+              "kind": "per-item",
+              "raw": "Terms by country",
+              "url": "https://docs.openmapx.org/guides/geocoders#tachyon-address-registers"
+            }
           }
         ],
         "declarations": [
           {
             "text": "MIT (software)",
-            "url": "https://github.com/marselnenaj/tachyon/blob/v0.1.29/LICENSE"
+            "url": "https://github.com/marselnenaj/tachyon/blob/v0.2.6/LICENSE"
           },
           {
             "text": "ODbL-1.0 (OSM data)",
             "url": "https://www.openstreetmap.org/copyright"
+          },
+          {
+            "text": "Address register credits and terms by country (where included)",
+            "url": "https://docs.openmapx.org/guides/geocoders#tachyon-address-registers"
           }
         ]
       }

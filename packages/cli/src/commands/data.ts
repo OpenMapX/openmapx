@@ -33,6 +33,8 @@ import {
 import { cliAcquisitionOptions, constrainCliDataManagerTransport } from "../lib/execution-deadline";
 import { applyGeneratedHardlinks, logAppliedHardlinks } from "../lib/hardlinks";
 import { formatBytes, log, routeLogsToStderr, table } from "../lib/output";
+import { repoPaths } from "../lib/paths";
+import { changeTachyon, tachyonStatus } from "../lib/tachyon";
 import { generateTransitousApiKeys } from "../lib/transitous-api-keys";
 import { renderComposeForRepo } from "./compose";
 
@@ -182,6 +184,35 @@ function dataManagerHint(): void {
 
 export function registerDataCommands(program: Command): void {
   const data = program.command("data").description("Manage source data");
+
+  const tachyon = data.command("tachyon").description("Manage local Tachyon indexes");
+  tachyon
+    .command("status")
+    .description("Show installed and previous indexes on disk")
+    .action(() => {
+      if (!tachyonStatus(repoPaths().infraDir)) completeCliCommand(1);
+    });
+  for (const action of ["download", "rollback"] as const) {
+    const command =
+      action === "download"
+        ? tachyon
+            .command("download [indexes...]")
+            .description(
+              "Install worldwide on first use or refresh installed indexes. Use planet for all, or codes for a region (e.g. de nl world).",
+            )
+            .option("--dry-run", "Show the download size without fetching index files")
+        : tachyon
+            .command("rollback <indexes...>")
+            .description("Restore previous files for the given codes");
+    command.action(async (indexes: string[], options: { dryRun?: boolean }) => {
+      try {
+        await changeTachyon(repoPaths().infraDir, action, indexes, options.dryRun);
+      } catch (error) {
+        log.err((error as Error).message);
+        completeCliCommand(1);
+      }
+    });
+  }
 
   data
     .command("download <kind> [region]")

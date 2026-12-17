@@ -26,7 +26,7 @@ openmapx services enable photon
 openmapx services selected
 ```
 
-Enabling adds the root and its dependencies. Running containers stay unchanged until you apply the selection. Review the selection and [prepare any required data](./preparing-data.md) before starting a new service. Photon downloads its own index at startup. [Tachyon](../guides/geocoders.md#tachyon) needs a country index before you start it.
+Enabling adds the root and its dependencies. Running containers stay unchanged until you apply the selection. Review the selection and [prepare any required data](./preparing-data.md) before starting a new service. Photon downloads its own index at startup. [Tachyon](../guides/geocoders.md#tachyon) needs its indexes before startup. The first download defaults to worldwide coverage.
 
 ```bash
 openmapx services start photon
