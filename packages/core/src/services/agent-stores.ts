@@ -1,6 +1,8 @@
-import { chmodSync, lstatSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, lstatSync, mkdirSync, renameSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fsyncDirectory } from "../release-files";
 import { agentStatePaths } from "./agent-state";
+import { BACKUP_CHECKS_FILE } from "./backup-checks";
 import { integrationRecordsDirectory } from "./integration-records";
 
 /**
@@ -38,6 +40,20 @@ export function prepareAgentStores(infraDir: string, options: { uid?: number } =
     "backups",
   ])
     ensureStoreDirectory(join(infraDir, name), uid);
+  // Move the existing v1 record intact under the writer lock. A newer
+  // record always wins, including after an interrupted upgrade.
+  const checks = join(infraDir, BACKUP_CHECKS_FILE);
+  const legacy = join(paths.directory, "backup-checks.json");
+  if (!lstatSync(checks, { throwIfNoEntry: false })) {
+    const file = lstatSync(legacy, { throwIfNoEntry: false });
+    if (file) {
+      if (!file.isFile() || file.uid !== uid)
+        throw Error(`Unsafe backup check record at ${legacy}`);
+      renameSync(legacy, checks);
+      fsyncDirectory(dirname(checks));
+      fsyncDirectory(paths.directory);
+    }
+  }
   ensureStoreDirectory(paths.community, uid);
   ensureStoreDirectory(paths.extensions, uid);
   ensureStoreDirectory(paths.customIntegrations, uid);

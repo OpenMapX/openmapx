@@ -1,6 +1,7 @@
 import type { AdminBackupStatus } from "@openmapx/core/api-contracts";
 import { services } from "@openmapx/core/server";
 import { filesystemFor } from "@openmapx/core/storage";
+import { hostStatus } from "./admin-ops";
 import { newestRestorableInstance, readBackupStaleness } from "./backup-attention";
 import { type BackupInventory, readBackupInventoryPages } from "./backup-inventory";
 import {
@@ -19,37 +20,52 @@ export const BACKUP_INVENTORY_CACHE_MS = 60_000;
 
 interface InventoryRead {
   startedAt: number;
+  hostAt: number | undefined;
   generation: number;
   promise: Promise<BackupInventory>;
 }
 
 let generation = 0;
 let inFlight: InventoryRead | null = null;
-let cached: { startedAt: number; inventory: BackupInventory } | null = null;
-/** Cache by start time. A forced read, or one after invalidation, always opens
- * the local store again. Throttle failed retention reads for the same interval. */
-let retentionUnknownSince: number | null = null;
+let cached: (Pick<InventoryRead, "startedAt" | "hostAt"> & { inventory: BackupInventory }) | null =
+  null;
+
+function fresh(
+  read: Pick<InventoryRead, "startedAt" | "hostAt">,
+  now: number,
+  maxAgeMs: number,
+  hostAt: number | undefined,
+) {
+  const age = now - read.startedAt;
+  return age >= 0 && age <= maxAgeMs && read.hostAt === hostAt;
+}
 
 export async function readBackupInventory(
   options: { maxAgeMs?: number } = {},
 ): Promise<BackupInventory> {
   const maxAgeMs = options.maxAgeMs ?? BACKUP_INVENTORY_CACHE_MS;
   const now = Date.now();
+  const snapshot = hostStatus();
   if (maxAgeMs > 0) {
-    if (cached && now - cached.startedAt <= maxAgeMs) return cached.inventory;
-    if (inFlight && inFlight.generation === generation && now - inFlight.startedAt <= maxAgeMs)
+    if (cached && fresh(cached, now, maxAgeMs, snapshot?.at)) return cached.inventory;
+    if (
+      inFlight &&
+      inFlight.generation === generation &&
+      fresh(inFlight, now, maxAgeMs, snapshot?.at)
+    )
       return inFlight.promise;
   }
   const read: InventoryRead = {
     startedAt: now,
     generation,
-    promise: readBackupInventoryPages(),
+    hostAt: snapshot?.at,
+    promise: readBackupInventoryPages(snapshot?.backup ?? null),
   };
   inFlight = read;
   try {
     const inventory = await read.promise;
     if (inFlight === read && read.generation === generation)
-      cached = { startedAt: read.startedAt, inventory };
+      cached = { hostAt: read.hostAt, startedAt: read.startedAt, inventory };
     return inventory;
   } catch (error) {
     if (inFlight === read) cached = null;
@@ -61,7 +77,8 @@ export async function readBackupInventory(
 
 /** The last unexpired inventory, without starting a read or waiting for the store. */
 export function cachedBackupInventory(): BackupInventory | null {
-  if (!cached || Date.now() - cached.startedAt > BACKUP_INVENTORY_CACHE_MS) return null;
+  if (!cached || !fresh(cached, Date.now(), BACKUP_INVENTORY_CACHE_MS, hostStatus()?.at))
+    return null;
   return cached.inventory;
 }
 
@@ -84,7 +101,6 @@ export function invalidateBackupInventory(): void {
   generation += 1;
   cached = null;
   inFlight = null;
-  retentionUnknownSince = null;
 }
 
 export interface BackupSettings {
@@ -303,45 +319,6 @@ export async function readAdminBackupStatus(
   };
 }
 
-/** How long the applied retention waits for the store before it states the configured value. */
-const RETENTION_STORE_WAIT_MS = 5_000;
-
-/**
- * The host's applied retention from the cached inventory, or null when it is
- * not known within the wait or the store failed to state it within the last
- * `BACKUP_INVENTORY_CACHE_MS`.
- */
-async function inventoryRetentionDays(): Promise<number | null> {
-  const readGeneration = generation;
-  if (
-    retentionUnknownSince !== null &&
-    Date.now() - retentionUnknownSince < BACKUP_INVENTORY_CACHE_MS
-  ) {
-    const fresh = cached && Date.now() - cached.startedAt <= BACKUP_INVENTORY_CACHE_MS;
-    const days = fresh ? (cached?.inventory.retentionDays ?? null) : null;
-    if (days !== null) retentionUnknownSince = null;
-    return days;
-  }
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const waited = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), RETENTION_STORE_WAIT_MS);
-  });
-  let days: number | null = null;
-  try {
-    const inventory = await Promise.race([
-      readBackupInventory({ maxAgeMs: BACKUP_INVENTORY_CACHE_MS }),
-      waited,
-    ]);
-    days = inventory?.retentionDays ?? null;
-  } catch {
-    days = null;
-  } finally {
-    clearTimeout(timer);
-  }
-  if (readGeneration === generation) retentionUnknownSince = days === null ? Date.now() : null;
-  return days;
-}
-
 /**
  * Prefer the applied limit. If inventory is unavailable, state the host's
  * configured limit for privacy disclosures. Journal compaction needs proof
@@ -351,7 +328,7 @@ export async function readBackupRetentionDays(): Promise<{
   days: number;
   source: "host" | "configuration";
 }> {
-  const days = await inventoryRetentionDays();
+  const days = hostStatus()?.backup?.retentionDays ?? null;
   if (days !== null) return { days, source: "host" };
   return {
     days: Number(await resolveSetting("retention.backupDays", { database: null })),

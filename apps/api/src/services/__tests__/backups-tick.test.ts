@@ -115,7 +115,7 @@ function inventoryOf(backups: Entry[]): BackupInventory {
     lastPrune: { at: "2026-12-10T03:00:00.000Z", ok: true },
     retentionDays: 30,
     verifying: false,
-    instanceId: null,
+    instanceId: "11111111-1111-4111-8111-111111111111",
   };
 }
 

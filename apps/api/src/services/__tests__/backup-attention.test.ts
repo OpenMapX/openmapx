@@ -76,6 +76,7 @@ const succeeded = (finishedAt = hoursAgo(1)): ScheduledRun => ({
 });
 
 interface Overrides {
+  missingOwner?: boolean;
   scheduleEnabled?: boolean;
   backups?: Entry[];
   newestInstanceAgeHours?: number;
@@ -92,6 +93,18 @@ interface Overrides {
   now?: Date;
   verify?: Partial<Pick<BackupAttentionInput, "restoreTests" | "verifyWeekly" | "monitoredSince">>;
 }
+
+it("does not raise or clear ownership-based alerts before host identity is known", () => {
+  const result = evaluate({
+    missingOwner: true,
+    backups: [{ ...instance({ ageHours: 1 }), foreign: true }],
+    scheduledRuns: [succeeded(hoursAgo(300))],
+  });
+  for (const key of ["backup-stale", "backup-expiring"]) {
+    expect(result.raise.map((item) => item.key)).not.toContain(key);
+    expect(result.resolve).not.toContain(key);
+  }
+});
 
 function evaluate(overrides: Overrides = {}) {
   const backups =
@@ -110,6 +123,7 @@ function evaluate(overrides: Overrides = {}) {
     now: NOW,
     scheduleEnabled: overrides.scheduleEnabled ?? true,
     inventory: {
+      instanceId: overrides.missingOwner ? null : "local",
       backups,
       lastPrune:
         overrides.lastPrune === undefined ? { at: hoursAgo(1), ok: true } : overrides.lastPrune,
@@ -566,7 +580,7 @@ describe("evaluateBackupAttention", () => {
       evaluateBackupAttention({
         now: NOW,
         scheduleEnabled: true,
-        inventory: { backups: [], lastPrune: null, retentionDays: 30 },
+        inventory: { instanceId: "local", backups: [], lastPrune: null, retentionDays: 30 },
         scheduledRuns: [],
         staleFallbackSince: since,
       });
@@ -579,7 +593,7 @@ describe("evaluateBackupAttention", () => {
     const result = evaluateBackupAttention({
       now: NOW,
       scheduleEnabled: true,
-      inventory: { backups: [], lastPrune: null, retentionDays: 30 },
+      inventory: { instanceId: "local", backups: [], lastPrune: null, retentionDays: 30 },
       scheduledRuns: [failed(hoursAgo(1))],
       staleFallbackSince: hoursAgo(30 * 24),
     });
@@ -632,7 +646,7 @@ describe("evaluateBackupAttention", () => {
         now: NOW,
         scheduleEnabled: true,
         scheduledRuns: [],
-        inventory: { backups },
+        inventory: { instanceId: "local", backups },
       }),
     ).toEqual({
       stale: true,

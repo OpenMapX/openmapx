@@ -52,7 +52,7 @@ const LISTED_PRUNE_PROBLEMS = 12;
 export interface BackupAttentionInput {
   now: Date;
   scheduleEnabled: boolean;
-  inventory: Pick<BackupInventory, "backups" | "lastPrune" | "retentionDays">;
+  inventory: Pick<BackupInventory, "backups" | "instanceId" | "lastPrune" | "retentionDays">;
   /** Newest first, finished or parked. A parked run has no `finishedAt` and counts from `createdAt`. */
   scheduledRuns: Array<{
     status: JobStatus;
@@ -166,13 +166,14 @@ function days(ms: number): number {
  */
 export function readBackupStaleness(
   input: Pick<BackupAttentionInput, "now" | "scheduleEnabled" | "scheduledRuns"> & {
-    inventory: Pick<BackupAttentionInput["inventory"], "backups">;
+    inventory: Pick<BackupAttentionInput["inventory"], "backups" | "instanceId">;
     staleFallbackSince?: string | null;
   },
 ):
   | { stale: false }
   | { stale: true; severity: "warning" | "critical"; since: string; newestBackupId: string | null }
   | null {
+  if (input.inventory.instanceId === null) return null;
   if (!input.scheduleEnabled) return { stale: false };
   const now = input.now.getTime();
   const newest = newestRestorableInstance(input.inventory.backups);
@@ -274,7 +275,7 @@ export function evaluateBackupAttention(input: BackupAttentionInput): {
         { date },
       ),
     );
-  } else {
+  } else if (input.inventory.instanceId !== null) {
     resolve.push(K.expiring);
   }
 

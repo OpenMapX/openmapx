@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const compactErasureJournal = vi.hoisted(() => vi.fn());
 vi.mock("@openmapx/core/erasure-journal", () => ({ compactErasureJournal }));
-const readBackupInventoryPages = vi.hoisted(() => vi.fn());
-vi.mock("../backup-inventory", () => ({ readBackupInventoryPages }));
+const hostStatus = vi.hoisted(() => vi.fn());
+vi.mock("../admin-ops", () => ({ hostStatus }));
 vi.mock("../settings", () => ({
   resolveSettingValues: vi.fn(),
   resolveSetting: async () => 30,
@@ -12,7 +12,6 @@ vi.mock("../../db", () => ({
   db: { select: () => ({ from: () => ({ where: async () => [] }) }) },
 }));
 
-const { invalidateBackupInventory } = await import("../backup-status");
 const { compactErasureJournalToBackupRetention } = await import("../erasure-journal-retention");
 
 const NOW = new Date("2026-12-10T12:00:00.000Z");
@@ -25,21 +24,12 @@ const run = () =>
   });
 
 function inventoryRetention(retentionDays: number | null) {
-  readBackupInventoryPages.mockResolvedValue({
-    backups: [],
-    warningCount: 0,
-    importLeftovers: [],
-    lastPrune: null,
-    retentionDays,
-    verifying: false,
-    instanceId: null,
-  });
+  hostStatus.mockReturnValue({ backup: { retentionDays } });
 }
 
 beforeEach(() => {
-  invalidateBackupInventory();
   compactErasureJournal.mockReset();
-  readBackupInventoryPages.mockReset();
+  hostStatus.mockReset();
 });
 
 describe("compactErasureJournalToBackupRetention", () => {
@@ -56,7 +46,7 @@ describe("compactErasureJournalToBackupRetention", () => {
   it("reads the host's retention at each run", async () => {
     inventoryRetention(14);
     await run();
-    invalidateBackupInventory();
+
     inventoryRetention(60);
     await run();
     expect(compactErasureJournal).toHaveBeenLastCalledWith(
@@ -66,8 +56,8 @@ describe("compactErasureJournalToBackupRetention", () => {
     );
   });
 
-  it("does not compact when the inventory cannot be read", async () => {
-    readBackupInventoryPages.mockRejectedValue(new Error("agent unavailable"));
+  it("does not compact when the host snapshot expires", async () => {
+    hostStatus.mockReturnValue(null);
     await expect(run()).resolves.toBe(false);
     expect(compactErasureJournal).not.toHaveBeenCalled();
   });

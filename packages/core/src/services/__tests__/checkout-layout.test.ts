@@ -1,17 +1,21 @@
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   statSync,
   symlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { agentStatePaths } from "../agent-state";
 import { prepareAgentStores } from "../agent-stores";
+import { BACKUP_CHECKS_FILE, readBackupChecks } from "../backup-checks";
 import { checkoutMountedAt } from "../checkout-layout";
 import { acquireConfigurationOwnership } from "../configuration-ownership";
 import {
@@ -50,6 +54,28 @@ describe("the checkout, as the operations agent tells", () => {
     expect(checkoutMountedAt(narrow.infraDir)).toBe(false);
     symlinkSync(stack("checkout").root, join(narrow.root, "services"));
     expect(checkoutMountedAt(narrow.infraDir)).toBe(false);
+  });
+
+  it("moves prior verification history once without replacing newer checks", () => {
+    const { infraDir } = stack("checkout");
+    const old = join(agentStatePaths(infraDir).directory, "backup-checks.json");
+    const at = "2026-11-12T10:00:00.000Z";
+    const history = JSON.stringify({
+      version: 1,
+      backups: {
+        latest: { components: ["a".repeat(64)], integrity: { ok: false, at }, restoreTest: null },
+      },
+      lastPrune: { ok: true, at },
+      restoreTests: [],
+      futureField: true,
+    });
+    writeFileSync(old, history);
+    prepareAgentStores(infraDir);
+    expect(existsSync(old)).toBe(false);
+    expect(readBackupChecks(infraDir).backups.latest?.integrity?.ok).toBe(false);
+    writeFileSync(old, "older");
+    prepareAgentStores(infraDir);
+    expect(readFileSync(join(infraDir, BACKUP_CHECKS_FILE), "utf8")).toBe(history);
   });
 
   it("without it, the agent's stores start empty and owner-only, and a link is refused", () => {
