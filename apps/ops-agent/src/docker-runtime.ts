@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
+import { parsePosixDfAvailableBytes } from "@openmapx/core/build-artifacts";
 import {
   OPS_MAX_EVENT_MESSAGE_BYTES,
   OPS_MAX_FOLLOW_LOG_EVENTS,
@@ -197,27 +198,6 @@ export async function runContainedStreamingProcess(
 
 const POSTGIS_CONTAINER = services.serviceContainerName(services.CORE_SERVICE_ID.postgis);
 const POSTGIS_DATA_MOUNT = "/var/lib/postgresql";
-/**
- * Available bytes from `df -Pk`. The agent parses this itself so the caller
- * never supplies a path or reads raw process output.
- */
-function parsePosixDfAvailableBytes(output: string): number {
-  const lines = output
-    .trim()
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-  const fields = lines.at(-1)?.split(/\s+/) ?? [];
-  const availableBlocks = Number(fields[3]);
-  if (!Number.isSafeInteger(availableBlocks) || availableBlocks < 0) {
-    throw new Error("Could not parse available filesystem blocks from df -Pk");
-  }
-  const availableBytes = availableBlocks * 1024;
-  if (!Number.isSafeInteger(availableBytes)) {
-    throw new Error("Filesystem capacity exceeds JavaScript's safe integer range");
-  }
-  return availableBytes;
-}
 
 export function runContainedProcess(
   file: string,

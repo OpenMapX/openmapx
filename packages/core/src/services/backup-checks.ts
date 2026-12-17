@@ -1,6 +1,6 @@
 /**
  * The agent's record of each backup's checks, of its last ceiling prune and
- * of its recent restore tests, `infra/docker/state/ops-agent/backup-checks.json`.
+ * of its recent restore tests, `infra/docker/state/ops-agent/backup-status/backup-checks.json`.
  * Version 1 is a contract between agent releases: a later agent reads what an
  * earlier one wrote, so the reader ignores every field it does not know. A
  * malformed check, prune problem or restore test drops only itself; an entry
@@ -32,7 +32,7 @@ export {
 };
 
 /** Relative to `infra/docker`. */
-export const BACKUP_CHECKS_FILE = "state/ops-agent/backup-checks.json";
+export const BACKUP_CHECKS_FILE = "state/ops-agent/backup-status/backup-checks.json";
 /**
  * Relative to `infra/docker`: the lock one restore test holds for its whole
  * run, from the agent or the host CLI. It lies beside the check record, not

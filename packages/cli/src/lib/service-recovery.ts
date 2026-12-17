@@ -8,6 +8,7 @@ import { ctxFromRepo } from "./backup-common";
 import { apiDatabaseQuery, hostLeases } from "./backup-schedule";
 import { engineDocker } from "./docker";
 import { HostTargetsBusyError, withHostTargets } from "./host-effect";
+import { checkForUpdates, publishHostStatus } from "./host-status";
 import { log } from "./output";
 import { repoPaths } from "./paths";
 import { loadRegistryWithSelection } from "./service-selection";
@@ -29,6 +30,7 @@ export interface WatchdogReceipts {
 export interface RecoveryDeps {
   /** Runs `docker` and returns its output; throws on failure. */
   docker: (args: string[]) => Promise<string>;
+  registry?: () => Promise<services.ServiceRegistry>;
   receipts: WatchdogReceipts;
   /** The services of this instance's selection. */
   services: () => Promise<ReadonlyArray<{ id: string; dependsOn: readonly string[] }>>;
@@ -77,7 +79,10 @@ function watchdogOn(infraDir: string): boolean {
 
 const inspection = z.object({
   Id: z.string().regex(CONTAINER_ID),
+  Image: z.string().optional(),
+  RestartCount: z.number().int().nonnegative().optional(),
   State: z.object({
+    StartedAt: z.string().optional(),
     Status: z.string(),
     Health: z.object({ Status: z.string() }).nullish(),
   }),
@@ -92,9 +97,17 @@ async function inspect(docker: RecoveryDeps["docker"], ids: readonly string[]) {
     .split("\n")
     .filter(Boolean)
     .map((line) => {
-      const { Id, State, Config } = inspection.parse(JSON.parse(line));
+      const { Id, State, Config, Image, RestartCount } = inspection.parse(JSON.parse(line));
       return {
         serviceId: Config.Labels?.["com.docker.compose.service"] ?? "",
+        imageId: Image ?? null,
+        restartCount: RestartCount,
+        startedAt: State.StartedAt,
+        configHash: Config.Labels?.["com.docker.compose.config-hash"] ?? null,
+        revisionId:
+          Config.Labels?.["com.docker.compose.project.config_files"]?.match(
+            /\/(cfg1_[A-Za-z0-9_-]{43})\/[^/,]+$/,
+          )?.[1] ?? null,
         reading: {
           containerId: Id,
           state: State.Status,
@@ -121,20 +134,19 @@ async function readServices(docker: RecoveryDeps["docker"]) {
   )
     .split(/\s+/)
     .filter(Boolean);
-  const readings = new Map<string, services.WatchdogReading | null>();
-  for (const { serviceId, reading } of await inspect(docker, ids)) {
+  const readings = new Map<string, Awaited<ReturnType<typeof inspect>>[number] | null>();
+  for (const item of await inspect(docker, ids)) {
+    const { serviceId } = item;
     if (!SERVICE_ID.test(serviceId)) continue;
     // Containers that cannot be told apart are never restarted.
-    readings.set(serviceId, readings.has(serviceId) ? null : reading);
+    readings.set(serviceId, readings.has(serviceId) ? null : item);
   }
-  return [...readings]
-    .filter((entry): entry is [string, services.WatchdogReading] => entry[1] !== null)
-    .sort(([a], [b]) => a.localeCompare(b));
+  return readings;
 }
 
 /**
  * One run of the service watchdog, as the host timer starts it once a minute.
- * It skips the run while another run, an update, a restore or a backup holds
+ * It skips recovery while another run, an update, a restore or a backup holds
  * the host. A service is restarted when its container stays unhealthy after
  * it was healthy, at most three times an hour, never under a lease and never a
  * core service. The exact container is inspected again under the service's
@@ -154,7 +166,19 @@ export async function recoverDueServices(
     return await services.withRecoverableLock(
       lock,
       { purpose: "service-recovery", waitMs: 0 },
-      () => recover(infraDir, deps),
+      async () => {
+        if (!deps.registry && hostLeases(infraDir) === "busy") return "busy";
+        const observed = await readServices(deps.docker).catch(() => null);
+        if (deps.registry)
+          await publishHostStatus(rootDir, await deps.registry(), observed, deps.docker);
+        if (!observed) throw Error("Could not inspect service containers");
+        const readings = Array.from(observed)
+          .flatMap(([id, item]) => (item ? [[id, item.reading] as const] : []))
+          .sort(([a], [b]) => a.localeCompare(b));
+        const result = await recover(infraDir, deps, readings);
+        if (deps.registry && result !== "busy") await checkForUpdates(rootDir);
+        return result;
+      },
     );
   } catch (error) {
     if (
@@ -166,7 +190,11 @@ export async function recoverDueServices(
   }
 }
 
-async function recover(infraDir: string, deps: RecoveryDeps): Promise<"busy" | string[]> {
+async function recover(
+  infraDir: string,
+  deps: RecoveryDeps,
+  readings: readonly (readonly [string, services.WatchdogReading])[],
+): Promise<"busy" | string[]> {
   const now = deps.now ?? (() => new Date());
   const leases = hostLeases(infraDir);
   if (leases === "busy") return "busy";
@@ -192,7 +220,7 @@ async function recover(infraDir: string, deps: RecoveryDeps): Promise<"busy" | s
     selected,
     new Set(leases.flatMap((lease) => lease.targets)),
   );
-  const readings = await readServices(deps.docker);
+
   for (const [serviceId, reading] of readings)
     state.services[serviceId] = services.observeWatchdogReading(
       state.services[serviceId],
@@ -292,13 +320,19 @@ export function databaseReceipts(rootDir: string): WatchdogReceipts {
 }
 
 /** The host's Docker, receipts and service selection. */
+export type HostContainers = Awaited<ReturnType<typeof readServices>>;
 export function hostRecoveryDeps(rootDir: string): RecoveryDeps {
+  let loaded: ReturnType<typeof loadRegistryWithSelection> | undefined;
+  const registry = async () => {
+    loaded ??= loadRegistryWithSelection({ rootDir });
+    return (await loaded).registry;
+  };
   return {
+    registry,
     docker: engineDocker,
     receipts: databaseReceipts(rootDir),
     services: async () => {
-      const { registry } = await loadRegistryWithSelection({ rootDir });
-      return registry.enabled().map(({ manifest }) => ({
+      return (await registry()).enabled().map(({ manifest }) => ({
         id: manifest.id,
         dependsOn: (manifest.container.dependsOn ?? []).map(({ service }) => service),
       }));

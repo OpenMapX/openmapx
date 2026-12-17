@@ -36,8 +36,11 @@ import { createUnavailableRuntime, dispatchOpsOperation } from "./runtime";
 // read file contents.
 const descriptorAnchors = vi.hoisted((): string[] => []);
 const beforeList = vi.hoisted(() => vi.fn<(components: readonly string[]) => void>());
-vi.mock("@openmapx/core/build-artifacts", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@openmapx/core/build-artifacts")>();
+vi.mock("../../../packages/core/src/build-artifacts/descriptor-file", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("../../../packages/core/src/build-artifacts/descriptor-file")
+    >();
   const { mkdtempSync: makeAnchor, symlinkSync } = await import("node:fs");
   const { tmpdir: temporaryDirectory } = await import("node:os");
   const { join: joinPath } = await import("node:path");

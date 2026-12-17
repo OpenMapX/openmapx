@@ -1,4 +1,5 @@
 import { chmodSync, lstatSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { agentStatePaths } from "./agent-state";
 import { integrationRecordsDirectory } from "./integration-records";
 
@@ -14,7 +15,7 @@ function ensureStoreDirectory(path: string, uid: number): void {
   }
   const stats = lstatSync(path);
   if (!stats.isDirectory() || stats.isSymbolicLink() || stats.uid !== uid) {
-    throw new Error(`The agent's store at ${path} is not its own directory`);
+    throw new Error(`The host store at ${path} is not its own directory`);
   }
   chmodSync(path, 0o700);
 }
@@ -30,6 +31,13 @@ export function prepareAgentStores(infraDir: string, options: { uid?: number } =
   const uid = options.uid ?? process.geteuid?.() ?? 0;
   const paths = agentStatePaths(infraDir);
   mkdirSync(paths.directory, { recursive: true, mode: 0o700 });
+  for (const name of [
+    "state/host-status",
+    "state/ops-agent/release-updates",
+    "state/ops-agent/backup-status",
+    "backups",
+  ])
+    ensureStoreDirectory(join(infraDir, name), uid);
   ensureStoreDirectory(paths.community, uid);
   ensureStoreDirectory(paths.extensions, uid);
   ensureStoreDirectory(paths.customIntegrations, uid);

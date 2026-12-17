@@ -1,41 +1,42 @@
-export { loadConfiguredResourceAuthority } from "@openmapx/core/build-artifacts";
+import {
+  assertBackupId,
+  backupMetadata,
+  backupRoot,
+  inspectBackupInventory,
+} from "@openmapx/core/build-artifacts";
+import { releaseInspection } from "../../../packages/cli/src/lib/release-inspection";
 
-import { createHash } from "node:crypto";
-import { accessSync, constants, existsSync, lstatSync, mkdirSync } from "node:fs";
+export {
+  inspectBackupAuthority,
+  loadConfiguredResourceAuthority,
+  readBackupLabels,
+} from "@openmapx/core/build-artifacts";
+
+import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   closeControlInstallation,
-  type DescriptorDirectoryEntry,
-  listDescriptorAnchoredDirectory,
   openFixedChildInstallation,
-  readDescriptorAnchoredUtf8,
   readFixedCliSpawnIntent,
 } from "@openmapx/core/build-artifacts";
 import {
-  BACKUP_INVENTORY_MAX_IMPORT_LEFTOVERS,
   DIAGNOSTIC_CHECK_MESSAGE_MAX_LENGTH,
   diagnosticCheckDocumentSchema,
   type ExecutionRef,
   executionRefSchema,
-  OPS_BACKUP_LIST_ENVELOPE_RESERVE_BYTES,
-  OPS_MAX_BACKUP_ID_LENGTH,
-  OPS_MAX_BACKUP_INVENTORY_ENTRIES,
-  OPS_MAX_RESULT_BYTES,
-  type OpsOperation,
   type OpsOperationKind,
   type OpsResultFor,
 } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import type { BackupClaims } from "./backup-claims";
 import type { BackupStreams } from "./backup-streams/store";
-import { inspectReleaseExtensionCompatibility } from "./configuration-release-preflight";
 import {
   runContainedProcess,
   runContainedProcessWithExit,
   runContainedStreamingProcess,
 } from "./docker-runtime";
 import { safeProcessDiagnostic } from "./process-output";
-import { createImageInspection } from "./release-images";
+
 import {
   type OpsExecutionContext,
   OpsExecutionFailure,
@@ -43,15 +44,12 @@ import {
   type OpsRuntime,
 } from "./runtime";
 
-const MAX_BACKUP_VOLUMES = 4_096;
 const MAX_CLI_OUTPUT_BYTES = 1024 * 1024;
 const MAX_CLI_DURATION_MS = 30 * 60_000;
 // data-manager on the stack's private network. The CLI's default, its
 // published loopback port, is the host's; inside this container it reaches
 // nothing.
 const FIXED_CLI_DATA_MANAGER_URL = "http://openmapx-data-manager:4000";
-const BACKUP_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-type BackupInventoryEntry = OpsResultFor<"backup.list">["backups"][number];
 
 interface FixedCliOptions {
   operationKind?: OpsOperationKind;
@@ -103,444 +101,6 @@ export interface AdministrativeReleaseRuntimeOptions {
   uid?: number;
 }
 
-interface ParsedBackupManifest {
-  manifest: coreServices.BackupManifest;
-  /** SHA-256 of the exact manifest bytes that were parsed. */
-  manifestDigest: string;
-  manifestWithoutExpirySha256: string;
-}
-
-/**
- * Backup reads are anchored here, at the directory rendering creates owner-only,
- * not at the checkout root: git leaves the checkout's own directories
- * group-writable under a umask of 002, and they hold no backup.
- */
-function backupRoot(rootDir: string): string {
-  return join(rootDir, "infra", "docker", "backups");
-}
-
-function assertBackupId(backupId: string): void {
-  if (
-    backupId.length < 1 ||
-    backupId.length > OPS_MAX_BACKUP_ID_LENGTH ||
-    !BACKUP_ID.test(backupId)
-  ) {
-    throw new Error("Backup authority rejected");
-  }
-}
-
-function strictDirectory(path: string): ReturnType<typeof lstatSync> | null {
-  try {
-    const stats = lstatSync(path);
-    if (!stats.isDirectory() || stats.isSymbolicLink())
-      throw new Error("Backup authority rejected");
-    return stats;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw new Error("Backup authority rejected");
-  }
-}
-
-/**
- * A Compose file must be a real, readable, non-symlinked regular file before it
- * can be treated as an input. Directories, dangling symlinks, and unreadable
- * entries are reported as absent rather than ready.
- */
-function isRegularComposeFile(path: string): boolean {
-  try {
-    const stats = lstatSync(path);
-    if (!stats.isFile() || stats.isSymbolicLink()) return false;
-    accessSync(path, constants.R_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function parseManifest(rootDir: string, backupId: string): ParsedBackupManifest {
-  let candidate: unknown;
-  let contents: string;
-  try {
-    contents = readDescriptorAnchoredUtf8(backupRoot(rootDir), [backupId, "manifest.json"], {
-      minimumBytes: 1,
-      maximumBytes: coreServices.BACKUP_MANIFEST_MAX_BYTES,
-    });
-    candidate = JSON.parse(contents);
-  } catch {
-    throw new Error("Backup authority rejected");
-  }
-  let manifest: coreServices.BackupManifest;
-  try {
-    manifest = coreServices.parseBackupManifest(candidate, `backup ${backupId}`);
-  } catch {
-    throw new Error("Backup authority rejected");
-  }
-  if (manifest.name !== backupId) throw new Error("Backup authority rejected");
-  return {
-    manifest,
-    manifestDigest: createHash("sha256").update(contents).digest("hex"),
-    manifestWithoutExpirySha256: coreServices.backupManifestWithoutExpirySha256(
-      candidate as Record<string, unknown>,
-    ),
-  };
-}
-
-/**
- * The labels of a backup in the instance's backup directory, as its manifest
- * names them; null when the backup does not exist or its manifest is not one
- * this agent reads.
- */
-export function readBackupLabels(rootDir: string, backupId: string): Record<string, string> | null {
-  try {
-    assertBackupId(backupId);
-    return { ...parseManifest(rootDir, backupId).manifest.labels };
-  } catch {
-    return null;
-  }
-}
-
-function corruptEntry(
-  backupId: string,
-  reason: "missing_manifest" | "invalid_manifest" | "unsafe_entry",
-): BackupInventoryEntry {
-  return {
-    backupId,
-    createdAt: new Date(0).toISOString(),
-    serviceCount: 0,
-    volumeCount: 0,
-    totalBytes: 0,
-    corrupt: true,
-    corruptReason: reason,
-  };
-}
-
-/** A recorded time as the result writes it, to the millisecond. */
-function resultTime(at: string): string {
-  return new Date(at).toISOString();
-}
-
-/** The listing of the store's root, and what it left out. */
-interface BackupStoreListing {
-  /** Every directory with a backup's name, in code-unit order. */
-  names: string[];
-  /** Every link, file or other entry with a backup's name, in code-unit order, up to the bound. */
-  unsafeNames: string[];
-  importLeftovers: string[];
-  /** Entries left out other than the store lock and import leftovers, up to the bound. */
-  strays: number;
-}
-
-/** Code-unit order, the same in every agent whatever its locale. */
-function codeUnitOrder(left: string, right: string): number {
-  return left < right ? -1 : left > right ? 1 : 0;
-}
-
-/**
- * Lists the backups in the store's root: the directories with a backup's
- * name. A link, file or other entry with a backup's name is listed apart as
- * unsafe. The store lock, which exists for the whole of every backup
- * operation, import leftovers and every other entry (a name outside the
- * backup-name pattern) are left out, and none of them fails the listing; more
- * backups than the store's bound does.
- */
-function listBackupStore(rootDir: string): BackupStoreListing {
-  const importLeftovers: string[] = [];
-  const unsafeNames: string[] = [];
-  let strays = 0;
-  const entries = listDescriptorAnchoredDirectory(backupRoot(rootDir), [], {
-    maximumEntries: coreServices.BACKUP_STORE_MAX_ENTRIES,
-    skip: (name, type) => {
-      if (coreServices.isBackupStoreLockEntry(name)) return true;
-      if (coreServices.isBackupImportEntry(name)) {
-        if (importLeftovers.length < BACKUP_INVENTORY_MAX_IMPORT_LEFTOVERS)
-          importLeftovers.push(name);
-        return true;
-      }
-      if (BACKUP_ID.test(name) && name.length <= OPS_MAX_BACKUP_ID_LENGTH) {
-        if (type === "directory") return false;
-        if (unsafeNames.length < coreServices.BACKUP_STORE_MAX_ENTRIES) {
-          unsafeNames.push(name);
-          return true;
-        }
-      }
-      strays = Math.min(strays + 1, coreServices.BACKUP_STORE_MAX_ENTRIES);
-      return true;
-    },
-  });
-  importLeftovers.sort(codeUnitOrder);
-  unsafeNames.sort(codeUnitOrder);
-  return {
-    names: entries.map(({ name }) => name).sort(codeUnitOrder),
-    unsafeNames,
-    importLeftovers,
-    strays,
-  };
-}
-
-/** Whether nothing at all, not even a stray file, has this name in the store's root. */
-function storeEntryAbsent(rootDir: string, name: string): boolean {
-  try {
-    lstatSync(join(backupRoot(rootDir), name));
-    return false;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "ENOENT";
-  }
-}
-
-/**
- * Whether each component file is listed in the backup's directory as a
- * regular file with its recorded size. Nothing is read.
- */
-function componentFilesPresent(
-  rootDir: string,
-  backupId: string,
-  manifest: coreServices.BackupManifest,
-  children: readonly DescriptorDirectoryEntry[],
-): boolean {
-  const files = new Set(children.filter((child) => child.type === "file").map(({ name }) => name));
-  const directory = join(backupRoot(rootDir), backupId);
-  for (const component of [...manifest.components, ...manifest.foreignComponents]) {
-    if (!files.has(component.file)) return false;
-    try {
-      const stats = lstatSync(join(directory, component.file));
-      if (!stats.isFile() || stats.size !== component.sizeBytes) return false;
-    } catch {
-      return false;
-    }
-  }
-  return true;
-}
-
-function inventoryComponents(
-  manifest: coreServices.BackupManifest,
-): NonNullable<BackupInventoryEntry["components"]> {
-  const byFile = new Map<
-    string,
-    coreServices.BackupComponent | coreServices.ForeignBackupComponent
-  >();
-  for (const component of [...manifest.components, ...manifest.foreignComponents])
-    byFile.set(component.file, component);
-  return manifest.componentOrder.flatMap((file) => {
-    const component = byFile.get(file);
-    if (!component) return [];
-    const ids =
-      component.kind === "database" || component.kind === "volume"
-        ? {
-            serviceId: (component as coreServices.BackupDatabaseComponent).service,
-            volumeId: (component as coreServices.BackupDatabaseComponent).volume,
-          }
-        : {};
-    return [
-      {
-        kind: component.kind,
-        ...ids,
-        sizeBytes: component.sizeBytes,
-        sha256: component.sha256,
-      },
-    ];
-  });
-}
-
-function inventoryChecks(
-  record: coreServices.BackupCheckRecord,
-  manifest: coreServices.BackupManifest,
-): NonNullable<BackupInventoryEntry["checks"]> {
-  const checks = coreServices.checksFor(record, manifest);
-  return {
-    integrity: checks?.integrity
-      ? { at: resultTime(checks.integrity.at), ok: checks.integrity.ok }
-      : null,
-    restoreTest: checks?.restoreTest
-      ? {
-          at: resultTime(checks.restoreTest.at),
-          ok: checks.restoreTest.ok,
-          durationMs: checks.restoreTest.durationMs,
-          skipped: checks.restoreTest.skipped,
-        }
-      : null,
-  };
-}
-
-function lastPruneOf(
-  record: coreServices.BackupCheckRecord,
-): OpsResultFor<"backup.list">["lastPrune"] {
-  const prune = record.lastPrune;
-  if (!prune) return null;
-  return {
-    at: resultTime(prune.at),
-    ok: prune.ok,
-    ...(prune.problems ? { problems: [...prune.problems] } : {}),
-  };
-}
-
-function readInstanceIdOrNull(infraDir: string): string | null {
-  try {
-    return coreServices.readInstanceId(infraDir);
-  } catch {
-    return null;
-  }
-}
-
-/** The applied retention ceiling, or null when the host setting is invalid. */
-function readRetentionDaysOrNull(): number | null {
-  try {
-    return coreServices.hostBackupRetentionDays();
-  } catch {
-    return null;
-  }
-}
-
-/** The operator's current recipients, or undefined if the file or keys cannot be read. */
-function readRecipientsOrUndefined(infraDir: string): string[] | undefined {
-  try {
-    return coreServices.readHostBackupRecipients(infraDir);
-  } catch {
-    return undefined;
-  }
-}
-
-/** One backup as the inventory lists it, from its directory listing and manifest. */
-function inventoryEntry(
-  rootDir: string,
-  backupId: string,
-  record: coreServices.BackupCheckRecord,
-  instanceId: string | null,
-  keys: coreServices.BackupManifest["keys"] | null,
-): BackupInventoryEntry | null {
-  let parsed: ParsedBackupManifest;
-  let children: DescriptorDirectoryEntry[];
-  try {
-    children = listDescriptorAnchoredDirectory(backupRoot(rootDir), [backupId], {
-      maximumEntries: MAX_BACKUP_VOLUMES + 1,
-    });
-    if (!children.some((child) => child.name === "manifest.json" && child.type === "file"))
-      return corruptEntry(backupId, "missing_manifest");
-    parsed = parseManifest(rootDir, backupId);
-  } catch {
-    if (storeEntryAbsent(rootDir, backupId)) return null;
-    return corruptEntry(backupId, "invalid_manifest");
-  }
-  const { manifest } = parsed;
-  const files = [...manifest.components, ...manifest.foreignComponents];
-  const present = componentFilesPresent(rootDir, backupId, manifest, children);
-  return {
-    backupId,
-    createdAt: resultTime(manifest.createdAt),
-    expiresAt: resultTime(manifest.expiresAt),
-    release: manifest.release?.release ?? null,
-    manifestDigest: parsed.manifestDigest,
-    manifestWithoutExpirySha256: parsed.manifestWithoutExpirySha256,
-    formatVersion: manifest.formatVersion,
-    scope: manifest.scope,
-    labels: { ...manifest.labels },
-    components: inventoryComponents(manifest),
-    extensions: manifest.components.flatMap((component) =>
-      component.kind === "extension-state"
-        ? component.extensions.map(({ id, version }) => ({ id, version }))
-        : [],
-    ),
-    checks: inventoryChecks(record, manifest),
-    restorable: coreServices.fullRestoreRefusal(manifest) === null,
-    ...coreServices.backupOwnership(manifest, instanceId, keys),
-    serviceCount: manifest.services.length,
-    volumeCount: manifest.components.filter(
-      (component) => component.kind === "database" || component.kind === "volume",
-    ).length,
-    totalBytes: files.reduce((total, component) => total + component.sizeBytes, 0),
-    ...(present ? {} : { corrupt: true, corruptReason: "missing_file" as const }),
-  };
-}
-
-/**
- * One page of the inventory: the backups named after the cursor, in
- * code-unit order, while the page stays within its limit and, with the
- * envelope reserve, within the result budget. A page always carries at least
- * one backup when any follows the cursor; the contract's bounds guarantee
- * that one entry fits. The store-wide fields come from the whole root
- * listing and the check record, so every page carries the same.
- */
-function inspectBackupInventory(
-  rootDir: string,
-  page: Pick<Extract<OpsOperation, { kind: "backup.list" }>, "cursor" | "limit">,
-  verifying: boolean,
-): OpsResultFor<"backup.list"> {
-  const infraDir = infraDirectory(rootDir);
-  const record = coreServices.readBackupChecks(infraDir);
-  const recipients = readRecipientsOrUndefined(infraDir);
-  const store = {
-    retentionDays: readRetentionDaysOrNull(),
-    ...(recipients === undefined ? {} : { recipients }),
-    verifying,
-    restoreTests: record.restoreTests.map((test) => ({ ...test, at: resultTime(test.at) })),
-    instanceId: readInstanceIdOrNull(infraDir),
-    lastPrune: lastPruneOf(record),
-  };
-  const root = backupRoot(rootDir);
-  if (!strictDirectory(root))
-    return { backups: [], nextCursor: null, warningCount: 0, importLeftovers: [], ...store };
-  const { names, unsafeNames, importLeftovers, strays } = listBackupStore(rootDir);
-  const unsafe = new Set(unsafeNames);
-  const listed = [...names, ...unsafeNames].sort(codeUnitOrder);
-  const { cursor } = page;
-  const following = cursor === undefined ? listed : listed.filter((name) => name > cursor);
-  const limit = page.limit ?? OPS_MAX_BACKUP_INVENTORY_ENTRIES;
-  let keys: coreServices.BackupManifest["keys"] | null = null;
-  try {
-    keys = coreServices.readBackupKeyFingerprints(infraDir);
-  } catch {
-    // Without live keys, keep the store visible but exclude it from automatic use.
-  }
-  const backups: BackupInventoryEntry[] = [];
-  let more = false;
-  let entryBytes = 0;
-  for (const name of following) {
-    if (backups.length >= limit) {
-      more = true;
-      break;
-    }
-    const entry = unsafe.has(name)
-      ? corruptEntry(name, "unsafe_entry")
-      : inventoryEntry(rootDir, name, record, store.instanceId, keys);
-    if (!entry) continue;
-    // The entry and, after the first, the comma that separates it.
-    const bytes = Buffer.byteLength(JSON.stringify(entry)) + (backups.length > 0 ? 1 : 0);
-    if (
-      backups.length > 0 &&
-      entryBytes + bytes + OPS_BACKUP_LIST_ENVELOPE_RESERVE_BYTES > OPS_MAX_RESULT_BYTES
-    ) {
-      more = true;
-      break;
-    }
-    backups.push(entry);
-    entryBytes += bytes;
-  }
-  const last = backups.at(-1);
-  return {
-    backups,
-    nextCursor: more && last ? last.backupId : null,
-    warningCount: strays,
-    importLeftovers,
-    ...store,
-  };
-}
-
-export async function inspectBackupAuthority(
-  rootDir: string,
-  kind: "backup.export.open",
-  backupId: string,
-): Promise<boolean> {
-  try {
-    assertBackupId(backupId);
-    if (!strictDirectory(backupRoot(rootDir))) return false;
-    if (!listBackupStore(rootDir).names.includes(backupId)) return false;
-    // An export reads the backup, so its manifest must parse.
-    parseManifest(rootDir, backupId);
-    return kind === "backup.export.open";
-  } catch {
-    return false;
-  }
-}
-
 function emitLines(
   emitLog: OpsExecutionContext["emitLog"],
   stream: "stdout" | "stderr",
@@ -553,13 +113,6 @@ function emitLines(
 
 function infraDirectory(rootDir: string): string {
   return join(rootDir, "infra", "docker");
-}
-
-/** A host restore or restore test holds the restore-test lock. */
-function restoreTestLockHeld(rootDir: string): Promise<boolean> {
-  return coreServices.recoverableLockHeld(
-    join(infraDirectory(rootDir), coreServices.BACKUP_RESTORE_TEST_LOCK_FILE),
-  );
 }
 
 function stateOwner(uid?: number): number | undefined {
@@ -637,22 +190,6 @@ export async function runScheduledBackupRetention(
   }
 }
 
-function stackBindings(rootDir: string) {
-  const infraDir = infraDirectory(rootDir);
-  const repositoryPaths: coreServices.StackPaths = {
-    infraDir,
-    composePath: coreServices.currentConfigurationFile(
-      infraDir,
-      coreServices.GENERATED_COMPOSE_FILE,
-    ),
-  };
-  return {
-    repositoryPaths,
-    stackArgs: () => coreServices.stackComposeArgs(repositoryPaths, isRegularComposeFile),
-  };
-}
-
-const SOURCE_REVISION_PATTERN = /^[a-f0-9]{40}$/;
 const MAX_FAILED_PULL_STDERR_CHARS = 8 * 1024;
 
 /** A failed `docker pull`, carrying the tail of its stderr so the caller can tell why. */
@@ -663,55 +200,12 @@ class DockerPullFailure extends Error {
   }
 }
 
-function collectAvailableReleases(input: {
-  infraDir: string;
-  imagePrefix: string;
-  uid?: number;
-  applied: coreServices.GenerationRelease | null;
-  checked: { manifest: coreServices.ReleaseManifest; manifestDigest: string };
-  relation: coreServices.ReleaseRelation | undefined;
-}): string[] {
-  const { infraDir, imagePrefix, uid, applied, checked, relation } = input;
-  const candidateVersion = checked.manifest.product?.version;
-  if (!applied) return candidateVersion ? [candidateVersion] : [];
-  if (relation === "same" || relation === "older") return [];
-  if (relation === "promoted") return candidateVersion ? [candidateVersion] : [];
-  if (checked.manifest.sourceSequence === applied.manifest.sourceSequence) {
-    return relation === "rebuild" && candidateVersion ? [candidateVersion] : [];
-  }
-  if (checked.manifest.sourceSequence < applied.manifest.sourceSequence) return [];
-  const byVersion = new Map<string, coreServices.ReleaseManifest>();
-  for (const entry of coreServices.cachedReleases(infraDir, imagePrefix, { uid })) {
-    const version = entry.manifest.product?.version;
-    if (!version) continue;
-    if (
-      entry.manifest.sourceSequence > applied.manifest.sourceSequence &&
-      entry.manifest.sourceSequence <= checked.manifest.sourceSequence
-    ) {
-      byVersion.set(version, entry.manifest);
-    }
-  }
-  if (candidateVersion) byVersion.set(candidateVersion, checked.manifest);
-  const sorted = [...byVersion.entries()]
-    .sort(([versionA, manifestA], [versionB, manifestB]) => {
-      if (manifestA.sourceSequence !== manifestB.sourceSequence) {
-        return manifestA.sourceSequence - manifestB.sourceSequence;
-      }
-      const timeDiff = Date.parse(manifestA.createdAt) - Date.parse(manifestB.createdAt);
-      if (timeDiff !== 0) return timeDiff;
-      return versionA.localeCompare(versionB);
-    })
-    .map(([version]) => version);
-  return sorted.length > 64 ? sorted.slice(sorted.length - 64) : sorted;
-}
-
 export function createDefaultReleaseEffects(
   rootDir: string,
   runtimeOptions: AdministrativeReleaseRuntimeOptions = {},
 ): AdministrativeReleaseEffects {
   const infraDir = infraDirectory(rootDir);
   const uid = stateOwner(runtimeOptions.uid);
-  const { repositoryPaths, stackArgs } = stackBindings(rootDir);
   const runDocker =
     runtimeOptions.runDocker ??
     (async (args: readonly string[], context: FixedCliOptions) => {
@@ -736,189 +230,15 @@ export function createDefaultReleaseEffects(
       emitLines(context.emitLog, "stderr", result.stderr);
       return result.stdout;
     });
-  /** The release last checked for the configured selector, which an update can apply. */
-  const available = () => {
-    const configured = coreServices.releaseSelection();
-    if (configured.kind === "local") return undefined;
-    const check = coreServices.checkedRelease(infraDir, configured.selector, { uid });
-    if (!check) return undefined;
-    try {
-      const manifest = coreServices.readCachedReleaseManifest(
-        infraDir,
-        check.manifestDigest,
-        configured.imagePrefix,
-        { uid },
-      );
-      return {
-        manifest,
-        manifestDigest: check.manifestDigest,
-        checkedSelector: check.selector,
-        checkedAt: check.checkedAt,
-      };
-    } catch {
-      return undefined;
-    }
-  };
-  const inspectCurrentImagesBytes = async (
-    applied: coreServices.GenerationRelease,
-  ): Promise<number | undefined> => {
-    if (!runtimeOptions.runDocker && !isRegularComposeFile(repositoryPaths.composePath)) {
-      return undefined;
-    }
-    // Only the images the applied configuration runs: an unselected
-    // service's image may have been pruned, and a missing image is not
-    // running. Each is inspected alone, so one absent reference does not hide
-    // the others.
-    let selected: ReadonlySet<string>;
-    try {
-      const revisionId = coreServices.currentConfigurationGeneration(infraDir);
-      if (!revisionId) return undefined;
-      selected = new Set(coreServices.readAppliedComposeServiceIds(infraDir, revisionId));
-    } catch {
-      return undefined;
-    }
-    const references = Object.entries(coreServices.releaseServiceImages(applied.manifest))
-      .filter(([serviceId]) => selected.has(serviceId))
-      .map(([, reference]) => reference);
-    let total = 0;
-    let inspected = 0;
-    for (const reference of new Set(references)) {
-      let output: string;
-      try {
-        output = await runDocker(["image", "inspect", "--format", "{{.Size}}", reference], {
-          signal: AbortSignal.timeout(5_000),
-          emitLog: () => {},
-        });
-      } catch {
-        continue;
-      }
-      const line = output.trim();
-      if (!/^\d+$/.test(line)) return undefined;
-      const size = Number(line);
-      if (!Number.isSafeInteger(size)) return undefined;
-      total += size;
-      if (!Number.isSafeInteger(total)) return undefined;
-      inspected += 1;
-    }
-    // Nothing inspected means Docker did not answer, not that nothing runs.
-    return inspected > 0 ? total : undefined;
-  };
-  const readInspectFingerprint = async (): Promise<coreServices.DatabaseFingerprint | null> => {
-    if (!runtimeOptions.runDocker && !isRegularComposeFile(repositoryPaths.composePath)) {
-      return null;
-    }
-    try {
-      return await coreServices.readDatabaseFingerprint(infraDir, {
-        retryForMs: 0,
-        run: runtimeOptions.runDocker
-          ? async (args, runOptions) => ({
-              stdout: await runDocker([...stackArgs(), ...args], {
-                signal: runOptions.signal ?? AbortSignal.timeout(5_000),
-                emitLog: () => {},
-              }),
-            })
-          : undefined,
-      });
-    } catch {
-      return null;
-    }
-  };
-  const inspectRelease = async (): Promise<OpsResultFor<"release.inspect">> => {
-    const configured = coreServices.releaseSelection();
-    // The applied generation's pin is the current release.
-    const applied = coreServices.readAppliedRelease(infraDir);
-    const checked = available();
-    const compatibility = checked
-      ? inspectReleaseExtensionCompatibility({ rootDir, manifest: checked.manifest })
-      : null;
-    const relation =
-      applied && checked ? coreServices.releaseRelation(applied, checked) : undefined;
-    const fingerprint = checked ? await readInspectFingerprint() : null;
-    // The Updates page displays this refusal. The host checks eligibility
-    // independently when the operator runs update apply.
-    const refusal =
-      applied && checked
-        ? coreServices.releaseRefusal({
-            current: applied,
-            candidate: checked,
-            fingerprint,
-          })
-        : null;
-    const migratesDatabase =
-      checked && fingerprint !== null
-        ? fingerprint.newestMigrationAt === null ||
-          fingerprint.newestMigrationAt < checked.manifest.databaseMigrationHead.when
-        : undefined;
-    const availableReleases =
-      checked && configured.kind !== "local"
-        ? collectAvailableReleases({
-            infraDir,
-            imagePrefix: configured.imagePrefix,
-            uid,
-            applied,
-            checked,
-            relation,
-          })
-        : [];
-    const sourceRevision = (raw: unknown) =>
-      typeof raw === "string" && SOURCE_REVISION_PATTERN.test(raw) ? raw : undefined;
-    const availableSourceRevision = sourceRevision(checked?.manifest.producer.sourceRevision);
-    const currentSourceRevision = sourceRevision(applied?.manifest.producer.sourceRevision);
-    const currentImagesBytes = applied ? await inspectCurrentImagesBytes(applied) : undefined;
-    return {
-      configuredSelector: configured.kind === "local" ? "local" : configured.selector,
-      ...(applied
-        ? {
-            currentReleaseId: applied.manifest.release,
-            ...(applied.manifest.product
-              ? { currentVersion: applied.manifest.product.version }
-              : {}),
-            currentSequence: applied.manifest.sourceSequence,
-            ...(currentSourceRevision ? { currentSourceRevision } : {}),
-            currentCreatedAt: applied.manifest.createdAt,
-            ...(currentImagesBytes !== undefined ? { currentImagesBytes } : {}),
-          }
-        : {}),
-      ...(checked
-        ? {
-            availableReleaseId: checked.manifest.release,
-            ...(checked.manifest.product
-              ? {
-                  availableVersion: checked.manifest.product.version,
-                  availableImpacts: coreServices.releaseImpacts(checked.manifest),
-                }
-              : {}),
-            availableDigest: checked.manifestDigest,
-            checkedSelector: checked.checkedSelector,
-            checkedAt: checked.checkedAt,
-            availableSequence: checked.manifest.sourceSequence,
-            availableCreatedAt: checked.manifest.createdAt,
-            ...(availableSourceRevision ? { availableSourceRevision } : {}),
-            ...(availableReleases.length > 0 ? { availableReleases } : {}),
-            ...(relation ? { relation } : {}),
-            ...(refusal
-              ? {
-                  refusal: {
-                    code: refusal.code,
-                    message: refusal.message.slice(0, 512),
-                  },
-                }
-              : {}),
-            ...(migratesDatabase !== undefined ? { migratesDatabase } : {}),
-            ...(compatibility
-              ? {
-                  availableExtensionProtocols: compatibility.protocols,
-                  availableIncompatibleExtensions: compatibility.incompatible,
-                }
-              : {}),
-          }
-        : {}),
-    };
-  };
-  const { inspectImageId, observePinnedImage } = createImageInspection(runDocker);
+  const { inspect, inspectSystem } = releaseInspection(
+    rootDir,
+    runDocker,
+    uid,
+    !!runtimeOptions.runDocker,
+  );
   return {
     initialize: async () => {
-      await inspectRelease();
+      await inspect();
     },
     resolve: async (context) => {
       const selection = coreServices.releaseSelection();
@@ -954,102 +274,8 @@ export function createDefaultReleaseEffects(
       );
       return manifest.release;
     },
-    inspect: async () => {
-      return inspectRelease();
-    },
-    inspectSystem: async (context) => {
-      const release = await inspectRelease();
-      const manifest = available()?.manifest;
-      let dockerReachable = false;
-      try {
-        await runDocker(["info", "--format", "{{.ServerVersion}}"], context);
-        dockerReachable = true;
-      } catch {
-        dockerReachable = false;
-      }
-      const composeArgs = stackArgs();
-      // Path existence alone is not readiness: a directory, an unreadable file,
-      // or an unparseable document would all report ready and then fail every
-      // later maintenance action. Validate through the Compose boundary itself.
-      let composeReady = isRegularComposeFile(repositoryPaths.composePath);
-      if (composeReady && dockerReachable) {
-        try {
-          await runDocker([...composeArgs, "config", "-q"], context);
-        } catch {
-          composeReady = false;
-        }
-      } else if (composeReady) {
-        composeReady = false;
-      }
-      const serviceImages = manifest ? coreServices.releaseServiceImages(manifest) : undefined;
-      const services: OpsResultFor<"system.inspect">["services"] = [];
-      for (const serviceId of coreServices.RELEASE_PINNED_SERVICE_IDS) {
-        const pinnedImage = serviceImages?.[serviceId];
-        let containerId: string | undefined;
-        // A thrown or unparseable `ps -q` is an absent observation, not an
-        // observed-absent container. Only an exact empty result proves the
-        // service is not running.
-        let observed = false;
-        if (dockerReachable && composeReady) {
-          try {
-            const value = (
-              await runDocker([...composeArgs, "ps", "-q", serviceId], context)
-            ).trim();
-            if (value === "") observed = true;
-            else if (/^[a-f0-9]{12,64}$/.test(value)) {
-              containerId = value;
-              observed = true;
-            }
-          } catch {
-            observed = false;
-          }
-        }
-        const runningImageId = containerId
-          ? await inspectImageId(
-              ["container", "inspect", "--format", "{{.Image}}", containerId],
-              context,
-            )
-          : undefined;
-        const pin =
-          pinnedImage && runningImageId
-            ? await observePinnedImage(runningImageId, pinnedImage, context)
-            : {};
-        const localImageId =
-          pin.localImageId ??
-          (pinnedImage && !runningImageId
-            ? await inspectImageId(
-                ["image", "inspect", "--format", "{{.Id}}", pinnedImage],
-                context,
-              )
-            : undefined);
-        const state =
-          !dockerReachable || !composeReady || !pinnedImage || !observed
-            ? "unknown"
-            : !containerId
-              ? "not_running"
-              : pin.matches === undefined
-                ? "unknown"
-                : pin.matches
-                  ? "current"
-                  : "update_available";
-        services.push({
-          serviceId,
-          containerState: !observed ? "unknown" : containerId ? "running" : "stopped",
-          ...(pinnedImage ? { pinnedImage } : {}),
-          ...(runningImageId ? { runningImageId } : {}),
-          ...(localImageId ? { localImageId } : {}),
-          releaseMember: pinnedImage !== undefined,
-          state,
-        });
-      }
-      return {
-        dockerReachable,
-        composeReady,
-        maintenanceReady: dockerReachable && composeReady,
-        release,
-        services,
-      };
-    },
+    inspect,
+    inspectSystem,
   };
 }
 
@@ -1180,7 +406,11 @@ export function createAdministrativeRuntime(
   const runFixedCli = options.runFixedCli ?? createDefaultFixedCli(options.rootDir);
   const releaseEffects = options.releaseEffects ?? createDefaultReleaseEffects(options.rootDir);
   runtime["backup.list"] = async (operation) =>
-    inspectBackupInventory(options.rootDir, operation, await restoreTestLockHeld(options.rootDir));
+    inspectBackupInventory(
+      options.rootDir,
+      operation,
+      await backupMetadata(infraDirectory(options.rootDir)),
+    );
   runtime["backup.export.open"] = async (operation) => {
     const streams = options.backupStreams;
     if (!streams) throw new OpsNotWiredError();
