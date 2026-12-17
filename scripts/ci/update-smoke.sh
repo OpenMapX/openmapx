@@ -1672,13 +1672,16 @@ reviewed_extension_update() {
   previous="$(sha256sum "$parent")"
   pin_extension_release "$id" current
   preview="$(extension_confirmation "$id")" || fail "update review failed"
+  step "Expect the update to refuse a changed manifest digest"
   pin_extension_release "$id" current corrupt
   if logged changed-digest openmapx ext update "$id" --confirmation "$preview"; then
     fail "update accepted the wrong manifest digest"
   fi
+  grep -qF 'manifestSha256' "$work/changed-digest.log" || fail "update did not report a manifest digest mismatch"
   [[ "$(sha256sum "$parent")" == "$previous" ]] || fail "digest refusal changed the installation"
   pin_extension_release "$id" current
 
+  step "Expect the update to undo preparation when backup fails"
   # Invalid retention makes the real backup writer refuse before stopping services.
   cp -p "$env_file" "$work/before-backup.env"
   set_env RETENTION_BACKUP_DAYS 0
@@ -1689,6 +1692,7 @@ reviewed_extension_update() {
   grep -q 'Extension preparation was undone' "$work/backup-refused.log" || fail "backup failure did not undo preparation"
   [[ "$(sha256sum "$parent")" == "$previous" ]] || fail "backup refusal changed the installation"
   assert_services_healthy "${extension_services[@]}"
+  step "Apply the reviewed update of $id to $new_version"
   openmapx ext update "$id" --confirmation "$preview" || fail "reviewed update failed"
   [[ "$(installed_extension_field "$id" installedVersion)" == "$new_version" ]] || fail "wrong updated version"
   assert_services_healthy "${extension_services[@]}"

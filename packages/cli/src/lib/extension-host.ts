@@ -33,6 +33,8 @@ import { repoPaths } from "./paths";
 export class HostExtensionError extends Error {}
 const REFUSALS = {
   invalid: "The extension request is invalid.",
+  "manifest-digest":
+    "The downloaded extension.json does not match the catalog's manifestSha256. Refresh the catalog and review the extension again.",
   "already-enabled": "This extension is already enabled.",
   "erasures-pending":
     "This extension has pending erasure requests. Resolve them before removing it.",
@@ -409,6 +411,10 @@ export async function reviewHostExtension(target: AdminExtensionPreviewRequest) 
         if (services.hostOwnsSetting(setting))
           setting.hasValue = value !== undefined && "sealed" in value === setting.secret;
       }
+      if (preview.changes)
+        preview.changes.addedRequiredSettings = preview.settings
+          .filter((setting) => setting.required && !setting.hasValue)
+          .map((setting) => setting.key);
     }
     return {
       preview,

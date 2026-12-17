@@ -494,9 +494,12 @@ describe("catalogue binding and trust", () => {
     ["version", { version: "2.0.1" }, manifest.id],
     ["digest", { manifestSha256: "b".repeat(64) }, manifest.id],
     ["verified-without-digest", { trust: "verified" }, manifest.id],
-  ])("refuses a manifest that breaks the entry's %s binding", async (_kind, entry, id) => {
+  ])("refuses a manifest that breaks the entry's %s binding", async (kind, entry, id) => {
     catalog(entry);
-    expect(await resolve({ id })).toEqual({ outcome: "refused", reason: "invalid" });
+    expect(await resolve({ id })).toEqual({
+      outcome: "refused",
+      reason: kind === "digest" ? "manifest-digest" : "invalid",
+    });
     expect(ports.review).not.toHaveBeenCalled();
     nothingQueued();
   });

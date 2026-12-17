@@ -61,8 +61,10 @@ function refusalReason(error: unknown): RefusalReason {
   if (error instanceof ExtensionInstallRequestError)
     return (error.code && CODE_REASONS[error.code]) ?? "not-offered";
   if (error instanceof ExtensionPreflightError) return CODE_REASONS[error.code] ?? "review";
-  if (error instanceof ExtensionStoreError)
+  if (error instanceof ExtensionStoreError) {
+    if (error.category === "digest_mismatch") return "manifest-digest";
     return UNAVAILABLE_STORE_CATEGORIES.has(error.category) ? "unavailable" : "invalid";
+  }
   if (error instanceof InvalidExtensionSourceError) return "invalid";
   // The agent could not say whether an update is open: asking again may answer.
   if (error instanceof UpdateOpenUnknown) return "unavailable";

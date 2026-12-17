@@ -324,6 +324,88 @@ describe("operator admission through the installed API", () => {
       expect(mocks.audit).not.toHaveBeenCalled();
     },
   );
+  it("counts a saved host setting in both the review and the update summary", async () => {
+    const repo = "https://github.com/example/server.git";
+    const manifest = {
+      ...preview.extension,
+      platform: "1.0",
+      services: [{ repo, service: "server" }],
+      config: [
+        { key: "instanceId", targets: [{ component: "service:server", key: "INSTANCE_ID" }] },
+      ],
+    };
+    const resolved = {
+      outcome: "resolved",
+      manifest,
+      sourceTrust: "community" as const,
+      installedVersion: "1.0.0",
+    };
+    const service = {
+      id: "server",
+      name: "Server",
+      platform: "1.0",
+      version: "2.0.0",
+      quality: "community",
+      container: {
+        image: "registry.example.test/server",
+        tag: "2",
+        digest: `sha256:${"a".repeat(64)}`,
+        memory: "256m",
+        healthcheck: { type: "exec", command: ["true"] },
+      },
+      configSchema: {
+        type: "object",
+        properties: { INSTANCE_ID: { type: "string" } },
+        required: ["INSTANCE_ID"],
+      },
+    };
+    const repository = {
+      url: repo,
+      commit: "a".repeat(40),
+      missingHostPaths: [],
+      services: [{ path: "services/server", manifest: service }],
+    };
+    const { inspected, integrations, repositories } = services.checkedExtensionInspections(
+      resolved,
+      {
+        identity: services.extensionReviewIdentity(resolved),
+        repositories: [repository],
+        integrations: [],
+      },
+    );
+    const shown = {
+      ...preview,
+      ...services.extensionReviewComponents(inspected, integrations, repositories),
+      settings: services.describeExtensionSettings(
+        manifest,
+        new Map([...inspected].map(([key, entry]) => [key, entry.manifest])),
+        new Set(),
+      ),
+      changes: {
+        grants: [],
+        addedHostPorts: [],
+        addedRequiredSettings: ["instanceId"],
+        addedIntegrations: [],
+        addedCode: { backend: false, web: false },
+        trustChange: null,
+        reviewRequired: true,
+      },
+    };
+    shown.confirmation = services.extensionReviewFingerprint(resolved, shown);
+    mocks.record.mockReturnValue({ next: { manifest } });
+    mocks.values.mockReturnValue([{ key: "instanceId", value: "smoke.example.org" }]);
+    mocks.repository.mockResolvedValue({ valid: true, ...repository });
+    mocks.run
+      .mockResolvedValueOnce({ stdout: JSON.stringify(resolved), exitCode: 0 })
+      .mockResolvedValueOnce({
+        stdout: JSON.stringify({ outcome: "preview", preview: shown }),
+        exitCode: 0,
+      });
+    const result = await previewHostExtension({ id });
+    expect(result.settings).toMatchObject([{ required: true, hasValue: true }]);
+    expect(result.changes?.addedRequiredSettings).toEqual([]);
+    expect(result.confirmation).toBe(shown.confirmation);
+  });
   it.each(["_release", "release-1"])(
     "applies the execution ref validator before cloning %s",
     async (ref) => {
@@ -596,6 +678,14 @@ describe("operator admission through the installed API", () => {
       });
     },
   );
+  it("names the catalog field when the downloaded manifest fails verification", async () => {
+    mocks.run.mockResolvedValue({
+      exitCode: 0,
+      stdout: JSON.stringify({ outcome: "refused", reason: "manifest-digest" }),
+    });
+    await expect(previewHostExtension({ id })).rejects.toThrow(/extension.json.*manifestSha256/);
+    expect(mocks.run).toHaveBeenCalledOnce();
+  });
   it("explains refusals using local messages", async () => {
     mocks.run.mockResolvedValue({
       exitCode: 0,
