@@ -23,7 +23,7 @@ import {
   productionOwnedServices,
   productionReleaseEffects,
 } from "./production-runtime";
-import { observeHostReleaseAttempts } from "./release-launcher";
+import { observeHostReleaseAttempts, scheduleReadyTasks } from "./release-launcher";
 import { agentLogLine, describeServiceFilesAtStart } from "./service-files-at-start";
 import {
   afterValidatedServiceAuthority,
@@ -131,42 +131,6 @@ async function main(): Promise<void> {
     });
     const releaseEffects = productionReleaseEffects(runtime);
     const backupReads = productionBackupReads(runtime);
-    // A prune that found the store busy runs again an hour later, until it runs.
-    let retentionRetry: NodeJS.Timeout | undefined;
-    const runBackupRetention = () => {
-      void runScheduledBackupRetention(config.rootDir, administrativeCli, {
-        claims: backupReads.claims,
-      }).then(
-        (outcome) => {
-          if (outcome !== "busy" || retentionRetry) return;
-          retentionRetry = setTimeout(
-            () => {
-              retentionRetry = undefined;
-              // The host CLI may have committed the update just before losing
-              // its status write. Repair that status without launching any work.
-              let checking = false;
-              const observeRelease = async () => {
-                if (checking) return;
-                checking = true;
-                try {
-                  await observeHostReleaseAttempts(paths, AbortSignal.timeout(60000));
-                } catch {
-                  console.warn("Release status observation failed");
-                } finally {
-                  checking = false;
-                }
-              };
-              void observeRelease();
-              setInterval(observeRelease, 5000).unref();
-              runBackupRetention();
-            },
-            60 * 60 * 1_000,
-          );
-          retentionRetry.unref();
-        },
-        () => undefined,
-      );
-    };
     const policyAuthority = async () => {
       const authority = await authorityLoader();
       return {
@@ -220,9 +184,13 @@ async function main(): Promise<void> {
       releaseEffects,
       { host: config.host, port: config.port },
       () => {
-        runBackupRetention();
-        const retentionTimer = setInterval(runBackupRetention, 24 * 60 * 60 * 1_000);
-        retentionTimer.unref();
+        scheduleReadyTasks(
+          () =>
+            runScheduledBackupRetention(config.rootDir, administrativeCli, {
+              claims: backupReads.claims,
+            }),
+          () => observeHostReleaseAttempts(paths, AbortSignal.timeout(60000)),
+        );
       },
     );
   });

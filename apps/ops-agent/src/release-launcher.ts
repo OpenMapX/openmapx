@@ -50,3 +50,40 @@ export async function observeHostReleaseAttempts(
     services.writeUpdateStatus(infraDir, update, progress.outcome, progress.updatedAt);
   });
 }
+
+/** Start these only once the agent is ready, independently of the store lock. */
+export function scheduleReadyTasks(
+  prune: () => Promise<"done" | "busy">,
+  observe: () => Promise<void>,
+) {
+  let retry: NodeJS.Timeout | undefined;
+  const retain = () => {
+    void prune().then(
+      (outcome) => {
+        if (outcome !== "busy" || retry) return;
+        retry = setTimeout(() => {
+          retry = undefined;
+          retain();
+        }, 3600000);
+        retry.unref();
+      },
+      () => undefined,
+    );
+  };
+  let checking = false;
+  const check = async () => {
+    if (checking) return;
+    checking = true;
+    try {
+      await observe();
+    } catch {
+      console.warn("Release status observation failed");
+    } finally {
+      checking = false;
+    }
+  };
+  retain();
+  setInterval(retain, 86400000).unref();
+  void check();
+  setInterval(check, 5000).unref();
+}
