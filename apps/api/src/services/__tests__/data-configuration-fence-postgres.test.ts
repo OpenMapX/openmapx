@@ -12,7 +12,6 @@ import Fastify from "fastify";
 import { describe, expect, it } from "vitest";
 import { createConfigurationPostgresFixture } from "../../../../../apps/api/src/test/configuration-postgres-fixture";
 
-/** What the agent records after data-manager's prepare reply; data-manager never writes the store. */
 import { registerApi } from "../../../../../services/data-manager/src/api.js";
 import { registerAuth } from "../../../../../services/data-manager/src/auth.js";
 import { setupCron } from "../../../../../services/data-manager/src/cron.js";
@@ -33,6 +32,111 @@ describe.skipIf(
   !process.env.OPENMAPX_DATA_EXECUTION_TEST_DATABASE_URL &&
     process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1",
 )("configuration fence real PostgreSQL and retained grants", () => {
+  it("replays preparation and refusal, excludes racing admissions and expires only old receipts", async () => {
+    const { sql, stop } = await createConfigurationPostgresFixture();
+    const root = mkdtempSync(join(tmpdir(), "openmapx-release-fence-"));
+    mkdirSync(join(root, "data"));
+    mkdirSync(control.controlPrivateRoot(root, "data-manager"), { recursive: true, mode: 0o700 });
+    const dm = control.openControlInstallation({
+      infraDir: root,
+      role: "data-manager",
+      serviceIds: ["data-manager"],
+    });
+
+    const ids: string[] = [];
+    try {
+      const fence = createDataConfigurationMaintenance(sql, dm);
+      await fence.startup();
+      function request() {
+        const deadlineAt = Date.now() + 60000;
+        const operationKey = createControlRootOperationKey({
+          notAfter: deadlineAt,
+          nonce: randomBytes(16),
+        });
+        const ownerPrepare: ExecutionRef = {
+          executor: "ops-agent",
+          principal: "api",
+          executionId: `job1_${randomUUID()}`,
+          operationKey,
+          operationFingerprint: "a".repeat(64),
+          fingerprint: "b".repeat(64),
+          deadlineAt,
+        };
+        const input = {
+          maintenanceId: randomUUID(),
+          candidateId: randomUUID(),
+          ownerPrepare,
+          planDigest: "1".repeat(64),
+          hardlinkPlanDigest: null,
+          revisionId: `cfg1_${"r".repeat(43)}`,
+          serviceIds: ["data-manager"],
+          coordinatorMode: "require-running" as const,
+        };
+        const kind = "configuration-maintenance.prepare";
+        const operationFingerprint = control.controlDigest({ kind, ...input });
+        const delegation: control.ControlDelegation = {
+          kind,
+          phase: "configuration-fence",
+          leaseId: randomUUID(),
+          childKey: randomUUID(),
+          owner: ownerPrepare,
+          parent: ownerPrepare,
+          targets: input.serviceIds,
+          origin: { issuer: "ops-agent", version: 1, rootKey: operationKey, notAfter: deadlineAt },
+          execution: {
+            executor: "data-manager",
+            principal: "api",
+            executionId: randomUUID(),
+            operationKey: `opk1_${randomUUID()}`,
+            operationFingerprint,
+            deadlineAt,
+            fingerprint: executionFingerprint({
+              kind,
+              operationFingerprint,
+              deadlineAt,
+              parent: control.retainedControlParent(ownerPrepare),
+            }),
+          },
+        };
+        ids.push(input.maintenanceId);
+        return { ...input, delegation };
+      }
+      const refused = request(),
+        fresh = request();
+      await fence.withAdmission(async () => {
+        await expect(fence.prepare(refused, "ops-agent")).rejects.toThrow(
+          "configuration_maintenance_busy",
+        );
+      });
+      await expect(fence.prepare(refused, "ops-agent")).rejects.toThrow(
+        "configuration_maintenance_busy",
+      );
+      const old = request();
+      await fence.withAdmission(async () => {
+        await expect(fence.prepare(old, "ops-agent")).rejects.toThrow(
+          "configuration_maintenance_busy",
+        );
+      });
+      await sql`UPDATE data_manager.configuration_fence SET settled_at=now()-interval '96 hours' WHERE maintenance_id=${old.maintenanceId}`;
+      const receipt = await fence.prepare(fresh, "ops-agent");
+      expect(receipt).toMatchObject({
+        state: "prepared",
+        fenceId: fresh.delegation.execution.executionId,
+      });
+      expect(await fence.prepare(fresh, "ops-agent")).toEqual(receipt);
+      await expect(fence.withAdmission(async () => true)).rejects.toThrow(
+        "configuration_maintenance_busy",
+      );
+      expect(
+        await sql`SELECT maintenance_id FROM data_manager.configuration_fence WHERE status='refused'`,
+      ).toEqual([{ maintenance_id: refused.maintenanceId }]);
+    } finally {
+      for (const id of ids)
+        await sql`DELETE FROM data_manager.configuration_fence WHERE maintenance_id=${id}`;
+      await stop();
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 60000);
   it("keeps a host update fenced across restarts and allows only that release's links", async () => {
     const { sql, stop } = await createConfigurationPostgresFixture();
     const root = mkdtempSync(join(tmpdir(), "openmapx-release-fence-"));

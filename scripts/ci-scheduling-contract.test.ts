@@ -36,7 +36,7 @@ describe("CI scheduling and context preservation", () => {
     expect(ci.jobs.release.concurrency).toBeUndefined();
     for (const id of validationJobs) {
       const job = ci.jobs[id];
-      const context = { ...event(1), matrix: { group: "coordinator-recovery", part: 1 } };
+      const context = { ...event(1), matrix: { group: "ingestion", part: 1 } };
       expect(job.concurrency["cancel-in-progress"]).toBe(true);
       expect(evaluate(job.concurrency.group, context)).toBe(
         evaluate(job.concurrency.group, { ...context, ...event(2) }),

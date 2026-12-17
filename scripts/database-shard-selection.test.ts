@@ -30,7 +30,14 @@ describe("actual database launcher scenario partitions", () => {
         copyFileSync(resolve(root, "scripts", name), join(temp, "scripts", name));
       writeFileSync(
         join(temp, "scripts/database-test-groups.json"),
-        JSON.stringify({ "coordinator-recovery": ["cases.test.mjs"] }),
+        JSON.stringify({
+          "crash-points": [
+            "cases0.test.mjs",
+            "cases1.test.mjs",
+            "cases2.test.mjs",
+            "cases3.test.mjs",
+          ],
+        }),
       );
       writeFileSync(
         join(temp, "vitest.config.mjs"),
@@ -46,19 +53,20 @@ describe("actual database launcher scenario partitions", () => {
         "seven",
         "eight",
       ];
-      writeFileSync(
-        join(temp, "cases.test.mjs"),
-        `import {describe,it,expect} from 'vitest';import {appendFileSync} from 'node:fs';
-    describe('native lifecycle sequence',()=>{ it.each(${JSON.stringify(cases)})('scenario %s',(name)=>{
-      expect(name.length).toBeGreaterThan(0);appendFileSync('executions.jsonl',JSON.stringify(name)+'\\n');
-    }); });`,
-      );
+      for (let i = 0; i < 4; i++)
+        writeFileSync(
+          join(temp, `cases${i}.test.mjs`),
+          `import {it} from 'vitest';import {appendFileSync} from 'node:fs';
+        it.each(${JSON.stringify(cases.slice(i * 2, i * 2 + 2))})('scenario %s',(name)=>{
+          appendFileSync('executions.jsonl',JSON.stringify(name)+'\\n');
+        });`,
+        );
       const receipts: ShardReceipt[] = [];
       for (let part = 1; part <= 4; part++) {
         const receipt = join(temp, `receipt-${part}.json`);
         const result = spawnSync(
           process.execPath,
-          [join(temp, "scripts/test-database.mjs"), "coordinator-recovery", `${part}/4`],
+          [join(temp, "scripts/test-database.mjs"), "crash-points", `${part}/4`],
           {
             cwd: temp,
             env: {
@@ -84,7 +92,7 @@ describe("actual database launcher scenario partitions", () => {
       expect(() =>
         verifyShardReceipts(
           receipts,
-          [1, 2, 3, 4].map((part) => ({ group: "coordinator-recovery", part, total: 4 })),
+          [1, 2, 3, 4].map((part) => ({ group: "crash-points", part, total: 4 })),
           "a".repeat(40),
         ),
       ).not.toThrow();

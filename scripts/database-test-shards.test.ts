@@ -1,17 +1,13 @@
 import { describe, expect, it } from "vitest";
-import {
-  partitionScenarios,
-  scenarioPattern,
-  verifyShardReceipts,
-} from "./database-test-shards.mjs";
+import { partitionScenarios, verifyShardReceipts } from "./database-test-shards.mjs";
 import { nth } from "./fixtures/nth.ts";
 
-describe("complete recovery scenario partitions", () => {
+describe("complete database file partitions", () => {
   it("assigns every expanded scenario exactly once without splitting lifecycle sequences", () => {
     const names = [
-      "suite > twelve minute sequence",
-      "suite > six minute retry",
-      ...Array.from({ length: 80 }, (_, n) => `suite > case ${n}`),
+      "twelve minute sequence",
+      "six minute retry",
+      ...Array.from({ length: 80 }, (_, n) => `case ${n}`),
     ];
     const partitions = partitionScenarios(names, 4, {
       "twelve minute sequence": 738,
@@ -23,12 +19,6 @@ describe("complete recovery scenario partitions", () => {
     expect(partitions.findIndex((part) => part.includes(first))).not.toBe(
       partitions.findIndex((part) => part.includes(second)),
     );
-    for (const name of names) {
-      const runtime = name;
-      expect(
-        partitions.filter((part) => new RegExp(scenarioPattern(part)).test(runtime)),
-      ).toHaveLength(1);
-    }
     expect(
       partitionScenarios([...names].reverse(), 4, {
         "twelve minute sequence": 738,
@@ -36,15 +26,10 @@ describe("complete recovery scenario partitions", () => {
       }),
     ).toEqual(partitions);
   });
-  it("escapes punctuation and preserves literal nested delimiters in test titles", () => {
-    const names = ["suite > case (a|b) [x] > literal"];
-    expect(new RegExp(scenarioPattern(names)).test("suite > case (a|b) [x] > literal")).toBe(true);
-    expect(new RegExp(scenarioPattern(names)).test("suite > case a [x] > literal")).toBe(false);
-  });
   it("refuses empty, duplicate or incomplete scenario inventories", () => {
     expect(() => partitionScenarios([], 4)).toThrow();
     expect(() => partitionScenarios(["same", "same"], 2)).toThrow();
-    expect(() => scenarioPattern([])).toThrow();
+    expect(() => partitionScenarios(["one"], 2)).toThrow();
   });
   it("rejects missing, overlapping, changed-source and mismatched shard receipts", () => {
     const receipts = [1, 2].map((part) => ({
