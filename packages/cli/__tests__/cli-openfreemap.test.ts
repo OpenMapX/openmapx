@@ -1,0 +1,61 @@
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, expect, it, vi } from "vitest";
+import { downloadPlanet, resolvePlanetRelease } from "../src/lib/openfreemap-download";
+
+const run = "20261214_190122_pt";
+const digest = createHash("sha256").update("abc").digest("hex");
+const release = { run, osmDate: "2026-12-07", bytes: 3, etag: '"abc"', sha256: digest };
+let root = "";
+afterEach(() => {
+  vi.unstubAllGlobals();
+  if (root) rmSync(root, { recursive: true, force: true });
+});
+function range(start: number, body: string) {
+  return new Response(body, {
+    status: 206,
+    headers: { etag: release.etag, "Content-Range": `bytes ${start}-${start + body.length - 1}/3` },
+  });
+}
+it("pins the newest complete planet, ignoring incomplete and regional publications", async () => {
+  const lines = ["done", "osm_date", "SHA256SUMS", "tiles.pmtiles"].map(
+    (file) => "areas/planet/" + run + "/" + file,
+  );
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      if (url.endsWith("files.txt"))
+        return new Response(
+          [
+            ...lines,
+            ...lines.map((x) => x.replace("planet", "monaco")),
+            "areas/planet/20261215_000000_pt/tiles.pmtiles",
+          ].join("\n"),
+        );
+      if (url.endsWith("done")) return new Response("");
+      if (url.endsWith("osm_date")) return new Response(release.osmDate);
+      if (url.endsWith("SHA256SUMS")) return new Response(digest + "  tiles.pmtiles\n");
+      return range(0, "a");
+    }),
+  );
+  expect(await resolvePlanetRelease()).toEqual(release);
+});
+it("resumes only a matching range and rejects same-length corruption", async () => {
+  root = mkdtempSync(join(tmpdir(), "world-"));
+  const path = join(root, "partial");
+  writeFileSync(path, "a");
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(new Response("abc"))
+    .mockResolvedValueOnce(range(1, "bd"))
+    .mockResolvedValueOnce(range(1, "bc"));
+  vi.stubGlobal("fetch", fetch);
+  await expect(downloadPlanet(release, path)).rejects.toThrow(/range/i);
+  expect(readFileSync(path, "utf8")).toBe("a");
+  await expect(downloadPlanet(release, path)).rejects.toThrow(/SHA/);
+  writeFileSync(path, "a");
+  await downloadPlanet(release, path);
+  expect(readFileSync(path, "utf8")).toBe("abc");
+});
