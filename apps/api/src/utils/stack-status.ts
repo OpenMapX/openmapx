@@ -4,22 +4,11 @@
  * extension health wait's deadline, does not import the job operation layer.
  */
 import type { OpsResultFor } from "@openmapx/core/ops";
+import type { services } from "@openmapx/core/server";
 import { type ApiOpsClient, ApiOpsError, createApiOpsClient } from "../services/ops-client.js";
 
-export interface PsEntry {
-  service: string;
-  state: "running" | "exited" | "restarting" | "created" | "paused" | "not-running" | "unknown";
-  /** Docker's health of the container; `unknown` when the agent reports none. */
-  health: "healthy" | "unhealthy" | "starting" | "none" | "unknown";
-}
-
-/** A registered service's container, with what tells a restart between two reads. */
-export interface ServiceObservation extends PsEntry {
-  /** When the container last started; unset when the agent does not say. */
-  startedAt?: string;
-  restartCount?: number;
-}
-
+export type PsEntry = services.PsEntry;
+export type ServiceObservation = services.ServiceObservation;
 let sharedClient: ApiOpsClient | undefined;
 
 function client(dependencies: { client?: ApiOpsClient }): ApiOpsClient {

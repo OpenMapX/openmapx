@@ -391,6 +391,7 @@ export {
   removeExtensionDatabaseRoles,
   scramSha256Verifier,
 } from "./extension-database-provisioning";
+export * from "./extension-health";
 export {
   DEFAULT_EXTENSIONS_SUBNET,
   EXTENSION_LABEL,
@@ -795,6 +796,7 @@ export {
   watchdogDependentsOf,
   watchdogRefusal,
 } from "./service-watchdog";
+export * from "./setting-secrets";
 export { TRAEFIK_ROUTES_FILE } from "./traefik-files";
 export {
   renderTraefikDynamicConfiguration,

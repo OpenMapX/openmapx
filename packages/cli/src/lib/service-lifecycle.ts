@@ -95,7 +95,7 @@ export async function runCliServiceLifecycle(options: {
   const { cliControlContext, pruneHostControlRecords } = await import("./control-context");
   const { assertCliDeploymentSecrets } = await import("./deployment-secret-policy");
   const { renderComposeWithWriter } = await import("../commands/compose");
-  const { dockerComposeStream, dockerCompose } = await import("./docker");
+  const { dockerComposeStream } = await import("./docker");
   const { ensureComposeImages, pullComposeImages } = await import("./image-acquisition");
   const release = await import("./release");
   const { API_SERVICE_ID, migrateBeforeApiUpdate } = await import("./api-migrations");
@@ -121,88 +121,6 @@ export async function runCliServiceLifecycle(options: {
       1,
       "Coordinator maintenance required before service creation",
     );
-  type Dependencies = { healthy: string[]; started: string[] };
-  /**
-   * Refuses to create the coordinator implicitly, and returns the direct
-   * dependencies of the selected services, by the condition they declare,
-   * which a start or recreate starts first.
-   */
-  const assertNativeCreation = async (): Promise<Dependencies> => {
-    if (options.action === "update" && options.noDeps) return { healthy: [], started: [] };
-    const rendered = await dockerCompose(["config", "--format", "json"]);
-    if (rendered.exitCode !== 0)
-      throw new ServiceLifecycleCommandError(1, "Service creation dependencies unavailable");
-    let closure: string[], dependencies: Dependencies;
-    try {
-      const configuration = JSON.parse(rendered.stdout) as unknown;
-      closure = services.composeCreationDependencyIds(configuration, ids);
-      dependencies = services.composeDependencyConditions(configuration, ids);
-    } catch {
-      throw new ServiceLifecycleCommandError(1, "Service creation dependencies unavailable");
-    }
-    if (!ids.includes("data-manager") && closure.includes("data-manager"))
-      throw new ServiceLifecycleCommandError(
-        1,
-        "Coordinator maintenance required before service creation",
-      );
-    return dependencies;
-  };
-  /**
-   * Makes every image a start or recreate runs present before its first
-   * Compose effect: the dependencies', which Compose starts with theirs, and
-   * the selected services', which it starts on their own.
-   */
-  const ensureStartImages = async (
-    { healthy, started }: Dependencies,
-    selected: readonly string[],
-    signal?: AbortSignal,
-  ) => {
-    const loaded = registry.list();
-    const dependencyIds = [...healthy, ...started];
-    if (dependencyIds.length)
-      await ensureComposeImages(dependencyIds, { withDependencies: true, loaded, signal });
-    await ensureComposeImages(selected, { withDependencies: false, loaded, signal });
-  };
-  // A start or recreate replaces no service but the selected ones and never
-  // runs their old containers. Compose would also replace each dependency
-  // whose configuration diverged, and when the operations agent runs this
-  // command, stopping the agent kills it halfway. So only the dependencies are
-  // started first, as they are, and the selected services are then created or
-  // replaced on their own. The dependencies keep the conditions the selected
-  // services declare: the ones needed healthy are waited for, within half of
-  // what remains of the deadline; the ones needed started are not, so a
-  // one-shot dependency that already exited is enough, as it is for Compose.
-  const startDependencies = async (
-    { healthy, started }: Dependencies,
-    revisionId: string,
-    conflict: string,
-    failure: string,
-    signal?: AbortSignal,
-  ) => {
-    if (healthy.length) {
-      const seconds = services.composeDependencyWaitSeconds(execution.deadlineAt - Date.now());
-      const code = await dockerComposeStream([
-        "up",
-        "-d",
-        "--wait",
-        "--wait-timeout",
-        String(seconds),
-        "--no-recreate",
-        ...healthy,
-      ]);
-      if (code !== 0)
-        throw new ServiceLifecycleCommandError(
-          code,
-          `The dependencies ${healthy.join(", ")} did not start or become healthy within ${seconds} seconds; nothing was replaced`,
-        );
-      await beforeDockerEffect(revisionId, conflict, signal);
-    }
-    if (started.length) {
-      const code = await dockerComposeStream(["up", "-d", "--no-recreate", ...started]);
-      if (code !== 0) throw new ServiceLifecycleCommandError(code, failure);
-      await beforeDockerEffect(revisionId, conflict, signal);
-    }
-  };
   const inherited = cliControlContext();
   const seed = inherited
     ? await services.withServiceLifecycleReceiptAuthority(inherited.authority, () =>
@@ -402,6 +320,14 @@ export async function runCliServiceLifecycle(options: {
     await withWriterStep(async () => assertConfigurationUnchanged(revisionId, conflict), signal);
     await assertForward(signal);
   };
+  const { start, assertNativeCreation, startDependencies, ensureStartImages } =
+    await leasedServiceStart(
+      registry,
+      ids,
+      options,
+      () => execution.deadlineAt,
+      beforeDockerEffect,
+    );
   const committedRevisionId = () => {
     if (!receipt?.finalRevisionId) throw Error("Lifecycle generation is not committed");
     return receipt.finalRevisionId;
@@ -668,19 +594,7 @@ export async function runCliServiceLifecycle(options: {
         await effects.validatePins(ids);
         await prepareServiceLifecycle({ ...request, coordinatorMode: "ensure-running" }, effects);
         const revisionId = committedRevisionId();
-        const dependencies = await assertNativeCreation();
-        const conflict = "Lifecycle generation changed before Start";
-        await ensureStartImages(dependencies, ids);
-        await beforeDockerEffect(revisionId, conflict);
-        await startDependencies(dependencies, revisionId, conflict, "Service Start failed");
-        const code = await dockerComposeStream([
-          "up",
-          "-d",
-          ...(ids.includes("data-manager") ? ["--no-recreate"] : []),
-          "--no-deps",
-          ...ids,
-        ]);
-        if (code !== 0) throw new ServiceLifecycleCommandError(code, "Service Start failed");
+        await start(revisionId);
         await withWriterStep(async (owned) => {
           assertConfigurationUnchanged(revisionId, "Lifecycle generation changed during Start");
           await checkpoint(owned, { phase: "recreated", followUp: "complete" });
@@ -720,4 +634,114 @@ export async function runCliServiceLifecycle(options: {
       control.closeControlInstallation(installation);
     }
   }
+}
+
+/** Shared once the caller owns the targets and has a committed generation. */
+export async function leasedServiceStart(
+  registry: InstanceType<typeof services.ServiceRegistry>,
+  ids: string[],
+  options: { action: "start" | "update"; noDeps?: boolean },
+  deadlineAt: () => number,
+  beforeDockerEffect: (revision: string, conflict: string, signal?: AbortSignal) => Promise<void>,
+) {
+  const { dockerComposeStream, dockerCompose } = await import("./docker");
+  const { ensureComposeImages } = await import("./image-acquisition");
+  type Dependencies = { healthy: string[]; started: string[] };
+  /**
+   * Refuses to create the coordinator implicitly, and returns the direct
+   * dependencies of the selected services, by the condition they declare,
+   * which a start or recreate starts first.
+   */
+  const assertNativeCreation = async (): Promise<Dependencies> => {
+    if (options.action === "update" && options.noDeps) return { healthy: [], started: [] };
+    const rendered = await dockerCompose(["config", "--format", "json"]);
+    if (rendered.exitCode !== 0)
+      throw new ServiceLifecycleCommandError(1, "Service creation dependencies unavailable");
+    let closure: string[], dependencies: Dependencies;
+    try {
+      const configuration = JSON.parse(rendered.stdout) as unknown;
+      closure = services.composeCreationDependencyIds(configuration, ids);
+      dependencies = services.composeDependencyConditions(configuration, ids);
+    } catch {
+      throw new ServiceLifecycleCommandError(1, "Service creation dependencies unavailable");
+    }
+    if (!ids.includes("data-manager") && closure.includes("data-manager"))
+      throw new ServiceLifecycleCommandError(
+        1,
+        "Coordinator maintenance required before service creation",
+      );
+    return dependencies;
+  };
+  /**
+   * Makes every image a start or recreate runs present before its first
+   * Compose effect: the dependencies', which Compose starts with theirs, and
+   * the selected services', which it starts on their own.
+   */
+  const ensureStartImages = async (
+    { healthy, started }: Dependencies,
+    selected: readonly string[],
+    signal?: AbortSignal,
+  ) => {
+    const loaded = registry.list();
+    const dependencyIds = [...healthy, ...started];
+    if (dependencyIds.length)
+      await ensureComposeImages(dependencyIds, { withDependencies: true, loaded, signal });
+    await ensureComposeImages(selected, { withDependencies: false, loaded, signal });
+  };
+  // A start or recreate replaces no service but the selected ones and never
+  // runs their old containers. Compose would also replace each dependency
+  // whose configuration diverged, and when the operations agent runs this
+  // command, stopping the agent kills it halfway. So only the dependencies are
+  // started first, as they are, and the selected services are then created or
+  // replaced on their own. The dependencies keep the conditions the selected
+  // services declare: the ones needed healthy are waited for, within half of
+  // what remains of the deadline; the ones needed started are not, so a
+  // one-shot dependency that already exited is enough, as it is for Compose.
+  const startDependencies = async (
+    { healthy, started }: Dependencies,
+    revisionId: string,
+    conflict: string,
+    failure: string,
+    signal?: AbortSignal,
+  ) => {
+    if (healthy.length) {
+      const seconds = services.composeDependencyWaitSeconds(deadlineAt() - Date.now());
+      const code = await dockerComposeStream([
+        "up",
+        "-d",
+        "--wait",
+        "--wait-timeout",
+        String(seconds),
+        "--no-recreate",
+        ...healthy,
+      ]);
+      if (code !== 0)
+        throw new ServiceLifecycleCommandError(
+          code,
+          `The dependencies ${healthy.join(", ")} did not start or become healthy within ${seconds} seconds; nothing was replaced`,
+        );
+      await beforeDockerEffect(revisionId, conflict, signal);
+    }
+    if (started.length) {
+      const code = await dockerComposeStream(["up", "-d", "--no-recreate", ...started]);
+      if (code !== 0) throw new ServiceLifecycleCommandError(code, failure);
+      await beforeDockerEffect(revisionId, conflict, signal);
+    }
+  };
+  const start = async (revisionId: string, signal?: AbortSignal) => {
+    const dependencies = await assertNativeCreation();
+    const conflict = "Lifecycle generation changed before Start";
+    await ensureStartImages(dependencies, ids, signal);
+    await beforeDockerEffect(revisionId, conflict, signal);
+    await startDependencies(dependencies, revisionId, conflict, "Service Start failed", signal);
+    const code = await dockerComposeStream([
+      "up",
+      "-d",
+      ...(ids.includes("data-manager") ? ["--no-recreate"] : []),
+      "--no-deps",
+      ...ids,
+    ]);
+    if (code !== 0) throw new ServiceLifecycleCommandError(code, "Service Start failed");
+  };
+  return { start, assertNativeCreation, startDependencies, ensureStartImages };
 }
