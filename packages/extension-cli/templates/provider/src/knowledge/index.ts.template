@@ -1,0 +1,13 @@
+import type { IntegrationContext } from "@openmapx/integration-sdk";
+
+export function setup(ctx: IntegrationContext): void {
+  ctx.registerKnowledgeProvider({
+    name: ctx.id,
+    async lookup(_tags, _lang, place) {
+      if (place?.name !== "Sample Observatory" || place.cardPhoto) return null;
+      const [lng, lat] = place.coordinates ?? [];
+      if (lng !== 13.405 || lat !== 52.52) return null;
+      return { facts: [{ label: "Telescope", value: "Sample refractor" }] };
+    },
+  });
+}

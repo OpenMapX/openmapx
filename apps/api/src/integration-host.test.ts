@@ -53,7 +53,6 @@ vi.mock("node:fs", async (importOriginal) => {
 const FIXTURES_DIR = join(fileURLToPath(import.meta.url), "../__tests__/fixtures/integrations");
 
 import {
-  builtInConfigRefusal,
   failedIntegrationLoads,
   getAllIntegrations,
   getIntegration,
@@ -62,6 +61,7 @@ import {
   getProviderOrder,
   heldBackIntegrationLoads,
   initIntegrations,
+  integrationConfigRefusal,
   isEnabledIntegrationScheme,
   reloadIntegrations,
   setCompatibilityResolver,
@@ -871,8 +871,6 @@ describe("initIntegrations — loader", () => {
         "metricsRecorder",
         "cursorCodec",
         "registerDisclosure",
-        "emit",
-        "on",
         "getIntegrationsByDomain",
         "getProviderOrder",
         "getProviderOrderFingerprint",
@@ -909,6 +907,8 @@ describe("initIntegrations — loader", () => {
       expect((await app.inject("/api/integrations/demo/id")).json()).toEqual({ id: "demo" });
       const hostContext = g.__omxInstalledHost as Record<string, unknown>;
       expect(hostMembers.filter((name) => !(name in hostContext))).toEqual([]);
+      expect(hostContext).not.toHaveProperty("emit");
+      expect(hostContext).not.toHaveProperty("on");
     });
 
     it("shows installed code only its own sources of the data-use policy", async () => {
@@ -1463,12 +1463,14 @@ describe("initIntegrations — loader", () => {
 
       const checked = getIntegration("checked");
       if (!checked) throw new Error("checked did not load");
-      expect(await builtInConfigRefusal(checked, { endpoint: "http://example.com" })).toBe(
+      expect(await integrationConfigRefusal(checked, { endpoint: "http://example.com" })).toBe(
         "endpoint must be https://",
       );
-      expect(await builtInConfigRefusal(checked, { endpoint: "https://example.com" })).toBeNull();
+      expect(
+        await integrationConfigRefusal(checked, { endpoint: "https://example.com" }),
+      ).toBeNull();
       // Only the save's own values are checked; the rest is context.
-      expect(await builtInConfigRefusal(checked, { bucket: "backups" })).toBeNull();
+      expect(await integrationConfigRefusal(checked, { bucket: "backups" })).toBeNull();
       expect(g.__omxInstalledCheckedConfig).toMatchObject({
         endpoint: "http://env.example.com",
         bucket: "backups",
@@ -1476,25 +1478,53 @@ describe("initIntegrations — loader", () => {
       // Turning the integration off is never refused.
       g.__omxInstalledCheckedConfig = undefined;
       expect(
-        await builtInConfigRefusal(checked, { enabled: false, endpoint: "http://example.com" }),
+        await integrationConfigRefusal(checked, { enabled: false, endpoint: "http://example.com" }),
       ).toBeNull();
       expect(g.__omxInstalledCheckedConfig).toBeUndefined();
       const unchecked = getIntegration("unchecked");
       if (!unchecked) throw new Error("unchecked did not load");
-      expect(await builtInConfigRefusal(unchecked, { endpoint: "http://example.com" })).toBeNull();
+      expect(
+        await integrationConfigRefusal(unchecked, { endpoint: "http://example.com" }),
+      ).toBeNull();
       const outsider = getIntegration("outsider");
       if (!outsider) throw new Error("outsider was not discovered");
-      expect(await builtInConfigRefusal(outsider, {})).toBeNull();
+      expect(await integrationConfigRefusal(outsider, {})).toBeNull();
+    });
+
+    it("checks settings in the loaded bundle without returning thrown values or calling retired code", async () => {
+      writeInstalled(
+        "validated",
+        `
+        export function setup() {}
+        export async function validateConfig(changes, config) {
+          globalThis.__omxInstalledCheckedConfig = config;
+          if (changes.token) throw new Error(changes.token);
+        }
+      `,
+      );
+      await initIntegrations(makeApp(), [installed()]);
+      const loaded = getIntegration("validated");
+      if (!loaded) throw Error("not discovered");
+      expect(await integrationConfigRefusal(loaded, { token: "secret" })).toBe(
+        "The installed integration refused these settings",
+      );
+      expect(await integrationConfigRefusal(loaded, { region: "eu" })).toBeNull();
+      expect(g.__omxInstalledCheckedConfig).toMatchObject({ region: "eu" });
+      expect(
+        await integrationConfigRefusal(loaded, { enabled: false, token: "secret" }),
+      ).toBeNull();
+      await shutdownIntegrations();
+      expect(await integrationConfigRefusal(loaded, { token: "secret" })).toBeNull();
+      expect(g.__omxInstalledCheckedConfig).toMatchObject({ region: "eu" });
     });
 
     const HOSTILE_PROXY =
       "new Proxy(Object.freeze({}), { get() { throw new Error('trap'); }, has() { throw new Error('trap'); }, getPrototypeOf() { throw new Error('trap'); }, getOwnPropertyDescriptor() { throw new Error('trap'); }, ownKeys() { throw new Error('trap'); } })";
 
-    it("detaches a failed built-in listener before reporting setup failures", async () => {
+    it("discards routes and runs shutdown once after a built-in setup failure", async () => {
       writeBuiltIn(
         "partial",
         `export function setup(ctx) {
-        ctx.on("integration.error", () => { globalThis.__omxInstalledErrors = ["stale"]; });
         ctx.registerRoute("GET", "/owned", (_q, reply) => reply.send({owned:true}));
         ctx.onShutdown(async()=>{globalThis.__omxInstalledHangs=(globalThis.__omxInstalledHangs??0)+1;});
         throw new Error("failed after registration");
@@ -1503,7 +1533,6 @@ describe("initIntegrations — loader", () => {
       const app = makeApp();
       await initIntegrations(app, [builtIn()]);
       expect(getIntegration("partial")?.loadState).toBe("failed");
-      expect(g.__omxInstalledErrors).toBeUndefined();
       expect((await app.inject("/api/integrations/partial/owned")).statusCode).toBe(404);
       expect(g.__omxInstalledHangs).toBe(1);
       await shutdownIntegrations();
@@ -1522,29 +1551,13 @@ describe("initIntegrations — loader", () => {
     });
 
     it("reports a built-in whose setup throws a proxy with an error that describes it", async () => {
-      writeBuiltIn(
-        "listener",
-        [
-          "// reports a built-in whose setup throws a proxy with an error that describes it",
-          "export function setup(ctx) {",
-          '  ctx.on("integration.error", (event) => {',
-          "    globalThis.__omxInstalledErrors = [...(globalThis.__omxInstalledErrors ?? []),",
-          "      [event.integrationId, event.error instanceof Error, event.error.message]];",
-          "  });",
-          "}",
-        ].join("\n"),
-      );
-      writeBuiltIn("thrower", `export function setup() { throw ${HOSTILE_PROXY}; }\n`, {
-        dependencies: ["listener"],
-      });
-
+      writeBuiltIn("thrower", `export function setup() { throw ${HOSTILE_PROXY}; }\n`);
       await initIntegrations(makeApp(), [builtIn()]);
 
       expect(getIntegration("thrower")).toMatchObject({
         loadState: "failed",
         loadError: { phase: "setup", message: "a value that cannot be shown" },
       });
-      expect(g.__omxInstalledErrors).toEqual([["thrower", true, "a value that cannot be shown"]]);
     });
 
     it("answers the reload endpoint with a description when a reload throws a proxy", async () => {
@@ -2205,7 +2218,7 @@ describe("initIntegrations — loader", () => {
             "    globalThis.__omxInstalledLateRan = true;",
             '    registerPlaceResolver("retired", async () => ({ generation }));',
             "  });",
-            '  ctx.on("integration.unloaded", () => {',
+            "  ctx.onShutdown(() => {",
             '    registerPlaceResolver("retired", async () => ({ generation }));',
             "  });",
             "}",

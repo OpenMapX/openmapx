@@ -227,7 +227,12 @@ describe.each([
     expect(pkg.dependencies).toBeUndefined();
     expect(pkg.devDependencies["@openmapx/integration-sdk"]).toBe("^1.0.0");
     if (shape === "overlay") {
-      expect(manifest.frontend).toMatchObject({ legend: true, panel: {} });
+      expect(manifest.frontend).toMatchObject({
+        legend: true,
+        panel: {},
+        mapControl: true,
+        overlay: { id: "my-demo" },
+      });
       expect(JSON.parse(readFileSync(join(dir, "messages/en.json"), "utf8"))).toEqual({
         layer: "my-demo",
         title: "my-demo",
@@ -346,7 +351,7 @@ it("requires a domain for the provider shape", () => {
   expect(() => scaffoldExtension({ shape: "provider", id: "x", outDir: tmp })).toThrow(/--domain/);
 });
 
-it.each(["geocoding", "not-a-domain", 'bad"\\domain'])(
+it.each(["routing", "not-a-domain", 'bad"\\domain'])(
   "refuses unsupported provider domain %s without writing",
   (domain) => {
     expect(() => scaffoldExtension({ shape: "provider", id: "x", domain, outDir: tmp })).toThrow(

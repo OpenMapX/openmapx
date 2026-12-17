@@ -6830,7 +6830,7 @@
     "envOverride": "env override",
     "hostOwned": "host owned",
     "extensionSettingChip": "extension setting",
-    "managedByExtensionSetting": "Set by an extension setting, not in this form: its value is set when the extension is installed or updated.",
+    "managedByExtensionSetting": "Installed extensions → Settings",
     "controlledByTheHostConfig": "Controlled by the host config file. Remove the host override, refresh, then save.",
     "controlledByOsmGrant": "The Overpass grant sets this value. Change it in Settings → Map → OSM queries.",
     "controlledByTheHostEnvironment": "Controlled by the host environment. Remove the override, refresh, then save.",

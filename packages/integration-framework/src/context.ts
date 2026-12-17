@@ -859,9 +859,6 @@ export interface HostIntegrationContext extends IntegrationContext {
 
   registerDisclosure(disclosure: Disclosure): void;
 
-  emit(event: string, data: unknown): void;
-  on(event: string, handler: (data: unknown) => void): () => void;
-
   /** Query all enabled integrations registered under a domain. */
   getIntegrationsByDomain(domain: string): LoadedIntegration[];
 

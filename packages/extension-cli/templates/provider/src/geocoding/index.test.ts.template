@@ -1,0 +1,16 @@
+import { createMockIntegrationContext } from "@openmapx/integration-sdk/testing";
+import { expect, it } from "vitest";
+import { setup } from "./index.js";
+
+it("finds the example place and leaves other coordinates to the next provider", async () => {
+  const ctx = createMockIntegrationContext({ id: "__ID__" });
+  setup(ctx);
+  const [provider] = ctx.registered.geocoding;
+  if (!provider) throw new Error("Missing geocoder");
+  const results = await provider.geocode("Sample Observatory");
+  expect(results[0]?.id).toBe("__ID__:observatory");
+  expect(await provider.autocomplete("obs")).toEqual(results);
+  expect(await provider.geocode("park")).toEqual([]);
+  expect(await provider.reverseGeocode(52.52, 13.405)).toMatchObject({ city: "Berlin" });
+  await expect(provider.reverseGeocode(51, 13)).rejects.toMatchObject({ reason: "no-coverage" });
+});

@@ -50,7 +50,12 @@ npm run check-install
 
 Expect a passing fixture test, `dist/backend/index.mjs`, `../demo-weather.tar.gz` and `Install check passed: demo-weather`. Validation checks the declared files after the build. The install check unpacks and inspects the archive in a temporary store without executing the bundle. Replace the template year and copyright holder in `LICENSE` before distributing it.
 
-The scaffold's weather endpoint and metadata are examples. Replace the endpoint, response mapper, fixtures, licence, privacy URLs, country and keyed source disclosures together. Rerun the checks after each change. For other project types, use `scaffold engine demo-router` or `scaffold overlay demo-overlay` in place of `scaffold provider demo-weather --domain weather`. Pack and install `@openmapx/web-sdk` alongside the other tarballs for an overlay.
+The scaffold's weather endpoint and metadata are examples. Replace the endpoint, response mapper, fixtures, licence, privacy URLs, country and keyed source disclosures together. Rerun the checks after each change. To try another example, replace `scaffold provider demo-weather --domain weather` in the setup commands and change the project directory to match the ID.
+
+- `scaffold provider demo-search --domain geocoding` registers a local geocoder and a place resolver. After installation, select it first in **Admin → Integrations → Geocoding**. Search for **Sample Observatory** and open the result.
+- `scaffold provider demo-facts --domain knowledge` adds a telescope fact to that fictional place. Install both examples to see it in place details. The two examples need no upstream credentials.
+- `scaffold engine demo-router` pairs a routing provider with a service.
+- `scaffold overlay demo-overlay` adds a map control to toggle a layer, a legend and a detail panel. Its `/items` route reads from a table created by the migration. The layer starts empty. A scheduled job deletes records older than 30 days every 15 minutes. Pack and install `@openmapx/web-sdk` alongside the other tarballs for this example.
 
 You can now [test the archive on a local host](#test-in-a-local-development-host) or adapt the provider below.
 
@@ -76,13 +81,15 @@ Replace the example URL before release. The scaffold reads a configurable `endpo
 
 Bundle dependencies other than the SDK, `zod`, their subpaths and Node built-ins. Avoid host internals. The host freezes `IntegrationContext`. Keep your own state outside it. Use `createMockIntegrationContext` from `@openmapx/integration-sdk/testing` to substitute services in tests.
 
-OpenMapX manages provider order, health, metrics, peer discovery, the attribution index, disclosures and the cross-integration event bus. Installed code cannot use these through the SDK or inspect another provider's data-use policy.
+OpenMapX manages provider order, health, metrics, peer discovery, the attribution index and disclosures. Installed code cannot use these through the SDK or inspect another provider's data-use policy.
 
 `resolveIntegrationContributors` and the media capture helpers credit only your own declared data sources. An integration that serves data it did not acquire itself, such as feeds of the platform's MOTIS or Transitous instance reached through `ctx.resolvePlatformEndpoint`, declares each served feed as one of its own `dataSources` so it can credit it.
 
 `ctx.registerRoute("GET", "/items", handler)` serves `/api/integrations/<id>/items` through the dynamic dispatcher. Installed routes are absent from the committed OpenAPI document. Validate parsed input and return only fields your public contract promises. See [Integration context](./integration-system.md#the-integration-context).
 
 The host warns after 10 seconds in `setup()`. Import and setup must finish within 60 seconds combined. Defer network work until a provider call or scheduled task. Provider calls have deadlines and logs carry the integration ID. Handle cancellation explicitly because deadlines cannot interrupt synchronous JavaScript.
+
+To refuse invalid settings before Admin saves them, export `validateConfig(changes, config)` from your backend entry. Check only the keys in `changes`. The second argument contains the current configuration with the changes applied. Throw to refuse the save, without including values in errors. The host gives the check three seconds and shows a generic refusal. This check runs only for a loaded backend when Admin sets configuration, credentials or integration-only extension settings. Also check required values in `setup` for installations, resets and changes made while unloaded.
 
 ### Declining a request and validating payloads
 
@@ -284,7 +291,7 @@ Declare `config[]` in `extension.source.json`. Keys are lowerCamel, at most 64 c
 }
 ```
 
-This entry requires the same manifest to declare the service and its provided capability. Integration targets use `integration:<id>` and the integration's config key. Match each target's secret declaration; secret entries have no default. A non-secret, non-generated entry with `"default": ""` marks an optional setting; left empty it is not set on its targets, so each target's own configuration applies: the value set in that component's own settings, or else its schema default. `generated` requires `secret` and creates 64 lower-case hexadecimal characters once, retained across updates and reinstalls. The review collects required human inputs; platform-generated database connections are separate. Managed component fields are edited through the extension's Settings, not the component form. See [service configuration](./service-manifest.md#configschema).
+This entry requires the same manifest to declare the service and its provided capability. Integration targets use `integration:<id>` and the integration's config key. Match each target's secret declaration; secret entries have no default. A non-secret, non-generated entry with `"default": ""` marks an optional setting; left empty it is not set on its targets, so each target's own configuration applies: the value set in that component's own settings, or else its schema default. `generated` requires `secret` and creates 64 lower-case hexadecimal characters once, retained across updates and reinstalls. The review collects required human inputs; platform-generated database connections are separate. For a managed field, follow the link in the integration form to **Extensions → Installed**, then open **Settings** for its extension. Edit integration-only settings there. For host-owned settings, use `openmapx ext settings <id>` on the host. See [service configuration](./service-manifest.md#configschema).
 
 ## Prepare the extension manifest
 

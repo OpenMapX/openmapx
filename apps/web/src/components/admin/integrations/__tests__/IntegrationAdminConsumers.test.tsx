@@ -818,10 +818,8 @@ describe("integration administration browser behavior", () => {
     mount(<IntegrationDetail id="demo" />);
     await userEvent.click(await screen.findByRole("tab", { name: "Credentials" }));
     expect(
-      await screen.findByText(
-        "Set by an extension setting, not in this form: its value is set when the extension is installed or updated.",
-      ),
-    ).toBeInTheDocument();
+      await screen.findByRole("link", { name: /Installed extensions → Settings/ }),
+    ).toHaveAttribute("href", "/admin/extensions?tab=installed");
     expect(screen.queryByText(/Remove the override on the host/)).not.toBeInTheDocument();
   });
 

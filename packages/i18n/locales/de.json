@@ -6830,7 +6830,7 @@
     "envOverride": "Umgebungsvariable",
     "hostOwned": "vom Host verwaltet",
     "extensionSettingChip": "Erweiterungseinstellung",
-    "managedByExtensionSetting": "Wird über eine Einstellung der Erweiterung gesetzt, nicht in diesem Formular: Der Wert wird beim Installieren oder Aktualisieren der Erweiterung festgelegt.",
+    "managedByExtensionSetting": "Installierte Erweiterungen → Einstellungen",
     "controlledByTheHostConfig": "Wird durch die Host-Konfigurationsdatei gesteuert. Entfernen Sie die Überschreibung auf dem Host, aktualisieren Sie und speichern Sie dann.",
     "controlledByOsmGrant": "Die Overpass-Freigabe legt diesen Wert fest. Ändere ihn unter Einstellungen → Karte → OSM-Abfragen.",
     "controlledByTheHostEnvironment": "Wird durch die Host-Umgebung gesteuert. Entfernen Sie die Überschreibung, aktualisieren Sie und speichern Sie dann.",

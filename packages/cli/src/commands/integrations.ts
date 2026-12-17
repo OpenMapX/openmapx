@@ -174,6 +174,9 @@ export function registerIntegrationsCommands(program: Command): void {
     .action(
       async (source: string, options: { ref?: string; artifact?: boolean; sha256?: string }) => {
         refuseInAgent("integrations install");
+        log.warn(
+          "Install only code you trust. Backend code runs with full access to the API, database, credentials and user data. Browser code has access to each visitor’s session and data. A SHA-256 digest only verifies that the bytes match.",
+        );
         try {
           await installStandaloneIntegration({ source, ...options });
         } catch {

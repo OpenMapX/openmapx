@@ -1,9 +1,9 @@
 import type { FastifyInstance } from "fastify";
 import {
-  builtInConfigRefusal,
   getAllIntegrations,
   getIntegration,
   inspectIntegrationRuntime,
+  integrationConfigRefusal,
 } from "../integration-host";
 import {
   createDirectAdminOpsKey,
@@ -107,7 +107,7 @@ export async function adminIntegrationCredentialsRoute(app: FastifyInstance): Pr
         error: `"${key}" is not a declared secret field for this integration`,
       });
     }
-    const refusal = await builtInConfigRefusal(integration, { [key]: value });
+    const refusal = await integrationConfigRefusal(integration, { [key]: value });
     if (refusal !== null) return reply.status(400).send({ error: refusal });
 
     const settings = await jobRunner.applyImmediateIntegrationSettings({

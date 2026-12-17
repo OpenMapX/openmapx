@@ -815,8 +815,6 @@ export function createMockIntegrationContext(
       }
       return accepted;
     },
-    emit: noop,
-    on: () => () => undefined,
     onActivate: runImmediateActivation,
     onShutdown: noop,
     // The host's checks, except that only the host parses a cron expression's fields.

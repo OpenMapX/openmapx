@@ -229,16 +229,18 @@ void artifact; void receipts; void serviceCheck;
   const cli = join(consumer, "node_modules/@openmapx/extension-cli/dist/cli.js");
   const shapes = join(consumer, "shapes");
   mkdirSync(shapes);
-  for (const shape of ["provider", "engine", "overlay"]) {
+  const examples = ["weather", "geocoding", "knowledge", "engine", "overlay"];
+  for (const shape of examples) {
+    const provider = shape !== "engine" && shape !== "overlay";
     const id = `packed-${shape}`;
     run(
       process.execPath,
       [
         cli,
         "scaffold",
-        shape,
+        provider ? "provider" : shape,
         id,
-        ...(shape === "provider" ? ["--domain", "weather"] : []),
+        ...(provider ? ["--domain", shape] : []),
         "--out",
         shapes,
       ],
@@ -247,7 +249,7 @@ void artifact; void receipts; void serviceCheck;
     assert(existsSync(join(shapes, id, ".gitignore")), `${shape}: missing .gitignore`);
   }
   const pipelines = await Promise.allSettled(
-    ["provider", "engine", "overlay"].map(async (shape) => {
+    examples.map(async (shape) => {
       const directory = join(shapes, `packed-${shape}`);
       for (const script of [
         "lint",
@@ -465,7 +467,7 @@ void artifact; void receipts; void serviceCheck;
   run(process.execPath, [cli, "package", integration, "--out", refused], consumer);
   rejects(["check-install", refused], /Backend bundle imports:.*@openmapx\/core/);
   console.log(
-    "All ledger tarballs, SDK entry points, strict consumers, three scaffold pipelines, deterministic artifacts and rejection paths passed.",
+    "All ledger tarballs, SDK entry points, strict consumers, five scaffold pipelines, deterministic artifacts and rejection paths passed.",
   );
 } finally {
   for (const { path, bytes } of sourceManifests) {
