@@ -1,6 +1,6 @@
 import type { MergedDeparture } from "@openmapx/mobility-core/transit";
 import { create } from "zustand";
-import type { Place } from "../types/place";
+import type { PlaceSelection } from "../types/place";
 
 export interface TransitMapFocus {
   kind: "stop-area" | "platform" | "fare-zone" | "parking";
@@ -9,7 +9,7 @@ export interface TransitMapFocus {
 }
 
 interface PlaceState {
-  selectedPlace: Place | null;
+  selectedPlace: PlaceSelection | null;
   /** Advances on explicit selection/clear, including reselecting the same place. */
   selectionRevision: number;
   /** Route currently shown in LineDetail or TripDetailView — shared with map layers. */
@@ -18,9 +18,9 @@ interface PlaceState {
   activeTripDep: MergedDeparture | null;
   /** Selection-bound transit map detail shown for the current place. */
   transitMapFocus: TransitMapFocus | null;
-  setSelectedPlace: (place: Place | null) => void;
+  setSelectedPlace: (place: PlaceSelection | null) => void;
   /** Enrichment belongs to the existing selection and preserves its detail state. */
-  enrichSelectedPlace: (revision: number, place: Place) => boolean;
+  enrichSelectedPlace: (revision: number, place: PlaceSelection) => boolean;
   setActiveRouteId: (routeId: string | null) => void;
   setActiveTripDep: (dep: MergedDeparture | null) => void;
   focusTransitMapFeature: (

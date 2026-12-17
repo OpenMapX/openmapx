@@ -16,15 +16,17 @@ export function savedPlaceToPlace(place: SavedPlace | LabeledPlace) {
     primaryScheme: scheme,
     ids: { [scheme]: place.id },
   };
-  return createPlace({
-    ...identity,
-    ids: { ...place.ids, ...identity.ids },
+  return {
     savedReference: true,
-    ...savedPlaceContributorsForPlace(place.fieldContributors),
-    name: place.name || ("label" in place ? place.label : coordinateId([place.lng, place.lat])),
-    address: place.address ?? "",
-    coordinates: [place.lng, place.lat],
-  });
+    ...createPlace({
+      ...identity,
+      ids: { ...place.ids, ...identity.ids },
+      ...savedPlaceContributorsForPlace(place.fieldContributors),
+      name: place.name || ("label" in place ? place.label : coordinateId([place.lng, place.lat])),
+      address: place.address ?? "",
+      coordinates: [place.lng, place.lat],
+    }),
+  };
 }
 
 export function openSavedPlace(

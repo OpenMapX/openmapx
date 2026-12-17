@@ -21,7 +21,7 @@ import {
 import { useDataSourceStore } from "../stores/dataSourceStore";
 import type { DataSourceDetail } from "../types/dataSource";
 import type { ReverseGeocodingResult } from "../types/geocoding";
-import type { Place } from "../types/place";
+import type { Place, PlaceSelection } from "../types/place";
 import { isPersistablePlaceId } from "../types/placeIds";
 import { useDataSourceMatch } from "./useDataSourceMatch";
 import { useOpeningHoursClock } from "./useOpeningHoursClock";
@@ -29,7 +29,7 @@ import { usePlaceDetails } from "./usePlaceDetails";
 import { useReverseGeocoding } from "./useReverseGeocoding";
 
 /** Display-only enrichment; these derived fields are not part of the place API. */
-export interface MergedPlace extends Place {
+export interface MergedPlace extends PlaceSelection {
   addressLocality?: string;
   liveDetailsUnavailable?: boolean;
 }
@@ -288,7 +288,7 @@ function mergePlaceFields(
  * Used by both PlacePanelContent and PlaceDetailCard to guarantee
  * consistent data regardless of how the place was accessed.
  */
-export function useMergedPlace(selectedPlace: Place | null): {
+export function useMergedPlace(selectedPlace: PlaceSelection | null): {
   place: MergedPlace | null;
   isLoading: boolean;
 } {

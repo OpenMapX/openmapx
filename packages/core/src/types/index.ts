@@ -166,6 +166,7 @@ export type {
   PlaceIds,
   PlacePhoto,
   PlaceReviewLink,
+  PlaceSelection,
 } from "./place";
 export {
   coordinateId,

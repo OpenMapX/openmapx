@@ -44,7 +44,7 @@ import {
   type MapLayer,
   OVERLAY_REGISTRY,
   PANEL,
-  type Place,
+  type PlaceSelection,
   parseStreetLevelRef,
   runOverlayTransaction,
   type TravelMode,
@@ -409,7 +409,7 @@ function clearPanelState(): void {
   useTravelTimeStore.getState().deactivate();
 }
 
-function makePlace(link: ParsedDeepLink["place"]): Place | null {
+function makePlace(link: ParsedDeepLink["place"]): PlaceSelection | null {
   if (!link) return null;
   return createPlace({
     ...idsFromPrimaryOrCoords(link.id, link.coords),
@@ -668,7 +668,7 @@ function restoreNavigation(map: maplibregl.Map | null): boolean {
   return true;
 }
 
-function encodePlace(params: URLSearchParams, place: Place): void {
+function encodePlace(params: URLSearchParams, place: PlaceSelection): void {
   writePlaceParams(params, {
     id: place.id,
     savedReference: place.savedReference,

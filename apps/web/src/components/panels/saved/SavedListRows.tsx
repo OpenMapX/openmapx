@@ -5,6 +5,7 @@ import {
   type CategoryPlace,
   directPlaceDetailsId,
   type Place,
+  type PlaceSelection,
   presentOpeningHoursInfo,
   resolveDistanceReference,
   type SavedPlace,
@@ -179,7 +180,7 @@ function SavedPlaceResolver({
   identity,
   onComplete,
 }: {
-  place: Place;
+  place: PlaceSelection;
   identity: string;
   onComplete: (key: string, place: Place | null | undefined) => void;
 }) {

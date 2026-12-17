@@ -5,7 +5,7 @@ import { API_ENDPOINTS } from "../api/endpoints";
 import { buildPlaceDetailsRequest } from "../api/placeDetails";
 import { useDataSourceStore } from "../stores/dataSourceStore";
 import { createQueryWrapper, createTestQueryClient } from "../test/queryWrapper";
-import type { Place } from "../types/place";
+import type { Place, PlaceSelection } from "../types/place";
 import { useMergedPlace } from "./useMergedPlace";
 
 vi.mock("./useDataSourceMatch", () => ({ useDataSourceMatch: () => null }));
@@ -169,7 +169,7 @@ it.each(["overture", "fuel"])(
   async (primaryScheme) => {
     useDataSourceStore.getState().clearSelection();
     const credit = { sourceId: primaryScheme, name: "Original supplier" };
-    const snapshot: Place = {
+    const snapshot: PlaceSelection = {
       id: `${primaryScheme}:1`,
       primaryScheme,
       ids: { [primaryScheme]: "1", osm: "node/1" },

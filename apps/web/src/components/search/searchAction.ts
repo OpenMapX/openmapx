@@ -5,6 +5,7 @@ import type {
   LabeledPlace,
   LngLat,
   Place,
+  PlaceSelection,
   SearchResult,
 } from "@openmapx/core";
 import {
@@ -33,7 +34,7 @@ export interface SearchHistoryEntry {
 export type SearchTarget =
   | {
       kind: "place";
-      place: Place;
+      place: PlaceSelection;
       /** Areas are framed by their boundary instead of a fixed zoom. */
       flyTo?: LngLat;
       /** A transit place whose stop is looked up near it, under this name. */
@@ -143,21 +144,23 @@ export function resolveSearchAction(
     return select({
       kind: "place",
       flyTo: row.coordinates,
-      place: createPlace({
-        ...identity,
-        ids: { ...row.ids, ...identity.ids },
+      place: {
         savedReference: true,
-        ...(row.fieldContributors
-          ? { fieldContributors: row.fieldContributors, contributors: row.contributors }
-          : searchSelectionContributors(
-              row,
-              row.sublabel ? "sublabel" : "label",
-              row.sublabel ? "sublabel" : "label",
-            )),
-        name: row.sublabel?.split(" — ")[0] ?? row.label,
-        address: row.sublabel?.split(" — ")[1] ?? row.sublabel ?? row.label,
-        coordinates: row.coordinates,
-      }),
+        ...createPlace({
+          ...identity,
+          ids: { ...row.ids, ...identity.ids },
+          ...(row.fieldContributors
+            ? { fieldContributors: row.fieldContributors, contributors: row.contributors }
+            : searchSelectionContributors(
+                row,
+                row.sublabel ? "sublabel" : "label",
+                row.sublabel ? "sublabel" : "label",
+              )),
+          name: row.sublabel?.split(" — ")[0] || row.label,
+          address: row.sublabel?.split(" — ")[1] ?? row.sublabel ?? row.label,
+          coordinates: row.coordinates,
+        }),
+      },
     });
   }
   if (row.type === "transit_stop" && row.transitStop) {
