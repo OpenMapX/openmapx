@@ -10,7 +10,7 @@ import {
 import { geocodingCacheIdentity } from "./cache-identity.js";
 import { isStationQuery, mergeForwardEvidence, rankForwardResults } from "./forward-ranking.js";
 import { MemCache } from "./mem-cache.js";
-import { getGeocodingProvider } from "./orchestrator.js";
+import { getGeocodingProvider, prepareReverseLookup } from "./orchestrator.js";
 import {
   clearPlaceLookupCaches,
   lookupByOsmRef,
@@ -143,20 +143,24 @@ export function setup(ctx: HostIntegrationContext): void {
         return;
       }
 
-      // Round to 4dp (~11m) to maximise cache hits for nearby queries
       const effectiveLang = lang ?? "en";
-      const key = `cache:geocode:rev:${geocodingCacheIdentity(ctx)}:${round(lat, 4)}:${round(lng, 4)}:${effectiveLang}`;
-
+      let classificationFailed = false;
       try {
-        const provider = getGeocodingProvider(ctx);
-        const result = await ctx.cache.withCache(key, TTL_REVERSE, () =>
-          provider.reverseGeocode(lat, lng, effectiveLang),
-        );
-        reply.header("Cache-Control", "public, max-age=86400");
+        const lookup = prepareReverseLookup(ctx, lat, lng, effectiveLang);
+        // Nearby points in one rounded cache cell may straddle an extract edge.
+        classificationFailed = lookup.coverageKey === null;
+        const result = classificationFailed
+          ? await lookup.run()
+          : await ctx.cache.withCache(
+              `cache:geocode:rev:${geocodingCacheIdentity(ctx)}${lookup.coverageKey}:${round(lat, 4)}:${round(lng, 4)}:${effectiveLang}`,
+              TTL_REVERSE,
+              lookup.run,
+            );
+        reply.header("Cache-Control", classificationFailed ? "no-store" : "public, max-age=86400");
         reply.send(result);
       } catch (err) {
         ctx.log.error("reverse geocode upstream failed", err);
-        reply.header("Cache-Control", "no-cache");
+        reply.header("Cache-Control", classificationFailed ? "no-store" : "no-cache");
         reply.send(null);
       }
     },
