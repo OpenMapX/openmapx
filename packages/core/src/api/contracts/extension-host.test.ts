@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { hostExtensionRequestSchema, hostExtensionResponseSchema } from "./extension-host";
 
 const id = "region-tools";
@@ -50,6 +50,33 @@ describe("the host's extension commands", () => {
     { action: "update", target: { id, confirmation, settings: { key: "x".repeat(16_385) } } },
   ])("refuses an ambiguous or unauthorized $action command", (request) => {
     expect(hostExtensionRequestSchema.safeParse(request).success).toBe(false);
+  });
+
+  it("rejects oversized inspection arrays before validating their members", () => {
+    const read = vi.fn();
+    const oversized = (length: number) => Object.defineProperty(Array(length), 0, { get: read });
+    const result = hostExtensionRequestSchema.safeParse({
+      action: "preview",
+      target: { id },
+      inspections: {
+        identity: confirmation,
+        repositories: [
+          {
+            url: manifestUrl,
+            commit: "a".repeat(40),
+            missingHostPaths: oversized(65),
+            services: oversized(65),
+          },
+        ],
+        integrations: oversized(257),
+      },
+    });
+    expect(result.error?.issues.map((issue) => issue.code)).toEqual([
+      "too_big",
+      "too_big",
+      "too_big",
+    ]);
+    expect(read).not.toHaveBeenCalled();
   });
 
   it("only carries typed results, with no free text for a refusal", () => {
