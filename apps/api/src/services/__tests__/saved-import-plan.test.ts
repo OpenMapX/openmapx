@@ -59,12 +59,20 @@ describe("planSavedImport durable ids", () => {
       lat: 52,
       lng: 13,
       placeId: "osm:node/1",
-      ids: { overture: "gers-1" },
+      ids: { overture: "00000000-0000-4000-8000-000000000001" },
     };
-    const second = { ...first, placeId: "osm:node/2", ids: { overture: "gers-2" } };
+    const second = {
+      ...first,
+      placeId: "osm:node/2",
+      ids: { overture: "00000000-0000-4000-8000-000000000002" },
+    };
     const plan = planSavedImport(
       [],
-      [first, second, { ...first, placeId: "overture:gers-1", lat: 53 }],
+      [
+        first,
+        second,
+        { ...first, placeId: "overture:00000000-0000-4000-8000-000000000001", lat: 53 },
+      ],
     );
     expect(plan.accepted.map((row) => row.place)).toEqual([first, second]);
   });

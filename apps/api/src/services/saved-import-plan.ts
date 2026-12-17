@@ -1,4 +1,4 @@
-import { durablePlaceIds } from "@openmapx/core/place-ids";
+import { savedMatchKeys } from "@openmapx/core/place-ids";
 
 /** A saved place as the import planner compares it. */
 interface PlacedName {
@@ -15,7 +15,7 @@ const DUPLICATE_DEGREES = 1e-5;
 /**
  * Which incoming places to import into a list and at which sort order. A place
  * is a duplicate when the list, or an earlier place in the same batch, holds one
- * sharing a durable ID. If either row lacks an ID, compare the name and
+ * sharing a primary ID, OSM element or GERS feature. If either row lacks an ID, compare the name and
  * coordinates within 1e-5° in both latitude and longitude. Accepted places are numbered after the list's highest
  * order, in batch order.
  */
@@ -36,10 +36,7 @@ export function planSavedImport<T extends PlacedName>(
     cells.set(key, cell);
   };
   const placeIds = new Set<string>();
-  const keys = (place: PlacedName) =>
-    Object.entries(durablePlaceIds(place.placeId, place.ids)).map(
-      ([scheme, value]) => `${scheme}:${value}`,
-    );
+  const keys = (place: PlacedName) => savedMatchKeys(place.placeId, place.ids);
   for (const place of existing) {
     remember(place);
     for (const id of keys(place)) placeIds.add(id);

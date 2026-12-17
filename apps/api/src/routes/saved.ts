@@ -3,7 +3,15 @@ import {
   type SavedConflictCode,
   savedIdsSchema,
 } from "@openmapx/core/api-contracts";
-import { coordinateIdPosition, durablePlaceIds, savedRowKey } from "@openmapx/core/place-ids";
+import {
+  coordinateIdPosition,
+  isPlaceAlias,
+  parseId,
+  savedMatchKeys,
+  savedPlaceIds,
+  savedRowKey,
+  validSavedIdentity,
+} from "@openmapx/core/place-ids";
 import {
   isSystemSavedList,
   MAX_SAVED_LISTS_PER_USER,
@@ -55,11 +63,13 @@ function capturePlace(
   place: Pick<CreateSavedPlaceInput, "name" | "address" | "placeId" | "ids" | "fieldContributors">,
   restricted: ReadonlySet<string>,
 ) {
-  const ids = durablePlaceIds(place.placeId, place.ids);
-  const primary = Object.keys(ids)[0];
-  if (primary) place.placeId ??= `${primary}:${ids[primary]}`;
+  if (!validSavedIdentity(place)) return false;
+  const captured = savedPlaceIds({ id: place.placeId ?? "", ids: place.ids });
+  place.placeId = captured.placeId;
+  const primary = parseId(place.placeId);
   if (
-    Object.keys(ids).some((id) => restricted.has(id)) ||
+    (primary && restricted.has(primary.scheme)) ||
+    Object.keys(place.ids ?? {}).some((id) => restricted.has(id)) ||
     Object.values(place.fieldContributors ?? {}).some((receipts) =>
       receipts.some((receipt) => restricted.has(receipt.sourceId)),
     )
@@ -69,7 +79,8 @@ function capturePlace(
     delete place.address;
     delete place.fieldContributors;
     delete place.ids;
-  } else if (place.ids) place.ids = ids;
+  } else if (place.ids) place.ids = captured.ids;
+  return true;
 }
 
 /** A saved place as its owner reads it; the storage format stays internal. */
@@ -121,9 +132,60 @@ const DEFAULT_LISTS: { name: string; icon: string; sortOrder: number }[] = [
 
 type SavedTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
+// Save and check must agree. Only file import uses the extra proximity
+// heuristic for records without identifiers.
+async function savedMembership(
+  connection: typeof db | SavedTransaction,
+  userId: string,
+  placeId: string,
+  ids?: CreateSavedPlaceInput["ids"],
+  listId?: string,
+) {
+  const position = coordinateIdPosition(placeId);
+  return position
+    ? (
+        await connection
+          .select({ listId: savedPlace.listId, lat: savedPlace.lat, lng: savedPlace.lng })
+          .from(savedPlace)
+          .innerJoin(savedList, eq(savedPlace.listId, savedList.id))
+          .where(
+            and(
+              eq(savedList.userId, userId),
+              listId ? eq(savedPlace.listId, listId) : undefined,
+              isNull(savedPlace.placeId),
+              between(savedPlace.lat, position.lat - 1e-6, position.lat + 1e-6),
+              between(savedPlace.lng, position.lng - 1e-6, position.lng + 1e-6),
+            ),
+          )
+      ).filter((row) => savedRowKey({ placeId: null, lat: row.lat, lng: row.lng }) === placeId)
+    : await connection
+        .select({ listId: savedPlace.listId })
+        .from(savedPlace)
+        .innerJoin(savedList, eq(savedPlace.listId, savedList.id))
+        .where(
+          and(
+            eq(savedList.userId, userId),
+            listId ? eq(savedPlace.listId, listId) : undefined,
+            or(
+              ...savedMatchKeys(placeId, ids).map((key) => {
+                const parsed = parseId(key);
+                const primary = eq(savedPlace.placeId, key);
+                return parsed && isPlaceAlias(parsed.scheme)
+                  ? or(
+                      primary,
+                      sql`${savedPlace.ids} @> ${JSON.stringify({ [parsed.scheme]: parsed.value })}::jsonb`,
+                    )
+                  : primary;
+              }),
+            ),
+          ),
+        );
+}
+
 const CONFLICT_ERRORS: Record<SavedConflictCode, string> = {
   SAVED_LIST_LIMIT: `Accounts can have at most ${MAX_SAVED_LISTS_PER_USER} saved lists`,
   SAVED_PLACE_LIMIT: `Accounts can save at most ${MAX_SAVED_PLACES_PER_USER} places`,
+  SAVED_PLACE_DUPLICATE: "This place is already in the list",
   SAVED_LIST_NAME_TAKEN: "A list with this name already exists",
 };
 
@@ -281,7 +343,8 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
           .send({ error: "Specify exactly one listId or non-reserved list name" });
       }
       const restricted = await restrictedSources();
-      for (const place of places) capturePlace(place, restricted);
+      if (!places.every((place) => capturePlace(place, restricted)))
+        return reply.status(400).send({ error: "Invalid saved place ids" });
       const result = await db
         .transaction(async (tx) => {
           await lockSavedQuota(tx, userId);
@@ -530,7 +593,8 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
       return reply.status(400).send({ error: "name, lat, and lng are required" });
     }
 
-    capturePlace(body, await restrictedSources());
+    if (!capturePlace(body, await restrictedSources()))
+      return reply.status(400).send({ error: "Invalid saved place ids" });
     const captured = body.fieldContributors;
     const outcome = await db.transaction(async (tx) => {
       await lockSavedQuota(tx, userId);
@@ -543,6 +607,9 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
       if ((await countSavedPlaces(tx, userId)) >= MAX_SAVED_PLACES_PER_USER) {
         return "limit" as const;
       }
+      const key = savedRowKey({ ...body, placeId: body.placeId ?? null });
+      const matches = await savedMembership(tx, userId, key, body.ids, listId);
+      if (matches.length) return "duplicate" as const;
       const [created] = await tx
         .insert(savedPlace)
         .values({
@@ -561,6 +628,8 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
       return created;
     });
     if (outcome === "missing") return reply.status(404).send({ error: "List not found" });
+    if (outcome === "duplicate")
+      return reply.status(409).send(conflictBody("SAVED_PLACE_DUPLICATE"));
     if (outcome === "limit") return reply.status(409).send(conflictBody("SAVED_PLACE_LIMIT"));
 
     return {
@@ -583,7 +652,13 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
     const { id } = req.params;
 
     const [existing] = await db
-      .select({ placeId: savedPlace.id, listUserId: savedList.userId })
+      .select({
+        name: savedPlace.name,
+        address: savedPlace.address,
+        ids: savedPlace.ids,
+        fieldContributors: savedPlace.fieldContributors,
+        listUserId: savedList.userId,
+      })
       .from(savedPlace)
       .innerJoin(savedList, eq(savedPlace.listId, savedList.id))
       .where(eq(savedPlace.id, id))
@@ -595,6 +670,17 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
 
     const body = req.body;
 
+    // Capture strips all provider fields together. Keep that projection even
+    // after the source disappears and its declaration is no longer available.
+    if (
+      (body.name !== undefined || body.address !== undefined) &&
+      existing.name === "" &&
+      existing.address === null &&
+      existing.ids === null &&
+      existing.fieldContributors === null
+    ) {
+      return reply.status(400).send({ error: "This place cannot store provider details" });
+    }
     const updates: Record<string, unknown> = {};
     if (body.name !== undefined) updates.name = body.name;
     if (body.address !== undefined) updates.address = body.address;
@@ -685,7 +771,8 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
     if (!label) return reply.status(400).send({ error: "Label must not be blank" });
     const body = req.body;
 
-    capturePlace(body, await restrictedSources());
+    if (!capturePlace(body, await restrictedSources()))
+      return reply.status(400).send({ error: "Invalid saved place ids" });
     const captured = body.fieldContributors;
     const fields = {
       name: body.name,
@@ -773,47 +860,19 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
     // A session-local place stores no id: its rows are those without one at
     // the same coordinates, compared exactly as the client's coordinate id.
     const position = coordinateIdPosition(placeId);
-    let ids = durablePlaceIds(placeId);
+    let ids: CreateSavedPlaceInput["ids"];
     if (req.query.ids !== undefined) {
       try {
         if (position)
           return reply.status(400).send({ error: "Coordinates cannot include durable IDs" });
-        ids = durablePlaceIds(placeId, savedIdsSchema.parse(JSON.parse(req.query.ids)));
+        ids = savedIdsSchema.parse(JSON.parse(req.query.ids));
+        if (!validSavedIdentity({ placeId, ids }))
+          return reply.status(400).send({ error: "Invalid saved place ids" });
       } catch {
         return reply.status(400).send({ error: "Invalid saved place ids" });
       }
     }
-    const rows = position
-      ? (
-          await db
-            .select({ listId: savedPlace.listId, lat: savedPlace.lat, lng: savedPlace.lng })
-            .from(savedPlace)
-            .innerJoin(savedList, eq(savedPlace.listId, savedList.id))
-            .where(
-              and(
-                eq(savedList.userId, userId),
-                isNull(savedPlace.placeId),
-                between(savedPlace.lat, position.lat - 1e-6, position.lat + 1e-6),
-                between(savedPlace.lng, position.lng - 1e-6, position.lng + 1e-6),
-              ),
-            )
-        ).filter((row) => savedRowKey({ placeId: null, lat: row.lat, lng: row.lng }) === placeId)
-      : await db
-          .select({ listId: savedPlace.listId })
-          .from(savedPlace)
-          .innerJoin(savedList, eq(savedPlace.listId, savedList.id))
-          .where(
-            and(
-              eq(savedList.userId, userId),
-              or(
-                ...Object.entries(ids).flatMap(([scheme, value]) => [
-                  eq(savedPlace.placeId, `${scheme}:${value}`),
-                  sql`${savedPlace.ids} @> ${JSON.stringify({ [scheme]: value })}::jsonb`,
-                ]),
-              ),
-            ),
-          );
-
+    const rows = await savedMembership(db, userId, placeId, ids);
     return { listIds: [...new Set(rows.map((r) => r.listId))] };
   });
 };

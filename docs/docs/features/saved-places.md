@@ -14,7 +14,7 @@ In **Saved → Lists**, choose **Favorites**, **Want to go**, **Starred places**
 
 Choose **Add a label** on the place's **Overview** tab to set **Home**, **Work** or another label. Find these under **Saved → Labeled** and near the top of [search](./search.md). A new label replaces the old one only when the change succeeds.
 
-OpenMapX recognizes a saved place across providers when their records share an identifier. For example, an Overture restaurant with the same OpenStreetMap ID as your saved restaurant shows as saved. A nearby branch with a different ID stays separate. Pins without a provider ID match by their coordinates.
+OpenMapX recognizes a saved place by its original ID, an OpenStreetMap element or an Overture Maps feature ID (GERS). For example, an Overture restaurant with the same OpenStreetMap ID as your saved restaurant shows as saved. Two branches stay separate even if they share a brand or social account. Pins without a provider ID match by their coordinates.
 
 Lists and labels keep the place name, address, coordinates, identifiers and source credits so you can [reopen the place](./places.md) even if live details disappear. If a source declares its data restricted or forbids redistribution, OpenMapX keeps only the place ID, coordinates and your own label or note.
 
@@ -22,7 +22,7 @@ Offline, the browser may display the last saved copy while checking your session
 
 ## Importing places
 
-In **Saved → Lists**, choose **Import** and select one or more files. To add places to a particular list, open that list and choose **Import places…** from its overflow (⋮) menu. Review each detected list, edit its name, and choose a new list or an existing destination before importing. OpenMapX skips places that share a provider identifier. If either place lacks an identifier, it checks for the same name and nearly identical coordinates.
+In **Saved → Lists**, choose **Import** and select one or more files. To add places to a particular list, open that list and choose **Import places…** from its overflow (⋮) menu. Review each detected list, edit its name, and choose a new list or an existing destination before importing. OpenMapX skips duplicates using the same IDs it checks when you save a place. If either place lacks an identifier, it checks for the same name and nearly identical coordinates.
 
 Supported formats are:
 

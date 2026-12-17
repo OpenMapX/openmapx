@@ -4,8 +4,9 @@ import { parseSavedPlaceContributors } from "../../../saved-place-contributors";
 import { SAVED_EXPORT_FORMATS } from "../../../saved-place-export";
 
 import {
-  ID_SCHEME_PATTERN,
   isPersistablePlaceId,
+  isSavedReference,
+  MAX_PERSISTED_PLACE_ID_LENGTH,
   MAX_SAVED_PLACE_IDS,
 } from "../../../types/placeIds";
 
@@ -14,10 +15,7 @@ export const savedIdsSchema = z
   .refine(
     (ids) =>
       Object.keys(ids).length <= MAX_SAVED_PLACE_IDS &&
-      Object.entries(ids).every(
-        ([scheme, value]) =>
-          ID_SCHEME_PATTERN.test(scheme) && isPersistablePlaceId(`${scheme}:${value}`),
-      ),
+      Object.entries(ids).every(([scheme, value]) => isSavedReference(scheme, value)),
     "Invalid saved place ids",
   )
   .meta({ maxProperties: MAX_SAVED_PLACE_IDS });
@@ -95,6 +93,7 @@ export const SAVED_CONFLICT_CODES = [
   "SAVED_LIST_LIMIT",
   "SAVED_PLACE_LIMIT",
   "SAVED_LIST_NAME_TAKEN",
+  "SAVED_PLACE_DUPLICATE",
 ] as const;
 export type SavedConflictCode = (typeof SAVED_CONFLICT_CODES)[number];
 export const savedConflictSchema = z.strictObject({
@@ -120,14 +119,18 @@ export const savedLabelParamsSchema = z.object({ label: z.string().min(1) });
  */
 export const savedCheckQuerySchema = z.object({
   /** JSON-encoded secondary IDs; query parameters are strings on the wire. */
-  ids: z.string().max(4096).optional(),
+  ids: z
+    .string()
+    .max(1 + MAX_SAVED_PLACE_IDS * (2 * MAX_PERSISTED_PLACE_ID_LENGTH + 6))
+    .optional(),
   placeId: z
     .string()
     .max(200)
     .regex(
       /^(?:coordinate:-?\d{1,2}\.\d{6},-?\d{1,3}\.\d{6}|(?!(?:style-poi|saved|label|coordinate):)[a-z][a-z0-9-]*:.+)$/,
       "Invalid placeId",
-    ),
+    )
+    .refine((id) => id.startsWith("coordinate:") || isPersistablePlaceId(id)),
 });
 export const savedExportQuerySchema = z.object({
   format: z.enum(SAVED_EXPORT_FORMATS).default("geojson"),
@@ -148,7 +151,8 @@ export const savedUpdateListSchema = savedCreateListSchema
 export const persistedPlaceIdSchema = z
   .string()
   .max(200)
-  .regex(/^(?!(?:style-poi|saved|label|coordinate):)[a-z][a-z0-9-]*:.+$/, "Invalid placeId");
+  .regex(/^(?!(?:style-poi|saved|label|coordinate):)[a-z][a-z0-9-]*:.+$/, "Invalid placeId")
+  .refine(isPersistablePlaceId);
 const placeInput = {
   name: z.string().max(500),
   address: z.string().max(500).nullable().optional(),

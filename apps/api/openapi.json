@@ -167587,7 +167587,7 @@
           {
             "schema": {
               "type": "string",
-              "maxLength": 4096
+              "maxLength": 6497
             },
             "in": "query",
             "name": "ids",
@@ -172034,7 +172034,8 @@
                       "enum": [
                         "SAVED_LIST_LIMIT",
                         "SAVED_PLACE_LIMIT",
-                        "SAVED_LIST_NAME_TAKEN"
+                        "SAVED_LIST_NAME_TAKEN",
+                        "SAVED_PLACE_DUPLICATE"
                       ]
                     }
                   },
@@ -172886,7 +172887,8 @@
                       "enum": [
                         "SAVED_LIST_LIMIT",
                         "SAVED_PLACE_LIMIT",
-                        "SAVED_LIST_NAME_TAKEN"
+                        "SAVED_LIST_NAME_TAKEN",
+                        "SAVED_PLACE_DUPLICATE"
                       ]
                     }
                   },
@@ -174473,7 +174475,8 @@
                       "enum": [
                         "SAVED_LIST_LIMIT",
                         "SAVED_PLACE_LIMIT",
-                        "SAVED_LIST_NAME_TAKEN"
+                        "SAVED_LIST_NAME_TAKEN",
+                        "SAVED_PLACE_DUPLICATE"
                       ]
                     }
                   },
@@ -177090,7 +177093,8 @@
                       "enum": [
                         "SAVED_LIST_LIMIT",
                         "SAVED_PLACE_LIMIT",
-                        "SAVED_LIST_NAME_TAKEN"
+                        "SAVED_LIST_NAME_TAKEN",
+                        "SAVED_PLACE_DUPLICATE"
                       ]
                     }
                   },

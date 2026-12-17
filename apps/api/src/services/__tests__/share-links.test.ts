@@ -132,7 +132,7 @@ describe("list snapshot + public projections", () => {
   };
 
   it.each(["live", "snapshot"] as const)("round-trips durable identities in a %s share", (mode) => {
-    const ids = { osm: "node/123", overture: "gers-1" };
+    const ids = { osm: "node/123", overture: "00000000-0000-4000-8000-000000000001" };
     const snapshot = listSnapshotFrom({ name: "Dinner", icon: null }, [{ ...dbPlace, ids }]);
     const stored = parseStoredListSnapshot(JSON.parse(JSON.stringify(snapshot)));
     if (!stored) throw new Error("Missing snapshot");

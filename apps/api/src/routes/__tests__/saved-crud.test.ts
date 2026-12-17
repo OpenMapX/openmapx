@@ -204,6 +204,7 @@ it("serializes exact saved captures and rejects malformed or unbounded public fi
     [],
     [{ id: "0193e4a0-0000-7000-8000-000000000001" }],
     [],
+    [], // No existing list member matches the new place.
     [{ id: "0193e4a0-0000-7000-8000-000000000101" }],
   );
   const saved = await app.inject({

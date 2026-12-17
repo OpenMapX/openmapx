@@ -152,8 +152,13 @@ export function SavePlaceDialog({ open, onClose, place }: Props) {
                   const response = unwrapSavedResponse(
                     await listSavedListPlaces(listId, expectedOwner(owner)),
                   );
-                  current.savedId =
-                    response.places.find((p) => matchesSavedPlace(capturedPlace, p))?.id ?? null;
+                  const matches = response.places.filter((p) =>
+                    matchesSavedPlace(capturedPlace, p),
+                  );
+                  const exact = matches.filter((p) => p.placeId === capturedKey);
+                  const candidates = exact.length ? exact : matches;
+                  if (candidates.length > 1) throw new Error("Ambiguous saved place");
+                  current.savedId = candidates[0]?.id ?? null;
                   if (!current.savedId) {
                     current.present = false;
                     continue;

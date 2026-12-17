@@ -38,8 +38,27 @@ describe("place id grammar", () => {
 });
 
 describe("saved place keys", () => {
+  it("keeps a brand and social account as references without matching other outlets", () => {
+    const refs = { wikidata: "Q110716465", instagram: "shell" };
+    const place = createPlace({
+      primaryScheme: "osm",
+      ids: { osm: "node/1", ...refs },
+      name: "Shell",
+      address: "Main Street",
+      coordinates: [6, 51],
+    });
+    expect(savedPlaceIds(place).ids).toEqual(place.ids);
+    expect(matchesSavedPlace(place, { placeId: "osm:node/2", ids: refs, lat: 51, lng: 6 })).toBe(
+      false,
+    );
+    expect(matchesSavedPlace(place, { placeId: "wikidata:Q110716465", lat: 51, lng: 6 })).toBe(
+      false,
+    );
+    expect(savedPlaceIds({ id: "style-poi:3", ids: refs }).placeId).toBeNull();
+    expect(matchesSavedPlace(place, { placeId: "osm:node:1", lat: 50, lng: 5 })).toBe(true);
+  });
   it("matches either shared identity, but not another branch at the same address", () => {
-    const ids = { overture: "gers", osm: "node/1" };
+    const ids = { overture: "00000000-0000-4000-8000-000000000001", osm: "node/1" };
     const place = createPlace({
       ids,
       primaryScheme: "overture",
@@ -52,12 +71,18 @@ describe("saved place keys", () => {
     expect(matchesSavedPlace(place, { ...row, placeId: "osm:node/2" })).toBe(false);
     expect(matchesSavedPlace(place, { ...row, placeId: null })).toBe(false);
     expect(
-      matchesSavedPlace(place, { ...row, placeId: "provider:1", ids: { overture: "gers" } }),
+      matchesSavedPlace(place, {
+        ...row,
+        placeId: "provider:1",
+        ids: { overture: "00000000-0000-4000-8000-000000000001" },
+      }),
     ).toBe(true);
     expect(
       savedPlaceIds({ ...place, ids: { ...ids, saved: "private", overture: "wrong" } }),
-    ).toEqual({ placeId: "overture:gers", ids });
-    expect(savedPlaceKey({ ...place, id: "label:row" })).toBe("overture:gers");
+    ).toEqual({ placeId: "overture:00000000-0000-4000-8000-000000000001", ids });
+    expect(savedPlaceKey({ ...place, id: "label:row" })).toBe(
+      "overture:00000000-0000-4000-8000-000000000001",
+    );
   });
   it("match a durable place by its id and a session-local one by its position", () => {
     expect(savedPlaceKey({ id: "osm:node/1", coordinates: [13.4, 52.5] })).toBe("osm:node/1");
@@ -92,6 +117,14 @@ describe("persistable place ids", () => {
     expect(persistablePlaceId("openseamap-harbour:4")).toBe("openseamap-harbour:4");
     for (const scheme of SESSION_LOCAL_PLACE_ID_SCHEMES)
       expect(persistablePlaceId(`${scheme}:1`), scheme).toBeNull();
+    for (const id of [
+      "instagram:shell",
+      "website:shell.example",
+      "phone:123",
+      "linkedin:shell",
+      "provider:bad\0id",
+    ])
+      expect(persistablePlaceId(id)).toBeNull();
     expect(persistablePlaceId("stylePoi:42")).toBeNull();
     expect(persistablePlaceId(null)).toBeNull();
     expect(persistablePlaceId("")).toBeNull();

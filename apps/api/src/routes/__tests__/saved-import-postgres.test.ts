@@ -14,6 +14,7 @@ vi.mock("../../integration-host", () => ({
       manifest: {
         dataSources: [
           { sourceId: "blocked", dataUseClass: "restricted" },
+          { sourceId: "gtfs", dataUseClass: "restricted" },
           { sourceId: "private", redistribution: { sourceData: "no" } },
           { sourceId: "osm", dataUseClass: "attribution" },
         ],
@@ -71,8 +72,13 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         .values({ id: userId, name: "Owner", email: "owner@example.test" });
       connection.userId = userId;
       try {
-        const ids = { osm: "node:7", overture: "gers-7" };
-        const restaurant = { ...point, placeId: "overture:gers-7", ids, address: "Market 1" };
+        const ids = { osm: "node:7", overture: "00000000-0000-4000-8000-000000000007" };
+        const restaurant = {
+          ...point,
+          placeId: "overture:00000000-0000-4000-8000-000000000007",
+          ids,
+          address: "Market 1",
+        };
         const { listId } = (await send({ name: "Dinner" }, [restaurant])).json();
         const check = async (placeId: string, keys?: Record<string, string>) => {
           const query = new URLSearchParams({ placeId });
@@ -90,9 +96,27 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         ).toMatchObject({ skippedDuplicates: 1 });
         const add = (payload: object) =>
           app.inject({ method: "POST", url: `/api/saved/lists/${listId}/places`, payload });
-        expect((await add({ ...point, placeId: "osm:node:8" })).statusCode).toBe(200);
-        expect(await check("overture:gers-8", { osm: "node:8" })).toEqual([listId]);
-        expect(await check("overture:gers-9", { osm: "node:9" })).toEqual([]);
+        const refs = { wikidata: "Q110716465", instagram: "shell" };
+        const station = { ...point, name: "Shell", placeId: "osm:node:8", ids: refs };
+        const results = await Promise.all([add(station), add(station)]);
+        expect(results.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+        expect(results.find((r) => r.statusCode === 409)?.json().code).toBe(
+          "SAVED_PLACE_DUPLICATE",
+        );
+        expect((await add({ ...station, placeId: "osm:node/7" })).statusCode).toBe(409);
+        expect(await check("osm:node/10", refs)).toEqual([]);
+        expect(await check("wikidata:Q110716465")).toEqual([]);
+        expect(
+          (await send({ listId }, [{ ...station, placeId: "osm:node/10" }])).json().imported,
+        ).toBe(1);
+        expect(await check("osm:node/10", refs)).toEqual([listId]);
+        expect(await check(`gers:${ids.overture}`)).toEqual([listId]);
+        expect(
+          await check("overture:00000000-0000-4000-8000-000000000008", { osm: "node:8" }),
+        ).toEqual([listId]);
+        expect(
+          await check("overture:00000000-0000-4000-8000-000000000009", { osm: "node:9" }),
+        ).toEqual([]);
         const places = (
           await app.inject({ method: "GET", url: `/api/saved/lists/${listId}/places` })
         ).json().places;
@@ -143,7 +167,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           ...point,
           address: "High Street",
           placeId: "osm:node:42",
-          ids: { osm: "node:42", overture: "gers" },
+          ids: { osm: "node:42", overture: "00000000-0000-4000-8000-000000000001" },
           fieldContributors: { name: [{ sourceId: "blocked", name: "Provider" }] },
         };
         const { listId } = (
@@ -156,8 +180,53 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           payload: { ...restricted, placeId: "private:2", fieldContributors },
         });
         expect(result.json()).toMatchObject({ name: "", address: null, placeId: "private:2" });
+        const ids = Object.fromEntries(
+          [
+            "gtfs",
+            "nsr",
+            "entur",
+            "coops",
+            "pegel",
+            "ioc",
+            "ca-iwls",
+            "kartverket",
+            "oa",
+            "eva",
+            "openseamap-harbour",
+            "yelp",
+            "tripadvisor",
+            "instagram",
+            "facebook",
+            "wikidata",
+          ].map((scheme) => [scheme, scheme === "wikidata" ? "Q1" : "123"]),
+        );
+        expect(
+          (
+            await app.inject({
+              method: "POST",
+              url,
+              payload: { ...point, placeId: "private:3", ids },
+            })
+          ).statusCode,
+        ).toBe(400);
+        const secondary = await app.inject({
+          method: "POST",
+          url,
+          payload: {
+            ...point,
+            placeId: "osm:node/9",
+            address: "Provider address",
+            ids: { gtfs: "stop123" },
+          },
+        });
+        expect(secondary.json()).toMatchObject({ name: "", address: null, placeId: "osm:node/9" });
+        const patch = (payload: object) =>
+          app.inject({ method: "PATCH", url: `/api/saved/places/${result.json().id}`, payload });
+        expect((await patch({ name: "Restored" })).statusCode).toBe(400);
+        expect((await patch({ address: "Restored" })).statusCode).toBe(400);
+        expect((await patch({ note: "Mine" })).statusCode).toBe(200);
         const rows = (await app.inject({ method: "GET", url })).json().places;
-        expect(rows).toHaveLength(2);
+        expect(rows).toHaveLength(3);
         for (const row of rows)
           expect(row).toMatchObject({
             lat: 52,
