@@ -455,8 +455,6 @@ describe("reconcileExtensionState", () => {
       reason: "webPlatform",
       required: "9.0",
     });
-    // A job activating the extension, such as its update, is never held back.
-    expect(heldBackIncompatibility("overlay", "maps")).toBeNull();
     expect(reloadIntegrations).toHaveBeenCalledTimes(1);
   });
 

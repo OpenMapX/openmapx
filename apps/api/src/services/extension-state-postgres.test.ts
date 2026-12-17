@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { installedExtension, installedExtensionComponent } from "../db/installed-extension-schema";
 import { createMigratedPostgresContainer } from "../test/postgres-fixture";
@@ -17,7 +18,6 @@ import {
   extensionEnabled,
   installedExtensionManifests,
   installedExtensionRecord,
-  setExtensionEnabled,
 } from "./extension-state";
 
 const dbDescribe = process.env.OPENMAPX_RUN_DATABASE_TESTS === "1" ? describe : describe.skip;
@@ -44,12 +44,13 @@ dbDescribe("extension state", () => {
     if (!db) throw Error("no fixture");
     expect(await disabledIntegrationIds()).toEqual(new Set());
     expect(await extensionEnabled("acme")).toBe(true);
-    await db.transaction((tx) => setExtensionEnabled(tx, "acme", false));
+    await db
+      .update(installedExtension)
+      .set({ enabled: false })
+      .where(eq(installedExtension.id, "acme"));
     expect(await extensionEnabled("acme")).toBe(false);
     expect(await extensionEnabled("missing")).toBeNull();
     expect(await disabledIntegrationIds()).toEqual(new Set(["acme-places"]));
-    expect(await disabledIntegrationIds("acme")).toEqual(new Set());
-    expect(await disabledIntegrationIds("other")).toEqual(new Set(["acme-places"]));
   });
 
   it("reads the stored manifests of catalogue extensions, not of standalone integrations", async () => {

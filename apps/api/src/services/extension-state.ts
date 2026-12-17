@@ -1,9 +1,9 @@
 /**
- * Which extensions are installed and enabled, and which jobs are changing them.
+ * Which extensions are installed and enabled, and which host changes are pending.
  */
 import { join } from "node:path";
 import { findRepoRoot, services } from "@openmapx/core/server";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "../db";
 import { installedExtension, installedExtensionComponent } from "../db/installed-extension-schema";
 import { pendingErasureCount } from "../privacy/extension-subject-data";
@@ -24,10 +24,8 @@ export function serializeExtensionChecks<T>(run: () => Promise<T>): Promise<T> {
 }
 
 /** For the integration loader's resolver. Integration components of installed extensions whose `enabled` is false. */
-export async function disabledIntegrationIds(
-  activatingExtensionId?: string,
-): Promise<ReadonlySet<string>> {
-  return disabledExtensionIntegrationIds(db, activatingExtensionId);
+export async function disabledIntegrationIds(): Promise<ReadonlySet<string>> {
+  return disabledExtensionIntegrationIds(db);
 }
 
 /** Whether the extension is enabled; null when it is not installed. */
@@ -41,36 +39,6 @@ export async function extensionEnabled(
     .where(eq(installedExtension.id, id))
     .limit(1);
   return row ? row.enabled : null;
-}
-
-/** Hold enabled rows through agent admission only. A concurrent host disable
- * (including its offline SQL path) must wait until the agent has acquired its
- * leases, or win first and prevent us from initiating the operation. */
-export async function withExtensionAdmission<T>(
-  owners: string[],
-  admit: (allowed: boolean) => Promise<T>,
-): Promise<T> {
-  if (!owners.length) return admit(true);
-  const accepted = await db.transaction(async (tx) => {
-    const rows = await tx
-      .select({ id: installedExtension.id })
-      .from(installedExtension)
-      .where(and(inArray(installedExtension.id, owners), eq(installedExtension.enabled, true)))
-      .orderBy(installedExtension.id)
-      .for("share");
-    if (rows.length !== owners.length) return null;
-    return { value: await admit(true) };
-  });
-  // Looking up a prior receipt needs neither a pool connection nor row locks.
-  return accepted ? accepted.value : admit(false);
-}
-
-export async function setExtensionEnabled(
-  tx: DbTransaction,
-  id: string,
-  enabled: boolean,
-): Promise<void> {
-  await tx.update(installedExtension).set({ enabled }).where(eq(installedExtension.id, id));
 }
 
 /** The ids of every installed extension, standalone integrations included. */

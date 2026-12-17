@@ -416,13 +416,12 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       async (kind) => {
         const host = await import("../integration-host");
         const reload = host.reloadIntegrations;
-        vi.spyOn(host, "reloadIntegrations").mockImplementationOnce(
-          (context, owner, commit, prepare) =>
-            reload(context, owner, commit, async (generation) => {
-              if (!prepare) throw Error("Missing activation hook");
-              await prepare(generation);
-              throw Error("synthetic post-save failure");
-            }),
+        vi.spyOn(host, "reloadIntegrations").mockImplementationOnce((context, prepare) =>
+          reload(context, async (generation) => {
+            if (!prepare) throw Error("Missing activation hook");
+            await prepare(generation);
+            throw Error("synthetic post-save failure");
+          }),
         );
         if (kind === "credential") {
           const saved = await credential("PUT", (await credentials()).configurationRevision);

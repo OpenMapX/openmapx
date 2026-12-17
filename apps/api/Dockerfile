@@ -252,15 +252,7 @@ COPY packages/core/tsconfig.json ./packages/core/
 # whatever its uid; `node` is only the image's default. /app stays root-owned
 # and read-only to the process. A root API process was the difference between
 # "compromised service" and "compromised container" for every remaining mount.
-#
-# The API writes bind mounts the host creates for that user, and one named
-# volume, which Docker seeds with the owner and mode of this directory:
-# root-owned, world-writable and sticky, like /tmp, so the API's uid creates
-# its own 0700 directory inside (see private-volume-directory.ts). Only the
-# API mounts it.
-RUN mkdir -p /app/custom_integrations \
-      /var/lib/openmapx/erasure /var/lib/openmapx/runtime /app/infra/docker/.runtime-recovery && \
-    chmod 1777 /app/infra/docker/.runtime-recovery
+RUN mkdir -p /app/custom_integrations /var/lib/openmapx/erasure /var/lib/openmapx/runtime
 USER node
 
 WORKDIR /app/apps/api

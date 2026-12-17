@@ -16,11 +16,6 @@ import {
 import type { AdminJobProtocol } from "../admin-job-state";
 import type { JobContext } from "../job-runner";
 
-vi.mock("../extension-state", async (original) => ({
-  ...(await original<typeof import("../extension-state")>()),
-  withExtensionAdmission: (owners: string[], admit: (allowed: boolean) => Promise<unknown>) =>
-    admit(!owners.includes("maps")),
-}));
 vi.mock("../service-registry", () => ({
   getServiceRegistry: () => ({
     list: () => [

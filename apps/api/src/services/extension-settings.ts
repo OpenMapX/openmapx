@@ -8,7 +8,7 @@
 import { randomBytes } from "node:crypto";
 import { getProvidedCapabilityNames } from "@openmapx/core/api-contracts";
 import { services as coreServices } from "@openmapx/core/server";
-import { and, eq, inArray, or } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db } from "../db";
 import { type ExtensionSettingRow, extensionSetting, installedExtension } from "../db/schema";
 import { validateConfigBody } from "../utils/validate-config-body";
@@ -145,7 +145,7 @@ export function extensionSettingProblems(
         definition.type !== undefined &&
         definition.type !== "string"
       ) {
-        // Values are strings, and the agent validates saved values against the schema.
+        // Values are strings, and the host validates saved values against the schema.
         problems.push(
           `config "${entry.key}" sets "${component.key}" of ${label}, which is not a string field`,
         );
@@ -227,7 +227,7 @@ function configEntry(manifest: ExtensionManifest, key: string): ExtensionConfigE
   return entry;
 }
 
-/** Encrypts secret values for the job payload. Values of non-secret entries stay plain. */
+/** Seals secret settings before they are stored. */
 export function sealExtensionSettings(
   manifest: ExtensionManifest,
   values: Record<string, string>,
@@ -414,75 +414,19 @@ export async function stageExtensionSettings(
   return (manifest.config ?? []).map((entry) => entry.key).filter((key) => inserted.has(key));
 }
 
-/**
- * The rows an install job writes at its commit point, for its own reads before
- * then: the `supplied` values it holds back, and the stored plain value of an
- * entry that became secret, sealed, as the commit point's reconcile seals it.
- */
-export async function pendingExtensionSettingRows(
-  manifest: ExtensionManifest,
-  supplied: readonly ExtensionSettingValue[],
-  database: typeof db = db,
-): Promise<ExtensionSettingRow[]> {
-  const stored = new Map(
-    (await readExtensionSettingRows(manifest.id, database)).map((row) => [row.key, row]),
-  );
-  const now = new Date();
-  const rows: ExtensionSettingRow[] = [];
-  for (const value of supplied) {
-    const entry = configEntry(manifest, value.key);
-    if (value.value === "" && isOptionalConfigEntry(entry)) continue;
-    rows.push({
-      extensionId: manifest.id,
-      key: entry.key,
-      targets: entry.targets,
-      generated: false,
-      createdAt: stored.get(entry.key)?.createdAt ?? now,
-      updatedAt: now,
-      ...valueColumns(manifest.id, entry, value),
-    });
-  }
-  const suppliedKeys = new Set(supplied.map((value) => value.key));
-  for (const entry of manifest.config ?? []) {
-    const row = stored.get(entry.key);
-    if (suppliedKeys.has(entry.key) || entry.secret !== true || !row?.value) continue;
-    rows.push({
-      ...row,
-      targets: entry.targets,
-      ...valueColumns(manifest.id, entry, { key: entry.key, value: row.value }),
-    });
-  }
-  return rows;
-}
-
-/**
- * Deletes the extension's rows of `keys` (every row when omitted). With
- * `keepGeneratedExcept`, the rule for a failed update: a generated row stays
- * unless its key is one of those, the keys the installed version declares.
- * The installed version never reads a key it does not declare, and a later
- * attempt of the update finds the same value for the data its services set up
- * with it, as the volumes they made are removed with the update's rollback.
- */
 export async function deleteExtensionSettings(
   tx: Pick<Transaction, "delete">,
   extensionId: string,
   keys?: readonly string[],
-  options: { keepGeneratedExcept?: readonly string[] } = {},
 ): Promise<void> {
   if (keys?.length === 0) return;
-  const declared = options.keepGeneratedExcept;
+
   await tx
     .delete(extensionSetting)
     .where(
       and(
         eq(extensionSetting.extensionId, extensionId),
         keys ? inArray(extensionSetting.key, [...keys]) : undefined,
-        declared
-          ? or(
-              eq(extensionSetting.generated, false),
-              declared.length > 0 ? inArray(extensionSetting.key, [...declared]) : undefined,
-            )
-          : undefined,
       ),
     );
 }
