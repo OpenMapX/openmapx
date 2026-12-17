@@ -55,6 +55,7 @@
   "apps/api/src/services/__tests__/crash-points/scenarios/agent-restart-during-helper.test.ts": 108,
   "apps/api/src/services/__tests__/crash-points/scenarios/concurrent-admission.test.ts": 30,
   "apps/api/src/services/__tests__/crash-points/scenarios/data-job-blocks-update.test.ts": 254,
+  "apps/api/src/services/__tests__/crash-points/scenarios/extension-backup.test.ts": 35,
   "apps/api/src/services/__tests__/crash-points/scenarios/fence-released-after-update.test.ts": 193,
   "apps/api/src/services/__tests__/crash-points/scenarios/helper-killed.test.ts": 131,
   "apps/api/src/services/__tests__/crash-points/scenarios/lost-fence-prepare-reply.test.ts": 113,

@@ -134,6 +134,7 @@
     "apps/api/src/services/__tests__/crash-points/scenarios/cli-during-helper.test.ts",
     "apps/api/src/services/__tests__/crash-points/scenarios/concurrent-admission.test.ts",
     "apps/api/src/services/__tests__/crash-points/scenarios/data-job-blocks-update.test.ts",
+    "apps/api/src/services/__tests__/crash-points/scenarios/extension-backup.test.ts",
     "apps/api/src/services/__tests__/crash-points/scenarios/fence-released-after-update.test.ts",
     "apps/api/src/services/__tests__/crash-points/scenarios/helper-killed.test.ts",
     "apps/api/src/services/__tests__/crash-points/scenarios/lost-fence-prepare-reply.test.ts",
