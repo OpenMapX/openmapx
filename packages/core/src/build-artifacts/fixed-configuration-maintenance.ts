@@ -4,10 +4,6 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { COMPONENT_ID_PATTERN } from "../component-id";
 import {
-  type ConfigurationHandoffIntent,
-  configurationHandoffIntentSchema,
-} from "../ops/configuration-handoff-records";
-import {
   type ConfigurationMaintenancePrepare,
   type ConfigurationMaintenanceStep,
   configurationMaintenanceEffectFingerprint,
@@ -63,9 +59,7 @@ export const fixedConfigurationMaintenancePlanSchema = z.strictObject({
   sourceAuthorityRevision: z.string().min(1).max(128),
   previewDigest: digest,
   coordinatorImage: coordinatorImageSchema.optional(),
-  handoff: configurationHandoffIntentSchema.optional(),
   release: configurationReleaseSnapshotSchema.optional(),
-  nestedHandoff: z.lazy(() => controlChildReservationSchema).optional(),
   serviceIds: ids,
   planDigest: digest,
   hardlinkPlan: generationHardlinksPlanSchema,
@@ -82,7 +76,7 @@ export type FixedConfigurationMaintenancePlan = z.infer<
 type GenerationOperation = Extract<
   OpsOperation,
   {
-    kind: "stack.render" | "serviceSelection.apply" | "vault.apply";
+    kind: "stack.render" | "serviceSelection.apply";
   }
 >;
 /** The fixed execution address of the child `phase`/`ordinal` under the operation key `root`. */
@@ -137,7 +131,6 @@ type FixedConfigurationMaintenanceInput = {
   serviceIds: readonly string[];
   recreateServiceIds: readonly string[];
   coordinatorImage?: z.infer<typeof coordinatorImageSchema>;
-  handoff?: ConfigurationHandoffIntent;
   release?: ConfigurationReleaseSnapshot;
 };
 /** Whether the prepare, its parent and, when given, the generation operation disagree. */
@@ -153,7 +146,7 @@ function bindingConflict(
     prepare.principal !== "api" ||
     prepare.operationFingerprint !== opsOperationFingerprint(operation) ||
     (apply !== undefined &&
-      (!["stack.render", "serviceSelection.apply", "vault.apply"].includes(apply.kind) ||
+      (!["stack.render", "serviceSelection.apply"].includes(apply.kind) ||
         !("revisionId" in apply) ||
         !("expectedCurrentRevisionId" in apply) ||
         !("expectedSourceRevision" in apply) ||
@@ -301,7 +294,6 @@ export function buildFixedConfigurationMaintenancePlan(
   input: FixedConfigurationMaintenanceInput,
 ): FixedConfigurationMaintenancePlan {
   if (input.release) {
-    if (input.handoff) throw Error("Fixed checked release handoff conflict");
     return buildFixedReleaseMaintenancePlan({ ...input, release: input.release });
   }
   if (!input.apply) throw Error("Fixed maintenance candidate binding conflict");
@@ -314,13 +306,6 @@ export function buildFixedConfigurationMaintenancePlan(
   if (bindingConflict(prepare, operation, parent, apply))
     throw Error("Fixed maintenance candidate binding conflict");
   const recreates = [...new Set(input.recreateServiceIds)].sort();
-  const handoff = input.handoff ? configurationHandoffIntentSchema.parse(input.handoff) : undefined;
-  if (
-    handoff &&
-    (operation.followUp !== "platform-apply" ||
-      handoff.serviceIds.some((id) => !serviceIds.includes(id) || recreates.includes(id)))
-  )
-    throw Error("Fixed protected handoff scope conflict");
   const coordinatorImage = input.coordinatorImage
     ? coordinatorImageSchema.parse(input.coordinatorImage)
     : undefined;
@@ -364,18 +349,6 @@ export function buildFixedConfigurationMaintenancePlan(
       },
       prerequisites: [intents.length - 1],
     });
-  if (handoff)
-    intents.push({
-      phase: "maintenance-handoff",
-      operation: {
-        ...handoff,
-        kind: "configurationHandoff.prepare",
-        maintenanceId: operation.maintenanceId,
-        candidateId: operation.candidateId,
-        expectedCurrentRevisionId: operation.revisionId,
-      },
-      prerequisites: [intents.length - 1],
-    });
   if (intents.length > 32) throw Error("Fixed maintenance effect capacity exceeded");
   const { kind: _kind, ...binding } = operation;
   const planDigest = createHash("sha256")
@@ -386,7 +359,6 @@ export function buildFixedConfigurationMaintenancePlan(
         binding,
         serviceIds,
         ...(coordinatorImage ? { coordinatorImage } : {}),
-        ...(handoff ? { handoff } : {}),
         steps: intents.map((step, ordinal) => ({ ...step, ordinal, serviceIds })),
       }),
     )
@@ -447,29 +419,6 @@ export function buildFixedConfigurationMaintenancePlan(
       ...dmPrepare,
     }),
   });
-  const handoffStep = steps.find((step) => step.phase === "maintenance-handoff");
-  const nestedHandoff =
-    handoff && handoffStep
-      ? {
-          version: 1 as const,
-          phase: "configuration-handoff" as const,
-          ordinal: 0,
-          kind: "configuration-helper",
-          recipient: "configuration-helper" as const,
-          serviceIds: handoff.serviceIds,
-          execution: fixedChildAddress(
-            handoffStep.operationKey,
-            "configuration-handoff",
-            0,
-            "host-cli",
-          ),
-          operationFingerprint: controlDigest({
-            kind: "configuration-helper",
-            handoffId: handoff.handoffId,
-            intentDigest: controlDigest(handoffStep.operation),
-          }),
-        }
-      : undefined;
   return freeze(
     fixedConfigurationMaintenancePlanSchema.parse({
       version: 1,
@@ -480,7 +429,6 @@ export function buildFixedConfigurationMaintenancePlan(
       sourceAuthorityRevision: input.sourceAuthorityRevision,
       previewDigest: input.previewDigest,
       ...(coordinatorImage ? { coordinatorImage } : {}),
-      ...(handoff ? { handoff, nestedHandoff } : {}),
       serviceIds,
       planDigest,
       hardlinkPlan,
@@ -498,8 +446,7 @@ export function assertFixedConfigurationMaintenancePlan(
   const plan = fixedConfigurationMaintenancePlanSchema.parse(value),
     first = plan.steps[0];
   if (plan.release) {
-    if (first?.phase !== "release-handoff" || plan.handoff)
-      throw Error("Fixed maintenance graph changed");
+    if (first?.phase !== "release-handoff") throw Error("Fixed maintenance graph changed");
     const rebuilt = buildFixedConfigurationMaintenancePlan({
       prepare: plan.prepare,
       operation: plan.operation,
@@ -530,7 +477,6 @@ export function assertFixedConfigurationMaintenancePlan(
     sourceAuthorityRevision: plan.sourceAuthorityRevision,
     previewDigest: plan.previewDigest,
     ...(plan.coordinatorImage ? { coordinatorImage: plan.coordinatorImage } : {}),
-    ...(plan.handoff ? { handoff: plan.handoff } : {}),
     hardlinkPlan: plan.hardlinkPlan,
     serviceIds: plan.serviceIds,
     recreateServiceIds,

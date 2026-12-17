@@ -142,7 +142,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
                         if (typeof value !== "string" || !value.startsWith("{")) return false;
                         try {
                           const v = JSON.parse(value);
-                          return v.phase === "rows_saved" && Array.isArray(v.rowVersions);
+                          return v.phase === "rows_saved" && typeof v.candidateId === "string";
                         } catch {
                           return false;
                         }
@@ -647,7 +647,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
               point === "candidate unlink"
                 ? readFileSync(join(host.root, "coordinator-retirement-unlinked"))
                 : readFileSync(path),
-            decision = JSON.stringify(candidate.rowVersions),
             inspected = inspectPreparedConfigurationRecord(
               JSON.parse(bytes.toString("utf8")),
             ).record;
@@ -713,11 +712,14 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           expect(row.status).toBe("succeeded");
           expect((row.protocol as { execution: { version: number } }).execution.version).toBe(2);
           if (point === "decision")
-            expect(
-              JSON.stringify(
-                (row.protocol as { candidate?: { rowVersions?: unknown } }).candidate?.rowVersions,
-              ),
-            ).toBe(decision);
+            expect(row.protocol).toMatchObject({
+              candidate: {
+                candidateId: inspected.candidateId,
+                revisionId: candidate.revisionId,
+                sealedOperationKey: inspected.operationKey,
+                phase: "generation_applied",
+              },
+            });
           expect(posts.get("configurationMaintenance.prepare")).toBe(1);
           expect(posts.get("configurationMaintenance.apply")).toBe(1);
           expect(posts.get("configurationMaintenance.settle")).toBe(1);

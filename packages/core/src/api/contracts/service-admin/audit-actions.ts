@@ -126,10 +126,12 @@ export const AUDIT_ACTIONS = {
 export type AuditAction = keyof typeof AUDIT_ACTIONS;
 /** Existing rows remain searchable after the last writer has retired.
  * Pin clearing moved to the checkout. The API always refuses that request.
- * Service, transit and managed Dawarich credentials are set on the host. */
+ * Deployment settings and service credentials are managed on the host. */
 export const HISTORICAL_AUDIT_ACTIONS = [
+  "compose.render",
   "dawarich.oidc_secret.rotate",
   "dawarich.provision",
+  "platform.configuration.save",
   "release.clear",
   "service.credential.delete",
   "service.credential.set",

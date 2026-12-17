@@ -139,7 +139,7 @@ async function main(): Promise<void> {
         `Kept ${foreignRows.length} job journal row(s) that another release recorded in a form this release cannot read; ${recovery} need recovery. Callers asking for them are told so\n`,
       );
     }
-    // After the configuration helper replaces it, this agent starts before
+    // After replacement, this agent may start before
     // anything has rendered with its code, so the state directories it opens
     // may not exist yet.
     await services.withConfigurationGenerationWriter(paths.infraDir, async () => {

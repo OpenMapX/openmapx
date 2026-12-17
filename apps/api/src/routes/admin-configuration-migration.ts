@@ -7,7 +7,6 @@ import { RateLimiter } from "../utils/rate-limit";
 import { getAdminSession, requireAdmin } from "../utils/require-admin";
 import { declareRouteAuth } from "../utils/route-auth";
 import { createAdminRouteRegistrar } from "./admin-contract";
-import { adminReauthNonce } from "./admin-reauthentication";
 
 const register = createAdminRouteRegistrar(configurationMigrationOperations, {
   tag: "integration-admin",
@@ -79,22 +78,6 @@ export async function adminConfigurationMigrationRoute(app: FastifyInstance) {
           previewId: request.body.previewId,
           fingerprint: request.body.fingerprint,
           kind: "migration",
-          ...(request.body.platformAuthorization
-            ? {
-                platformAuthorization: {
-                  confirmations: request.body.platformAuthorization.confirmations,
-                  ...(request.body.platformAuthorization.proofToken
-                    ? {
-                        proof: {
-                          challengeId: request.body.platformAuthorization.proofToken,
-                          sessionId: actor.session.id,
-                          nonce: adminReauthNonce(request.headers.cookie) ?? Buffer.alloc(0),
-                        },
-                      }
-                    : {}),
-                },
-              }
-            : {}),
         });
       } catch {
         return reply.code(503).send({

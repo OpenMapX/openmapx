@@ -6,7 +6,7 @@ impacts: [breaking, migration, operator-action]
 
 Every claim a writer makes on a service before changing its containers now
 lives in one file, `infra/docker/state/leases/leases.json`. The host CLI, the
-operations agent, its fixed CLI children, the configuration helper and Data
+operations agent, its fixed CLI children, the release helper and Data
 Manager write the file under its lock. The shared lease directory on `/data` is
 gone.
 

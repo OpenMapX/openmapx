@@ -5,13 +5,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../db", () => ({ db: {} }));
 
-const {
-  PLATFORM_CONFIGURATION_SETTING,
-  SECRET_SETTING_KEYS,
-  SETTING_DEFS,
-  STORED_SETTING_KEYS,
-  settingEnvName,
-} = await import("../setting-defs");
+const { SECRET_SETTING_KEYS, SETTING_DEFS, STORED_SETTING_KEYS, settingEnvName } = await import(
+  "../setting-defs"
+);
 const { assertSettingsEnvironment, resolveSettingValues, settingEnvVar } = await import(
   "../settings"
 );
@@ -35,7 +31,6 @@ describe("setting keys", () => {
   it("are dotted lowerCamel segments", () => {
     for (const def of SETTING_DEFS)
       expect(def.key).toMatch(/^[a-z][a-zA-Z0-9]*(?:\.[a-z][a-zA-Z0-9]*)+$/);
-    expect(PLATFORM_CONFIGURATION_SETTING).toMatch(/^[a-z][a-zA-Z0-9]*(?:\.[a-z][a-zA-Z0-9]*)+$/);
     expect(new Set(SETTING_DEFS.map((def) => def.key)).size).toBe(SETTING_DEFS.length);
   });
 
@@ -48,7 +43,6 @@ describe("setting keys", () => {
   });
 
   it("split stored and secret keys for the table constraints", () => {
-    expect(STORED_SETTING_KEYS).toContain(PLATFORM_CONFIGURATION_SETTING);
     expect(STORED_SETTING_KEYS).not.toContain("retention.backupDays");
     expect(STORED_SETTING_KEYS.some((key) => SECRET_SETTING_KEYS.includes(key))).toBe(false);
   });

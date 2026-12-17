@@ -67,7 +67,7 @@ To build engine data, prefer [explicit builds](./preparing-data.md#building-prep
 
 ## Configuring a service
 
-Set service options on the host. Open the service and choose **Configuration** to see each current value, where it comes from and the variable that sets it. Add that variable to `infra/docker/.env`, for example `SERVICE_VALHALLA_BUILD_ELEVATION=false`. A host value takes priority over a value stored in the database, such as one brought in by [configuration transfer](../administration/integrations-administration.md#portable-configuration-and-protected-credentials), and over the manifest default. Review any import or rebuild requirements before changing engine settings.
+Set service options on the host. Open the service and choose **Configuration** to see each current value, where it comes from and the variable that sets it. Add that variable to `infra/docker/.env`, for example `SERVICE_VALHALLA_BUILD_ELEVATION=false`. A host value overrides the manifest default. [Configuration transfer](../administration/integrations-administration.md#portable-configuration-and-protected-credentials) excludes service settings. Review any import or rebuild requirements before changing engine settings.
 
 Under **Credentials**, find the variable for each service secret. Run `chmod 600 infra/docker/.env` before putting service credentials in that file. Write each credential as a plain `NAME=value` line and never reference it from another variable because Compose could expand it into other services’ environments. OpenMapX refuses to render a file containing service secrets if other users can read it. The renderer mounts the value as a file and sets `<KEY>_FILE` for the service. Admin never displays the value. To rotate or remove a secret, replace or remove its variable and run `openmapx services update <id>`. This pulls the image and recreates the container even when only a mounted file changed. Keep a protected copy of any keys needed for recovery. Follow [Dawarich's instructions](../guides/dawarich.md) for shared secrets. Manage credentials owned by an extension in its settings. Check [transit feed credentials](./preparing-data.md#transit-schedule-sources) separately.
 
@@ -79,9 +79,9 @@ Set optional limits from 16 to 1,048,576 MiB and 0.125 to 256 CPU cores for buil
 
 ## Rendering the stack
 
-**System → Deployment → Compose and host recovery** previews the generated configuration. **Generate configuration** commits the reviewed revision and applies prepared hardlinks without restarting containers. If links fail after the configuration is committed, check **Activity** and complete the link operation with Data Manager running before starting consumers.
+From the instance directory, run `openmapx compose render` to write a configuration under `infra/docker/state/ops-agent/configuration/`. The `current` pointer selects the Compose file, service settings and hardlink plan. Never edit generated YAML. Rendering leaves running containers alone.
 
-`openmapx compose render` writes a configuration under `infra/docker/state/ops-agent/configuration/`. The `current` pointer selects the Compose file, service settings and hardlink plan. The CLI preserves settings and credentials from the last published configuration. It cannot retrieve an unpublished database edit. Never edit generated YAML.
+Run `openmapx system converge` to recreate running services that differ from the applied configuration. If data links fail after the configuration is committed, check `openmapx control status` and make sure Data Manager is running before retrying. Complete the link operation before starting consumers.
 
 To start the whole selection, run `openmapx compose up` on the host. This can recreate containers whose configuration changed. Check `openmapx services status` afterwards. To stop the stack, use `openmapx compose down`. Avoid `--volumes` unless you intend to destroy persistent data.
 

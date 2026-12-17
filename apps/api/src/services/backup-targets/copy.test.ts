@@ -416,47 +416,7 @@ describe("handleBackupCopyJob", () => {
     );
   });
 
-  describe("during a configuration handoff", () => {
-    beforeEach(() => {
-      state.activeJobs = [{ type: "platform.apply", payload: {} }];
-    });
-
-    it("fails with interrupted by handoff when the stream answers 503", async () => {
-      state.readStatus = 503;
-      await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(
-        /^interrupted by handoff$/,
-      );
-      expect(target().calls()).not.toContain(`put ${ID}.b1.omxbackup.json`);
-    });
-
-    it("fails with interrupted by handoff when the stream is cut", async () => {
-      agentStreamEndsEarly(100);
-      state.cut = true;
-      await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(
-        /^interrupted by handoff$/,
-      );
-      expect(target().calls()).toContain(`delete ${ID}.b1.omxbackup.age`);
-    });
-
-    it("fails with interrupted by handoff when the stream ends early", async () => {
-      agentStreamEndsEarly(100);
-      await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(
-        /^interrupted by handoff$/,
-      );
-    });
-
-    it("keeps an upload failure that is not the stream's", async () => {
-      target().failing("put", new Error("Access denied"));
-      await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(/^Access denied$/);
-    });
-
-    it("keeps another status of the stream route", async () => {
-      state.readStatus = 410;
-      await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(/status 410/);
-    });
-  });
-
-  it("keeps the transport error of a stream cut without a handoff, so it counts", async () => {
+  it("keeps the transport error of a stream cut without an update, so it counts", async () => {
     agentStreamEndsEarly(100);
     state.cut = true;
     await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(/^other side closed$/);

@@ -1,7 +1,6 @@
 /** Canonical existing configuration effect inputs, shared by request and
  * maintenance receipt schemas. Contains no result schema/runtime policy. */
 import { z } from "zod";
-import { configurationHandoffPrepareOperationSchema } from "./configuration-handoff-records";
 import {
   configurationGenerationRevisionSchema,
   serviceIdSchema,
@@ -69,15 +68,6 @@ export const serviceSelectionApplyOperationSchema = z.strictObject({
   payloadDigest: z.string().regex(/^[a-f0-9]{64}$/),
   expectedCurrentRevisionId: configurationGenerationRevisionSchema.nullable(),
 });
-export const vaultApplyOperationSchema = z.strictObject({
-  kind: z.literal("vault.apply"),
-  ...configurationCondition,
-  serviceId: serviceIdSchema,
-  revisionId: stableIdSchema,
-  // The payload travels beside the operation in the request; this binds it.
-  payloadDigest: z.string().regex(/^[a-f0-9]{64}$/),
-  expectedCurrentRevisionId: configurationGenerationRevisionSchema.nullable(),
-});
 /** The release maintenance's one step: the agent launches the candidate's
  * release helper, which applies the release and reports its outcome. */
 export const releaseHelperOperationSchema = z.strictObject({
@@ -97,7 +87,5 @@ export const configurationMaintenanceEffectOperationSchema = z.discriminatedUnio
   serviceRecreateOperationSchema,
   serviceRecreateIsolatedOperationSchema,
   serviceSelectionApplyOperationSchema,
-  vaultApplyOperationSchema,
-  configurationHandoffPrepareOperationSchema,
   releaseHelperOperationSchema,
 ]);

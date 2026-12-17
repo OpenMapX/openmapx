@@ -10,7 +10,6 @@ export const ADMIN_REAUTH_PURPOSES = [
   "user.invitation.send",
   "credential.export",
   "credential.import",
-  "platform.domain.apply",
   "privacy.export",
 ] as const;
 export const adminReauthPurposeSchema = z.enum(ADMIN_REAUTH_PURPOSES);
@@ -27,12 +26,6 @@ const validateIntent = (
   v: { purpose: AdminReauthPurpose; targetId: string; intentFingerprint?: string },
   ctx: z.RefinementCtx,
 ) => {
-  if (
-    v.purpose === "platform.domain.apply" &&
-    (!/^[a-f0-9]{64}$/.test(v.targetId) ||
-      (v.intentFingerprint !== undefined && v.intentFingerprint !== v.targetId))
-  )
-    ctx.addIssue({ code: "custom", message: "Invalid domain preview reference" });
   if (v.purpose === "credential.import" && !v.intentFingerprint)
     ctx.addIssue({ code: "custom", message: "A checked mutation intent is required" });
 };

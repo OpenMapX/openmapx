@@ -1,4 +1,3 @@
-import type { ConfigurationSourcesInspection } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { resolveIntegrationConfigWithSourcesStrict } from "../integration-config";
 import type { AdministrativeConfigurationReadContext } from "./administrative-configuration-writer";
@@ -11,7 +10,6 @@ import {
   projectFieldOwnership,
 } from "./configuration-ownership-view";
 import { encrypt, secretAad } from "./secrets";
-import { resolveServiceConfigWithSourcesStrict } from "./service-config-resolver";
 
 function fieldDefinition(schema: Record<string, unknown> | undefined, key: string) {
   const fields = (schema?.properties ?? schema ?? {}) as Record<string, Record<string, unknown>>;
@@ -20,7 +18,6 @@ function fieldDefinition(schema: Record<string, unknown> | undefined, key: strin
 export async function mergeOverlay(
   context: AdministrativeConfigurationReadContext,
   overlay: Overlay,
-  source?: ConfigurationSourcesInspection,
 ) {
   const rows = {
     services: context.services,
@@ -55,33 +52,18 @@ export async function mergeOverlay(
       rows.integrationBindingSnapshot[change.integrationId] = bindings;
       continue;
     }
-    if (change.kind === "platform" || change.kind === "selection") continue;
-    const service =
-      "serviceId" in change
-        ? context.services.find((service) => service.manifest.id === change.serviceId)
-        : undefined;
+    if (change.kind === "selection") continue;
     const integration =
       "integrationId" in change
         ? context.integrations.find((integration) => integration.id === change.integrationId)
         : undefined;
-    const manifest = service?.manifest ?? integration?.manifest;
+    const manifest = integration?.manifest;
     if (!manifest) throw Error("Unknown configuration target");
-    const resolved = service
-      ? await resolveServiceConfigWithSourcesStrict(
-          {
-            id: service.manifest.id,
-            configSchema: service.manifest.configSchema,
-            containerEnv: service.manifest.container.environment,
-            containerMemory: service.manifest.container.memory,
-            isBuiltIn: service.isBuiltIn,
-          },
-          context,
-        )
-      : await resolveIntegrationConfigWithSourcesStrict(
-          guaranteed(integration, "integration").manifest,
-          guaranteed(integration, "integration").directory,
-          context,
-        );
+    const resolved = await resolveIntegrationConfigWithSourcesStrict(
+      guaranteed(integration, "integration").manifest,
+      guaranteed(integration, "integration").directory,
+      context,
+    );
     if (
       change.kind === "integration-secret" &&
       change.expectedRevision &&
@@ -102,37 +84,15 @@ export async function mergeOverlay(
         "key" in change !== (definition["x-openmapx-secret"] === true)
       )
         throw Error("Undeclared or immutable configuration field");
-      const host =
-        service &&
-        source?.services
-          .find((item) => item.serviceId === service.manifest.id)
-          ?.fields.find((field) => field.key === key);
-      if (host?.source === "host" || ["env", "config.json"].includes(resolved[key]?.source ?? ""))
+      if (["env", "config.json"].includes(resolved[key]?.source ?? ""))
         throw new ConfigurationSourceOwned(
           projectFieldOwnership({
-            source:
-              host?.source === "host" ? "env" : guaranteed(resolved[key], "field source").source,
+            source: guaranteed(resolved[key], "field source").source,
             secret: "key" in change,
-            envVar: host?.envVar,
           }),
         );
     }
-    if (change.kind === "service-config") {
-      let row = rows.serviceRows.find((row) => row.serviceId === change.serviceId);
-      if (!row) {
-        row = {
-          serviceId: change.serviceId,
-          config: {},
-          createdAt: now,
-          updatedAt: now,
-          ownerExtensionId: null,
-          schemaVersion: 1,
-        };
-        rows.serviceRows.push(row);
-      }
-      row.config = { ...row.config, ...change.set };
-      for (const key of change.unset) delete row.config[key];
-    } else if (change.kind === "integration-config") {
+    if (change.kind === "integration-config") {
       let row = rows.integrationRows.find((row) => row.integrationId === change.integrationId);
       if (!row) {
         row = {

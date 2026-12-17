@@ -9,10 +9,7 @@ const inventory = [
   ["listAdminProviderHealth", "GET", "/providers"],
   ["getAdminProviderHealth", "GET", "/providers/{id}"],
   ["resetAdminProviderHealth", "POST", "/providers/{id}/reset"],
-  ["renderAdminComposeConfiguration", "POST", "/compose/render"],
   ["getAdminPlatformConfiguration", "GET", "/platform/configuration"],
-  ["previewAdminPlatformConfiguration", "POST", "/platform/configuration/preview"],
-  ["applyAdminPlatformConfiguration", "POST", "/platform/configuration/apply"],
   ["getAdminSettings", "GET", "/settings"],
   ["updateAdminSettings", "PATCH", "/settings"],
   ["sendAdminTestEmail", "POST", "/settings/test-email"],
@@ -43,14 +40,13 @@ const inventory = [
   ["downloadAdminServiceBackup", "GET", "/services/backups/{name}/download"],
   ["downloadAdminDiagnosticsReport", "GET", "/system/diagnostics/{jobId}/report"],
   ["getAdminDeployment", "GET", "/deployment"],
-  ["getAdminComposePreview", "GET", "/compose/preview"],
   ["listAdminOperations", "GET", "/operations"],
   ["previewAdminOperation", "POST", "/operations/{id}/preview"],
   ["runAdminOperation", "POST", "/operations/{id}/run"],
   ["getAdminSharedMobility", "GET", "/shared-mobility"],
 ] as const;
 
-it("collects exactly 43 actual service producers with complete statuses, media, headers and auth", async () => {
+it("collects exactly 39 actual service producers with complete statuses, media, headers and auth", async () => {
   const network = vi.spyOn(globalThis, "fetch").mockRejectedValue(Error("Network denied"));
   try {
     const document = JSON.parse(await generateDocument());
@@ -58,7 +54,7 @@ it("collects exactly 43 actual service producers with complete statuses, media, 
       .flatMap((item) => Object.values(item as object))
       .filter((value) => (value as { tags?: string[] }).tags?.includes("service-admin"));
     expect(document.paths["/api/admin/services/backups/{name}/restore"]).toBeUndefined();
-    expect(tagged).toHaveLength(43);
+    expect(tagged).toHaveLength(39);
     expect(Object.keys(serviceAdminOperations).sort()).toEqual(inventory.map(([id]) => id).sort());
     for (const [id, method, path] of inventory) {
       const contract = serviceAdminOperations[id];
@@ -80,7 +76,7 @@ it("collects exactly 43 actual service producers with complete statuses, media, 
       }
       expect(actual.responses["429"].headers).toHaveProperty("retry-after");
     }
-    for (const path of ["/services/{id}/logs", "/compose/render"]) {
+    for (const path of ["/services/{id}/logs"]) {
       const actual = document.paths[`/api/admin${path}`][path.endsWith("logs") ? "get" : "post"];
       expect(actual.parameters).toContainEqual(
         expect.objectContaining({ in: "header", name: "idempotency-key", required: true }),
@@ -88,7 +84,15 @@ it("collects exactly 43 actual service producers with complete statuses, media, 
     }
     // The host exports and imports prepared data.
     expect(document.paths["/api/admin/artifact-transfers"]).toBeUndefined();
-    for (const path of ["/compose/up", "/compose/down", "/services/images/pull"])
+    for (const path of [
+      "/compose/render",
+      "/compose/preview",
+      "/platform/configuration/preview",
+      "/platform/configuration/apply",
+      "/compose/up",
+      "/compose/down",
+      "/services/images/pull",
+    ])
       expect(document.paths[`/api/admin${path}`]).toBeUndefined();
     // The host creates, deletes, verifies and prunes local backups.
     expect(document.paths["/api/admin/services/backups"]).not.toHaveProperty("post");

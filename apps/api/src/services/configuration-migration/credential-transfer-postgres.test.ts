@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { itemAt } from "@openmapx/core/item-at";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -13,7 +12,7 @@ vi.mock("../../db", () => ({
   },
 }));
 
-import { adminJob, configurationMigrationPreview, user } from "../../db/schema";
+import { configurationMigrationPreview, user } from "../../db/schema";
 import {
   assertRetainedMigrationStage,
   consumeMigrationStage,
@@ -99,14 +98,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           kind: stage.kind,
         }),
       ).rejects.toThrow();
-      const jobId = randomUUID();
-      await state.fixture.db.insert(adminJob).values({
-        id: jobId,
-        type: "credential.import",
-        status: "running",
-        createdByUserId: "migration-admin",
-      });
-      await state.fixture.db.transaction((tx) => consumeMigrationStage(next, jobId, tx));
+      await state.fixture.db.transaction((tx) => consumeMigrationStage(next, tx));
       await expect(
         readMigrationStage({
           actorId: next.actorId,
@@ -122,16 +114,9 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         kind: "migration",
         value: { settings: { "legal.hosting.locations": "synthetic" } },
       });
-      const jobId = randomUUID();
-      await state.fixture.db.insert(adminJob).values({
-        id: jobId,
-        type: "configuration.migration.apply",
-        status: "running",
-        createdByUserId: "migration-admin",
-      });
       await expect(
         state.fixture.db.transaction(async (tx) => {
-          await consumeMigrationStage(stage, jobId, tx);
+          await consumeMigrationStage(stage, tx);
           throw Error("synthetic transaction failure");
         }),
       ).rejects.toThrow("synthetic transaction failure");
@@ -146,7 +131,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         ).value,
       ).toEqual(stage.value);
     });
-    it("expires unused ciphertext while retaining an admitted or unknown owner until proven discard", async () => {
+    it("expires only unused ciphertext past its deadline", async () => {
       const active = await retainMigrationStage({
           actorId: "migration-admin",
           kind: "credentials",
@@ -156,59 +141,17 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           actorId: "migration-admin",
           kind: "credentials",
           value: { syntheticSecret: "unused" },
-        }),
-        jobId = randomUUID();
+        });
       const now = Date.now();
-      for (const id of [active.previewId, unused.previewId])
-        await state.fixture.db
-          .update(configurationMigrationPreview)
-          .set({
-            createdAt: new Date(now - 1200000),
-            expiresAt: new Date(now - 600000),
-          })
-          .where(eq(configurationMigrationPreview.id, id));
-      await state.fixture.db.insert(adminJob).values({
-        id: jobId,
-        type: "credential.import",
-        status: "running",
-        createdByUserId: "migration-admin",
-        protocol: {
-          candidate: { phase: "candidate_prepared" },
-          handler: { _migrationStage: { id: active.previewId } },
-        },
-      });
-      expect((await pruneMigrationStages()).map((r) => r.id)).toContain(unused.previewId);
-      expect(
-        (await state.fixture.db.select().from(configurationMigrationPreview)).some(
-          (r) => r.id === active.previewId,
-        ),
-      ).toBe(true);
       await state.fixture.db
-        .update(adminJob)
+        .update(configurationMigrationPreview)
         .set({
-          status: "failed",
-          finishedAt: new Date(),
-          // The rows were saved and the apply has not concluded.
-          protocol: {
-            candidate: { phase: "rows_saved" },
-            handler: { _migrationStage: { id: active.previewId } },
-          },
+          createdAt: new Date(now - 1200000),
+          expiresAt: new Date(now - 600000),
         })
-        .where(eq(adminJob.id, jobId));
-      await pruneMigrationStages();
-      expect(
-        (await state.fixture.db.select().from(configurationMigrationPreview)).some(
-          (r) => r.id === active.previewId,
-        ),
-      ).toBe(true);
-      await state.fixture.db
-        .update(adminJob)
-        .set({
-          // The candidate was given up: the job carries none any more.
-          protocol: { handler: { _migrationStage: { id: active.previewId } } },
-        })
-        .where(eq(adminJob.id, jobId));
-      expect((await pruneMigrationStages()).map((r) => r.id)).toContain(active.previewId);
+        .where(eq(configurationMigrationPreview.id, unused.previewId));
+      expect((await pruneMigrationStages()).map((r) => r.id)).toEqual([unused.previewId]);
+      expect((await readMigrationStage(active)).value).toEqual(active.value);
     });
   },
 );

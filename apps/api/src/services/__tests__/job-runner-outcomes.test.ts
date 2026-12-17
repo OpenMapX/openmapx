@@ -184,14 +184,14 @@ it("publishes unknown observation without a terminal event and retains the origi
     operationKey: "opk1_abcdefghijklmnop",
     operationId: "job1_abcdefghijklmnop",
   };
-  jobRunner.register("compose.render", async () => {
+  jobRunner.register("service.apply", async () => {
     throw new OpsObservationPending(identity, "transport");
   });
   const events: Array<{ status?: string }> = [];
   const stop = jobEventBus.subscribe(jobId, ({ event }) => {
     if (event.type === "status") events.push(event);
   });
-  await run("compose.render", { receipt: identity });
+  await run("service.apply", { receipt: identity });
   stop();
   const patch = new PgDialect().sqlToQuery(store.writes.at(-1)?.values.result as SQL);
   expect(firstJsonParam(patch)).toMatchObject({
@@ -205,12 +205,12 @@ it("publishes unknown observation without a terminal event and retains the origi
 
 it("does not announce an old owner's completion when PostgreSQL rejects its CAS", async () => {
   store.accept = false;
-  jobRunner.register("compose.render", async () => ({ completed: true }));
+  jobRunner.register("service.apply", async () => ({ completed: true }));
   const events: Array<{ status?: string }> = [];
   const stop = jobEventBus.subscribe(jobId, ({ event }) => {
     if (event.type === "status") events.push(event);
   });
-  await run("compose.render");
+  await run("service.apply");
   stop();
   expect(events.some((event) => event.status === "succeeded")).toBe(false);
   const patches = store.writes.map((write) =>
@@ -290,35 +290,6 @@ it("refuses a child reservation that does not carry its operations", async () =>
   await run("integration.reload");
   expect(effect).not.toHaveBeenCalled();
 });
-
-it.each(["compose.render"] as const)(
-  "resumes %s through its registered checked handler instead of finalizing one retained leaf",
-  async (type) => {
-    const handler = vi.fn(async (ctx) => {
-      expect(ctx.observationOnly).toBe(false);
-      return { operation: type, completed: true };
-    });
-    jobRunner.register(type, handler);
-    store.rows = [{ id: jobId, status: "running", result: {}, protocol: { execution } }];
-    await (jobRunner as unknown as { executeJob(...args: unknown[]): Promise<void> }).executeJob(
-      jobId,
-      type,
-      {
-        _maintenanceRequest: {
-          actorId: "admin-a",
-          key: "retained-maintenance-key-0001",
-          digest: "a".repeat(64),
-        },
-      },
-      {},
-      { execution },
-      new AbortController().signal,
-      true,
-    );
-    expect(handler).toHaveBeenCalledTimes(1);
-    expect(store.writes.at(-1)?.values).toMatchObject({ status: "succeeded" });
-  },
-);
 
 it.each([false, true])(
   "reruns the handler of a reclaimed queued job that carries a configuration candidate (%s)",

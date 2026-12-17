@@ -779,14 +779,14 @@ dbDescribe("stored attention list", () => {
         service: "photon",
         initiator: "watchdog",
       });
-      await finishedJob("compose.render", "succeeded", 8 * 24 * 60, {});
+      await finishedJob("extension.enable", "succeeded", 8 * 24 * 60, {});
       const parked = await insertJob({
         type: "service.apply",
         status: "running",
         payload: { service: "otp" },
         result: { observation: { reason: "recovery_required" } },
       });
-      await insertJob({ type: "compose.render", status: "running", payload: {} });
+      await insertJob({ type: "extension.enable", status: "running", payload: {} });
       await insertJob({ type: "service.apply", status: "queued", payload: { service: "web" } });
 
       await fixture.sql`DELETE FROM data_manager.job`;

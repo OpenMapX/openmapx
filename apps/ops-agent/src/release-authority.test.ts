@@ -1,10 +1,10 @@
 /**
  * Neither the API's nor data-manager's credential reaches a release effect
  * through the operations agent: a release download, finish or revert is
- * refused at admission before any job, lease or runtime call, and a platform
+ * refused at admission before any job, lease or runtime call, and a render
  * candidate cannot carry a release selection or a converge into a maintenance.
  * The release reads (`release.resolve`, `release.inspect`, `release.status`)
- * and a genuine platform candidate stay admitted. The host operator's CLI
+ * and a genuine render candidate stay admitted. The host operator's CLI
  * applies, finishes and reverts releases.
  */
 import { createHash } from "node:crypto";
@@ -69,26 +69,6 @@ const FORGED_RELEASE_OPERATIONS = [
 ] as const;
 
 const sourceRevision = "55555555-5555-4555-8555-555555555555";
-const genuineIntent = {
-  version: 1,
-  sourceSnapshot: { revisionId: null, sourceRevision, services: [] },
-  handoffId: "66666666-6666-4666-8666-666666666666",
-  previewId: "77777777-7777-4777-8777-777777777777",
-  previewFingerprint: "7".repeat(64),
-  authPolicyRevision: "8".repeat(64),
-  sourceRevision,
-  expectedCurrentRevisionId: null,
-  configuration: { version: 1 },
-  affectedServiceIds: [],
-  expectedDesiredRowVersion: null,
-  confirmations: {
-    domain: false,
-    dnsTls: false,
-    oauth: false,
-    passkeys: false,
-    alternateLogin: false,
-  },
-};
 const FORGED_INTENTS = [
   ["a release selection", { release: { releaseId: "1.2.0", manifestDigest: "a".repeat(64) } }],
   ["a converge", { converge: true }],
@@ -103,8 +83,8 @@ const payload = {
   platform: { version: 1 as const },
 };
 
-/** A platform candidate with this intent, bound to its prepare and parent as the API would bind it. */
-function platformCandidate(intent: Record<string, unknown>, deadlineAt = Date.now() + 600_000) {
+/** A render candidate with this intent, bound to its prepare and parent as the API would bind it. */
+function renderCandidate(extra: Record<string, unknown> = {}, deadlineAt = Date.now() + 600_000) {
   const root = createControlRootOperationKey({ notAfter: deadlineAt, nonce: Buffer.alloc(16, 7) });
   const applyOperationKey = controlChildOperationKey(root, "configuration-commit", 0);
   const prepared = prepareConfigurationCandidate({
@@ -144,7 +124,7 @@ function platformCandidate(intent: Record<string, unknown>, deadlineAt = Date.no
     expectedCurrentRevisionId: null,
     expectedSourceRevision: sourceRevision,
     coordinatorMode: "require-running" as const,
-    followUp: "platform-apply" as const,
+    followUp: "render-only" as const,
   };
   const operationFingerprint = opsOperationFingerprint(operation);
   const execution = {
@@ -177,8 +157,8 @@ function platformCandidate(intent: Record<string, unknown>, deadlineAt = Date.no
     parentFingerprint: parent.fingerprint,
     parentDeadlineAt: parent.deadlineAt,
     affectedServiceIds: [],
-    apiFollowUp: "platform-apply",
-    privatePlatformIntent: intent,
+    apiFollowUp: "none",
+    ...extra,
     maintenanceId,
     prepareOperationKey: root,
   };
@@ -419,10 +399,10 @@ describe("admission while the host operator's finish or revert holds its release
   );
 });
 
-describe("a disguised release or converge in a platform candidate", () => {
-  it("retains a genuine platform candidate", async () => {
+describe("a disguised release or converge in a render candidate", () => {
+  it("retains a genuine render candidate", async () => {
     const served = await serve();
-    const { record } = platformCandidate(genuineIntent);
+    const { record } = renderCandidate();
     const response = await served.submit(
       { kind: "configuration.candidate.retain", record },
       "retainGenuine",
@@ -432,12 +412,12 @@ describe("a disguised release or converge in a platform candidate", () => {
   });
 
   it.each(FORGED_INTENTS)(
-    "refuses to retain a platform candidate carrying %s",
+    "refuses to retain a render candidate carrying %s",
     async (name, extra) => {
       const served = await serve();
       const operation = {
         kind: "configuration.candidate.retain",
-        record: platformCandidate({ ...genuineIntent, ...extra }).record,
+        record: renderCandidate(extra).record,
       };
       const key = `retain${name.replaceAll(" ", "")}`;
       const response = await served.submit(operation, key);
@@ -452,10 +432,7 @@ describe("a disguised release or converge in a platform candidate", () => {
     async (_name, extra) => {
       const infraDir = mkdtempSync(join(tmpdir(), "openmapx-release-authority-plan-"));
       cleanup.push(() => rmSync(infraDir, { recursive: true, force: true }));
-      const { record, operation, execution, parent } = platformCandidate({
-        ...genuineIntent,
-        ...extra,
-      });
+      const { record, operation, execution, parent } = renderCandidate(extra);
       // Written beside the retain path, as a record the agent never accepted would be.
       const candidates = join(infraDir, "candidates");
       mkdirSync(candidates, { recursive: true, mode: 0o700 });

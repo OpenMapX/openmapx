@@ -251,8 +251,7 @@ describe("operation-specific authority policy", () => {
         expectedSourceRevision: "00000000-0000-4000-8000-000000000000",
         coordinatorMode: "require-running" as const,
         expectedCurrentRevisionId: null,
-        kind: "vault.apply",
-        serviceId: "community-live",
+        kind: "stack.render",
         revisionId: `cfg1_${"c".repeat(43)}`,
         payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
       },
@@ -277,21 +276,6 @@ describe("operation-specific authority policy", () => {
           serviceId: "community-live",
         },
         "d".repeat(64),
-        signal,
-      ),
-    ).resolves.toBeNull();
-    await expect(
-      claimer.claim(
-        {
-          expectedSourceRevision: "00000000-0000-4000-8000-000000000000",
-          coordinatorMode: "require-running" as const,
-          expectedCurrentRevisionId: null,
-          kind: "vault.apply",
-          serviceId: "community-live",
-          revisionId: `cfg1_${"e".repeat(43)}`,
-          payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-        },
-        "e".repeat(64),
         signal,
       ),
     ).resolves.toBeNull();
@@ -440,44 +424,6 @@ describe("operation-specific authority policy", () => {
         ),
       ).resolves.toBe(false);
     }
-  });
-
-  it("reapplies registry and never-manage constraints after a trusted complete-operation claim", async () => {
-    let sourceCalls = 0;
-    const claimer = createRegistryResourceClaimer({
-      serviceIds: ["worker", "motis"],
-      trustedData: {
-        claim: async () => {
-          sourceCalls += 1;
-          return { revisionId: "source-revision-1", values: {} };
-        },
-      },
-    });
-    const signal = new AbortController().signal;
-    const forbidden: OpsOperation[] = [
-      {
-        expectedSourceRevision: "00000000-0000-4000-8000-000000000000",
-        coordinatorMode: "require-running" as const,
-        expectedCurrentRevisionId: null,
-        kind: "vault.apply",
-        serviceId: "ops-agent",
-        revisionId: "revision_1",
-        payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-      },
-      {
-        expectedSourceRevision: "00000000-0000-4000-8000-000000000000",
-        coordinatorMode: "require-running" as const,
-        expectedCurrentRevisionId: null,
-        kind: "vault.apply",
-        serviceId: "unregistered-service",
-        revisionId: "revision_1",
-        payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-      },
-    ];
-    for (const operation of forbidden) {
-      await expect(claimer.claim(operation, "f".repeat(64), signal)).resolves.toBeNull();
-    }
-    expect(sourceCalls).toBe(0);
   });
 
   it("routes a configuration apply through the exact trusted model", async () => {

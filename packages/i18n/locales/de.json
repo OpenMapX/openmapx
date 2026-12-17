@@ -5836,8 +5836,7 @@
     },
     "deployment": {
       "title": "Bereitstellung",
-      "subtitle": "Dauerhafte Dienst-Wurzeln, öffentlicher Ursprung und Host-Konfiguration",
-      "composeRecovery": "Compose- und Host-Wiederherstellung"
+      "subtitle": "Dauerhafte Dienst-Wurzeln, öffentlicher Ursprung und Host-Konfiguration"
     },
     "updates": {
       "title": "Aktualisierungen",
@@ -5923,21 +5922,6 @@
     "unknownTheFileRecordsNo": "Unbekannt: Die Datei enthält keine Replikationszeit",
     "olderThanDays": "Älter als {days, plural, one {# Tag} other {# Tage}}",
     "updateFeedForNominatimReplication": "Update-Feed (für NOMINATIM_REPLICATION_URL)",
-    "refreshAndConfirmTheConfiguration": "Konfigurationsvorschau aktualisieren und bestätigen",
-    "configurationGenerationQueued": "Erzeugung der Konfiguration eingereiht ({jobId}); die Anwendung auf die Container steht noch aus.",
-    "generateConfigurationOnly": "Nur Konfiguration erzeugen",
-    "thisCommitsConfigurationAndPrepared": "Damit werden Konfiguration und vorbereitete Hardlinks übernommen. Container werden weder gestartet noch neu gestartet. Ein nicht leerer Hardlink-Plan setzt einen laufenden Datenmanager voraus; andernfalls wird die Erzeugung abgelehnt.",
-    "generateOnly": "Nur erzeugen",
-    "generatedDockerComposePreview": "Vorschau der erzeugten docker-compose-Datei",
-    "thisIsTheDockerCompose": "Dies ist das docker-compose-YAML, das für die aktuell aktivierten Dienste auf die Festplatte geschrieben würde. Es wird bei jeder Anfrage neu erzeugt.",
-    "generateConfiguration": "Konfiguration erzeugen",
-    "composeUpStartsTheSelected": "Um alle ausgewählten Dienste zu starten, führen Sie im Instanzverzeichnis auf dem Host <code>{command}</code> aus.",
-    "fullShutdown": "Ein vollständiges Herunterfahren stoppt diese Oberfläche und ihren Betriebs-Agent. Führen Sie im Instanzverzeichnis auf dem Host <code>{command}</code> aus. Volumes bleiben erhalten. Verwenden Sie für die laufende Verwaltung die Steuerung der einzelnen Dienste und die Aktivitätsprotokolle.",
-    "copyShutdownCommand": "Befehl zum Herunterfahren kopieren",
-    "clipboardUnavailable": "Zwischenablage nicht verfügbar",
-    "copiedHostShutdownCommand": "Befehl zum Herunterfahren des Hosts kopiert",
-    "selectAndCopyTheDisplayed": "Markieren und kopieren Sie den angezeigten Befehl",
-    "shutdownAndRecoveryGuidance": "Hinweise zu Herunterfahren und Wiederherstellung",
     "serviceSelection": "Dienstauswahl",
     "persistentRootsDetermineEnabledServices": "Wurzeln sind die angeforderten Dienste. Die wirksame Auswahl ergänzt die Dienste, die sie benötigen.",
     "selectionControlledByHost": "Die Auswahl wird durch {envVar} gesteuert. Entfernen Sie diese Überschreibung auf dem Host, bevor Sie die Auswahldatei bearbeiten.",
@@ -6376,7 +6360,6 @@
     "missing": "Fehlt",
     "conflict": "Konflikt",
     "serviceRequestFailed": "Anfrage an den Dienst fehlgeschlagen",
-    "configurationGenerationFailed": "Erzeugung der Konfiguration fehlgeschlagen",
     "removed": "Entfernt",
     "transitSyncActiveBanner": "ÖPNV-Synchronisierung {jobId} ist aktiv. Verfolgen Sie sie unter „Aktivität“.",
     "aSourceChangeIsBeing": "Eine Quellenänderung wird eingereiht.",
@@ -6560,7 +6543,7 @@
     },
     "migration": {
       "title": "Konfigurationsübernahme",
-      "intro": "Übertragbare Konfiguration aus der Datenbank exportieren. Host-Überschreibungen, Zugangsdaten und Bootstrap-Geheimnisse müssen gesondert vorbereitet werden. Anmeldeeinstellungen werden für ein ausdrückliches Anwenden der Richtlinie vorgemerkt. Eine Datei darf bis zu {fields, number} Felder, {groups, number} Änderungsgruppen und {keys, number} Schlüssel je Gruppe enthalten. Die vollständige resultierende Konfiguration einschließlich beibehaltener Werte muss in 512 KiB passen.",
+      "intro": "Übertrage Anwendungseinstellungen, Integrationseinstellungen und Anbieterreihenfolge. Übertrage Zugangsdaten für Integrationen separat. Konfiguriere Dienste und Bereitstellung auf dem Host. Änderungen an der Anmeldung erfordern die Freigabe der Richtlinie. Pro Datei sind {fields, number} Felder, {groups, number} Änderungsgruppen und {keys, number} Schlüssel je Gruppe möglich.",
       "sessionUnavailable": "Administratorsitzung nicht verfügbar",
       "notSettled": "Die Übernahme wurde nicht abgeschlossen. Prüfen Sie die Aktivität, bevor Sie einen weiteren Vorgang starten.",
       "inventoryUnavailable": "Die Konfigurationsübersicht ist nicht verfügbar.",
@@ -6571,8 +6554,6 @@
       "credentialTransfer": "Geschützte Übertragung von Zugangsdaten",
       "previewSummary": "{count, plural, one {# ausgewählte Änderung} other {# ausgewählte Änderungen}}. Die Vorschau läuft um {time} ab.",
       "prerequisite": "{scope, select, integration {Integration} service {Dienst} platform {Plattform} account {Konto} other {{scope}}} {target}: {reason, select, host_owned {vom Host gesteuert} credential_required {Zugangsdaten erforderlich} installation_required {Installation erforderlich} unsupported {nicht unterstützt} protected_bootstrap {geschützter Bootstrap-Wert} other {{reason}}} ({sourceLabel})",
-      "platformOrigin": "Plattform-Ursprung: {oldOrigin} → {newOrigin}. Dienste und Anmeldeverbraucher werden in derselben abgesicherten Übernahme aktiviert.",
-      "confirmation": "{key, select, domain {Ich habe den neuen öffentlichen Ursprung geprüft} dnsTls {DNS und TLS sind bereit} oauth {OAuth-Callback-URLs sind bereit} passkeys {Ich habe die Wiederherstellung von Passkeys geprüft} other {Ich habe eine alternative unterstützte Passwortanmeldung mit zweitem Faktor}}",
       "apply": "Geprüfte Konfiguration anwenden",
       "outcome": "Ergebnis der Übernahme: {outcome, select, applied {angewendet} partial {teilweise} failed {fehlgeschlagen} other {unbekannt}}. {steps}",
       "step": "{target}: {status, select, applied {angewendet} failed {fehlgeschlagen} pending {ausstehend} other {unbekannt}}"
@@ -6600,61 +6581,21 @@
     "platform": {
       "title": "Bereitstellungskonfiguration",
       "reload": "Neu laden",
-      "unavailable": "Der Plattformzustand ist nicht verfügbar. Prüfen Sie die Aktivität und die Hinweise zur Hostwiederherstellung, bevor Sie die Konfiguration ändern.",
       "loading": "Plattformkonfiguration wird geladen…",
-      "refreshFailed": "Der Plattformzustand konnte nicht aktualisiert werden. Laden Sie neu, bevor Sie Änderungen prüfen.",
-      "viewChanged": "Die Konfigurationsansicht hat sich geändert. Öffnen Sie sie erneut, bevor Sie fortfahren.",
-      "revisionChanged": "Die gespeicherte Plattformkonfiguration hat sich geändert. Laden Sie neu und prüfen Sie Ihren Entwurf.",
-      "operationPending": "Ein ursprünglicher Plattformvorgang steht noch aus. Prüfen Sie zuerst sein Ergebnis.",
-      "draftChanged": "Der Entwurf hat sich geändert, bevor die Vorschau begann.",
-      "invalidFields": "Füllen Sie die sichtbaren Felder vor der Vorschau mit gültigen Werten aus.",
-      "previewOutOfScope": "Die Vorschau ändert ein Feld, das zu einem anderen Thema gehört. Laden Sie neu, bevor Sie fortfahren.",
-      "previewExpired": "Die Vorschau ist abgelaufen. Erstellen Sie vor dem Anwenden eine neue Vorschau.",
-      "previewNoLongerInScope": "Die Vorschau erhält die Konfiguration eines anderen Themas nicht mehr. Laden Sie neu und prüfen Sie erneut.",
-      "jobLabel": "Plattformkonfiguration",
-      "hostOwnedHelp": "Vom Host gesteuerte Werte sind gesperrt, bis Sie sie ausdrücklich übernehmen. Wenn Sie ein Feld an den Host zurückgeben, gilt dessen aktueller Umgebungswert. Die Vorschau speichert nichts und startet keine Dienste neu.",
+      "unavailable": "Die Bereitstellungseinstellungen sind nicht verfügbar.",
+      "host": "Die API liest diese Werte vom Host. Bearbeite infra/docker/.env und führe dann beide Befehle auf dem Host aus.",
       "fields": {
         "domain": {
-          "label": "Domain",
-          "help": "Nur der Hostname. Erfordert eine Prüfung von DNS/TLS, Anmeldung und Passkey-Wiederherstellung."
+          "label": "Domain"
         },
         "acmeEmail": {
-          "label": "ACME-Kontakt-E-Mail",
-          "help": "Kontakt für die Zertifikatserneuerung."
+          "label": "ACME-Kontakt-E-Mail"
         },
         "defaultRegion": {
-          "label": "Standardregion",
-          "help": "Optionale Ressourcenregion. Die Freigabeliste der Bereitstellung gilt weiterhin."
+          "label": "Standardregion"
         }
       },
-      "fieldHelp": "{help} Aktuelle Quelle: {source, select, host {Host} database {Datenbank} other {{source}}}.",
-      "returnToHost": "{label} an den Host zurückgeben",
-      "manageInUi": "{label} in der Oberfläche verwalten",
-      "ownershipChanged": "Die gespeicherte Zuständigkeit für {fieldLabels} hat sich geändert. Prüfen oder verwerfen Sie Ihre Änderungen vor der Vorschau.",
-      "completeFields": "Füllen Sie die verwalteten Felder vor der Vorschau aus. Eine Standardregion muss eine gültige, nicht leere Region nennen.",
-      "reloadState": "Plattformzustand neu laden",
-      "previewNotPreserved": "Diese Vorschau erhält die Konfiguration eines anderen Themas nicht mehr. Laden Sie vor dem Anwenden neu.",
-      "previewUnavailable": "Vorschau nicht verfügbar. Revision, Eingabe oder Quelle haben sich möglicherweise geändert. Laden Sie vor einem neuen Versuch neu; Ihr Entwurf bleibt erhalten. {detail}",
-      "applyNotStarted": "Das Anwenden wurde nicht gestartet. {detail}",
-      "applyNotConfirmed": "Das Anwenden wurde nicht bestätigt. Prüfen Sie die Aktivität, bevor Sie dieselbe Anfrage erneut senden. Wenn sich Vorschau oder Richtlinie geändert haben, laden Sie neu und prüfen Sie eine neue Vorschau.",
-      "preview": "Änderungen prüfen",
-      "reviewTitle": "Plattformänderungen prüfen",
-      "publicOrigin": "Öffentlicher Ursprung: {oldOrigin} → {newOrigin}",
-      "affectedServices": "Betroffene Dienste: {services}",
-      "noAffectedServices": "Betroffene Dienste: keine",
-      "reconnectAt": "Verbinden Sie sich nach einem Domainwechsel unter {publicOrigin}/admin neu. Halten Sie den Hostzugang bereit, falls sich DNS, TLS, Anmeldung oder Steuerungsebene nicht erholen.",
-      "openReviewedAddress": "Geprüfte Verwaltungsadresse öffnen",
-      "confirmation": "{key, select, domain {Ich habe den neuen öffentlichen Ursprung geprüft} dnsTls {DNS und TLS sind für die neue Domain bereit} oauth {Die Callback-URLs der OAuth-Anbieter sind bereit} passkeys {Mir ist bewusst, dass bestehende Passkeys wiederhergestellt werden müssen} other {Ich habe eine alternative unterstützte Passwortanmeldung mit zweitem Faktor nachgewiesen}}",
-      "alternateLoginRequired": "Eine frische, unterstützte Passwortanmeldung und ein wirksamer zweiter Faktor sind erforderlich. Reine Passkey- oder OAuth-Sitzungen können keinen Domainwechsel freigeben. Richten Sie zuerst eine unterstützte alternative Anmeldung ein.",
-      "verifyAgain": "Anmeldung erneut bestätigen",
-      "verifyAlternateLogin": "Alternative Anmeldung bestätigen",
-      "previewExpiredCreate": "Diese Vorschau ist abgelaufen. Erstellen Sie eine neue Vorschau.",
-      "applyReviewed": "Geprüfte Änderungen anwenden",
-      "operationRetained": "Ein ursprünglicher Plattformvorgang bleibt erhalten. Verfolgen Sie sein Ergebnis unter „Aktivität“; ein Verbindungsabbruch bricht ihn nicht ab. Unbekannte Ergebnisse erfordern eine Wiederherstellung vor einem weiteren Anwenden.",
-      "recoveryCommands": "Befehle zur Hostwiederherstellung",
-      "statusCommands": "Befehle für den Hoststatus",
-      "statusCommandsHelp": "Auf dem Bereitstellungshost kopieren und ausführen. Untersuchen Sie den ursprünglichen Vorgang, bevor Sie den Zustand ändern.",
-      "recoveryHelp": "Hostwiederherstellung: Prüfen Sie den erhaltenen Vorgang unter „Aktivität“ und im Journal des Operations-Agenten auf dem Host. Löschen Sie keine Sperren und wiederholen Sie keine unsichere Aktualisierung. Bootstrap-Geheimnisse, die Docker-Installation und die Wiederherstellung eines Agenten ohne Verbindung erfordern Hostzugang."
+      "recovery": "Bereite vor einem Domainwechsel DNS, TLS und OAuth-Rückrufadressen vor. Prüfe die Passkey-Wiederherstellung und teste die Passwortanmeldung mit einem zweiten Faktor. Behalte den Hostzugriff."
     },
     "settings": {
       "auth": {
@@ -7031,7 +6972,6 @@
       "catalog_activate": "ÖPNV-Katalog aktivieren",
       "catalog_validate": "ÖPNV-Katalog prüfen",
       "clean_data": "Daten bereinigen",
-      "compose_render": "Compose-Datei erzeugen",
       "configuration_apply": "Konfiguration anwenden",
       "configuration_migration_apply": "Konfigurationsmigration anwenden",
       "configuration_migration_preview": "Vorschau der Konfigurationsmigration",
@@ -7056,7 +6996,6 @@
       "overture_ingest": "Overture-Daten importieren",
       "overture_pull": "Overture-Daten herunterladen",
       "overture_sync": "Overture synchronisieren",
-      "platform_apply": "Plattformkonfiguration anwenden",
       "search_index_build": "Suchindex erstellen",
       "service_apply": "Dienstkonfiguration anwenden",
       "service_restart": "Dienst neu starten",

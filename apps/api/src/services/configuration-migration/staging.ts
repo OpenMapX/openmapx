@@ -1,10 +1,9 @@
 import { randomBytes } from "node:crypto";
 import { uuidv7 } from "@openmapx/core/ids/uuidv7";
 import { canonicalJson } from "@openmapx/core/ops";
-import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { and, eq, lt, sql } from "drizzle-orm";
 import { db } from "../../db";
-import { adminJob, configurationMigrationPreview } from "../../db/schema";
-import { noUnsettledManagedOperation, openCandidateCondition } from "../admin-job-state";
+import { configurationMigrationPreview } from "../../db/schema";
 import type { ConfigurationWriteTransaction } from "../administrative-configuration-writer-owner";
 import { decrypt, encrypt, secretAad } from "../secrets";
 
@@ -38,21 +37,11 @@ function sealed(stage: MigrationStage) {
   if (Buffer.byteLength(text) > 1179648) throw new MigrationConflict();
   return encrypt(text, secretAad.configurationMigrationPreview(stage.previewId));
 }
-/** Never expires an admitted/unknown owner. Settled ciphertext needs an exact
- * terminal job plus delivered child receipts before removal. */
+/** A successful transfer already deleted its preview in the same transaction. */
 export async function pruneMigrationStages() {
   return db
     .delete(configurationMigrationPreview)
-    .where(
-      or(
-        and(
-          isNull(configurationMigrationPreview.consumedByJobId),
-          lt(configurationMigrationPreview.expiresAt, new Date()),
-          sql`not exists(select 1 from ${adminJob} where ${adminJob.protocol}->'handler'->'_migrationStage'->>'id'=${configurationMigrationPreview.id}::text and (${adminJob.status} not in ('succeeded','failed','cancelled') or ${openCandidateCondition()}))`,
-        ),
-        sql`exists(select 1 from ${adminJob} where ${adminJob.id}=${configurationMigrationPreview.consumedByJobId} and ${adminJob.status} in ('succeeded','failed','cancelled') and ${adminJob.finishedAt} is not null and not ${openCandidateCondition()} and ${noUnsettledManagedOperation()})`,
-      ),
-    )
+    .where(lt(configurationMigrationPreview.expiresAt, new Date()))
     .returning({ id: configurationMigrationPreview.id });
 }
 
@@ -80,13 +69,7 @@ export async function retainMigrationStage(input: {
     await tx.execute(sql`select pg_advisory_xact_lock(71955,1)`);
     await tx
       .delete(configurationMigrationPreview)
-      .where(
-        and(
-          isNull(configurationMigrationPreview.consumedByJobId),
-          lt(configurationMigrationPreview.expiresAt, new Date()),
-          sql`not exists(select 1 from ${adminJob} where ${adminJob.protocol}->'handler'->'_migrationStage'->>'id'=${configurationMigrationPreview.id}::text and (${adminJob.status} not in ('succeeded','failed','cancelled') or ${openCandidateCondition()}))`,
-        ),
-      );
+      .where(lt(configurationMigrationPreview.expiresAt, new Date()));
     const [counts] = await tx
       .select({
         total: sql<number>`count(*)::int`,
@@ -130,7 +113,7 @@ export async function readMigrationStage(
         eq(configurationMigrationPreview.intentFingerprint, input.fingerprint),
       ),
     );
-  if (!row || row.expiresAt <= new Date() || row.consumedByJobId) throw new MigrationConflict();
+  if (!row || row.expiresAt <= new Date()) throw new MigrationConflict();
   try {
     const stage: MigrationStage = JSON.parse(
       decrypt(row, secretAad.configurationMigrationPreview(row.id)),
@@ -169,7 +152,7 @@ export async function replaceMigrationStage(input: {
         and(
           eq(configurationMigrationPreview.id, input.previewId),
           eq(configurationMigrationPreview.intentFingerprint, input.fingerprint),
-          isNull(configurationMigrationPreview.consumedByJobId),
+          sql`${configurationMigrationPreview.expiresAt} > now()`,
         ),
       )
       .returning({ id: configurationMigrationPreview.id });
@@ -181,18 +164,17 @@ export async function replaceMigrationStage(input: {
 }
 export async function consumeMigrationStage(
   stage: MigrationStage,
-  jobId: string,
   database: ConfigurationWriteTransaction,
 ) {
+  assertRetainedMigrationStage(stage);
   const rows = await database
-    .update(configurationMigrationPreview)
-    .set({ consumedByJobId: jobId })
+    .delete(configurationMigrationPreview)
     .where(
       and(
         eq(configurationMigrationPreview.id, stage.previewId),
         eq(configurationMigrationPreview.actorUserId, stage.actorId),
         eq(configurationMigrationPreview.intentFingerprint, stage.fingerprint),
-        isNull(configurationMigrationPreview.consumedByJobId),
+        eq(configurationMigrationPreview.kind, stage.kind),
         sql`${configurationMigrationPreview.expiresAt} > now()`,
       ),
     )

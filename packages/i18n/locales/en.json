@@ -5836,8 +5836,7 @@
     },
     "deployment": {
       "title": "Deployment",
-      "subtitle": "Persistent service roots, public origin and host configuration",
-      "composeRecovery": "Compose and host recovery"
+      "subtitle": "Persistent service roots, public origin and host configuration"
     },
     "updates": {
       "title": "Updates",
@@ -5923,21 +5922,6 @@
     "unknownTheFileRecordsNo": "Unknown: the file records no replication time",
     "olderThanDays": "Older than {days, plural, one {# day} other {# days}}",
     "updateFeedForNominatimReplication": "Update feed (for NOMINATIM_REPLICATION_URL)",
-    "refreshAndConfirmTheConfiguration": "Refresh and confirm the configuration preview",
-    "configurationGenerationQueued": "Configuration generation queued ({jobId}); container application remains pending.",
-    "generateConfigurationOnly": "Generate configuration only",
-    "thisCommitsConfigurationAndPrepared": "This commits configuration and prepared hardlinks. It does not start or restart containers. A nonempty hardlink plan requires Data Manager to already be running; otherwise generation is refused.",
-    "generateOnly": "Generate only",
-    "generatedDockerComposePreview": "Generated docker-compose preview",
-    "thisIsTheDockerCompose": "This is the docker-compose YAML that would be written to disk for the currently enabled services. It is regenerated on each request.",
-    "generateConfiguration": "Generate configuration",
-    "composeUpStartsTheSelected": "To start every selected service, run <code>{command}</code> from the instance directory on the host.",
-    "fullShutdown": "Full shutdown stops this panel and its operations agent. From the instance directory on the host, run <code>{command}</code>. Volumes are retained. Use individual service controls and Activity logs for routine administration.",
-    "copyShutdownCommand": "Copy shutdown command",
-    "clipboardUnavailable": "Clipboard unavailable",
-    "copiedHostShutdownCommand": "Copied host shutdown command",
-    "selectAndCopyTheDisplayed": "Select and copy the displayed command",
-    "shutdownAndRecoveryGuidance": "Shutdown and recovery guidance",
     "serviceSelection": "Service selection",
     "persistentRootsDetermineEnabledServices": "Roots are the services you requested. The effective selection adds the services they require.",
     "selectionControlledByHost": "Selection is controlled by {envVar}. Remove that host override before editing the selection file.",
@@ -6376,7 +6360,6 @@
     "missing": "Missing",
     "conflict": "Conflict",
     "serviceRequestFailed": "Service request failed",
-    "configurationGenerationFailed": "Configuration generation failed",
     "removed": "Removed",
     "transitSyncActiveBanner": "Transit sync {jobId} is active. Open Activity to monitor it.",
     "aSourceChangeIsBeing": "A source change is being queued.",
@@ -6560,7 +6543,7 @@
     },
     "migration": {
       "title": "Configuration migration",
-      "intro": "Export portable database configuration. Host overrides, credentials and bootstrap secrets require separate preparation. Authentication settings are staged for explicit policy Apply. A file may contain up to {fields, number} fields, {groups, number} change groups and {keys, number} keys per group. The full resulting configuration, including retained values, must fit 512 KiB.",
+      "intro": "Transfer application settings, integration settings and provider order. Transfer integration credentials separately. Configure services and deployment on the host. Authentication settings still require policy approval. Limits per file are {fields, number} fields, {groups, number} change groups and {keys, number} keys per group.",
       "sessionUnavailable": "Administrator session unavailable",
       "notSettled": "Migration did not settle. Inspect Activity before submitting another operation.",
       "inventoryUnavailable": "Configuration inventory is unavailable.",
@@ -6571,8 +6554,6 @@
       "credentialTransfer": "Protected credential transfer",
       "previewSummary": "{count, plural, one {# selected change} other {# selected changes}}. Preview expires {time}.",
       "prerequisite": "{scope, select, integration {Integration} service {Service} platform {Platform} account {Account} other {{scope}}} {target}: {reason, select, host_owned {owned by the host} credential_required {credential required} installation_required {installation required} unsupported {not supported} protected_bootstrap {protected bootstrap value} other {{reason}}} ({sourceLabel})",
-      "platformOrigin": "Platform origin: {oldOrigin} → {newOrigin}. Services and login consumers activate under the same guarded migration.",
-      "confirmation": "{key, select, domain {I reviewed the new public origin} dnsTls {DNS and TLS are ready} oauth {OAuth callback URLs are ready} passkeys {I reviewed passkey recovery} other {I have an alternate supported password login and second factor}}",
       "apply": "Apply reviewed configuration",
       "outcome": "Migration outcome: {outcome, select, applied {applied} partial {partial} failed {failed} other {unknown}}. {steps}",
       "step": "{target}: {status, select, applied {applied} failed {failed} pending {pending} other {unknown}}"
@@ -6600,61 +6581,21 @@
     "platform": {
       "title": "Deployment configuration",
       "reload": "Reload",
-      "unavailable": "Platform state is unavailable. Inspect Activity and host recovery guidance before changing configuration.",
       "loading": "Loading platform configuration…",
-      "refreshFailed": "Platform state could not be refreshed. Reload before reviewing changes.",
-      "viewChanged": "The configuration view changed. Reopen it before continuing.",
-      "revisionChanged": "Saved platform configuration changed. Reload and review your draft.",
-      "operationPending": "An original platform operation is still pending. Inspect its outcome first.",
-      "draftChanged": "Draft changed before the preview started.",
-      "invalidFields": "Complete the visible fields with valid values before previewing.",
-      "previewOutOfScope": "The preview changes a field owned by another topic. Reload before continuing.",
-      "previewExpired": "The preview has expired. Preview again before applying.",
-      "previewNoLongerInScope": "The preview no longer preserves another topic's configuration. Reload and review again.",
-      "jobLabel": "Platform configuration",
-      "hostOwnedHelp": "Host-owned values are locked until you explicitly adopt them. Returning a field to the host uses its current environment value. Previewing does not save or restart services.",
+      "unavailable": "Deployment settings are unavailable.",
+      "host": "The API reads these values from the host. Edit infra/docker/.env, then run both commands on the host.",
       "fields": {
         "domain": {
-          "label": "Domain",
-          "help": "Hostname only. Requires DNS/TLS, login and passkey recovery review."
+          "label": "Domain"
         },
         "acmeEmail": {
-          "label": "ACME contact email",
-          "help": "Certificate renewal contact."
+          "label": "ACME contact email"
         },
         "defaultRegion": {
-          "label": "Default region",
-          "help": "Optional resource region. The deployment allowlist still applies."
+          "label": "Default region"
         }
       },
-      "fieldHelp": "{help} Current source: {source, select, host {host} database {database} other {{source}}}.",
-      "returnToHost": "Return {label} to host",
-      "manageInUi": "Manage {label} in UI",
-      "ownershipChanged": "Saved ownership changed for {fieldLabels}. Review or discard your edits before previewing.",
-      "completeFields": "Complete the managed fields before previewing. A default region must name a valid, nonempty region.",
-      "reloadState": "Reload platform state",
-      "previewNotPreserved": "This preview no longer preserves configuration owned by another topic. Reload before applying.",
-      "previewUnavailable": "Preview unavailable. The revision, input or source may have changed. Reload before retrying; your draft is retained. {detail}",
-      "applyNotStarted": "Apply was not started. {detail}",
-      "applyNotConfirmed": "Apply was not confirmed. Inspect Activity before retrying with the same request. If the preview or policy changed, reload and review a new preview.",
-      "preview": "Preview changes",
-      "reviewTitle": "Review platform changes",
-      "publicOrigin": "Public origin: {oldOrigin} → {newOrigin}",
-      "affectedServices": "Affected services: {services}",
-      "noAffectedServices": "Affected services: None",
-      "reconnectAt": "Reconnect at {publicOrigin}/admin after a domain change. Keep host access available if DNS, TLS, login or the control plane cannot recover.",
-      "openReviewedAddress": "Open reviewed admin address",
-      "confirmation": "{key, select, domain {I have reviewed the new public origin} dnsTls {DNS and TLS are ready for the new domain} oauth {OAuth provider callback URLs are ready} passkeys {I understand that existing passkeys may require recovery} other {I have proved an alternate supported password login and second factor}}",
-      "alternateLoginRequired": "A fresh supported password login and effective second factor are required. Passkey-only or OAuth sessions cannot authorize a domain change. Establish a supported alternate login first.",
-      "verifyAgain": "Verify sign-in again",
-      "verifyAlternateLogin": "Verify alternate login",
-      "previewExpiredCreate": "This preview expired. Create a new preview.",
-      "applyReviewed": "Apply reviewed changes",
-      "operationRetained": "An original platform operation is retained. Follow its outcome in Activity; disconnecting does not cancel it. Unknown outcomes require recovery before another apply.",
-      "recoveryCommands": "Host recovery commands",
-      "statusCommands": "Host status commands",
-      "statusCommandsHelp": "Copy and run on the deployment host. Diagnose the original operation before changing state.",
-      "recoveryHelp": "Host recovery: inspect the retained operation in Activity and the host ops-agent journal. Do not delete locks or replay an uncertain update. Bootstrap secrets, Docker installation and offline agent recovery require host access."
+      "recovery": "Before changing the domain, prepare DNS, TLS and OAuth callbacks. Check passkey recovery and test a password login with a second factor. Keep host access available."
     },
     "settings": {
       "auth": {
@@ -7031,7 +6972,6 @@
       "catalog_activate": "Activate transit catalog",
       "catalog_validate": "Validate transit catalog",
       "clean_data": "Clean up data",
-      "compose_render": "Render Compose file",
       "configuration_apply": "Apply configuration",
       "configuration_migration_apply": "Apply configuration migration",
       "configuration_migration_preview": "Preview configuration migration",
@@ -7056,7 +6996,6 @@
       "overture_ingest": "Import Overture data",
       "overture_pull": "Download Overture data",
       "overture_sync": "Sync Overture",
-      "platform_apply": "Apply platform configuration",
       "search_index_build": "Build search index",
       "service_apply": "Apply service configuration",
       "service_restart": "Restart service",

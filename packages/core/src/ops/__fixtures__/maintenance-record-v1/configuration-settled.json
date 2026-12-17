@@ -29,8 +29,7 @@
       "phase": "configuration-commit",
       "ordinal": 0,
       "operation": {
-        "kind": "vault.apply",
-        "serviceId": "data-manager",
+        "kind": "stack.render",
         "revisionId": "cfg1_CandidateRenderCandidateRenderCandidate0000",
         "payloadDigest": "6666666666666666666666666666666666666666666666666666666666666666",
         "maintenanceId": "6e7f8a9b-0c1d-4e2f-8a3b-4c5d6e7f8a9b",

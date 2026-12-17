@@ -149,7 +149,6 @@ export class FaultProxy {
     entry: ProxiedRequest,
     body: Buffer,
   ) {
-    const drop = take(this.drops, entry);
     const origin = new URL(this.upstream);
     const upstream = forward(
       {
@@ -177,6 +176,9 @@ export class FaultProxy {
           } catch {
             // Not a JSON answer.
           }
+          // A restarting upstream may refuse several attempts. Only a complete
+          // reply can consume a rule that simulates losing that reply.
+          const drop = take(this.drops, entry);
           if (drop) {
             entry.dropped = true;
             drop.dropped.resolve(entry);

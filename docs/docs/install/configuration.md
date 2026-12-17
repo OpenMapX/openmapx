@@ -9,7 +9,7 @@ For a new instance, follow [Install OpenMapX](./getting-started.md). To change a
 
 | To change                                     | Where to start                                                                            |
 | --------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Domain, certificate contact or default region | **System → Deployment**                                                                   |
+| Domain, certificate contact or default region | [Deployment file on the host](#deployment-settings)                                       |
 | Release selector                              | [`OPENMAPX_RELEASE` on the host](#changing-release-selection)                             |
 | Backup age limit                              | [Set the age limit on the host](../administration/backup-and-restore.md#count-retention)  |
 | Backup schedule and copy limits               | [Set the schedule on the host](../administration/backup-and-restore.md#scheduled-backups) |
@@ -23,7 +23,7 @@ For a new instance, follow [Install OpenMapX](./getting-started.md). To change a
 
 Edit the existing `infra/docker/.env` as the deployment account. Keep it private (`chmod 600 infra/docker/.env`). It must be a regular file owned by that account, with a single link and no other writers. Do not copy the [annotated example](https://github.com/OpenMapX/openmapx/blob/main/infra/docker/.env.example) over an initialized file. Use the example from your version to look up less common options, including resource limits, schedules and rate limits.
 
-For ordinary **Settings**, a nonempty environment variable overrides the saved value, which overrides the default. Booleans accept `true`, `false`, `1` or `0`. Invalid environment values can prevent API startup. Remove an override to make the saved value effective again. [Deployment settings](#deployment-settings) have separate ownership controls.
+For ordinary **Settings**, a nonempty environment variable overrides the saved value, which overrides the default. Booleans accept `true`, `false`, `1` or `0`. Invalid environment values can prevent API startup. Remove an override to make the saved value effective again. Change [deployment settings](#deployment-settings) on the host.
 
 Compose reads the deployment file for stack variables. A value exported in your shell can affect a CLI command without reaching a container. Only settings wired into the generated configuration reach the services. Run `openmapx check`, then apply the change to each affected service. For example, after changing SMTP settings, run the following from the instance directory.
 
@@ -42,19 +42,27 @@ Service settings use `SERVICE_<ID>_<KEY>`, for example `SERVICE_VALHALLA_BUILD_E
 
 ## Deployment settings
 
-On a self-hosted instance, **Manage … in UI** transfers control of a supported field to Admin. **Return … to host** restores the current host value. Choose **Preview changes** and check the values, affected services and warnings. Review again after editing, after another administrator saves changes or after ten minutes. Apply the reviewed change and follow the job in **Activity**.
+On a self-hosted instance, **System → Deployment** shows the selected services and the domain, certificate contact and default region the running API sees. Change `DOMAIN`, `ACME_EMAIL` or `OPENMAPX_REGION` in `infra/docker/.env`. Before changing the domain, follow the sign-in checks below.
 
-**Generate configuration** under **System → Deployment → Compose and host recovery** prepares the selected services and data links. It leaves running containers alone. To replace a container, [apply the service configuration](./managing-services.md#configuring-a-service).
+From the instance directory, render the configuration and bring running services into line with it.
+
+```bash
+openmapx compose render
+openmapx system converge
+openmapx services status
+```
+
+Convergence leaves stopped services stopped. If Data Manager still differs after other services have been recreated, run `openmapx system converge` again. Check the values in **System → Deployment**.
 
 ### Changing the domain
 
 `DOMAIN` sets the public hostname, routing, authentication origin, passkey domain and default outbound contact identity. Its fallback is `localhost`. Set `ACME_EMAIL` to a monitored address for certificate notices.
 
 1. Prepare [DNS and TLS](./requirements.md#network). Update the [OAuth callbacks](#redirect-urls). Passkeys for the old domain may stop working. Keep host access and an alternative login available.
-2. In **System → Deployment**, preview the domain. Check the new address and acknowledge the effects. Complete a fresh password sign-in with the account's required second factor. A session based solely on a passkey or OAuth cannot authorize a domain change.
-3. Return to **System → Deployment** to finish the same review. Apply, reconnect at the reviewed address and test sign-in and the map. Register passkeys there as needed.
+2. Test a fresh password sign-in with the account’s required second factor. A passkey or OAuth sign-in alone may leave you locked out after the move.
+3. Set `DOMAIN` to the new hostname and run the [deployment commands](#deployment-settings). Reconnect at the new address, test sign-in and the map, then register passkeys as needed.
 
-If the browser disconnects, look up the original job. Check `openmapx control status` before retrying. Follow [recovery for an uncertain outcome](./upgrading.md#operations-whose-outcome-is-unknown) if the job cannot finish.
+If a command loses contact with the host, check `openmapx control status` before retrying. Follow [recovery for an uncertain outcome](./upgrading.md#operations-whose-outcome-is-unknown) if the operation cannot finish.
 
 ### Changing release selection
 

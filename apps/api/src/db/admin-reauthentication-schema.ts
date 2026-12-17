@@ -26,7 +26,6 @@ export const adminActionReauthentication = pgTable(
     intentFingerprint: text("intent_fingerprint"),
     nonceDigest: text("nonce_digest").notNull(),
     requestKey: text("request_key"),
-    authPolicyRevision: text("auth_policy_revision"),
     status: text("status").$type<ReauthenticationStatus>().default("pending").notNull(),
     completedSessionId: text("completed_session_id"),
     completedMethod: text("completed_method").$type<SessionAuthMethod>(),

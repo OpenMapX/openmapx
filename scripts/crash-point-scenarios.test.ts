@@ -34,6 +34,7 @@ import {
   copyKeptEvidence,
   keptEvidence,
 } from "../apps/api/src/services/__tests__/crash-points/support/evidence";
+import { FaultProxy } from "../apps/api/src/services/__tests__/crash-points/support/fault-proxy";
 import {
   parseGoTemplate,
   renderGoTemplate,
@@ -79,6 +80,30 @@ const NIGHTLY_SCENARIOS = [
   "revert-image-removed",
   "operator-killed-during-backup",
 ];
+
+it("drops the first complete reply even if the upstream was unavailable on the first attempt", async () => {
+  let attempts = 0;
+  const server = createServer((request, response) => {
+    if (++attempts === 1) request.socket.destroy();
+    else response.end("settled");
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") throw Error("Missing test server address");
+  const proxy = new FaultProxy(`http://127.0.0.1:${address.port}`);
+  try {
+    const url = await proxy.listen();
+    const dropped = proxy.dropReply({ method: "POST", path: /^\/settle$/ });
+    const settle = () => fetch(`${url}/settle`, { method: "POST" });
+    await expect(settle()).rejects.toThrow();
+    await expect(settle()).rejects.toThrow();
+    expect(await dropped).toMatchObject({ status: 200, dropped: true });
+    expect(await (await settle()).text()).toBe("settled");
+  } finally {
+    await proxy.close();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
 
 describe("crash-point known failures", () => {
   const scenarioFiles = readdirSync(resolve(root, suite, "scenarios"))

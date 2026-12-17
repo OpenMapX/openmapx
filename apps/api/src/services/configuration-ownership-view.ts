@@ -162,7 +162,7 @@ export async function serviceOwnershipSnapshot(
     ownership[key] = projectFieldOwnership({
       source: resolved[key]?.source ?? "default",
       secret,
-      readOnly: secret || definition.readOnly,
+      readOnly: true,
       envVar: host?.envVar ?? coreServices.serviceConfigEnvName(serviceId, key),
     });
   }

@@ -23,7 +23,6 @@ const RANDOM_PRIMARY_KEYS = [
   ["public", "parked_location"],
   ["public", "personal_timeline_connection"],
   ["public", "personal_vehicle"],
-  ["public", "platform_configuration_preview"],
   ["public", "saved_list"],
   ["public", "saved_place"],
   ["public", "share_link"],
@@ -90,28 +89,17 @@ integration("one id strategy", () => {
     ]);
   });
 
-  it("consumed_by_job_id has admin_job.id's type", async () => {
+  it("admin_job_log.job_id has admin_job.id's type", async () => {
     const types = await fixture.sql<{ table_name: string; column_name: string; type: string }[]>`
       SELECT table_name, column_name, data_type AS type
       FROM information_schema.columns
       WHERE table_schema = 'public'
         AND ((table_name = 'admin_job' AND column_name = 'id')
-          OR (table_name = 'admin_job_log' AND column_name = 'job_id')
-          OR column_name = 'consumed_by_job_id')
+          OR (table_name = 'admin_job_log' AND column_name = 'job_id'))
       ORDER BY table_name, column_name`;
     expect(types).toEqual([
       { table_name: "admin_job", column_name: "id", type: "uuid" },
       { table_name: "admin_job_log", column_name: "job_id", type: "uuid" },
-      {
-        table_name: "configuration_migration_preview",
-        column_name: "consumed_by_job_id",
-        type: "uuid",
-      },
-      {
-        table_name: "platform_configuration_preview",
-        column_name: "consumed_by_job_id",
-        type: "uuid",
-      },
     ]);
   });
 

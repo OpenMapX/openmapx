@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import * as fsPromises from "node:fs/promises";
 import { join } from "node:path";
 import { createApiClient } from "@openmapx/core";
 import {
@@ -15,9 +14,8 @@ import {
 import { closeControlInstallation, openControlInstallation } from "@openmapx/core/build-artifacts";
 import { itemAt } from "@openmapx/core/item-at";
 import { services } from "@openmapx/core/server";
-import { eq } from "drizzle-orm";
 import Fastify from "fastify";
-import { afterAll, assert, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ownedServiceHost } from "../../../../ops-agent/src/__fixtures__/owned-service-host";
 import {
   IntegrationStore,
@@ -31,10 +29,6 @@ const state = vi.hoisted(() => ({
   fixture: null as unknown as Awaited<ReturnType<typeof createMigratedPostgresFixture>>,
   loaded: [] as services.LoadedService[],
 }));
-vi.mock("node:fs/promises", async (original) => {
-  const actual = await original<typeof import("node:fs/promises")>();
-  return { ...actual, unlink: vi.fn(actual.unlink) };
-});
 vi.mock("../../db", () => ({
   get db() {
     return state.fixture.db;
@@ -55,12 +49,11 @@ vi.mock("../service-registry", async (actual) => ({
 }));
 
 import type { ConfigurationMigrationDocument } from "../../../../../packages/core/src/api/contracts/integration-admin/configuration-migration";
-import { adminJob, integrationConfig, serviceConfig, systemSetting, user } from "../../db/schema";
-import { parseOverlay } from "../configuration-overlay";
+import { integrationConfig, systemSetting, user } from "../../db/schema";
 import { createDurableOpsKey } from "../ops-client";
 
 describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
-  "configuration migration / production candidate / actual agent / owned PostgreSQL",
+  "application configuration transfer / actual agent / owned PostgreSQL",
   () => {
     let host: Awaited<ReturnType<typeof ownedServiceHost>>,
       agent: ReturnType<typeof buildOpsAgentServer>,
@@ -131,6 +124,8 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
             configSchema: {
               properties: {
                 value: { type: "string", default: "default" },
+                providerOrder: { type: "array", items: { type: "string" } },
+                mode: { type: "string", enum: ["auto", "manual"] },
                 token: { type: "string", "x-openmapx-secret": true },
               },
             },
@@ -204,7 +199,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           { integrationId: "alpha", config: { value: value } },
           { integrationId: "beta", config: { value: value } },
         ],
-        serviceConfigs: [],
         bindings: [],
         installations: [],
         prerequisites: [],
@@ -226,55 +220,66 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       }
     });
 
-    it("does not schedule a protected handoff for an empty service entry or rewrite an unchanged setting", async () => {
+    async function stageDocument(imported: ConfigurationMigrationDocument) {
       const { jobRunner } = await import("../job-runner");
-      const imported = document("service-preview");
-      imported.serviceConfigs = [
-        { serviceId: "ops-agent", config: {} },
-        { serviceId: "optional", config: { label: "set" } },
-      ];
-      await state.fixture.db
-        .insert(serviceConfig)
-        .values({ serviceId: "optional", config: { label: "set" } });
-      try {
-        const preview = await jobRunner.runImmediateConfigurationMigrationPreview({
-          actorId: "migration-admin",
-          operationKey: createDurableOpsKey("migration.test.no-op", randomUUID()),
-          document: imported,
-        });
-        expect(preview.denials).toEqual([]);
-        expect(preview.platform).toBeUndefined();
-        expect(preview.changes.filter((change) => change.scope === "service-config")).toEqual([]);
-        expect(preview.changes).toContainEqual(expect.objectContaining({ id: "alpha" }));
-      } finally {
-        await state.fixture.db.delete(serviceConfig).where(eq(serviceConfig.serviceId, "optional"));
-      }
-    }, 90000);
-    it("previews without writes, commits one exact ordinary batch, preserves unrelated settings and replays its durable result", async () => {
-      await state.fixture.db.insert(systemSetting).values({ key: "smtp.host", value: "preserved" });
-      const { jobRunner } = await import("../job-runner");
-      const imported = document("migrated");
-      imported.settings["osmQuery.primaryEngine"] = "overpass";
       const preview = await jobRunner.runImmediateConfigurationMigrationPreview({
         actorId: "migration-admin",
         operationKey: createDurableOpsKey("migration.test.preview", randomUUID()),
         document: imported,
       });
       expect(preview.denials).toEqual([]);
-      expect(await state.fixture.db.select().from(integrationConfig)).toHaveLength(0);
-      const input = {
+      return {
+        actorId: "migration-admin",
+        operationKey: createDurableOpsKey("migration.test.apply", randomUUID()),
+        previewId: preview.previewId,
+        fingerprint: preview.fingerprint,
+        kind: "migration" as const,
+      };
+    }
+
+    it.each([
+      ["enabled", "false"],
+      ["providerOrder", ["one", 2]],
+      ["mode", "invalid"],
+    ] as const)("rejects an invalid %s before retaining a preview", async (key, value) => {
+      const { jobRunner } = await import("../job-runner");
+      const imported = document("invalid");
+      Object.assign(itemAt(imported.integrations, 0).config, { [key]: value });
+      await expect(
+        jobRunner.runImmediateConfigurationMigrationPreview({
           actorId: "migration-admin",
-          operationKey: createDurableOpsKey("migration.test.apply", randomUUID()),
-          previewId: preview.previewId,
-          fingerprint: preview.fingerprint,
-          kind: "migration" as const,
-        },
-        result = await jobRunner.runImmediateConfigurationMigration(input);
-      expect(result.outcome).toBe("applied");
-      expect(services.readAppliedConfiguration(host.infraDir).osmQueryPrimaryEngine).toBe(
-        "overpass",
+          operationKey: createDurableOpsKey("migration.test.invalid", randomUUID()),
+          document: imported,
+        }),
+      ).rejects.toThrow("Configuration acquisition unavailable");
+      expect(await state.fixture.sql`SELECT id FROM configuration_migration_preview`).toHaveLength(
+        0,
       );
+    });
+
+    it("previews without writes, commits one exact ordinary batch, preserves unrelated settings and replays its durable result", async () => {
+      await state.fixture.db.insert(systemSetting).values({ key: "smtp.host", value: "preserved" });
+      const { jobRunner } = await import("../job-runner");
+      const original = services.readAppliedConfiguration(host.infraDir);
+      const imported = document("migrated");
+      imported.settings["osmQuery.primaryEngine"] = "overpass";
+      const input = await stageDocument(imported);
+      expect(await state.fixture.db.select().from(integrationConfig)).toHaveLength(0);
+      const result = await jobRunner.runImmediateConfigurationMigration(input);
+      expect(result.outcome).toBe("applied");
+      expect(services.readAppliedConfiguration(host.infraDir)).toEqual(original);
+      expect(
+        (await state.fixture.db.select().from(systemSetting)).find(
+          (r) => r.key === "osmQuery.primaryEngine",
+        )?.value,
+      ).toBe("overpass");
       expect(await jobRunner.runImmediateConfigurationMigration(input)).toEqual(result);
+      await expect(
+        jobRunner.runImmediateConfigurationMigration({
+          ...input,
+          operationKey: createDurableOpsKey("migration.test.duplicate", randomUUID()),
+        }),
+      ).rejects.toThrow();
       expect(
         (await state.fixture.db.select().from(integrationConfig)).map((r) => r.config.value),
       ).toEqual(["migrated", "migrated"]);
@@ -306,170 +311,117 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       expect(JSON.stringify(portable)).not.toContain("***");
       expect(JSON.stringify(portable)).not.toContain("OPENMAPX_SECRETS_KEY");
     }, 90000);
-    it.each([false, true])(
-      "saves both parts of an import or neither when using only the host copy (%s)",
-      async (hostOnly) => {
-        const { jobRunner } = await import("../job-runner");
-        const configuration = await import("../prospective-configuration");
-        const { getIntegration } = await import("../../integration-host");
-        const value = hostOnly ? "stripped-value" : "private-value";
-        const label = hostOnly ? "stripped-label" : "public-label";
-        const batch = document(value);
-        batch.serviceConfigs.push({ serviceId: "optional", config: { label } });
-        const preview = await jobRunner.runImmediateConfigurationMigrationPreview({
-          actorId: "migration-admin",
-          operationKey: createDurableOpsKey("migration.test.mixed-preview", randomUUID()),
-          document: batch,
-        });
-        expect(preview.denials).toEqual([]);
-        const read = async () => ({
-          services: await state.fixture.db.select().from(serviceConfig),
-          integrations: await state.fixture.db
-            .select()
-            .from(integrationConfig)
-            .orderBy(integrationConfig.integrationId),
-          applied: services.readAppliedConfiguration(host.infraDir),
-          live: getIntegration("alpha")?.config.value,
-        });
-        const before = await read();
-        const persist = configuration.persistAndApplyProspectiveConfiguration;
-        const writer = vi
-          .spyOn(configuration, "persistAndApplyProspectiveConfiguration")
-          .mockImplementationOnce(async (candidate, options) => {
-            const { state: prepared } = candidate;
-            const retained = parseOverlay(prepared.record.privateOverlay);
-            expect(JSON.stringify(retained)).toContain(label);
-            expect(JSON.stringify(prepared.record)).not.toContain(value);
-            if (hostOnly) {
-              // Simulate recovery attempting to save from the filtered host record alone.
-              prepared.overlay = retained;
-              prepared.rows = null;
-              prepared.sourceRows = null;
-            }
-            return persist(candidate, options);
-          });
-        try {
-          const result = await jobRunner.runImmediateConfigurationMigration({
-            actorId: "migration-admin",
-            operationKey: createDurableOpsKey("migration.test.mixed-apply", randomUUID()),
-            previewId: preview.previewId,
-            fingerprint: preview.fingerprint,
-            kind: "migration",
-          });
-          expect(writer).toHaveBeenCalledOnce();
-          const after = await read();
-          if (hostOnly) {
-            expect(after).toEqual(before);
-            expect(result.outcome).toBe("failed");
-          } else {
-            expect(result.steps).toEqual(
-              expect.arrayContaining([
-                expect.objectContaining({ id: "alpha", status: "applied" }),
-                expect.objectContaining({ id: "optional", status: "pending" }),
-              ]),
-            );
-            expect(after.services).toMatchObject([{ serviceId: "optional", config: { label } }]);
-            expect(after.integrations.map((row) => row.config.value)).toEqual([value, value]);
-            expect(after.live).toBe(value);
-          }
-        } finally {
-          writer.mockRestore();
-        }
-      },
-      90000,
-    );
-    it("recovers a migration after packet unlink using its original durable completion", async () => {
-      const { jobRunner } = await import("../job-runner"),
-        preview = await jobRunner.runImmediateConfigurationMigrationPreview({
-          actorId: "migration-admin",
-          operationKey: createDurableOpsKey("migration.test.retirement-preview", randomUUID()),
-          document: document("retirement-recovery"),
-        }),
-        input = {
-          actorId: "migration-admin",
-          operationKey: createDurableOpsKey("migration.test.retirement-apply", randomUUID()),
-          previewId: preview.previewId,
-          fingerprint: preview.fingerprint,
-          kind: "migration" as const,
+    it("validates the proposed rows again inside the apply transaction", async () => {
+      const { jobRunner } = await import("../job-runner");
+      const { readMigrationStage, replaceMigrationStage } = await import("./staging");
+      const before = await state.fixture.db
+        .select()
+        .from(integrationConfig)
+        .orderBy(integrationConfig.integrationId);
+      const input = await stageDocument(document("invalid-at-apply"));
+      const stage = await readMigrationStage(input);
+      const plan = structuredClone(stage.value) as import("./preview").MigrationPlan;
+      const change = itemAt(plan.overlay.changes, 0);
+      if (change.kind !== "integration-config") throw Error("Missing integration settings");
+      change.set.enabled = "false";
+      itemAt(plan.document.integrations, 0).config.enabled = "false";
+      const { fingerprint } = await replaceMigrationStage({ ...input, value: plan });
+      await expect(
+        jobRunner.runImmediateConfigurationMigration({ ...input, fingerprint }),
+      ).rejects.toMatchObject({ failure: { message: "Configuration acquisition unavailable" } });
+      expect(
+        await state.fixture.db
+          .select()
+          .from(integrationConfig)
+          .orderBy(integrationConfig.integrationId),
+      ).toEqual(before);
+    });
+
+    it("refreshes cached map and data-use settings even without an integration change", async () => {
+      const { jobRunner } = await import("../job-runner");
+      const { getDataUsePolicy } = await import("../data-use-policy");
+      const { loadMapSettings } = await import("../../utils/map-settings");
+      const input = await stageDocument({
+        ...document("unused"),
+        integrations: [],
+        settings: {
+          "basemap.provider": "openfreemap",
+          "dataUse.allowGreyArea": false,
+          "dataUse.allowNonCommercial": false,
         },
-        originalUnlink = (
-          await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
-        ).unlink;
-      let interrupted = false;
-      let retainedSettings: boolean | undefined;
-      vi.mocked(fsPromises.unlink).mockImplementation(async (path) => {
-        if (!interrupted && String(path).includes("/configuration-candidates/")) {
-          retainedSettings = (await fsPromises.readFile(path, "utf8")).includes(
-            "retirement-recovery",
-          );
-          const row = (await state.fixture.db.select().from(adminJob)).find(
-            (value) =>
-              (value.payload as { operationKey?: string })?.operationKey === input.operationKey,
-          );
-          assert.isDefined(row, "the migration job row is missing");
-          const retained = row.result as Record<string, unknown> | undefined;
-          expect((row.protocol as { candidate?: { phase?: string } })?.candidate?.phase).toBe(
-            "generation_applied",
-          );
-          expect(retained?.migration).toMatchObject({ outcome: "applied", operationId: row.id });
-          await originalUnlink(path);
-          interrupted = true;
-          throw Error("API interrupted after migration packet unlink");
-        }
-        return originalUnlink(path);
       });
+      expect((await loadMapSettings()).hostedBasemapProvider).toBe("auto");
+      expect((await getDataUsePolicy()).allowGreyArea).toBe(true);
+      expect((await jobRunner.runImmediateConfigurationMigration(input)).outcome).toBe("applied");
+      expect((await loadMapSettings()).hostedBasemapProvider).toBe("openfreemap");
+      expect(await getDataUsePolicy()).toEqual({ allowGreyArea: false, allowNonCommercial: false });
+    });
+
+    it("keeps committed rows but leaves the failed integration pending", async () => {
+      const { jobRunner } = await import("../job-runner");
+      const input = await stageDocument(document("partial"));
+      const runtime = await import("../../integration-host");
+      const lookup = vi
+        .spyOn(runtime, "failedIntegrationLoads")
+        .mockReturnValueOnce([{ id: "alpha", phase: "setup", message: "Synthetic setup failure" }]);
+      try {
+        const result = await jobRunner.runImmediateConfigurationMigration(input);
+        expect(lookup).toHaveBeenCalledWith(["alpha", "beta"]);
+        expect(result.outcome).toBe("partial");
+        expect(result.steps).toContainEqual({
+          scope: "integration-config",
+          id: "alpha",
+          status: "pending",
+        });
+        expect(result.steps).toContainEqual({
+          scope: "integration-config",
+          id: "beta",
+          status: "applied",
+        });
+        expect(
+          (await state.fixture.db.select().from(integrationConfig)).map((r) => r.config.value),
+        ).toEqual(["partial", "partial"]);
+      } finally {
+        lookup.mockRestore();
+      }
+    });
+
+    it("recovers the committed checkpoint without repeating writes after an interrupted report", async () => {
+      const { jobRunner } = await import("../job-runner");
+      const input = await stageDocument(document("interrupted"));
+      const { sql } = state.fixture;
+      await sql.unsafe(`CREATE FUNCTION refuse_report() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'synthetic report failure'; END $$`);
+      await sql.unsafe(`CREATE TRIGGER refuse_report BEFORE UPDATE ON admin_job FOR EACH ROW
+        WHEN (OLD.result ? 'migration' AND NEW.status = 'succeeded') EXECUTE FUNCTION refuse_report()`);
       try {
         await expect(jobRunner.runImmediateConfigurationMigration(input)).rejects.toThrow();
-        expect(interrupted).toBe(true);
-        expect(retainedSettings).toBe(false);
-        const rows = await state.fixture.db.select().from(adminJob),
-          row = rows.find(
-            (value) =>
-              (value.payload as { operationKey?: string })?.operationKey === input.operationKey,
-          );
-        assert.isDefined(row, "the interrupted migration job row is missing");
-        expect(row.status).toBe("running");
-        const retained = row.result as Record<string, unknown>;
-        await state.fixture.db
-          .update(adminJob)
-          .set({
-            protocol: { ...row.protocol, observationLeaseUntil: new Date(0).toISOString() },
-            result: {
-              ...retained,
-              observation: {
-                state: "unknown",
-                reason: "recovery_required",
-                nextCheckAt: new Date(0).toISOString(),
-              },
-            },
-          })
-          .where(eq(adminJob.id, row.id));
-        // A replacement runner must discover the original row without an HTTP
-        // retry carrying its private key, then use the original completion.
-        await jobRunner.initialize();
-        await jobRunner.reconcile();
-        await vi.waitFor(
-          async () => {
-            const [recovered] = await state.fixture.db
-              .select()
-              .from(adminJob)
-              .where(eq(adminJob.id, row.id));
-            expect(recovered?.status).toBe("succeeded");
-          },
-          { timeout: 30000 },
-        );
-        const result = retained.migration;
-        expect(await jobRunner.runImmediateConfigurationMigration(input)).toEqual(result);
-        const next = await jobRunner.runImmediateConfigurationMigrationPreview({
-          actorId: "migration-admin",
-          operationKey: createDurableOpsKey("migration.test.next-writer", randomUUID()),
-          document: document("next-writer"),
-        });
-        expect(next.denials).toEqual([]);
       } finally {
-        vi.mocked(fsPromises.unlink).mockImplementation(originalUnlink);
+        await sql.unsafe("DROP TRIGGER refuse_report ON admin_job");
       }
-    }, 90000);
+      const job = itemAt(
+        await sql`SELECT result FROM admin_job WHERE type='configuration.migration.apply' AND status='running'`,
+        0,
+      );
+      expect(job.result.migration).toMatchObject({ outcome: "partial" });
+      const rows = () =>
+        sql`SELECT xmin::text, config FROM integration_config ORDER BY integration_id`;
+      const before = await rows();
+      expect(before.map((r) => r.config.value)).toEqual(["interrupted", "interrupted"]);
+      // Make both the ownership lease and the retry delay expire.
+      await sql`UPDATE admin_job SET
+        protocol=jsonb_set(protocol,'{observationLeaseUntil}','"2000-01-01T00:00:00.000Z"'),
+        result=jsonb_set(result,'{observation,nextCheckAt}','"2000-01-01T00:00:00.000Z"')
+        WHERE type='configuration.migration.apply' AND status='running'`;
+      expect(await jobRunner.runImmediateConfigurationMigration(input)).toEqual(
+        job.result.migration,
+      );
+      expect(await rows()).toEqual(before);
+      expect(
+        await sql`SELECT action FROM admin_audit_log WHERE target_id=${input.previewId}`,
+      ).toHaveLength(1);
+    });
+
     it("refuses imported backup schedules and copy limits even without host overrides", async () => {
       const { jobRunner } = await import("../job-runner");
       const controls = {
@@ -673,88 +625,54 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         importBody = {
           previewId: credentialPreview.previewId,
           intentFingerprint: credentialPreview.intentFingerprint,
-          expectedCurrentRevisionId: credentialPreview.expectedCurrentRevisionId,
           importProofToken: importProof,
-        },
-        originalUnlink = (
-          await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
-        ).unlink;
-      let interrupted = false;
-      let retainedKey: boolean | undefined;
-      vi.mocked(fsPromises.unlink).mockImplementation(async (path) => {
-        if (String(path).includes("/configuration-candidates/"))
-          retainedKey = (await fsPromises.readFile(path, "utf8")).includes(
-            "synthetic-http-vault-value",
-          );
-        await originalUnlink(path);
-        if (!interrupted && String(path).includes("/configuration-candidates/")) {
-          interrupted = true;
-          throw Error("credential import acknowledgement lost after packet retirement");
-        }
+        };
+      const snapshot = async () => ({
+        rows: await state.fixture.db.select().from(schema.integrationSecret),
+        proofs: await state.fixture.db.select().from(schema.adminActionReauthentication),
+        previews: await state.fixture.db.select().from(schema.configurationMigrationPreview),
+        audit: await state.fixture.db.select().from(schema.adminAuditLog),
       });
+      const before = await snapshot();
+      const store = await import("../configuration-row-store");
+      const save = store.saveIntegrationSecretRow;
+      let wrote = false;
+      const fault = vi
+        .spyOn(store, "saveIntegrationSecretRow")
+        .mockImplementationOnce(async (...args) => {
+          await save(...args);
+          wrote = true;
+          throw Error("synthetic failure after secret write");
+        });
       try {
-        const first = await applyAdminCredentialTransfer(
+        const failed = await applyAdminCredentialTransfer(
+          importBody,
+          { "idempotency-key": randomUUID() },
+          { client },
+        );
+        expect(wrote).toBe(true);
+        expect(failed.status).toBe(503);
+        expect(await snapshot()).toEqual(before);
+      } finally {
+        fault.mockRestore();
+      }
+      const imported = unwrapAdminResponse(
+        await applyAdminCredentialTransfer(
           importBody,
           { "idempotency-key": importKey },
           { client },
-        );
-        expect(first.status).toBe(503);
-        expect(interrupted).toBe(true);
-        expect(retainedKey).toBe(false);
-        const [row] = await state.fixture.db
-          .select()
-          .from(adminJob)
-          .where(eq(adminJob.type, "credential.import"));
-        assert.isDefined(row, "the credential import job row is missing");
-        expect(row.status).toBe("running");
-        await state.fixture.db
-          .update(adminJob)
-          .set({
-            protocol: { ...row.protocol, observationLeaseUntil: new Date(0).toISOString() },
-            result: {
-              ...(row.result as Record<string, unknown>),
-              observation: {
-                state: "unknown",
-                reason: "recovery_required",
-                nextCheckAt: new Date(0).toISOString(),
-              },
-            },
-          })
-          .where(eq(adminJob.id, row.id));
-        const { jobRunner } = await import("../job-runner");
-        await jobRunner.initialize();
-        await jobRunner.reconcile();
-        await vi.waitFor(
-          async () => {
-            const [recovered] = await state.fixture.db
-              .select()
-              .from(adminJob)
-              .where(eq(adminJob.id, row.id));
-            expect(recovered?.status).toBe("succeeded");
-          },
-          { timeout: 30000 },
-        );
-        const imported = unwrapAdminResponse(
+        ),
+      );
+      expect(imported.outcome).toBe("applied");
+      expect(
+        unwrapAdminResponse(
           await applyAdminCredentialTransfer(
             importBody,
             { "idempotency-key": importKey },
             { client },
           ),
-        );
-        expect(imported.outcome).toBe("applied");
-        expect(
-          await jobRunner.runImmediateConfigurationMigrationPreview({
-            actorId: "migration-admin",
-            operationKey: createDurableOpsKey(
-              "migration.test.after-credential-recovery",
-              randomUUID(),
-            ),
-            document: document("after-recovery"),
-          }),
-        ).toMatchObject({ denials: [] });
-      } finally {
-        vi.mocked(fsPromises.unlink).mockImplementation(originalUnlink);
-      }
+        ),
+      ).toEqual(imported);
       const proofs = (
         await state.fixture.db.select().from(schema.adminActionReauthentication)
       ).filter((p) => [exportProof, previewProof, importProof].includes(p.id));
@@ -762,86 +680,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         [exportProof, previewProof, importProof].sort(),
       );
       expect(proofs.every((proof) => proof.status === "consumed")).toBe(true);
-    }, 90000);
-    it("reloads the imported values when applying the generation corrects a stale registry", async () => {
-      const { jobRunner } = await import("../job-runner");
-      const { getIntegration } = await import("../../integration-host");
-      const optional = state.loaded.find((service) => service.manifest.id === "optional");
-      assert.isDefined(optional);
-      const original = optional.enabled;
-      optional.enabled = true;
-      try {
-        const preview = await jobRunner.runImmediateConfigurationMigrationPreview({
-          actorId: "migration-admin",
-          operationKey: createDurableOpsKey("migration.test.stale-preview", randomUUID()),
-          document: document("corrected-selection"),
-        });
-        expect(preview.denials).toEqual([]);
-        expect(optional.enabled).toBe(true);
-        const result = await jobRunner.runImmediateConfigurationMigration({
-          actorId: "migration-admin",
-          operationKey: createDurableOpsKey("migration.test.stale-apply", randomUUID()),
-          previewId: preview.previewId,
-          fingerprint: preview.fingerprint,
-          kind: "migration",
-        });
-        expect(result.outcome).toBe("applied");
-        expect(optional.enabled).toBe(false);
-        expect(getIntegration("alpha")?.config.value).toBe("corrected-selection");
-      } finally {
-        optional.enabled = original;
-      }
-    }, 90000);
-
-    it("refuses to reload if the live service selection no longer matches the committed import", async () => {
-      const { jobRunner } = await import("../job-runner");
-      const configuration = await import("../prospective-configuration");
-      const { getIntegration } = await import("../../integration-host");
-      const original = getIntegration("alpha")?.config.value;
-      const operationKey = createDurableOpsKey("migration.test.selection-apply", randomUUID());
-      const preview = await jobRunner.runImmediateConfigurationMigrationPreview({
-        actorId: "migration-admin",
-        operationKey: createDurableOpsKey("migration.test.selection-preview", randomUUID()),
-        document: document("after-selection-change"),
-      });
-      expect(preview.denials).toEqual([]);
-      const optional = state.loaded.find((service) => service.manifest.id === "optional");
-      assert.isDefined(optional);
-      const persist = configuration.persistAndApplyProspectiveConfiguration;
-      const writer = vi
-        .spyOn(configuration, "persistAndApplyProspectiveConfiguration")
-        .mockImplementationOnce(async (candidate, options) => {
-          const receipt = await persist(candidate, options);
-          // Another selection becomes live between the committed apply and reload.
-          optional.enabled = true;
-          return receipt;
-        });
-      try {
-        await expect(
-          jobRunner.runImmediateConfigurationMigration({
-            actorId: "migration-admin",
-            operationKey,
-            previewId: preview.previewId,
-            fingerprint: preview.fingerprint,
-            kind: "migration",
-          }),
-        ).rejects.toMatchObject({ reason: "recovery_required" });
-        expect(writer).toHaveBeenCalledOnce();
-        expect(getIntegration("alpha")?.config.value).toBe(original);
-        const running = await state.fixture.db
-          .select()
-          .from(adminJob)
-          .where(eq(adminJob.status, "running"));
-        const row = running.find(
-          (job) => (job.payload as { operationKey?: string })?.operationKey === operationKey,
-        );
-        expect(row?.protocol).toMatchObject({
-          handler: { _migrationFailure: { phase: "reload", reason: "Integration source changed" } },
-        });
-      } finally {
-        optional.enabled = false;
-        writer.mockRestore();
-      }
     }, 90000);
   },
 );

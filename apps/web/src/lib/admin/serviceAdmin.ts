@@ -1,10 +1,6 @@
 import { type ApiClient, ApiClientError } from "@openmapx/core";
 import * as sdk from "@openmapx/core/api-admin-sdk";
 import {
-  ADMIN_COMPOSE_REVISION_HEADER,
-  adminComposePreviewHeadersSchema,
-} from "@openmapx/core/api-contracts";
-import {
   matchQuery,
   type QueryClient,
   type QueryFilters,
@@ -107,30 +103,6 @@ export function serviceAdminQueries(client: ApiClient, apiUrl: string) {
         queryKey: [...key, "operations"],
         queryFn: ({ signal }) => serviceOrThrow(sdk.listAdminOperations(options(signal))),
       }),
-    compose: () =>
-      queryOptions({
-        queryKey: [...key, "compose"],
-        queryFn: ({ signal }) => serviceOrThrow(sdk.getAdminComposePreview(options(signal))),
-      }),
-    composeDocument: () =>
-      queryOptions({
-        queryKey: [...key, "compose", "document"],
-        queryFn: async ({ signal }) => {
-          try {
-            const response = await sdk.getAdminComposePreview(options(signal));
-            const yaml = await serviceOrThrow(Promise.resolve(response));
-            const metadata = adminComposePreviewHeadersSchema.safeParse({
-              [ADMIN_COMPOSE_REVISION_HEADER]: response.headers.get(ADMIN_COMPOSE_REVISION_HEADER),
-            });
-            const revision = metadata.success
-              ? metadata.data[ADMIN_COMPOSE_REVISION_HEADER]
-              : undefined;
-            return { yaml, expectedCurrentRevisionId: revision === "none" ? null : revision };
-          } catch (error) {
-            throw error instanceof AdminRequestError ? error : serviceRequestError(error);
-          }
-        },
-      }),
     deployment: () =>
       queryOptions({
         queryKey: [...key, "deployment"],
@@ -141,7 +113,7 @@ export function serviceAdminQueries(client: ApiClient, apiUrl: string) {
 
 export type ServiceAdministrationEffect = (
   | { kind: "service" | "configuration" | "credentials"; serviceId: string }
-  | { kind: "catalog" | "backups" | "data" | "operations" | "compose" }
+  | { kind: "catalog" | "backups" | "data" | "operations" }
 ) & {
   /** Origin-scoped status queries owned by the invoking feature (e.g. data-manager reads). */ refreshKeys?: readonly QueryKey[];
 };
@@ -160,7 +132,6 @@ export async function invalidateServiceAdministration(
           [...key, "detail", effect.serviceId],
           [...key, "config", effect.serviceId],
           [...key, "credentials", effect.serviceId],
-          [...key, "compose"],
           [...key, "deployment"],
         ]
       : [key];

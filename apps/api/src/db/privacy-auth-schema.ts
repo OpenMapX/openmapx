@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, foreignKey, index, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { check, foreignKey, index, pgTable, text, timestamp } from "drizzle-orm/pg-core";
 import { session, user } from "./auth-schema";
 
 export const SESSION_AUTH_METHODS = [
@@ -17,9 +17,6 @@ export const sessionAuthAssurance = pgTable(
     sessionId: text("session_id").primaryKey(),
     userId: text("user_id"),
     method: text("method").$type<SessionAuthMethod>().notNull(),
-    originIndependentPasswordLogin: boolean("origin_independent_password_login")
-      .notNull()
-      .default(false),
     authenticatedAt: timestamp("authenticated_at", { withTimezone: true }).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },

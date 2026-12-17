@@ -966,7 +966,7 @@ describe.skipIf(
     const diagnostics = { truncated: false, tail: [{ stream: "stderr", message: "retained" }] };
     async function seedObserved(status: "running" | "cancel_pending") {
       const job = await seed(
-        "compose.render",
+        "service.apply",
         {
           observation: {
             state: "unknown",
@@ -1605,7 +1605,7 @@ describe.skipIf(
         },
       },
     });
-    const render = await seed("compose.render");
+    const render = await seed("service.apply");
     expect(
       await state.db
         .select({ id: adminJob.id })

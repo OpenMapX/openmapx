@@ -19,7 +19,7 @@ import {
   controlChildReservationSchema,
 } from "./lease-store";
 
-const recipientSchema = z.enum(["fixed-cli", "data-manager", "ops-agent", "configuration-helper"]);
+const recipientSchema = z.enum(["fixed-cli", "data-manager", "ops-agent"]);
 const phaseSchema = z.enum(
   Object.keys(childPhaseKinds) as [ControlChildPhase, ...ControlChildPhase[]],
 );

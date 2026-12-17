@@ -12,8 +12,6 @@ import {
   screen,
   waitFor,
 } from "@/test";
-import { job } from "../activity/__tests__/fixtures";
-import { ComposePreview } from "./ComposePreview";
 import { ServiceLogsPanel } from "./ServiceLogsPanel";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithCatalog());
@@ -57,17 +55,6 @@ function pending<T>() {
   });
   return { resolve, promise };
 }
-function composeFetch(write: (url: string, init: RequestInit) => Promise<Response> | Response) {
-  vi.stubGlobal("fetch", async (url: string, init: RequestInit) =>
-    init.method === "POST"
-      ? write(url, init)
-      : String(url).includes("/jobs/")
-        ? Response.json(job({ id: "render-job", status: "running" }))
-        : new Response("services:\n  synthetic: {}\n", {
-            headers: { "content-type": "text/yaml", "x-openmapx-current-configuration": "none" },
-          }),
-  );
-}
 function logs(id = "service /one", open = true) {
   return open ? <ServiceLogsPanel serviceId={id} serviceName={id} /> : null;
 }
@@ -81,106 +68,6 @@ afterEach(() => {
   for (const qc of caches.splice(0)) qc.clear();
   vi.useRealTimers();
   vi.unstubAllGlobals();
-});
-describe("Compose generated consumers", () => {
-  it("confirms render-only and retains its revision/key after a lost response without starting containers", async () => {
-    const writes: { path: string; init: RequestInit }[] = [];
-    composeFetch((url, init) => {
-      writes.push({ path: new URL(url).pathname, init });
-      return writes.length === 1
-        ? Response.json({ error: "Connection interrupted" }, { status: 503 })
-        : Response.json({ ok: true, jobId: "render-job" }, { status: 202 });
-    });
-    mount(<ComposePreview />);
-    await screen.findByText(/synthetic: \{\}/);
-    fireEvent.click(screen.getByRole("button", { name: "Generate configuration" }));
-    expect(await screen.findByText(/does not start or restart containers/)).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Generate only" }));
-    await waitFor(() => expect(writes).toHaveLength(1));
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Generate only" })).not.toBeDisabled(),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Generate only" }));
-    await waitFor(() => expect(writes).toHaveLength(2));
-    expect(writes.map((write) => write.path)).toEqual([
-      "/api/admin/compose/render",
-      "/api/admin/compose/render",
-    ]);
-    expect(writes.map((write) => JSON.parse(String(write.init.body)))).toEqual(
-      [1, 2].map(() => ({ expectedCurrentRevisionId: null, confirmed: true })),
-    );
-    expect(new Headers(nth(writes, 0).init.headers).get("idempotency-key")).toBeTruthy();
-    expect(new Headers(nth(writes, 0).init.headers).get("idempotency-key")).toBe(
-      new Headers(nth(writes, 1).init.headers).get("idempotency-key"),
-    );
-    await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.stringContaining("render-job")));
-  });
-  it("shows the preview and names the host start command without a Compose Up control", async () => {
-    const paths: string[] = [];
-    composeFetch(async (url) => {
-      paths.push(new URL(url).pathname);
-      return Response.json({ error: "Not found" }, { status: 404 });
-    });
-    mount(<ComposePreview />);
-    expect(await screen.findByText(/synthetic: \{\}/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Compose Up" })).toBeNull();
-    expect(screen.getByText("openmapx compose up")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Generate configuration" })).toBeEnabled();
-    expect(paths).toEqual([]);
-  });
-  it("shows copyable host shutdown guidance without sending a doomed mutation", async () => {
-    const paths: string[] = [];
-    composeFetch(async (url) => {
-      paths.push(new URL(url).pathname);
-      return Response.json({ error: "Use typed service controls" }, { status: 503 });
-    });
-    mount(<ComposePreview />);
-    await screen.findByText(/synthetic: \{\}/);
-    expect(screen.queryByRole("button", { name: "Compose Down" })).toBeNull();
-    expect(screen.getByText("openmapx compose down")).toBeVisible();
-    expect(screen.getByRole("link", { name: "Shutdown and recovery guidance" })).toBeVisible();
-    expect(paths).toEqual([]);
-  });
-  it.each([true, false])(
-    "fences an old origin's generation completion/error (%s) and never reuses its intent",
-    async (ok) => {
-      const old = pending<Response>();
-      const writes: { url: string; key: string | null }[] = [];
-      composeFetch(async (url, init) => {
-        writes.push({ url, key: new Headers(init.headers).get("idempotency-key") });
-        return writes.length === 1
-          ? old.promise
-          : Response.json({ ok: true, jobId: "render-job" }, { status: 202 });
-      });
-      const view = mount(<ComposePreview />);
-      await screen.findByText(/synthetic: \{\}/);
-      fireEvent.click(screen.getByRole("button", { name: "Generate configuration" }));
-      fireEvent.click(await screen.findByRole("button", { name: "Generate only" }));
-      await waitFor(() => expect(writes).toHaveLength(1));
-      apiUrl = "http://replacement.test";
-      view.replace();
-      await screen.findByText(/synthetic: \{\}/);
-      await act(async () => {
-        old.resolve(
-          Response.json(ok ? { ok: true, jobId: "old-job" } : { error: "old diagnostic" }, {
-            status: ok ? 202 : 500,
-          }),
-        );
-      });
-      expect(toast).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByRole("button", { name: "Generate configuration" }));
-      fireEvent.click(await screen.findByRole("button", { name: "Generate only" }));
-      await waitFor(() => expect(writes).toHaveLength(2));
-      expect(nth(writes, 1).key).not.toBe(nth(writes, 0).key);
-      expect(nth(writes, 1).url).toBe("http://replacement.test/api/admin/compose/render");
-    },
-  );
-  it("rejects a non-YAML preview instead of showing its body", async () => {
-    vi.stubGlobal("fetch", async () => Response.json({ secret: "never-show" }));
-    mount(<ComposePreview />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("Service request failed");
-    expect(document.body.textContent).not.toContain("never-show");
-  });
 });
 describe("generated log sessions", () => {
   it("owns one inline stream, aborts on tab disposal and starts a fresh read on return", async () => {

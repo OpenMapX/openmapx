@@ -173,7 +173,6 @@ export function activityClient(clients) {
 }
 /** Supported custom client + fetch factory output: private fetch retains Orval's
  * URL/header/query generation. Public plain-text streams require a consumer.
- * Compose YAML uses the ordinary fetch emitter unchanged.
  */
 export function serviceClient(clients) {
   return {

@@ -15,7 +15,6 @@ import { DataManagerHttpError } from "@openmapx/core/data-manager-sdk";
 import {
   createControlRootOperationKey,
   executionFingerprint,
-  type HandoffProgress,
   MaintenanceTransitionRefused,
   opsOperationFingerprint,
   toMaintenanceResult,
@@ -43,9 +42,7 @@ import {
   MaintenanceSettlementRefused,
   maintenanceCapacityReached,
   pendingHandoffs,
-  readHandoffOutcome,
   readMaintenance,
-  writeHandoffProgress,
 } from "./maintenance";
 import { applyFailure, maintenanceFailure } from "./maintenance-runtime";
 import {
@@ -66,12 +63,11 @@ vi.mock("@openmapx/core/data-manager-sdk", async (original) => ({
 const maintenanceId = "33333333-3333-4333-8333-333333333333";
 const candidateId = "44444444-4444-4444-8444-444444444444";
 const apiJobId = "11111111-1111-4111-8111-111111111111";
-const handoffId = "66666666-6666-4666-8666-666666666666";
 const revisionId = `cfg1_${"a".repeat(43)}`;
-const oldContainer = "1".repeat(64);
-const image = `sha256:${"2".repeat(64)}`;
+const _oldContainer = "1".repeat(64);
+const _image = `sha256:${"2".repeat(64)}`;
 
-function plan(options: { handoff?: boolean; maintenanceId?: string; hardlinks?: boolean } = {}) {
+function plan(options: { maintenanceId?: string; hardlinks?: boolean } = {}) {
   const id = options.maintenanceId ?? maintenanceId;
   const deadlineAt = Date.now() + 600_000,
     root = createControlRootOperationKey({ notAfter: deadlineAt, nonce: Buffer.alloc(16, 9) });
@@ -105,7 +101,7 @@ function plan(options: { handoff?: boolean; maintenanceId?: string; hardlinks?: 
     expectedCurrentRevisionId: apply.expectedCurrentRevisionId,
     expectedSourceRevision: apply.expectedSourceRevision,
     coordinatorMode: apply.coordinatorMode,
-    followUp: options.handoff ? ("platform-apply" as const) : ("service-apply" as const),
+    followUp: "service-apply" as const,
   };
   const operationFingerprint = opsOperationFingerprint(operation);
   return buildFixedConfigurationMaintenancePlan({
@@ -130,7 +126,7 @@ function plan(options: { handoff?: boolean; maintenanceId?: string; hardlinks?: 
     sourceAuthorityRevision: "registry-v1",
     previewDigest: "d".repeat(64),
     serviceIds: ["api", "data-manager", "motis"],
-    recreateServiceIds: options.handoff ? [] : ["motis"],
+    recreateServiceIds: ["motis"],
     hardlinkPlan: {
       prune: true,
       plan: options.hardlinks
@@ -144,17 +140,6 @@ function plan(options: { handoff?: boolean; maintenanceId?: string; hardlinks?: 
           ]
         : [],
     },
-    ...(options.handoff
-      ? {
-          handoff: {
-            handoffId,
-            previewFingerprint: "7".repeat(64),
-            serviceIds: ["api"],
-            expectedImageIdentities: { api: image },
-            mode: { kind: "configuration" as const },
-          },
-        }
-      : {}),
   });
 }
 
@@ -172,14 +157,11 @@ const fence = (state: "prepared" | "settled", file: MaintenanceFile) => ({
 
 let root: string;
 let installation: ControlInstallation;
-let helper: { id: string; running: boolean; created: boolean; exitCode: number | null } | null;
-/** The maintenance's lease as the store keeps it: the store refuses to release
- * it while a handoff child it recorded is unsettled. */
-let lease: { held: boolean; handoff: "none" | "held" | "settled"; adopted: boolean };
+let lease: { held: boolean };
 let order: string[];
 let adapters: MaintenanceAdapters;
 
-function admit(options: { handoff?: boolean; maintenanceId?: string } = {}) {
+function admit(options: { maintenanceId?: string } = {}) {
   return createMaintenance(installation, {
     plan: plan(options),
     originalContainers: [],
@@ -214,27 +196,6 @@ function fenceLease(file: MaintenanceFile) {
     ],
   } as Parameters<typeof settleMaintenanceFence>[1];
 }
-function progress(
-  phase: HandoffProgress["phase"],
-  target: HandoffProgress["targets"][number]["phase"],
-) {
-  writeHandoffProgress(installation, {
-    version: 1,
-    maintenanceId,
-    handoffId,
-    phase,
-    targets: [
-      {
-        serviceId: "api",
-        phase: target,
-        oldContainerId: oldContainer,
-        newContainerId: target === "verified" ? "3".repeat(64) : null,
-        expectedImageId: image,
-      },
-    ],
-    updatedAt: new Date().toISOString(),
-  });
-}
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "omx-maintenance-"));
@@ -243,8 +204,7 @@ beforeEach(() => {
   mkdirSync(join(infraDir, "data"), { recursive: true, mode: 0o700 });
   provisionControlDirectories(infraDir);
   installation = openControlInstallation({ infraDir, role: "ops-agent" });
-  helper = null;
-  lease = { held: true, handoff: "none", adopted: false };
+  lease = { held: true };
   order = [];
   adapters = {
     now: () => new Date(),
@@ -257,7 +217,7 @@ beforeEach(() => {
       order.push(`settle-fence:${outcome}`);
       return fence("settled", file);
     }),
-    runStep: vi.fn(async (file, ordinal) => {
+    runStep: vi.fn(async (_file, ordinal) => {
       // The step is recorded attempted before its effect.
       expect(readMaintenance(installation, maintenanceId).record.steps[ordinal]?.state).toBe(
         "attempted",
@@ -271,33 +231,12 @@ beforeEach(() => {
           }
         : { outcome: "committed" as const };
     }),
-    launchHelper: vi.fn(async () => {
-      expect(readMaintenance(installation, maintenanceId).record.handoff).toEqual({
-        handoffId,
-        containerId: null,
-      });
-      order.push("launch");
-      lease.handoff = "held";
-      helper = { id: "c".repeat(64), running: true, created: false, exitCode: null };
-      return { containerId: helper.id };
-    }),
-    findHelper: vi.fn(async () => helper),
-    helperAdopted: () => lease.adopted,
-    settleHandoff: vi.fn(async (_file, outcome) => {
-      order.push(`settle-handoff:${outcome}`);
-      if (outcome !== "unknown" && lease.handoff === "held") lease.handoff = "settled";
-    }),
-    removeHelper: vi.fn(async () => {
-      order.push("remove-helper");
-      helper = null;
-    }),
     cancelLease: vi.fn(async () => {
       order.push("cancel-lease");
     }),
     leaseHeld: () => lease.held,
     releaseLease: vi.fn(async () => {
       if (!lease.held) return;
-      if (lease.handoff === "held") throw Error("Every attempted descendant must settle");
       lease.held = false;
       order.push("release");
     }),
@@ -434,7 +373,7 @@ describe("configuration maintenance in the agent", () => {
   });
 
   it("resolves with the record's fence outcome and never while the agent drives the maintenance", async () => {
-    const file = admit({ handoff: true });
+    const file = admit();
     const maintenance = new ConfigurationMaintenance(installation, adapters);
     await maintenance.prepare(maintenanceId, AbortSignal.timeout(5000));
     await maintenance.applySteps(maintenanceId, apiJobId, AbortSignal.timeout(5000));
@@ -468,19 +407,12 @@ describe("configuration maintenance in the agent", () => {
       ],
     } as Parameters<typeof settleMaintenanceFence>[1];
     const infraDir = join(root, "infra", "docker");
-    // Applying, whether its helper still runs or exited unobserved: the agent
-    // finishes it, so the operator is told to wait.
     await expect(settleMaintenanceFence(infraDir, held, "committed")).rejects.toThrow(
       "The agent is still driving this maintenance (applying)",
-    );
-    helper = { id: "c".repeat(64), running: false, created: false, exitCode: 1 };
-    await expect(settleMaintenanceFence(infraDir, held, "committed")).rejects.toThrow(
-      "still driving",
     );
     expect(sdk.settleDataConfigurationFence).not.toHaveBeenCalled();
     expect(readMaintenance(installation, maintenanceId).record.state).toBe("applying");
     // A record that settled with its outcome fixed decides the fence's outcome.
-    progress("cancelled", "pending");
     await maintenance.settle(maintenanceId, "complete", AbortSignal.timeout(5000));
     const settled = readMaintenance(installation, maintenanceId).record;
     expect(settled).toMatchObject({ state: "settled", fenceOutcome: "applied" });
@@ -604,37 +536,6 @@ describe("configuration maintenance in the agent", () => {
     expect(order).toEqual(["release"]);
   });
 
-  it("succeeds apply with the handoff running and records nothing until the helper exited", async () => {
-    admit({ handoff: true });
-    const maintenance = new ConfigurationMaintenance(installation, adapters);
-    await maintenance.prepare(maintenanceId, AbortSignal.timeout(5000));
-    const applied = await maintenance.applySteps(
-      maintenanceId,
-      apiJobId,
-      AbortSignal.timeout(5000),
-    );
-    expect(applied.outcome).toBe("running");
-    expect(maintenance.handoffPending().has(maintenanceId)).toBe(true);
-    progress("applying", "recreate_attempted");
-    expect((await maintenance.inspect(maintenanceId)).steps.at(-1)?.state).toBe("attempted");
-    await expect(
-      maintenance.settle(maintenanceId, "complete", AbortSignal.timeout(5000)),
-    ).rejects.toThrow(MaintenanceTransitionRefused);
-    // A restart while the helper runs only watches it.
-    await new ConfigurationMaintenance(installation, adapters).recover(AbortSignal.timeout(5000));
-    expect(readMaintenance(installation, maintenanceId).record.state).toBe("applying");
-    progress("applied", "verified");
-    helper = { id: "c".repeat(64), running: false, created: false, exitCode: 0 };
-    const inspected = await maintenance.inspect(maintenanceId);
-    expect(inspected.steps.at(-1)).toMatchObject({ state: "terminal", outcome: "committed" });
-    expect(inspected.followUp).toBe("complete");
-    expect(maintenance.handoffPending().size).toBe(0);
-    expect(order).toContain("remove-helper");
-    expect(
-      (await maintenance.settle(maintenanceId, "complete", AbortSignal.timeout(5000))).state,
-    ).toBe("settled");
-  });
-
   it("abandons a prepared maintenance with no step attempted", async () => {
     admit();
     const maintenance = new ConfigurationMaintenance(installation, adapters);
@@ -717,71 +618,6 @@ describe("configuration maintenance in the agent", () => {
     expect(lease.held).toBe(false);
   });
 
-  it("settles the handoff children before recording the helper's outcome, across a restart", async () => {
-    admit({ handoff: true });
-    const maintenance = new ConfigurationMaintenance(installation, adapters);
-    await maintenance.prepare(maintenanceId, AbortSignal.timeout(5000));
-    await maintenance.applySteps(maintenanceId, apiJobId, AbortSignal.timeout(5000));
-    progress("applied", "verified");
-    helper = { id: "c".repeat(64), running: false, created: false, exitCode: 0 };
-    // The agent is killed between settling the children and recording the outcome.
-    const settleHandoff = adapters.settleHandoff;
-    adapters.settleHandoff = vi.fn(async (file, outcome) => {
-      await settleHandoff(file, outcome);
-      throw Error("agent killed");
-    });
-    await expect(maintenance.inspect(maintenanceId)).rejects.toThrow("agent killed");
-    expect(readMaintenance(installation, maintenanceId).record.steps.at(-1)?.state).toBe(
-      "attempted",
-    );
-    adapters.settleHandoff = settleHandoff;
-    const restarted = new ConfigurationMaintenance(installation, adapters);
-    await restarted.recover(AbortSignal.timeout(5000));
-    expect(readMaintenance(installation, maintenanceId).record.steps.at(-1)).toMatchObject({
-      state: "terminal",
-      outcome: "committed",
-    });
-    expect(
-      (await restarted.settle(maintenanceId, "complete", AbortSignal.timeout(5000))).state,
-    ).toBe("settled");
-    expect(lease.held).toBe(false);
-  });
-
-  it("records a helper that exited in its own check, without a request", async () => {
-    admit({ handoff: true });
-    const maintenance = new ConfigurationMaintenance(installation, adapters);
-    await maintenance.prepare(maintenanceId, AbortSignal.timeout(5000));
-    await maintenance.applySteps(maintenanceId, apiJobId, AbortSignal.timeout(5000));
-    await maintenance.tick(AbortSignal.timeout(5000));
-    expect(maintenance.handoffPending().has(maintenanceId)).toBe(true);
-    progress("applied", "verified");
-    helper = { id: "c".repeat(64), running: false, created: false, exitCode: 0 };
-    await maintenance.tick(AbortSignal.timeout(5000));
-    expect(maintenance.handoffPending().size).toBe(0);
-    expect(order).toContain("remove-helper");
-  });
-
-  it("observes no helper while its launch runs in the agent", async () => {
-    admit({ handoff: true });
-    const maintenance = new ConfigurationMaintenance(installation, adapters);
-    await maintenance.prepare(maintenanceId, AbortSignal.timeout(5000));
-    let launch!: () => void;
-    const launchHelper = adapters.launchHelper;
-    adapters.launchHelper = vi.fn(async (file, signal) => {
-      await new Promise<void>((resolve) => (launch = resolve));
-      return launchHelper(file, signal);
-    });
-    const applied = maintenance.applySteps(maintenanceId, apiJobId, AbortSignal.timeout(5000));
-    await vi.waitFor(() => expect(adapters.launchHelper).toHaveBeenCalledOnce());
-    // No container yet, and the check runs: the launch is not counted as never made.
-    await maintenance.tick(AbortSignal.timeout(5000));
-    expect(readMaintenance(installation, maintenanceId).record.steps.at(-1)?.state).toBe(
-      "attempted",
-    );
-    launch();
-    expect((await applied).outcome).toBe("running");
-  });
-
   it("abandons a prepared maintenance at its deadline in its own check", async () => {
     const file = admit();
     const maintenance = new ConfigurationMaintenance(installation, adapters);
@@ -819,38 +655,6 @@ describe("configuration maintenance in the agent", () => {
     expect(applied.outcome).toBe("contained");
     expect(order).toEqual(["prepare-fence", "cancel-lease", "step:0"]);
     expect(applied.record.steps[1]?.state).toBe("pending");
-  });
-
-  it("cancels on an abandon once a step started, and returns the settled record on a repeat", async () => {
-    admit({ handoff: true });
-    const maintenance = new ConfigurationMaintenance(installation, adapters);
-    await maintenance.prepare(maintenanceId, AbortSignal.timeout(5000));
-    expect(
-      (await maintenance.applySteps(maintenanceId, apiJobId, AbortSignal.timeout(5000))).outcome,
-    ).toBe("running");
-    progress("applying", "recreate_attempted");
-    // The helper still runs: the abandon cancels the lease instead of settling.
-    const abandoned = await maintenance.settle(maintenanceId, "abandon", AbortSignal.timeout(5000));
-    expect(abandoned).toMatchObject({ state: "applying", cancelRequestedAt: expect.any(String) });
-    expect(order).toContain("cancel-lease");
-    expect(order).not.toContain("release");
-    await expect(
-      maintenance.settle(maintenanceId, "complete", AbortSignal.timeout(5000)),
-    ).rejects.toThrow(MaintenanceTransitionRefused);
-    progress("cancelled", "verified");
-    helper = { id: "c".repeat(64), running: false, created: false, exitCode: 1 };
-    const settled = await maintenance.settle(maintenanceId, "complete", AbortSignal.timeout(5000));
-    expect(settled).toMatchObject({ state: "settled", followUp: "contained" });
-    expect(order.at(-1)).toBe("release");
-    // Settle is idempotent: a repeat of either outcome changes nothing.
-    const releases = order.filter((entry) => entry === "release").length;
-    expect(await maintenance.settle(maintenanceId, "complete", AbortSignal.timeout(5000))).toEqual(
-      settled,
-    );
-    expect(await maintenance.settle(maintenanceId, "abandon", AbortSignal.timeout(5000))).toEqual(
-      settled,
-    );
-    expect(order.filter((entry) => entry === "release")).toHaveLength(releases);
   });
 
   it("skips a maintenance in tick while its fence settlement is already in flight", async () => {
@@ -1052,71 +856,6 @@ describe("configuration maintenance in the agent", () => {
     expect(adapters.settleFence).toHaveBeenCalledTimes(2);
     expect(readMaintenance(installation, maintenanceId).record.state).toBe("settled");
     expect(lease.held).toBe(false);
-  });
-});
-
-describe("helper outcome", () => {
-  it("is failed_without_effect without a container or progress, running while the container runs", async () => {
-    admit({ handoff: true });
-    const record = {
-      ...readMaintenance(installation, maintenanceId).record,
-      handoff: { handoffId, containerId: null },
-    };
-    expect(await readHandoffOutcome(installation, adapters, record)).toBe("failed_without_effect");
-    helper = { id: "c".repeat(64), running: true, created: false, exitCode: null };
-    progress("applied", "verified");
-    expect(await readHandoffOutcome(installation, adapters, record)).toBe("running");
-  });
-
-  it("is committed only for exit 0 with every target verified, contained for a clean cancel", async () => {
-    admit({ handoff: true });
-    const record = {
-      ...readMaintenance(installation, maintenanceId).record,
-      handoff: { handoffId, containerId: null },
-    };
-    helper = { id: "c".repeat(64), running: false, created: false, exitCode: 0 };
-    progress("applied", "verified");
-    expect(await readHandoffOutcome(installation, adapters, record)).toBe("committed");
-    helper = { id: "c".repeat(64), running: false, created: false, exitCode: 1 };
-    progress("cancelled", "pending");
-    expect(await readHandoffOutcome(installation, adapters, record)).toBe("contained");
-    progress("cancelled", "recreate_attempted");
-    expect(await readHandoffOutcome(installation, adapters, record)).toBe("unknown");
-    // A helper that failed before any recreate replaced nothing.
-    progress("failed", "pending");
-    expect(await readHandoffOutcome(installation, adapters, record)).toBe("contained");
-    progress("failed", "recreate_attempted");
-    expect(await readHandoffOutcome(installation, adapters, record)).toBe("unknown");
-    helper = null;
-    progress("applying", "recreate_attempted");
-    expect(await readHandoffOutcome(installation, adapters, record)).toBe("unknown");
-  });
-
-  it("is unknown when the helper adopted its child but left no container or progress", async () => {
-    admit({ handoff: true });
-    const record = {
-      ...readMaintenance(installation, maintenanceId).record,
-      handoff: { handoffId, containerId: null },
-    };
-    lease.adopted = true;
-    expect(await readHandoffOutcome(installation, adapters, record)).toBe("unknown");
-    helper = { id: "c".repeat(64), running: false, created: false, exitCode: 1 };
-    expect(await readHandoffOutcome(installation, adapters, record)).toBe("unknown");
-  });
-
-  it("removes a container Docker created and never started, and counts no launch", async () => {
-    admit({ handoff: true });
-    const record = {
-      ...readMaintenance(installation, maintenanceId).record,
-      handoff: { handoffId, containerId: null },
-    };
-    helper = { id: "c".repeat(64), running: false, created: true, exitCode: 0 };
-    expect(await readHandoffOutcome(installation, adapters, record)).toBe("failed_without_effect");
-    expect(adapters.removeHelper).toHaveBeenCalledWith("c".repeat(64));
-    // Adopted, it started after all: its outcome is not known.
-    helper = { id: "c".repeat(64), running: false, created: true, exitCode: 0 };
-    lease.adopted = true;
-    expect(await readHandoffOutcome(installation, adapters, record)).toBe("unknown");
   });
 });
 

@@ -63,7 +63,6 @@ export type CredentialExportInput = z.infer<typeof credentialExportInputSchema>;
 export const credentialImportPreviewSchema = z.strictObject({
   previewId: z.uuid(),
   intentFingerprint: z.string().min(1).max(128),
-  expectedCurrentRevisionId: z.string().nullable(),
   expiresAt: z.iso.datetime(),
   entries: z
     .array(
@@ -79,7 +78,6 @@ export type CredentialImportPreview = z.infer<typeof credentialImportPreviewSche
 export const credentialTransferApplySchema = z.strictObject({
   previewId: z.uuid(),
   intentFingerprint: z.string().min(1).max(128),
-  expectedCurrentRevisionId: z.string().nullable(),
   importProofToken: z.uuid(),
 });
 const headers = z.object({

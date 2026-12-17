@@ -312,22 +312,19 @@ export type ControlChildPhase =
   | "configuration-commit"
   | "maintenance-hardlinks"
   | "maintenance-recreate"
-  | "maintenance-handoff"
   | "osm"
   | "transit"
   | "fonts"
   | "data-step"
-  | "configuration-handoff"
   | "release-handoff"
   | "release-helper";
 export const childPhaseKinds: Readonly<Record<ControlChildPhase, readonly string[]>> = {
   lifecycle: ["service.start"],
   "data-link": ["configuration.hardlinks.apply"],
   "configuration-fence": ["configuration-maintenance.prepare"],
-  "configuration-commit": ["stack.render", "serviceSelection.apply", "vault.apply"],
+  "configuration-commit": ["stack.render", "serviceSelection.apply"],
   "maintenance-hardlinks": ["configuration.hardlinks.apply"],
   "maintenance-recreate": ["service.recreate"],
-  "maintenance-handoff": ["configurationHandoff.prepare"],
   osm: ["download-osm"],
   transit: ["transit-sync"],
   fonts: ["download-fonts"],
@@ -343,7 +340,6 @@ export const childPhaseKinds: Readonly<Record<ControlChildPhase, readonly string
     "search-index-build",
     "notable-places-build",
   ],
-  "configuration-handoff": ["configuration-helper"],
   "release-handoff": ["release-helper"],
   "release-helper": ["release-helper"],
 };
@@ -788,25 +784,13 @@ export function verifyFiniteControlEdge(
     childPhaseKinds[phase].includes(kind)
   )
     return [];
-  if (
-    role === "ops-agent" &&
-    recipient === "configuration-helper" &&
-    phase === "configuration-handoff" &&
-    kind === "configurationHandoff.prepare"
-  )
-    return [];
   if (role === "ops-agent" && kind === "configurationMaintenance.prepare") {
     if (recipient === "data-manager" && phase === "configuration-fence") return [];
     if (
       recipient === "ops-agent" &&
-      [
-        "configuration-commit",
-        "maintenance-hardlinks",
-        "maintenance-recreate",
-        "maintenance-handoff",
-      ].includes(phase)
+      ["configuration-commit", "maintenance-hardlinks", "maintenance-recreate"].includes(phase)
     )
-      return phase === "maintenance-handoff" ? ["configuration-handoff"] : [];
+      return [];
   }
   throw Error("Unauthorized finite control edge");
 }

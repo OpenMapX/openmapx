@@ -14,7 +14,6 @@ import {
 } from "./admin-job-state";
 import { readCurrentExtensionSettingRows } from "./extension-setting-rows";
 import type { JobContext } from "./job-runner";
-import type { ValidatedConfigurationCandidate } from "./prospective-configuration";
 import { getServiceRegistry } from "./service-registry";
 
 const unavailable = () => new Error("Configuration acquisition unavailable");
@@ -33,10 +32,9 @@ export {
 } from "./administrative-configuration-context";
 
 const writerBrand: unique symbol = Symbol("administrative configuration writer");
-const participantBrand: unique symbol = Symbol("configuration participant");
 export type ConfigurationWriteTransaction = Pick<
   typeof db,
-  "select" | "insert" | "update" | "delete" | "execute"
+  "select" | "insert" | "update" | "delete" | "execute" | "query" | "transaction"
 >;
 export class ConfigurationWriteRolledBack extends Error {
   constructor(readonly failure: unknown) {
@@ -54,29 +52,11 @@ export interface AdministrativeConfigurationWriter {
   readonly operationKey: string;
   readonly integrationIds: readonly string[];
 }
-export interface ConfigurationCommitParticipant {
-  readonly [participantBrand]: true;
-  readonly kind: "configuration-migration" | "credential-import" | "platform";
-  readonly mode: "preview" | "apply";
-  readonly actorId: string;
-  readonly operationKey: string;
-  authorize(writer: AdministrativeConfigurationWriter): Promise<void>;
-  verify(
-    candidate: ValidatedConfigurationCandidate,
-    writer: AdministrativeConfigurationWriter,
-  ): Promise<void>;
-  commit(
-    candidate: ValidatedConfigurationCandidate,
-    writer: AdministrativeConfigurationWriter,
-    tx: ConfigurationWriteTransaction,
-  ): Promise<void>;
-}
 interface WriterState {
   active: boolean;
   writer: AdministrativeConfigurationWriter;
   connection: typeof db;
   job: JobContext;
-  participant?: ConfigurationCommitParticipant;
   transactionContext?: AdministrativeConfigurationReadContext;
   transactionActive: boolean;
   transactionMode?: "read" | "write";
@@ -282,7 +262,11 @@ export async function withConfigurationWriteTransaction<T>(
       typeof progress === "object" &&
       "phase" in progress &&
       progress.phase === "committed";
-    if (protocol.immediate?.producer === "integration-settings" && !committed)
+    if (
+      (protocol.immediate?.producer === "integration-settings" && !committed) ||
+      state.job.jobType === "configuration.migration.apply" ||
+      state.job.jobType === "credential.import"
+    )
       await tx.execute(
         query`LOCK TABLE ${schema.installedExtension}, ${schema.installedExtensionComponent}, ${schema.extensionSetting} IN SHARE MODE NOWAIT`,
       );

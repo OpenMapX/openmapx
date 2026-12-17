@@ -182,7 +182,7 @@ describe("a host that runs a pinned release", () => {
       withCoordinator: true,
       selectedRoots: ids,
       runningRelease: release("installed-release-00", "8", 999),
-      configurationHelperVersion: "1",
+      inspectAgent: true,
       configurationHelperReleaseInventory: true,
       configurationReleaseMetadata: true,
       // The owned-service inventory reads the generation's own compose file,

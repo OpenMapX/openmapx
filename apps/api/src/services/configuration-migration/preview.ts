@@ -1,11 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import {
-  type AdminPlatformPreview,
-  adminPlatformPreviewSchema,
-  authPolicySettingsSchema,
-} from "@openmapx/core/api-contracts";
+import { authPolicySettingsSchema } from "@openmapx/core/api-contracts";
 import { uuidv7 } from "@openmapx/core/ids/uuidv7";
-import { canonicalJson, protectedConfigurationServiceIdSchema } from "@openmapx/core/ops";
+import { canonicalJson } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { isPlatformOrderedCapability } from "@openmapx/core/utils/platform-endpoints";
 import { sql } from "drizzle-orm";
@@ -22,54 +18,48 @@ import {
 } from "../../account/auth-policy";
 import { systemSetting } from "../../db/schema";
 import {
+  type AdministrativeConfigurationReadContext,
+  closeAdministrativeConfigurationRead,
+  openAdministrativeConfigurationRead,
+  withAdministrativeConfigurationReadScope,
+} from "../administrative-configuration-context";
+import {
   type AdministrativeConfigurationWriter,
   administrativeConfigurationState,
   withAdministrativeConfigurationRead,
 } from "../administrative-configuration-writer-owner";
-import {
-  integrationOwnershipSnapshot,
-  serviceOwnershipSnapshot,
-} from "../configuration-ownership-view";
+import { type Overlay, parseOverlay } from "../configuration-overlay";
+import { integrationOwnershipSnapshot } from "../configuration-ownership-view";
+import { mergeOverlay } from "../configuration-preview";
+import { resolveIntegrationSnapshot } from "../configuration-source-fingerprint";
 import { EXTENSION_SETTING_MANAGED_CODE, managedSettingTargets } from "../extension-settings";
 import { bindingContentRevision, capturedBindingState } from "../integration-binding-state";
-import type { ProspectiveConfigurationOverlay } from "../prospective-configuration";
-import {
-  isSetInEnvironment,
-  matchesDeclaredType,
-  PLATFORM_CONFIGURATION_SETTING,
-  SETTING_DEFS,
-} from "../settings";
-import { migrationSources } from "./sources";
+import { isSetInEnvironment, matchesDeclaredType, SETTING_DEFS } from "../settings";
 import { MigrationConflict, retainMigrationStage } from "./staging";
 
+export type TransferOverlay = {
+  purpose: "migration";
+  coordinatorMode: "ensure-running";
+  changes: Extract<Overlay["changes"][number], { integrationId: string }>[];
+};
 export type MigrationPlan = {
   document: ConfigurationMigrationDocument;
-  expectedCurrentRevisionId: string | null;
-  sourceRevision: string;
-  sourceSnapshot: import("@openmapx/core/ops").ConfigurationSourcesInspection;
   guard: string;
-  overlay: ProspectiveConfigurationOverlay;
+  overlay: TransferOverlay;
   settings: Record<string, unknown>;
   bindingVersions: Record<string, string>;
   denials: string[];
-  authPolicyRevision: string;
-  settingsWitness: Array<{ key: string; rowVersion: string }>;
-  platformPreview?: AdminPlatformPreview;
-  additionalServiceIds?: string[];
-  pendingServiceIds?: string[];
 };
 const digest = (value: unknown) => createHash("sha256").update(canonicalJson(value)).digest("hex");
 export async function prepareMigrationPlan(
   raw: unknown,
   writer: AdministrativeConfigurationWriter,
-  retainPlatform = true,
   retainedBindingVersions?: Record<string, string>,
 ): Promise<MigrationPlan> {
   const document = configurationMigrationDocumentSchema.parse(raw),
-    owner = administrativeConfigurationState(writer),
-    source = await migrationSources();
+    owner = administrativeConfigurationState(writer);
   return withAdministrativeConfigurationRead({}, async (read) => {
-    const changes: ProspectiveConfigurationOverlay["changes"] = [],
+    const changes: TransferOverlay["changes"] = [],
       denials: string[] = [],
       settings: Record<string, unknown> = {},
       bindingVersions: Record<string, string> = { ...retainedBindingVersions },
@@ -77,8 +67,8 @@ export async function prepareMigrationPlan(
       bySetting = managedSettingTargets(read.extensionSettingRows ?? []);
     // A key an extension setting owns is refused with the setting's code: a
     // value migrated into it would never be read.
-    const refusal = (scope: "integration" | "service", id: string, key: string) =>
-      bySetting.has(`${scope}:${id}:${key}`) ? EXTENSION_SETTING_MANAGED_CODE : "not_portable";
+    const refusal = (id: string, key: string) =>
+      bySetting.has(`integration:${id}:${key}`) ? EXTENSION_SETTING_MANAGED_CODE : "not_portable";
     const seen = new Set<string>();
     const unique = (identity: string) => {
       if (seen.has(identity)) throw new MigrationConflict();
@@ -116,7 +106,7 @@ export async function prepareMigrationPlan(
           bySetting.has(`integration:${entry.integrationId}:${key}`)
         )
           denials.push(
-            `integration:${entry.integrationId}:${key}:${refusal("integration", entry.integrationId, key)}`,
+            `integration:${entry.integrationId}:${key}:${refusal(entry.integrationId, key)}`,
           );
       changes.push({
         kind: "integration-config",
@@ -125,62 +115,15 @@ export async function prepareMigrationPlan(
         unset: [],
       });
     }
-    const changedServices: string[] = [];
-    for (const entry of document.serviceConfigs) {
-      unique(`service:${entry.serviceId}`);
-      if (!read.services.some((s) => s.manifest.id === entry.serviceId)) {
-        denials.push(`service:${entry.serviceId}:installation_required`);
-        continue;
-      }
-      const snapshot = await serviceOwnershipSnapshot(entry.serviceId, read, source);
-      observations.push({ id: entry.serviceId, ownership: snapshot.ownership });
-      for (const key of Object.keys(entry.config))
-        if (
-          !snapshot.ownership[key]?.writable ||
-          snapshot.ownership[key]?.secret ||
-          bySetting.has(`service:${entry.serviceId}:${key}`)
-        )
-          denials.push(
-            `service:${entry.serviceId}:${key}:${refusal("service", entry.serviceId, key)}`,
-          );
-      // Naming a service must not request a recreate. Compare against stored
-      // values so explicitly pinning a default is still a configuration write.
-      const current = read.serviceRows.find((row) => row.serviceId === entry.serviceId)?.config;
-      const set = Object.fromEntries(
-        Object.entries(entry.config).filter(
-          ([key, value]) =>
-            !current ||
-            !Object.hasOwn(current, key) ||
-            canonicalJson(current[key]) !== canonicalJson(value),
-        ),
-      );
-      if (!Object.keys(set).length) continue;
-      changedServices.push(entry.serviceId);
-      changes.push({
-        kind: "service-config",
-        serviceId: entry.serviceId,
-        set,
-        unset: [],
-      });
-    }
     for (const prerequisite of document.prerequisites) {
       if (prerequisite.reason !== "credential_required" || !prerequisite.key) continue;
-      const dependent =
-        prerequisite.scope === "integration"
-          ? document.integrations.some((e) => e.integrationId === prerequisite.id)
-          : prerequisite.scope === "service"
-            ? document.serviceConfigs.some((e) => e.serviceId === prerequisite.id)
-            : false;
-      if (!dependent) continue;
-      const target =
-        prerequisite.scope === "integration"
-          ? read.integrations.some((i) => i.id === prerequisite.id)
-          : read.services.some((s) => s.manifest.id === prerequisite.id);
-      if (!target) continue;
-      const snapshot =
-          prerequisite.scope === "integration"
-            ? await integrationOwnershipSnapshot(prerequisite.id, read)
-            : await serviceOwnershipSnapshot(prerequisite.id, read, source),
+      if (
+        prerequisite.scope !== "integration" ||
+        !document.integrations.some((e) => e.integrationId === prerequisite.id) ||
+        !read.integrations.some((i) => i.id === prerequisite.id)
+      )
+        continue;
+      const snapshot = await integrationOwnershipSnapshot(prerequisite.id, read),
         field = snapshot.resolved[prerequisite.key],
         ownership = snapshot.ownership[prerequisite.key];
       if (
@@ -198,7 +141,8 @@ export async function prepareMigrationPlan(
           value: systemSetting.value,
           rowVersion: sql<string>`xmin::text`,
         })
-        .from(systemSetting),
+        .from(systemSetting)
+        .orderBy(systemSetting.key),
       policy = await loadAuthPolicy(owner.connection);
     for (const [key, value] of Object.entries(document.settings)) {
       const def = SETTING_DEFS.find((d) => d.key === key);
@@ -255,58 +199,6 @@ export async function prepareMigrationPlan(
         desiredRevision: bindingContentRevision(binding.integrationId, next),
       });
     }
-    let platformPreview: AdminPlatformPreview | undefined;
-    const additionalServiceIds = changedServices
-      .filter((id) => read.services.some((s) => s.manifest.id === id && s.enabled))
-      .sort();
-    if (
-      (document.platform &&
-        canonicalJson(document.platform) !== canonicalJson(source.platform ?? { version: 1 })) ||
-      additionalServiceIds.some((id) => protectedConfigurationServiceIdSchema.safeParse(id).success)
-    ) {
-      const resolved = new Map<string, Record<string, unknown>>();
-      for (const service of read.services) {
-        const snapshot = await serviceOwnershipSnapshot(service.manifest.id, read, source);
-        resolved.set(service.manifest.id, {
-          ...Object.fromEntries(
-            Object.entries(snapshot.resolved).map(([key, value]) => [key, value.value]),
-          ),
-          ...document.serviceConfigs.find((e) => e.serviceId === service.manifest.id)?.config,
-        });
-      }
-      platformPreview = adminPlatformPreviewSchema.parse(
-        services.buildPlatformConfigurationPreview({
-          actorId: writer.actorId,
-          previewId: uuidv7(),
-          authPolicyRevision: policy.revision,
-          sourceRevision: source.sourceRevision,
-          currentRevisionId: source.revisionId,
-          expectedCurrentRevisionId: source.revisionId,
-          currentPlatform: source.platform,
-          changes: document.platform ?? source.platform ?? { version: 1 },
-          env: read.env,
-          services: read.services,
-          resolvedServiceConfigs: resolved,
-          additionalServiceIds,
-        }),
-      );
-      if (retainPlatform) {
-        const { retainPlatformPreview } = await import("../platform-preview-store");
-        const retained = await retainPlatformPreview({
-          actorId: writer.actorId,
-          operationKey: writer.operationKey,
-          requestFingerprint: digest({ document: document.platform ?? null, additionalServiceIds }),
-          preview: platformPreview,
-          sourceSnapshot: source,
-          desiredRowVersion:
-            existingSettings.find((r) => r.key === PLATFORM_CONFIGURATION_SETTING)?.rowVersion ??
-            null,
-        });
-        platformPreview = retained.preview;
-      }
-      const { version: _version, ...patch } = platformPreview.configuration;
-      changes.push({ kind: "platform", patch });
-    }
     if (changes.length > 512) denials.push("migration:maximum_512_changes");
     const guard = digest({
       services: read.services.map((s) => ({ manifest: s.manifest, enabled: s.enabled })),
@@ -315,55 +207,57 @@ export async function prepareMigrationPlan(
         manifest: i.manifest,
         directory: i.directory,
       })),
-      serviceRows: read.serviceRows,
       integrationRows: read.integrationRows,
-      serviceSecretRows: read.serviceSecretRows,
       integrationSecretRows: read.integrationSecretRows,
       bindings: read.bindingRows,
       bindingRevisions: read.bindingRevisionRows,
       settings: existingSettings,
       observations,
       authPolicyRevision: policy.revision,
-      settingsWitness: existingSettings
-        .map((r) => ({ key: r.key, rowVersion: r.rowVersion }))
-        .sort((a, b) => a.key.localeCompare(b.key)),
-      sourceOwnership: source.services,
-      platformOwnership: source.platform ?? null,
     });
     return {
       document,
-      expectedCurrentRevisionId: source.revisionId,
-      sourceRevision: source.sourceRevision,
-      sourceSnapshot: source,
       guard,
       overlay: { purpose: "migration", coordinatorMode: "ensure-running", changes },
       settings,
       bindingVersions,
-      ...(platformPreview ? { platformPreview, additionalServiceIds } : {}),
-      pendingServiceIds: changedServices.filter((id) =>
-        read.services.some((s) => s.manifest.id === id && !s.enabled),
-      ),
       denials,
-      authPolicyRevision: policy.revision,
-      settingsWitness: existingSettings
-        .map((r) => ({ key: r.key, rowVersion: r.rowVersion }))
-        .sort((a, b) => a.key.localeCompare(b.key)),
     };
   });
 }
+/** Validate the resulting values, including overrides and secrets, before staging or saving. */
+export async function mergeTransferRows(
+  context: AdministrativeConfigurationReadContext,
+  overlay: TransferOverlay,
+) {
+  const rows = await mergeOverlay(context, parseOverlay(overlay));
+  if (!overlay.changes.length) return rows;
+  const proposed = openAdministrativeConfigurationRead(rows);
+  try {
+    await withAdministrativeConfigurationReadScope(proposed, () =>
+      resolveIntegrationSnapshot(proposed),
+    );
+    return rows;
+  } finally {
+    closeAdministrativeConfigurationRead(proposed);
+  }
+}
+
 export async function previewConfigurationMigration(
   raw: unknown,
   actorId: string,
   writer: AdministrativeConfigurationWriter,
 ) {
-  const plan = await prepareMigrationPlan(raw, writer),
-    stage = plan.denials.length
-      ? {
-          previewId: uuidv7(),
-          fingerprint: randomBytes(32).toString("hex"),
-          expiresAt: new Date(Date.now() + 600000).toISOString(),
-        }
-      : await retainMigrationStage({ actorId, kind: "migration", value: plan });
+  const plan = await prepareMigrationPlan(raw, writer);
+  if (!plan.denials.length)
+    await withAdministrativeConfigurationRead({}, (read) => mergeTransferRows(read, plan.overlay));
+  const stage = plan.denials.length
+    ? {
+        previewId: uuidv7(),
+        fingerprint: randomBytes(32).toString("hex"),
+        expiresAt: new Date(Date.now() + 600000).toISOString(),
+      }
+    : await retainMigrationStage({ actorId, kind: "migration", value: plan });
   return migrationPlanPreview(stage, plan);
 }
 export function migrationPlanPreview(
@@ -373,20 +267,13 @@ export function migrationPlanPreview(
   return {
     previewId: stage.previewId,
     fingerprint: stage.fingerprint,
-    expectedCurrentRevisionId: plan.expectedCurrentRevisionId,
     expiresAt: stage.expiresAt,
     denials: plan.denials,
-    ...(plan.platformPreview ? { platform: plan.platformPreview } : {}),
     prerequisites: plan.document.prerequisites,
     changes: [
       ...plan.overlay.changes.map((change) => ({
         scope: change.kind,
-        id:
-          "integrationId" in change
-            ? change.integrationId
-            : "serviceId" in change
-              ? change.serviceId
-              : "platform",
+        id: change.integrationId,
         keys:
           "set" in change
             ? Object.keys(change.set)

@@ -140,7 +140,7 @@ export interface EngineHooks {
   stopRole(service: string): Promise<void>;
   /** Whether a role service's process is up and answering. */
   roleState(service: string): "running" | "starting" | "exited";
-  /** `docker run` of an image's command, such as the configuration helper.
+  /** `docker run` of an image's command, such as the release helper.
    * `kill` signals the command's processes, as Docker signals a container's. */
   runContainer(
     container: ContainerRecord,

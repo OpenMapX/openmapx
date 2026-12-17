@@ -26,10 +26,7 @@ import { services } from "@openmapx/core/server";
 import { afterAll, describe, expect, it } from "vitest";
 import { parse as parseYaml } from "yaml";
 import { waitForOpsResult } from "../apps/api/src/services/ops-client";
-import {
-  configurationHandoffRunArgs,
-  inspectAgentContainer,
-} from "../apps/ops-agent/src/configuration-handoff";
+import { inspectAgentContainer } from "../apps/ops-agent/src/agent-container";
 
 /**
  * The operations agent's own image with the mounts its manifest declares, at
@@ -45,7 +42,7 @@ import {
  * The run starts the agent from the generation a host render wrote, commits a
  * sealed configuration change through the supported local bearer root with a
  * service file override, runs its fixed CLI's check and render, reads the
- * stack's status, and inspects what its configuration helper would mount.
+ * stack's status, and inspects what its release helper would mount.
  *
  * Runs only on Linux where `OPENMAPX_TEST_AGENT_IMAGE` names a built image of
  * apps/ops-agent/Dockerfile from this commit, with Docker reachable.
@@ -370,7 +367,7 @@ describe.skipIf(process.platform !== "linux" || !IMAGE)(
       expect(statSync(join(instance, "infra", "docker", "state")).mode & 0o777).toBe(0o700);
     }, 120_000);
 
-    it("with only infra/docker and its runtime directories: starts, commits with an override, checks, renders, and reports its handoffs", async () => {
+    it("with only infra/docker and its runtime directories: starts, commits with an override, checks, renders, and reports its mounts", async () => {
       const root = await host();
       const infra = join(root, "infra", "docker");
       const shipped = readFileSync(join(ROOT, "services/traefik/config/dynamic/middlewares.yml"));
@@ -424,7 +421,7 @@ describe.skipIf(process.platform !== "linux" || !IMAGE)(
       // The stack as Compose sees it from the agent.
       await expect(operate(agent, { kind: "stack.status" })).resolves.toHaveProperty("services");
 
-      // What its configuration helper would mount: the agent's own mounts.
+      // What its release helper would mount: the agent's own mounts.
       const facts = await inspectAgentContainer(
         async (args) => docker(...args),
         agent.id,
@@ -436,24 +433,6 @@ describe.skipIf(process.platform !== "linux" || !IMAGE)(
         [...mounts].sort((left, right) => left.target.localeCompare(right.target));
       expect(byTarget(facts.rootMounts)).toEqual(byTarget(agentMounts(root)));
       expect(facts.rootMounts[0]).toEqual(agentMounts(root)[0]);
-      const helperArgs = configurationHandoffRunArgs(facts, root, {
-        handoffId: "11111111-1111-4111-8111-111111111111",
-        maintenanceId: "22222222-2222-4222-8222-222222222222",
-        leaseId: "33333333-3333-4333-8333-333333333333",
-        leaseChild: "44444444-4444-4444-8444-444444444444",
-      });
-      const helper = helperArgs.join("\n");
-      expect(helper).not.toContain(`target=${root}\n`);
-      expect(
-        helperArgs.flatMap((arg, index) => (helperArgs[index - 1] === "--env" ? [arg] : [])),
-      ).toEqual([
-        "DOCKER_CONFIG=/tmp/docker",
-        `OPENMAPX_ROOT_DIR=${root}`,
-        "OPS_CONFIGURATION_HANDOFF_ID=11111111-1111-4111-8111-111111111111",
-        "OPENMAPX_MAINTENANCE_ID=22222222-2222-4222-8222-222222222222",
-        "OPENMAPX_LEASE_ID=33333333-3333-4333-8333-333333333333",
-        "OPENMAPX_LEASE_CHILD=44444444-4444-4444-8444-444444444444",
-      ]);
 
       // The agent read .env and never wrote it.
       expect(readFileSync(join(infra, ".env")).equals(env)).toBe(true);

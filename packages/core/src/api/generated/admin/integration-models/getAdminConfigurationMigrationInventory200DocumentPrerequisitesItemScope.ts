@@ -6,7 +6,5 @@ export type GetAdminConfigurationMigrationInventory200DocumentPrerequisitesItemS
 
 export const GetAdminConfigurationMigrationInventory200DocumentPrerequisitesItemScope = {
   integration: "integration",
-  service: "service",
-  platform: "platform",
   account: "account",
 } as const;

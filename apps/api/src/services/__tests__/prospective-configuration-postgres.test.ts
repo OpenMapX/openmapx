@@ -36,13 +36,13 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         execution = { owner: randomUUID(), version: 1 };
       await fixture.db.insert(schema.adminJob).values({
         id: jobId,
-        type: "compose.render",
+        type: "configuration.apply",
         status: "running",
         protocol: { execution },
       });
       const ctx: JobContext = {
         jobId,
-        jobType: "compose.render",
+        jobType: "configuration.apply",
         execution,
         payload: {},
         signal: new AbortController().signal,
@@ -179,7 +179,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       expect(nestedEntered).toBe(false);
     });
 
-    it("refuses expansion, conflicting job identity, foreign participant and expired writer", async () => {
+    it("refuses expansion, conflicting job identity, and expired writer", async () => {
       const ctx = await job();
       let expired: Parameters<typeof subject.administrativeConfigurationState>[0] | undefined;
       await writer(ctx, ["alpha"], async (owned) => {
@@ -193,18 +193,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         await expect(
           subject.withAdministrativeConfigurationWriter(
             { actorId: randomUUID(), operationKey: owned.operationKey, integrationIds: [] },
-            async () => {},
-          ),
-        ).rejects.toThrow();
-        await expect(
-          subject.withConfigurationCommitParticipant(
-            owned,
-            {
-              kind: "configuration-migration",
-              mode: "preview",
-              actorId: ctx.jobId,
-              operationKey: owned.operationKey,
-            } as never,
             async () => {},
           ),
         ).rejects.toThrow();

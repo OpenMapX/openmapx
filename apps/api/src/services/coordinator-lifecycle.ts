@@ -57,10 +57,9 @@ function isCoordinatorApply(row: typeof adminJob.$inferSelect) {
 export async function prepareCoordinatorLifecycleIntent(
   writer: AdministrativeConfigurationWriter,
 ): Promise<CoordinatorLifecycleIntent> {
-  const { job, participant, transactionActive } = administrativeConfigurationState(writer);
+  const { job, transactionActive } = administrativeConfigurationState(writer);
   if (
     !job.execution ||
-    participant ||
     transactionActive ||
     job.observationOnly ||
     writer.actorId !== job.jobId ||
@@ -90,7 +89,6 @@ export async function assertCoordinatorLifecycleIntent(
     !state ||
     state.writer !== writer ||
     state.job !== owner.job ||
-    owner.participant ||
     (owner.transactionActive && owner.transactionMode !== "read")
   )
     throw refuse();

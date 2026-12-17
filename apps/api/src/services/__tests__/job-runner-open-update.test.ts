@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AdminJobFailure } from "../admin-job-failure";
 
 const store = vi.hoisted(() => ({
   inserts: [] as unknown[],
@@ -86,47 +85,5 @@ describe.each([
     ).resolves.toBe("a4f1c2d3-0000-4000-8000-000000000001");
     expect(readReleaseStatus).not.toHaveBeenCalled();
     expect(inserted).toHaveLength(1);
-  });
-
-  it("an immediate host change is refused before its transaction opens", async () => {
-    arrange();
-    await expect(
-      jobRunner.startPlatformConfiguration({
-        expectedCurrentRevisionId: null,
-        previewFingerprint: "c".repeat(64),
-        confirmations: {
-          domain: false,
-          dnsTls: false,
-          oauth: false,
-          passkeys: false,
-          alternateLogin: false,
-        },
-        actorId: "admin",
-        operationKey: "opk1_render",
-      }),
-    ).rejects.toBeInstanceOf(refusal);
-    expect(store.transactions).toBe(0);
-  });
-
-  it("an immediate request already recorded is observed without asking the agent", async () => {
-    arrange();
-    store.rows = [{ id: "retained", type: "configuration.apply", protocol: {} }];
-    await expect(
-      jobRunner.startPlatformConfiguration({
-        expectedCurrentRevisionId: null,
-        previewFingerprint: "c".repeat(64),
-        confirmations: {
-          domain: false,
-          dnsTls: false,
-          oauth: false,
-          passkeys: false,
-          alternateLogin: false,
-        },
-        actorId: "admin",
-        operationKey: "opk1_render",
-      }),
-    ).rejects.toBeInstanceOf(AdminJobFailure);
-    expect(readReleaseStatus).not.toHaveBeenCalled();
-    expect(store.transactions).toBe(0);
   });
 });

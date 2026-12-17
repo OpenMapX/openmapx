@@ -514,8 +514,7 @@ async function planConverge(
       throw new ConvergeRefused(
         `The image ${reference} of ${id}, which the applied configuration names, is not on this host, so nothing was recreated. Pull it with docker pull ${reference}, then run openmapx system converge again.`,
       );
-    // As the agent's configuration handoff, which expects the image its
-    // running container runs: a protected service changes images only in an update.
+    // A protected service changes images only in an update.
     if (PROTECTED.includes(id) && imageId !== running.imageId)
       leftAlone.push({ id, reason: "protected-image" });
     else

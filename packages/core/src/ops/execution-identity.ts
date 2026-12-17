@@ -63,7 +63,6 @@ const futureBudgets: Readonly<Record<string, number>> = {
   "data.searchIndexBuild": 24 * 3600_000,
   "data.notablePlacesBuild": 24 * 3600_000,
   "platform.config.apply": 3600_000,
-  "configuration-helper": 3600_000,
   "download-osm": 24 * 3600_000,
   "download-fonts": 24 * 3600_000,
   "convert-overpass": 24 * 3600_000,

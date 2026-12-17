@@ -13,8 +13,7 @@ the schema:
 - `account_mail_outbox.state` is now `status`, and its `kind` values are
   `email_verification`, `password_reset` and `password_setup`, from the one
   account mail vocabulary.
-- `actor_id` is now `actor_user_id` on `configuration_migration_preview` and
-  `platform_configuration_preview`.
+- `actor_id` is now `actor_user_id` on `configuration_migration_preview`.
 
 The administrator log API (`GET /api/admin/logs`) returns each entry's text as
 `message` instead of `msg`.

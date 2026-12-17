@@ -46,19 +46,12 @@ vi.mock("../administrative-configuration-writer-owner", () => ({
   withAdministrativeConfigurationRead: async (_options: unknown, run: (read: unknown) => unknown) =>
     run(state.read),
   administrativeConfigurationState: () => ({
-    connection: { select: () => ({ from: async () => [] }) },
+    connection: { select: () => ({ from: () => ({ orderBy: async () => [] }) }) },
   }),
 }));
 vi.mock("../../account/auth-policy", async (original) => ({
   ...(await original<typeof import("../../account/auth-policy")>()),
   loadAuthPolicy: async () => ({ revision: "policy-revision" }),
-}));
-vi.mock("./sources", () => ({
-  migrationSources: async () => ({
-    revisionId: null,
-    sourceRevision: "00000000-0000-4000-8000-000000000001",
-    services: [],
-  }),
 }));
 const writable = (secret: boolean) => ({
   source: secret ? "vault" : "database",
@@ -116,13 +109,11 @@ describe("extension-managed settings and platform-ordered bindings", () => {
         exportedAt: new Date(0).toISOString(),
         settings: {},
         integrations,
-        serviceConfigs: [],
         bindings,
         installations: [],
         prerequisites: [],
       },
       { actorId: "actor", operationKey: "key" } as never,
-      false,
     );
     expect(plan.denials).toEqual([`integration:example:${denial}`]);
     if (bindings.length) expect(plan.overlay.changes).toEqual([]);

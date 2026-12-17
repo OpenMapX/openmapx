@@ -171,7 +171,6 @@ export async function adminCredentialTransferRoute(app: FastifyInstance) {
           previewId: request.body.previewId,
           fingerprint: request.body.intentFingerprint,
           kind: "credentials",
-          expectedCurrentRevisionId: request.body.expectedCurrentRevisionId,
           proof: {
             sessionId: actor.session.id,
             nonce,

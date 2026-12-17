@@ -18,7 +18,7 @@ import {
   parseBoundedOpsResult,
   processDiagnosticsSchema,
 } from "@openmapx/core/ops";
-import { configurationHandoffBlocksReplacement } from "./configuration-handoff";
+import { blocksAgentReplacement } from "./agent-container";
 import { isReportedProcessFailure } from "./docker-runtime";
 import { executionFor, type JobRecord, type JobTable } from "./job-table";
 import { assertManagedCliConfigurationPreflight } from "./maintenance-source";
@@ -71,12 +71,12 @@ export function createJobRunner(options: {
 }) {
   const { table, now, audit } = options;
 
-  /** Other operations a configuration handoff waits for. */
+  /** Other operations a release helper waits for. */
   const otherActiveOperations = (operationId?: string) =>
     table.count(
       (other) =>
         other.operationId !== operationId &&
-        configurationHandoffBlocksReplacement(other.operation.kind, other.state),
+        blocksAgentReplacement(other.operation.kind, other.state),
     );
 
   const emitLog = (job: JobRecord, stream: "stdout" | "stderr", message: string) => {

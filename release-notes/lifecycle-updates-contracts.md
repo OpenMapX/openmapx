@@ -6,7 +6,7 @@ impacts: [breaking, migration, operator-action]
 
 Releases are now selected by channel and default to `stable` instead of `main`. Release manifests carry required ordering fields (`sourceSequence` and `createdAt`), and the database baseline changed to add the scheduled, copy and verify backup job types.
 
-Compose, whether the CLI, the operations agent or its configuration helper runs it, now reads variables only from `infra/docker/.env`. Shell exports (including `OPENMAPX_RELEASE`), values set on the agent's container, Docker context and TLS variables, and the session variables credential helpers need no longer reach Compose.
+Compose, whether the CLI, the operations agent or its release helper runs it, now reads variables only from `infra/docker/.env`. Shell exports (including `OPENMAPX_RELEASE`), values set on the agent's container, Docker context and TLS variables, and the session variables credential helpers need no longer reach Compose.
 
 ## Who is affected
 

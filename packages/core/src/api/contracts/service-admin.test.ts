@@ -18,10 +18,7 @@ const inventory = [
   ["listAdminProviderHealth", "GET", "/providers"],
   ["getAdminProviderHealth", "GET", "/providers/:id"],
   ["resetAdminProviderHealth", "POST", "/providers/:id/reset"],
-  ["renderAdminComposeConfiguration", "POST", "/compose/render"],
   ["getAdminPlatformConfiguration", "GET", "/platform/configuration"],
-  ["previewAdminPlatformConfiguration", "POST", "/platform/configuration/preview"],
-  ["applyAdminPlatformConfiguration", "POST", "/platform/configuration/apply"],
   ["getAdminSettings", "GET", "/settings"],
   ["updateAdminSettings", "PATCH", "/settings"],
   ["sendAdminTestEmail", "POST", "/settings/test-email"],
@@ -51,7 +48,6 @@ const inventory = [
   ["downloadAdminServiceBackup", "GET", "/services/backups/:name/download"],
   ["downloadAdminDiagnosticsReport", "GET", "/system/diagnostics/:jobId/report"],
   ["getAdminDeployment", "GET", "/deployment"],
-  ["getAdminComposePreview", "GET", "/compose/preview"],
   ["listAdminOperations", "GET", "/operations"],
   ["previewAdminOperation", "POST", "/operations/:id/preview"],
   ["runAdminOperation", "POST", "/operations/:id/run"],
@@ -624,12 +620,9 @@ describe("canonical complete service administration contracts", () => {
     const result = { serviceId: "sample", credentials: [credential] };
     expect(response("getAdminServiceCredentials", 200, result)).toEqual(result);
   });
-  it("keeps the Compose preview and header alternatives", () => {
+  it("requires an idempotency key for the log stream", () => {
     const ops = contracts.serviceAdminOperations;
-    expect(response("getAdminComposePreview", 200, "services:\n  synthetic: {}\n")).toBe(
-      "services:\n  synthetic: {}\n",
-    );
-    for (const id of ["renderAdminComposeConfiguration", "streamAdminServiceLogs"] as const) {
+    for (const id of ["streamAdminServiceLogs"] as const) {
       const schema = ops[id].request.headers;
       expect(schema.safeParse({ "idempotency-key": "synthetic-intent-0001" }).success).toBe(true);
       for (const key of [undefined, "short", " synthetic-intent-0001", ["synthetic-intent-0001"]])

@@ -39,7 +39,7 @@ import {
 } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { configurationHandoffBlocksReplacement } from "./configuration-handoff";
+import { blocksAgentReplacement } from "./agent-container";
 import { releaseRootHeld } from "./host-release-admission";
 import type { JobRunner, OpsAudit } from "./job-run";
 import { executionFor, type JobRecord, type JobTable } from "./job-table";
@@ -110,7 +110,7 @@ export function otherActiveOperations(table: Pick<JobTable, "count">): number {
     (job) =>
       job.operation.kind !== "configurationMaintenance.apply" &&
       job.operation.kind !== "configurationMaintenance.settle" &&
-      configurationHandoffBlocksReplacement(job.operation.kind, job.state),
+      blocksAgentReplacement(job.operation.kind, job.state),
   );
 }
 

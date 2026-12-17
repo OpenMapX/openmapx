@@ -320,7 +320,6 @@ const executeDefault = execute.getMockImplementation();
 assert.isDefined(executeDefault, "the execute mock has no default implementation");
 const { adminServicesRoute } = await import("../admin-services");
 const { adminOperationsRoute } = await import("../admin-operations");
-const { registerAdminComposeRoutes } = await import("../admin-compose");
 beforeEach(() => {
   vi.clearAllMocks();
   apply
@@ -365,7 +364,7 @@ async function wire(max = 1000) {
     if (route.method !== "HEAD" && route.schema?.operationId)
       registered.set(route.schema.operationId, route.url);
   });
-  for (const route of [adminServicesRoute, adminOperationsRoute, registerAdminComposeRoutes])
+  for (const route of [adminServicesRoute, adminOperationsRoute])
     await app.register(route, { prefix: "/api" });
   await app.ready();
   const transport = administrationSdkFetch(app, { remoteAddress: "198.51.100.8" });
@@ -492,10 +491,6 @@ describe("actual service producers through final exported SDK", () => {
       expect(check).toMatchObject({
         status: 200,
         data: { statuses: [{ service: "motis", state: "running" }], checkedAt: expect.any(String) },
-      });
-      expect(await sdk.getAdminComposePreview(options)).toMatchObject({
-        status: 200,
-        data: "services:\n  fixture: {}\n",
       });
     } finally {
       await close();
@@ -787,6 +782,8 @@ it("cleans up and cancels active log observation after streaming disconnect", as
 
 it.each([
   ["PUT", "/api/admin/services/selection", { selectedRoots: ["motis"] }],
+  ["GET", "/api/admin/compose/preview", undefined],
+  ["POST", "/api/admin/compose/render", {}],
   ["POST", "/api/admin/compose/up", {}],
   ["POST", "/api/admin/compose/down", {}],
 ] as const)("does not serve %s %s to a signed-in administrator", async (method, url, payload) => {

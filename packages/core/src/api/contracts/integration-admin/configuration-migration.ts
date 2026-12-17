@@ -2,13 +2,8 @@ import z from "zod/v4";
 import { COMPONENT_ID_PATTERN } from "../../../component-id";
 import { MAX_CONFIGURATION_FIELDS_PER_SERVICE } from "../../../configuration-limits";
 import { standaloneInventoryEntrySchema } from "../../../ops/standalone-integrations";
-import { platformConfigurationSchema } from "../../../services/platform-configuration";
 import { type AdminOperation, adminCommonResponses, adminJson, httpErrorSchema } from "../admin";
 import { configurationOwnershipSchema } from "../configuration-ownership";
-import {
-  adminPlatformConfirmationSchema,
-  adminPlatformPreviewSchema,
-} from "../service-admin/platform";
 import { migrationOperationResultSchema } from "./credential-transfer";
 
 const value = z.json();
@@ -21,7 +16,7 @@ const values = z
       Object.keys(v).every((k) => !["__proto__", "prototype", "constructor"].includes(k)),
   );
 export const migrationPrerequisiteSchema = z.strictObject({
-  scope: z.enum(["integration", "service", "platform", "account"]),
+  scope: z.enum(["integration", "account"]),
   id: z.string().min(1).max(128),
   key: z.string().max(128).optional(),
   source: z.enum(["default", "database", "extension", "vault", "config.json", "env", "missing"]),
@@ -39,9 +34,7 @@ export const configurationMigrationDocumentSchema = z
     version: z.literal(1),
     exportedAt: z.iso.datetime(),
     settings: values,
-    platform: platformConfigurationSchema.optional(),
     integrations: z.array(z.strictObject({ integrationId: id, config: values })).max(256),
-    serviceConfigs: z.array(z.strictObject({ serviceId: id, config: values })).max(256),
     bindings: z
       .array(
         z.strictObject({
@@ -59,7 +52,6 @@ export const configurationMigrationDocumentSchema = z
       new TextEncoder().encode(JSON.stringify(v)).length <= 1048576 &&
       Object.keys(v.settings).length +
         v.integrations.reduce((n, e) => n + Object.keys(e.config).length, 0) +
-        v.serviceConfigs.reduce((n, e) => n + Object.keys(e.config).length, 0) +
         v.bindings.length <=
         1000,
   );
@@ -70,7 +62,7 @@ export const configurationMigrationInventorySchema = z.strictObject({
   fields: z
     .array(
       z.strictObject({
-        scope: z.enum(["integration", "service", "platform", "account"]),
+        scope: z.enum(["integration", "account"]),
         id: z.string(),
         key: z.string(),
         ownership: configurationOwnershipSchema,
@@ -82,14 +74,12 @@ export const configurationMigrationInventorySchema = z.strictObject({
 export const configurationMigrationPreviewSchema = z.strictObject({
   previewId: z.uuid(),
   fingerprint: z.string(),
-  expectedCurrentRevisionId: z.string().nullable(),
   changes: z
     .array(z.strictObject({ scope: z.string(), id: z.string(), keys: z.array(z.string()) }))
     .max(512),
   prerequisites: z.array(migrationPrerequisiteSchema).max(1000),
   denials: z.array(z.string()).max(1000),
   expiresAt: z.iso.datetime(),
-  platform: adminPlatformPreviewSchema.optional(),
 });
 export type ConfigurationMigrationPreview = z.infer<typeof configurationMigrationPreviewSchema>;
 const headers = z.object({ "idempotency-key": z.string().min(1).max(128) });
@@ -126,12 +116,6 @@ export const configurationMigrationOperations = {
       body: z.strictObject({
         previewId: z.uuid(),
         fingerprint: z.string().min(1).max(128),
-        platformAuthorization: z
-          .strictObject({
-            confirmations: adminPlatformConfirmationSchema,
-            proofToken: z.uuid().optional(),
-          })
-          .optional(),
       }),
       headers,
     },

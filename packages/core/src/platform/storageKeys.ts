@@ -137,7 +137,6 @@ export const STORAGE_KEYS = {
  */
 export const STORAGE_KEY_PREFIXES = {
   adminReauthentication: session("openmapx:admin:reauthentication:", true),
-  adminPlatformPreview: session("openmapx:admin:platform-preview:", true),
   adminConfigurationMigrationPreview: session(
     "openmapx:admin:configuration-migration-preview:",
     true,

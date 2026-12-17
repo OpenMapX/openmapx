@@ -24,7 +24,6 @@ it("restores only reviewed public preview metadata after fresh sign-in navigatio
     {
       previewId: "00000000-0000-4000-8000-000000000001",
       intentFingerprint: "a".repeat(64),
-      expectedCurrentRevisionId: null,
       expiresAt: new Date(Date.now() + 600000).toISOString(),
       entries: [{ scope: "integration", id: "example", key: "TOKEN", status: "selected" }],
       applyable: true,
@@ -72,7 +71,6 @@ it("keeps browser-storage failures out of preview reads and writes", () => {
       retainCredentialPreview("blocked", {
         previewId: "00000000-0000-4000-8000-000000000001",
         intentFingerprint: "a".repeat(64),
-        expectedCurrentRevisionId: null,
         expiresAt: new Date(Date.now() + 600000).toISOString(),
         entries: [],
         applyable: true,

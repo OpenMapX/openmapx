@@ -11,10 +11,9 @@ const key = z.string().regex(/^opk1_[A-Za-z0-9_-]{16,64}$/);
 const revision = z.string().regex(/^cfg1_[A-Za-z0-9_-]{43}$/);
 const ids = z.array(z.string().regex(COMPONENT_ID_PATTERN)).max(256).refine(strictlyAscending);
 
-export {
-  type ProtectedConfigurationServiceId,
-  protectedConfigurationServiceIdSchema,
-} from "./configuration-handoff-records";
+import { PROTECTED_CONFIGURATION_SERVICE_IDS } from "../services/core-service-ids";
+export const protectedConfigurationServiceIdSchema = z.enum(PROTECTED_CONFIGURATION_SERVICE_IDS);
+export type ProtectedConfigurationServiceId = z.infer<typeof protectedConfigurationServiceIdSchema>;
 export const configurationMaintenanceBindingSchema = z.strictObject({
   maintenanceId: z.uuid(),
   candidateId: z.uuid(),
@@ -29,7 +28,7 @@ export const configurationMaintenanceBindingSchema = z.strictObject({
 export const configurationMaintenancePrepareSchema = configurationMaintenanceBindingSchema.extend({
   kind: z.literal("configurationMaintenance.prepare"),
 });
-/** Runs every step of a prepared maintenance; it succeeds with the handoff still running. */
+/** Runs every step of a prepared maintenance; a release helper may still be running. */
 export const configurationMaintenanceApplySchema = z.strictObject({
   kind: z.literal("configurationMaintenance.apply"),
   maintenanceId: z.uuid(),
@@ -49,7 +48,7 @@ export type ConfigurationMaintenanceBinding = z.infer<typeof configurationMainte
 export type ConfigurationMaintenancePrepare = z.infer<typeof configurationMaintenancePrepareSchema>;
 export type ConfigurationMaintenanceSettle = z.infer<typeof configurationMaintenanceSettleSchema>;
 /** A maintenance step's operation: a trusted apply, the hardlinks owner, a
- * recreate, the handoff the agent runs through its helper, or the release
+ * recreate, or the release
  * helper of a release maintenance. */
 export type ConfigurationMaintenanceEffect = z.infer<
   typeof configurationMaintenanceEffectOperationSchema
@@ -66,7 +65,6 @@ export const configurationMaintenanceStepSchema = z.strictObject({
     "configuration-commit",
     "maintenance-hardlinks",
     "maintenance-recreate",
-    "maintenance-handoff",
     "release-handoff",
   ]),
   ordinal: z.number().int().min(0).max(31),

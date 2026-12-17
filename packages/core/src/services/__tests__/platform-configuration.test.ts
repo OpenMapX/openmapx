@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { configurationMigrationDocumentSchema } from "../../api/contracts/integration-admin/configuration-migration";
-import { adminPlatformPreviewInputSchema } from "../../api/contracts/service-admin/platform";
 import { hostBackupRetentionDays } from "../backup-retention";
 import {
   platformConfigurationSchema,
@@ -24,16 +23,6 @@ describe("platform ownership", () => {
       },
       warnings: [],
     });
-  });
-  it("cannot use a platform preview to choose a channel or deploy a checked release", () => {
-    const base = { expectedCurrentRevisionId: null, changes: { version: 1 } };
-    expect(adminPlatformPreviewInputSchema.safeParse(base).success).toBe(true);
-    for (const change of [
-      { changes: { version: 1, releaseSelector: { source: "database", value: "main" } } },
-      { release: { releaseId: "release-1", manifestDigest: "a".repeat(64) } },
-    ]) {
-      expect(adminPlatformPreviewInputSchema.safeParse({ ...base, ...change }).success).toBe(false);
-    }
   });
   it("retains explicit adoption, invocation override and return to host", () => {
     const saved = platformConfigurationSchema.parse({
@@ -103,20 +92,12 @@ describe("platform ownership", () => {
     expect(() => resolvePlatformConfiguration({ saved: platform })).toThrow(
       /backupRecipients|backupRetentionDays/,
     );
-    expect(
-      adminPlatformPreviewInputSchema.safeParse({
-        expectedCurrentRevisionId: null,
-        changes: platform,
-      }).success,
-    ).toBe(false);
     const document = {
       format: "openmapx-configuration",
       version: 1,
       exportedAt: "2026-12-01T00:00:00.000Z",
       settings: {},
-      platform: { version: 1 },
       integrations: [],
-      serviceConfigs: [],
       bindings: [],
       installations: [],
       prerequisites: [],

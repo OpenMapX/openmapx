@@ -9,7 +9,6 @@ import type {
 } from "../../admin-sdk-transport";
 import { bindAdminDownloadTarget } from "../../admin-sdk-transport";
 import {
-  applyAdminPlatformConfigurationRequest,
   checkAdminServicesRequest,
   checkAdminSystemUpdatesRequest,
   clearAdminCacheRequest,
@@ -19,7 +18,6 @@ import {
   downloadAdminServiceBackupRequest,
   exportAdminAuditLogRequest,
   getAdminBackupStatusRequest,
-  getAdminComposePreviewRequest,
   getAdminCoverageReportRequest,
   getAdminCoverageSourceRequest,
   getAdminDeploymentRequest,
@@ -44,8 +42,6 @@ import {
   listAdminServiceBackupsRequest,
   listAdminServicesRequest,
   previewAdminOperationRequest,
-  previewAdminPlatformConfigurationRequest,
-  renderAdminComposeConfigurationRequest,
   resetAdminProviderHealthRequest,
   runAdminOperationRequest,
   runAdminSystemDiagnosticsRequest,
@@ -54,18 +50,6 @@ import {
   updateAdminSettingsRequest,
 } from "./operation-bindings.generated";
 import type {
-  ApplyAdminPlatformConfiguration202,
-  ApplyAdminPlatformConfiguration400,
-  ApplyAdminPlatformConfiguration401,
-  ApplyAdminPlatformConfiguration403,
-  ApplyAdminPlatformConfiguration409,
-  ApplyAdminPlatformConfiguration413,
-  ApplyAdminPlatformConfiguration415,
-  ApplyAdminPlatformConfiguration429,
-  ApplyAdminPlatformConfiguration500,
-  ApplyAdminPlatformConfiguration503,
-  ApplyAdminPlatformConfigurationBody,
-  ApplyAdminPlatformConfigurationHeaders,
   CheckAdminServices200,
   CheckAdminServices400,
   CheckAdminServices401,
@@ -151,14 +135,6 @@ import type {
   GetAdminBackupStatus429,
   GetAdminBackupStatus500,
   GetAdminBackupStatus503,
-  GetAdminComposePreview400,
-  GetAdminComposePreview401,
-  GetAdminComposePreview403,
-  GetAdminComposePreview413,
-  GetAdminComposePreview415,
-  GetAdminComposePreview429,
-  GetAdminComposePreview500,
-  GetAdminComposePreview503,
   GetAdminCoverageReport200,
   GetAdminCoverageReport400,
   GetAdminCoverageReport401,
@@ -378,30 +354,6 @@ import type {
   PreviewAdminOperation429,
   PreviewAdminOperation500,
   PreviewAdminOperationBody,
-  PreviewAdminPlatformConfiguration200,
-  PreviewAdminPlatformConfiguration400,
-  PreviewAdminPlatformConfiguration401,
-  PreviewAdminPlatformConfiguration403,
-  PreviewAdminPlatformConfiguration409,
-  PreviewAdminPlatformConfiguration413,
-  PreviewAdminPlatformConfiguration415,
-  PreviewAdminPlatformConfiguration429,
-  PreviewAdminPlatformConfiguration500,
-  PreviewAdminPlatformConfiguration503,
-  PreviewAdminPlatformConfigurationBody,
-  PreviewAdminPlatformConfigurationHeaders,
-  RenderAdminComposeConfiguration202,
-  RenderAdminComposeConfiguration400,
-  RenderAdminComposeConfiguration401,
-  RenderAdminComposeConfiguration403,
-  RenderAdminComposeConfiguration409,
-  RenderAdminComposeConfiguration413,
-  RenderAdminComposeConfiguration415,
-  RenderAdminComposeConfiguration429,
-  RenderAdminComposeConfiguration500,
-  RenderAdminComposeConfiguration503,
-  RenderAdminComposeConfigurationBody,
-  RenderAdminComposeConfigurationHeaders,
   ResetAdminProviderHealth200,
   ResetAdminProviderHealth400,
   ResetAdminProviderHealth401,
@@ -807,198 +759,6 @@ export const clearAdminCache = async (
     headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
     body: JSON.stringify(clearAdminCacheBody),
   });
-};
-
-export type getAdminComposePreviewResponse200 = {
-  data: string;
-  status: 200;
-};
-
-export type getAdminComposePreviewResponse400 = {
-  data: GetAdminComposePreview400;
-  status: 400;
-};
-
-export type getAdminComposePreviewResponse401 = {
-  data: GetAdminComposePreview401;
-  status: 401;
-};
-
-export type getAdminComposePreviewResponse403 = {
-  data: GetAdminComposePreview403;
-  status: 403;
-};
-
-export type getAdminComposePreviewResponse413 = {
-  data: GetAdminComposePreview413;
-  status: 413;
-};
-
-export type getAdminComposePreviewResponse415 = {
-  data: GetAdminComposePreview415;
-  status: 415;
-};
-
-export type getAdminComposePreviewResponse429 = {
-  data: GetAdminComposePreview429;
-  status: 429;
-};
-
-export type getAdminComposePreviewResponse500 = {
-  data: GetAdminComposePreview500;
-  status: 500;
-};
-
-export type getAdminComposePreviewResponse503 = {
-  data: GetAdminComposePreview503;
-  status: 503;
-};
-
-export type getAdminComposePreviewResponseSuccess = getAdminComposePreviewResponse200 & {
-  headers: Headers;
-};
-export type getAdminComposePreviewResponseError = (
-  | getAdminComposePreviewResponse400
-  | getAdminComposePreviewResponse401
-  | getAdminComposePreviewResponse403
-  | getAdminComposePreviewResponse413
-  | getAdminComposePreviewResponse415
-  | getAdminComposePreviewResponse429
-  | getAdminComposePreviewResponse500
-  | getAdminComposePreviewResponse503
-) & {
-  headers: Headers;
-};
-
-export type getAdminComposePreviewResponse =
-  | getAdminComposePreviewResponseSuccess
-  | getAdminComposePreviewResponseError;
-
-export const getGetAdminComposePreviewUrl = () => {
-  return `/api/admin/compose/preview`;
-};
-
-export const getAdminComposePreview = async (
-  options?: Parameters<typeof getAdminComposePreviewRequest>[1],
-): Promise<getAdminComposePreviewResponse> => {
-  return getAdminComposePreviewRequest<getAdminComposePreviewResponse>(
-    getGetAdminComposePreviewUrl(),
-    {
-      ...options,
-      method: "GET",
-    },
-  );
-};
-
-export type renderAdminComposeConfigurationResponse202 = {
-  data: RenderAdminComposeConfiguration202;
-  status: 202;
-};
-
-export type renderAdminComposeConfigurationResponse400 = {
-  data: RenderAdminComposeConfiguration400;
-  status: 400;
-};
-
-export type renderAdminComposeConfigurationResponse401 = {
-  data: RenderAdminComposeConfiguration401;
-  status: 401;
-};
-
-export type renderAdminComposeConfigurationResponse403 = {
-  data: RenderAdminComposeConfiguration403;
-  status: 403;
-};
-
-export type renderAdminComposeConfigurationResponse409 = {
-  data: RenderAdminComposeConfiguration409;
-  status: 409;
-};
-
-export type renderAdminComposeConfigurationResponse413 = {
-  data: RenderAdminComposeConfiguration413;
-  status: 413;
-};
-
-export type renderAdminComposeConfigurationResponse415 = {
-  data: RenderAdminComposeConfiguration415;
-  status: 415;
-};
-
-export type renderAdminComposeConfigurationResponse429 = {
-  data: RenderAdminComposeConfiguration429;
-  status: 429;
-};
-
-export type renderAdminComposeConfigurationResponse500 = {
-  data: RenderAdminComposeConfiguration500;
-  status: 500;
-};
-
-export type renderAdminComposeConfigurationResponse503 = {
-  data: RenderAdminComposeConfiguration503;
-  status: 503;
-};
-
-export type renderAdminComposeConfigurationResponseSuccess =
-  renderAdminComposeConfigurationResponse202 & {
-    headers: Headers;
-  };
-export type renderAdminComposeConfigurationResponseError = (
-  | renderAdminComposeConfigurationResponse400
-  | renderAdminComposeConfigurationResponse401
-  | renderAdminComposeConfigurationResponse403
-  | renderAdminComposeConfigurationResponse409
-  | renderAdminComposeConfigurationResponse413
-  | renderAdminComposeConfigurationResponse415
-  | renderAdminComposeConfigurationResponse429
-  | renderAdminComposeConfigurationResponse500
-  | renderAdminComposeConfigurationResponse503
-) & {
-  headers: Headers;
-};
-
-export type renderAdminComposeConfigurationResponse =
-  | renderAdminComposeConfigurationResponseSuccess
-  | renderAdminComposeConfigurationResponseError;
-
-export const getRenderAdminComposeConfigurationUrl = () => {
-  return `/api/admin/compose/render`;
-};
-
-export const renderAdminComposeConfiguration = async (
-  renderAdminComposeConfigurationBody: RenderAdminComposeConfigurationBody,
-  headers: RenderAdminComposeConfigurationHeaders,
-  options?: Parameters<typeof renderAdminComposeConfigurationRequest>[1],
-): Promise<renderAdminComposeConfigurationResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return renderAdminComposeConfigurationRequest<renderAdminComposeConfigurationResponse>(
-    getRenderAdminComposeConfigurationUrl(),
-    {
-      ...options,
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
-      body: JSON.stringify(renderAdminComposeConfigurationBody),
-    },
-  );
 };
 
 export type getAdminCoverageReportResponse200 = {
@@ -1827,228 +1587,6 @@ export const getAdminPlatformConfiguration = async (
     {
       ...options,
       method: "GET",
-    },
-  );
-};
-
-export type applyAdminPlatformConfigurationResponse202 = {
-  data: ApplyAdminPlatformConfiguration202;
-  status: 202;
-};
-
-export type applyAdminPlatformConfigurationResponse400 = {
-  data: ApplyAdminPlatformConfiguration400;
-  status: 400;
-};
-
-export type applyAdminPlatformConfigurationResponse401 = {
-  data: ApplyAdminPlatformConfiguration401;
-  status: 401;
-};
-
-export type applyAdminPlatformConfigurationResponse403 = {
-  data: ApplyAdminPlatformConfiguration403;
-  status: 403;
-};
-
-export type applyAdminPlatformConfigurationResponse409 = {
-  data: ApplyAdminPlatformConfiguration409;
-  status: 409;
-};
-
-export type applyAdminPlatformConfigurationResponse413 = {
-  data: ApplyAdminPlatformConfiguration413;
-  status: 413;
-};
-
-export type applyAdminPlatformConfigurationResponse415 = {
-  data: ApplyAdminPlatformConfiguration415;
-  status: 415;
-};
-
-export type applyAdminPlatformConfigurationResponse429 = {
-  data: ApplyAdminPlatformConfiguration429;
-  status: 429;
-};
-
-export type applyAdminPlatformConfigurationResponse500 = {
-  data: ApplyAdminPlatformConfiguration500;
-  status: 500;
-};
-
-export type applyAdminPlatformConfigurationResponse503 = {
-  data: ApplyAdminPlatformConfiguration503;
-  status: 503;
-};
-
-export type applyAdminPlatformConfigurationResponseSuccess =
-  applyAdminPlatformConfigurationResponse202 & {
-    headers: Headers;
-  };
-export type applyAdminPlatformConfigurationResponseError = (
-  | applyAdminPlatformConfigurationResponse400
-  | applyAdminPlatformConfigurationResponse401
-  | applyAdminPlatformConfigurationResponse403
-  | applyAdminPlatformConfigurationResponse409
-  | applyAdminPlatformConfigurationResponse413
-  | applyAdminPlatformConfigurationResponse415
-  | applyAdminPlatformConfigurationResponse429
-  | applyAdminPlatformConfigurationResponse500
-  | applyAdminPlatformConfigurationResponse503
-) & {
-  headers: Headers;
-};
-
-export type applyAdminPlatformConfigurationResponse =
-  | applyAdminPlatformConfigurationResponseSuccess
-  | applyAdminPlatformConfigurationResponseError;
-
-export const getApplyAdminPlatformConfigurationUrl = () => {
-  return `/api/admin/platform/configuration/apply`;
-};
-
-export const applyAdminPlatformConfiguration = async (
-  applyAdminPlatformConfigurationBody: ApplyAdminPlatformConfigurationBody,
-  headers: ApplyAdminPlatformConfigurationHeaders,
-  options?: Parameters<typeof applyAdminPlatformConfigurationRequest>[1],
-): Promise<applyAdminPlatformConfigurationResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return applyAdminPlatformConfigurationRequest<applyAdminPlatformConfigurationResponse>(
-    getApplyAdminPlatformConfigurationUrl(),
-    {
-      ...options,
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
-      body: JSON.stringify(applyAdminPlatformConfigurationBody),
-    },
-  );
-};
-
-export type previewAdminPlatformConfigurationResponse200 = {
-  data: PreviewAdminPlatformConfiguration200;
-  status: 200;
-};
-
-export type previewAdminPlatformConfigurationResponse400 = {
-  data: PreviewAdminPlatformConfiguration400;
-  status: 400;
-};
-
-export type previewAdminPlatformConfigurationResponse401 = {
-  data: PreviewAdminPlatformConfiguration401;
-  status: 401;
-};
-
-export type previewAdminPlatformConfigurationResponse403 = {
-  data: PreviewAdminPlatformConfiguration403;
-  status: 403;
-};
-
-export type previewAdminPlatformConfigurationResponse409 = {
-  data: PreviewAdminPlatformConfiguration409;
-  status: 409;
-};
-
-export type previewAdminPlatformConfigurationResponse413 = {
-  data: PreviewAdminPlatformConfiguration413;
-  status: 413;
-};
-
-export type previewAdminPlatformConfigurationResponse415 = {
-  data: PreviewAdminPlatformConfiguration415;
-  status: 415;
-};
-
-export type previewAdminPlatformConfigurationResponse429 = {
-  data: PreviewAdminPlatformConfiguration429;
-  status: 429;
-};
-
-export type previewAdminPlatformConfigurationResponse500 = {
-  data: PreviewAdminPlatformConfiguration500;
-  status: 500;
-};
-
-export type previewAdminPlatformConfigurationResponse503 = {
-  data: PreviewAdminPlatformConfiguration503;
-  status: 503;
-};
-
-export type previewAdminPlatformConfigurationResponseSuccess =
-  previewAdminPlatformConfigurationResponse200 & {
-    headers: Headers;
-  };
-export type previewAdminPlatformConfigurationResponseError = (
-  | previewAdminPlatformConfigurationResponse400
-  | previewAdminPlatformConfigurationResponse401
-  | previewAdminPlatformConfigurationResponse403
-  | previewAdminPlatformConfigurationResponse409
-  | previewAdminPlatformConfigurationResponse413
-  | previewAdminPlatformConfigurationResponse415
-  | previewAdminPlatformConfigurationResponse429
-  | previewAdminPlatformConfigurationResponse500
-  | previewAdminPlatformConfigurationResponse503
-) & {
-  headers: Headers;
-};
-
-export type previewAdminPlatformConfigurationResponse =
-  | previewAdminPlatformConfigurationResponseSuccess
-  | previewAdminPlatformConfigurationResponseError;
-
-export const getPreviewAdminPlatformConfigurationUrl = () => {
-  return `/api/admin/platform/configuration/preview`;
-};
-
-export const previewAdminPlatformConfiguration = async (
-  previewAdminPlatformConfigurationBody: PreviewAdminPlatformConfigurationBody,
-  headers: PreviewAdminPlatformConfigurationHeaders,
-  options?: Parameters<typeof previewAdminPlatformConfigurationRequest>[1],
-): Promise<previewAdminPlatformConfigurationResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return previewAdminPlatformConfigurationRequest<previewAdminPlatformConfigurationResponse>(
-    getPreviewAdminPlatformConfigurationUrl(),
-    {
-      ...options,
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
-      body: JSON.stringify(previewAdminPlatformConfigurationBody),
     },
   );
 };

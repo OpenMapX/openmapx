@@ -1,8 +1,6 @@
 "use client";
 import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
-import Checkbox from "@mui/material/Checkbox";
-import FormControlLabel from "@mui/material/FormControlLabel";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
@@ -26,7 +24,6 @@ import { useAccountAdmin } from "@/lib/admin/accountAdmin";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { useActivityClient } from "../activity/activityQueries";
 import { useConfigSourceLabel } from "../shared/configSourceLabel";
-import { AdminReauthenticationDialog } from "../users/AdminReauthenticationDialog";
 import { CredentialTransferDialog } from "./CredentialTransferDialog";
 import { discardStoredPreview } from "./credential-preview-storage";
 
@@ -47,14 +44,6 @@ export function ConfigurationMigrationPanel() {
     } | null>(null),
     [busy, setBusy] = useState(false),
     [credentials, setCredentials] = useState(false),
-    [platformConfirmations, setPlatformConfirmations] = useState({
-      domain: false,
-      dnsTls: false,
-      oauth: false,
-      passkeys: false,
-      alternateLogin: false,
-    }),
-    [platformReauth, setPlatformReauth] = useState(false),
     controller = useRef<AbortController | null>(null),
     epoch = useRef(0);
   const storageKey = prefixedStorageKey(
@@ -120,20 +109,12 @@ export function ConfigurationMigrationPanel() {
     }
   };
 
-  const apply = async (proofToken?: string) =>
+  const apply = async () =>
     run(async (signal) => {
       if (!preview) return;
       const body = {
         previewId: preview.previewId,
         fingerprint: preview.fingerprint,
-        ...(preview.platform
-          ? {
-              platformAuthorization: {
-                confirmations: platformConfirmations,
-                ...(proofToken ? { proofToken } : {}),
-              },
-            }
-          : {}),
       };
       const value = unwrapAdminResponse(
         await applyAdminConfigurationMigration(
@@ -242,46 +223,12 @@ export function ConfigurationMigrationPanel() {
                 {d}
               </Alert>
             ))}
-            {preview.platform && (
-              <>
-                <Alert severity="warning">
-                  {t("platformOrigin", {
-                    oldOrigin: preview.platform.oldOrigin,
-                    newOrigin: preview.platform.newOrigin,
-                  })}
-                </Alert>
-                {Object.entries(preview.platform.requiredConfirmation)
-                  .filter(([, required]) => required)
-                  .map(([key]) => (
-                    <FormControlLabel
-                      key={key}
-                      label={t("confirmation", { key })}
-                      control={
-                        <Checkbox
-                          checked={platformConfirmations[key as keyof typeof platformConfirmations]}
-                          onChange={(_, checked) =>
-                            setPlatformConfirmations((v) => ({ ...v, [key]: checked }))
-                          }
-                        />
-                      }
-                    />
-                  ))}
-              </>
-            )}
             <Button
               disabled={
-                busy ||
-                !!preview.denials.length ||
-                Date.parse(preview.expiresAt) <= Date.now() ||
-                (!!preview.platform &&
-                  Object.entries(preview.platform.requiredConfirmation).some(
-                    ([key, required]) =>
-                      required && !platformConfirmations[key as keyof typeof platformConfirmations],
-                  ))
+                busy || !!preview.denials.length || Date.parse(preview.expiresAt) <= Date.now()
               }
               onClick={() => {
-                if (preview.platform?.requiredConfirmation.domain) setPlatformReauth(true);
-                else void apply();
+                void apply();
               }}
             >
               {t("apply")}
@@ -297,18 +244,6 @@ export function ConfigurationMigrationPanel() {
                 .join("; "),
             })}
           </Alert>
-        )}
-        {platformReauth && preview?.platform && (
-          <AdminReauthenticationDialog
-            purpose="platform.domain.apply"
-            targetId={preview.platform.previewFingerprint}
-            intentFingerprint={preview.platform.previewFingerprint}
-            onCompleted={(proofs) => {
-              setPlatformReauth(false);
-              void apply(proofs[0]?.challengeId);
-            }}
-            onClose={() => setPlatformReauth(false)}
-          />
         )}
         {credentials && (
           <CredentialTransferDialog

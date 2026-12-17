@@ -42,8 +42,7 @@ function ref(
 ): ExecutionRef {
   if (parent && !phase) throw Error("Missing child phase in fixture");
   const operationFingerprint =
-    role === "ops-agent" &&
-    !["configurationHandoff.prepare", "configurationMaintenance.prepare"].includes(kind)
+    role === "ops-agent" && kind !== "configurationMaintenance.prepare"
       ? opsOperationFingerprint(operation as Parameters<typeof opsOperationFingerprint>[0])
       : controlDigest(operation);
   const deadlineAt = parent?.deadlineAt ?? Date.now() + 60000;

@@ -3,7 +3,6 @@ import { z } from "zod";
 import { COMPONENT_ID_PATTERN } from "../component-id";
 import { MAX_CONFIGURATION_FIELDS_PER_SERVICE } from "../configuration-limits";
 import { platformConfigurationSchema } from "../services/platform-configuration";
-import { strictlyAscending } from "../utils/strictlyAscending";
 import { coordinatorLifecycleMetadataSchema } from "./coordinator-lifecycle-records";
 import { configurationSnapshotSchema, trustedConfigurationPayloadSchema } from "./trusted-config";
 
@@ -47,44 +46,6 @@ export const configurationHardlinksPreviewSchema = z.strictObject({
 });
 export type ConfigurationHardlinksPreview = z.infer<typeof configurationHardlinksPreviewSchema>;
 
-export const platformConfigurationIntentSchema = z
-  .strictObject({
-    version: z.literal(1),
-    sourceSnapshot: configurationSourcesInspectionSchema,
-    handoffId: z.uuid(),
-    previewId: z.uuid(),
-    previewFingerprint: z.string().regex(/^[a-f0-9]{64}$/),
-    authPolicyRevision: z.string().regex(/^[a-f0-9]{64}$/),
-    sourceRevision: z.uuid(),
-    expectedCurrentRevisionId: revision.nullable(),
-    configuration: platformConfigurationSchema,
-    affectedServiceIds: z.array(id).max(256).refine(strictlyAscending),
-    // A platform change never selects, applies or converges a release, and
-    // never reconciles protected services it does not affect: those are the
-    // host operator's CLI commands. The strict object refuses all three.
-    expectedDesiredRowVersion: z
-      .string()
-      .regex(/^\d{1,10}$/)
-      .nullable(),
-    confirmations: z.strictObject({
-      domain: z.boolean(),
-      dnsTls: z.boolean(),
-      oauth: z.boolean(),
-      passkeys: z.boolean(),
-      alternateLogin: z.boolean(),
-    }),
-    authorization: z
-      .strictObject({
-        ciphertext: z.string().min(1).max(8192),
-        iv: z.string().min(1).max(64),
-        tag: z.string().min(1).max(64),
-        keyVersion: z.literal(1),
-      })
-      .optional(),
-  })
-  .refine((value) => Buffer.byteLength(JSON.stringify(value)) <= 196608);
-export type PlatformConfigurationIntentRecord = z.infer<typeof platformConfigurationIntentSchema>;
-
 export const preparedConfigurationRecordSchema = z.strictObject({
   version: z.literal(1),
   candidateId: z.uuid(),
@@ -101,24 +62,9 @@ export const preparedConfigurationRecordSchema = z.strictObject({
   parentFingerprint: z.string().regex(/^[a-f0-9]{64}$/),
   parentDeadlineAt: z.number().int().nonnegative().safe(),
   affectedServiceIds: z.array(id).max(256),
-  apiFollowUp: z
-    .enum(["none", "integration-reload", "coordinator-apply", "platform-apply"])
-    .optional(),
-  privatePlatformIntent: platformConfigurationIntentSchema.optional(),
+  apiFollowUp: z.enum(["none", "coordinator-apply"]).optional(),
   privateCoordinatorLifecycle: coordinatorLifecycleMetadataSchema.optional(),
   privateCoordinatorSource: configurationSourcesInspectionSchema.optional(),
-  // Only the API compares these digests. Never persist its resolved integration
-  // configuration or decrypted credentials alongside host recovery data.
-  privateStagedMigration: z
-    .strictObject({
-      version: z.literal(1),
-      kind: z.enum(["migration", "credentials"]),
-      previewId: z.uuid(),
-      integrationIds: z.array(id).max(256),
-      overlayDigest: z.string().regex(/^[a-f0-9]{64}$/),
-      reloadDigest: z.string().regex(/^[a-f0-9]{64}$/),
-    })
-    .optional(),
   maintenanceId: z.uuid().nullable(),
   prepareOperationKey: z
     .string()

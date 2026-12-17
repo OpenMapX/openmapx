@@ -503,7 +503,7 @@ describe("runBackupsTick, copy step", () => {
     expect(enqueueCalls("backup.copy.run")).toHaveLength(1);
   });
 
-  it.each(["interrupted by restart", "interrupted by update", "interrupted by handoff"])(
+  it.each(["interrupted by restart", "interrupted by update"])(
     "does not count a copy that ended %s",
     async (error) => {
       jobs([failedCopy("scheduled-10", error), failedCopy("scheduled-10", "Access denied")]);
@@ -640,18 +640,6 @@ describe("runBackupsTick, copy step", () => {
     state.raisedCopyFailureKeys = [`backup-copy-failed:${TARGET}`];
     await runBackupsTick(deps, signal);
     expect(state.attention).toContainEqual(["resolve", `backup-copy-failed:${TARGET}`]);
-  });
-
-  it("waits while a configuration handoff is active, and does not count a copy it cut", async () => {
-    jobs([{ type: "platform.apply", status: "running" }]);
-    await runBackupsTick(deps, signal);
-    expect(enqueueCalls("backup.copy.run")).toEqual([]);
-    jobs([
-      failedCopy("scheduled-10", "interrupted by handoff"),
-      failedCopy("scheduled-10", "interrupted by handoff"),
-    ]);
-    await runBackupsTick(deps, signal);
-    expect(enqueueCalls("backup.copy.run")).toHaveLength(1);
   });
 });
 

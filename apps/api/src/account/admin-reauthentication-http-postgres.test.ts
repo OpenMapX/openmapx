@@ -112,9 +112,9 @@ dbDescribe("administrator proof through actual auth HTTP and generated SDK", () 
       .select()
       .from(sessionAuthAssurance)
       .where(eq(sessionAuthAssurance.sessionId, actualSession.session.id));
-    expect(assurance?.originIndependentPasswordLogin).toBe(true);
+    expect(assurance?.method).toBe("password");
   });
-  it("records factor-sign-in provenance only from an actual pending login, not enrollment", async () => {
+  it("records the authentication method for a fresh factor sign-in", async () => {
     const actor = await account(),
       old = await signin(actor.email),
       headers = new Headers({ cookie: old.cookies });
@@ -145,8 +145,6 @@ dbDescribe("administrator proof through actual auth HTTP and generated SDK", () 
       .from(sessionAuthAssurance)
       .where(eq(sessionAuthAssurance.userId, actor.id));
     expect(after.filter((a) => !before.some((b) => b.sessionId === a.sessionId))).toHaveLength(1);
-    for (const row of after.filter((a) => !before.some((b) => b.sessionId === a.sessionId)))
-      expect(row.originIndependentPasswordLogin).toBe(false);
     const pending = await auth.api.signInEmail({
       body: { email: actor.email, password: "synthetic-password-1234" },
       returnHeaders: true,
@@ -166,7 +164,6 @@ dbDescribe("administrator proof through actual auth HTTP and generated SDK", () 
       .from(sessionAuthAssurance)
       .where(eq(sessionAuthAssurance.sessionId, live.session.id));
     expect(record?.method).toBe("password_recovery");
-    expect(record?.originIndependentPasswordLogin).toBe(true);
   });
   it("rate-limits by real actor and refuses a request without a session", async () => {
     const actor = await account(),

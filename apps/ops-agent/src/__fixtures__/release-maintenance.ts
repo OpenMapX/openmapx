@@ -374,13 +374,6 @@ export async function releaseHost(options: { refuseFence?: boolean } = {}): Prom
     runStep: async () => {
       throw Error("A release maintenance runs no agent step");
     },
-    launchHelper: async () => {
-      throw Error("A release maintenance launches no configuration helper");
-    },
-    findHelper: async () => null,
-    removeHelper: async () => {},
-    helperAdopted: () => false,
-    settleHandoff: async () => {},
     async cancelLease(current) {
       const held = leases.readSync(current.record.leaseId);
       if (!held) return;

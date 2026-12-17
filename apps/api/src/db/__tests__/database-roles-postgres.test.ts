@@ -164,7 +164,6 @@ integration("database roles", () => {
       "integration_secret",
       "system_setting",
       "system_secret",
-      "platform_configuration_preview",
     ]) {
       const [column] = await superuser<{ name: string }[]>`
         SELECT attname AS name FROM pg_attribute

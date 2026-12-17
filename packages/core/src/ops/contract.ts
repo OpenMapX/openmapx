@@ -47,7 +47,6 @@ import {
   serviceSelectionApplyOperationSchema,
   stableIdSchema,
   stackRenderOperationSchema,
-  vaultApplyOperationSchema,
 } from "./configuration-operation-records";
 import { preparedConfigurationRecordSchema } from "./configuration-preparation-records";
 import {
@@ -175,7 +174,6 @@ export const OPS_OPERATION_KINDS = [
   "installedIntegrations.inspect",
   "serviceSelection.apply",
   "serviceSelection.inspect",
-  "vault.apply",
   "postgis.capacity.inspect",
 ] as const;
 
@@ -273,7 +271,6 @@ export const OPS_KIND_POLICIES = {
   "installedIntegrations.inspect": sync("api", 15_000, 1024 * 1024),
   "serviceSelection.apply": asyncEffect("api", RENDER_TIMEOUT_MS),
   "serviceSelection.inspect": sync("api", 15_000),
-  "vault.apply": asyncEffect("api", RENDER_TIMEOUT_MS),
   "postgis.capacity.inspect": sync("data-manager", 30_000),
 } as const satisfies Record<OpsOperationKind, OpsKindPolicy>;
 
@@ -560,20 +557,19 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
   kindOnly("installedIntegrations.inspect"),
   serviceSelectionApplyOperationSchema,
   kindOnly("serviceSelection.inspect"),
-  vaultApplyOperationSchema,
   kindOnly("postgis.capacity.inspect"),
 ]);
 export type OpsOperation = z.infer<typeof opsOperationSchema>;
 export type TrustedConfigurationApplyOperation = Extract<
   OpsOperation,
   {
-    kind: "stack.render" | "serviceSelection.apply" | "vault.apply";
+    kind: "stack.render" | "serviceSelection.apply";
   }
 >;
 export function isTrustedConfigurationApplyOperation(
   operation: OpsOperation,
 ): operation is TrustedConfigurationApplyOperation {
-  return ["stack.render", "serviceSelection.apply", "vault.apply"].includes(operation.kind);
+  return ["stack.render", "serviceSelection.apply"].includes(operation.kind);
 }
 
 const opsRequestSchema = z.strictObject({
@@ -715,7 +711,6 @@ export async function authorizeOpsResources(
       return allowed(policy.allowBackup?.(operation.kind, operation.backupId));
     case "stack.render":
     case "serviceSelection.apply":
-    case "vault.apply":
       return allowed(policy.allowTrustedRevision?.(operation.kind, operation.revisionId));
     default:
       return "serviceId" in operation ? true : allowed(policy.allowGlobal?.(operation.kind));
@@ -1436,7 +1431,6 @@ export const OPS_RESULT_SCHEMAS = {
     source: z.enum(["env", "file", "default"]),
     roots: z.array(serviceIdSchema).max(256),
   }),
-  "vault.apply": revision,
   "postgis.capacity.inspect": z.strictObject({ availableBytes: z.number().int().nonnegative() }),
 } as const satisfies Record<OpsOperationKind, z.ZodType>;
 

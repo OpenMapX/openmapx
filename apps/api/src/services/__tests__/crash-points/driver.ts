@@ -6,8 +6,7 @@
  * engine and a real PostgreSQL database. The API, the operations agent and the
  * data-manager run as their production entrypoints in OS processes, each in a
  * mount namespace that reproduces its Compose bind mounts, and reach each other
- * through fault proxies. The configuration helper runs the same way when the
- * agent starts it with `docker run`.
+ * through fault proxies.
  *
  * Updates are an operator's: `openmapx update check`, `apply`, `status`,
  * `finish` and `revert` on the host, by default through the launcher script
@@ -892,7 +891,6 @@ export class CrashHost {
         const { digest, imageId } = this.engine.publishImage([`${REGISTRY}/${name}:${release}`], {
           labels: {
             "org.opencontainers.image.version": release,
-            "openmapx.configuration-handoff.version": "1",
             "openmapx.release-helper.versions": "1",
           },
         });
@@ -1221,9 +1219,7 @@ export class CrashHost {
     // The image's init process only forwards signals; the PID namespace's
     // first process takes its place.
     if (command[0]?.endsWith("/tini")) command.splice(0, command[1] === "--" ? 2 : 1);
-    const helper = command.some(
-      (value) => value.includes("configuration-handoff") || value.includes("release-helper"),
-    );
+    const helper = command.some((value) => value.includes("release-helper"));
     const launcher = command[0] === "node" && command[1] === OPERATOR_CLI_ENTRY;
     const caller: Caller = helper ? "helper" : launcher ? "launcher" : "container";
     Object.assign(env, {
@@ -2440,62 +2436,6 @@ export class CrashHost {
   }
 
   private clientCounter = 0;
-
-  /**
-   * Change the default region through Admin. Data Manager and the agent
-   * consume it, so applying the reviewed preview fences data jobs, renders
-   * a generation and replaces both services before releasing the fence.
-   */
-  async changeDefaultRegion(defaultRegion: string): Promise<Submission> {
-    const current = await this.api("GET", "/api/admin/platform/configuration");
-    if (current.status !== 200)
-      throw new Error(
-        `The platform configuration is unavailable: ${current.status} ${JSON.stringify(current.body)}`,
-      );
-    const headers = { "idempotency-key": `crash-point-${randomUUID()}` };
-    const preview = await this.api(
-      "POST",
-      "/api/admin/platform/configuration/preview",
-      {
-        expectedCurrentRevisionId: (current.body as { expectedCurrentRevisionId: string | null })
-          .expectedCurrentRevisionId,
-        changes: {
-          version: 1,
-          defaultRegion: { source: "database", value: defaultRegion },
-        },
-      },
-      { fresh: true, headers },
-    );
-    if (preview.status !== 200)
-      throw new Error(
-        `The platform preview was refused: ${preview.status} ${JSON.stringify(preview.body)}`,
-      );
-    const reviewed = (
-      preview.body as {
-        preview: {
-          expectedCurrentRevisionId: string | null;
-          previewFingerprint: string;
-          requiredConfirmation: Record<string, boolean>;
-        };
-      }
-    ).preview;
-    const response = await this.api(
-      "POST",
-      "/api/admin/platform/configuration/apply",
-      {
-        expectedCurrentRevisionId: reviewed.expectedCurrentRevisionId,
-        previewFingerprint: reviewed.previewFingerprint,
-        confirmations: reviewed.requiredConfirmation,
-      },
-      { fresh: true, headers },
-    );
-    const jobId = (response.body as { jobId?: unknown })?.jobId;
-    return {
-      status: response.status,
-      body: response.body,
-      ...(typeof jobId === "string" ? { jobId } : {}),
-    };
-  }
 
   /**
    * Queues an Apply of data-manager as an extension change does when it

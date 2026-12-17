@@ -321,8 +321,6 @@ function requestedAdmission(
       "transit-maintenance",
       ...LOCAL_DATA_EXECUTION_KINDS,
       "configurationMaintenance.prepare",
-      "configurationHandoff.prepare",
-      "configuration-helper",
     ].includes(input.kind) ||
     controlDigest(input.operation) !== execution.operationFingerprint
   )
@@ -395,14 +393,7 @@ function requestedAdmission(
     try {
       return opsExecutionMaximumMs(input.kind);
     } catch {
-      if (
-        [
-          "configurationMaintenance.prepare",
-          "configurationHandoff.prepare",
-          "configuration-helper",
-        ].includes(input.kind)
-      )
-        return 3600000;
+      if (["configurationMaintenance.prepare"].includes(input.kind)) return 3600000;
       if (input.kind === "catalog-pins.initialize") return 60000;
       if (input.kind === LOCAL_CREDENTIAL_TEMPLATE_KIND) return 300000;
       throw Error("Unknown control kind budget");
@@ -589,7 +580,6 @@ const effectObservationSchema = z.discriminatedUnion("kind", [
     kind: z.literal("service-lifecycle-contained-failure"),
     failedReceiptDigest: digest,
   }),
-  z.strictObject({ kind: z.literal("configuration-helper-completion"), completionDigest: digest }),
   z.strictObject({
     kind: z.literal("fixed-cli-exit"),
     args: z.array(z.string().max(256)).max(64),
@@ -666,7 +656,7 @@ export async function retainConfigurationGenerationNonCommit(
   if (
     handle.installation.fixedChildId ||
     handle.installation.installation.role !== "ops-agent" ||
-    !["stack.render", "serviceSelection.apply", "vault.apply"].includes(handle.kind) ||
+    !["stack.render", "serviceSelection.apply"].includes(handle.kind) ||
     !("revisionId" in operation) ||
     !("expectedCurrentRevisionId" in operation) ||
     handle.execution.operationKey !== actual.operationKey ||
@@ -786,7 +776,6 @@ function receiptSettlement(
   switch (receipt.kind) {
     case "catalog-pins-initialized":
     case "feed-credential-template-written":
-    case "configuration-helper-completion":
     case "fixed-cli-exit":
       return { outcome: "committed", publication: "committed" };
     case "data-command":
@@ -1031,7 +1020,6 @@ const PREPARED_MAINTENANCE_PHASES: readonly string[] = [
   "configuration-commit",
   "maintenance-hardlinks",
   "maintenance-recreate",
-  "maintenance-handoff",
   "release-handoff",
 ];
 /** Whether `phase` may still issue: only the protocol's prepared edges outlive the worker. */
@@ -1053,9 +1041,8 @@ function assertDelegationForward(
       throw new ControlExecutionFencedError("Original applying configuration maintenance required");
   }
   const prepared =
-    (handle.kind === "configurationMaintenance.prepare" &&
-      PREPARED_MAINTENANCE_PHASES.includes(phase)) ||
-    (handle.kind === "configurationHandoff.prepare" && phase === "configuration-handoff");
+    handle.kind === "configurationMaintenance.prepare" &&
+    PREPARED_MAINTENANCE_PHASES.includes(phase);
   if (
     Date.now() >= handle.execution.deadlineAt ||
     !(progress.phase === "held" || (progress.phase === "settled" && prepared))

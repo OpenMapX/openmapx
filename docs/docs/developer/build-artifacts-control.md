@@ -62,7 +62,7 @@ Serialize CLI and agent writes to the same local infrastructure directory. Hold 
 
 The applied pointer rename is the commit point. Preserve `committed` even if `followUp` failed, cleanup failed or cancellation arrived afterward. Report a known `not_committed` reason for conflict, contention or failure. Record missing evidence as unknown.
 
-A maintenance operation prepares its lease and data fence before changes. Commit configuration before hardlinks, service recreation and the final handoff. Drain active work before self-replacement and recreate the agent last. The restarted agent must observe the helper's recorded progress before deciding whether a step completed.
+A maintenance operation prepares its lease and data fence before changes. Commit configuration before applying hardlinks and recreating services. For release updates, drain active work before self-replacement and recreate the agent last. The restarted agent must observe the helper's recorded progress before deciding whether a step completed.
 
 ## Data-manager admission
 

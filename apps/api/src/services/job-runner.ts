@@ -67,7 +67,6 @@ import { type JobStatusEvent, jobEventBus, TERMINAL_JOB_STATUSES } from "./job-e
 import { INTERRUPTED_BY_RESTART_ERROR } from "./job-interruption";
 import { refuseWhileUpdateOpen } from "./open-update-guard";
 import { ApiOpsError, OpsObservationPending } from "./ops-client";
-import { retainedMaintenanceJob } from "./retained-maintenance-authorization";
 import { type RetainedMaintenanceJobType, retainMaintenanceJob } from "./retained-maintenance-job";
 import { parseSystemUpdateCheck } from "./system-update-request";
 import {
@@ -171,7 +170,6 @@ function sanitizeExtensionRecord(value: Record<string, unknown>): Record<string,
 const IMMEDIATE_CONFIGURATION_JOB_TYPES = [
   "service.apply",
   "configuration.apply",
-  "platform.apply",
   "integration.binding.apply",
   "configuration.migration.apply",
   "credential.import",
@@ -185,7 +183,6 @@ export const AGENT_RECOVERABLE_ADMIN_JOB_TYPES = [
   "extension.purge",
   "data.operation.run",
   ...IMMEDIATE_CONFIGURATION_JOB_TYPES,
-  "compose.render",
 ] as const satisfies readonly AdminJobType[];
 
 /**
@@ -341,7 +338,6 @@ class AdminJobRunner {
     options: {
       type:
         | "configuration.apply"
-        | "platform.apply"
         | "service.apply"
         | "integration.binding.apply"
         | "configuration.migration.preview"
@@ -351,7 +347,6 @@ class AdminJobRunner {
       operationKey: string;
       intent: unknown;
       signal?: AbortSignal;
-      accepted?: (jobId: string) => void;
       /** An application-only producer that resumes without a host candidate. */
       producer?: "integration-settings";
     },
@@ -420,7 +415,6 @@ class AdminJobRunner {
       throw new AdminJobFailure("Retained configuration intent conflicts", {
         errorCode: "CONFLICT",
       });
-    options.accepted?.(job.id);
     const cancelledSettings = () =>
       restore({ integrationSettings: { outcome: "not_applied" } }, job.id);
     if (!(job as { _fresh?: boolean })._fresh) {
@@ -511,6 +505,11 @@ class AdminJobRunner {
       })
     )
       throw new JobObservationPending("recovery_required");
+    if (ctx.jobType === "credential.import" || ctx.jobType === "configuration.migration.apply") {
+      const migration = ctx.checkpointResult?.migration;
+      if (!migration) throw new AdminJobFailure("Transfer interrupted before commit", {});
+      return { migration };
+    }
     if (immediate.producer === "integration-settings")
       return (await import("./integration-settings-application")).resumeIntegrationSettingsChange(
         ctx,
@@ -521,13 +520,10 @@ class AdminJobRunner {
       { withAdministrativeConfigurationJob, withAdministrativeConfigurationWriter } = await import(
         "./administrative-configuration-writer"
       ),
-      { resumeConfigurationCandidate, retainedConfigurationIntegrationIds } = await import(
-        "./prospective-configuration"
-      ),
-      integrationIds = await retainedConfigurationIntegrationIds(ctx, operationKey),
+      { resumeConfigurationCandidate } = await import("./prospective-configuration"),
       result = await withAdministrativeConfigurationJob(ctx, () =>
         withAdministrativeConfigurationWriter(
-          { actorId, operationKey, integrationIds, signal: ctx.signal },
+          { actorId, operationKey, integrationIds: [], signal: ctx.signal },
           () => resumeConfigurationCandidate(),
         ),
       );
@@ -589,8 +585,6 @@ class AdminJobRunner {
           previewId: input.previewId,
           fingerprint: input.fingerprint,
           kind: input.kind,
-          expectedCurrentRevisionId: input.expectedCurrentRevisionId ?? null,
-          platformConfirmations: input.platformAuthorization?.confirmations ?? null,
         },
       },
       (ctx) =>
@@ -647,41 +641,6 @@ class AdminJobRunner {
         return { outcome, jobId };
       },
     );
-  }
-
-  /** The response observes durable admission only; disconnecting HTTP cannot
-   * cancel the original mutation or expose its purpose-proof material. */
-  startPlatformConfiguration(
-    options: import("./platform-configuration-application").PlatformConfigurationApplicationInput,
-  ) {
-    const accepted = Promise.withResolvers<{ ok: true; jobId: string }>();
-    void this.immediate(
-      {
-        type: "platform.apply",
-        actorId: options.actorId,
-        operationKey: options.operationKey,
-        intent: {
-          purpose: "platform",
-          previewFingerprint: options.previewFingerprint,
-          expectedCurrentRevisionId: options.expectedCurrentRevisionId,
-          confirmations: options.confirmations,
-        },
-        accepted: (jobId) => accepted.resolve({ ok: true, jobId }),
-      },
-      async (ctx) => {
-        const { runPlatformConfigurationChange } = await import(
-          "./platform-configuration-application"
-        );
-        const value = await runPlatformConfigurationChange(ctx, options);
-        return {
-          value,
-          result: { configuration: value.application },
-          failed: !completeTrustedConfigurationApply(value.application),
-        };
-      },
-      (result) => ({ application: parseTrustedConfigurationApplyOutcome(result.configuration) }),
-    ).catch(accepted.reject);
-    return accepted.promise;
   }
 
   /** Application-only: the database and the integration generation, never the host. */
@@ -1089,7 +1048,6 @@ class AdminJobRunner {
         observe &&
         (hasRetainedImmediateConfiguration(job) ||
           hasRetainedQueuedCoordinator(job) ||
-          retainedMaintenanceJob(job) ||
           hasRetainedExtensionWorkflow(job));
     const active = (UNMETERED_ADMIN_JOB_TYPES as readonly string[]).includes(job.type)
       ? this.unmeteredActive
@@ -1169,15 +1127,10 @@ class AdminJobRunner {
       retainedQueuedCoordinator = observe && hasRetainedQueuedCoordinator({ payload, protocol }),
       retainedExtension =
         observe && hasRetainedExtensionWorkflow({ type, result: checkpointResult }),
-      retainedMaintenance = observe && retainedMaintenanceJob({ type, payload }),
-      retainedConfiguration =
-        retainedImmediate || retainedQueuedCoordinator || retainedMaintenance || retainedExtension,
+      retainedConfiguration = retainedImmediate || retainedQueuedCoordinator || retainedExtension,
       handler = retainedImmediate
         ? (ctx: JobContext) => this.resumeImmediateConfiguration(ctx)
-        : type === "data.operation.run" ||
-            retainedQueuedCoordinator ||
-            retainedMaintenance ||
-            retainedExtension
+        : type === "data.operation.run" || retainedQueuedCoordinator || retainedExtension
           ? this.handlers.get(type)
           : observe
             ? (EXTENSION_WORKFLOW_JOB_TYPES as readonly string[]).includes(type)

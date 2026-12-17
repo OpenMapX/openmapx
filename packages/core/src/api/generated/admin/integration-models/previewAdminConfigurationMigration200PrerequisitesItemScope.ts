@@ -6,7 +6,5 @@ export type PreviewAdminConfigurationMigration200PrerequisitesItemScope =
 
 export const PreviewAdminConfigurationMigration200PrerequisitesItemScope = {
   integration: "integration",
-  service: "service",
-  platform: "platform",
   account: "account",
 } as const;

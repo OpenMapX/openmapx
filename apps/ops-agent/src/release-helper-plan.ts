@@ -4,7 +4,7 @@
  */
 import type { ReleaseHelperLaunchFacts } from "@openmapx/core/build-artifacts";
 import { services } from "@openmapx/core/server";
-import { inspectAgentContainer } from "./configuration-handoff";
+import { inspectAgentContainer } from "./agent-container";
 import type { OwnedServiceResolver } from "./owned-services";
 import type { DockerCommandContext, DockerCommandRunner } from "./release-images";
 
