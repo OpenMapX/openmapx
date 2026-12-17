@@ -553,7 +553,7 @@ it("restores only recorded extensions through the healthy installed API and keep
   mocks.run.mockResolvedValue({ stdout: JSON.stringify({ outcome: "reconciled" }), exitCode: 0 });
   await reconcileRestoredExtensions(infra);
   expect(mocks.run).toHaveBeenCalledOnce();
-  const [, argv, options] = mocks.run.mock.calls[0];
+  const [, argv, options] = mocks.run.mock.calls[0] ?? [];
   expect(JSON.parse(options.input)).toEqual({
     action: "reconcile",
     target: { id, transactionId, deltas },

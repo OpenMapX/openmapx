@@ -802,7 +802,7 @@ describe("renderComposeForRepo", () => {
     });
 
     const state = join(tmp, "infra", "docker", "state", "ops-agent");
-    for (const store of ["custom-integrations", "community", "integrations"]) {
+    for (const store of ["custom-integrations", "community", "integrations", "extensions"]) {
       expect(statSync(join(state, store)).mode & 0o777).toBe(0o700);
     }
     expect(readdirSync(join(state, "custom-integrations"))).toEqual([]);
@@ -818,11 +818,13 @@ describe("renderComposeForRepo", () => {
     expect(api.volumes).toContain(
       "../../../api/selection:/app/infra/docker/state/api/selection:ro",
     );
+    expect(api.volumes?.some((mount) => mount.includes("extension-settings"))).toBe(false);
     // No other agent state, especially the generation and its secret files.
     expect(api.volumes?.filter((mount) => /^\.\.\/\.\.\/[^.]/.test(mount))).toEqual([
       "../../custom-integrations:${OPENMAPX_CUSTOM_INTEGRATIONS_DIR:-/app/custom_integrations}:ro",
       "../../integrations:/var/lib/openmapx/integration-records:ro",
       "../../community:/app/infra/docker/state/ops-agent/community:ro",
+      "../../extensions:/app/infra/docker/state/ops-agent/extensions:ro",
     ]);
   });
 
