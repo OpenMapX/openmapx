@@ -9,8 +9,11 @@ import {
   readSync,
   renameSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { parseEnv } from "node:util";
+import { services } from "@openmapx/core/server";
 import { z } from "zod";
 import { assertCliExecutionAvailable } from "./execution-deadline";
 import { openUpdateRefusal } from "./open-update-guard";
@@ -106,7 +109,16 @@ function downloadSize(bytes: number) {
   return bytes < 1e9 ? `${(bytes / 1e6).toFixed(2)} MB` : `${(bytes / 1e9).toFixed(2)} GB`;
 }
 
-async function planDownload(dir: string, requested: string[]) {
+function refreshEnabled(infraDir: string) {
+  const file = services.readOwnedStateFile(join(infraDir, ".env"), 1024 * 1024);
+  if (!file) throw Error("Scheduled Tachyon refresh requires infra/docker/.env");
+  const value = parseEnv(file.toString()).TACHYON_AUTO_REFRESH?.trim() || "true";
+  if (!["true", "false", "1", "0"].includes(value)) throw Error("Invalid TACHYON_AUTO_REFRESH");
+  return value === "true" || value === "1";
+}
+
+async function planDownload(dir: string, requested: string[], refresh: boolean) {
+  const managed = new Map<string, string>();
   // A new installation gets all published indexes. A regional installation
   // must explicitly request planet to expand its coverage.
   let selection: string[] | "planet" = requested;
@@ -115,7 +127,16 @@ async function planDownload(dir: string, requested: string[]) {
     const installed = files
       .filter((file) => file.endsWith(".idx"))
       .map((file) => file.slice(0, -4));
-    selection = installed.length ? installed : "planet";
+    if (refresh) {
+      // Only a successful explicit download opts a file into scheduled updates.
+      for (const code of installed) {
+        if (!codePattern.test(code)) continue;
+        const hash = services.readOwnedStateFile(join(dir, `${code}.idx.sha256`), 64)?.toString();
+        if (hash) managed.set(code, hash);
+      }
+      if (!managed.size) return { changes: [], markers: new Map<string, string>() };
+      selection = [...managed.keys()];
+    } else selection = installed.length ? installed : "planet";
   } else if (requested.length === 1 && requested[0] === "planet") {
     selection = "planet";
   }
@@ -123,26 +144,42 @@ async function planDownload(dir: string, requested: string[]) {
     throw Error("Use planet alone, or two-letter country codes and optional world");
   const indexes = await tachyonCatalog(selection);
   const changes = [];
+  const markers = new Map<string, string>();
   let bytes = 0;
   for (const index of indexes) {
     const active = join(dir, index.name);
     const current = regular(active);
-    if (current?.size === index.bytes && (await sha256File(active)) === index.sha256) continue;
+    if (refresh) {
+      const expected = managed.get(index.code);
+      if (!current || !expected || expected === index.sha256) continue;
+      if (
+        (await sha256File(active)) !== expected ||
+        inspect(active, index.code).data_date > index.date
+      ) {
+        log.info(`Skipping modified or newer ${index.name}`);
+        continue;
+      }
+    }
+    markers.set(index.name, index.sha256);
+    if (!refresh && current?.size === index.bytes && (await sha256File(active)) === index.sha256)
+      continue;
     changes.push({ index, active, current });
     bytes += index.bytes;
   }
   log.info(
     `${selection === "planet" ? "Worldwide" : "Selected"} Tachyon indexes: ${changes.length} of ${indexes.length} to download, ${downloadSize(bytes)}`,
   );
-  return changes;
+  return { changes, markers };
 }
 
 export async function changeTachyon(
   infraDir: string,
-  action: "download" | "rollback",
+  action: "download" | "rollback" | "refresh",
   requested: string[],
   dryRun = false,
 ) {
+  const refresh = action === "refresh";
+  if (refresh && !refreshEnabled(infraDir)) return;
   const codes = [...new Set(requested.map((code) => code.toLowerCase()))];
   if (action === "rollback" && (!codes.length || codes.some((code) => !codePattern.test(code))))
     throw Error("Use two-letter country codes or world");
@@ -151,13 +188,14 @@ export async function changeTachyon(
   for (const path of [root, dir]) {
     const stat = lstatSync(path, { throwIfNoEntry: false });
     if (!stat) {
+      if (refresh) return;
       if (dryRun) continue;
       mkdirSync(path, { mode: 0o755 });
       chmodSync(path, 0o755);
     } else if (!stat.isDirectory()) throw Error(`Expected a directory at ${path}`);
   }
   if (dryRun) {
-    await planDownload(dir, codes);
+    await planDownload(dir, codes, refresh);
     return;
   }
   // An exclusive, same-filesystem staging directory serializes host writers.
@@ -166,8 +204,14 @@ export async function changeTachyon(
   let keepStage = false;
   try {
     const pending: string[] = [];
-    if (action === "download") {
-      for (const { index, active, current } of await planDownload(dir, codes)) {
+    const managedNames: string[] = [];
+    if (action !== "rollback") {
+      const { changes, markers } = await planDownload(dir, codes, refresh);
+      for (const [name, hash] of markers) {
+        writeFileSync(join(stage, `${name}.sha256`), hash, { flag: "wx", mode: 0o600 });
+        managedNames.push(name);
+      }
+      for (const { index, active, current } of changes) {
         const path = join(stage, index.name);
         log.info(`Downloading ${index.name} (${downloadSize(index.bytes)}, ${index.date})`);
         await downloadTachyonIndex(index, path);
@@ -197,7 +241,7 @@ export async function changeTachyon(
         pending.push(name);
       }
     }
-    if (!pending.length) return;
+    if (!pending.length && !managedNames.length) return;
     assertCliExecutionAvailable();
     const refusal = openUpdateRefusal(infraDir, `data tachyon ${action}`);
     if (refusal) throw Error(refusal);
@@ -207,8 +251,10 @@ export async function changeTachyon(
       const live = join(dir, name);
       const backup = `${live}.previous`;
       const staged = join(stage, name);
-      if (action === "rollback") renameSync(backup, live);
-      else {
+      if (action === "rollback") {
+        rmSync(`${live}.sha256`, { force: true });
+        renameSync(backup, live);
+      } else {
         const replacing = regular(`${staged}.previous`);
         renameSync(staged, live);
         // Keep both generations recoverable if saving the backup fails.
@@ -220,7 +266,13 @@ export async function changeTachyon(
       }
       log.ok(`Installed ${name}`);
     }
-    log.info("Check /health for loaded dates and reloadFailed after the next 30-second scan.");
+    // A repeat download can enroll an existing prebuilt index without
+    // touching its mmap or previous copy. An interrupted update fails closed.
+    for (const name of managedNames) {
+      renameSync(join(stage, `${name}.sha256`), join(dir, `${name}.sha256`));
+    }
+    if (pending.length)
+      log.info("Check /health for loaded dates and reloadFailed after the next 30-second scan.");
   } finally {
     if (!keepStage) rmSync(stage, { recursive: true, force: true });
   }

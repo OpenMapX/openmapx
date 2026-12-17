@@ -49,6 +49,7 @@ const REFUSED_WHILE_UPDATE_OPEN: Record<string, (options: Record<string, unknown
   "integrations remove": () => true,
   "data tachyon download": () => true,
   "data tachyon rollback": () => true,
+  "data tachyon refresh": () => true,
   "data import": () => true,
   "data update": () => true,
   "data link": () => true,

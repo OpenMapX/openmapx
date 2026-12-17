@@ -146,3 +146,39 @@ it("shows a readable backup beside a broken live file and refuses unknown v4 lay
   await expect(changeTachyon(root, "rollback", ["de"])).rejects.toThrow("Unsupported v4 layout");
   expect(readFileSync(active)).toEqual(shard("de", 3));
 });
+
+it("refreshes released files only, respecting opt-out, manual replacements and rollback", async () => {
+  const env = join(root, ".env");
+  writeFileSync(env, "", { mode: 0o600 });
+  const refresh = () => changeTachyon(root, "refresh", []);
+  const offline = vi.fn(() => {
+    throw Error("unexpected network");
+  });
+  vi.stubGlobal("fetch", offline);
+  await refresh();
+  const original = shard("lu");
+  const active = join(live, "lu.idx");
+  writeFileSync(active, original);
+  await refresh();
+  registry({ lu: original, de: shard("de") });
+  await changeTachyon(root, "download", ["lu"]);
+  const updated = shard("lu", 4, ["BD-Adresses (CACLR), ACT Luxembourg (CC0)"]);
+  writeFileSync(env, "TACHYON_AUTO_REFRESH=false");
+  vi.stubGlobal("fetch", offline);
+  await refresh();
+  expect(offline).not.toHaveBeenCalled();
+  writeFileSync(env, "");
+  registry({ lu: updated, de: shard("de") });
+  writeFileSync(active, shard("lu", 3));
+  await refresh();
+  expect(readFileSync(active)).toEqual(shard("lu", 3));
+  writeFileSync(active, original);
+  await refresh();
+  expect(readFileSync(active)).toEqual(updated);
+  expect(existsSync(join(live, "de.idx"))).toBe(false);
+  await changeTachyon(root, "rollback", ["lu"]);
+  vi.stubGlobal("fetch", offline);
+  await refresh();
+  expect(readFileSync(active)).toEqual(original);
+  expect(offline).not.toHaveBeenCalled();
+});

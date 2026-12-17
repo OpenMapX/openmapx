@@ -198,6 +198,7 @@ const refused = [
   ["integrations", "remove", "community"],
   ["data", "tachyon", "download", "de"],
   ["data", "tachyon", "rollback", "de"],
+  ["data", "tachyon", "refresh"],
   ["data", "import", "-"],
   ["data", "update"],
   ["data", "link"],
