@@ -98,6 +98,7 @@ import {
   writeBikeParams,
   writePlaceParams,
 } from "@/lib/deepLink";
+import { restoreSavedPlace } from "@/lib/openSavedPlace";
 
 type SubscribableStore = {
   subscribe: (listener: () => void) => () => void;
@@ -414,8 +415,15 @@ function makePlace(link: ParsedDeepLink["place"]): PlaceSelection | null {
   return createPlace({
     ...idsFromPrimaryOrCoords(link.id, link.coords),
     name: link.name,
-    ...(link.savedReference ? { savedReference: true } : {}),
-    address: link.name,
+    ...(link.savedReference
+      ? {
+          savedReference: true,
+          savedRow: window.location.hash.startsWith("#sharedPlace=")
+            ? "shared"
+            : (new URLSearchParams(window.location.hash.slice(1)).get("savedRow") ?? undefined),
+        }
+      : {}),
+    address: link.savedReference ? "" : link.name,
     coordinates: link.coords,
     category: link.category,
     rawCategory: link.rawCategory,
@@ -428,6 +436,16 @@ function applyPlace(link: ParsedDeepLink["place"]): void {
   if (!place) return;
 
   usePlaceStore.getState().setSelectedPlace(place);
+  if (place.savedRow) {
+    const revision = usePlaceStore.getState().selectionRevision;
+    void restoreSavedPlace(place.id, window.location.hash)
+      .then((snapshot) => {
+        if (snapshot) usePlaceStore.getState().enrichSelectedPlace(revision, snapshot);
+      })
+      .catch(() => {
+        /* Keep the exact pin when its snapshot is inaccessible. */
+      });
+  }
   useSearchStore.getState().setQuery(place.name);
 
   // Context panels are restored first. The sidebar store chooses the full
@@ -879,6 +897,9 @@ function encodeCurrentUrl(map: maplibregl.Map | null): string {
 
   const search = params.toString();
   url.search = search ? `?${search}` : "";
+  const row = usePlaceStore.getState().selectedPlace?.savedRow;
+  if (row && row !== "shared") url.hash = `savedRow=${row}`;
+  else if (!row && /^#(?:savedRow|sharedPlace)=/.test(url.hash)) url.hash = "";
   return `${url.pathname}${url.search}${url.hash}`;
 }
 

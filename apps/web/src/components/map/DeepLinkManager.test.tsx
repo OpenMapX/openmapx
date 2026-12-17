@@ -6,6 +6,7 @@ import {
 } from "@integrations/overlay-natural-events/store";
 import { useWildfireStore } from "@integrations/overlay-wildfires/store";
 import {
+  apiClient,
   configureStorage,
   createOverlayStore,
   createPlace,
@@ -25,19 +26,20 @@ import {
   useCategorySearchStore,
   useDirectionsStore,
   useMapStore,
+  useMergedPlace,
   useNavigationStore,
   usePlaceStore,
   useSearchStore,
   useSidebarStore,
   writeLastMapView,
 } from "@openmapx/core";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openLabeledPlace } from "@/components/panels/saved/openLabeledPlace";
 import { SavedPlacesMirror } from "@/components/pwa/SavedPlacesMirror";
 import { applySearchAction } from "@/components/search/applySearchAction";
 import { resolveLabeledPlaceAction, resolveSearchAction } from "@/components/search/searchAction";
-import { shareCurrentUrl } from "@/lib/deepLink";
+import { requestDeepLinkUpdate, shareCurrentUrl } from "@/lib/deepLink";
 import * as idb from "@/lib/idbStore";
 import { openSavedPlace } from "@/lib/openSavedPlace";
 import { localStorageAdapter } from "@/lib/storage";
@@ -719,6 +721,89 @@ describe("session map state", () => {
     useSearchStore.getState().reset();
     vi.unstubAllGlobals();
   });
+  it.each(["shared", "saved"])(
+    "restores a credited %s row for directions when the resolver returns 404",
+    async (source) => {
+      const ids = { osm: "node/1", overture: "00000000-0000-4000-8000-000000000001" };
+      const credit = { sourceId: "osm", name: "OpenStreetMap" };
+      const place = {
+        name: "Cafe",
+        address: "Main Street",
+        lat: 51,
+        lng: 6,
+        placeId: "osm:node/1",
+        ids,
+        fieldContributors: { name: [credit] },
+      };
+      const row = {
+        ...place,
+        id: "0193e4a0-0000-7000-8000-000000000101",
+        listId: "0193e4a0-0000-7000-8000-000000000001",
+        createdAt: "2026-01-01T00:00:00Z",
+        sortOrder: 0,
+        note: null,
+      };
+      const shared = source === "shared";
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () =>
+          Response.json(
+            shared
+              ? { type: "list", mode: "snapshot", name: "Dinner", icon: null, places: [place] }
+              : { places: [row] },
+            { headers: { "cache-control": "no-store" } },
+          ),
+        ),
+      );
+      if (shared)
+        window.history.replaceState(
+          null,
+          "",
+          "/?panel=place&place=osm%3Anode%2F1&placeLocation=51%2C6&placeName=Cafe&savedReference=1#sharedPlace=abcdefghijklmnopqrst",
+        );
+      else {
+        const first = render(<DeepLinkManager />);
+        act(() => {
+          openSavedPlace(row, flyTo);
+          window.dispatchEvent(new Event(DEEPLINK_UPDATE_EVENT));
+        });
+        expect(window.location.hash).toBe(`#savedRow=${row.listId}:${row.id}`);
+        first.unmount();
+        usePlaceStore.getState().setSelectedPlace(null);
+      }
+      const get = vi
+        .spyOn(apiClient, "get")
+        .mockRejectedValue(Object.assign(new Error("Not found"), { status: 404 }));
+      const client = createTestQueryClient();
+      try {
+        render(<DeepLinkManager />);
+        await waitFor(() =>
+          expect(usePlaceStore.getState().selectedPlace?.address).toBe(place.address),
+        );
+        const view = renderHook(() => useMergedPlace(usePlaceStore((s) => s.selectedPlace)), {
+          wrapper: createQueryWrapper(client),
+        });
+        await waitFor(() => expect(view.result.current.place?.liveDetailsUnavailable).toBe(true));
+        expect(get.mock.calls[0]?.[1]).toMatchObject({ savedReference: "1" });
+        expect(new URL(requestDeepLinkUpdate()).hash).toBe("");
+        expect(view.result.current.place).toMatchObject({
+          address: place.address,
+          ids,
+          fieldContributors: place.fieldContributors,
+          coordinates: [6, 51],
+        });
+        const destination = view.result.current.place;
+        if (!destination) throw new Error("Missing destination");
+        act(() =>
+          useDirectionsStore.getState().setWaypoint(1, destination.coordinates, destination.name),
+        );
+        expect(useDirectionsStore.getState().waypoints[1]?.coords).toEqual([6, 51]);
+      } finally {
+        get.mockRestore();
+        client.clear();
+      }
+    },
+  );
   it("keeps a shared place opened while the initial session lookup is pending", () => {
     window.history.replaceState(null, "", `/?panel=place&${grotesquePlace}`);
     session.isPending = true;
@@ -910,7 +995,9 @@ describe("session map state", () => {
     render(tree());
     act(() => openLabeledPlace(home, flyTo));
     await shareCurrentUrl({ title: home.name });
-    expect(share).toHaveBeenCalledWith(expect.objectContaining({ url: window.location.href }));
+    expect(share).toHaveBeenCalledWith(
+      expect.objectContaining({ url: window.location.href.split("#")[0] }),
+    );
     expect(window.location.search).toContain("placeLocation=50%2C6");
     expect(window.location.search).toContain("map=");
   });

@@ -146,6 +146,7 @@ export function resolveSearchAction(
       flyTo: row.coordinates,
       place: {
         savedReference: true,
+        savedRow: `label:${row.id.replace(/^labeled-/, "")}`,
         ...createPlace({
           ...identity,
           ids: { ...row.ids, ...identity.ids },

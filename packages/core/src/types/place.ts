@@ -128,6 +128,8 @@ export type PlaceIds = Ids;
 export interface PlaceSelection extends Place {
   /** Opened from a stored snapshot. Never resolve by proximity. */
   savedReference?: boolean;
+  /** Owner-scoped row locator, or "shared" for a public list. Never contains the share token. */
+  savedRow?: string;
 }
 
 export interface Place extends Identified, ContributingRecord {

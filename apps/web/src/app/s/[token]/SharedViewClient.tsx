@@ -36,20 +36,24 @@ function toRelative(absolute: string): string {
   return `${url.pathname}${url.search}`;
 }
 
-function placeAppUrl(place: PublicSharePlace): string {
+function placeAppUrl(place: PublicSharePlace, token: string): string {
   const id =
     place.placeId ?? makeId("coordinate", { coordinate: coordinateId([place.lng, place.lat]) });
-  return toRelative(
-    buildLocationShareUrl("http://share.invalid/", {
-      id,
-      savedReference: true,
-      coordinates: [place.lng, place.lat],
-      name: place.name || coordinateId([place.lng, place.lat]),
-    }),
+  return (
+    toRelative(
+      buildLocationShareUrl("http://share.invalid/", {
+        id,
+        savedReference: true,
+        coordinates: [place.lng, place.lat],
+        name: place.name || coordinateId([place.lng, place.lat]),
+      }),
+    ) +
+    "#sharedPlace=" +
+    encodeURIComponent(token)
   );
 }
 
-export function SharedViewClient({ share }: { share: PublicShare | null }) {
+export function SharedViewClient({ share, token }: { share: PublicShare | null; token: string }) {
   const t = useTranslations("share");
   const tSaved = useTranslations("saved");
   const locale = useLocale();
@@ -157,7 +161,11 @@ export function SharedViewClient({ share }: { share: PublicShare | null }) {
                         </Typography>
                       )}
                     </Box>
-                    <Button size="small" href={placeAppUrl(place)} sx={{ textTransform: "none" }}>
+                    <Button
+                      size="small"
+                      href={placeAppUrl(place, token)}
+                      sx={{ textTransform: "none" }}
+                    >
                       {t("openPlace")}
                     </Button>
                   </Box>

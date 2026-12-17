@@ -37,5 +37,5 @@ export default async function SharedPage({ params }: { params: Promise<{ token: 
   const { token } = await params;
   const result = await loadShare(token);
   if (result.status === "not-found") notFound();
-  return <SharedViewClient share={result.status === "ok" ? result.share : null} />;
+  return <SharedViewClient token={token} share={result.status === "ok" ? result.share : null} />;
 }

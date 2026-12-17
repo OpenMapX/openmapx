@@ -23,7 +23,7 @@ const LEGACY_CUSTOM_LIST = "$trip";
 function renderShare(share: Parameters<typeof SharedViewClient>[0]["share"]) {
   return render(
     <NextIntlClientProvider locale="en" messages={en} timeZone="Europe/Berlin">
-      <SharedViewClient share={share} />
+      <SharedViewClient token="abcdefghijklmnopqrst" share={share} />
     </NextIntlClientProvider>,
   );
 }
@@ -56,6 +56,12 @@ describe("SharedViewClient", () => {
     });
     expect(screen.getByText("Favorites")).toBeInTheDocument();
     expect(screen.getByText("Cafe")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open" }).getAttribute("href")).toContain(
+      "savedReference=1",
+    );
+    expect(screen.getByRole("link", { name: "Open" }).getAttribute("href")).toContain(
+      "#sharedPlace=abcdefghijklmnopqrst",
+    );
     expect(screen.getByText("good")).toBeInTheDocument();
     expect(screen.getByTestId("shared-map")).toBeInTheDocument();
   });

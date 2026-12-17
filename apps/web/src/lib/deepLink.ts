@@ -596,7 +596,9 @@ export function parseDeepLinkSearch(search: string | URLSearchParams): ParsedDee
 export function requestDeepLinkUpdate(): string {
   if (typeof window === "undefined") return "";
   window.dispatchEvent(new Event(DEEPLINK_UPDATE_EVENT));
-  return window.location.href;
+  const url = new URL(window.location.href);
+  if (/^#(?:savedRow|sharedPlace)=/.test(url.hash)) url.hash = "";
+  return url.href;
 }
 
 export async function shareUrl({

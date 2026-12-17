@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { savedPlaceToPlace } from "./openSavedPlace";
 
 it("reopens a saved restaurant or label with its original identities and credits", () => {
-  const ids = { osm: "node/1", overture: "gers-1" };
+  const ids = { osm: "node/1", overture: "00000000-0000-4000-8000-000000000001" };
   const credit = { sourceId: "osm", name: "OpenStreetMap" };
   const location = {
     id: "row",
