@@ -334,7 +334,15 @@ interface NavigationState {
    * persisting the new waypoint list so later reroutes keep the stop. Clears
    * stale progress like a reroute.
    */
-  addStop: (route: Route, waypoints: LngLat[], provider?: string) => void;
+  addStop: (
+    route: Route,
+    waypoints: LngLat[],
+    provider?: string,
+    insertion?: {
+      index: number;
+      waypoint: JourneyIntent["waypoints"][number];
+    },
+  ) => void;
   startTransitNavigation: (
     itinerary: TripItinerary,
     replanOptions?: TransitReplanOptions,
@@ -700,17 +708,31 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
         ...(s.status === "rerouting" ? { status: "navigating" as const } : {}),
       };
     }),
-  addStop: (route, waypoints, provider) =>
-    transitionRoute(set, (s) => ({
-      status: "navigating",
-      route,
-      routes: [route],
-      activeRouteIndex: 0,
-      destinationWaypoints: waypoints,
-      routeProvider: provider ?? s.routeProvider,
-      routeSelectionIntent: "userSelected",
-      roadConditionImpact: null,
-    })),
+  addStop: (route, waypoints, provider, insertion) =>
+    transitionRoute(set, (s) => {
+      let journey = s.journey;
+      if (journey && insertion) {
+        // The active route starts at the current fix. Count back from the final
+        // stop so the frozen plan keeps every stop already passed.
+        const index = journey.waypoints.length + 1 - waypoints.length + insertion.index;
+        const stops = [...journey.waypoints];
+        const schedules = journey.schedules?.slice();
+        stops.splice(index, 0, insertion.waypoint);
+        schedules?.splice(index, 0, null);
+        journey = { ...journey, waypoints: stops, schedules };
+      }
+      return {
+        journey,
+        status: "navigating",
+        route,
+        routes: [route],
+        activeRouteIndex: 0,
+        destinationWaypoints: waypoints,
+        routeProvider: provider ?? s.routeProvider,
+        routeSelectionIntent: "userSelected",
+        roadConditionImpact: null,
+      };
+    }),
   startTransitNavigation: (itinerary, replanOptions, journey) => {
     if (refuseBrowserStart(get().navigationAuthority, "startTransitNavigation")) return;
     resetSession(set, (current) => ({

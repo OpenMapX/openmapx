@@ -14,7 +14,11 @@
  * at somebody else's.
  */
 
-import { MAP_INTENT_PARAMS, MAP_LINK_PARAMS } from "@openmapx/core/map-link-params";
+import {
+  MAP_INTENT_PARAMS,
+  MAP_LINK_PARAMS,
+  MAX_MAP_QUERY_LENGTH,
+} from "@openmapx/core/map-link-params";
 import { coordinateId } from "@openmapx/core/place-ids";
 
 export type DeepLinkIntent =
@@ -32,8 +36,6 @@ export interface DeepLinkConfig {
 
 /** Anything longer is not a map link; it is somebody trying something. */
 export const MAX_LINK_LENGTH = 8 * 1024;
-/** The query the web app is handed, after everything else has been stripped. */
-const MAX_QUERY_LENGTH = 2_048;
 
 /** Paths the shell refuses to treat as a map link. */
 const REFUSED_PATH_PREFIXES = ["/api", "/mobile-auth", "/_next"];
@@ -129,7 +131,7 @@ function parseHttpsLink(url: URL, config: DeepLinkConfig): DeepLinkIntent | null
  */
 function mapIntent(search: string): DeepLinkIntent | null {
   const query = search.startsWith("?") ? search : search ? `?${search}` : "";
-  if (query.length > MAX_QUERY_LENGTH) return null;
+  if (query.length > MAX_MAP_QUERY_LENGTH) return null;
   return { kind: "map", query };
 }
 

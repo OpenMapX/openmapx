@@ -67,7 +67,9 @@ export function SharedViewClient({ share, token }: { share: PublicShare | null; 
       routeShare && routeShare.route.mode !== "transit"
         ? routeShare.route.waypoints.map((w) => [w.lng, w.lat] as LngLat)
         : [],
-    ...(routeShare?.route.tripTime &&
+    ...(routeShare &&
+      "tripTime" in routeShare.route &&
+      routeShare.route.tripTime &&
       drivingWallClocks(
         routeShare.route.mode,
         routeShare.route.timeMode ?? "now",

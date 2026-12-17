@@ -704,7 +704,7 @@ function encodePanelState(params: URLSearchParams, map: maplibregl.Map | null): 
   }
   if (sidebar.activeDetailId === PANEL.PLACE_CARD) params.set(P.panel, PANEL.PLACE_CARD);
 
-  encodeDirections(params);
+  if (useDirectionsStore.getState().isOpen) params.set(P.panel, PANEL.DIRECTIONS);
 
   if (place) encodePlace(params, place);
 
@@ -868,6 +868,8 @@ function encodeCurrentUrl(map: maplibregl.Map | null): string {
   encodeOverlaySettings(params);
   encodePanelState(params, map);
   encodeToolState(params);
+  // Size the route with all other query parameters already present.
+  encodeDirections(params);
 
   const search = params.toString();
   url.search = search ? `?${search}` : "";

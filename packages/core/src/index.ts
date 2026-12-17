@@ -293,6 +293,7 @@ export {
   parseLabeledPoint,
   parseScheduleParam,
   readJourneyParams,
+  toDateTimeLocalString,
   waypointPlace,
   writeJourneyParams,
 } from "./routing/journeyIntent";

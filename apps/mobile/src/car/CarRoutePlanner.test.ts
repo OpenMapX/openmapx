@@ -107,7 +107,17 @@ it("validates a real route package and starts only through the shared coordinato
   expect(planner.previewRoutes()).toEqual([{ coordinates: route.geometry }]);
   await planner.start(0, "previous-session");
   expect(startCarTrip).toHaveBeenCalledWith(
-    expect.objectContaining({ locale: "de", units: "imperial", mode: "driving" }),
+    expect.objectContaining({
+      locale: "de",
+      units: "imperial",
+      mode: "driving",
+      journey: expect.objectContaining({
+        waypoints: [
+          { lng: 12, lat: 51, label: "" },
+          { lng: 13, lat: 52, label: "Place" },
+        ],
+      }),
+    }),
     expect.any(Function),
     expect.any(Function),
     "previous-session",

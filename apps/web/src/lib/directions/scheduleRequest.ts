@@ -6,9 +6,9 @@ import {
   honoursRoadAvoidance,
   type ScheduleDirectionsRequest,
   type TravelMode,
+  toDateTimeLocalString,
   type Waypoint,
 } from "@openmapx/core";
-import { toDateTimeLocalString } from "@/components/panels/directions/TimeModePicker";
 
 export interface ScheduleRequestInput extends BikeRoutingOptions {
   waypoints: Waypoint[];

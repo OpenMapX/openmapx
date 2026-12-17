@@ -12,6 +12,7 @@ import type {
 import {
   API_ENDPOINTS,
   apiClient,
+  coordinateId,
   createPlace,
   idsFromPrimaryOrCoords,
   isTransitRawCategory,
@@ -128,7 +129,9 @@ export function resolveSearchAction(
       ? {
           kind: "pick-stop",
           coordinates: row.coordinates,
-          label: row.label,
+          label: row[savedRecord]
+            ? row[savedRecord].name.trim() || coordinateId(row.coordinates)
+            : row.label,
           place: waypointPlace(row),
         }
       : { kind: "none" };
@@ -277,7 +280,7 @@ export function resolveLabeledPlaceAction(place: LabeledPlace, stopSearch: boole
     return {
       kind: "pick-stop",
       coordinates,
-      label: place.name,
+      label: place.name.trim() || coordinateId(coordinates),
       place: waypointPlace(savedPlaceToPlace(place)),
     };
   return {

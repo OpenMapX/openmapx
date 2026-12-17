@@ -4,6 +4,7 @@ import { TRANSIT_ACCESS_OPTIONS, TRANSIT_PREFER_OPTIONS } from "../constants/tra
 import {
   formatLinkBoolean,
   formatLngLat,
+  MAX_MAP_QUERY_LENGTH,
   MAP_LINK_PARAMS as P,
   parseLinkBoolean,
   parseLngLatParam,
@@ -48,6 +49,13 @@ export function waypointPlace(
   const parsed = placeSchema.safeParse({ ...identity, routingEntrance: source.routingEntrance });
   // A provider can supply more aliases than a saved reference can hold.
   if (parsed.success) return parsed.data;
+  if (source.routingEntrance) {
+    const entrance = placeSchema.safeParse({
+      placeId: identity.placeId,
+      routingEntrance: source.routingEntrance,
+    });
+    if (entrance.success) return entrance.data;
+  }
   return identity.placeId ? { placeId: identity.placeId } : undefined;
 }
 
@@ -96,9 +104,23 @@ const transitSchema = z.strictObject({
   deutschlandticketOnly: z.boolean(),
 });
 
+/** Format a Date as a `datetime-local` input value (`YYYY-MM-DDTHH:mm`, local wall-clock). */
+export function toDateTimeLocalString(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+const instant = z.iso.datetime({ offset: true });
+const localTime = z.iso
+  .datetime({ local: true, precision: -1 })
+  .refine((value) => !value.endsWith("Z"));
+function validTime(mode: string | null, time: string) {
+  return (mode === "transit" ? instant : localTime).safeParse(time).success;
+}
+
 const details = z.strictObject({
   timeMode: z.enum(["depart", "arrive"]).optional(),
-  tripTime: z.iso.datetime({ offset: true }).optional(),
+  tripTime: z.union([instant, localTime]).optional(),
   isEvMode: z.literal(true).optional(),
   transit: transitSchema.optional(),
 });
@@ -133,25 +155,39 @@ function validJourney(value: Omit<JourneyIntent, "version">) {
   return (
     (!value.schedules || value.schedules.length === value.waypoints.length) &&
     Boolean(value.timeMode) === Boolean(value.tripTime) &&
+    (!value.tripTime || validTime(value.mode, value.tripTime)) &&
     (!value.transit || value.mode === "transit") &&
     (!value.isEvMode ||
       (value.mode === "driving" && value.timeMode !== "arrive" && value.waypoints.length === 2))
   );
 }
 export const journeyIntentSchema = journey.refine(validJourney);
-// Existing route snapshots have no version field. They use the same point and schedule layout.
-export const sharingRouteSchema = journey
-  .partial({ version: true })
-  .refine(validJourney)
-  .refine(
-    (value) =>
-      value.version === 2 ||
-      (value.mode !== "transit" &&
-        !value.transit &&
-        !value.tripTime &&
-        !value.isEvMode &&
-        !value.waypoints.some((w) => w.place)),
+// Only unversioned ground links predate the journey codec. Keep their narrower
+// wire shape in OpenAPI as well as in the runtime validator.
+const legacyRoute = journey
+  .omit({
+    version: true,
+    timeMode: true,
+    tripTime: true,
+    isEvMode: true,
+    transit: true,
+  })
+  .extend({
+    mode: journey.shape.mode.exclude(["transit"]),
+    waypoints: z
+      .array(journeyWaypointSchema.omit({ place: true }))
+      .min(2)
+      .max(MAX_DIRECTIONS_WAYPOINTS),
+  })
+  .refine(validJourney);
+export const sharingRouteSchema = z.union([journeyIntentSchema, legacyRoute]);
+// Ignore incidental top-level fields on stored records before validating their version.
+export const storedRouteSchema = z.preprocess((input) => {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return input;
+  return Object.fromEntries(
+    Object.entries(input).filter(([key]) => Object.hasOwn(journey.shape, key)),
   );
+}, sharingRouteSchema);
 
 /** The URL can also represent an unfinished draft with empty stop slots. */
 export type JourneyDraft = Omit<JourneyIntent, "version" | "waypoints" | "schedules" | "mode"> & {
@@ -180,7 +216,10 @@ export function journeyDraft(
     ...(state.isEvMode && { isEvMode: true as const }),
     ...(timeMode !== "now" &&
       time instanceof Date &&
-      Number.isFinite(time.getTime()) && { timeMode, tripTime: time.toISOString() }),
+      Number.isFinite(time.getTime()) && {
+        timeMode,
+        tripTime: transit ? time.toISOString() : toDateTimeLocalString(time),
+      }),
     ...(transit && {
       bikeHillPreference: state.bikeHillPreference,
       transit: {
@@ -279,7 +318,8 @@ type DirectionsShareTarget = JourneyOptions & { waypoints: readonly LinkStop[] }
 
 /** The same map vocabulary for a draft and a frozen route opened from a share. */
 export function writeJourneyParams(params: URLSearchParams, target: DirectionsShareTarget) {
-  params.set(P.panel, PANEL.DIRECTIONS);
+  const mapKeys = new Set(params.keys());
+  if (!params.has(P.panel)) params.set(P.panel, PANEL.DIRECTIONS);
   if (target.mode && target.mode !== "driving") params.set(P.travelMode, target.mode);
   writeBikeParams(params, target.mode, target);
   writeAvoidParam(params, target);
@@ -290,11 +330,15 @@ export function writeJourneyParams(params: URLSearchParams, target: DirectionsSh
   const places = target.waypoints.some((w) => w.place)
     ? target.waypoints.map((w) => w.place ?? null)
     : undefined;
-  if (places || timeMode || isEvMode || transit) {
+  const writeDetails = (refs: typeof places) => {
+    if (!refs && !timeMode && !isEvMode && !transit) {
+      params.delete(P.journey);
+      return;
+    }
     params.set(
       P.journey,
       JSON.stringify({
-        places,
+        places: refs,
         timeMode,
         tripTime,
         isEvMode,
@@ -302,7 +346,28 @@ export function writeJourneyParams(params: URLSearchParams, target: DirectionsSh
         bikeHillPreference: transit ? target.bikeHillPreference : undefined,
       }),
     );
+  };
+  const tooLong = () => params.toString().length + 1 > MAX_MAP_QUERY_LENGTH;
+  writeDetails(places);
+  if (places && tooLong()) {
+    writeDetails(
+      places.map((p) => p && { placeId: p.placeId, routingEntrance: p.routingEntrance }),
+    );
+    if (tooLong()) writeDetails(undefined);
   }
+  // Even the names alone can exceed the shell limit, especially after escaping.
+  if (tooLong()) {
+    params.delete(P.waypoint);
+    for (const { coords } of target.waypoints)
+      params.append(P.waypoint, coords ? formatLngLat(coords) : "");
+  }
+  // Prefer the stops over bulky map state (for example a measurement trace).
+  // Leave query parameters owned by other parts of the app alone.
+  if (tooLong()) {
+    for (const key of Object.values(P)) if (mapKeys.has(key)) params.delete(key);
+    params.set(P.panel, PANEL.DIRECTIONS);
+  }
+  if (schedule && tooLong()) params.delete(P.schedule);
 }
 
 export function buildDirectionsDeepLinkUrl(origin: string, target: DirectionsShareTarget): string {
@@ -335,7 +400,7 @@ const SCHEDULE_KEYS: Record<string, "departAfter" | "arriveBy" | "fixedAt" | "ti
  * nor an IANA zone id.
  */
 export function parseScheduleParam(value: string | null): Record<number, WaypointSchedule> {
-  if (!value) return {};
+  if (!value || value.length > MAX_MAP_QUERY_LENGTH) return {};
   const separator = value.indexOf("|");
   if (separator < 0) return {};
   const version = value.slice(0, separator);
@@ -343,10 +408,12 @@ export function parseScheduleParam(value: string | null): Record<number, Waypoin
   if (Number(version) !== SCHEDULE_PARAM_VERSION || !body) return {};
 
   const result: Record<number, WaypointSchedule> = {};
-  for (const record of body.split(";")) {
+  const records = body.split(";", MAX_DIRECTIONS_WAYPOINTS + 1);
+  if (records.length > MAX_DIRECTIONS_WAYPOINTS) return {};
+  for (const record of records) {
     const [rawIndex, ...fields] = record.split(",");
     const index = Number(rawIndex);
-    if (!Number.isInteger(index) || index < 0) continue;
+    if (!Number.isInteger(index) || index < 0 || index >= MAX_DIRECTIONS_WAYPOINTS) continue;
 
     const schedule: WaypointSchedule = {};
 
@@ -406,10 +473,13 @@ export function formatScheduleParam(waypoints: readonly LinkStop[]): string | nu
 }
 
 export function readJourneyParams(params: URLSearchParams) {
+  if (params.toString().length + 1 > MAX_MAP_QUERY_LENGTH) return undefined;
+  const slots = params.getAll(P.waypoint);
+  if (slots.length > MAX_DIRECTIONS_WAYPOINTS) return undefined;
   const mode = params.get(P.travelMode);
   const avoid = splitCsv(params.get(P.avoid));
   const details = readJourneyDetails(params.get(P.journey));
-  const points = params.getAll(P.waypoint).map(parseLabeledPoint);
+  const points = slots.map(parseLabeledPoint);
   const bikeProfile = params.get(P.bikeProfile);
   const bikeHillPreference = params.get(P.bikeHillPreference);
   const bikeSpeedKmh = Number(params.get(P.bikeSpeedKmh));
@@ -437,7 +507,11 @@ export function readJourneyParams(params: URLSearchParams) {
           return point && place ? { ...point, place } : point;
         }),
         ...(details.timeMode &&
-          details.tripTime && { timeMode: details.timeMode, tripTime: details.tripTime }),
+          details.tripTime &&
+          validTime(mode, details.tripTime) && {
+            timeMode: details.timeMode,
+            tripTime: details.tripTime,
+          }),
         ...(mode === "transit" &&
           details.transit && {
             transit: details.transit,

@@ -125,10 +125,20 @@ describe("useRouteSearch route index ownership", () => {
     unmount();
     expect(useNavigationStore.getState().destinationWaypoints[1]).toEqual([0.0019, 0]);
   });
-  it("uses the selected identity for co-located stops with different entrances", async () => {
+  it("inserts the selected entrance after passed stops and keeps appointments aligned", async () => {
+    const final = { lng: 0.004, lat: 0, label: "Museum", place: { placeId: "osm:node/9" } };
+    const passed = { lng: -0.001, lat: 0, label: "Bakery" };
+    useNavigationStore.setState({
+      journey: {
+        version: 2,
+        mode: "driving",
+        waypoints: [{ lng: -0.002, lat: 0 }, passed, final],
+        schedules: [null, null, { dwellSeconds: 120 }],
+      },
+    });
     categoryPlaces = [
       { ...places[0], id: "a", routingEntrance: [0.0019, 0] },
-      { ...places[0], id: "b", routingEntrance: [0.0021, 0] },
+      { ...places[0], id: "osm:node/2", routingEntrance: [0.0021, 0] },
     ];
     const { result } = renderHook(() => useRouteSearch({ category: "fuel" }));
     await act(async () => {});
@@ -139,9 +149,20 @@ describe("useRouteSearch route index ownership", () => {
       routes: [freshRoute()],
     });
     await act(async () => {
-      expect(await result.current.addStop({ id: "b", coordinates: [0.001, 0.0002] })).toBe(true);
+      expect(await result.current.addStop({ id: "osm:node/2", coordinates: [0.001, 0.0002] })).toBe(
+        true,
+      );
     });
     expect(useNavigationStore.getState().destinationWaypoints[1]).toEqual([0.0021, 0]);
+    expect(useNavigationStore.getState().journey).toMatchObject({
+      waypoints: [
+        expect.anything(),
+        passed,
+        { label: "A", lng: 0.0021, place: { placeId: "osm:node/2", routingEntrance: [0.0021, 0] } },
+        final,
+      ],
+      schedules: [null, null, null, { dwellSeconds: 120 }],
+    });
   });
   it("pins and retains the baseline-selected provider when the active route has none", async () => {
     directions.mockResolvedValue({

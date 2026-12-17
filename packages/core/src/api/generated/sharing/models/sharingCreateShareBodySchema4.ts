@@ -3,11 +3,11 @@
 import type { SharingCreateShareBodySchema4Place } from "./sharingCreateShareBodySchema4Place";
 import type { SharingCreateShareBodySchema5 } from "./sharingCreateShareBodySchema5";
 import type { SharingCreateShareBodySchema6 } from "./sharingCreateShareBodySchema6";
+import type { SharingCreateShareBodySchema7 } from "./sharingCreateShareBodySchema7";
 
 export interface SharingCreateShareBodySchema4 {
   lat: SharingCreateShareBodySchema5;
   lng: SharingCreateShareBodySchema6;
-  /** @maxLength 200 */
-  label?: string;
+  label?: SharingCreateShareBodySchema7;
   place?: SharingCreateShareBodySchema4Place;
 }

@@ -90,6 +90,9 @@ export const MAP_LINK_PARAMS = {
   liveTransitVehicle: "liveTransitVehicle",
 } as const;
 
+/** Encoded query, including the leading question mark, accepted by the installed shell. */
+export const MAX_MAP_QUERY_LENGTH = 2_048;
+
 export type MapLinkParam = (typeof MAP_LINK_PARAMS)[keyof typeof MAP_LINK_PARAMS];
 
 /**

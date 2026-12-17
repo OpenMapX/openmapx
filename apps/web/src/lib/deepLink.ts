@@ -4,6 +4,7 @@ import { type BoundingBox, type LngLat, PANEL, readJourneyParams } from "@openma
 import {
   formatLngLat,
   formatNumber,
+  MAX_MAP_QUERY_LENGTH,
   type MapLinkParam,
   MAP_LINK_PARAMS as P,
   parseFinite,
@@ -277,7 +278,11 @@ function hasAnyDeepLinkParam(params: URLSearchParams): boolean {
 }
 
 export function parseDeepLinkSearch(search: string | URLSearchParams): ParsedDeepLink {
-  const params = toSearchParams(search);
+  const raw = search.toString();
+  const params =
+    raw.length + (raw.startsWith("?") ? 0 : 1) > MAX_MAP_QUERY_LENGTH
+      ? new URLSearchParams()
+      : toSearchParams(raw);
 
   const placeId = params.get(P.place);
   const placeCoords = parseLngLatParam(params.get(P.placeLocation));

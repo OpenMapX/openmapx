@@ -31,7 +31,7 @@ it.each(["transit", "cycling", "motorcycle", "walking", "driving"] as const)(
   (mode) => {
     const s = plan();
     s.setMode(mode);
-    const time = new Date("2026-12-19T10:00:00Z");
+    const time = new Date(2026, 11, 19, 9, 0);
     s.setTransitTimeMode("arrive");
     s.setTransitArrivalTime(time);
     s.toggleTransitPreferredMode("train");
@@ -45,10 +45,11 @@ it.each(["transit", "cycling", "motorcycle", "walking", "driving"] as const)(
     expect(decoded).toMatchObject({
       version: 2,
       mode,
-      tripTime: time.toISOString(),
+      tripTime: mode === "transit" ? time.toISOString() : "2026-12-19T09:00",
       timeMode: mode === "transit" ? "arrive" : "depart",
     });
-    if (mode === "transit") expect(decoded.transit?.transitPreferredModes).toEqual(["train"]);
+    if (decoded.mode === "transit")
+      expect(decoded.transit?.transitPreferredModes).toEqual(["train"]);
     expect(JSON.stringify(intent)).not.toMatch(/activeRouteIndex|private|transitItineraries/);
     expect(decodeJourneyIntent(decoded).waypoints.at(-1)).toEqual({
       coords: [11, 51],
@@ -97,4 +98,46 @@ it("rejects broken references, partial trips and unsupported versions", () => {
       }).success,
     ).toBe(false);
   }
+});
+
+it("retains a valid entrance when an alias set is too large", () => {
+  const ids = {
+    osm: "node/9",
+    wikidata: "Q42",
+    eva: "7",
+    gtfs: "a",
+    nsr: "a",
+    entur: "a",
+    coops: "a",
+    pegel: "a",
+    ioc: "a",
+    "ca-iwls": "a",
+    kartverket: "a",
+    oa: "a",
+    "openseamap-harbour": "7",
+    instagram: "a",
+    facebook: "abcd",
+    yelp: "aaa",
+    "google-maps": "12345",
+  };
+  expect(waypointPlace({ id: "osm:node/9", ids, routingEntrance: [10, 50] })).toEqual({
+    placeId: "osm:node/9",
+    routingEntrance: [10, 50],
+  });
+});
+
+it("requires v2 for transit and place references and rejects mixed time formats", () => {
+  const waypoints = [
+    { lng: 1, lat: 2 },
+    { lng: 3, lat: 4 },
+  ];
+  const legacy = { mode: "driving", waypoints };
+  expect(sharingRouteSchema.safeParse(legacy).success).toBe(true);
+  for (const route of [
+    { ...legacy, mode: "transit" },
+    { ...legacy, waypoints: [waypoints[0], { ...waypoints[1], place: destination }] },
+    { ...legacy, version: 2, timeMode: "depart", tripTime: "2026-12-19T09:00:00Z" },
+    { ...legacy, version: 2, mode: "transit", timeMode: "depart", tripTime: "2026-12-19T09:00" },
+  ])
+    expect(sharingRouteSchema.safeParse(route).success).toBe(false);
 });

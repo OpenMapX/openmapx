@@ -186,10 +186,24 @@ export function useStartNavigation() {
       const store = useNavigationStore.getState();
 
       const directions = useDirectionsStore.getState();
+      const draft = journeyDraft(directions);
+      if (directions.transitSelection) {
+        // Imported stations complete missing ends only for this navigation session.
+        // Empty intermediate slots have no stop to visit.
+        const first = input.itinerary.legs[0]?.from;
+        const last = input.itinerary.legs.at(-1)?.to;
+        draft.waypoints = draft.waypoints
+          .map((stop, i) => {
+            if (stop.coords) return stop;
+            const endpoint = i === 0 ? first : i === draft.waypoints.length - 1 ? last : undefined;
+            return endpoint
+              ? { ...stop, coords: [endpoint.lng, endpoint.lat] as LngLat, label: endpoint.name }
+              : stop;
+          })
+          .filter((stop) => stop.coords);
+      }
       const journey =
-        directions.mode === "transit"
-          ? (encodeJourneyIntent(journeyDraft(directions)) ?? undefined)
-          : undefined;
+        draft.mode === "transit" ? (encodeJourneyIntent(draft) ?? undefined) : undefined;
       if (runtime.browserAuthority) {
         store.startTransitNavigation(input.itinerary, input.replanOptions, journey);
         return { ok: true };

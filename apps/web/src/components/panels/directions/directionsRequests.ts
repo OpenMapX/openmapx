@@ -5,10 +5,10 @@ import {
   type LngLat,
   type TravelMode,
   timeZoneAt,
+  toDateTimeLocalString,
   type Waypoint,
 } from "@openmapx/core";
 import type { RouteArrivalContext } from "@/components/panels/directions/routeArrival";
-import { toDateTimeLocalString } from "@/components/panels/directions/TimeModePicker";
 
 /** The ground route request without its waypoints. */
 export type GroundRouteRequest = Omit<DirectionsQueryParams, "waypoints">;

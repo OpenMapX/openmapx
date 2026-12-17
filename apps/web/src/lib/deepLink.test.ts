@@ -18,6 +18,7 @@ import {
   parseScheduleParam,
   shareCurrentUrl,
   shareUrl,
+  writeJourneyParams,
 } from "./deepLink";
 
 afterEach(() => {
@@ -470,4 +471,65 @@ describe("navigationPath", () => {
       navigationPath("?map=1,2,3&baseLayer=satellite&overlay=weather&weather=radar&globe=1"),
     ).toEqual([]);
   });
+});
+
+it("drops aliases, then references, then long labels to fit the installed app query", () => {
+  const urlFor = (id: string, label: string) =>
+    new URL(
+      buildDirectionsDeepLinkUrl("https://example.org", {
+        mode: "driving",
+        waypoints: Array.from({ length: 10 }, (_, i) => ({
+          label,
+          coords: [i, 50],
+          place: { placeId: id, ids: { gtfs: "a".repeat(150) }, routingEntrance: [i, 50] },
+        })),
+      }),
+    );
+  const withoutAliases = urlFor("osm:node/1", "Cafe");
+  expect(withoutAliases.search.length).toBeLessThanOrEqual(2048);
+  expect(parseDeepLinkSearch(withoutAliases.search).directions?.waypoints[0]).toEqual({
+    coords: [0, 50],
+    label: "Cafe",
+    place: { placeId: "osm:node/1", routingEntrance: [0, 50] },
+  });
+  const withoutPlaces = urlFor(`provider:${"a".repeat(180)}`, "Cafe");
+  expect(withoutPlaces.search.length).toBeLessThanOrEqual(2048);
+  expect(parseDeepLinkSearch(withoutPlaces.search).directions?.waypoints[9]).toEqual({
+    coords: [9, 50],
+    label: "Cafe",
+  });
+  const coordinatesOnly = urlFor("osm:node/1", "駅".repeat(200));
+  expect(coordinatesOnly.search.length).toBeLessThanOrEqual(2048);
+  expect(parseDeepLinkSearch(coordinatesOnly.search).directions?.waypoints[9]?.coords).toEqual([
+    9, 50,
+  ]);
+});
+
+it("prioritises all ten stops over oversized map state and constraints", () => {
+  const params = new URLSearchParams({ overlay: "x".repeat(2000), other: "keep" });
+  const clock = "2026-12-19T09:00";
+  writeJourneyParams(params, {
+    mode: "driving",
+    waypoints: Array.from({ length: 10 }, (_, i) => ({
+      coords: [i, 50],
+      schedule: {
+        arriveBy: clock,
+        fixedAt: clock,
+        departAfter: clock,
+        dwellSeconds: 86399,
+        timeZone: "America/Argentina/ComodRivadavia",
+      },
+    })),
+  });
+  expect(params.toString().length + 1).toBeLessThanOrEqual(2048);
+  expect(params.get("other")).toBe("keep");
+  expect(parseDeepLinkSearch(params).directions?.waypoints).toHaveLength(10);
+});
+
+it("refuses oversized map queries and excess waypoint and schedule records", () => {
+  expect(parseDeepLinkSearch(`?waypoint=0,0&journey=${"x".repeat(2048)}`).hasDeepLinkParams).toBe(
+    false,
+  );
+  expect(parseDeepLinkSearch(`?${"waypoint=0,0&".repeat(11)}`).directions).toBeUndefined();
+  expect(parseScheduleParam(`1|${Array(11).fill("1,w=5").join(";")}`)).toEqual({});
 });

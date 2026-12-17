@@ -1,4 +1,10 @@
-import { type Route, useNavigationStore, useSettingsStore } from "@openmapx/core";
+import {
+  apiClient,
+  type Route,
+  useDirectionsStore,
+  useNavigationStore,
+  useSettingsStore,
+} from "@openmapx/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@/test";
 
@@ -12,6 +18,7 @@ vi.mock("./MobileRuntimeProvider", () => ({
   useMobileRuntimeContext: () => runtime,
 }));
 
+import { providerPlanSelection } from "../../../../../packages/core/src/travel-plans/__fixtures__/providerPlan";
 import { useStartNavigation } from "./useStartNavigation";
 
 const route = {
@@ -121,4 +128,38 @@ describe("useStartNavigation.startGround under native authority", () => {
       expect(startPackage).not.toHaveProperty("signalSpans");
     });
   });
+});
+
+it("fills an imported origin only for guidance and keeps the chosen destination on replan", async ({
+  onTestFinished,
+}) => {
+  const planner = useDirectionsStore.getState();
+  runtime.browserAuthority = true;
+  onTestFinished(() => {
+    runtime.browserAuthority = false;
+    planner.close();
+    useNavigationStore.getState().stopNavigation();
+  });
+  const place = { placeId: "osm:node/9" };
+  planner.setWaypoint(1, [6.96, 50.94], "Museum", place);
+  planner.insertWaypoint(1, [6.5, 50.9], "Cafe");
+  const stops = useDirectionsStore.getState().waypoints;
+  const selection = providerPlanSelection();
+  expect(planner.openTransitSelection(selection)).toBe(true);
+  const itinerary = selection.plan.data.itineraries[0];
+  if (!itinerary) throw new Error("Missing itinerary");
+  const { result } = renderHook(() => useStartNavigation());
+  await act(() =>
+    result.current.startTransit({ itinerary, client: apiClient, locale: "en", units: "metric" }),
+  );
+  const nav = useNavigationStore.getState();
+  expect(nav.journey?.waypoints).toMatchObject([
+    { lng: 6.091, lat: 50.768, label: "Provider Aachen" },
+    { label: "Cafe" },
+    { lng: 6.96, lat: 50.94, label: "Museum", place },
+  ]);
+  nav.replaceItinerary({ ...itinerary, id: "alternative" });
+  expect(useNavigationStore.getState().journey?.waypoints.at(-1)?.place).toEqual(place);
+  expect(useDirectionsStore.getState().waypoints).toBe(stops);
+  expect(stops[0]?.coords).toBeNull();
 });

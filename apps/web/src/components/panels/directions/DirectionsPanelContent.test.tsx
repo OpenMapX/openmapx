@@ -38,6 +38,7 @@ vi.mock("../../../../../../packages/core/src/auth/client", async (importOriginal
 }));
 
 const selectionCallbacks = vi.hoisted(() => ({
+  ends: vi.fn(),
   select: undefined as
     | ((
         parent: import("@openmapx/mobility-core/transit").TripItinerary,
@@ -57,6 +58,7 @@ vi.mock("@/components/panels/directions/TransitDetailsView", async (original) =>
   return {
     TransitDetailsView: (props: Parameters<typeof actual.TransitDetailsView>[0]) => {
       selectionCallbacks.select = props.onSelectItinerary;
+      selectionCallbacks.ends(props.originLabel, props.destinationLabel);
       return <actual.TransitDetailsView {...props} />;
     },
   };
@@ -1989,6 +1991,7 @@ it("opens provider details without filling the origin from an earlier location r
       },
     ],
   });
+  useDirectionsStore.getState().setWaypoint(1, [11.58, 48.14], "Munich");
   useDirectionsStore.getState().open();
   render(<DirectionsPanelContent />, { wrapper: createQueryWrapper(client) });
   await waitFor(() => expect(getCurrentPosition).toHaveBeenCalled());
@@ -2011,6 +2014,8 @@ it("opens provider details without filling the origin from an earlier location r
   );
   expect(nth(useDirectionsStore.getState().waypoints, 0).coords).toBeNull();
   await screen.findAllByText("Provider Aachen");
+  expect(selectionCallbacks.ends).toHaveBeenLastCalledWith("Provider Aachen", "Provider Koeln");
+  expect(useDirectionsStore.getState().waypoints.at(-1)?.label).toBe("Munich");
   expect(screen.queryByText("directions.importedTrip")).toBeNull();
   expect(screen.queryByText("DB Navigator")).toBeNull();
   expect(useDirectionsStore.getState().transitItineraries[0]).toMatchObject({

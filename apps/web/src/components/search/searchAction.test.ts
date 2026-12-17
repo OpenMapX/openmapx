@@ -1,6 +1,7 @@
 import type { AutocompleteResult, BrandSummary, LabeledPlace, SearchResult } from "@openmapx/core";
 import type { TransitStop } from "@openmapx/mobility-core/transit";
 import { describe, expect, it } from "vitest";
+import { savedSuggestion } from "./localSuggestions";
 import {
   resolveGeocodeAction,
   resolveLabeledPlaceAction,
@@ -234,6 +235,21 @@ describe("resolveLabeledPlaceAction", () => {
     lng: HAMBURG[0],
   } as LabeledPlace;
 
+  it.each(["Flat", ""])("does not copy a private search label to a stop (%s)", (name) => {
+    const [row] = savedSuggestion(
+      { ...home, name, placeId: "osm:node/42" },
+      "Private office",
+      "private",
+    );
+    if (!row) throw new Error("Missing saved suggestion");
+    const action = resolveSearchAction(row, { ...context, stopSearch: true });
+    expect(action).toMatchObject({
+      kind: "pick-stop",
+      label: name || "53.552600,10.006700",
+      place: { placeId: "osm:node/42" },
+    });
+    expect(JSON.stringify(action)).not.toContain("Private office");
+  });
   it("opens the saved place, or picks it as a directions stop", () => {
     expect(summary(resolveLabeledPlaceAction(home, false))).toEqual({
       kind: "select",

@@ -4,8 +4,7 @@ import type { SharingCreateShareBodySchema0 } from "./sharingCreateShareBodySche
 import type { SharingCreateShareBodySchema1 } from "./sharingCreateShareBodySchema1";
 import type { SharingCreateShareBodySchema2 } from "./sharingCreateShareBodySchema2";
 import type { SharingCreateShareBodySchema3 } from "./sharingCreateShareBodySchema3";
-import type { SharingCreateShareBodySchema12 } from "./sharingCreateShareBodySchema12";
-import type { SharingCreateShareBodySchema14 } from "./sharingCreateShareBodySchema14";
+import type { SharingCreateShareBodySchema13 } from "./sharingCreateShareBodySchema13";
 import type { SharingCreateShareBodySchema15 } from "./sharingCreateShareBodySchema15";
 import type { SharingCreateShareBodySchema16 } from "./sharingCreateShareBodySchema16";
 import type { SharingCreateShareBodySchema17 } from "./sharingCreateShareBodySchema17";
@@ -17,6 +16,9 @@ import type { SharingCreateShareBodySchema22 } from "./sharingCreateShareBodySch
 import type { SharingCreateShareBodySchema23 } from "./sharingCreateShareBodySchema23";
 import type { SharingCreateShareBodySchema24 } from "./sharingCreateShareBodySchema24";
 import type { SharingCreateShareBodySchema25 } from "./sharingCreateShareBodySchema25";
+import type { SharingCreateShareBodySchema26 } from "./sharingCreateShareBodySchema26";
+import type { SharingCreateShareBodySchema28 } from "./sharingCreateShareBodySchema28";
+import type { SharingCreateShareBodySchema29 } from "./sharingCreateShareBodySchema29";
 
 export type CreateShareBody =
   | {
@@ -28,23 +30,37 @@ export type CreateShareBody =
     }
   | {
       targetType: "route";
-      route: {
-        version?: SharingCreateShareBodySchema1;
-        mode: SharingCreateShareBodySchema2;
-        waypoints: SharingCreateShareBodySchema3;
-        schedules?: SharingCreateShareBodySchema12;
-        avoidHighways?: SharingCreateShareBodySchema14;
-        avoidTolls?: SharingCreateShareBodySchema15;
-        avoidFerries?: SharingCreateShareBodySchema16;
-        bikeProfile?: SharingCreateShareBodySchema17;
-        bikeHillPreference?: SharingCreateShareBodySchema18;
-        bikePreferQuietRoads?: SharingCreateShareBodySchema19;
-        bikePreferSmoothSurfaces?: SharingCreateShareBodySchema20;
-        bikeSpeedKmh?: SharingCreateShareBodySchema21;
-        timeMode?: SharingCreateShareBodySchema22;
-        tripTime?: SharingCreateShareBodySchema23;
-        isEvMode?: SharingCreateShareBodySchema24;
-        transit?: SharingCreateShareBodySchema25;
-      };
+      route:
+        | {
+            version: SharingCreateShareBodySchema1;
+            mode: SharingCreateShareBodySchema2;
+            waypoints: SharingCreateShareBodySchema3;
+            schedules?: SharingCreateShareBodySchema13;
+            avoidHighways?: SharingCreateShareBodySchema15;
+            avoidTolls?: SharingCreateShareBodySchema16;
+            avoidFerries?: SharingCreateShareBodySchema17;
+            bikeProfile?: SharingCreateShareBodySchema18;
+            bikeHillPreference?: SharingCreateShareBodySchema19;
+            bikePreferQuietRoads?: SharingCreateShareBodySchema20;
+            bikePreferSmoothSurfaces?: SharingCreateShareBodySchema21;
+            bikeSpeedKmh?: SharingCreateShareBodySchema22;
+            timeMode?: SharingCreateShareBodySchema23;
+            tripTime?: SharingCreateShareBodySchema24;
+            isEvMode?: SharingCreateShareBodySchema25;
+            transit?: SharingCreateShareBodySchema26;
+          }
+        | {
+            mode: SharingCreateShareBodySchema28;
+            waypoints: SharingCreateShareBodySchema29;
+            schedules?: SharingCreateShareBodySchema13;
+            avoidHighways?: SharingCreateShareBodySchema15;
+            avoidTolls?: SharingCreateShareBodySchema16;
+            avoidFerries?: SharingCreateShareBodySchema17;
+            bikeProfile?: SharingCreateShareBodySchema18;
+            bikeHillPreference?: SharingCreateShareBodySchema19;
+            bikePreferQuietRoads?: SharingCreateShareBodySchema20;
+            bikePreferSmoothSurfaces?: SharingCreateShareBodySchema21;
+            bikeSpeedKmh?: SharingCreateShareBodySchema22;
+          };
       expiresInDays?: SharingCreateShareBodySchema0;
     };
