@@ -248,6 +248,7 @@ describe("end-to-end: built-in manifests render to a valid compose", () => {
     const result = renderCompose(services, {
       domain: "example.com",
       allServices: registry.list(),
+      serviceConfigEnvKeys: new Map([["osrm", ["MMAP"]]]),
     });
     const osrmPlanEntry = result.hardlinkPlan.find((entry) => entry.consumerService === "osrm");
 
@@ -258,11 +259,21 @@ describe("end-to-end: built-in manifests render to a valid compose", () => {
         dataType: "osrm-graph",
       }),
     );
-    // A bare --mmap consumes the graph path as its optional boolean argument.
+    const osrm = services.find((s) => s.manifest.id === "osrm");
+    expect(osrm?.manifest.configSchema).toMatchObject({
+      properties: { MMAP: { type: "boolean", default: true } },
+    });
+    // Compose must leave the variable for the container. A bare --mmap
+    // would consume the graph path as its optional boolean argument.
     expect(parseYaml(result.composeYaml)).toMatchObject({
       services: {
         osrm: {
-          command: ["osrm-routed", "--algorithm", "mld", "--mmap=true", "/data/region.osrm"],
+          environment: { MMAP: `\${SERVICE_OSRM_MMAP:-}` },
+          command: [
+            "sh",
+            "-c",
+            'exec osrm-routed --algorithm mld "--mmap=$${MMAP:-true}" /data/region.osrm',
+          ],
         },
       },
     });

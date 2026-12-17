@@ -57,7 +57,9 @@ To change those limits, use a [service file override](../install/managing-servic
 
 OSRM requires a graph build before startup. The managed build uses the image's `/opt/car.lua` and refuses `planet.osm.pbf` and inputs over 50 billion bytes.
 
-OSRM memory-maps the graph to reduce RAM use. The first route in an area can take longer while the system reads graph data from disk. Keep the graph on fast local storage. Before you **rebuild** or replace graph files, stop the service with `openmapx services stop osrm`. Plan for downtime.
+By default, OSRM memory-maps the graph to reduce RAM use. The first route in an area can take longer while the system reads graph data from disk. Keep the graph on fast local storage. To load the graph into RAM at startup instead, set `SERVICE_OSRM_MMAP=false` in `infra/docker/.env`. Remove the override to restore memory mapping. Apply either change with `openmapx services start osrm`. You can reuse the existing graph.
+
+Before you **rebuild** or replace graph files, stop the service with `openmapx services stop osrm`. Plan for downtime.
 
 ```bash
 openmapx data download osm europe/germany
