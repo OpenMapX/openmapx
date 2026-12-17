@@ -5,6 +5,10 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import * as schema from "./schema";
 
+// postgres.js otherwise prints notices to stdout, corrupting JSON replies
+// from one-shot host commands. SQL errors still reject their queries.
+const clientOptions = { onnotice: false } as const;
+
 const connectionString = resolveDatabaseUrl(
   "postgresql://postgres:postgres@localhost:5432/openmapx",
 );
@@ -16,6 +20,7 @@ assertProductionDatabaseUrlSecret(connectionString, process.env.NODE_ENV);
  * transactions and saved imports have no audited upper bound.
  */
 export const sql = postgres(connectionString, {
+  ...clientOptions,
   max: 10,
   connect_timeout: 10,
   idle_timeout: 60,
@@ -30,6 +35,7 @@ export const sql = postgres(connectionString, {
  * instead of holding a connection.
  */
 export const integrationSql = postgres(connectionString, {
+  ...clientOptions,
   max: 4,
   connect_timeout: 10,
   idle_timeout: 60,
@@ -47,6 +53,7 @@ export const integrationSql = postgres(connectionString, {
  * long transactions away from the request-path pool above and the main pool.
  */
 export const extensionSql = postgres(connectionString, {
+  ...clientOptions,
   max: 2,
   connect_timeout: 10,
   idle_timeout: 60,
@@ -68,6 +75,7 @@ export const db = drizzle(sql, { schema });
  */
 export function openMigrationSession(settings: Record<string, string> = {}) {
   return postgres(connectionString, {
+    ...clientOptions,
     max: 1,
     connection: {
       ...settings,
