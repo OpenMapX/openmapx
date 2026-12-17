@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "author": "OpenMapX",
   "license": "MIT",
-  "domains": ["geocoding"],
+  "domains": ["geocoding", "search-suggestions"],
   "backend": {
     "routes": true
   },

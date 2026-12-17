@@ -2445,6 +2445,9 @@
           "attributions": {
             "signature": "Attribution[]"
           },
+          "autocomplete?": {
+            "signature": "AutocompleteResult[] | undefined"
+          },
           "freshnessSeconds": {
             "signature": "number"
           },
@@ -2457,6 +2460,9 @@
       "SearchSuggestionQuery": {
         "kind": "interface",
         "members": {
+          "country?": {
+            "signature": "string | undefined"
+          },
           "lang": {
             "signature": "string"
           },
@@ -2468,6 +2474,9 @@
           },
           "query": {
             "signature": "string"
+          },
+          "zoom?": {
+            "signature": "number | undefined"
           }
         },
         "signature": ""

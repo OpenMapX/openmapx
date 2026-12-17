@@ -95,7 +95,10 @@ function tagRecord<T extends ContributingRecord & { provider?: string; sourceIds
  * provider is selected and loaded" when none of it is loaded. Each result
  * carries a `provider` tag (the serving integration ID) via tagProvider.
  */
-export function getGeocodingProvider(ctx: HostIntegrationContext): GeocodingProvider {
+export function getGeocodingProvider(
+  ctx: HostIntegrationContext,
+  excludedAutocomplete?: ReadonlySet<string>,
+): GeocodingProvider {
   return {
     async geocode(query, lang, proximity) {
       const chain = selectedChain(ctx);
@@ -116,15 +119,17 @@ export function getGeocodingProvider(ctx: HostIntegrationContext): GeocodingProv
       if (failed) throw failure;
       return [];
     },
-    async autocomplete(query, lang, bias) {
+    async autocomplete(query, lang, bias, context) {
       const chain = selectedChain(ctx);
       let failure: unknown;
       let failed = false;
       for (const { provider, integrationId } of chain) {
+        context?.signal.throwIfAborted();
+        if (excludedAutocomplete?.has(integrationId)) continue;
         try {
           const catalogue = captureIntegrationContributorCatalogue(ctx, "geocoding");
           const results = await runWithProviderHealth(ctx.providerHealth, integrationId, () =>
-            provider.autocomplete(query, lang, bias),
+            provider.autocomplete(query, lang, bias, context),
           );
           if (results.length > 0) return tagProvider(catalogue, results, integrationId);
         } catch (err) {

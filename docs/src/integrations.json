@@ -1019,7 +1019,8 @@
     "name": "Geocoding",
     "description": "Forward/reverse geocoding and autocomplete",
     "domains": [
-      "geocoding"
+      "geocoding",
+      "search-suggestions"
     ],
     "enabled": true,
     "dependencies": [],
@@ -3902,7 +3903,8 @@
     "name": "POI Search",
     "description": "Point-of-interest category search",
     "domains": [
-      "poi-search"
+      "poi-search",
+      "search-suggestions"
     ],
     "enabled": true,
     "dependencies": [],

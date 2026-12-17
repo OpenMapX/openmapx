@@ -72,7 +72,12 @@ describe("search suggestion fan-out", () => {
       coordinates: [8.03, 50.0001],
     };
     const ctx = context([
-      provider("osm", { suggestions: [restaurant], attributions: [osm], freshnessSeconds: 300 }),
+      provider("geocoding", {
+        suggestions: [],
+        autocomplete: [restaurant],
+        attributions: [osm],
+        freshnessSeconds: 300,
+      }),
       provider("overture", {
         suggestions: [second],
         attributions: [overture],
@@ -114,7 +119,7 @@ describe("search suggestion fan-out", () => {
       limit: 8,
     });
 
-    expect(result.suggestions.map((row) => row.searchMatch.kind)).toEqual([
+    expect(result.suggestions.map((row) => row.searchMatch?.kind)).toEqual([
       "authoritative_code",
       "explicit_alias",
       "generated_acronym",

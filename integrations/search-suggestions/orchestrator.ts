@@ -1,6 +1,6 @@
 import {
+  type AutocompleteResult,
   mergeAutocompleteSuggestions,
-  type SearchSuggestion,
   type SearchSuggestionProviderResult,
   type SearchSuggestionQuery,
   type SearchSuggestionsResponse,
@@ -70,7 +70,7 @@ async function invokeProvider(
       {
         providerId: entry.provider.id,
         method: "searchSuggestions",
-        outcome: result.suggestions.length > 0 ? "ok" : "empty",
+        outcome: result.suggestions.length || result.autocomplete?.length ? "ok" : "empty",
       },
       elapsed,
     );
@@ -101,17 +101,35 @@ async function invokeProvider(
 }
 
 export function createSearchSuggestionsOrchestrator(ctx: HostIntegrationContext): {
-  search(query: SearchSuggestionQuery, signal?: AbortSignal): Promise<SearchSuggestionsResponse>;
+  search(
+    query: SearchSuggestionQuery,
+    signal?: AbortSignal,
+    disallowed?: ReadonlySet<string>,
+  ): Promise<SearchSuggestionsResponse>;
 } {
   return {
-    async search(query, signal) {
-      const disallowed = (await ctx.getDisallowedIntegrationIds?.()) ?? new Set<string>();
+    async search(query, signal, blocked) {
+      const disallowed =
+        blocked ?? (await ctx.getDisallowedIntegrationIds?.()) ?? new Set<string>();
       const eligible = collectProviders(ctx).filter(
         ({ integrationId }) => integrationId !== ctx.id && !disallowed.has(integrationId),
       );
+      // Leave space for local filtering in the combined response without
+      // increasing the eight candidates requested from each specialist.
+      const { country, zoom, ...common } = query;
+      const providerQuery = { ...common, limit: Math.min(query.limit, 8) };
       const settled = await pMapSettled(
         eligible,
-        (entry) => invokeProvider(ctx, entry, query, signal),
+        (entry) => {
+          // Keep the new viewport hints with the integrations that use them.
+          const input =
+            entry.integrationId === "poi-search"
+              ? { ...providerQuery, country }
+              : entry.integrationId === "geocoding"
+                ? { ...providerQuery, zoom }
+                : providerQuery;
+          return invokeProvider(ctx, entry, input, signal);
+        },
         { concurrency: MAX_PROVIDER_CONCURRENCY, signal },
       ).catch((error: unknown) => {
         if (signal?.aborted) throw new ProviderCancelledError();
@@ -125,8 +143,8 @@ export function createSearchSuggestionsOrchestrator(ctx: HostIntegrationContext)
       const successful = settled.flatMap((outcome) =>
         outcome.status === "fulfilled" && outcome.value ? [outcome.value] : [],
       );
-      const suggestions: SearchSuggestion[] = successful.flatMap(({ entry, result }) =>
-        result.suggestions.map((suggestion) => ({
+      const suggestions: AutocompleteResult[] = successful.flatMap(({ entry, result }) =>
+        [...result.suggestions, ...(result.autocomplete ?? [])].map((suggestion) => ({
           ...suggestion,
           contributors: captureResultContributors(suggestion, result.attributions),
           provider: suggestion.provider || entry.integrationId,
@@ -139,12 +157,15 @@ export function createSearchSuggestionsOrchestrator(ctx: HostIntegrationContext)
       const merged = mergeAutocompleteSuggestions(suggestions, {
         query: query.query,
         proximity: query.proximity,
-      }).slice(0, query.limit) as SearchSuggestion[];
+        zoom: query.zoom,
+      }).slice(0, query.limit);
       const attributions = contributorsForRecords(merged);
       return {
         suggestions: merged,
         attributions,
-        partial: settled.some((outcome) => outcome.status === "rejected"),
+        partial:
+          settled.some((outcome) => outcome.status === "rejected") ||
+          successful.some(({ result }) => result.freshnessSeconds < 300),
       };
     },
   };

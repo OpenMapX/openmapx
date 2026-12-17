@@ -138,7 +138,7 @@ describe("geocoding orchestrator served-provider tagging", () => {
     expect(suggestions.map((s) => s.provider)).toEqual(["geocoding-maptiler"]);
   });
 
-  it("forwards the location bias through the fallback chain", async () => {
+  it("forwards bias and cancellation through the fallback chain", async () => {
     const empty = provider([]);
     const served = provider([result("b")]);
     const emptySpy = vi.spyOn(empty, "autocomplete");
@@ -151,9 +151,20 @@ describe("geocoding orchestrator served-provider tagging", () => {
       ["geocoding-maptiler", "geocoding-photon"],
     );
     const bias = { proximity: [13.4, 52.52] as [number, number], zoom: 12 };
-    await getGeocodingProvider(ctx).autocomplete("coffee", "de", bias);
-    expect(emptySpy).toHaveBeenCalledWith("coffee", "de", bias);
-    expect(servedSpy).toHaveBeenCalledWith("coffee", "de", bias);
+    const controller = new AbortController();
+    const context = { signal: controller.signal };
+    await getGeocodingProvider(ctx).autocomplete("coffee", "de", bias, context);
+    expect(emptySpy).toHaveBeenCalledWith("coffee", "de", bias, context);
+    expect(servedSpy).toHaveBeenCalledWith("coffee", "de", bias, context);
+
+    emptySpy.mockImplementationOnce(async () => {
+      controller.abort();
+      return [];
+    });
+    await expect(
+      getGeocodingProvider(ctx).autocomplete("tea", "de", bias, context),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(servedSpy).toHaveBeenCalledTimes(1);
   });
 
   it("tags reverse-geocode results with the serving integration id", async () => {

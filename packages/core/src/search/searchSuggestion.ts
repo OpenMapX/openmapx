@@ -186,7 +186,7 @@ const WORD_FORMS: ReadonlyArray<[RegExp, string]> = [
   [/(^| )bhf(?= |$)/gu, "$1bahnhof"],
 ];
 
-/** A provider's own order for a row, set where the rows are gathered (`rankAutocompleteRows`). */
+/** A provider's own order for a row, set where the rows are gathered (`mergeAutocompleteSuggestions`). */
 export type RankedSuggestion = AutocompleteResult & { providerRank?: number };
 
 export interface SuggestionScoreContext {
@@ -933,14 +933,29 @@ function mergeDuplicate(
   };
 }
 
+/** Each row's position among the rows its provider returned, in the order given. */
+function withProviderRanks(rows: readonly AutocompleteResult[]): RankedSuggestion[] {
+  const seen = new Map<string, number>();
+  return rows.map((row) => {
+    if (!row.provider) return row;
+    const providerRank = seen.get(row.provider) ?? 0;
+    seen.set(row.provider, providerRank + 1);
+    return { ...row, providerRank };
+  });
+}
+
 export function mergeAutocompleteSuggestions(
   items: readonly AutocompleteResult[],
   context: SuggestionScoreContext,
 ): AutocompleteResult[] {
-  const sorted = [...items].sort((a, b) => compareSearchSuggestions(a, b, context));
+  const sorted = withProviderRanks(items).sort((a, b) => compareSearchSuggestions(a, b, context));
   const merged: AutocompleteResult[] = [];
 
   for (const item of sorted) {
+    if (item.type === "category" || item.type === "brand") {
+      if (textMatchScore(item, context.query) >= MIN_SUGGESTION_TEXT_SCORE) merged.push(item);
+      continue;
+    }
     const normalizedItem = {
       ...item,
       contributingProviders: providerIds(item).length > 0 ? providerIds(item) : undefined,

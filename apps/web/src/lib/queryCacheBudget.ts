@@ -21,7 +21,6 @@ const HIGH_CARDINALITY_ROOTS = new Set([
   "nlp-search",
   "place",
   "placePhotos",
-  "preset-suggest",
   "reverse-geocode",
   "search-suggestions",
   "text-search",

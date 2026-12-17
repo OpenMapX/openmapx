@@ -10,6 +10,7 @@ async function response(path: string, query: Record<string, string>): Promise<un
   const routes = new Map<string, RouteHandler>();
   setup({
     manifest,
+    registerSearchSuggestionProvider() {},
     registerRoute: (_method: string, route: string, handler: RouteHandler) =>
       routes.set(route, handler),
     getIntegrationsByDomain: () => [],
@@ -41,7 +42,7 @@ describe("catalog evidence survives route serialization and autocomplete ranking
   ])("keeps the canonical brand for alias %s", async (query, qid) => {
     const body = (await response("/brand-suggest", { q: query })) as BrandSuggestResponse;
     expect(body.matches.some((match) => match.qid === qid)).toBe(true);
-    const rows = rankAutocompleteRows({ brands: brandSuggestionRows(body.matches, "") }, { query });
+    const rows = rankAutocompleteRows({ places: brandSuggestionRows(body.matches, "") }, { query });
     expect(rows.some((row) => row.id === `brand:${qid}`)).toBe(true);
     expect(rows.find((row) => row.id === `brand:${qid}`)?.brand?.qid).toBe(qid);
   });
@@ -55,7 +56,7 @@ describe("catalog evidence survives route serialization and autocomplete ranking
     };
     expect(body.matches.some((match) => match.id === "amenity/ice_cream")).toBe(true);
     const rows = rankAutocompleteRows(
-      { presets: presetSuggestionRows(body.matches, "") },
+      { places: presetSuggestionRows(body.matches, "") },
       { query },
     );
     expect(rows.some((row) => row.id === "category-preset:amenity/ice_cream")).toBe(true);

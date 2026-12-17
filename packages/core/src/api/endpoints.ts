@@ -36,7 +36,6 @@ export const API_ENDPOINTS = {
   neighborhoods: "/api/neighborhoods",
   categorySearch: "/api/integrations/poi-search/search",
   textSearch: "/api/integrations/poi-search/text",
-  presetSuggest: "/api/integrations/poi-search/preset-suggest",
   chipTranslations: "/api/integrations/poi-search/chip-translations",
   poiFilter: "/api/integrations/poi-search/filter",
   brandSuggest: "/api/integrations/poi-search/brand-suggest",

@@ -1,6 +1,6 @@
 /**
  * The measured search query set (W12): each query in `QUERY_SET` is pasted
- * into the search box's own row hook, `useSuggestionRows`, with AI off, and
+ * into the search box's own row hook, `useSuggestionRows`, with AI off and on, and
  * the runner records whether the expectation held, when the first useful row
  * appeared and how many API requests the search sent.
  *
@@ -22,9 +22,15 @@ import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { join } from "node:path";
 import type { AutocompleteResult } from "@openmapx/core";
-import { configureApiClient } from "@openmapx/core";
+import {
+  API_ENDPOINTS,
+  configureApiClient,
+  useSearchStore,
+  useSettingsStore,
+} from "@openmapx/core";
 import { act, renderHook } from "@testing-library/react";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { launchTextSearch } from "@/lib/launchExplore";
 import { useRecentSearchStore } from "@/stores/recentSearchStore";
 import { createQueryWrapper, createTestQueryClient } from "@/test";
 import {
@@ -33,10 +39,18 @@ import {
   QUERY_SET,
 } from "../../../../../../packages/core/src/search/__tests__/search-eval/cases";
 import {
+  type CaseFixture,
+  recordedSuggestions,
+} from "../../../../../../packages/core/src/search/__tests__/search-eval/fixture";
+import {
   expectationsHold,
   rankOf,
 } from "../../../../../../packages/core/src/search/__tests__/search-eval/score";
+import { finishSubmit } from "../searchEnter";
+import { useSearchSubmission } from "../useSearchSubmission";
 import { useSuggestionRows } from "../useSuggestionRows";
+
+vi.mock("@/lib/launchExplore", () => ({ launchTextSearch: vi.fn() }));
 
 const LIVE_API = process.env.OPENMAPX_SEARCH_EVAL_API?.trim() || null;
 const REPORT_PATH = process.env.OPENMAPX_SEARCH_EVAL_REPORT?.trim() || null;
@@ -95,6 +109,7 @@ vi.mock("@openmapx/core", async (importOriginal) => {
     ...actual,
     useChipTranslations: () => ({ data: session.chipTranslations[session.lang] ?? {} }),
     useDataSources: () => ({ data: undefined }),
+    useSession: () => ({ data: null }),
     useSavedOwner: () => "owner",
     useLabeledPlaces: () => ({ data: session.labeledPlaces }),
   };
@@ -114,13 +129,6 @@ vi.mock("@openmapx/integration-framework/react", async (importOriginal) => {
   };
 });
 
-interface CaseFixture {
-  autocomplete: unknown[];
-  aggregate: unknown[];
-  brands: unknown[];
-  presets: unknown[];
-}
-
 interface SharedFixture {
   chipTranslations: Record<string, unknown>;
   integrationCategories: { id: string; label: string }[];
@@ -132,6 +140,7 @@ function readFixture<T>(name: string): T {
 
 interface RequestRecord {
   endpoint: string;
+  request: string;
   startMs: number;
   endMs?: number;
   aborted?: boolean;
@@ -155,10 +164,14 @@ function jsonResponse(body: unknown, status = 200): Response {
 function fixtureTransport(evalCase: EvalCase): Transport {
   const fixture = readFixture<CaseFixture>(evalCase.id);
   const answers: Record<string, unknown> = {
-    "/api/integrations/geocoding/autocomplete": fixture.autocomplete,
-    "/api/integrations/search-suggestions/search": { suggestions: fixture.aggregate },
-    "/api/integrations/poi-search/brand-suggest": { matches: fixture.brands },
-    "/api/integrations/poi-search/preset-suggest": { matches: fixture.presets },
+    [API_ENDPOINTS.searchSuggestions]: {
+      suggestions: recordedSuggestions(fixture, evalCase),
+      attributions: [],
+      partial: false,
+    },
+    [API_ENDPOINTS.geocode]: [],
+    // No parsed alternative: compare the normal area search on both paths.
+    [API_ENDPOINTS.nlpParse]: { intent: { confidence: 0, filter: { selectors: [] } } },
   };
   return {
     baseUrl: FIXTURE_BASE,
@@ -242,12 +255,22 @@ function usefulNow(rows: readonly AutocompleteResult[], evalCase: EvalCase): boo
   return rank !== null && rank <= first.within;
 }
 
-async function measure(evalCase: EvalCase, transport: Transport): Promise<Measurement> {
+async function measure(evalCase: EvalCase, transport: Transport, aiSearchEnabled = false) {
+  useSettingsStore.setState({ aiSearchEnabled });
+  useSearchStore.setState({ query: evalCase.query });
+  const operations: string[] = [];
+  vi.mocked(launchTextSearch).mockImplementation((_, text) => {
+    operations.push(`text:${text}`);
+  });
   const requests: RequestRecord[] = [];
   configureApiClient({ baseUrl: transport.baseUrl, credentials: "omit" });
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
-    const record: RequestRecord = { endpoint: url.pathname, startMs: transport.now() };
+    const record: RequestRecord = {
+      endpoint: url.pathname,
+      startMs: transport.now(),
+      request: JSON.stringify([init?.method ?? "GET", url.href, init?.body]),
+    };
     requests.push(record);
     try {
       const response = await transport.fetch(url, init?.signal ?? undefined);
@@ -281,8 +304,24 @@ async function measure(evalCase: EvalCase, transport: Transport): Promise<Measur
     );
   }
   const { result, rerender, unmount } = renderHook(
-    ({ query }: { query: string }) =>
-      useSuggestionRows({
+    ({ query, submitted = false }: { query: string; submitted?: boolean }) => {
+      const [lng, lat] = evalCase.center;
+      const submission = useSearchSubmission({
+        query,
+        locale: evalCase.lang,
+        surface: "map",
+        directionsOpen: false,
+        captureViewport: () => ({
+          mapCenter: evalCase.center,
+          mapBbox: { west: lng - 0.1, east: lng + 0.1, south: lat - 0.1, north: lat + 0.1 },
+        }),
+        executeResolvedSubmit: vi.fn(),
+        cancelEnrichment: vi.fn(),
+        blurInput: vi.fn(),
+        searchText: (text) => launchTextSearch(null, text),
+      });
+      const suggestions = useSuggestionRows({
+        submitted,
         query,
         locale: evalCase.lang,
         suggesting: true,
@@ -290,14 +329,16 @@ async function measure(evalCase: EvalCase, transport: Transport): Promise<Measur
         mapZoom: evalCase.zoom,
         nearbyMode: false,
         stopSearch: false,
-      }),
-    { wrapper: createQueryWrapper(queryClient), initialProps: { query: "" } },
+      });
+      return { ...suggestions, submission };
+    },
+    { wrapper: createQueryWrapper(queryClient), initialProps: { query: "", submitted: false } },
   );
 
   // The text arrives at once, as when pasted or picked from the keyboard's
   // suggestions; typing letter by letter is not measured here.
   const start = transport.now();
-  rerender({ query: evalCase.query });
+  rerender({ query: evalCase.query, submitted: false });
   let firstUsefulMs: number | null = null;
   let settledMs: number | null = null;
   const deadline = LIVE_API ? LIVE_TIMEOUT_MS : 5_000;
@@ -334,9 +375,43 @@ async function measure(evalCase: EvalCase, transport: Transport): Promise<Measur
     endpoints: requests.map((r) => r.endpoint.replace("/api/integrations/", "")),
     topRows: rows.slice(0, 5).map((row) => `${row.label} (${row.type})`),
   };
+  if (!LIVE_API) {
+    expect(measurement.endpoints).toEqual(["search-suggestions/search"]);
+    rerender({ query: evalCase.query, submitted: true });
+    await act(async () => vi.advanceTimersByTimeAsync(FIXTURE_LATENCY_MS + 5));
+    const { submission } = result.current;
+    expect(result.current.submitReady).toBe(true);
+    act(() =>
+      finishSubmit(submission.beginSubmission(), {
+        ...result.current,
+        ...submission,
+        query: evalCase.query,
+        mapCenter: evalCase.center,
+        mapZoom: evalCase.zoom,
+        inputRef: { current: null },
+        mapRef: { current: null },
+        anchor: null,
+        select: (row) => operations.push(`select:${row.id}`),
+        chooseRow: (row) => operations.push(`choose:${row?.id}`),
+        apply: (action) => operations.push(JSON.stringify(action)),
+      }),
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(FIXTURE_LATENCY_MS + 5));
+    expect(operations).toHaveLength(1);
+    const parses = requests.filter((r) => r.endpoint === API_ENDPOINTS.nlpParse);
+    expect(parses).toHaveLength(
+      aiSearchEnabled && operations[0]?.startsWith("text:") && evalCase.query.trim().length >= 4
+        ? 1
+        : 0,
+    );
+  }
   unmount();
   queryClient.clear();
-  return measurement;
+  return {
+    measurement,
+    operations,
+    trace: requests.filter((r) => r.endpoint !== API_ENDPOINTS.nlpParse).map((r) => r.request),
+  };
 }
 
 async function liveJson<T>(api: string, path: string, params: Record<string, string> = {}) {
@@ -407,12 +482,16 @@ describe(`search query set (${LIVE_API ? `live: ${LIVE_API}` : "recorded fixture
     it(
       evalCase.knownGap ? `${title} is still a known gap (${evalCase.knownGap})` : title,
       async () => {
-        const measurement = await measure(
+        const { measurement, trace, operations } = await measure(
           evalCase,
           LIVE_API ? liveTransport(LIVE_API) : fixtureTransport(evalCase),
         );
         measurements.push(measurement);
         if (LIVE_API) return;
+        const enabled = await measure(evalCase, fixtureTransport(evalCase), true);
+        expect(enabled.trace).toEqual(trace);
+        expect(enabled.operations).toEqual(operations);
+        expect(enabled.measurement.topRows).toEqual(measurement.topRows);
         const report = `rank ${measurement.rank}; ${measurement.topRows.join("; ")}`;
         // A known gap that passes is fixed: drop `knownGap` so the case is guarded.
         expect(measurement.passed, report).toBe(!evalCase.knownGap);
@@ -420,7 +499,7 @@ describe(`search query set (${LIVE_API ? `live: ${LIVE_API}` : "recorded fixture
         // for something it was not recorded with.
         expect(measurement.settledMs).not.toBeNull();
         expect(measurement.aborted).toBe(0);
-        expect(measurement.requests).toBeLessThanOrEqual(4);
+        expect(measurement.requests).toBe(1);
         if (evalCase.local?.savedPlaces) expect(measurement.firstUsefulMs).toBe(0);
       },
       LIVE_API ? LIVE_TIMEOUT_MS + 5_000 : undefined,
@@ -450,13 +529,13 @@ describe(`search query set (${LIVE_API ? `live: ${LIVE_API}` : "recorded fixture
         }),
       { wrapper: createQueryWrapper(), initialProps: "coffee" },
     );
-    expect(signals).toHaveLength(4);
+    expect(signals).toHaveLength(1);
     expect(signals.every((signal) => !signal.aborted)).toBe(true);
     rerender("coffees");
-    expect(signals).toHaveLength(4);
+    expect(signals).toHaveLength(1);
     expect(signals.every((signal) => signal.aborted)).toBe(true);
     await act(async () => vi.advanceTimersByTimeAsync(160));
-    expect(signals).toHaveLength(8);
+    expect(signals).toHaveLength(2);
     unmount();
     expect(signals.every((signal) => signal.aborted)).toBe(true);
   });

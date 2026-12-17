@@ -47,6 +47,7 @@ function makeReply(): FakeReply {
 function makeRouteCtx(): HostIntegrationContext & { routes: Map<string, RouteHandler> } {
   const routes = new Map<string, RouteHandler>();
   const ctx = {
+    registerSearchSuggestionProvider() {},
     registerRoute(_method: string, path: string, handler: RouteHandler) {
       routes.set(path, handler);
     },

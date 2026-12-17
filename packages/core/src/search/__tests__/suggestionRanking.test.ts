@@ -1,8 +1,15 @@
 import { assert, describe, expect, it } from "vitest";
 import { CATEGORY_DEFINITIONS } from "../../types/category";
 import type { AutocompleteResult } from "../../types/geocoding";
-import { CONFIDENT_TEXT_SCORE, textMatchScore } from "../searchSuggestion";
 import {
+  CONFIDENT_TEXT_SCORE,
+  mergeAutocompleteSuggestions,
+  type SuggestionScoreContext,
+  textMatchScore,
+} from "../searchSuggestion";
+import {
+  type AutocompleteCandidates,
+  type AutocompleteRowLimits,
   brandSuggestionRows,
   enterAction,
   matchCategorySuggestions,
@@ -11,6 +18,23 @@ import {
   rankAutocompleteRows,
 } from "../suggestionRanking";
 import distinctBusinesses from "./fixtures/distinct-businesses.json";
+
+function rankWithProviders(
+  {
+    places = [],
+    brands = [],
+    presets = [],
+    ...local
+  }: AutocompleteCandidates & { brands?: AutocompleteResult[]; presets?: AutocompleteResult[] },
+  context: SuggestionScoreContext,
+  limits?: AutocompleteRowLimits,
+) {
+  return rankAutocompleteRows(
+    { ...local, places: mergeAutocompleteSuggestions([...places, ...brands, ...presets], context) },
+    context,
+    limits,
+  );
+}
 
 const BERLIN: [number, number] = [13.405, 52.52];
 
@@ -41,6 +65,12 @@ const cafes: AutocompleteResult = {
 };
 
 describe("rankAutocompleteRows", () => {
+  it("preserves remote order and identity, even for adjacent namesakes", () => {
+    const remote = [place("remote", "Square", [13.414, 52.52]), place("local", "Square", BERLIN)];
+    expect(
+      rankAutocompleteRows({ places: remote }, { query: "square", proximity: BERLIN }),
+    ).toEqual(remote);
+  });
   it.each([
     "railway station",
     "railway halt",
@@ -69,7 +99,7 @@ describe("rankAutocompleteRows", () => {
         [6.6847, 51.2044],
         [6.684, 51.207],
       ] as [number, number][]) {
-        const rows = rankAutocompleteRows(
+        const rows = rankWithProviders(
           { places: [signal, station] },
           { query: "Hauptbahnhof Neuss", proximity, zoom: 14 },
         );
@@ -88,7 +118,7 @@ describe("rankAutocompleteRows", () => {
         rawCategory: amenity.toLowerCase(),
       });
       expect(
-        rankAutocompleteRows(
+        rankWithProviders(
           { places: [requested, station] },
           { query: `${amenity} Neuss Hbf`, proximity: [6.6847, 51.2044], zoom: 14 },
         )[0]?.id,
@@ -101,7 +131,7 @@ describe("rankAutocompleteRows", () => {
     ["Kentucky", "open"],
     ["Fried", "search"],
   ])("uses the full brand alias without inflating %s confidence", (query, action) => {
-    const rows = rankAutocompleteRows(
+    const rows = rankWithProviders(
       {
         brands: brandSuggestionRows(
           [
@@ -128,7 +158,7 @@ describe("rankAutocompleteRows", () => {
   it.each(["frozen dessert", "frozen", "rozen"])(
     "keeps a preset term visible with weak %s confidence",
     (query) => {
-      const rows = rankAutocompleteRows(
+      const rows = rankWithProviders(
         {
           presets: presetSuggestionRows(
             [
@@ -183,7 +213,7 @@ describe("rankAutocompleteRows", () => {
     expect(enterAction([row], { query: "rozen" })).toEqual({ kind: "search", weak: true });
   });
   it("orders the coffee search from Berlin: category, nearby cafés, then capped chains", () => {
-    const rows = rankAutocompleteRows(
+    const rows = rankWithProviders(
       {
         categories: [cafes],
         presets: [
@@ -235,7 +265,7 @@ describe("rankAutocompleteRows", () => {
     const places = Array.from({ length: 20 }, (_, i) =>
       place(`p${i}`, `Rewe ${i}`, [13.4 + i / 100, 52.52]),
     );
-    const rows = rankAutocompleteRows(
+    const rows = rankWithProviders(
       { saved: [saved], places },
       { query: "rewe", proximity: BERLIN },
       { total: 5, categories: 2, brands: 2, recents: 2 },
@@ -246,7 +276,7 @@ describe("rankAutocompleteRows", () => {
   });
 
   it("drops a preset that repeats a built-in category and shortcuts that only contain the text", () => {
-    const rows = rankAutocompleteRows(
+    const rows = rankWithProviders(
       {
         categories: [cafes],
         presets: [preset("amenity/cafe", "Cafe")],
@@ -258,7 +288,7 @@ describe("rankAutocompleteRows", () => {
   });
 
   it("deduplicates the same place reported by two sources", () => {
-    const rows = rankAutocompleteRows(
+    const rows = rankWithProviders(
       {
         places: [
           place("geo", "Alexanderplatz", [13.4133, 52.5219]),
@@ -271,7 +301,7 @@ describe("rankAutocompleteRows", () => {
   });
 
   it("preserves both controlled nearby branches with their original identity and address", () => {
-    const rows = rankAutocompleteRows(
+    const rows = rankWithProviders(
       { places: distinctBusinesses as AutocompleteResult[] },
       { query: "REWE", proximity: [13.4, 52.52], zoom: 15 },
     );
@@ -373,7 +403,7 @@ describe("enterAction", () => {
     rawCategory: string,
   ): AutocompleteResult => ({ id, label, coordinates, type: "region", rawCategory });
   const decide = (places: AutocompleteResult[], context: ReturnType<typeof at>, extra = {}) =>
-    enterAction(rankAutocompleteRows({ places, ...extra }, context), context);
+    enterAction(rankWithProviders({ places, ...extra }, context), context);
 
   it("opens a place the text names, counting a square and its station as one", () => {
     const action = decide(
@@ -529,7 +559,7 @@ describe("enterAction", () => {
 
   it("opens a category or other shortcut the text names", () => {
     const context = at("coffee");
-    expect(enterAction(rankAutocompleteRows({ categories: [cafes] }, context), context)).toEqual({
+    expect(enterAction(rankWithProviders({ categories: [cafes] }, context), context)).toEqual({
       kind: "open",
       row: cafes,
     });

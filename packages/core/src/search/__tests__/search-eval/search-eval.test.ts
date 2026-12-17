@@ -1,27 +1,18 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import type { BrandSuggestResponse } from "../../../types/brand";
 import { CATEGORY_DEFINITIONS } from "../../../types/category";
 import type { AutocompleteResult } from "../../../types/geocoding";
-import type { ChipTranslation, PresetMatch } from "../../../types/presetMatch";
+import type { ChipTranslation } from "../../../types/presetMatch";
 import {
-  brandSuggestionRows,
   type EnterAction,
   enterAction,
   type IntegrationSearchCategory,
   matchCategorySuggestions,
-  presetSuggestionRows,
   rankAutocompleteRows,
 } from "../../suggestionRanking";
 import { EVAL_CASES, type EvalCase } from "./cases";
+import { type CaseFixture, recordedSuggestions } from "./fixture";
 import { expectationsHold, matchesExpectation, rankOf } from "./score";
-
-interface CaseFixture {
-  autocomplete: AutocompleteResult[];
-  aggregate: AutocompleteResult[];
-  brands: BrandSuggestResponse["matches"];
-  presets: PresetMatch[];
-}
 
 interface SharedFixture {
   chipTranslations: Record<string, Record<string, ChipTranslation>>;
@@ -46,9 +37,7 @@ function rankCase(evalCase: EvalCase): AutocompleteResult[] {
         chipTranslations: shared.chipTranslations[evalCase.lang],
         sublabel: "",
       }),
-      presets: presetSuggestionRows(fixture.presets, ""),
-      brands: brandSuggestionRows(fixture.brands, ""),
-      places: [...fixture.aggregate, ...fixture.autocomplete],
+      places: recordedSuggestions(fixture, evalCase),
     },
     { query: evalCase.query, proximity: evalCase.center, zoom: evalCase.zoom },
   );

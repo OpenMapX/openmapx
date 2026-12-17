@@ -8,13 +8,16 @@ import { useSearchSuggestions } from "./useSearchSuggestions";
 describe("useSearchSuggestions", () => {
   beforeEach(() => vi.restoreAllMocks());
 
-  it("sends locale and rounded map proximity", async () => {
+  it("sends locale, country, rounded map proximity and floored zoom", async () => {
     const response = { suggestions: [], attributions: [], partial: false };
     const get = vi.spyOn(apiClient, "get").mockResolvedValue(response as never);
 
-    const { result } = renderHook(() => useSearchSuggestions("UNCC", "en", [-80.734, 35.307], 8), {
-      wrapper: createQueryWrapper(),
-    });
+    const { result } = renderHook(
+      () => useSearchSuggestions("UNCC", "en", [-80.734, 35.307], 8, 12.8, "us"),
+      {
+        wrapper: createQueryWrapper(),
+      },
+    );
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(get).toHaveBeenCalledWith(
@@ -25,6 +28,8 @@ describe("useSearchSuggestions", () => {
         lng: "-80.73",
         lat: "35.31",
         limit: "8",
+        zoom: "12",
+        country: "us",
       },
       expect.objectContaining({ signal: expect.anything(), timeoutMs: 8_000 }),
     );

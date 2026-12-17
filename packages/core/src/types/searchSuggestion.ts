@@ -37,17 +37,22 @@ export interface SearchSuggestionQuery {
   query: string;
   lang: string;
   proximity?: LngLat;
+  zoom?: number;
+  /** Known viewport country for brand ranking. */
+  country?: string;
   limit: number;
 }
 
 export interface SearchSuggestionProviderResult {
   suggestions: SearchSuggestion[];
   attributions: Attribution[];
+  /** Geocoder and catalog rows without specialist match or coordinate requirements. */
+  autocomplete?: AutocompleteResult[];
   freshnessSeconds: number;
 }
 
 export interface SearchSuggestionsResponse {
-  suggestions: SearchSuggestion[];
+  suggestions: AutocompleteResult[];
   attributions: Attribution[];
   partial: boolean;
 }

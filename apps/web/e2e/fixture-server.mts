@@ -329,8 +329,14 @@ const routes: Record<string, Route> = {
   "/api/integrations/poi-search/search": () => json({ results: [], partial: false }),
   "/api/integrations/poi-search/preset-suggest": () => json({ matches: [] }),
   "/api/integrations/poi-search/brand-suggest": () => json({ matches: [] }),
-  "/api/integrations/search-suggestions/search": () =>
-    json({ suggestions: [], attributions: [], partial: false }),
+  "/api/integrations/search-suggestions/search": (url) =>
+    json({
+      suggestions: (url.searchParams.get("q") ?? "").toLowerCase().startsWith("fixture")
+        ? [{ ...FIXTURE_PLACE, sublabel: "Testport" }]
+        : [],
+      attributions: [],
+      partial: false,
+    }),
   "/api/map-config": () =>
     json({
       hostedBasemapProvider: "auto",
