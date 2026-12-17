@@ -155,6 +155,15 @@ describe("direct MBTiles to PMTiles area extraction", () => {
       } finally {
         local.close();
       }
+      const subset = join(root, "subset.pmtiles");
+      await extractPmtilesPackage({
+        sourcePmtilesPath: output,
+        destinationPath: subset,
+        request: request(),
+      });
+      expect(await readPmtilesTile(subset, 1, 1, 0)).toEqual(Buffer.from("inside-north"));
+      expect(await readPmtilesTile(subset, 1, 1, 1)).toEqual(Buffer.from("inside-south"));
+      expect(await readPmtilesTile(subset, 1, 0, 1)).toBeUndefined();
       expect(result.minZoom).toBe(1);
       expect(result.maxZoom).toBe(1);
       expect(result.bounds).toEqual(source.sourceBounds);

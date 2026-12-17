@@ -27,11 +27,13 @@ const TILE_COMPRESSION_NONE = 1;
 const TILE_COMPRESSION_GZIP = 2;
 const TILE_TYPE_MVT = 1;
 
-export interface PmtilesPackageOptions {
-  sourceMbtilesPath: string;
+export type PmtilesPackageOptions = (
+  | { sourceMbtilesPath: string; sourcePmtilesPath?: never }
+  | { sourcePmtilesPath: string; sourceMbtilesPath?: never }
+) & {
   destinationPath: string;
   request: CanonicalOfflinePackageRequest;
-}
+};
 
 export interface PmtilesPackageMetadata {
   byteLength: number;
@@ -507,10 +509,26 @@ export async function validatePmtilesPackage(
   return metadata;
 }
 
+// Feed the same TMS rows into the bounded offline archive writer as SQLite.
+function* pmRows(
+  source: ReturnType<typeof openLocalPmtiles>,
+  zoom: number,
+  xMin: number,
+  xMax: number,
+  yMin: number,
+  yMax: number,
+) {
+  for (let x = xMin; x <= xMax; x++)
+    for (let y = yMin; y <= yMax; y++) {
+      const data = source.readCompressed(zoom, x, y);
+      if (data) yield { tile_column: x, tile_row: 2 ** zoom - 1 - y, tile_data: data };
+    }
+}
+
 export async function extractPmtilesPackage(
   options: PmtilesPackageOptions,
 ): Promise<PmtilesPackageMetadata> {
-  if (!existsSync(options.sourceMbtilesPath)) {
+  if (options.sourceMbtilesPath !== undefined && !existsSync(options.sourceMbtilesPath)) {
     throw new Error(`MBTiles source does not exist: ${options.sourceMbtilesPath}`);
   }
   const temporaryPath = `${options.destinationPath}.part-${randomUUID()}`;
@@ -519,14 +537,23 @@ export async function extractPmtilesPackage(
   if (existsSync(options.destinationPath)) {
     throw new Error(`PMTiles destination already exists: ${options.destinationPath}`);
   }
-  const sourceBytesRead = statSync(options.sourceMbtilesPath).size;
+  let pm: ReturnType<typeof openLocalPmtiles> | undefined;
   let db: DatabaseSync | undefined;
   let tileSpoolFd: number | undefined;
   let archiveFd: number | undefined;
   try {
-    db = new DatabaseSync(options.sourceMbtilesPath, { readOnly: true });
-    const metadata = readMbtilesMetadata(db);
-    const tileRows = db.prepare(
+    let metadata: Map<string, string>;
+    if (options.sourcePmtilesPath !== undefined) {
+      pm = openLocalPmtiles(options.sourcePmtilesPath);
+      metadata = new Map([
+        ["json", JSON.stringify({ vector_layers: pm.metadata.vector_layers })],
+        ["compression", pm.header.tileCompression === 2 ? "gzip" : "none"],
+      ]);
+    } else {
+      db = new DatabaseSync(options.sourceMbtilesPath, { readOnly: true });
+      metadata = readMbtilesMetadata(db);
+    }
+    const tileRows = db?.prepare(
       `SELECT zoom_level, tile_column, tile_row, tile_data
          FROM tiles
          WHERE zoom_level BETWEEN ? AND ?
@@ -549,7 +576,11 @@ export async function extractPmtilesPackage(
       const yMax = latToTileY(options.request.effective.bbox.south, zoom);
       const tmsMin = tileCount - 1 - yMax;
       const tmsMax = tileCount - 1 - yMin;
-      const rows = tileRows.iterate(zoom, zoom, xMin, xMax, tmsMin, tmsMax) as Iterable<{
+      const rows = (
+        pm
+          ? pmRows(pm, zoom, xMin, xMax, yMin, yMax)
+          : tileRows?.iterate(zoom, zoom, xMin, xMax, tmsMin, tmsMax)
+      ) as Iterable<{
         tile_column: number;
         tile_row: number;
         tile_data: Uint8Array;
@@ -635,7 +666,7 @@ export async function extractPmtilesPackage(
     return {
       ...inspected,
       attribution: options.request.source.attribution,
-      sourceBytesRead,
+      sourceBytesRead: pm?.bytesRead ?? statSync(options.sourceMbtilesPath ?? "").size,
       destinationBytesWritten: inspected.byteLength,
       temporaryBytesPeak: inspected.byteLength + tileSpoolBytes,
     };
@@ -646,6 +677,7 @@ export async function extractPmtilesPackage(
     rmSync(tileSpoolPath, { force: true });
     throw error;
   } finally {
+    pm?.close();
     db?.close();
   }
 }

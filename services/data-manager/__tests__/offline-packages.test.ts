@@ -160,6 +160,15 @@ describe("offline package source catalog", () => {
     expect(existsSync(join(dataDir, "tile-mbtiles", "tiles.pmtiles"))).toBe(false);
   });
 
+  it("does not export an old regional archive when the managed world map is missing", () => {
+    const dataDir = createDataDir();
+    vi.stubEnv("TILESERVER_BASEMAP", "openfreemap");
+    try {
+      expect(() => getOpenMapxPackageSource(dataDir)).toThrow(OfflinePackageSourceError);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
   it("returns a typed unavailable error when the source is missing", () => {
     const dataDir = mkdtempSync(join(tmpdir(), "openmapx-offline-missing-"));
     roots.push(dataDir);
