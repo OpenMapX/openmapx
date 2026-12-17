@@ -13,7 +13,7 @@ import { reconcileExtensionState } from "./extension-compatibility";
 import { criticalAdvisoryFor, mergeCriticalAdvisories } from "./extension-critical-advisory";
 import { readExtensionPolicy } from "./extension-policy";
 import { advisoryKey, advisoryText, readRevocations } from "./extension-revocations";
-import { activeExtensionJobIds, serializeExtensionChecks } from "./extension-state";
+import { changingExtensionIds, serializeExtensionChecks } from "./extension-state";
 import { listInstalledExtensions } from "./extension-store";
 import { registerPeriodicTask } from "./scheduler";
 
@@ -94,19 +94,16 @@ function guidanceText(state: "running" | "disabled" | "pending", bounded: boolea
  * extension itself.
  */
 export async function enforceRevocations(
-  options: { only?: string; maxAgeMs?: number; exceptJobId?: string } = {},
+  options: { only?: string; maxAgeMs?: number } = {},
 ): Promise<{ flagged: string[]; cleared: string[] }> {
-  const { only, maxAgeMs = Number.POSITIVE_INFINITY, exceptJobId } = options;
+  const { only, maxAgeMs = Number.POSITIVE_INFINITY } = options;
   return serializeExtensionChecks(async () => {
     const result = { flagged: [] as string[], cleared: [] as string[] };
     const { document, unverified } = await readRevocations({ maxAgeMs });
     if (unverified) return result;
     const removed = new Map(document.removed);
     const kill = { critical: mergeCriticalAdvisories(document.critical) };
-    const removing = await activeExtensionJobIds({
-      types: ["extension.remove"],
-      ...(exceptJobId === undefined ? {} : { exceptJobId }),
-    });
+    const removing = changingExtensionIds("remove");
     for (const extension of await listInstalledExtensions()) {
       const { id, name } = extension;
       if (only !== undefined && id !== only) continue;

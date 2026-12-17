@@ -120,7 +120,6 @@ describe("integration store", () => {
     const source = await artifact(f, "weather-radar", { strings: { en: '{"title":"Radar"}' } });
     const published = await f.store.publish(
       {
-        kind: "catalogIntegration.publish",
         integrationId: "weather-radar",
         source: { kind: "artifact", url: source.url, sha256: source.sha256 },
         extensionId: "radar-bundle",
@@ -141,7 +140,6 @@ describe("integration store", () => {
     expect(loads(f)).toEqual(["weather-radar"]);
 
     await f.store.settle({
-      kind: "catalogIntegration.settle",
       integrationId: "weather-radar",
       transactionId: published.transactionId,
       outcome: "commit",
@@ -163,7 +161,6 @@ describe("integration store", () => {
     await expect(
       f.store.publish(
         {
-          kind: "catalogIntegration.publish",
           integrationId: "weather-radar",
           source: { kind: "artifact", url, sha256: "a".repeat(64) },
         },
@@ -184,7 +181,6 @@ describe("integration store", () => {
 
     await f.store.publish(
       {
-        kind: "catalogIntegration.publish",
         integrationId: "weather-radar",
         source: { kind: "artifact", url: noncanonical, sha256: source.sha256 },
       },
@@ -204,11 +200,7 @@ describe("integration store", () => {
     const scratch = join(f.root, "scratch");
     mkdirSync(scratch, { mode: 0o700 });
     const source = await artifact(f, "intg-demo");
-    const result = await f.store.inspect(
-      { kind: "catalogIntegration.inspect", source },
-      signal,
-      scratch,
-    );
+    const result = await f.store.inspect({ source }, signal, scratch);
     expect(result).toMatchObject({ valid: true, integrationId: "intg-demo" });
     expect(readdirSync(scratch)).toEqual([]);
     expect(readdirSync(join(f.root, "infra", "docker", "state", "ops-agent"))).toEqual([]);
@@ -222,7 +214,6 @@ describe("integration store", () => {
 
     const result = await f.store.inspect(
       {
-        kind: "catalogIntegration.inspect",
         source: {
           kind: "artifact",
           url: "https://artifacts.example.test/archive.tgz",
@@ -246,7 +237,6 @@ describe("integration store", () => {
     const publish = (source: typeof first) =>
       f.store.publish(
         {
-          kind: "catalogIntegration.publish",
           integrationId: "weather-radar",
           source: { kind: "artifact", url: source.url, sha256: source.sha256 },
           extensionId: "radar-bundle",
@@ -255,7 +245,6 @@ describe("integration store", () => {
       );
     const installedFirst = await publish(first);
     await f.store.settle({
-      kind: "catalogIntegration.settle",
       integrationId: "weather-radar",
       transactionId: installedFirst.transactionId,
       outcome: "commit",
@@ -268,7 +257,6 @@ describe("integration store", () => {
     await expect(publish(first)).rejects.toThrow();
 
     await f.store.settle({
-      kind: "catalogIntegration.settle",
       integrationId: "weather-radar",
       transactionId: update.transactionId,
       outcome: "rollback",
@@ -292,7 +280,6 @@ describe("integration store", () => {
     const publish = async (region: string) =>
       f.store.publish(
         {
-          kind: "catalogIntegration.publish",
           integrationId: "weather-radar",
           source: await artifact(f, "weather-radar", { region }),
         },
@@ -330,10 +317,7 @@ describe("integration store", () => {
     const second = await artifact(f, "weather-radar", { region: "us" });
     for (const source of [first, second]) {
       // The launcher receives neither reply and never sends a settlement.
-      await f.store.publish(
-        { kind: "catalogIntegration.publish", integrationId: "weather-radar", source },
-        signal,
-      );
+      await f.store.publish({ integrationId: "weather-radar", source }, signal);
       expect(record(f, "weather-radar")).toMatchObject({
         extensionId: null,
         pending: null,
@@ -346,9 +330,9 @@ describe("integration store", () => {
         readdirSync(join(f.root, "infra", "docker", "state", "ops-agent", "custom-integrations")),
       ).toEqual(["weather-radar"]);
     }
-    await expect(
-      f.store.remove({ kind: "catalogIntegration.remove", integrationId: "weather-radar" }),
-    ).resolves.toMatchObject({ removed: true });
+    await expect(f.store.remove({ integrationId: "weather-radar" })).resolves.toMatchObject({
+      removed: true,
+    });
   });
 
   it("removes a fresh install on rollback, leaving no record", async () => {
@@ -356,7 +340,6 @@ describe("integration store", () => {
     const source = await artifact(f, "weather-radar");
     const published = await f.store.publish(
       {
-        kind: "catalogIntegration.publish",
         extensionId: "radar-bundle",
         integrationId: "weather-radar",
         source,
@@ -364,7 +347,6 @@ describe("integration store", () => {
       signal,
     );
     await f.store.settle({
-      kind: "catalogIntegration.settle",
       integrationId: "weather-radar",
       transactionId: published.transactionId,
       outcome: "rollback",
@@ -391,7 +373,6 @@ describe("integration store", () => {
     const publish = (overrides: Record<string, unknown>) =>
       f.store.publish(
         {
-          kind: "catalogIntegration.publish",
           integrationId: "weather-radar",
           source: { kind: "artifact", url: source.url, sha256: source.sha256 },
           ...overrides,
@@ -447,7 +428,6 @@ describe("integration store", () => {
     await expect(
       f.store.publish(
         {
-          kind: "catalogIntegration.publish",
           integrationId: "weather-radar",
           source: { kind: "artifact", url, sha256: sha256(bytes) },
         } as Parameters<IntegrationStore["publish"]>[0],
@@ -572,7 +552,6 @@ describe("integration store", () => {
     f.artifacts.set(url, path);
     const published = await f.store.publish(
       {
-        kind: "catalogIntegration.publish",
         integrationId: "weather-radar",
         source: { kind: "artifact", url, sha256: sha256(bytes) },
       },
@@ -599,7 +578,6 @@ describe("integration store", () => {
     const publish = (extensionId?: string) =>
       f.store.publish(
         {
-          kind: "catalogIntegration.publish",
           integrationId: "weather-radar",
           source,
           ...(extensionId ? { extensionId } : {}),
@@ -608,7 +586,6 @@ describe("integration store", () => {
       );
     const settle = (transactionId: string) =>
       f.store.settle({
-        kind: "catalogIntegration.settle",
         integrationId: "weather-radar",
         transactionId,
         outcome: "commit",
@@ -618,13 +595,11 @@ describe("integration store", () => {
     await expect(publish()).rejects.toThrow("another owner");
     await expect(
       f.store.remove({
-        kind: "catalogIntegration.remove",
         integrationId: "weather-radar",
         extensionId: "another-bundle",
       }),
     ).rejects.toThrow("another owner");
     await f.store.remove({
-      kind: "catalogIntegration.remove",
       integrationId: "weather-radar",
       extensionId: "radar-bundle",
     });
@@ -673,7 +648,6 @@ describe("integration store", () => {
     copyFileSync(source.path, join(uploads, `${source.sha256}.tar.gz`));
     await f.store.publish(
       {
-        kind: "catalogIntegration.publish",
         integrationId: "weather-radar",
         source: { kind: "upload", sha256: source.sha256 },
       },
@@ -682,10 +656,7 @@ describe("integration store", () => {
     expect(f.downloads).toEqual([]);
     expect(record(f, "weather-radar")?.source).toEqual({ kind: "upload", sha256: source.sha256 });
     await expect(
-      f.store.inspect(
-        { kind: "catalogIntegration.inspect", source: { kind: "upload", sha256: "f".repeat(64) } },
-        signal,
-      ),
+      f.store.inspect({ source: { kind: "upload", sha256: "f".repeat(64) } }, signal),
     ).resolves.toMatchObject({ valid: false, problems: [expect.stringContaining("No uploaded")] });
   });
 
@@ -693,10 +664,7 @@ describe("integration store", () => {
     const f = fixture();
     const id = "weather-radar";
     const source = await artifact(f, id);
-    await f.store.publish(
-      { kind: "catalogIntegration.publish", integrationId: id, source },
-      signal,
-    );
+    await f.store.publish({ integrationId: id, source }, signal);
     const infraDir = join(f.root, "infra", "docker");
     const custom = services.agentStatePaths(infraDir).customIntegrations;
     const directory = join(custom, id);
@@ -720,10 +688,7 @@ describe("integration store", () => {
   it("reports a changed manifest and unrecorded directories", async () => {
     const f = fixture();
     const source = await artifact(f, "weather-radar");
-    await f.store.publish(
-      { kind: "catalogIntegration.publish", integrationId: "weather-radar", source },
-      signal,
-    );
+    await f.store.publish({ integrationId: "weather-radar", source }, signal);
     writeFileSync(
       join(
         f.root,
@@ -754,7 +719,6 @@ describe("integration store", () => {
     const second = await artifact(f, "weather-radar", { region: "us" });
     const published = await f.store.publish(
       {
-        kind: "catalogIntegration.publish",
         extensionId: "radar-bundle",
         integrationId: "weather-radar",
         source: first,
@@ -762,7 +726,6 @@ describe("integration store", () => {
       signal,
     );
     await f.store.settle({
-      kind: "catalogIntegration.settle",
       integrationId: "weather-radar",
       transactionId: published.transactionId,
       outcome: "commit",
@@ -770,7 +733,6 @@ describe("integration store", () => {
     // Interrupted after the new copy was moved in, before the record said so.
     const update = await f.store.publish(
       {
-        kind: "catalogIntegration.publish",
         extensionId: "radar-bundle",
         integrationId: "weather-radar",
         source: second,
@@ -824,10 +786,7 @@ describe("integration store", () => {
   });
 
   const publish = (f: Fixture, id: string, source: ReturnType<typeof artifactWithPaths>) =>
-    f.store.publish(
-      { kind: "catalogIntegration.publish", integrationId: id, source, extensionId: "bundle" },
-      signal,
-    );
+    f.store.publish({ integrationId: id, source, extensionId: "bundle" }, signal);
   // Outside `assets/`, whose own file limit is lower than the store's.
   const files = (count: number) => Array.from({ length: count }, (_, i) => `static/f${i}.bin`);
   /** These tests count files and bytes; flushing each extracted file to disk only slows them. */

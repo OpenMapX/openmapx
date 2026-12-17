@@ -11,7 +11,6 @@ import { AdminJobFailure } from "../admin-job-failure";
 import { resumeAdminJobObservation } from "../admin-job-ops";
 import { readProjection } from "../admin-job-projection";
 import { claimAdminJob, hasUnsettledManagedOperation, jobOwnership } from "../admin-job-state";
-import { coordinatorLifecycleOperationKey } from "../coordinator-lifecycle";
 import { jobEventBus } from "../job-events";
 import { OpsObservationPending } from "../ops-client";
 
@@ -155,10 +154,10 @@ it("merges AdminJobFailure evidence into DB/SSE without publishing the runner's 
   };
   const events: unknown[] = [];
   const unsubscribe = jobEventBus.subscribe(jobId, ({ event }) => events.push(event));
-  jobRunner.register("integration.reload", async () => {
+  jobRunner.register("data.operation.run", async () => {
     throw new AdminJobFailure("Build failed", await Promise.resolve(result));
   });
-  await run("integration.reload", { phase: "build" });
+  await run("data.operation.run", { phase: "build" });
   unsubscribe();
   expect(store.writes.at(-1)?.values).toMatchObject({
     status: "failed",
@@ -184,14 +183,14 @@ it("publishes unknown observation without a terminal event and retains the origi
     operationKey: "opk1_abcdefghijklmnop",
     operationId: "job1_abcdefghijklmnop",
   };
-  jobRunner.register("service.apply", async () => {
+  jobRunner.register("data.operation.run", async () => {
     throw new OpsObservationPending(identity, "transport");
   });
   const events: Array<{ status?: string }> = [];
   const stop = jobEventBus.subscribe(jobId, ({ event }) => {
     if (event.type === "status") events.push(event);
   });
-  await run("service.apply", { receipt: identity });
+  await run("data.operation.run", { receipt: identity });
   stop();
   const patch = new PgDialect().sqlToQuery(store.writes.at(-1)?.values.result as SQL);
   expect(firstJsonParam(patch)).toMatchObject({
@@ -205,12 +204,12 @@ it("publishes unknown observation without a terminal event and retains the origi
 
 it("does not announce an old owner's completion when PostgreSQL rejects its CAS", async () => {
   store.accept = false;
-  jobRunner.register("service.apply", async () => ({ completed: true }));
+  jobRunner.register("data.operation.run", async () => ({ completed: true }));
   const events: Array<{ status?: string }> = [];
   const stop = jobEventBus.subscribe(jobId, ({ event }) => {
     if (event.type === "status") events.push(event);
   });
-  await run("service.apply");
+  await run("data.operation.run");
   stop();
   expect(events.some((event) => event.status === "succeeded")).toBe(false);
   const patches = store.writes.map((write) =>
@@ -240,12 +239,12 @@ it("does not announce an old owner's completion when PostgreSQL rejects its CAS"
 it("rejects stale checkpoint writes before another child can be admitted", async () => {
   store.accept = false;
   const effect = vi.fn();
-  jobRunner.register("integration.reload", async (ctx) => {
+  jobRunner.register("data.operation.run", async (ctx) => {
     await ctx.checkpoint({ execution: { owner: "forged", version: 999 }, prepared: true });
     effect();
     return {};
   });
-  await run("integration.reload");
+  await run("data.operation.run");
   expect(effect).not.toHaveBeenCalled();
   // A handler's checkpoint writes its result and its own state; the claim is the runner's.
   const own = new PgDialect().sqlToQuery(store.writes[0]?.values.protocol as SQL);
@@ -278,7 +277,7 @@ it("changes owner and version together while retaining the complete result in Po
 it("refuses a child reservation that does not carry its operations", async () => {
   const key = "opk1_abcdefghijklmnop";
   const effect = vi.fn();
-  jobRunner.register("integration.reload", async (ctx) => {
+  jobRunner.register("data.operation.run", async (ctx) => {
     await ctx.checkpoint(
       { _parentExecution: { operationKey: "opk1_parentidentity1234" } },
       undefined,
@@ -287,39 +286,9 @@ it("refuses a child reservation that does not carry its operations", async () =>
     effect();
     return {};
   });
-  await run("integration.reload");
+  await run("data.operation.run");
   expect(effect).not.toHaveBeenCalled();
 });
-
-it.each([false, true])(
-  "reruns the handler of a reclaimed queued job that carries a configuration candidate (%s)",
-  async (carried) => {
-    const handler = vi.fn(async () => ({ continued: true }));
-    jobRunner.register("service.apply", handler);
-    const protocol = {
-      execution,
-      ...(carried
-        ? {
-            candidate: {
-              phase: "rows_saved",
-              operationKey: coordinatorLifecycleOperationKey(jobId),
-            },
-          }
-        : {}),
-    };
-    store.rows = [{ id: jobId, status: "running", result: {}, protocol }];
-    await (jobRunner as unknown as { executeJob(...args: unknown[]): Promise<void> }).executeJob(
-      jobId,
-      "service.apply",
-      { service: "data-manager" },
-      {},
-      protocol,
-      new AbortController().signal,
-      true,
-    );
-    expect(handler).toHaveBeenCalledTimes(carried ? 1 : 0);
-  },
-);
 
 it("a database error at pump time backs off and does not exit the process", async () => {
   vi.useFakeTimers();
@@ -420,7 +389,7 @@ it("settles a failed job whose non-terminal operation-ID entry reaches terminal 
   };
   store.txRow = {
     status: "running",
-    type: "extension.enable",
+    type: "data.operation.run",
     result: {},
     protocol: structuredClone(initialProtocol),
   };
@@ -456,7 +425,7 @@ it("settles a failed job whose non-terminal operation-ID entry reaches terminal 
   const stop = jobEventBus.subscribe(jobId, ({ event }) => {
     if (event.type === "status") events.push(event);
   });
-  jobRunner.register("extension.enable", async () => {
+  jobRunner.register("data.operation.run", async () => {
     throw new AdminJobFailure("Enable failed after diagnostics", {
       failedStep: "start",
       rollback: { outcome: "completed" },
@@ -465,7 +434,7 @@ it("settles a failed job whose non-terminal operation-ID entry reaches terminal 
   try {
     await (jobRunner as unknown as { executeJob(...args: unknown[]): Promise<void> }).executeJob(
       jobId,
-      "extension.enable",
+      "data.operation.run",
       { id: "demo-ext" },
       {},
       structuredClone(initialProtocol),
@@ -503,12 +472,13 @@ it("closes an expired never-admitted entry and settles a failed job without reco
       truncated: false,
       operations: {
         [operationKey]: {
-          kind: "service.start",
+          kind: "service.logs.follow",
           operationKey,
           operation: {
-            kind: "service.start",
+            kind: "service.logs.follow",
             serviceId: "svc-one",
-            expectedConfigurationRevisionId: `cfg1_${"r".repeat(43)}`,
+            tail: 1,
+            maxDurationSeconds: 30,
           },
           phase: "admitting",
           outcome: "unknown",
@@ -523,7 +493,7 @@ it("closes an expired never-admitted entry and settles a failed job without reco
   };
   store.txRow = {
     status: "running",
-    type: "extension.enable",
+    type: "data.operation.run",
     result: {},
     protocol: structuredClone(initialProtocol),
   };
@@ -541,7 +511,7 @@ it("closes an expired never-admitted entry and settles a failed job without reco
   const stop = jobEventBus.subscribe(jobId, ({ event }) => {
     if (event.type === "status") events.push(event);
   });
-  jobRunner.register("extension.enable", async () => {
+  jobRunner.register("data.operation.run", async () => {
     throw new AdminJobFailure('Install failed at step "start"', {
       failedStep: "start",
       rollback: { outcome: "completed" },
@@ -552,7 +522,7 @@ it("closes an expired never-admitted entry and settles a failed job without reco
       jobRunner as unknown as { executeJob(...args: unknown[]): Promise<void> }
     ).executeJob(
       jobId,
-      "extension.enable",
+      "data.operation.run",
       { id: "demo-ext" },
       {},
       structuredClone(initialProtocol),
@@ -594,12 +564,13 @@ it("leaves an unexpired never-admitted entry for reconciliation after a read-onl
       truncated: false,
       operations: {
         [operationKey]: {
-          kind: "service.start",
+          kind: "service.logs.follow",
           operationKey,
           operation: {
-            kind: "service.start",
+            kind: "service.logs.follow",
             serviceId: "svc-one",
-            expectedConfigurationRevisionId: `cfg1_${"r".repeat(43)}`,
+            tail: 1,
+            maxDurationSeconds: 30,
           },
           phase: "admitting",
           outcome: "unknown",
@@ -614,7 +585,7 @@ it("leaves an unexpired never-admitted entry for reconciliation after a read-onl
   };
   store.txRow = {
     status: "running",
-    type: "extension.enable",
+    type: "data.operation.run",
     result: {},
     protocol: structuredClone(initialProtocol),
   };
@@ -627,7 +598,7 @@ it("leaves an unexpired never-admitted entry for reconciliation after a read-onl
     events: vi.fn(),
     status: vi.fn(),
   };
-  jobRunner.register("extension.enable", async () => {
+  jobRunner.register("data.operation.run", async () => {
     throw new AdminJobFailure('Install failed at step "start"', {
       failedStep: "start",
       rollback: { outcome: "completed" },
@@ -635,7 +606,7 @@ it("leaves an unexpired never-admitted entry for reconciliation after a read-onl
   });
   await (jobRunner as unknown as { executeJob(...args: unknown[]): Promise<void> }).executeJob(
     jobId,
-    "extension.enable",
+    "data.operation.run",
     { id: "demo-ext" },
     {},
     structuredClone(initialProtocol),
@@ -709,13 +680,13 @@ it("does not let JobOwnershipLost escape executeJob when settle loses ownership"
       result: { ok: true, checks: [] },
     }),
   };
-  jobRunner.register("extension.enable", async () => {
+  jobRunner.register("data.operation.run", async () => {
     throw new AdminJobFailure("Enable failed", { failedStep: "start" });
   });
   await expect(
     (jobRunner as unknown as { executeJob(...args: unknown[]): Promise<void> }).executeJob(
       jobId,
-      "extension.enable",
+      "data.operation.run",
       { id: "demo-ext" },
       {},
       structuredClone(initialProtocol),
@@ -742,16 +713,16 @@ it("records busy observation holder detail and logs once per distinct holder acr
   };
   const holderB = opsBusyHolderMessage(leaseB);
   let currentHolder = holderA;
-  jobRunner.register("extension.enable", async () => {
+  jobRunner.register("data.operation.run", async () => {
     throw new OpsObservationPending(
-      { kind: "service.start", operationKey: "opk1_busyLogTest00000001" },
+      { kind: "service.logs.follow", operationKey: "opk1_busyLogTest00000001" },
       "busy",
       currentHolder,
     );
   });
 
   // First poll with holderA: records observation detail and logs once.
-  await run("extension.enable", {});
+  await run("data.operation.run", {});
   const firstResultPatch = firstJsonParam(
     new PgDialect().sqlToQuery(store.writes.at(-1)?.values.result as SQL),
   );
@@ -769,7 +740,7 @@ it("records busy observation holder detail and logs once per distinct holder acr
   expect(JSON.stringify(store.logInserts[0]?.params)).toContain(holderA);
 
   // Second poll with the same holderA: updates observation, does NOT log again.
-  await run("extension.enable", { ...firstResultPatch, ...firstHandler });
+  await run("data.operation.run", { ...firstResultPatch, ...firstHandler });
   const secondResultPatch = firstJsonParam(
     new PgDialect().sqlToQuery(store.writes.at(-1)?.values.result as SQL),
   );
@@ -787,7 +758,7 @@ it("records busy observation holder detail and logs once per distinct holder acr
 
   // Third poll with a different holderB: records holderB and logs one new line.
   currentHolder = holderB;
-  await run("extension.enable", { ...secondResultPatch, ...secondHandler });
+  await run("data.operation.run", { ...secondResultPatch, ...secondHandler });
   const thirdResultPatch = firstJsonParam(
     new PgDialect().sqlToQuery(store.writes.at(-1)?.values.result as SQL),
   );
@@ -817,7 +788,7 @@ it("does not replay a closer-closed refused entry as a failure during observatio
       truncated: false,
       operations: {
         [closedKey]: {
-          kind: "service.start" as const,
+          kind: "service.logs.follow" as const,
           operationKey: closedKey,
           phase: "refused" as const,
           errorClass: "expired",
@@ -874,7 +845,7 @@ it("does not replay a closer-closed refused entry as a failure during observatio
 
   const makeObserveCtx = (settled: Record<string, unknown>) => ({
     jobId,
-    jobType: "extension.enable" as const,
+    jobType: "data.operation.run" as const,
     execution,
     payload: { id: "demo-ext" },
     checkpointResult: { _settled: settled },
@@ -931,7 +902,7 @@ it("does not leak late-operation diagnostics or errorCode into a settled job res
       truncated: false,
       operations: {
         [strayKey]: {
-          kind: "service.pull",
+          kind: "service.logs.follow",
           operationKey: strayKey,
           operationId: strayOpId,
           fingerprint,
@@ -962,7 +933,7 @@ it("does not leak late-operation diagnostics or errorCode into a settled job res
       version: 1,
       operationId: strayOpId,
       operationKey: strayKey,
-      kind: "service.pull",
+      kind: "service.logs.follow",
       resourceId: "svc-one",
       state: "timed_out",
       errorClass: "recovery_required",
@@ -983,7 +954,7 @@ it("does not leak late-operation diagnostics or errorCode into a settled job res
   const initialProtocol1 = makeInitialProtocol();
   store.txRow = {
     status: "running",
-    type: "extension.enable",
+    type: "data.operation.run",
     result: { diagnostics: ownDiagnostics, errorCode: "HEALTH_FAILED" },
     protocol: structuredClone(initialProtocol1),
   };
@@ -992,7 +963,7 @@ it("does not leak late-operation diagnostics or errorCode into a settled job res
   const stop1 = jobEventBus.subscribe(jobId, ({ event }) => {
     if (event.type === "status") events1.push(event);
   });
-  jobRunner.register("extension.enable", async () => {
+  jobRunner.register("data.operation.run", async () => {
     throw new AdminJobFailure('Install failed at step "health.wait"', {
       failedStep: "health.wait",
       rollback: { outcome: "completed" },
@@ -1001,7 +972,7 @@ it("does not leak late-operation diagnostics or errorCode into a settled job res
   try {
     await (jobRunner as unknown as { executeJob(...args: unknown[]): Promise<void> }).executeJob(
       jobId,
-      "extension.enable",
+      "data.operation.run",
       { id: "demo-ext" },
       { diagnostics: ownDiagnostics, errorCode: "HEALTH_FAILED" },
       structuredClone(initialProtocol1),
@@ -1026,7 +997,7 @@ it("does not leak late-operation diagnostics or errorCode into a settled job res
   const initialProtocol2 = makeInitialProtocol();
   store.txRow = {
     status: "running",
-    type: "extension.enable",
+    type: "data.operation.run",
     result: {},
     protocol: structuredClone(initialProtocol2),
   };
@@ -1038,7 +1009,7 @@ it("does not leak late-operation diagnostics or errorCode into a settled job res
   try {
     await (jobRunner as unknown as { executeJob(...args: unknown[]): Promise<void> }).executeJob(
       jobId,
-      "extension.enable",
+      "data.operation.run",
       { id: "demo-ext" },
       {},
       structuredClone(initialProtocol2),

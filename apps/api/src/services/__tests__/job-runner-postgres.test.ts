@@ -151,7 +151,7 @@ describe.skipIf(
     controller.abort();
     await jobRunner.reconcile();
     expect(wake).not.toHaveBeenCalled();
-    const job = await seed("extension.install", {}, "queued");
+    const job = await seed("integration.reload", {}, "queued");
     await jobRunner.reconcile({}, controller.signal);
     expect(wake).not.toHaveBeenCalled();
     await jobRunner.reconcile();
@@ -837,7 +837,7 @@ describe.skipIf(
         fingerprint: "a".repeat(64),
         operationId: opId,
         operationKey: key,
-        kind: "extensionNetworks.remove",
+        kind: "service.logs.follow",
         resourceId: "nightly",
         ...(backendFailed
           ? {
@@ -850,7 +850,7 @@ describe.skipIf(
                 },
               },
             }
-          : { state: "succeeded", result: { removed: ["nightly"], inUse: [] } }),
+          : { state: "succeeded", result: { lines: "nightly".length, truncated: false } }),
         submittedAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       };
@@ -865,7 +865,7 @@ describe.skipIf(
           terminal.deadlineAt = options.execution.requestedDeadlineAt;
           return {
             execution: "async",
-            kind: "extensionNetworks.remove",
+            kind: "service.logs.follow",
             operationId: opId,
             operationKey: terminal.operationKey,
             fingerprint: terminal.fingerprint,
@@ -896,11 +896,11 @@ describe.skipIf(
       jobRunner.register(job.type, async (ctx) => {
         await executeAdminJobOperation(
           ctx,
-          { kind: "extensionNetworks.remove", extensionId: "nightly" },
+          { kind: "service.logs.follow", tail: 1, maxDurationSeconds: 30, serviceId: "nightly" },
           "admin-job.networks.remove",
           { client: state.client, operationKey: key },
         );
-        return { removed: ["nightly"], inUse: [] };
+        return { lines: "nightly".length, truncated: false };
       });
       const outcomes: string[] = [];
       const stop = jobEventBus.subscribe(job.id, ({ event }) => {
@@ -924,7 +924,7 @@ describe.skipIf(
           "retained failure",
         );
       expect(
-        execute.mock.calls.filter(([operation]) => operation.kind === "extensionNetworks.remove"),
+        execute.mock.calls.filter(([operation]) => operation.kind === "service.logs.follow"),
       ).toHaveLength(1);
       expect(state.client.cancel).not.toHaveBeenCalled();
       if (!backendFailed) expect(outcomes).not.toContain("failed");
@@ -952,116 +952,114 @@ describe.skipIf(
     expect((await row(job.id)).status).toBe("running");
   });
 
-  describe.each([
-    "system.diagnostics",
-    "service.logs.follow",
-    "serviceRepository.inspect",
-    "catalogIntegration.inspect",
-  ] as const)("cancellation of a running %s operation", (kind) => {
-    const key = "opk1_readcancelsettle1234";
-    const operationId = "job1_readcancelsettle1234";
-    const diagnostics = { truncated: false, tail: [{ stream: "stderr", message: "retained" }] };
-    async function seedObserved(status: "running" | "cancel_pending") {
-      const job = await seed(
-        "service.apply",
-        {
-          observation: {
-            state: "unknown",
-            reason: "transport",
-            nextCheckAt: new Date(0).toISOString(),
-          },
-          operations: {
-            version: 1,
-            steps: {},
-            eventTotal: 0,
-            byteTotal: 0,
-            truncated: false,
+  describe.each(["system.diagnostics", "service.logs.follow"] as const)(
+    "cancellation of a running %s operation",
+    (kind) => {
+      const key = "opk1_readcancelsettle1234";
+      const operationId = "job1_readcancelsettle1234";
+      const diagnostics = { truncated: false, tail: [{ stream: "stderr", message: "retained" }] };
+      async function seedObserved(status: "running" | "cancel_pending") {
+        const job = await seed(
+          "configuration.apply",
+          {
+            observation: {
+              state: "unknown",
+              reason: "transport",
+              nextCheckAt: new Date(0).toISOString(),
+            },
             operations: {
-              [key]: {
-                kind,
-                operationKey: key,
-                operationId,
-                phase: "observing",
-                cursor: 0,
-                events: 0,
-                bytes: 0,
-                truncated: false,
-                terminal: false,
+              version: 1,
+              steps: {},
+              eventTotal: 0,
+              byteTotal: 0,
+              truncated: false,
+              operations: {
+                [key]: {
+                  kind,
+                  operationKey: key,
+                  operationId,
+                  phase: "observing",
+                  cursor: 0,
+                  events: 0,
+                  bytes: 0,
+                  truncated: false,
+                  terminal: false,
+                },
               },
             },
           },
-        },
-        status,
-      );
-      jobRunner.register(job.type, async () => {
-        throw Error("A canceled job must not run its handler");
+          status,
+        );
+        jobRunner.register(job.type, async () => {
+          throw Error("A canceled job must not run its handler");
+        });
+        return job;
+      }
+      const agentStatus = (state: string) => ({
+        version: 1,
+        kind,
+        operationKey: key,
+        operationId,
+        state,
+        ...(state === "failed"
+          ? {
+              errorClass: "runtime",
+              terminationRequestedAt: new Date().toISOString(),
+              diagnostics,
+            }
+          : {}),
       });
-      return job;
-    }
-    const agentStatus = (state: string) => ({
-      version: 1,
-      kind,
-      operationKey: key,
-      operationId,
-      state,
-      ...(state === "failed"
-        ? {
-            errorClass: "runtime",
-            terminationRequestedAt: new Date().toISOString(),
-            diagnostics,
-          }
-        : {}),
-    });
 
-    it.each([false, true])(
-      "settles canceled once the agent reports it stopped (reconcile=%s)",
-      async (reconcile) => {
-        const job = await seedObserved(reconcile ? "cancel_pending" : "running");
+      it.each([false, true])(
+        "settles canceled once the agent reports it stopped (reconcile=%s)",
+        async (reconcile) => {
+          const job = await seedObserved(reconcile ? "cancel_pending" : "running");
+          state.client = {
+            status: vi.fn().mockResolvedValue(agentStatus("failed")),
+            cancel: vi.fn(),
+            lookup: vi.fn(),
+          } as unknown as ApiOpsClient;
+          const events: unknown[] = [];
+          const stop = jobEventBus.subscribe(job.id, ({ event }) => {
+            if (event.type === "status" && event.status === "cancelled") events.push(event.result);
+          });
+          if (reconcile) await jobRunner.reconcile();
+          else expect(await jobRunner.cancel(job.id)).toBe(true);
+          stop();
+          const finished = await row(job.id);
+          expect(finished.status).toBe("cancelled");
+          expect(finished.finishedAt).not.toBeNull();
+          expect(finished.result).not.toHaveProperty("observation");
+          expect(finished.result).toHaveProperty("diagnostics", diagnostics);
+          expect(checkedCheckpoint(finished).operations.operations[key]).toMatchObject({
+            terminal: true,
+            phase: "terminal",
+            errorClass: "runtime",
+          });
+          expect(events).toEqual([expect.objectContaining({ diagnostics })]);
+          expect(state.client.cancel).not.toHaveBeenCalled();
+        },
+      );
+
+      it("stays cancel_pending while the agent may still run it", async () => {
+        const job = await seedObserved("running");
         state.client = {
-          status: vi.fn().mockResolvedValue(agentStatus("failed")),
-          cancel: vi.fn(),
+          status: vi.fn().mockResolvedValue(agentStatus("termination_pending")),
+          cancel: vi.fn().mockResolvedValue(agentStatus("termination_pending")),
           lookup: vi.fn(),
         } as unknown as ApiOpsClient;
-        const events: unknown[] = [];
-        const stop = jobEventBus.subscribe(job.id, ({ event }) => {
-          if (event.type === "status" && event.status === "cancelled") events.push(event.result);
+        expect(await jobRunner.cancel(job.id)).toBe(false);
+        const pending = await row(job.id);
+        expect(pending.status).toBe("cancel_pending");
+        expect(pending.finishedAt).toBeNull();
+        expect(checkedCheckpoint(pending).operations.operations[key]).toMatchObject({
+          terminal: false,
+          phase: "observing",
         });
-        if (reconcile) await jobRunner.reconcile();
-        else expect(await jobRunner.cancel(job.id)).toBe(true);
-        stop();
-        const finished = await row(job.id);
-        expect(finished.status).toBe("cancelled");
-        expect(finished.finishedAt).not.toBeNull();
-        expect(finished.result).not.toHaveProperty("observation");
-        expect(finished.result).toHaveProperty("diagnostics", diagnostics);
-        expect(checkedCheckpoint(finished).operations.operations[key]).toMatchObject({
-          terminal: true,
-          phase: "terminal",
-          errorClass: "runtime",
-        });
-        expect(events).toEqual([expect.objectContaining({ diagnostics })]);
-        expect(state.client.cancel).not.toHaveBeenCalled();
-      },
-    );
-
-    it("stays cancel_pending while the agent may still run it", async () => {
-      const job = await seedObserved("running");
-      state.client = {
-        status: vi.fn().mockResolvedValue(agentStatus("termination_pending")),
-        cancel: vi.fn().mockResolvedValue(agentStatus("termination_pending")),
-        lookup: vi.fn(),
-      } as unknown as ApiOpsClient;
-      expect(await jobRunner.cancel(job.id)).toBe(false);
-      const pending = await row(job.id);
-      expect(pending.status).toBe("cancel_pending");
-      expect(pending.finishedAt).toBeNull();
-      expect(checkedCheckpoint(pending).operations.operations[key]).toMatchObject({
-        terminal: false,
-        phase: "observing",
+        expect(state.client.cancel).toHaveBeenCalledTimes(1);
       });
-      expect(state.client.cancel).toHaveBeenCalledTimes(1);
-    });
-  });
+    },
+  );
 
   async function checkpointContexts(job: typeof adminJob.$inferSelect, n = 2) {
     const found: JobContext[] = [],
@@ -1091,11 +1089,7 @@ describe.skipIf(
         operation: OpsOperation,
         options: NonNullable<Parameters<ApiOpsClient["execute"]>[1]>,
       ) => {
-        if (
-          operation.kind !== "extensionNetworks.remove" ||
-          !options.operationKey ||
-          !options.execution
-        )
+        if (operation.kind !== "service.logs.follow" || !options.operationKey || !options.execution)
           throw Error("Unsupported fixture operation");
         mutations++;
         const id = `job1_${randomUUID().replaceAll("-", "")}`,
@@ -1105,12 +1099,12 @@ describe.skipIf(
           kind: operation.kind,
           operationId: id,
           operationKey: options.operationKey,
-          resourceId: operation.extensionId,
+          resourceId: operation.serviceId,
           state: "succeeded",
           admittedAt: at,
           deadlineAt: options.execution.requestedDeadlineAt,
           fingerprint: "a".repeat(64),
-          result: { removed: [operation.extensionId], inUse: [] },
+          result: { lines: operation.serviceId.length, truncated: false },
           submittedAt: new Date(at).toISOString(),
           updatedAt: new Date(at).toISOString(),
         };
@@ -1168,7 +1162,12 @@ describe.skipIf(
               notAfter: deadlineAt,
               nonce: Buffer.from(n.toString(16).padStart(32, "0"), "hex"),
             });
-      const operation = { kind: "extensionNetworks.remove" as const, extensionId: `old-${n}` };
+      const operation = {
+        kind: "service.logs.follow" as const,
+        tail: 1,
+        maxDurationSeconds: 30,
+        serviceId: `old-${n}`,
+      };
       const attempt: ApiJobChildAttempt | undefined =
         mixed && n % 2 === 0
           ? undefined
@@ -1191,9 +1190,9 @@ describe.skipIf(
         operationId: `job1_fixture${String(n).padStart(16, "0")}`,
         operationKey: key,
         kind: operation.kind,
-        resourceId: operation.extensionId,
+        resourceId: operation.serviceId,
         state: "succeeded" as const,
-        result: { removed: [operation.extensionId], inUse: [] },
+        result: { lines: operation.serviceId.length, truncated: false },
         admittedAt: deadlineAt - 3600_000,
         deadlineAt,
         fingerprint: "a".repeat(64),
@@ -1272,17 +1271,22 @@ describe.skipIf(
     const candidates = holders.contexts.map((ctx, index) => ({
       ctx,
       extensionId: `candidate-${index}`,
-      preparedRoot: prepareAdminJobOperationRoot(ctx, "extensionNetworks.remove", operationKey, {
+      preparedRoot: prepareAdminJobOperationRoot(ctx, "service.logs.follow", operationKey, {
         budgetMs: (index + 1) * 60_000,
       }),
     }));
     const attempts = candidates.map(({ ctx, extensionId, preparedRoot }) =>
-      executeAdminJobOperation(ctx, { kind: "extensionNetworks.remove", extensionId }, "test", {
-        operationKey,
-        preparedRoot,
-        client: remote.client,
-        pollIntervalMs: 1,
-      }),
+      executeAdminJobOperation(
+        ctx,
+        { kind: "service.logs.follow", serviceId: extensionId, tail: 1, maxDurationSeconds: 30 },
+        "test",
+        {
+          operationKey,
+          preparedRoot,
+          client: remote.client,
+          pollIntervalMs: 1,
+        },
+      ),
     );
     unlock.resolve();
     await locked;
@@ -1296,7 +1300,12 @@ describe.skipIf(
     const selected = required(
       candidates.find((candidate) => candidate.preparedRoot.operationKey === winner.operationKey),
     );
-    const operation = { kind: "extensionNetworks.remove", extensionId: selected.extensionId };
+    const operation = {
+      kind: "service.logs.follow",
+      tail: 1,
+      maxDurationSeconds: 30,
+      serviceId: selected.extensionId,
+    };
     expect(required(saved.operations.operations[winner.operationKey]).operation).toEqual(operation);
     expect(remote.client.execute).toHaveBeenCalledWith(
       operation,
@@ -1462,7 +1471,7 @@ describe.skipIf(
     await expect(
       executeAdminJobOperation(
         required(holders.contexts[0]),
-        { kind: "extensionNetworks.remove", extensionId: "original" },
+        { kind: "service.logs.follow", tail: 1, maxDurationSeconds: 30, serviceId: "original" },
         "test",
         { operationKey: "opk1_ambiguousaddress", client: remote.client },
       ),
@@ -1474,7 +1483,7 @@ describe.skipIf(
     await expect(
       executeAdminJobOperation(
         required(holders.contexts[1]),
-        { kind: "extensionNetworks.remove", extensionId: "changed" },
+        { kind: "service.logs.follow", tail: 1, maxDurationSeconds: 30, serviceId: "changed" },
         "test",
         { operationKey: "opk1_ambiguousaddress", client: remote.client, pollIntervalMs: 1 },
       ),
@@ -1490,7 +1499,7 @@ describe.skipIf(
       holders.contexts.map((ctx, n) =>
         executeAdminJobOperation(
           ctx,
-          { kind: "extensionNetworks.remove", extensionId: `new-${n}` },
+          { kind: "service.logs.follow", tail: 1, maxDurationSeconds: 30, serviceId: `new-${n}` },
           "test",
           {
             operationKey: `opk1_distinctaddress${n}`,
@@ -1516,7 +1525,7 @@ describe.skipIf(
       holders.contexts.map((ctx, n) =>
         executeAdminJobOperation(
           ctx,
-          { kind: "extensionNetworks.remove", extensionId: `last-${n}` },
+          { kind: "service.logs.follow", tail: 1, maxDurationSeconds: 30, serviceId: `last-${n}` },
           "test",
           {
             operationKey: `opk1_lastslotaddress${n}`,
@@ -1550,7 +1559,7 @@ describe.skipIf(
     await expect(
       executeAdminJobOperation(
         ctx,
-        { kind: "extensionNetworks.remove", extensionId: "refused" },
+        { kind: "service.logs.follow", tail: 1, maxDurationSeconds: 30, serviceId: "refused" },
         "test",
         {
           operationKey: "opk1_missingfulladdress",
@@ -1562,21 +1571,21 @@ describe.skipIf(
     await expect(
       executeAdminJobOperation(
         ctx,
-        { kind: "extensionNetworks.remove", extensionId: "changed" },
+        { kind: "service.logs.follow", tail: 1, maxDurationSeconds: 30, serviceId: "changed" },
         "test",
         {
           operationKey: address,
           client: remote.client,
         },
       ),
-    ).resolves.toMatchObject({ removed: [expect.stringMatching(/^old-/)] });
+    ).resolves.toMatchObject({ lines: expect.any(Number), truncated: false });
     expect((await row(job.id)).result).toEqual(before?.result);
     expect((await row(job.id)).protocol).toEqual(before?.protocol);
     expect(remote.counts().mutations).toBe(0);
     await holders.finish();
   });
 
-  it("fails an interrupted diagnostics job and resumes an interrupted render by observation", async () => {
+  it("fails an interrupted diagnostics job and resumes an interrupted integration binding by observation", async () => {
     const operationKey = "opk1_diagnosticsrestart01";
     const operationId = "job1_diagnosticsrestart01";
     const diagnostics = await seed("system.diagnostics.collect", {
@@ -1602,7 +1611,7 @@ describe.skipIf(
         },
       },
     });
-    const render = await seed("service.apply");
+    const binding = await seed("integration.binding.apply");
     expect(
       await state.db
         .select({ id: adminJob.id })
@@ -1636,7 +1645,7 @@ describe.skipIf(
         .from(adminJob)
         .where(and(eq(adminJob.id, diagnostics.id), noUnsettledManagedOperation())),
     ).toEqual([{ id: diagnostics.id }]);
-    expect((await row(render.id)).result).toMatchObject({
+    expect((await row(binding.id)).result).toMatchObject({
       observation: { state: "unknown", reason: "transport" },
     });
   });

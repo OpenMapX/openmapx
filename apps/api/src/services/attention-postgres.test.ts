@@ -779,15 +779,19 @@ dbDescribe("stored attention list", () => {
         service: "photon",
         initiator: "watchdog",
       });
-      await finishedJob("extension.enable", "succeeded", 8 * 24 * 60, {});
+      await finishedJob("integration.reload", "succeeded", 8 * 24 * 60, {});
       const parked = await insertJob({
-        type: "service.apply",
+        type: "data.operation.run",
         status: "running",
         payload: { service: "otp" },
         result: { observation: { reason: "recovery_required" } },
       });
-      await insertJob({ type: "extension.enable", status: "running", payload: {} });
-      await insertJob({ type: "service.apply", status: "queued", payload: { service: "web" } });
+      await insertJob({ type: "integration.reload", status: "running", payload: {} });
+      await insertJob({
+        type: "data.operation.run",
+        status: "queued",
+        payload: { service: "web" },
+      });
 
       await fixture.sql`DELETE FROM data_manager.job`;
       let dataJobs = 0;
@@ -846,18 +850,18 @@ dbDescribe("stored attention list", () => {
           observationReason: null,
         });
         expect(rows.sort((a, b) => a.type.localeCompare(b.type))).toEqual([
-          dataRow(interrupted, "download-osm", "interrupted", null),
-          dataRow(partial, "overture-import", "partially_succeeded", null),
           {
             id: parked,
             source: "application",
-            type: "service.apply",
+            type: "data.operation.run",
             status: "running",
             finishedAt: null,
             error: null,
             initiator: null,
             observationReason: "recovery_required",
           },
+          dataRow(interrupted, "download-osm", "interrupted", null),
+          dataRow(partial, "overture-import", "partially_succeeded", null),
           {
             id: failed,
             source: "application",

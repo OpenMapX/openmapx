@@ -9,8 +9,6 @@ import {
 } from "@openmapx/core/build-artifacts";
 import {
   canonicalJson,
-  configurationApplyResultSchema,
-  isTrustedConfigurationApplyOperation,
   OPS_KIND_POLICIES,
   OPS_PUBLIC_ERROR_MESSAGES,
   type OpsErrorClass,
@@ -28,7 +26,6 @@ import {
   parseBoundedOpsResult,
   processDiagnosticsSchema,
   type RetainedExecutionAdmission,
-  settlementOfConfigurationApply,
   validateRetainedExecutionAdmission,
 } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
@@ -192,31 +189,9 @@ function iso(value: unknown): value is string {
   );
 }
 
-/**
- * The settlement a succeeded row records beside its result: the outcome of a
- * configuration apply, also of the one a maintenance apply committed.
- */
-function settlementOf(job: {
-  operation: OpsOperation;
-  state: unknown;
-  result?: unknown;
-}): OpsSettlement | undefined {
-  if (job.state !== "succeeded") return undefined;
-  if (isTrustedConfigurationApplyOperation(job.operation))
-    return settlementOfConfigurationApply(configurationApplyResultSchema.parse(job.result));
-  if (job.operation.kind !== "configurationMaintenance.apply") return undefined;
-  const generation = (job.result as { generation?: unknown }).generation;
-  return generation
-    ? settlementOfConfigurationApply(configurationApplyResultSchema.parse(generation))
-    : undefined;
-}
-
-/** A row as written: the job and, when it has one, its settlement. */
 function rowOf(job: PersistedOpsJob): Record<string, unknown> {
-  const settlement = settlementOf(job);
-  return settlement ? { ...job, settlement } : { ...job };
+  return { ...job };
 }
-
 /**
  * A row's identity: its ids, keys, role, state, timestamps and settlement.
  * Every row must have one this release reads, whichever release wrote it, or
@@ -352,13 +327,7 @@ function parseJob(value: unknown, exact: boolean): PersistedOpsJob {
   ) {
     throw new Error("invalid");
   }
-  // The settlement restates the result; a row whose settlement differs is not
-  // one this release wrote.
-  if (
-    canonicalJson(raw.settlement ?? null) !==
-    canonicalJson(settlementOf({ operation, state, result: raw.result }) ?? null)
-  )
-    throw new Error("invalid");
+  if (raw.settlement !== undefined) throw new Error("invalid");
   delete raw.settlement;
   return raw as unknown as PersistedOpsJob;
 }

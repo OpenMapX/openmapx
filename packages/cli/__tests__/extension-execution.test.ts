@@ -1025,16 +1025,15 @@ it("refuses a PostgreSQL engine hold before starting an extension", async () => 
   expect(read()).toBeNull();
 }, 60000);
 
-it("rechecks the full integration constraints on a transferred setting", async () => {
-  await executeExtensionChange(install);
+it("rechecks the integration constraints of a stored mixed setting", async () => {
+  await executeExtensionChange({ ...install, set: ["zone=eu"] });
   const old = read();
   await offer("2.0.0");
   const review = vi.mocked(reviewHostExtension).getMockImplementation();
   if (!review) throw Error();
   vi.mocked(reviewHostExtension).mockImplementationOnce(async (...args) => ({
     ...(await review(...args)),
-    schemas: new Map([[client, { configSchema: { properties: { region: { enum: ["eu"] } } } }]]),
-    transfers: [{ key: "zone", value: "obsolete" }],
+    schemas: new Map([[client, { configSchema: { properties: { region: { enum: ["us"] } } } }]]),
   }));
   await expect(executeExtensionChange(update)).rejects.toThrow(/Invalid extension setting/);
   expect(read()).toEqual(old);
@@ -1137,7 +1136,7 @@ it("takes over a denied update's fence and refreshes the last settled consumer",
   await expect(recover()).rejects.toThrow(/control resolve/);
   expect(read()?.pending?.fence?.phase).toBe("prepared");
   vi.mocked(sendHostExtension).mockRejectedValueOnce(Error("denied"));
-  await expect(recover()).rejects.toThrow(/denied.*disable/);
+  await expect(recover()).rejects.toThrow(/disable.*denied/);
   await executeExtensionChange({ id, action: "disable" });
   expect(effects.settle).toHaveBeenCalledWith(expect.objectContaining({ outcome: "contained" }));
   expect(live).toBe(services.currentConfigurationGeneration(infra));
@@ -1159,7 +1158,7 @@ it("forces recreation for unchanged service images and rotated secret mount cont
   await executeExtensionChange({ ...install, setFile: [`token=${secret}`] });
   const review = vi.mocked(reviewHostExtension).getMockImplementation();
   if (!review) throw Error();
-  const prior = await review({ id }, true);
+  const prior = await review({ id });
   await offer("2.0.0");
   const updated = vi.mocked(reviewHostExtension).getMockImplementation();
   if (!updated) throw Error();
@@ -1196,7 +1195,7 @@ it("stops a published purge before deleting a replacement or a newly admitted na
         ? listed
         : args[1] === "inspect"
           ? args[3]?.includes("CreatedAt")
-            ? created + " " + labels
+            ? `${created} ${labels}`
             : labels
           : "",
     stderr: "",

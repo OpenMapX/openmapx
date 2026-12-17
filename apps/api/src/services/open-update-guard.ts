@@ -55,6 +55,10 @@ export async function refuseWhileUpdateOpen(
   actorId: string | null,
 ): Promise<void> {
   if (actorId === null || !REFUSED_WHILE_OPEN.has(type)) return;
+  return refuseDuringReleaseUpdate();
+}
+
+export async function refuseDuringReleaseUpdate() {
   const status = await readReleaseStatus();
   if ("unavailable" in status || (status.open && !status.update)) throw new UpdateOpenUnknown();
   if (status.open && status.update)

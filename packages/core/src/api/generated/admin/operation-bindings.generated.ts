@@ -901,13 +901,6 @@ export async function resolvePrivacyAdminTaskRequest<T>(
 ): Promise<T> {
   return resolvePrivacyAdminTaskBound<T>(url, options);
 }
-const retryAdminActivityJobRecoveryBound = bindAdminOperation("retryAdminActivityJobRecovery");
-export async function retryAdminActivityJobRecoveryRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return retryAdminActivityJobRecoveryBound<T>(url, options);
-}
 const runAdminIntegrationHealthChecksBound = bindAdminOperation("runAdminIntegrationHealthChecks");
 export async function runAdminIntegrationHealthChecksRequest<T>(
   url: string,

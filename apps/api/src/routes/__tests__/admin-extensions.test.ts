@@ -38,6 +38,7 @@ vi.mock("@openmapx/core/server", async (original) => {
     ...actual,
     services: {
       ...actual.services,
+      readExtensionRecord: () => ({ next: { state: "enabled", manifest: currentManifest } }),
       computeServiceSecurityRating: vi.fn().mockReturnValue({
         score: 7,
         grants: [],
@@ -58,13 +59,23 @@ vi.mock("../../services/service-registry.js", () => ({
     list: () => [mockRegistryGet("ingest")].filter(Boolean),
   }),
 }));
-vi.mock("../../integration-host.js", () => ({ getAllIntegrations: () => [] }));
-
-const mockLookupMaintenance = vi.fn().mockResolvedValue(null);
-vi.mock("../../services/retained-maintenance-job.js", async (original) => ({
-  ...(await original<typeof import("../../services/retained-maintenance-job.js")>()),
-  lookupMaintenanceJob: (...a: unknown[]) => mockLookupMaintenance(...a),
+vi.mock("../../integration-host.js", () => ({
+  getAllIntegrations: () => [
+    {
+      id: "oc",
+      manifest: {
+        configSchema: {
+          type: "object",
+          properties: {
+            region: { type: "string", enum: ["eu", "us"] },
+            token: { type: "string", "x-openmapx-secret": true },
+          },
+        },
+      },
+    },
+  ],
 }));
+
 const mockFindReload = vi.fn().mockResolvedValue(null);
 const mockFindRecordedRequest = vi.fn().mockResolvedValue(false);
 const settingsRequestEvents: string[] = [];
@@ -91,6 +102,10 @@ vi.mock("../../services/extension-settings-request.js", async (original) => ({
   ) => mockRequestLock(actorId, key, work),
 }));
 
+let currentManifest: unknown;
+vi.mock("../../services/extension-host-lock", () => ({
+  lockExtension: async () => settingsRequestEvents.push("admission"),
+}));
 const mockInstalledManifest = vi.fn().mockResolvedValue(null);
 const mockReadSettingRows = vi.fn().mockResolvedValue([]);
 const mockSaveSettings = vi.fn().mockResolvedValue([]);
@@ -187,10 +202,8 @@ vi.mock("../../services/extension-revocations.js", async (original) => ({
     unverified: false,
   }),
 }));
-vi.mock("../../services/extension-rollback-retry.js", () => ({
-  findExtensionJobPendingRecovery: async () => null,
-}));
-vi.mock("../../services/extension-lifecycle.js", () => ({
+vi.mock("../../services/extension-admin-state.js", async (original) => ({
+  ...(await original<typeof import("../../services/extension-admin-state")>()),
   retainedExtensionIds: async () => lifecycle.retained,
 }));
 const mockSetPrereleaseOptIn = vi.fn().mockResolvedValue(undefined);
@@ -665,7 +678,12 @@ describe("extension settings", () => {
     version: "1.0.0",
     platform: "1.0",
     services: [{ repo: "https://github.com/example/demo", service: "ingest" }],
+    integrations: [
+      { id: "oc", artifact: "https://example.test/oc.tar.gz", sha256: "a".repeat(64) },
+    ],
     config: [
+      { key: "region", targets: [{ component: "integration:oc", key: "region" }] },
+      { key: "token", secret: true, targets: [{ component: "integration:oc", key: "token" }] },
       {
         key: "secretsKey",
         secret: true,
@@ -717,6 +735,7 @@ describe("extension settings", () => {
   afterAll(() => vi.unstubAllEnvs());
 
   function installed() {
+    currentManifest = SETTINGS_MANIFEST;
     mockInstalledManifest.mockResolvedValue(SETTINGS_MANIFEST);
     mockRegistryGet.mockImplementation((id: string) => (id === "ingest" ? INGEST : null));
   }
@@ -730,428 +749,77 @@ describe("extension settings", () => {
     expect(res.statusCode).toBe(404);
   });
 
-  it("lists every entry with the value of a non-secret one only", async () => {
+  function put(values: Record<string, string>) {
+    return app.inject({
+      method: "PUT",
+      url: "/admin/extensions/demo-ext/settings",
+      headers,
+      payload: { values },
+    });
+  }
+  it("shows host targets without disclosing their values even if SQL has a stale copy", async () => {
     installed();
     mockReadSettingRows.mockResolvedValueOnce([
-      { key: "instanceId", value: "maps.example.org", ciphertext: null },
-      { key: "secretsKey", value: null, ciphertext: "c2VhbGVk" },
-      { key: "logLevel", value: "trace", ciphertext: null },
+      { key: "instanceId", value: "private-host", ciphertext: null },
+      { key: "region", value: "eu", ciphertext: null },
     ]);
-    const res = await app.inject({ method: "GET", url: "/admin/extensions/demo-ext/settings" });
-    expect(res.statusCode).toBe(200);
-    expect(res.json().settings).toEqual([
-      {
-        key: "secretsKey",
-        secret: true,
-        generated: true,
-        required: false,
-        hasValue: true,
-        targets: SETTINGS_MANIFEST.config[0]?.targets,
-      },
-      {
-        key: "instanceId",
-        secret: false,
-        generated: false,
-        required: true,
-        hasValue: true,
-        value: "maps.example.org",
-        targets: SETTINGS_MANIFEST.config[1]?.targets,
-      },
-      {
-        key: "relayToken",
-        secret: true,
-        generated: false,
-        required: false,
-        hasValue: false,
-        targets: SETTINGS_MANIFEST.config[2]?.targets,
-      },
-      {
-        key: "logLevel",
-        secret: false,
-        generated: false,
-        required: false,
-        hasValue: true,
-        value: "trace",
-        attention: {
-          code: "value-refused",
-          message:
-            'The stored value no longer reaches its targets; enter a new one. service "ingest" refuses it: "OPENCONDITIONS_LOG_LEVEL" must be one of: info, debug',
-        },
-        targets: SETTINGS_MANIFEST.config[3]?.targets,
-      },
-    ]);
+    const result = await app.inject({ method: "GET", url: "/admin/extensions/demo-ext/settings" });
+    expect(result.statusCode).toBe(200);
+    expect(result.body).not.toContain("private-host");
+    expect(result.json().settings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ key: "region", value: "eu", hasValue: true }),
+        expect.objectContaining({
+          key: "instanceId",
+          targets: [{ component: "service:ingest", key: "OPENCONDITIONS_INSTANCE_ID" }],
+        }),
+      ]),
+    );
   });
-
-  it("refuses a value a target field refuses before storing anything, naming the key and the reason", async () => {
+  it.each(["instanceId", "relayToken", "secretsKey"])(
+    "rejects the whole write when it includes host setting %s",
+    async (key) => {
+      installed();
+      const response = await put({ region: "us", [key]: "refused" });
+      expect(response.statusCode).toBe(409);
+      expect(response.json().error).toContain("openmapx ext settings demo-ext");
+      expect(mockEnqueue).not.toHaveBeenCalled();
+      expect(mockSaveSettings).not.toHaveBeenCalled();
+      expect(mockWriteAuditLog).not.toHaveBeenCalled();
+    },
+  );
+  it.each<Record<string, string>>([
+    { region: "unknown" },
+    { region: "x".repeat(8193) },
+    { missing: "us" },
+  ])("checks keys, sizes and target constraints before writing", async (values) => {
     installed();
-    const res = await app.inject({
-      method: "PUT",
-      url: "/admin/extensions/demo-ext/settings",
-      headers,
-      payload: { values: { instanceId: "maps.example.org", logLevel: "trace" } },
-    });
-    expect(res.statusCode).toBe(400);
-    expect(res.json()).toEqual({
-      code: "INVALID_EXTENSION_SETTING",
-      error:
-        'Setting "logLevel": service "ingest" refuses it: "OPENCONDITIONS_LOG_LEVEL" must be one of: info, debug',
-    });
+    expect((await put(values)).statusCode).toBe(400);
     expect(mockSaveSettings).not.toHaveBeenCalled();
-    expect(mockWriteAuditLog).not.toHaveBeenCalled();
-    expect(mockEnqueueMaintenance).not.toHaveBeenCalled();
+    expect(mockEnqueue).not.toHaveBeenCalled();
   });
-
-  it("refuses an empty value for a required setting and clears an optional one", async () => {
+  it("holds admission while reading the manifest, saving, auditing and queuing the reload", async () => {
     installed();
-    const put = (values: Record<string, string>) =>
-      app.inject({
-        method: "PUT",
-        url: "/admin/extensions/demo-ext/settings",
-        headers,
-        payload: { values },
-      });
-    const refused = await put({ instanceId: "" });
-    expect(refused.statusCode).toBe(400);
-    expect(refused.json().error).toBe('Setting "instanceId": a value is required');
-    expect(mockSaveSettings).not.toHaveBeenCalled();
-    expect((await put({ logLevel: "" })).statusCode).toBe(202);
-    expect(mockSaveSettings).toHaveBeenCalledWith(SETTINGS_MANIFEST, [], ["logLevel"], SETTINGS_TX);
-  });
-
-  it("refuses a value too long for the configuration payload, an unknown key and a generated entry", async () => {
-    installed();
-    const put = (values: Record<string, string>) =>
-      app.inject({
-        method: "PUT",
-        url: "/admin/extensions/demo-ext/settings",
-        headers,
-        payload: { values },
-      });
-    expect((await put({ instanceId: "x".repeat(8193) })).statusCode).toBe(400);
-    expect((await put({ relayToken: "x".repeat(16384) })).statusCode).not.toBe(400);
-    expect((await put({ relayToken: "x".repeat(16385) })).statusCode).toBe(400);
-    expect((await put({ unknownKey: "x" })).statusCode).toBe(400);
-    expect((await put({ secretsKey: "chosen-by-the-admin" })).statusCode).toBe(409);
-    expect(mockSaveSettings).toHaveBeenCalledTimes(1);
-  });
-
-  it("does not save or apply settings that would reactivate a disabled extension", async () => {
-    installed();
-    mockRegistryGet.mockReturnValue({
-      ...INGEST,
-      extension: { id: "demo-ext", approvedGrants: [] },
+    settingsRequestEvents.length = 0;
+    mockInstalledManifest.mockImplementationOnce(async () => {
+      settingsRequestEvents.push("manifest");
+      return SETTINGS_MANIFEST;
     });
-    extensionEnabled.mockResolvedValueOnce(false);
-    const res = await app.inject({
-      method: "PUT",
-      url: "/admin/extensions/demo-ext/settings",
-      headers,
-      payload: { values: { instanceId: "maps.example.org" } },
-    });
-    expect(res.statusCode).toBe(409);
-    expect(res.json().error).toMatch(/extension.*host/i);
-    expect(mockSaveSettings).not.toHaveBeenCalled();
-    expect(mockEnqueueMaintenance).not.toHaveBeenCalled();
-    expect(mockWriteAuditLog).not.toHaveBeenCalled();
-  });
-
-  it("stores a value, audits its key without the value and applies the service it reaches", async () => {
-    installed();
-    const res = await app.inject({
-      method: "PUT",
-      url: "/admin/extensions/demo-ext/settings",
-      headers,
-      payload: { values: { instanceId: "maps.example.org" } },
-    });
-    expect(res.statusCode).toBe(202);
-    expect(res.json()).toEqual({ jobIds: ["job-apply-1"] });
+    expect((await put({ region: "us" })).statusCode).toBe(202);
+    expect(settingsRequestEvents).toEqual(["lock", "admission", "manifest", "unlock"]);
+    expect(mockInstalledManifest).toHaveBeenCalledWith("demo-ext", SETTINGS_TX);
     expect(mockSaveSettings).toHaveBeenCalledWith(
       SETTINGS_MANIFEST,
-      [{ key: "instanceId", value: "maps.example.org" }],
+      [{ key: "region", value: "us" }],
       [],
       SETTINGS_TX,
     );
-    expect(mockEnqueueMaintenance).toHaveBeenCalledTimes(1);
-    expect(mockEnqueueMaintenance).toHaveBeenCalledWith(
-      "service.apply",
-      { service: "ingest" },
-      fakeSession.user.id,
-      expect.stringMatching(/^extension-settings-[a-f0-9]{40}$/),
-      { service: "ingest", request: expect.stringMatching(/^[a-f0-9]{64}$/) },
-      SETTINGS_TX,
-    );
     expect(callArg(mockWriteAuditLog, 0, 1)).toBe(SETTINGS_TX);
-    expect(callArg(mockLookupMaintenance, 0, 4)).toBe(SETTINGS_TX);
-    expect(mockEnqueue).not.toHaveBeenCalledWith(
-      "integration.reload",
-      expect.anything(),
-      expect.anything(),
-    );
-    const audit = callArg(mockWriteAuditLog, 0, 0) as {
-      action: string;
-      targetId: string;
-      details: unknown;
-    };
-    expect(audit).toMatchObject({
-      action: "extension.settings.update",
-      targetId: "demo-ext",
-      details: { keys: ["instanceId"] },
-    });
-    expect(JSON.stringify(audit.details)).not.toContain("maps.example.org");
+    expect(callArg(mockEnqueue, 0, 3)).toBe(SETTINGS_TX);
   });
-
-  it("holds the request's lock from its deciding lookup until its jobs are queued", async () => {
-    installed();
-    settingsRequestEvents.length = 0;
-    const record =
-      (event: string, result: unknown) =>
-      async (..._args: unknown[]) => {
-        settingsRequestEvents.push(event);
-        return result;
-      };
-    // The first lookup, before the lock, only decides whether to ask about an open update.
-    mockFindRecordedRequest.mockImplementationOnce(record("recorded", false));
-    mockFindRecordedRequest.mockImplementationOnce(record("recorded", false));
-    mockLookupMaintenance.mockImplementationOnce(record("lookup", null));
-    mockSaveSettings.mockImplementationOnce(record("save", []));
-    mockWriteAuditLog.mockImplementationOnce(record("audit", undefined));
-    mockEnqueueMaintenance.mockImplementationOnce(record("enqueue", "job-apply-1"));
-    const res = await app.inject({
-      method: "PUT",
-      url: "/admin/extensions/demo-ext/settings",
-      headers,
-      payload: { values: { instanceId: "maps.example.org" } },
-    });
-    expect(res.statusCode).toBe(202);
-    expect(settingsRequestEvents).toEqual([
-      "recorded",
-      "lock",
-      "recorded",
-      "lookup",
-      "save",
-      "audit",
-      "enqueue",
-      "unlock",
-    ]);
-    expect(mockRequestLock).toHaveBeenCalledWith(
-      fakeSession.user.id,
-      headers["idempotency-key"],
-      expect.any(Function),
-    );
-  });
-
-  describe("while an update is open", () => {
-    const put = () =>
-      app.inject({
-        method: "PUT",
-        url: "/admin/extensions/demo-ext/settings",
-        headers,
-        payload: { values: { instanceId: "maps.example.org" } },
-      });
-    afterEach(() => mockReadReleaseStatus.mockReset().mockResolvedValue(closedRelease));
-
-    it.each([
-      [
-        "open",
-        {
-          update: {
-            updateId: "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f",
-            from: { releaseId: "1.0.0" },
-            to: { releaseId: "1.1.0" },
-          },
-          progress: null,
-          open: true,
-        },
-        "An update to 1.1.0 is open. Finish it or return to 1.0.0 first.",
-      ],
-      [
-        "unknown",
-        { unavailable: true },
-        "The operations agent did not report whether an update is open; try again.",
-      ],
-    ])(
-      "refuses a new request with 409 before its transaction opens (%s)",
-      async (_state, status, sentence) => {
-        installed();
-        mockReadReleaseStatus.mockResolvedValue(status);
-        const res = await put();
-        expect(res.statusCode).toBe(409);
-        expect(res.json()).toEqual({ error: sentence });
-        expect(mockRequestLock).not.toHaveBeenCalled();
-        expect(mockSaveSettings).not.toHaveBeenCalled();
-        expect(mockEnqueueMaintenance).not.toHaveBeenCalled();
-      },
-    );
-
-    it("decides inside the lock when an earlier attempt is recorded while the request waits", async () => {
-      installed();
-      const { ExtensionSettingsRequestConflict } = await import(
-        "../../services/extension-settings-request.js"
-      );
-      // Nothing is recorded before the lock; the attempt holding it records
-      // other values, which the read inside the lock finds.
-      mockFindRecordedRequest
-        .mockResolvedValueOnce(false)
-        .mockRejectedValueOnce(new ExtensionSettingsRequestConflict());
-      const res = await put();
-      expect(res.statusCode).toBe(409);
-      expect(res.json().code).toBe("IDEMPOTENCY_KEY_REUSED");
-      expect(mockReadReleaseStatus).toHaveBeenCalledTimes(1);
-      expect(mockRequestLock).toHaveBeenCalledTimes(1);
-      expect(mockFindRecordedRequest).toHaveBeenLastCalledWith(
-        fakeSession.user.id,
-        headers["idempotency-key"],
-        expect.stringMatching(/^[a-f0-9]{64}$/),
-        SETTINGS_TX,
-      );
-      expect(mockSaveSettings).not.toHaveBeenCalled();
-      expect(mockEnqueueMaintenance).not.toHaveBeenCalled();
-    });
-
-    it("returns a recorded request's jobs on retry without asking whether an update is open", async () => {
-      installed();
-      mockReadReleaseStatus.mockResolvedValue({ unavailable: true });
-      mockFindRecordedRequest.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
-      const res = await put();
-      expect(res.statusCode).toBe(202);
-      expect(res.json()).toEqual({ jobIds: ["job-apply-1"] });
-      expect(mockReadReleaseStatus).not.toHaveBeenCalled();
-      expect(mockSaveSettings).not.toHaveBeenCalled();
-      expect(mockFindRecordedRequest).toHaveBeenNthCalledWith(
-        1,
-        fakeSession.user.id,
-        headers["idempotency-key"],
-        expect.stringMatching(/^[a-f0-9]{64}$/),
-      );
-    });
-  });
-
-  describe("a request that reaches no job", () => {
-    const put = (values: Record<string, string>) =>
-      app.inject({
-        method: "PUT",
-        url: "/admin/extensions/demo-ext/settings",
-        headers,
-        payload: { values },
-      });
-    function installedButDisabled() {
-      installed();
-      mockRegistryGet.mockImplementation((id: string) =>
-        id === "ingest" ? { ...INGEST, enabled: false } : null,
-      );
-    }
-
-    it("records its key and the keyed digest of its values in the audit row", async () => {
-      installedButDisabled();
-      const res = await put({ instanceId: "maps.example.org" });
-      expect(res.statusCode).toBe(202);
-      expect(res.json()).toEqual({ jobIds: [] });
-      expect(mockEnqueueMaintenance).not.toHaveBeenCalled();
-      const audit = callArg(mockWriteAuditLog, 0, 0) as { details: unknown };
-      expect(audit.details).toEqual({
-        keys: ["instanceId"],
-        idempotency: {
-          key: headers["idempotency-key"],
-          digest: expect.stringMatching(/^[a-f0-9]{64}$/),
-        },
-      });
-      expect(mockFindRecordedRequest).toHaveBeenCalledWith(
-        fakeSession.user.id,
-        headers["idempotency-key"],
-        (audit.details as { idempotency: { digest: string } }).idempotency.digest,
-        SETTINGS_TX,
-      );
-    });
-
-    it("stores and audits nothing again when the same values are replayed", async () => {
-      installedButDisabled();
-      mockFindRecordedRequest.mockResolvedValueOnce(true);
-      const res = await put({ instanceId: "maps.example.org" });
-      expect(res.statusCode).toBe(202);
-      expect(res.json()).toEqual({ jobIds: [] });
-      expect(mockSaveSettings).not.toHaveBeenCalled();
-      expect(mockWriteAuditLog).not.toHaveBeenCalled();
-    });
-
-    it("refuses a replay with other values with 409", async () => {
-      installedButDisabled();
-      const { ExtensionSettingsRequestConflict } = await import(
-        "../../services/extension-settings-request.js"
-      );
-      mockFindRecordedRequest.mockRejectedValueOnce(new ExtensionSettingsRequestConflict());
-      const res = await put({ instanceId: "other.example.org" });
-      expect(res.statusCode).toBe(409);
-      expect(res.json().code).toBe("IDEMPOTENCY_KEY_REUSED");
-      expect(mockSaveSettings).not.toHaveBeenCalled();
-      expect(mockWriteAuditLog).not.toHaveBeenCalled();
-    });
-  });
-
   describe("a reused Idempotency-Key", () => {
-    const put = (values: Record<string, string>) =>
-      app.inject({
-        method: "PUT",
-        url: "/admin/extensions/demo-ext/settings",
-        headers,
-        payload: { values },
-      });
-    const requestDigest = (call: number) =>
-      (callArg(mockEnqueueMaintenance, call, 4) as { request: string }).request;
-
-    it("binds the key to a keyed digest of the values, never the values", async () => {
+    it("binds the reload to a keyed digest of the values", async () => {
       installed();
-      await put({ instanceId: "maps.example.org", relayToken: "s3cr$t-relay" });
-      await put({ instanceId: "maps.example.org", relayToken: "s3cr$t-relay" });
-      await put({ instanceId: "other.example.org", relayToken: "s3cr$t-relay" });
-      expect(requestDigest(0)).toBe(requestDigest(1));
-      expect(requestDigest(2)).not.toBe(requestDigest(0));
-      const recorded = JSON.stringify([
-        mockEnqueueMaintenance.mock.calls,
-        mockLookupMaintenance.mock.calls,
-      ]);
-      expect(recorded).not.toContain("s3cr$t-relay");
-      expect(recorded).not.toContain("maps.example.org");
-      expect(callArg(mockLookupMaintenance, 0, 1)).toEqual({
-        service: "ingest",
-        request: requestDigest(0),
-      });
-    });
-
-    it("answers the first attempt's jobs for the same values without storing or auditing again", async () => {
-      installed();
-      mockLookupMaintenance.mockResolvedValueOnce("job-apply-1");
-      const res = await put({ instanceId: "maps.example.org" });
-      expect(res.statusCode).toBe(202);
-      expect(res.json()).toEqual({ jobIds: ["job-apply-1"] });
-      expect(mockSaveSettings).not.toHaveBeenCalled();
-      expect(mockWriteAuditLog).not.toHaveBeenCalled();
-    });
-
-    it("refuses other values with 409 and stores and audits nothing", async () => {
-      installed();
-      const { MaintenanceRequestConflict } = await import(
-        "../../services/retained-maintenance-job.js"
-      );
-      mockLookupMaintenance.mockRejectedValueOnce(new MaintenanceRequestConflict("conflict"));
-      const res = await put({ instanceId: "other.example.org" });
-      expect(res.statusCode).toBe(409);
-      expect(res.json()).toEqual({
-        code: "IDEMPOTENCY_KEY_REUSED",
-        error: "Idempotency-Key belongs to a settings request with other values",
-      });
-      expect(mockSaveSettings).not.toHaveBeenCalled();
-      expect(mockWriteAuditLog).not.toHaveBeenCalled();
-      expect(mockEnqueueMaintenance).not.toHaveBeenCalled();
-    });
-
-    it("binds an integration reload the same way", async () => {
-      mockInstalledManifest.mockResolvedValue({
-        ...SETTINGS_MANIFEST,
-        integrations: [
-          { artifact: "https://example.test/oc.tgz", sha256: "a".repeat(64), id: "oc" },
-        ],
-        config: [{ key: "region", targets: [{ component: "integration:oc", key: "region" }] }],
-      });
       const first = await put({ region: "eu" });
       expect(first.json()).toEqual({ jobIds: ["job-ext-1"] });
       expect(mockEnqueue).toHaveBeenCalledWith(
@@ -1187,13 +855,13 @@ describe("extension settings", () => {
       method: "PUT",
       url: "/admin/extensions/demo-ext/settings",
       headers,
-      payload: { values: { relayToken: "s3cr$t-relay" } },
+      payload: { values: { token: "s3cr$t-relay" } },
     });
     expect(res.statusCode).toBe(202);
     expect(JSON.stringify(mockSaveSettings.mock.calls)).not.toContain("s3cr$t-relay");
     const audit = callArg(mockWriteAuditLog, 0, 0) as { details: unknown };
     expect(audit.details).toEqual({
-      keys: ["relayToken"],
+      keys: ["token"],
       idempotency: { key: headers["idempotency-key"], digest: expect.any(String) },
     });
     expect(JSON.stringify(audit.details)).not.toContain("s3cr$t-relay");

@@ -50,8 +50,6 @@
     "apps/api/src/services/extension-name-claims-postgres.test.ts",
     "apps/api/src/services/extension-data-removal-postgres.test.ts",
     "apps/api/src/services/extension-host-reconcile-postgres.test.ts",
-    "apps/api/src/services/extension-installer-postgres.test.ts",
-    "apps/api/src/services/extension-rollback-retry-postgres.test.ts",
     "apps/api/src/services/host-owned-jobs-postgres.test.ts",
     "packages/cli/__tests__/backup-schedule-postgres.test.ts",
     "packages/cli/__tests__/service-recovery-postgres.test.ts",
@@ -66,11 +64,9 @@
     "apps/api/src/services/integration-application-postgres.test.ts",
     "apps/api/src/services/integration-application.test.ts",
     "apps/api/src/services/integration-settings-postgres.test.ts",
-    "apps/api/src/services/__tests__/retained-maintenance-job-postgres.test.ts",
     "apps/api/src/services/__tests__/scheduler-postgres.test.ts",
     "apps/api/src/privacy/admin-workflows-postgres.test.ts",
     "apps/api/src/privacy/__tests__/extension-subject-data-postgres.test.ts",
-    "apps/api/src/services/extension-workflow-postgres.test.ts",
     "apps/api/src/services/extension-state-postgres.test.ts",
     "apps/api/src/services/extension-catalog-sources-postgres.test.ts",
     "apps/api/src/services/extension-prerelease-postgres.test.ts",
@@ -90,8 +86,6 @@
     "services/data-manager/src/jobs/execution/full-update.test.ts",
     "services/data-manager/src/jobs/execution/runner-cancellation.test.ts",
     "services/data-manager/src/jobs/execution/execution-rows-postgres.test.ts",
-    "apps/api/src/services/__tests__/data-configuration-fence-postgres.test.ts",
-    "packages/cli/__tests__/host-release-fence-postgres.test.ts",
     "services/data-manager/__tests__/ambient-places/api-postgres.test.ts",
     "services/data-manager/__tests__/ambient-places/extractor-postgres.test.ts",
     "services/data-manager/__tests__/ambient-places/germany-postgres.test.ts",
@@ -115,10 +109,10 @@
     "apps/api/src/services/activity-catalog-postgres.test.ts"
   ],
   "configuration-recovery": [
-    "apps/api/src/services/__tests__/configuration-protocol-postgres.test.ts"
+    "apps/api/src/services/__tests__/data-configuration-fence-postgres.test.ts"
   ],
   "coordinator-recovery": [
-    "apps/api/src/services/__tests__/coordinator-lifecycle-postgres.test.ts"
+    "packages/cli/__tests__/host-release-fence-postgres.test.ts"
   ],
   "export-restore": [
     "apps/api/src/privacy/controller-wide-export-postgres.test.ts",

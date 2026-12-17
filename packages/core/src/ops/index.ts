@@ -6,7 +6,7 @@ export * from "./backup-stream-client";
 export * from "./client";
 export * from "./configuration-maintenance";
 export * from "./configuration-maintenance-record";
-export * from "./configuration-preparation";
+export * from "./configuration-preparation-records";
 export * from "./configuration-release-downloads";
 export * from "./contract";
 export * from "./control-root-key";

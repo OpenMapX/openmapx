@@ -211,19 +211,4 @@ describe("the retired standalone integration installer at the agent's admission"
       "data-manager",
     );
   });
-
-  it("still admits the API's catalog integration inspection", async () => {
-    const served = await serve();
-    const inspect = await served.submit(
-      {
-        kind: "catalogIntegration.inspect",
-        source: { kind: "artifact", url: "https://example.test/integration.tgz", sha256: digest },
-      },
-      "catalogInspect",
-    );
-    expect(inspect.statusCode).toBe(202);
-    await vi.waitFor(() =>
-      expect(served.runtime["catalogIntegration.inspect"]).toHaveBeenCalledTimes(1),
-    );
-  });
 });

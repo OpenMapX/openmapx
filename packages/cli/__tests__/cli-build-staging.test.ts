@@ -84,7 +84,12 @@ it("keeps staged and live bytes unchanged when the retained parent cancels befor
     serviceIds: ["osrm"],
   });
   try {
-    const operation = { kind: "service.remove" as const, serviceId: "osrm" },
+    const operation = {
+        kind: "service.logs.follow" as const,
+        serviceId: "osrm",
+        tail: 1,
+        maxDurationSeconds: 30,
+      },
       admittedAt = Date.now(),
       deadlineAt = admittedAt + 60000,
       operationFingerprint = ops.opsOperationFingerprint(operation),

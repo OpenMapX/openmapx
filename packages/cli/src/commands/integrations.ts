@@ -17,21 +17,16 @@ import {
   removeIntegration,
   validateIntegrationDirectory,
 } from "@openmapx/integration-framework/installer";
-import { type Command, Option } from "commander";
+import type { Command } from "commander";
 import kleur from "kleur";
-import {
-  agentContainerRunning,
-  INTEGRATION_COMMAND_EXIT,
-  IntegrationInspectionRefused,
-  installThroughAgentContainer,
-  installThroughLocalAgent,
-  removeThroughAgentContainer,
-  removeThroughLocalAgent,
-  runsInAgent,
-} from "../lib/agent-integrations";
+import { refuseInAgent } from "../lib/host-only";
 import { log, table } from "../lib/output";
 import { repoPaths, resolveInvocationPath } from "../lib/paths";
 import { sha256File } from "../lib/sha256-file";
+import {
+  installStandaloneIntegration,
+  removeStandaloneIntegration,
+} from "../lib/standalone-integrations";
 
 export function listIntegrations(opts: { rootDir?: string; includeBuiltIn?: boolean } = {}) {
   const paths = repoPaths(opts.rootDir);
@@ -126,28 +121,10 @@ function streamLog(line: string, stream: "stdout" | "stderr"): void {
   else log.dim(line);
 }
 
-/** The only source the agent's fixed CLI fetches itself: an https artifact pinned by SHA-256. */
-function agentArtifactSource(source: string | undefined, sha256: string | undefined) {
-  if (!source || !/^https:\/\//.test(source) || !sha256 || !/^[a-fA-F0-9]{64}$/.test(sha256)) {
-    throw new Error(
-      "Inside the operations agent, install an https artifact with --sha256, or run `openmapx integrations install` on the host",
-    );
-  }
-  return { kind: "artifact" as const, url: source, sha256: sha256.toLowerCase() };
-}
-
-/** Only a development checkout can load a direct installation. */
-function requireCheckout(): void {
-  if (process.env.OPENMAPX_LAUNCHER_VERSION !== undefined || process.env.OPS_AGENT_URL?.trim())
-    throw new Error(
-      "The operations agent must be running to change installed integrations. No checkout files were changed.",
-    );
-}
-
 export function registerIntegrationsCommands(program: Command): void {
   const integrations = program
     .command("integrations")
-    .description("Manage community integrations in the operations agent's integration store");
+    .description("Manage community integrations on this host");
 
   integrations
     .command("scaffold <id>")
@@ -189,105 +166,37 @@ export function registerIntegrationsCommands(program: Command): void {
     });
 
   integrations
-    .command("install [source]")
+    .command("install <source>")
     .description("Install a community integration from source or a .tar.gz artifact")
     .option("--ref <ref>", "Branch or tag to clone (Git sources only)")
     .option("--artifact", "Treat source as a prebuilt OpenMapX integration artifact")
     .option("--sha256 <hash>", "Expected sha256 for an artifact install")
-    .addOption(
-      new Option(
-        "--upload <sha256>",
-        "Install an archive staged for the operations agent",
-      ).hideHelp(),
-    )
     .action(
-      async (
-        source: string | undefined,
-        options: {
-          ref?: string;
-          artifact?: boolean;
-          sha256?: string;
-          upload?: string;
-        },
-      ) => {
-        const paths = repoPaths();
+      async (source: string, options: { ref?: string; artifact?: boolean; sha256?: string }) => {
+        refuseInAgent("integrations install");
         try {
-          if (runsInAgent()) {
-            // The operations agent's fixed CLI: the agent installs and records it.
-            const id = await installThroughLocalAgent(
-              options.upload
-                ? { kind: "upload", sha256: options.upload.toLowerCase() }
-                : agentArtifactSource(source, options.sha256),
-            );
-            log.ok(`Installed integration ${kleur.bold(id)} through the operations agent`);
-            return;
-          }
-          if (!source) throw new Error("A source is required");
-          if (await agentContainerRunning()) {
-            await installThroughAgentContainer({ source, ...options });
-            log.dim("Restart the API so the integration host picks up the new manifest:");
-            log.dim("  openmapx services restart api");
-            return;
-          }
-          requireCheckout();
-          // A local artifact or directory is a path the operator typed; Git sources and URLs pass unchanged.
-          const remote =
-            /^([a-z][a-z0-9+.-]*:\/\/|git@)/i.test(source) ||
-            (!options.artifact && source.startsWith("github:"));
-          const result = await installIntegration({
-            rootDir: paths.root,
-            source: remote ? source : resolveInvocationPath(source),
-            sourceKind: options.artifact ? "artifact" : "source",
-            ref: options.ref,
-            artifactSha256: options.sha256,
-            onLog: streamLog,
-          });
-          log.ok(
-            `${result.replaced ? "Replaced" : "Installed"} integration ${kleur.bold(result.id)}`,
+          await installStandaloneIntegration({ source, ...options });
+        } catch {
+          log.err(
+            "Could not install this integration. Check its source, SHA-256, ownership and any pending host changes.",
           );
-          log.dim(result.directory);
-          log.warn(
-            "The operations agent is not running, so this was installed directly. The agent loads only integrations it installed: run this command again once the stack is up.",
-          );
-        } catch (err) {
-          log.err(`install failed: ${(err as Error).message}`);
-          process.exit(
-            err instanceof IntegrationInspectionRefused
-              ? INTEGRATION_COMMAND_EXIT.inspectionRefused
-              : 1,
-          );
+          process.exitCode = 1;
         }
       },
     );
 
   integrations
     .command("remove <id>")
-    .description("Remove a community integration")
+    .description("Remove a standalone community integration")
     .action(async (id: string) => {
-      const paths = repoPaths();
+      refuseInAgent("integrations remove");
       try {
-        if (runsInAgent()) {
-          const removed = await removeThroughLocalAgent(id);
-          if (!removed) {
-            process.exitCode = INTEGRATION_COMMAND_EXIT.alreadyAbsent;
-            return;
-          }
-          log.ok(`Removed ${kleur.bold(id)}`);
-          return;
-        }
-        if (await agentContainerRunning()) {
-          await removeThroughAgentContainer(id);
-          log.dim("(restart the api service to deactivate)");
-          return;
-        }
-        requireCheckout();
-        const result = removeIntegration({ rootDir: paths.root, id });
-        log.ok(`Removed ${kleur.bold(id)}`);
-        log.dim(result.directory);
-        log.dim("(restart the api service to deactivate)");
-      } catch (err) {
-        log.err((err as Error).message);
-        process.exit(1);
+        await removeStandaloneIntegration(id);
+      } catch {
+        log.err(
+          "Could not remove this integration. Check its ownership and any pending host changes.",
+        );
+        process.exitCode = 1;
       }
     });
 

@@ -15,19 +15,12 @@ vi.mock("@openmapx/core/api-admin-sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@openmapx/core/api-admin-sdk")>()),
   ...sdk,
 }));
-// Enable, disable, remove and purge go through the host transport only: its
-// one error class carries the only message of a refusal the CLI may print.
 const hostTransport = vi.hoisted(() => ({
   HostExtensionError: class HostExtensionError extends Error {},
   previewHostExtension: vi.fn(),
-  installHostExtension: vi.fn(),
-  updateHostExtension: vi.fn(),
-  changeHostExtension: vi.fn(),
+  executeExtensionChange: vi.fn(),
 }));
 vi.mock("../src/lib/extension-host", () => hostTransport);
-const offlineDisable = vi.hoisted(() => vi.fn(async () => 0));
-vi.mock("../src/commands/extensions-offline", () => ({ disableExtensionOffline: offlineDisable }));
-vi.mock("../src/commands/backup", () => ({ createPreExtensionUpdateBackup: vi.fn() }));
 vi.mock("../src/lib/agent-integrations", async (original) => ({
   ...(await original<typeof import("../src/lib/agent-integrations")>()),
   runsInAgent: vi.fn(() => false),
@@ -53,9 +46,8 @@ const {
   listAdminExtensionCatalog,
   listAdminRetainedExtensions,
 } = sdk;
-const { changeHostExtension, HostExtensionError } = hostTransport;
+const { executeExtensionChange, HostExtensionError } = hostTransport;
 
-const JOB = "0193e4a0-0000-7000-8001-000000000001";
 let sessionDir: string;
 let sessionFile: string;
 let savedExitCode: typeof process.exitCode;
@@ -83,30 +75,31 @@ function setTerminal(isTTY: boolean): void {
   Object.defineProperty(process.stdin, "isTTY", { value: isTTY, configurable: true });
 }
 
-/** Each command line, the host request it sends and the words of its acceptance. */
+vi.mock("../src/lib/extension-execution", () => ({
+  ...hostTransport,
+  ExtensionChangeError: class extends Error {},
+}));
 const actions = [
-  ["enable", ["ext", "enable", "maps"], { action: "enable", target: { id: "maps" } }, "Enable"],
-  ["disable", ["ext", "disable", "maps"], { action: "disable", target: { id: "maps" } }, "Disable"],
+  ...["enable", "disable", "remove", "recover"].map(
+    (action) => [action, ["ext", action, "maps"], { action, id: "maps" }] as const,
+  ),
   [
-    "remove --keep-data",
-    ["ext", "remove", "maps", "--keep-data"],
-    { action: "remove", target: { id: "maps", data: "keep" } },
-    "Remove",
+    "disable offline",
+    ["ext", "disable", "maps", "--offline"],
+    { action: "disable", id: "maps", offline: true },
   ],
   [
-    "remove --remove-data --yes",
-    ["ext", "remove", "maps", "--remove-data", "--yes"],
-    { action: "remove", target: { id: "maps", data: "remove" } },
-    "Remove",
+    "disable dependents",
+    ["ext", "disable", "maps", "--deselect", "one", "--deselect", "two"],
+    { action: "disable", id: "maps", deselect: ["one", "two"] },
   ],
   [
-    "purge --yes",
-    ["ext", "purge", "maps", "--yes"],
-    { action: "purge", target: { id: "maps" } },
-    "Data removal",
+    "settings",
+    ["ext", "settings", "maps", "--set", "zone=eu", "--set-file", "token=-"],
+    { action: "settings", id: "maps", set: ["zone=eu"], setFile: ["token=-"] },
   ],
+  ["purge", ["ext", "purge", "maps", "--yes"], { action: "purge", id: "maps", confirmed: true }],
 ] as const;
-
 beforeEach(() => {
   savedExitCode = process.exitCode;
   process.exitCode = 0;
@@ -125,8 +118,8 @@ beforeEach(() => {
     data: { ok: true },
     headers: new Headers(),
   });
-  changeHostExtension.mockReset().mockResolvedValue({ jobId: JOB });
-  offlineDisable.mockClear();
+  executeExtensionChange.mockReset().mockResolvedValue(undefined);
+
   terminal.questions = [];
   terminal.answer = "";
   vi.mocked(runsInAgent).mockReset().mockReturnValue(false);
@@ -145,22 +138,26 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("enable, disable, remove and purge on the host", () => {
+describe("extension commands on the host", () => {
   it.each(actions)(
-    "%s queues the change through the host transport and says the job must still finish",
-    async (_label, args, request, words) => {
+    "%s runs under command cancellation and waits for completion",
+    async (_label, args, input) => {
       await host([...args]);
-      expect(changeHostExtension).toHaveBeenCalledTimes(1);
-      expect(changeHostExtension).toHaveBeenCalledWith(request);
-      expect(stdout()).toContain(`${words} queued (job ${JOB}).`);
-      expect(stdout()).toContain("The job still has to finish. Follow it under Admin → Activity.");
+      expect(executeExtensionChange).toHaveBeenCalledExactlyOnceWith(
+        input,
+        expect.any(AbortSignal),
+      );
+      expect(stdout()).toMatch(/complete|Restart the API/);
       expect(stderr()).toBe("");
-      expect(process.exitCode).toBe(0);
       expect(fetchMock).not.toHaveBeenCalled();
-      expect(offlineDisable).not.toHaveBeenCalled();
     },
   );
-
+  it.each(["--remove-data", "--keep-data"])("rejects obsolete remove option %s", async (option) => {
+    await expect(host(["ext", "remove", "maps", option])).rejects.toMatchObject({
+      code: "commander.unknownOption",
+    });
+    expect(executeExtensionChange).not.toHaveBeenCalled();
+  });
   it.each(actions)(
     "%s knows no session, origin, advisory acknowledgement or HTTP option",
     async (_label, args) => {
@@ -174,17 +171,10 @@ describe("enable, disable, remove and purge on the host", () => {
           code: "commander.unknownOption",
         });
       }
-      expect(changeHostExtension).not.toHaveBeenCalled();
+      expect(executeExtensionChange).not.toHaveBeenCalled();
       expect(fetchMock).not.toHaveBeenCalled();
     },
   );
-
-  it("disables offline only with --offline, without the transport", async () => {
-    await host(["ext", "disable", "maps", "--offline"]);
-    expect(offlineDisable).toHaveBeenCalledWith("maps");
-    expect(changeHostExtension).not.toHaveBeenCalled();
-    expect(process.exitCode).toBe(0);
-  });
 
   describe("inside the operations agent", () => {
     beforeEach(() => {
@@ -197,8 +187,6 @@ describe("enable, disable, remove and purge on the host", () => {
       ["ext enable", ["ext", "enable", "maps"]],
       ["ext disable", ["ext", "disable", "maps"]],
       ["ext disable", ["ext", "disable", "maps", "--offline"]],
-      ["ext remove", ["ext", "remove", "maps", "--keep-data"]],
-      ["ext remove", ["ext", "remove", "maps", "--remove-data"]],
       ["ext remove", ["ext", "remove", "maps"]],
       ["ext purge", ["ext", "purge", "maps"]],
     ])("%s refuses before it asks, disables offline or calls the host", async (command, args) => {
@@ -208,37 +196,15 @@ describe("enable, disable, remove and purge on the host", () => {
       );
       expect(stderr()).not.toContain("Choose --keep-data");
       expect(terminal.questions).toEqual([]);
-      expect(offlineDisable).not.toHaveBeenCalled();
-      expect(changeHostExtension).not.toHaveBeenCalled();
+
+      expect(executeExtensionChange).not.toHaveBeenCalled();
       expect(fetchMock).not.toHaveBeenCalled();
     });
   });
 
-  it("refuses to remove without a data choice and sends nothing", async () => {
-    await host(["ext", "remove", "maps"]);
-    expect(changeHostExtension).not.toHaveBeenCalled();
-    expect(stderr()).toContain("Choose --keep-data or --remove-data.");
-    expect(process.exitCode).toBe(1);
-  });
-
-  it("refuses both data choices at once and sends nothing", async () => {
-    await host(["ext", "remove", "maps", "--keep-data", "--remove-data", "--yes"]);
-    expect(changeHostExtension).not.toHaveBeenCalled();
-    expect(stderr()).toContain("Choose --keep-data or --remove-data.");
-    expect(process.exitCode).toBe(1);
-  });
-
-  it("keeps the data without a confirmation", async () => {
-    setTerminal(true);
-    await host(["ext", "remove", "maps", "--keep-data"]);
-    expect(terminal.questions).toEqual([]);
-    expect(changeHostExtension).toHaveBeenCalledTimes(1);
-  });
-
   it("never prompts for a data deletion without a terminal and says how to confirm it", async () => {
-    await host(["ext", "remove", "maps", "--remove-data"]);
     await host(["ext", "purge", "maps"]);
-    expect(changeHostExtension).not.toHaveBeenCalled();
+    expect(executeExtensionChange).not.toHaveBeenCalled();
     expect(terminal.questions).toEqual([]);
     expect(stderr()).toContain(
       "This deletes data and cannot be undone. Re-run with --yes to confirm.",
@@ -246,34 +212,25 @@ describe("enable, disable, remove and purge on the host", () => {
     expect(process.exitCode).toBe(1);
   });
 
-  it("asks at a terminal and deletes only after a yes", async () => {
+  it("asks at a terminal and purges only after yes", async () => {
     setTerminal(true);
     terminal.answer = "n";
-    await host(["ext", "remove", "maps", "--remove-data"]);
     await host(["ext", "purge", "maps"]);
-    expect(changeHostExtension).not.toHaveBeenCalled();
+    expect(executeExtensionChange).not.toHaveBeenCalled();
     expect(process.exitCode).toBe(1);
-    terminal.answer = "yes";
     process.exitCode = 0;
-    await host(["ext", "remove", "maps", "--remove-data"]);
+    terminal.answer = "yes";
     await host(["ext", "purge", "maps"]);
-    expect(changeHostExtension.mock.calls).toEqual([
-      [{ action: "remove", target: { id: "maps", data: "remove" } }],
-      [{ action: "purge", target: { id: "maps" } }],
-    ]);
-    expect(terminal.questions).toEqual([
-      "Uninstall maps and delete its data? [y/N] ",
-      "Delete the kept data of maps? [y/N] ",
-      "Uninstall maps and delete its data? [y/N] ",
-      "Delete the kept data of maps? [y/N] ",
-    ]);
-    expect(process.exitCode).toBe(0);
+    expect(executeExtensionChange).toHaveBeenCalledExactlyOnceWith(
+      { action: "purge", id: "maps", confirmed: true },
+      expect.any(AbortSignal),
+    );
+    expect(terminal.questions).toEqual(Array(2).fill("Delete the kept data of maps? [y/N] "));
   });
-
   it.each(actions)(
     "%s prints exactly the transport's local refusal",
     async (_label, args, _request) => {
-      changeHostExtension.mockRejectedValueOnce(
+      executeExtensionChange.mockRejectedValueOnce(
         new HostExtensionError("This extension is not installed."),
       );
       await host([...args]);
@@ -286,40 +243,18 @@ describe("enable, disable, remove and purge on the host", () => {
   );
 
   it.each(actions)("%s keeps any other failure's text to itself", async (_label, args) => {
-    changeHostExtension.mockRejectedValueOnce(
+    executeExtensionChange.mockRejectedValueOnce(
       Object.assign(new Error("SECRET_SENTINEL \u001b[31mdocker stderr"), {
         stderr: "SECRET_SENTINEL",
       }),
     );
     await host([...args]);
     expect(stderr()).toMatch(/without a confirmed result/);
-    expect(stderr()).toMatch(/Admin → Activity/);
+    expect(stderr()).toMatch(/ext recover/);
     expect(`${stdout()}${stderr()}`).not.toContain("SECRET_SENTINEL");
     expect(`${stdout()}${stderr()}`).not.toContain("\u001b");
     expect(stdout()).not.toMatch(/queued/);
     expect(process.exitCode).toBe(1);
-  });
-
-  it.each([
-    [{}],
-    [{ jobId: "" }],
-    [{ jobId: JOB, secret: "SECRET_SENTINEL" }],
-    [{ jobId: "SECRET_SENTINEL\u001b[31m" }],
-    [{ jobId: 7 }],
-    [undefined],
-  ])("never reports a malformed acceptance %j as a queued job", async (accepted) => {
-    for (const [, args] of actions) {
-      changeHostExtension.mockResolvedValueOnce(accepted);
-      vi.mocked(console.log).mockClear();
-      vi.mocked(console.error).mockClear();
-      process.exitCode = 0;
-      await host([...args]);
-      expect(process.exitCode).toBe(1);
-      expect(stdout()).not.toMatch(/queued|undefined/);
-      expect(stderr()).toMatch(/without a confirmed result/);
-      expect(`${stdout()}${stderr()}`).not.toContain("SECRET_SENTINEL");
-      expect(`${stdout()}${stderr()}`).not.toContain("\u001b");
-    }
   });
 });
 

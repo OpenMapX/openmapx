@@ -1,20 +1,16 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { OpsAgentBusyError } from "@openmapx/cli/extension-store";
 import {
-  abandonUnstartedLease,
-  acquireArtifactTargetLease,
   assertControlStorageAvailable,
   assertFreshControlRoot,
   type ControlInstallation,
   controlRegisteredServiceIds,
   type LeaseStore,
-  localLeaseBackend,
   replaceControlRegisteredServiceIds,
   retainAdmittedControlExecution,
   TargetBusyError,
 } from "@openmapx/core/build-artifacts";
 import {
-  isTrustedConfigurationApplyOperation,
   normalizeExecutionAdmission,
   OPS_KIND_POLICIES,
   OPS_MAX_CLOCK_SKEW_MS,
@@ -40,14 +36,10 @@ import {
 } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { blocksAgentReplacement } from "./agent-container";
 import { releaseRootHeld } from "./host-release-admission";
 import type { JobRunner, OpsAudit } from "./job-run";
 import { executionFor, type JobRecord, type JobTable } from "./job-table";
 import { JOURNAL_EXECUTION_VERSION, type OpsJobJournal } from "./journal";
-import { createMaintenance, maintenanceCapacityReached, pendingHandoffs } from "./maintenance";
-import type { MaintenanceRuntime } from "./maintenance-runtime";
-import { planConfigurationMaintenance } from "./maintenance-source";
 import type { OpsResourceClaimer } from "./policy";
 import { productionRegisteredServiceIds } from "./production-runtime";
 import {
@@ -57,23 +49,17 @@ import {
   OpsNotWiredError,
   type OpsRuntime,
 } from "./runtime";
-import { LEASED_KINDS } from "./settlement";
 
 export const DEFAULT_BODY_LIMIT = 32 * 1024;
-// A prepared candidate (up to 768 KiB) and its request envelope.
-export const CANDIDATE_BODY_LIMIT = 800 * 1024;
 const DEFAULT_CLAIM_TIMEOUT_MS = 5_000;
 const MAX_JOB_ID_ATTEMPTS = 8;
 // Conservative read-only surface while the release cache cannot be read safely.
 export const RELEASE_RECOVERY_READ_KINDS = new Set<OpsOperationKind>([
-  "configurationMaintenance.inspect",
   "system.diagnostics",
   "docker.status",
   "stack.status",
   "services.inspect",
   "services.stats",
-  "configuration.inspect",
-  "configuration.hardlinks.inspect",
   "service.logs",
   "service.logs.follow",
   "release.inspect",
@@ -82,8 +68,6 @@ export const RELEASE_RECOVERY_READ_KINDS = new Set<OpsOperationKind>([
   "system.inspect",
   "host.storage.inspect",
   "postgis.capacity.inspect",
-  // The API's recovery reads its prepared candidate while a handoff is pending.
-  "configuration.candidate.read",
 ]);
 export const MONITORING_READ_KINDS = new Set<OpsOperationKind>([
   "services.inspect",
@@ -97,20 +81,6 @@ const FALLBACK_REQUEST_ID = "ops1_unavailable000000";
 const OPERATION_KIND_SET = new Set<string>(OPS_OPERATION_KINDS);
 const REQUEST_ID_PATTERN = /^ops1_[A-Za-z0-9_-]{16,64}$/;
 export const OPERATION_ID_PATTERN = /^job1_[A-Za-z0-9_-]{16,64}$/;
-
-/**
- * The operations a helper that may replace the agent waits for: every queued
- * or running job of the admission table except a maintenance's own apply and
- * settle. The helper launches once it is zero.
- */
-export function otherActiveOperations(table: Pick<JobTable, "count">): number {
-  return table.count(
-    (job) =>
-      job.operation.kind !== "configurationMaintenance.apply" &&
-      job.operation.kind !== "configurationMaintenance.settle" &&
-      blocksAgentReplacement(job.operation.kind, job.state),
-  );
-}
 
 function digest(value: string): Buffer {
   return createHash("sha256").update(value).digest();
@@ -179,25 +149,6 @@ function apiJobParent(
 }
 
 /** A held target at the first admission attempt; the admission is tried again after a grace. */
-class BusyAdmission extends Error {
-  constructor(readonly target: string) {
-    super("Target is busy");
-  }
-}
-
-/** Waits until no lease holds `target`, or until `until`. */
-async function waitForTargetRelease(
-  store: LeaseStore,
-  target: string,
-  until: number,
-  signal: AbortSignal,
-): Promise<void> {
-  while (Date.now() < until && store.list().some((lease) => lease.targets.includes(target))) {
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    signal.throwIfAborted();
-  }
-}
-
 export class ReplayCache {
   private readonly entries = new Map<string, number>();
 
@@ -241,7 +192,7 @@ function operationKindFromBody(body: unknown): OpsOperationKind | "invalid" {
     : "invalid";
 }
 
-export function immutableSnapshot<T>(value: T): T {
+function immutableSnapshot<T>(value: T): T {
   const snapshot = structuredClone(value);
   const freeze = (entry: unknown): void => {
     if (!entry || typeof entry !== "object" || Object.isFrozen(entry)) return;
@@ -312,7 +263,6 @@ export function createAdmission(options: {
     runtime: OpsRuntime,
     context: OpsExecutionContext,
   ) => Promise<unknown>;
-  maintenanceRuntime: MaintenanceRuntime | undefined;
   table: JobTable;
   runner: JobRunner;
   audit: OpsAudit;
@@ -338,12 +288,7 @@ export function createAdmission(options: {
     let resourceId: string = kind;
     try {
       const parsed = parseOpsRequest(request.body, { role });
-      const requestLimit =
-        parsed.operation.kind === "configuration.candidate.retain"
-          ? CANDIDATE_BODY_LIMIT
-          : parsed.payload
-            ? 772 * 1024
-            : (options.bodyLimit ?? DEFAULT_BODY_LIMIT);
+      const requestLimit = options.bodyLimit ?? DEFAULT_BODY_LIMIT;
       if (Buffer.byteLength(JSON.stringify(request.body), "utf8") > requestLimit)
         throw new RequestGuardError("validation", 413);
       const operation = immutableSnapshot(parsed.operation);
@@ -354,30 +299,12 @@ export function createAdmission(options: {
       options.replay.accept(parsed.requestId, timing.expiresAtMs, nowMs);
       const policy = OPS_KIND_POLICIES[operation.kind];
       const operationFingerprint = opsOperationFingerprint(operation);
-      // Data-manager's image is pulled on the host, never by the agent.
-      if (operation.kind === "service.pull" && operation.serviceId === "data-manager")
-        throw new OpsExecutionFailure("configuration_prerequisite", {});
       const parentHeader = request.headers["x-openmapx-parent-execution"];
       const parent = apiJobParent(parentHeader, role, {
         operationKey: parsed.operationKey,
         operationFingerprint,
         requestedDeadlineAt: parsed.execution?.requestedDeadlineAt,
       });
-      // Maintenance steps run inside the agent's own apply; the API never sends one.
-      if (
-        (isTrustedConfigurationApplyOperation(operation) ||
-          operation.kind === "configuration.hardlinks.apply" ||
-          operation.kind === "service.recreate" ||
-          operation.kind === "service.recreateIsolated") &&
-        operation.maintenanceId
-      )
-        throw new RequestGuardError("authorization", 403);
-      if (
-        (operation.kind === "configurationMaintenance.prepare" ||
-          operation.kind === "configurationMaintenance.apply") &&
-        parent?.issuer !== "api"
-      )
-        throw new RequestGuardError("authorization", 403);
       const normalize = (
         originalAdmittedAt: number,
         deploymentBudgetMs = Math.min(
@@ -418,33 +345,12 @@ export function createAdmission(options: {
         }
         if (table.full()) throw new RequestGuardError("busy", 429);
       }
-      const handoffs = options.controlInstallation
-        ? pendingHandoffs(options.controlInstallation)
-        : new Set<string>();
-      if (
-        handoffs.size &&
-        !RELEASE_RECOVERY_READ_KINDS.has(kind) &&
-        !(
-          (operation.kind === "configurationMaintenance.apply" ||
-            operation.kind === "configurationMaintenance.settle") &&
-          handoffs.has(operation.maintenanceId)
-        )
-      )
-        throw new RequestGuardError("busy", 409);
       // A host release attempt may replace the agent
       // and the services it runs: only recovery reads are admitted meanwhile.
       if (
         options.leaseStore &&
         !RELEASE_RECOVERY_READ_KINDS.has(kind) &&
         releaseRootHeld(options.leaseStore)
-      )
-        throw new RequestGuardError("busy", 409);
-      // The agent keeps a bounded number of maintenance records: a new
-      // preparation past that bound is refused before anything is written.
-      if (
-        operation.kind === "configurationMaintenance.prepare" &&
-        options.controlInstallation &&
-        maintenanceCapacityReached(options.controlInstallation)
       )
         throw new RequestGuardError("busy", 409);
       if (options.releaseRecovery?.ready === false && !RELEASE_RECOVERY_READ_KINDS.has(kind))
@@ -532,10 +438,7 @@ export function createAdmission(options: {
           fingerprint: claim.fingerprint,
           operation: claim.operation,
           source: claim.source,
-          // The payload is held in memory for the run only, never journaled.
-          capability: parsed.payload
-            ? { ...claim.capability, trustedConfiguration: parsed.payload }
-            : claim.capability,
+          capability: claim.capability,
         });
       } catch {
         table[counter] -= 1;
@@ -544,9 +447,6 @@ export function createAdmission(options: {
 
       if (policy.execution === "async") {
         const ownerKey = `${role}:${parsed.operationKey}`;
-        // A held target is retried once, after a short grace spent outside the
-        // admission lock, so a holder that is finishing can release meanwhile.
-        let graceSpent = false;
         const admit = async () => {
           if (table.foreignByKey(role, parsed.operationKey))
             throw new RequestGuardError("other_release", 409);
@@ -604,82 +504,26 @@ export function createAdmission(options: {
             eventsTruncated: false,
           };
           // The target lease is the one admission: a held target refuses the
-          // operation as busy before anything is recorded. Its targets, and a
-          // maintenance plan, are read first. Planning only reads, so a
-          // refusal there ends the recorded job failed with that refusal, and
-          // nothing waits for an operator.
           const rootAdmission = opsKindRequiresControlAuthority(operation.kind);
           let planningRefusal: OpsErrorClass | undefined;
-          let admissionFailure: { error: unknown } | undefined;
-          let maintenanceAdmission:
-            | Awaited<ReturnType<typeof planConfigurationMaintenance>>
-            | undefined;
           let targets: string[] = [];
-          let admittedLease: string | undefined;
           if (rootAdmission) {
             try {
               if (!options.controlInstallation) throw Error("Control trust unavailable");
-              maintenanceAdmission =
-                job.operation.kind === "configurationMaintenance.prepare"
-                  ? await planConfigurationMaintenance(runtime, {
-                      installation: options.controlInstallation,
-                      execution: executionFor(job),
-                      operation: job.operation,
-                      apiParent:
-                        job.parent ??
-                        (() => {
-                          throw Error("API maintenance parent required");
-                        })(),
-                      journal: options.journal,
-                      signal: claimController.signal,
-                    })
-                  : undefined;
               if (options.literalProductionRuntime)
                 replaceControlRegisteredServiceIds(
                   options.controlInstallation,
                   await productionRegisteredServiceIds(runtime),
                 );
-              targets =
-                maintenanceAdmission?.plan.serviceIds ??
-                ("serviceId" in operation &&
-                !["service.start", "service.recreate", "service.recreateIsolated"].includes(
-                  operation.kind,
-                )
-                  ? [operation.serviceId]
-                  : controlRegisteredServiceIds(options.controlInstallation));
+              targets = controlRegisteredServiceIds(options.controlInstallation);
             } catch (error) {
               planningRefusal = error instanceof OpsExecutionFailure ? error.errorClass : "runtime";
             }
-            if (!planningRefusal && LEASED_KINDS.has(operation.kind) && options.leaseStore)
-              try {
-                admittedLease = (
-                  await localLeaseBackend(options.leaseStore).acquire({
-                    owner: executionFor(job),
-                    ownerKind: operation.kind,
-                    targets,
-                  })
-                ).leaseId;
-              } catch (error) {
-                if (!(error instanceof TargetBusyError)) admissionFailure = { error };
-                else if (!graceSpent) throw new BusyAdmission(error.target);
-                else {
-                  options.auditBusy({
-                    role,
-                    kind,
-                    resourceId,
-                    durationMs: Date.now() - startedAt,
-                    heldBy: error.message,
-                  });
-                  throw new RequestGuardError("busy", 409, error.message);
-                }
-              }
           }
           // Planning and the lease may outlast the deadline. Nothing is recorded
           // once it has passed, so a caller that looks the key up afterwards and
           // finds nothing knows the operation was never admitted.
           if (normalized.deadlineAt <= now().getTime()) {
-            if (admittedLease && options.leaseStore)
-              await abandonUnstartedLease(options.leaseStore, admittedLease, executionFor(job));
             throw new RequestGuardError("timeout", 504);
           }
           if (planningRefusal) {
@@ -688,20 +532,11 @@ export function createAdmission(options: {
             job.terminalAt = now().getTime();
             table.pushState(job, job.state);
           }
-          try {
-            await table.admit(job);
-          } catch (error) {
-            // Nothing was recorded, so nothing ran under the lease.
-            if (admittedLease && options.leaseStore)
-              await abandonUnstartedLease(options.leaseStore, admittedLease, executionFor(job));
-            throw error;
-          }
+          await table.admit(job);
           if (planningRefusal) return { type: "refused", job } as const;
           if (rootAdmission) {
             try {
-              if (admissionFailure) throw admissionFailure.error;
               if (!options.controlInstallation) throw Error("Control trust unavailable");
-              const maintenancePlan = maintenanceAdmission?.plan;
               const authority = await retainAdmittedControlExecution(options.controlInstallation, {
                 execution: executionFor(job),
                 operation: job.operation,
@@ -710,29 +545,9 @@ export function createAdmission(options: {
                 requestedDeadlineAt: job.requestedDeadlineAt,
                 parent: job.parent,
                 serviceIds: targets,
-                ...(maintenancePlan ? { reservations: maintenancePlan.reservations } : {}),
               });
               table.authorities.set(job.operationId, authority);
-              if (LEASED_KINDS.has(job.operation.kind)) {
-                const lease = await acquireArtifactTargetLease({
-                  serviceIds: targets,
-                  owner: authority,
-                });
-                table.leases.set(job.operationId, lease);
-                if (maintenanceAdmission)
-                  createMaintenance(options.controlInstallation, {
-                    ...maintenanceAdmission,
-                    apiJobId: maintenanceAdmission.plan.apiParent.apiJobId,
-                    leaseId: lease.leaseId,
-                    now: now(),
-                  });
-              }
             } catch (error) {
-              // Nothing has started yet, so a lease taken at admission holds nothing.
-              if (admittedLease && options.leaseStore) {
-                table.leases.delete(job.operationId);
-                await abandonUnstartedLease(options.leaseStore, admittedLease, executionFor(job));
-              }
               table.forceRecoveryRequired(job);
               await table.persist();
               throw error;
@@ -740,27 +555,14 @@ export function createAdmission(options: {
           }
           return { type: "new", job } as const;
         };
-        const admission = await table
-          .withAdmissionLock(admit)
-          .catch(async (error) => {
-            if (!(error instanceof BusyAdmission) || !options.leaseStore) throw error;
-            await waitForTargetRelease(
-              options.leaseStore,
-              error.target,
-              Math.min(Date.now() + 5000, normalized.deadlineAt),
-              claimController.signal,
-            );
-            graceSpent = true;
-            return table.withAdmissionLock(admit);
-          })
-          .catch(async (error) => {
-            table[counter] -= 1;
-            throw error instanceof RequestGuardError
-              ? error
-              : error instanceof TargetBusyError
-                ? new RequestGuardError("busy", 409, error.message)
-                : new RequestGuardError("runtime", 500);
-          });
+        const admission = await table.withAdmissionLock(admit).catch(async (error) => {
+          table[counter] -= 1;
+          throw error instanceof RequestGuardError
+            ? error
+            : error instanceof TargetBusyError
+              ? new RequestGuardError("busy", 409, error.message)
+              : new RequestGuardError("runtime", 500);
+        });
         if (admission.type === "retained" || admission.type === "refused") {
           table[counter] -= 1;
           if (admission.type === "refused")
@@ -807,9 +609,7 @@ export function createAdmission(options: {
           emitLog: () => undefined,
           claim,
         };
-        return operation.kind === "configurationMaintenance.inspect" && options.maintenanceRuntime
-          ? options.maintenanceRuntime.inspect(operation)
-          : options.dispatch(operation, runtime, context);
+        return options.dispatch(operation, runtime, context);
       });
       let timeout: ReturnType<typeof setTimeout> | undefined;
       try {

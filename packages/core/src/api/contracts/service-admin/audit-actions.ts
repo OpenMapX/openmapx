@@ -128,6 +128,7 @@ export type AuditAction = keyof typeof AUDIT_ACTIONS;
  * Pin clearing moved to the checkout. The API always refuses that request.
  * Deployment settings and service credentials are managed on the host. */
 export const HISTORICAL_AUDIT_ACTIONS = [
+  "job.recovery.retry",
   "compose.render",
   "dawarich.oidc_secret.rotate",
   "dawarich.provision",

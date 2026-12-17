@@ -86,6 +86,7 @@ export function hostLeases(infraDir: string): "busy" | { targets: string[] }[] {
 }
 
 async function hostBusy(infraDir: string, discover: DiscoverServices): Promise<boolean> {
+  if (services.extensionRecords(infraDir).some((record) => record.pending)) return true;
   const leases = hostLeases(infraDir);
   if (leases === "busy") return true;
   if (leases.length === 0) return false;
@@ -170,10 +171,7 @@ async function claim(ctx: ComposeContext, slot: string): Promise<Attempt | "busy
     ), claimed AS (
       INSERT INTO public.admin_job(type,status,payload,started_at)
       SELECT 'backup.schedule.run','running',jsonb_build_object('slot',${at}::text),now()
-      FROM due WHERE ${ready} AND NOT EXISTS (
-        SELECT FROM public.admin_job WHERE ${active}
-          AND type IN ('extension.install','extension.remove')
-      )
+      FROM due WHERE ${ready}
       ON CONFLICT DO NOTHING RETURNING id
     )
     SELECT COALESCE((SELECT id::text FROM claimed), CASE WHEN EXISTS(SELECT FROM due) THEN 'busy' ELSE 'idle' END)`,
@@ -233,7 +231,7 @@ function existingBackup(
   );
 }
 
-const adminWorkSchema = z.object({ busy: z.boolean(), reading: z.array(z.string().nullable()) });
+const adminWorkSchema = z.object({ reading: z.array(z.string().nullable()) });
 
 /** Admin work that changes the store or the instance, and the backups an off-host copy reads. */
 async function adminWork(ctx: ComposeContext) {
@@ -242,8 +240,6 @@ async function adminWork(ctx: ComposeContext) {
       await apiDatabaseQuery(
         ctx,
         `SELECT json_build_object(
-      'busy', EXISTS (SELECT FROM public.admin_job WHERE ${active}
-        AND type IN ('extension.install','extension.remove')),
       'reading', COALESCE((SELECT json_agg(payload->>'name') FROM public.admin_job WHERE ${active}
         AND type='backup.copy.run'), '[]'::json))::text`,
       ),
@@ -415,7 +411,7 @@ export async function runDueBackup(
         const daily = await dailyBackup(infraDir, ctx, instanceId, policy, host.create, now());
         if (daily === "busy") return busy;
         const work = await adminWork(ctx);
-        if (work.busy) return { status: daily };
+
         const { reading } = work;
         const backups = localBackups(infraDir, instanceId);
         // An open update defers the whole check, so none names a backup to keep here.

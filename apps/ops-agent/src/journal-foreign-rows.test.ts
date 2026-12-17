@@ -22,9 +22,10 @@ afterEach(() => {
 });
 
 const operation = {
-  kind: "service.pull",
+  kind: "service.logs.follow",
   serviceId: "redis",
-  expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+  tail: 1,
+  maxDurationSeconds: 30,
 } as const satisfies OpsOperation;
 
 const allow: OpsResourceClaimer = {
@@ -49,11 +50,11 @@ function foreignRow(label: string, overrides: Record<string, unknown> = {}) {
       requestedDeadlineAt: deadlineAt,
       submittedAt: new Date(baseTime).toISOString(),
       state: "succeeded",
-      result: { changed: true },
+      result: { lines: 1, truncated: false },
       terminalAt: new Date(baseTime).toISOString(),
     }),
     requestVersion: 2,
-    operation: { kind: "service.pull", serviceId: "redis", pullPolicy: "always" },
+    operation: { kind: "service.logs.follow", serviceId: "redis", pullPolicy: "always" },
     ...overrides,
   };
 }

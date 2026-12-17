@@ -49,7 +49,6 @@ export const ListAdminAuditLog200EntriesItemAction = {
   integrationreload: "integration.reload",
   integrationreload_all: "integration.reload_all",
   jobcancel: "job.cancel",
-  jobrecoveryretry: "job.recovery.retry",
   platformconfigurationsave: "platform.configuration.save",
   providerreset: "provider.reset",
   releaseclear: "release.clear",

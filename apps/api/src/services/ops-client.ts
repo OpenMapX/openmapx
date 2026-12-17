@@ -3,7 +3,6 @@ import { isAbsolute } from "node:path";
 import {
   type ConfigurationApplyResult,
   configurationApplyOfSettlement,
-  configurationApplyResultSchema,
   isOpsBusyHolderMessage,
   OPS_KIND_POLICIES,
   OPS_MAX_EVENT_BATCH,
@@ -24,8 +23,6 @@ import {
   opsKindRequiresControlAuthority,
   parseReceivedOpsResult,
   type ReceivedOpsResultFor,
-  type TrustedConfigurationApplyOperation,
-  type TrustedConfigurationPayload,
 } from "@openmapx/core/ops";
 
 const DEFAULT_POLL_INTERVAL_MS = 250;
@@ -554,7 +551,6 @@ export async function submitOpsOperationWithRecovery<K extends OpsOperationKind>
     recoveryTimeoutMs?: number;
     execution?: { requestedDeadlineAt: number };
     parentAssertion?: string;
-    payload?: TrustedConfigurationPayload;
   } = {},
 ): Promise<OpsSubmitResult<K>> {
   let firstError: unknown;
@@ -566,7 +562,6 @@ export async function submitOpsOperationWithRecovery<K extends OpsOperationKind>
         signal: options.signal,
         execution: options.execution,
         parentAssertion: options.parentAssertion,
-        payload: options.payload,
       });
     } catch (error) {
       firstError = error;
@@ -612,7 +607,6 @@ export async function submitOpsOperationWithRecovery<K extends OpsOperationKind>
         signal: options.signal,
         execution: options.execution,
         parentAssertion: options.parentAssertion,
-        payload: options.payload,
       });
     } catch (error) {
       if (isTransientTransportError(error)) {
@@ -669,24 +663,5 @@ export async function submitOpsOperationWithRecovery<K extends OpsOperationKind>
       }
       translateError(error);
     }
-  }
-}
-
-/** A failed transport/status is never evidence that a configuration did not commit. */
-export async function executeTrustedConfigurationAndWait(
-  client: ApiOpsClient,
-  operation: TrustedConfigurationApplyOperation,
-  operationKey: string,
-  options: WaitForOpsResultOptions = {},
-): Promise<ConfigurationApplyResult | { outcome: "unknown"; reason: "transport_or_result" }> {
-  try {
-    const result = configurationApplyResultSchema.parse(
-      await executeAndWait(client, operation, operationKey, options),
-    );
-    if (result.outcome === "committed" && result.revisionId !== operation.revisionId)
-      throw new Error("Unexpected applied revision");
-    return result;
-  } catch {
-    return { outcome: "unknown", reason: "transport_or_result" };
   }
 }

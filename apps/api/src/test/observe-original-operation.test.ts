@@ -3,7 +3,7 @@ import { OpsObservationPending } from "../services/ops-client";
 import { observeOriginalOperation } from "./observe-original-operation";
 
 const identity = {
-  kind: "configurationMaintenance.settle" as const,
+  kind: "system.diagnostics" as const,
   operationKey: "original-key",
   operationId: "original-job",
 };

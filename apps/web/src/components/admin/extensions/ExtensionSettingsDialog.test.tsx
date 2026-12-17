@@ -18,7 +18,7 @@ const SETTINGS: AdminExtensionSetting[] = [
     generated: true,
     required: false,
     hasValue: true,
-    targets: [{ component: "service:ingest", key: "SECRETS_KEY" }],
+    targets: [{ component: "integration:ingest", key: "SECRETS_KEY" }],
   },
   {
     key: "instanceId",
@@ -27,7 +27,7 @@ const SETTINGS: AdminExtensionSetting[] = [
     required: true,
     hasValue: true,
     value: "maps.example.org",
-    targets: [{ component: "service:ingest", key: "INSTANCE_ID" }],
+    targets: [{ component: "integration:ingest", key: "INSTANCE_ID" }],
   },
   {
     key: "relayToken",
@@ -35,7 +35,7 @@ const SETTINGS: AdminExtensionSetting[] = [
     generated: false,
     required: false,
     hasValue: true,
-    targets: [{ component: "service:ingest", key: "RELAY_TOKEN" }],
+    targets: [{ component: "integration:ingest", key: "RELAY_TOKEN" }],
   },
   {
     key: "logLevel",
@@ -48,7 +48,7 @@ const SETTINGS: AdminExtensionSetting[] = [
       code: "value-refused",
       message: "The stored value no longer reaches its targets; enter a new one.",
     },
-    targets: [{ component: "service:ingest", key: "LOG_LEVEL" }],
+    targets: [{ component: "integration:ingest", key: "LOG_LEVEL" }],
   },
 ];
 
@@ -232,7 +232,7 @@ describe("the settings of an installed extension", () => {
         generated: false,
         required: false,
         hasValue: false,
-        targets: [{ component: "service:ingest", key: "CROWD_LICENSE" }],
+        targets: [{ component: "integration:ingest", key: "CROWD_LICENSE" }],
       },
       {
         key: "crowdSourceUri",
@@ -241,7 +241,7 @@ describe("the settings of an installed extension", () => {
         required: false,
         hasValue: true,
         value: "https://crowd.example.org",
-        targets: [{ component: "service:ingest", key: "CROWD_SOURCE_URI" }],
+        targets: [{ component: "integration:ingest", key: "CROWD_SOURCE_URI" }],
       },
     ];
     respond = (_url, init) =>

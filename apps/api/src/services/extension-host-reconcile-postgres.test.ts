@@ -209,6 +209,13 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           version: "1.0.0",
           platform,
           quality: "community",
+          configSchema: {
+            type: "object",
+            properties: {
+              SHARED: { type: "string", "x-openmapx-secret": true },
+              SECOND: { type: "string", "x-openmapx-secret": true },
+            },
+          },
           container: {
             image: "registry.example.test/maps",
             tag: "1",
@@ -370,8 +377,8 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       ).toEqual([{ key: "mixed" }]);
     });
 
-    it("moves a generated mixed secret into private storage while retaining a dropped key", async () => {
-      const x = setup("maps-transfer");
+    it("drops the SQL projection when a host key loses its integration target and retains a dropped key", async () => {
+      const x = setup("maps-target");
       const { service } = addService(x);
       const server = { component: `service:${service}`, key: "SHARED" };
       const token = { component: `integration:${x.integrationId}`, key: "token" };
@@ -404,10 +411,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           config: [{ ...mixed, targets: [server] }],
         },
       };
-      expect(() => x.publish("update", x.next, { ...update, settingsRef: null })).toThrow(
-        /private copy/,
-      );
-      expect(() => x.publish("update", x.next, update)).toThrow();
       expect(await rows()).toHaveLength(2);
       services.writeExtensionValues(infra, update.manifest, transactionId, [value]);
       x.publish("update", x.next, update);
@@ -416,6 +419,45 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       await api.reconcileHostExtension(request);
       expect(await rows()).toEqual(before.filter((r) => r.key === "old"));
       expect(services.readExtensionValues(infra, update)).toEqual([value]);
+      const old = {
+        ...mixed,
+        key: "old",
+        targets: [
+          { ...server, key: "SECOND" },
+          { ...token, key: "oldToken" },
+        ],
+      };
+      const revived = {
+        ...update,
+        transactionId: `txn1_${"c".repeat(24)}`,
+        settingsRef: `txn1_${"c".repeat(24)}`,
+        manifest: {
+          ...update.manifest,
+          version: "3.0.0",
+          config: [...update.manifest.config, old],
+        },
+      };
+      const { settingUpdateProblem } = await import("./extension-preview");
+      expect(settingUpdateProblem(update.manifest, revived.manifest, await rows())).toMatch(
+        /introduce a new key/,
+      );
+      const generated = {
+        key: "old",
+        sealed: encrypt("fresh", secretAad.extensionSetting(x.id, "old")),
+      };
+      services.writeExtensionValues(infra, revived.manifest, revived.transactionId, [
+        value,
+        generated,
+      ]);
+      x.publish("update", update, revived);
+      await expect(
+        api.reconcileHostExtension({
+          id: x.id,
+          transactionId: revived.transactionId,
+          deltas: [generated],
+        }),
+      ).rejects.toThrow(/decision/);
+      expect(await rows()).toEqual(before.filter((r) => r.key === "old"));
     });
 
     it("rejects a settings decision even when both host versions agree on a different activation", async () => {

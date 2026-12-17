@@ -15,8 +15,6 @@ import {
   RELEASE_HELPER_CONTAINER_LABEL,
   RELEASE_HELPER_IMAGE_LABEL,
   opsOperationFingerprint,
-  prepareConfigurationCandidate,
-  type TrustedConfigurationPayload,
   type OpsOperation,
 } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
@@ -30,11 +28,8 @@ import {
   serviceActionAuthority,
 } from "../production-runtime";
 import { createTrustedConfigurationAuthorityLoader } from "../trusted-configuration-authority";
-import { configurationCandidateSource } from "../configuration-candidate-source";
-import { configurationPayloadSource } from "../configuration-payload-source";
-import { dispatchOpsOperation, type OpsRuntime } from "../runtime";
+import { type OpsRuntime } from "../runtime";
 import { testExecution } from "./execution";
-import { createDefaultFixedCli } from "../administrative-runtime";
 import { runContainedProcess } from "../docker-runtime";
 
 export async function ownedServiceHost(options: { configurationReleaseMetadata?:boolean; runningRelease?: services.ReleaseManifest;configurationHelperReleaseInventory?:boolean; selectedRoots?:string[]; inspectAgent?:boolean; environment?:Record<string,Record<string,string>>; resources?:Record<string,{memory?:string;cpus?:string}>; capabilities?:Record<string,string[]>; extraServiceIds?:string[]; coordinatorDependency?:boolean; nestedRootSegments?:number; imageReferences?:Record<string,{image:string;tag:string;digest?:string}>; schemas?: Record<string, Record<string, unknown>>; withHardlinks?: boolean; withCoordinator?: boolean; defaultCliEntry?: string; competeAfterDefaultCli?: boolean; actualComposeConfig?: boolean; composeConfigIO?: DockerRuntimeOptions["execFile"]; leases?: Pick<LeaseStore, "list"> } = {}) {
@@ -354,20 +349,11 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
   await provisionControlDirectories(infraDir);
   const token = Buffer.alloc(32, 17).toString("base64url");
   let competingRevisionId: string | undefined;
-  const defaultCli = options.defaultCliEntry ? createDefaultFixedCli(root, options.defaultCliEntry) : undefined;
   const reopenRuntime = () => createProductionOpsRuntime({
+    leases:options.leases,
     rootDir: root,
     stack,
     loadAuthority,
-    communityRepositories: repositories,
-    ...(defaultCli ? { runFixedCli: async (...args: Parameters<typeof defaultCli>) => {
-      await defaultCli(...args);
-      if (options.competeAfterDefaultCli) competingRevisionId = (await services.commitConfigurationGeneration({ infraDir, services: loaded,
-        input: { ...services.readAppliedConfiguration(infraDir), domain: "example.test", selectedRoots: withCoordinator ? ["data-manager", "motis"] : ["motis"] } })).revisionId;
-    } } : {}),
-    candidateSource: configurationCandidateSource(infraDir),
-    apiToken: token,
-    ...(options.leases ? { leases: options.leases } : {}),
     docker: {
       execFile,
       fileExists: existsSync,
@@ -378,10 +364,8 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
       },
     },
   });
-  mkdirSync(configurationCandidateSource(infraDir).directory, { recursive: true, mode: 0o700 });
   const runtime = await reopenRuntime();
   const authority = await loadAuthority();
-  const trustedData = configurationPayloadSource;
   const createResourceClaimer = (ownerRuntime: OpsRuntime) => createProductionRegistryResourceClaimer({
     services: authority.services.map((s) => ({
       serviceId: s.manifest.id,
@@ -408,16 +392,12 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
         authorityServices.map((service) => service.selectionAuthority),
         { ignoredIds: retiredIds },
       ) ?? new Set(),
-    trustedData,
     ownedServices: productionOwnedServices(ownerRuntime),
-    serviceMetadata: (ss) => ss.map((s) => ({ ...s,
-      creationDependencies:services.serviceCreationDependencyIds(ss.map(value=>value.selectionAuthority),[s.serviceId]) })),
   });
   const claimer = createResourceClaimer(runtime);
   const context = async (
     operation: OpsOperation,
     signal: AbortSignal = new AbortController().signal,
-    payload?: TrustedConfigurationPayload,
   ) => {
     const claim = await claimer.claim(operation, opsOperationFingerprint(operation), signal, {
       role: "api",
@@ -427,46 +407,21 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
     return {
       execution: testExecution(),
       signal,
-      emitLog() {},
-      claim: payload
-        ? { ...claim, capability: { ...claim.capability, trustedConfiguration: payload } }
-        : claim,
+      emitLog() {}, claim,
     };
   };
-  let counter = 0;
   const select = async (selectedRoots: string[]) => {
-    const inspection = { kind: "configuration.sources.inspect" } as const;
-    const source = await dispatchOpsOperation(runtime, inspection, await context(inspection));
-    const payload = {
-      domain: "example.test",
-      selectedRoots,
-      serviceConfigs: [],
-      serviceSecrets: [],
-    };
-    const sealed = prepareConfigurationCandidate({
-      role: "api",
-      nonce: `nonce_ownership_${String(++counter).padStart(12, "0")}`,
-      operationKey: testExecution().operationKey,
-      operationForRevision: (revisionId, payloadDigest) => ({
-        kind: "serviceSelection.apply",
-        expectedSourceRevision: source.sourceRevision,
-        coordinatorMode: "ensure-running",
-        revisionId,
-        payloadDigest,
-        expectedCurrentRevisionId: services.currentConfigurationGeneration(infraDir),
-      }),
-      payload,
-    });
-    const ctx = await context(sealed.operation, undefined, payload);
-    return dispatchOpsOperation(runtime, sealed.operation, ctx);
+    const registered = (await loadAuthority()).services;
+    return services.commitConfigurationGeneration({
+      infraDir,services:registered,
+      input:{...services.readAppliedConfiguration(infraDir),domain:"example.test",selectedRoots},
+    })
   };
   const deselect = () => select([]);
   return {
     root,
     cleanupRoot,
     token,
-    /** The agent's own candidate store, which the API fills through typed operations. */
-    candidates: configurationCandidateSource(infraDir).directory,
     infraDir,
     loaded,
     initial,

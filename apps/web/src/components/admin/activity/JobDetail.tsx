@@ -8,7 +8,6 @@ import CircularProgress from "@mui/material/CircularProgress";
 import LinearProgress from "@mui/material/LinearProgress";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
-import { ApiClientError } from "@openmapx/core";
 import { cancelAdminActivityJob, unwrapAdminResponse } from "@openmapx/core/api-admin-sdk";
 import {
   type AdminActivityJobSource,
@@ -30,7 +29,6 @@ import {
   hasUnresolvedJobObservation,
   useActivityClient,
 } from "./activityQueries";
-import { JobRecoveryRetry, pendingRecovery } from "./JobRecoveryRetry";
 import { type JobStreamConnection, useJobEventStream } from "./useJobEventStream";
 
 /** Poll cadence used only when the event stream is unavailable. */
@@ -53,15 +51,6 @@ function isCancelable(status: string) {
 
 function isActive(status: string) {
   return isCancelable(status) || status === "cancel_pending";
-}
-
-/** The platform refused the cancel because the job is finishing its rollback. */
-function isRecoveryPendingRefusal(error: unknown): boolean {
-  return (
-    error instanceof ApiClientError &&
-    error.status === 409 &&
-    (error.payload as { code?: unknown } | null)?.code === "JOB_RECOVERY_PENDING"
-  );
 }
 
 export function JobDetail({ jobId, source }: { jobId: string; source: AdminActivityJobSource }) {
@@ -129,11 +118,6 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["admin", "jobs"] });
     },
-    onError: (error) => {
-      // Reread the job so its recovery, the way out, is shown instead.
-      if (isRecoveryPendingRefusal(error))
-        void queryClient.invalidateQueries({ queryKey: ["admin", "jobs"] });
-    },
   });
 
   if (isError) {
@@ -165,7 +149,6 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
   const batch = serviceBatchResultSchema.safeParse(result.serviceBatch);
   const observation = adminJobObservationSchema.safeParse(result.observation);
   const holder = observation.success && jobLeaseHolder(observation.data);
-  const recovery = data.source === "application" ? pendingRecovery(data) : null;
   const originPage =
     data.source === "application" && data.status === "failed"
       ? jobOriginPage(data.type, data.payload)
@@ -233,10 +216,7 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
         >
           {t("duration", { duration: formatDuration(data.startedAt, data.finishedAt, format) })}
         </Typography>
-        {/* A job pending recovery must finish its rollback: cancelling it would
-            drop the recovery and leave its changes in place. The platform
-            reports it as not cancelable; the check here only backs that up. */}
-        {data.cancelable && data.status !== "cancel_pending" && !recovery && (
+        {data.cancelable && data.status !== "cancel_pending" && (
           <Button
             size="small"
             color="error"
@@ -253,11 +233,6 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
         <Button component={Link} href={originPage} size="small" sx={{ alignSelf: "flex-start" }}>
           {t("startAgainFrom", { page: originPageLabel })}
         </Button>
-      )}
-      {cancel.isError && isRecoveryPendingRefusal(cancel.error) && (
-        <Typography role="alert" variant="body2" sx={{ color: "error.main" }}>
-          {t("cancelRecoveryPending")}
-        </Typography>
       )}
       {data.type === "data.operation.run" &&
         data.status === "succeeded" &&
@@ -303,22 +278,18 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
           </Typography>
         </Box>
       )}
-      {recovery ? (
-        <JobRecoveryRetry jobId={data.id} recovery={recovery} />
-      ) : (
-        observation.success && (
-          <Typography
-            role="status"
-            variant="body2"
-            sx={{ color: "var(--mui-palette-Alert-warningColor)" }}
-          >
-            {observation.data.reason === "busy"
-              ? holder
-                ? t("waitingForHolder", holder)
-                : t("waitingForLease")
-              : t("outcomeUnknownCheckingRetainedOperation")}
-          </Typography>
-        )
+      {observation.success && (
+        <Typography
+          role="status"
+          variant="body2"
+          sx={{ color: "var(--mui-palette-Alert-warningColor)" }}
+        >
+          {observation.data.reason === "busy"
+            ? holder
+              ? t("waitingForHolder", holder)
+              : t("waitingForLease")
+            : t("outcomeUnknownCheckingRetainedOperation")}
+        </Typography>
       )}
       {tail.length > 0 && (
         <Box>

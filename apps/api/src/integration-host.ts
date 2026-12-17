@@ -198,9 +198,13 @@ let installedIntegrationResolver:
   | (() => Promise<readonly AgentInstalledIntegration[] | null>)
   | null = null;
 
+let loadExtension: ((id: string, integrationId: string) => Promise<boolean>) | undefined;
+
 export function setInstalledIntegrationResolver(
   fn: (() => Promise<readonly AgentInstalledIntegration[] | null>) | null,
+  gate?: typeof loadExtension,
 ): void {
+  loadExtension = gate;
   installedIntegrationResolver = fn;
 }
 
@@ -800,7 +804,7 @@ async function readInstalledLoadGates(
     );
     const incompatibility = compatibilityResolver ?? platformIncompatibility;
     const result = new Map<string, InstalledLoadGate>();
-    for (const { manifest: raw, directory } of installed) {
+    for (const { manifest: raw, directory, extensionId } of installed) {
       const manifest = raw as IntegrationManifest;
       if (disabled.has(manifest.id)) {
         result.set(directory, { loadState: "disabled" });
@@ -811,6 +815,19 @@ async function readInstalledLoadGates(
         result.set(directory, {
           loadState: "incompatible",
           loadError: { phase: "import", message: incompatibilityMessage(refused) },
+        });
+      else if (
+        extensionId &&
+        !(await withinGateDeadline(async () => {
+          return loadExtension?.(extensionId, manifest.id) ?? false;
+        }))
+      )
+        result.set(directory, {
+          loadState: "failed",
+          loadError: {
+            phase: "platform",
+            message: `Extension state is unconfirmed. Run openmapx ext recover ${extensionId} on the host and restart serve-only API processes.`,
+          },
         });
     }
     return result;

@@ -39,7 +39,7 @@ it("starts an unavailable coordinator without recreation under actual existing o
       },
       admittedAt = Date.now(),
       deadlineAt = admittedAt + 60000,
-      operationFingerprint = ops.opsOperationFingerprint(operation),
+      operationFingerprint = ops.hostServiceLifecycleFingerprint(operation),
       execution = {
         executor: "host-cli" as const,
         principal: "host-cli" as const,

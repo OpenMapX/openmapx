@@ -202,12 +202,9 @@ const preview = (target: Selector) =>
     target,
     inspections: { identity: "c".repeat(64), repositories: [], integrations: [] },
   });
-const install = (target: Selector, confirmation = CONFIRMATION) =>
-  admitHostExtension({ action: "install", target: { ...target, confirmation } });
-const update = (id = manifest.id, confirmation = CONFIRMATION) =>
-  admitHostExtension({ action: "update", target: { id, confirmation } });
-
 /** Marks the extension installed from the catalogue, so updates are admitted for it. */
+const resolve = (target: Selector) => admitHostExtension({ action: "resolve", target });
+const resolveUpdate = (id = manifest.id) => resolve({ id });
 function installed() {
   ports.installedRecord.mockResolvedValue({ id: manifest.id, installationKind: "catalog" });
   ports.installedManifest.mockResolvedValue(manifest);
@@ -269,22 +266,9 @@ describe("host admission over the real resolver", () => {
       sourceTrust: "community",
     });
     expect(await preview({ id: manifest.id })).toMatchObject({ outcome: "preview" });
-    expect(ports.review).toHaveBeenLastCalledWith(identity, expect.anything());
-    expect(await install({ id: manifest.id })).toEqual({ outcome: "queued", jobId: JOB_ID });
-    expect(ports.enqueue).toHaveBeenLastCalledWith("extension.install", identity, null, fakeTx);
+    expect(await resolve({ id: manifest.id })).toMatchObject(identity);
     installed();
-    expect(await update()).toEqual({ outcome: "queued", jobId: JOB_ID });
-    expect(ports.enqueue).toHaveBeenLastCalledWith(
-      "extension.install",
-      expect.objectContaining({
-        manifest,
-        sourceUrl: url,
-        catalogUrl: LATEST_CATALOG_URL,
-        confirmation: CONFIRMATION,
-      }),
-      null,
-      fakeTx,
-    );
+    expect(await resolveUpdate()).toMatchObject(identity);
     expect(fetched().filter((input) => input === url)).toHaveLength(3);
   });
 
@@ -297,8 +281,6 @@ describe("host admission over the real resolver", () => {
     expect(await preview({ id: manifest.id })).toMatchObject({ outcome: "preview" });
     expect(ports.review).toHaveBeenLastCalledWith(identity, expect.anything());
     installed();
-    expect(await update()).toEqual({ outcome: "queued", jobId: JOB_ID });
-    expect(ports.enqueue).toHaveBeenCalledWith("extension.install", identity, null, fakeTx);
     expect(fetched()).not.toContain(url);
   });
 
@@ -306,33 +288,19 @@ describe("host admission over the real resolver", () => {
     expect(await preview({ manifestUrl: url })).toMatchObject({ outcome: "preview" });
     const direct = expect.objectContaining({ manifest, sourceUrl: url, sourceTrust: "community" });
     expect(ports.review).toHaveBeenLastCalledWith(direct, expect.anything());
-    expect(await install({ manifestUrl: url })).toEqual({ outcome: "queued", jobId: JOB_ID });
-    expect(ports.enqueue).toHaveBeenCalledWith("extension.install", direct, null, fakeTx);
-    expect(ports.enqueue.mock.calls[0]?.[1]).not.toHaveProperty("catalogUrl");
-    expect(ports.installedRecord).toHaveBeenCalledWith(manifest.id);
-    expect(ports.audit).toHaveBeenCalledWith(
-      expect.objectContaining({
-        targetId: manifest.id,
-        details: expect.objectContaining({ sourceTrust: "community" }),
-      }),
-      fakeTx,
-    );
   });
 
-  it("canonicalizes a direct manifest locator before fetch and enqueue", async () => {
+  it("canonicalizes a direct manifest locator before fetch and resolution", async () => {
     const supplied = "https://EXAMPLE.test:443/releases/../extension.json";
-    expect(await install({ manifestUrl: supplied })).toEqual({ outcome: "queued", jobId: JOB_ID });
+    expect(await resolve({ manifestUrl: supplied })).toMatchObject({
+      outcome: "resolved",
+      sourceUrl: url,
+    });
     expect(fetched()[0]).toBe(url);
-    expect(ports.enqueue).toHaveBeenCalledWith(
-      "extension.install",
-      expect.objectContaining({ sourceUrl: url }),
-      null,
-      fakeTx,
-    );
   });
 
   it("refuses two selectors as invalid before anything is read", async () => {
-    for (const action of ["preview", "install"] as const) {
+    for (const action of ["preview", "resolve"] as const) {
       expect(
         await admitHostExtension({
           action,
@@ -347,28 +315,6 @@ describe("host admission over the real resolver", () => {
     nothingQueued();
   });
 
-  it.each([
-    ["install", () => install({ id: manifest.id })],
-    ["update", () => update()],
-  ])("needs the confirmation of the current review for %s", async (action, admit) => {
-    if (action === "update") installed();
-    expect(await admit()).toMatchObject({ outcome: "queued" });
-    vi.mocked(ports.enqueue).mockClear();
-    vi.mocked(ports.audit).mockClear();
-    vi.mocked(ports.transaction).mockClear();
-    const stale =
-      action === "install"
-        ? await install({ id: manifest.id }, "c".repeat(64))
-        : await update(manifest.id, "c".repeat(64));
-    expect(stale).toEqual({ outcome: "refused", reason: "review" });
-    expect(
-      await admitHostExtension({ action, target: { id: manifest.id } } as HostExtensionRequest),
-    ).toEqual({ outcome: "refused", reason: "invalid" });
-    nothingQueued();
-  });
-});
-
-describe("revocation through the real feed", () => {
   it("admits a version newer than a critical entry's maxVersion", async () => {
     advisory = advisoryFeed({
       critical: [{ id: manifest.id, reason: "Fixed in 2.0.0", maxVersion: "1.9.9" }],
@@ -376,7 +322,7 @@ describe("revocation through the real feed", () => {
     for (const selector of [{ id: manifest.id }, { manifestUrl: url }]) {
       expect(await preview(selector)).toMatchObject({ outcome: "preview" });
     }
-    expect(await install({ manifestUrl: url })).toEqual({ outcome: "queued", jobId: JOB_ID });
+    expect(await resolve({ manifestUrl: url })).toMatchObject({ outcome: "resolved" });
   });
 
   it.each([undefined, "2.0.0", "2.0.1-rc.1", "3.0.0", "10.0.0"])(
@@ -387,31 +333,27 @@ describe("revocation through the real feed", () => {
       });
       const results = [];
       for (const selector of [{ id: manifest.id }, { manifestUrl: url }]) {
-        results.push(await preview(selector), await install(selector));
+        results.push(await preview(selector), await resolve(selector));
       }
       installed();
-      results.push(await update());
+      results.push(await resolveUpdate());
       for (const result of results)
         expect(result).toEqual({ outcome: "refused", reason: "revoked" });
       expect(ports.review).not.toHaveBeenCalled();
       nothingQueued();
       expect(logged()).not.toMatch(/sentinel-/);
 
-      // An uninstall is never refused by the feed; its own checks are the lifecycle's.
-      expect(
-        await admitHostExtension({ action: "remove", target: { id: manifest.id, data: "remove" } }),
-      ).toEqual({ outcome: "queued", jobId: JOB_ID });
       advisory = advisoryFeed();
-      expect(await update()).toEqual({ outcome: "queued", jobId: JOB_ID });
+      expect(await resolveUpdate()).toMatchObject({ outcome: "resolved" });
     },
   );
 
   it("refuses a delisted extension by its resolved identity, whatever selects it", async () => {
     advisory = advisoryFeed({ removed: [{ id: manifest.id, reason: sensitive }] });
-    expect(await install({ manifestUrl: url })).toEqual({ outcome: "refused", reason: "revoked" });
+    expect(await resolve({ manifestUrl: url })).toEqual({ outcome: "refused", reason: "revoked" });
     expect(await preview({ id: manifest.id })).toEqual({ outcome: "refused", reason: "revoked" });
     installed();
-    expect(await update()).toEqual({ outcome: "refused", reason: "revoked" });
+    expect(await resolveUpdate()).toEqual({ outcome: "refused", reason: "revoked" });
     expect(ports.review).not.toHaveBeenCalled();
     nothingQueued();
     expect(logged()).not.toMatch(/sentinel-/);
@@ -432,11 +374,11 @@ describe("revocation through the real feed", () => {
       });
     });
     installed();
-    expect(await update()).toEqual({ outcome: "refused", reason: "revoked" });
-    expect(await install({ manifestUrl: url })).toEqual({ outcome: "refused", reason: "revoked" });
+    expect(await resolveUpdate()).toEqual({ outcome: "refused", reason: "revoked" });
+    expect(await resolve({ manifestUrl: url })).toEqual({ outcome: "refused", reason: "revoked" });
     nothingQueued();
     await revocationStore.write({ removed: [], critical: [] }, 1);
-    expect(await update()).toEqual({ outcome: "queued", jobId: JOB_ID });
+    expect(await resolveUpdate()).toMatchObject({ outcome: "resolved" });
     expect(logged()).not.toMatch(/sentinel-/);
   });
 
@@ -452,12 +394,12 @@ describe("revocation through the real feed", () => {
       outcome: "refused",
       reason: "unavailable",
     });
-    expect(await install({ manifestUrl: url })).toEqual({
+    expect(await resolve({ manifestUrl: url })).toEqual({
       outcome: "refused",
       reason: "unavailable",
     });
     installed();
-    expect(await update()).toEqual({ outcome: "refused", reason: "unavailable" });
+    expect(await resolveUpdate()).toEqual({ outcome: "refused", reason: "unavailable" });
     expect(ports.review).not.toHaveBeenCalled();
     nothingQueued();
     expect(logged()).not.toMatch(/sentinel-/);
@@ -473,7 +415,7 @@ describe("safe acquisition and validation", () => {
     "http://example.test/extension.json",
   ])("refuses a non-portable direct manifest locator before fetching: %s", async (manifestUrl) => {
     expect(await preview({ manifestUrl })).toEqual({ outcome: "refused", reason: "invalid" });
-    expect(await install({ manifestUrl })).toEqual({ outcome: "refused", reason: "invalid" });
+    expect(await resolve({ manifestUrl })).toEqual({ outcome: "refused", reason: "invalid" });
     expect(lookup).not.toHaveBeenCalled();
     expect(ports.provider).not.toHaveBeenCalled();
     nothingQueued();
@@ -488,7 +430,7 @@ describe("safe acquisition and validation", () => {
         version: manifest.version,
         services: [{ repo, service: "safe-service" }],
       });
-      expect(await install({ manifestUrl: url })).toEqual({
+      expect(await resolve({ manifestUrl: url })).toEqual({
         outcome: "refused",
         reason: "invalid",
       });
@@ -519,7 +461,7 @@ describe("safe acquisition and validation", () => {
         }),
       );
     if (kind === "invalid-manifest") serve({ ...manifest, id: "_direct" });
-    expect(await install({ manifestUrl: url })).toEqual({ outcome: "refused", reason });
+    expect(await resolve({ manifestUrl: url })).toEqual({ outcome: "refused", reason });
     if (kind === "private") expect(ports.provider).not.toHaveBeenCalled();
     if (kind === "redirect") expect(fetched()).not.toContain("http://169.254.169.254/metadata");
     expect(ports.review).not.toHaveBeenCalled();
@@ -527,16 +469,16 @@ describe("safe acquisition and validation", () => {
   });
 
   it("refuses known missing and platform failures without dependency text", async () => {
-    expect(await install({ id: "missing" })).toEqual({ outcome: "refused", reason: "not-offered" });
+    expect(await resolve({ id: "missing" })).toEqual({ outcome: "refused", reason: "not-offered" });
     ports.installedRecord.mockResolvedValue({ id: "missing", installationKind: "catalog" });
     ports.installedManifest.mockResolvedValue({ ...manifest, id: "missing" });
-    expect(await update("missing")).toEqual({ outcome: "refused", reason: "not-offered" });
+    expect(await resolveUpdate("missing")).toEqual({ outcome: "refused", reason: "not-offered" });
     catalog({ minPlatform: "9999.0" });
     installed();
-    expect(await update()).toEqual({ outcome: "refused", reason: "incompatible" });
+    expect(await resolveUpdate()).toEqual({ outcome: "refused", reason: "incompatible" });
     serve({ ...manifest, platform: "9999.0" });
     ports.installedRecord.mockResolvedValue(null);
-    expect(await install({ manifestUrl: url })).toEqual({
+    expect(await resolve({ manifestUrl: url })).toEqual({
       outcome: "refused",
       reason: "incompatible",
     });
@@ -553,30 +495,25 @@ describe("catalogue binding and trust", () => {
     ["verified-without-digest", { trust: "verified" }, manifest.id],
   ])("refuses a manifest that breaks the entry's %s binding", async (_kind, entry, id) => {
     catalog(entry);
-    expect(await install({ id })).toEqual({ outcome: "refused", reason: "invalid" });
+    expect(await resolve({ id })).toEqual({ outcome: "refused", reason: "invalid" });
     expect(ports.review).not.toHaveBeenCalled();
     nothingQueued();
   });
 
   it("refuses a direct manifest that declares its own trust", async () => {
     serve({ ...manifest, trust: "verified" });
-    expect(await install({ manifestUrl: url })).toEqual({ outcome: "refused", reason: "invalid" });
+    expect(await resolve({ manifestUrl: url })).toEqual({ outcome: "refused", reason: "invalid" });
     expect(ports.review).not.toHaveBeenCalled();
     nothingQueued();
   });
 
   it("grants verified trust only through a digest-bound catalogue entry", async () => {
-    expect(await install({ manifestUrl: url })).toEqual({ outcome: "queued", jobId: JOB_ID });
-    expect(ports.enqueue.mock.calls[0]?.[1].sourceTrust).toBe("community");
+    expect(await resolve({ manifestUrl: url })).toMatchObject({ sourceTrust: "community" });
     catalog({
       trust: "verified",
       manifestSha256: createHash("sha256").update(JSON.stringify(manifest)).digest("hex"),
     });
-    expect(await install({ id: manifest.id })).toEqual({ outcome: "queued", jobId: JOB_ID });
-    expect(ports.enqueue.mock.calls[1]?.[1].sourceTrust).toBe("verified");
-    expect(ports.review).toHaveBeenLastCalledWith(
-      expect.objectContaining({ sourceTrust: "verified" }),
-    );
+    expect(await resolve({ id: manifest.id })).toMatchObject({ sourceTrust: "verified" });
   });
 });
 
@@ -593,9 +530,10 @@ describe("bounded failures", () => {
             }),
         );
       if (kind === "review") ports.review.mockRejectedValue(new Error(sensitive));
-      const results = [await preview({ id: manifest.id }), await install({ id: manifest.id })];
+      const results = [await preview({ id: manifest.id })];
+      if (kind !== "review") results.push(await resolve({ id: manifest.id }));
       installed();
-      results.push(await update());
+      if (kind !== "review") results.push(await resolveUpdate());
       for (const result of results) {
         expect(result.outcome).toBe("refused");
         expect(JSON.stringify(result)).not.toMatch(SENSITIVE);

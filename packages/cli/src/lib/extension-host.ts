@@ -2,7 +2,6 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  type AdminExtensionInstallRequest,
   type AdminExtensionPreviewRequest,
   HOST_EXTENSION_REQUEST_BYTES,
   HOST_EXTENSION_RESPONSE_BYTES,
@@ -12,12 +11,10 @@ import {
   hostExtensionRequestSchema,
   hostExtensionResponseSchema,
 } from "@openmapx/core/api-contracts";
-import {
-  catalogIntegrationInspectionSchema,
-  serviceRepositoryInspectionSchema,
-} from "@openmapx/core/ops";
+import { COMPONENT_ID_PATTERN } from "@openmapx/core/component-id";
 import { services } from "@openmapx/core/server";
 import { execa } from "execa";
+import { z } from "zod";
 import { CommunityRepositoryStore } from "./community-repositories";
 import { appendControlAudit } from "./control-audit";
 import { cliProcessOptions } from "./execution-deadline";
@@ -37,13 +34,12 @@ const REFUSALS = {
   invalid: "The extension request is invalid.",
   "already-enabled": "This extension is already enabled.",
   "erasures-pending":
-    "This extension has pending erasure requests. Resolve them before removing it with --keep-data.",
+    "This extension has pending erasure requests. Resolve them before removing it.",
   "not-retained": "There is no retained data to purge for this extension.",
   "inventory-repair":
     "Repair the missing extension inventory before retrying this settings change.",
-  recovery: "An earlier change needs recovery. Check Admin → Activity for the job.",
-  unavailable:
-    "The installed API could not verify the extension request. Check the API and operations agent.",
+  recovery: "An earlier change needs recovery. Run openmapx ext recover <id>.",
+  unavailable: "The installed API could not verify the extension request. Check the API.",
   busy: "An operation is already in progress. Check Admin → Activity before trying again.",
   "not-offered": "The catalog does not offer this extension. Check the ID and refresh the catalog.",
   "not-installed": "This extension is not installed.",
@@ -55,7 +51,7 @@ const REFUSALS = {
   incompatible: "This extension is incompatible with the installed release.",
   "update-open": "A release update is open. Run openmapx update status on the host.",
 } satisfies Record<Extract<HostExtensionResponse, { outcome: "refused" }>["reason"], string>;
-const UNKNOWN = "The API did not confirm the result. Check Admin → Activity before trying again.";
+const UNKNOWN = "The API did not confirm the result. Recover the pending extension on this host.";
 const UNAVAILABLE =
   "Cannot verify a single healthy API container from this installation's applied configuration. Check the stack on this host.";
 
@@ -164,9 +160,7 @@ export async function sendHostExtension(request: HostExtensionRequest) {
             ? "resolved"
             : readOnly
               ? "preview"
-              : request.action === "reconcile"
-                ? "reconciled"
-                : "queued")
+              : "reconciled")
     )
       throw new Error();
   } catch {
@@ -176,10 +170,6 @@ export async function sendHostExtension(request: HostExtensionRequest) {
   }
   if (response.outcome === "refused") {
     recordFailure(response.reason);
-    if (request.action === "purge" && response.reason === "already-installed")
-      throw new HostExtensionError(
-        "This extension is still installed. To remove it and delete its data, use openmapx ext remove <id> --remove-data.",
-      );
     if (readOnly && response.reason === "review")
       throw new HostExtensionError(
         "The host refused this extension. Check its source and compatibility.",
@@ -235,6 +225,27 @@ export function extensionStores() {
 }
 
 /** Inspect in disposable staging directories. Never publish or recover a store here. */
+const serviceRepositoryInspectionSchema = z.strictObject({
+  url: z
+    .string()
+    .max(2048)
+    .regex(/^https:\/\/[a-z0-9.-]+\/[^\s?#]+$/),
+  ref: z
+    .string()
+    .min(1)
+    .max(255)
+    .regex(/^[A-Za-z0-9][A-Za-z0-9._/-]*$/)
+    .optional(),
+  serviceIds: z.array(z.string().regex(COMPONENT_ID_PATTERN)).min(1).max(64),
+});
+const catalogIntegrationInspectionSchema = z.strictObject({
+  source: z.strictObject({
+    kind: z.literal("artifact"),
+    url: services.extensionLocatorSchema.transform(services.canonicalExtensionLocator),
+    sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  }),
+});
+
 async function inspectLocally(
   resolved: Resolved,
   stagingRoot: string,
@@ -260,7 +271,6 @@ async function inspectLocally(
       services: entries,
     } = await store.inspect(
       serviceRepositoryInspectionSchema.parse({
-        kind: "serviceRepository.inspect",
         url: component.repo,
         ref: component.ref,
         serviceIds: declared.filter((s) => s.repo === component.repo).map((s) => s.service),
@@ -274,7 +284,6 @@ async function inspectLocally(
   for (const { id, artifact, sha256 } of manifest.integrations ?? []) {
     const checked = await integrations.inspect(
       catalogIntegrationInspectionSchema.parse({
-        kind: "catalogIntegration.inspect",
         source: { kind: "artifact", url: artifact, sha256 },
       }),
       signal,
@@ -324,15 +333,18 @@ export async function previewHostExtension(target: AdminExtensionPreviewRequest)
   return (await reviewHostExtension(target)).preview;
 }
 
-export async function reviewHostExtension(
-  target: AdminExtensionPreviewRequest,
-  includeTransfers = false,
-) {
+export async function reviewHostExtension(target: AdminExtensionPreviewRequest) {
   const resolved = await sendHostExtension({ action: "resolve", target });
   if (resolved.outcome !== "resolved") throw new HostExtensionError(REFUSALS.unavailable);
   try {
-    // An agent restart cleans its own staging names. A host review must
-    // neither race that cleanup nor write into an installed store.
+    const parent = services.readExtensionRecord(repoPaths().infraDir, resolved.manifest.id);
+    if (parent) {
+      const problem = services.extensionSettingUpdateProblem(
+        parent.next.manifest,
+        resolved.manifest,
+      );
+      if (problem) throw new HostExtensionError(problem);
+    }
     const options = cliProcessOptions(180_000);
     const timeout = AbortSignal.timeout(options.timeout ?? 180_000);
     const signal = options.cancelSignal
@@ -355,7 +367,6 @@ export async function reviewHostExtension(
       action: "preview",
       target,
       inspections,
-      ...(includeTransfers ? { includeTransfers: true } : {}),
     });
     if (result.outcome !== "preview") throw new HostExtensionError(REFUSALS.unavailable);
     const { preview } = result;
@@ -383,44 +394,31 @@ export async function reviewHostExtension(
       (preview.confirmation !== null && preview.confirmation !== expected)
     )
       throw new HostExtensionError(REFUSALS.review);
-    return { preview, resolved, inspections, inspected, schemas, transfers: result.transfers };
+    if (parent) {
+      // Only the operator can observe whether a private value is set.
+      const values = new Map(
+        services
+          .readExtensionValues(repoPaths().infraDir, parent.next)
+          .map((value) => [value.key, value]),
+      );
+      for (const setting of preview.settings) {
+        const value = values.get(setting.key);
+        if (services.hostOwnsSetting(setting))
+          setting.hasValue = value !== undefined && "sealed" in value === setting.secret;
+      }
+    }
+    return {
+      preview,
+      resolved,
+      inspections,
+      inspected,
+      schemas,
+    };
   } catch (error) {
     if (error instanceof HostExtensionError) throw error;
     throw new HostExtensionError(REFUSALS.unavailable);
   }
 }
-async function enqueue(request: Exclude<HostExtensionRequest, { action: "preview" | "resolve" }>) {
-  const result = await sendHostExtension(request);
-  if (result.outcome !== "queued") throw new HostExtensionError(UNKNOWN);
-  const { jobId } = result;
-  try {
-    appendControlAudit(repoPaths().infraDir, {
-      action: `extension.${request.action}`,
-      phase: "queued",
-      jobId,
-    });
-  } catch {
-    log.warn(
-      "The job was accepted but its id could not be written to the host control audit. Keep the job id below.",
-    );
-  }
-  return { jobId };
-}
-export function installHostExtension(target: AdminExtensionInstallRequest) {
-  return enqueue({ action: "install", target });
-}
-export function updateHostExtension(
-  target: Extract<HostExtensionRequest, { action: "update" }>["target"],
-) {
-  return enqueue({ action: "update", target });
-}
-
-export function changeHostExtension(
-  request: Extract<HostExtensionRequest, { action: "enable" | "disable" | "remove" | "purge" }>,
-) {
-  return enqueue(request);
-}
-
 /** A restored instance can take time to start. Only wait before delivery,
  * never retry an exec whose result is unknown. */
 export async function reconcileRestoredExtensions(infraDir: string) {

@@ -5,7 +5,7 @@ import {
   parseOpsJobStatus,
 } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
-import { assert, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   buildControlTestServer as buildOpsAgentServer,
   controlTestKey,
@@ -24,19 +24,12 @@ const dataManagerToken = Buffer.alloc(32, 22).toString("base64url");
 const baseTime = Date.now();
 const deadlineAt = baseTime + 3_600_000;
 const key = (label: string) => controlTestKey(label, deadlineAt);
-const pullResult = {
-  changed: true as const,
-  revisionId: `cfg1_${"a".repeat(43)}`,
-  imageReference: "example/redis:1",
-  imageId: `sha256:${"b".repeat(64)}`,
-  releaseSelectionDigest: null,
-};
+const followResult = { lines: 1, truncated: false };
 
 const allowAllResources: OpsResourcePolicy = {
   allowGlobal: () => true,
   allowService: () => true,
   allowBackup: () => true,
-  allowTrustedRevision: () => true,
 };
 
 function auth(token = apiToken) {
@@ -78,7 +71,7 @@ describe("ops-agent async foundation", () => {
     });
     const dispatch = vi.fn(async (operation: OpsOperation) => {
       await blocked;
-      return operation.kind === "service.pull" ? pullResult : { reachable: true };
+      return operation.kind === "service.logs.follow" ? followResult : { reachable: true };
     });
     const app = await buildOpsAgentServer({
       tokens: { api: apiToken, "data-manager": dataManagerToken },
@@ -89,9 +82,10 @@ describe("ops-agent async foundation", () => {
     });
     const operationKey = key("opk1_stableTransportRetry");
     const operation = {
-      kind: "service.pull",
+      kind: "service.logs.follow",
       serviceId: "redis",
-      expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+      tail: 1,
+      maxDurationSeconds: 30,
     } as const;
     const admitted = await app.inject({
       method: "POST",
@@ -118,9 +112,10 @@ describe("ops-agent async foundation", () => {
       headers: auth(),
       payload: request(
         {
-          kind: "service.pull",
+          kind: "service.logs.follow",
           serviceId: "motis",
-          expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+          tail: 1,
+          maxDurationSeconds: 30,
         },
         "ops1_conflictRequest000",
         operationKey,
@@ -143,7 +138,7 @@ describe("ops-agent async foundation", () => {
     });
     expect(running.statusCode).toBe(200);
     expect(running.json().result).toMatchObject({
-      kind: "service.pull",
+      kind: "service.logs.follow",
       operationKey,
       state: "running",
     });
@@ -159,7 +154,7 @@ describe("ops-agent async foundation", () => {
     expect(byKey.statusCode).toBe(200);
     expect(byKey.json().result).toMatchObject({
       operationId: admission.operationId,
-      kind: "service.pull",
+      kind: "service.logs.follow",
       operationKey,
       state: "running",
     });
@@ -178,9 +173,10 @@ describe("ops-agent async foundation", () => {
       headers: {
         ...auth(),
         "x-ops-body-fingerprint": opsOperationFingerprint({
-          kind: "service.pull",
+          kind: "service.logs.follow",
           serviceId: "motis",
-          expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+          tail: 1,
+          maxDurationSeconds: 30,
         }),
       },
     });
@@ -197,7 +193,7 @@ describe("ops-agent async foundation", () => {
         }),
       (response) => response.json().result.state === "succeeded",
     );
-    expect(succeeded.json().result.result).toEqual(pullResult);
+    expect(succeeded.json().result.result).toEqual(followResult);
 
     const terminalLookup = await app.inject({
       method: "GET",
@@ -285,12 +281,12 @@ describe("ops-agent async foundation", () => {
     let idByte = 31;
     const dispatch = vi.fn(
       async (submittedOperation: OpsOperation, _runtime: unknown, context: OpsExecutionContext) => {
-        if (submittedOperation.kind === "service.remove") {
+        if (submittedOperation.kind === "service.logs.follow" && submittedOperation.tail === 1) {
           context.signal.addEventListener("abort", () => {
             restartAborted = true;
           });
           await restart;
-          return { changed: true };
+          return { lines: 1, truncated: false };
         }
         return new Promise<never>((_resolve, reject) => {
           context.signal.addEventListener(
@@ -371,7 +367,7 @@ describe("ops-agent async foundation", () => {
         url: "/v1/operations",
         headers: auth(),
         payload: request(
-          { kind: "service.remove", serviceId: "redis" },
+          { kind: "service.logs.follow", serviceId: "redis", tail: 1, maxDurationSeconds: 30 },
           `ops1_restartAttempt${String(restartAttempt).padStart(4, "0")}`,
           key("opk1_restartAdmission00"),
         ),
@@ -484,7 +480,7 @@ describe("ops-agent async foundation", () => {
           url: "/v1/operations",
           headers: auth(),
           payload: request(
-            { kind: "service.remove", serviceId: "redis" },
+            { kind: "service.logs.follow", serviceId: "redis", tail: 1, maxDurationSeconds: 30 },
             "ops1_cancelPersistBusy00",
             key("opk1_cancelPersistBusy00"),
           ),
@@ -753,7 +749,7 @@ describe("ops-agent async foundation", () => {
       dispatch: async (operation) =>
         operation.kind === "service.logs.follow"
           ? { lines: 0, truncated: false }
-          : { changed: true },
+          : { lines: 1, truncated: false },
     });
     const firstPayload = request(
       {
@@ -781,7 +777,7 @@ describe("ops-agent async foundation", () => {
       url: "/v1/operations",
       headers: auth(),
       payload: request(
-        { kind: "service.remove", serviceId: "redis" },
+        { kind: "service.logs.follow", serviceId: "redis", tail: 1, maxDurationSeconds: 30 },
         "ops1_retainedFull00000",
         key("opk1_retainedSecond000"),
       ),
@@ -804,7 +800,7 @@ describe("ops-agent async foundation", () => {
       headers: auth(),
       payload: {
         ...request(
-          { kind: "service.remove", serviceId: "redis" },
+          { kind: "service.logs.follow", serviceId: "redis", tail: 1, maxDurationSeconds: 30 },
           "ops1_afterRetention000",
           controlTestKey("after-retention", nowMs + 3600_000),
         ),
@@ -829,7 +825,7 @@ describe("ops-agent async foundation", () => {
       dispatch: async (operation) => {
         if ("serviceId" in operation && operation.serviceId === "redis")
           throw new OpsExecutionFailure("recovery_required", {});
-        return { changed: true };
+        return { lines: 1, truncated: false };
       },
     });
     // A removal that needs recovery keeps its target leased; new work uses another one.
@@ -839,7 +835,7 @@ describe("ops-agent async foundation", () => {
         url: "/v1/operations",
         headers: auth(),
         payload: request(
-          { kind: "service.remove", serviceId },
+          { kind: "service.logs.follow", serviceId, tail: 1, maxDurationSeconds: 30 },
           `ops1_${name}`,
           key(`opk1_${name}`),
         ),
@@ -861,256 +857,6 @@ describe("ops-agent async foundation", () => {
     expect((await submit("osrm", "recoveryCapThird0")).statusCode).toBe(429);
     expect((await finish(stuck)).json().result.errorClass).toBe("recovery_required");
     await app.close();
-  });
-});
-
-describe("one admission path for target effects", () => {
-  it("answers busy for a removal of a held target and audits the holder", async () => {
-    const control = await import("@openmapx/core/build-artifacts");
-    const { mkdtempSync, mkdirSync, rmSync } = await import("node:fs");
-    const { tmpdir } = await import("node:os");
-    const { join } = await import("node:path");
-    const root = mkdtempSync(join(tmpdir(), "omx-leased-admission-"));
-    mkdirSync(join(root, "data"), { mode: 0o700 });
-    await control.provisionControlDirectories(root);
-    const installation = control.openControlInstallation({
-      infraDir: root,
-      role: "ops-agent",
-      serviceIds: ["redis", "osrm"],
-    });
-    const leaseStore = control.openLeaseStore({
-      directory: control.leaseStoreDirectory(root),
-      purpose: "test",
-    });
-    let release!: () => void;
-    const blocked = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const audit: OpsAuditEvent[] = [];
-    const app = await buildOpsAgentServer({
-      tokens: { api: apiToken, "data-manager": dataManagerToken },
-      resourcePolicy: allowAllResources,
-      controlInstallation: installation,
-      leaseStore,
-      audit: (event) => audit.push(event),
-      dispatch: async (operation) => {
-        if (operation.kind === "service.remove") await blocked;
-        return { changed: true };
-      },
-    });
-    try {
-      const submit = (operation: OpsOperation, name: string) =>
-        app.inject({
-          method: "POST",
-          url: "/v1/operations",
-          headers: auth(),
-          // Issued now: this test may run long after the module's base time.
-          payload: {
-            ...request(operation, `ops1_${name}Lease`, key(`opk1_${name}Lease`)),
-            issuedAt: new Date().toISOString(),
-            expiresAt: new Date(Date.now() + 20_000).toISOString(),
-          },
-        });
-      const stop = await submit({ kind: "service.remove", serviceId: "redis" }, "leasedStop00000");
-      expect(stop.statusCode).toBe(202);
-      await eventually(
-        async () => leaseStore.list(),
-        (leases) => leases.some((lease) => lease.targets.includes("redis")),
-      );
-      const [heldLease] = leaseStore.list();
-      assert.isDefined(heldLease);
-      const holder = heldLease.owner.operationKey;
-      for (const [operation, name] of [
-        [{ kind: "service.remove", serviceId: "redis" }, "leasedRestart00"],
-        [{ kind: "service.remove", serviceId: "redis" }, "leasedRemove000"],
-      ] as const) {
-        const refused = await submit(operation, name);
-        expect(refused.statusCode).toBe(409);
-        expect(refused.json().error).toEqual({
-          class: "busy",
-          message: `Target redis is busy: held by ops-agent operation ${holder} (service.remove, held). See \`openmapx control status\`.`,
-        });
-      }
-      // A refusal records nothing: the leases are unchanged and no job exists.
-      expect(leaseStore.list().map((lease) => lease.owner.operationKey)).toEqual([holder]);
-      expect(
-        audit
-          .filter((event) => event.heldBy?.includes(holder))
-          .map((event) => [event.kind, event.result]),
-      ).toEqual([
-        ["service.remove", "denied"],
-        ["service.remove", "denied"],
-      ]);
-      // Another target is free, and admits while a refusal still spends its grace.
-      const graced = submit({ kind: "service.remove", serviceId: "redis" }, "leasedGrace0000");
-      await new Promise((resolve) => setTimeout(resolve, 200));
-      const started = Date.now();
-      expect(
-        (await submit({ kind: "service.remove", serviceId: "osrm" }, "leasedOther0000")).statusCode,
-      ).toBe(202);
-      expect(Date.now() - started).toBeLessThan(2_000);
-      expect((await graced).statusCode).toBe(409);
-      release();
-      await eventually(
-        async () => leaseStore.list(),
-        (leases) => !leases.some((lease) => lease.targets.includes("redis")),
-      );
-      expect(
-        (await submit({ kind: "service.remove", serviceId: "redis" }, "leasedAfter0000"))
-          .statusCode,
-      ).toBe(202);
-    } finally {
-      release();
-      await app.close();
-      control.closeControlInstallation(installation);
-      rmSync(root, { recursive: true, force: true });
-    }
-  }, 40_000);
-
-  it("holds every registered service during a start, so another service cannot be removed", async () => {
-    const control = await import("@openmapx/core/build-artifacts");
-    const { mkdtempSync, mkdirSync, rmSync } = await import("node:fs");
-    const { tmpdir } = await import("node:os");
-    const { join } = await import("node:path");
-    const root = mkdtempSync(join(tmpdir(), "omx-leased-start-"));
-    mkdirSync(join(root, "data"), { mode: 0o700 });
-    await control.provisionControlDirectories(root);
-    const installation = control.openControlInstallation({
-      infraDir: root,
-      role: "ops-agent",
-      serviceIds: ["redis", "osrm"],
-    });
-    const leaseStore = control.openLeaseStore({
-      directory: control.leaseStoreDirectory(root),
-      purpose: "test",
-    });
-    let release!: () => void;
-    const blocked = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const app = await buildOpsAgentServer({
-      tokens: { api: apiToken, "data-manager": dataManagerToken },
-      resourcePolicy: allowAllResources,
-      controlInstallation: installation,
-      leaseStore,
-      dispatch: async (operation) => {
-        if (operation.kind === "service.start") await blocked;
-        return { changed: true };
-      },
-    });
-    try {
-      const submit = (operation: OpsOperation, name: string) =>
-        app.inject({
-          method: "POST",
-          url: "/v1/operations",
-          headers: auth(),
-          payload: {
-            ...request(operation, `ops1_${name}Start`, key(`opk1_${name}Start`)),
-            issuedAt: new Date().toISOString(),
-            expiresAt: new Date(Date.now() + 20_000).toISOString(),
-          },
-        });
-      expect(
-        (
-          await submit(
-            {
-              kind: "service.start",
-              serviceId: "redis",
-              expectedConfigurationRevisionId: `cfg1_${"d".repeat(43)}`,
-            },
-            "leasedStart0000",
-          )
-        ).statusCode,
-      ).toBe(202);
-      await eventually(
-        async () => leaseStore.list(),
-        (leases) => leases.some((lease) => lease.targets.includes("osrm")),
-      );
-      const refused = await submit(
-        { kind: "service.remove", serviceId: "osrm" },
-        "leasedRemove000",
-      );
-      expect(refused.statusCode).toBe(409);
-      expect(refused.json().error.message).toContain("Target osrm is busy");
-    } finally {
-      release();
-      await app.close();
-      control.closeControlInstallation(installation);
-      rmSync(root, { recursive: true, force: true });
-    }
-  }, 30_000);
-
-  it("releases the targets of a stop that reported a failure, and keeps those of a killed one", async () => {
-    const control = await import("@openmapx/core/build-artifacts");
-    const { runContainedStreamingProcess } = await import("./docker-runtime");
-    const { mkdtempSync, mkdirSync, rmSync } = await import("node:fs");
-    const { tmpdir } = await import("node:os");
-    const { join } = await import("node:path");
-    const root = mkdtempSync(join(tmpdir(), "omx-leased-failure-"));
-    mkdirSync(join(root, "data"), { mode: 0o700 });
-    await control.provisionControlDirectories(root);
-    const installation = control.openControlInstallation({
-      infraDir: root,
-      role: "ops-agent",
-      serviceIds: ["redis", "osrm"],
-    });
-    const leaseStore = control.openLeaseStore({
-      directory: control.leaseStoreDirectory(root),
-      purpose: "test",
-    });
-    const app = await buildOpsAgentServer({
-      tokens: { api: apiToken, "data-manager": dataManagerToken },
-      resourcePolicy: allowAllResources,
-      controlInstallation: installation,
-      leaseStore,
-      dispatch: async (operation, _runtime, context) => {
-        // The Docker command exits 3 for redis; for osrm it is killed by a signal.
-        const script =
-          "serviceId" in operation && operation.serviceId === "redis" ? "exit 3" : "kill -9 $$";
-        await runContainedStreamingProcess("sh", ["-c", script], {
-          signal: context.signal,
-          timeout: 10_000,
-          onLine: () => {},
-          redact: (message) => message,
-        });
-        return { changed: true };
-      },
-    });
-    try {
-      const submit = (operation: OpsOperation, name: string) =>
-        app.inject({
-          method: "POST",
-          url: "/v1/operations",
-          headers: auth(),
-          payload: {
-            ...request(operation, `ops1_${name}Fail`, key(`opk1_${name}Fail`)),
-            issuedAt: new Date().toISOString(),
-            expiresAt: new Date(Date.now() + 20_000).toISOString(),
-          },
-        });
-      for (const [serviceId, name] of [
-        ["redis", "reportedStop000"],
-        ["osrm", "killedStop00000"],
-      ] as const) {
-        expect((await submit({ kind: "service.remove", serviceId }, name)).statusCode).toBe(202);
-      }
-      let settled = leaseStore.list();
-      for (
-        const endBy = Date.now() + 10_000;
-        Date.now() < endBy &&
-        (settled.some((lease) => lease.targets.includes("redis")) ||
-          !settled.some((lease) => lease.targets.includes("osrm") && lease.state !== "held"));
-        settled = leaseStore.list()
-      )
-        await new Promise((resolve) => setTimeout(resolve, 20));
-      expect(settled.map((lease) => [lease.targets, lease.state])).toEqual([
-        [["osrm"], "recovery_required"],
-      ]);
-    } finally {
-      await app.close();
-      control.closeControlInstallation(installation);
-      rmSync(root, { recursive: true, force: true });
-    }
   });
 });
 

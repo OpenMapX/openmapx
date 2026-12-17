@@ -1,5 +1,5 @@
 import type { services as coreServices } from "@openmapx/core/server";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   services: new Map<string, Record<string, unknown>>(),
@@ -19,7 +19,6 @@ const state = vi.hoisted(() => ({
   /** Service names other extensions claim: their data may outlive their installation. */
   foreignServiceClaims: [] as Array<{ name: string; extensionId: string }>,
   missingHostPaths: [] as string[] | null,
-  inspectedRepositories: [] as Array<{ url: string; serviceIds?: readonly string[] }>,
 }));
 
 vi.mock("../../db", () => ({ db: {} }));
@@ -32,32 +31,6 @@ vi.mock("../extension-store", () => ({
 }));
 vi.mock("../extension-component-ownership", () => ({
   assertComponentOwnership: async () => undefined,
-}));
-vi.mock("../community-repositories", () => ({
-  hashUrl: () => "1111111111111111",
-  inspectServiceRepository: vi.fn(
-    async (request: { url: string; serviceIds?: readonly string[] }) => {
-      state.inspectedRepositories.push(request);
-      return {
-        url: request.url,
-        repository: "1111111111111111",
-        commit: "d".repeat(40),
-        valid: true,
-        problems: [],
-        missingHostPaths: state.missingHostPaths,
-        services: (request.serviceIds ?? []).flatMap((id) => {
-          const manifest = state.services.get(id);
-          return manifest ? [{ manifest, path: id }] : [];
-        }),
-      };
-    },
-  ),
-}));
-vi.mock("../agent-integrations", () => ({
-  inspectIntegration: vi.fn(async (source: { url: string }) => {
-    const id = /([a-z0-9-]+)\.tar\.gz$/.exec(source.url)?.[1] ?? "unknown";
-    return { integrationId: id, valid: true, problems: [], manifest: state.archives.get(id) };
-  }),
 }));
 vi.mock("../../integration-host", () => ({
   getIntegration: (id: string) => {
@@ -92,10 +65,58 @@ vi.mock("../extension-name-claims", async (actual) => ({
   },
 }));
 
-let previewExtensionInstall: typeof import("../extension-preview").previewExtensionInstall;
-beforeAll(async () => {
-  ({ previewExtensionInstall } = await import("../extension-preview"));
-}, 30_000);
+async function previewExtensionInstall(
+  input: import("../extension-preview").InstallExtensionOptions,
+) {
+  const review = await import("../extension-preview");
+  const options = {
+    ...review.normalizedInstallOptions(input),
+    catalogChangelog: input.catalogChangelog,
+  };
+  const { manifest } = options;
+  await review.preflightExtensionInstall(options);
+  await review.assertNotRevoked(manifest.id, manifest.version);
+  const inspections = new Map(
+    (manifest.services ?? []).map(({ repo }) => [
+      repo,
+      { missingHostPaths: state.missingHostPaths },
+    ]),
+  );
+  const inspected = new Map(
+    (manifest.services ?? []).map(({ service, optional }) => [
+      service,
+      {
+        manifest: state.services.get(
+          service,
+        ) as unknown as import("@openmapx/core/server").services.ServiceManifest,
+        commit: "d".repeat(40),
+        optional: optional === true,
+      },
+    ]),
+  );
+  const integrations = new Map(
+    (manifest.integrations ?? []).map(({ id, sha256 }) => {
+      const archive = state.archives.get(id);
+      return [
+        id,
+        {
+          id,
+          sha256,
+          backend: !!archive?.backend,
+          web: !!archive?.frontend,
+          configSchema: archive?.configSchema as Record<string, unknown>,
+        },
+      ];
+    }),
+  );
+  return review.reviewExtensionInstall(
+    options,
+    inspections,
+    integrations,
+    await review.readReviewState(manifest),
+    inspected,
+  );
+}
 
 const REPO = "https://github.com/example/demo.git";
 const DIGEST = `sha256:${"b".repeat(64)}`;
@@ -169,12 +190,63 @@ afterEach(() => {
   state.claimRefusal = null;
   state.foreignServiceClaims = [];
   state.missingHostPaths = [];
-  state.inspectedRepositories = [];
 });
 state.services = new Map([["demo", demoService()]]);
 
 describe("previewExtensionInstall", () => {
-  it("binds local bytes to the same confirmation as the job and refuses stale identity", async () => {
+  it.each([
+    ["generated on", false, true, "service", "service"],
+    ["generated off", true, false, "service", "service"],
+    ["to host", false, false, "integration", "service"],
+    ["to Admin", false, false, "service", "integration"],
+    ["rotated", false, true, "integration", "mixed"],
+    ["unset", false, true, "integration", "mixed"],
+  ] as const)(
+    "refuses the setting change %s during API review",
+    async (history, was, now, from, to) => {
+      const token = { type: "string", "x-openmapx-secret": true };
+      state.services.set("demo", demoService({ configSchema: { properties: { TOKEN: token } } }));
+      state.archives.set("demo-int", { id: "demo-int", configSchema: { properties: { token } } });
+      const build = (generated: boolean, owner: string) =>
+        manifest({
+          integrations: [
+            {
+              id: "demo-int",
+              artifact: "https://example.test/demo-int.tar.gz",
+              sha256: "c".repeat(64),
+            },
+          ],
+          config: [
+            {
+              key: "token",
+              secret: true,
+              generated,
+              targets: [
+                ...(owner !== "integration" ? [{ component: "service:demo", key: "TOKEN" }] : []),
+                ...(owner !== "service"
+                  ? [{ component: "integration:demo-int", key: "token" }]
+                  : []),
+              ],
+            },
+          ],
+        });
+      state.installed = build(was, from);
+      if (history === "rotated") state.storedKeys = state.sealedKeys = ["token"];
+      const review = await previewExtensionInstall({ ...options(), manifest: build(now, to) });
+      expect(review.confirmation).toBeNull();
+      expect(review.problems).toContainEqual(
+        expect.stringMatching(/introduce a new key.*read both keys in a transition release/),
+      );
+    },
+  );
+  it("allows another service field for the same host key", async () => {
+    state.installed = manifest({
+      config: [{ key: "instanceId", targets: [{ component: "service:demo", key: "OLD" }] }],
+    });
+    expect((await previewExtensionInstall(options())).confirmation).toBeTruthy();
+  });
+
+  it("binds local bytes to the same confirmation as the review and refuses stale identity", async () => {
     const { services } = await import("@openmapx/core/server");
     const { reviewExtensionInstallRequest, normalizedInstallOptions } = await import(
       "../extension-preview"
@@ -203,7 +275,6 @@ describe("previewExtensionInstall", () => {
     const review = await reviewExtensionInstallRequest(opts, local);
     expect(review.preview.confirmation).toMatch(/^[a-f0-9]{64}$/);
     expect(review.preview.confirmation).toBe(job.confirmation);
-    expect(state.inspectedRepositories).toHaveLength(1);
     await expect(
       reviewExtensionInstallRequest(
         { ...opts, sourceUrl: "https://other.example/extension.json" },
@@ -232,7 +303,6 @@ describe("previewExtensionInstall", () => {
     expect(preview.changes).toBeNull();
     expect(preview.problems).toEqual([]);
     expect(preview.confirmation).toMatch(/^[a-f0-9]{64}$/);
-    expect(state.inspectedRepositories.map((request) => request.serviceIds)).toEqual([["demo"]]);
 
     state.services.set(
       "demo",
@@ -602,28 +672,6 @@ describe("previewExtensionInstall", () => {
     expect(preview.warnings).toContain(
       'Service "demo" mounts the host directory /srv/demo (read-only), which must exist on the host before the install',
     );
-  });
-
-  it("gives no confirmation for host paths an agent of an earlier release did not check", async () => {
-    state.missingHostPaths = null;
-    const withoutHostPaths = await previewExtensionInstall(options());
-    expect(withoutHostPaths.confirmation).not.toBeNull();
-    state.services.set(
-      "demo",
-      demoService({
-        requests: { hostPaths: [{ source: "/srv/demo", target: "/data", readOnly: true }] },
-        configSchema: undefined,
-      }),
-    );
-    const preview = await previewExtensionInstall({
-      manifest: manifest({ config: [] }),
-      sourceTrust: "community",
-    });
-    expect(preview.missingHostPaths).toEqual([]);
-    expect(preview.problems).toContain(
-      "Host path /srv/demo was not checked, because the operations agent is from an earlier release; review the install again once it is updated",
-    );
-    expect(preview.confirmation).toBeNull();
   });
 
   it("refuses an install that would pass the instance's limit of community services, naming it", async () => {

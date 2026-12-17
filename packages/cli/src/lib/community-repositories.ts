@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { join, sep } from "node:path";
 import { normalizeGrants } from "@openmapx/core/api-contracts";
-import type { OpsOperation, OpsResultFor } from "@openmapx/core/ops";
+
 import {
   assertAllowedGitUrl,
   services as coreServices,
@@ -389,10 +389,10 @@ export class CommunityRepositoryStore {
   }
 
   async inspect(
-    operation: Extract<OpsOperation, { kind: "serviceRepository.inspect" }>,
+    operation: { url: string; ref?: string; serviceIds?: string[] },
     signal: AbortSignal,
     stagingRoot?: string,
-  ): Promise<OpsResultFor<"serviceRepository.inspect">> {
+  ) {
     const { canonical } = assertAllowedGitUrl(operation.url);
     const repository = communityRepositoryId(canonical);
     const staged = await this.stage(
@@ -436,10 +436,18 @@ export class CommunityRepositoryStore {
   }
 
   publish(
-    operation: Extract<OpsOperation, { kind: "serviceRepository.publish" }>,
+    operation: {
+      url: string;
+      commit: string;
+      ref?: string;
+      extensionId: string;
+      recovery: coreServices.CommunityRepositoryRecovery;
+      serviceIds: string[];
+      approvedGrants: RepositorySource["approvedGrants"];
+    },
     signal: AbortSignal,
     transactionId?: string,
-  ): Promise<OpsResultFor<"serviceRepository.publish">> {
+  ) {
     return this.serialize(async () => {
       if (transactionId !== undefined && !/^txn1_[a-f0-9]{24}$/.test(transactionId))
         throw Error("Invalid transaction id");
@@ -566,9 +574,11 @@ export class CommunityRepositoryStore {
     });
   }
 
-  settle(
-    operation: Extract<OpsOperation, { kind: "serviceRepository.settle" }>,
-  ): Promise<OpsResultFor<"serviceRepository.settle">> {
+  settle(operation: {
+    repository: string;
+    transactionId: string;
+    outcome: "commit" | "rollback" | "release";
+  }) {
     return this.serialize(async () => {
       const { repository, transactionId, outcome } = operation;
       const record = this.readRecord(repository);
@@ -600,12 +610,12 @@ export class CommunityRepositoryStore {
   }
 
   remove(
-    operation: Extract<OpsOperation, { kind: "serviceRepository.remove" }>,
+    operation: { repository: string; extensionId: string },
     signal: AbortSignal = AbortSignal.timeout(15_000),
     owned?: OwnedServiceResolver,
     expectedServiceIds?: readonly string[],
     retiredTransaction?: string,
-  ): Promise<OpsResultFor<"serviceRepository.remove">> {
+  ) {
     return this.serialize(async () => {
       const { repository, extensionId } = operation;
       const record = this.readRecord(repository);

@@ -1,11 +1,10 @@
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, } from "node:fs";
 import { dirname } from "node:path";
 import { opsOperationFingerprint, type OpsOperation } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { composePathHost } from "../../../../packages/core/src/services/__fixtures__/compose-path-host";
-import { CommunityRepositoryStore } from "@openmapx/cli/community-repositories";
 import type { DockerRuntimeOptions } from "../docker-runtime";
-import { createProductionRegistryResourceClaimer, denyAllTrustedOpsData } from "../policy";
+import { createProductionRegistryResourceClaimer } from "../policy";
 import { createProductionOpsRuntime, productionOwnedServices } from "../production-runtime";
 import { createTrustedConfigurationAuthorityLoader } from "../trusted-configuration-authority";
 import { testExecution } from "./execution";
@@ -47,17 +46,10 @@ export async function ownedComposePathRuntime() {
     else if (args[0] === "logs") stdout = "public fixture log\n";
     return { stdout, stderr: "" };
   };
-  const repositories = new CommunityRepositoryStore({
-    rootDir: host.root,
-    uid: process.geteuid?.() ?? 0,
-    loadAuthority,
-  });
-  await repositories.recover();
   const runtime = await createProductionOpsRuntime({
     rootDir: host.root,
     stack: host.stack,
     loadAuthority,
-    communityRepositories: repositories,
     docker: { execFile, fileExists: existsSync },
   });
   const snapshot = () =>
@@ -74,7 +66,6 @@ export async function ownedComposePathRuntime() {
   const claimer = createProductionRegistryResourceClaimer({
     ...initial,
     loadAuthority: snapshot,
-    trustedData: denyAllTrustedOpsData,
     enabledServiceIds: (current) =>
       services.readAppliedServiceIds(
         host.infraDir,

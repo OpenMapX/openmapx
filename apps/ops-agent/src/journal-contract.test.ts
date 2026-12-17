@@ -3,7 +3,6 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { RELEASE_MAINTENANCE_BUDGET_MS } from "@openmapx/core/ops";
 import { afterEach, describe, expect, it } from "vitest";
 import { JobTable } from "./job-table";
 import { openOpsJobJournal, type PersistedOpsJob } from "./journal";
@@ -53,9 +52,10 @@ const writtenAt = (path: string) => JSON.parse(readFileSync(path, "utf8"));
 function newPullRow(): PersistedOpsJob {
   return persistedJob(
     {
-      kind: "service.pull",
+      kind: "service.logs.follow",
       serviceId: "valhalla",
-      expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+      tail: 1,
+      maxDurationSeconds: 30,
     },
     {
       operationId: "job1_newServicePullRow001",
@@ -73,26 +73,14 @@ describe("agent journal version 1", () => {
     );
   });
 
-  it("reads the version-1 journal: a 26-hour release-mode prepare with its execution, and finished rows", async () => {
+  it("keeps retired prepare, pull and build rows without resuming them", async () => {
     const journal = await openOpsJobJournal(journalCopy("jobs.json"), { now });
-    expect(journal.records().map((job) => job.operation.kind)).toEqual([
-      "configurationMaintenance.prepare",
-      "service.pull",
-    ]);
-    const prepare = journal.records()[0];
-    if (!prepare) throw Error("Fixture row missing");
-    // The agent that opens a journal fails what was running as interrupted.
-    expect(prepare).toMatchObject({
+    expect(journal.records()).toEqual([]);
+    expect(journal.foreignRecords()).toHaveLength(3);
+    expect(journal.foreignRecords().find((row) => row.operationKey === PREPARE_KEY)).toMatchObject({
       state: "failed",
-      errorClass: "recovery_required",
-      interrupted: true,
+      recoveryRequired: true,
     });
-    expect(prepare.deadlineAt - prepare.admittedAt).toBe(RELEASE_MAINTENANCE_BUDGET_MS);
-    expect(prepare.execution?.reservations.map((slot) => slot.phase)).toEqual(["release-handoff"]);
-    expect(prepare.execution?.progress.children).toHaveLength(1);
-    expect(journal.records()[1]?.state).toBe("succeeded");
-    // This release no longer has `services.buildAll`: its row is another release's.
-    expect(journal.foreignRecords()).toMatchObject([{ state: "failed", recoveryRequired: false }]);
   });
 
   // The agent no longer admits `release.finish` or `release.revert`; the host
@@ -125,8 +113,7 @@ describe("agent journal version 1", () => {
   it("reads a journal a later release wrote and keeps its unknown fields when it rewrites it", async () => {
     const path = journalCopy("jobs-later.json");
     const journal = await openOpsJobJournal(path, { now });
-    const prepare = journal.records().find((job) => job.operationKey === PREPARE_KEY);
-    expect(prepare?.operation.kind).toBe("configurationMaintenance.prepare");
+    expect(journal.foreignRecords().some((row) => row.operationKey === PREPARE_KEY)).toBe(true);
     await journal.replace(journal.records());
     const written = writtenAt(path);
     expect(written.version).toBe(1);
@@ -179,7 +166,7 @@ describe("agent journal version 1", () => {
     });
     const paused = journal.foreignRecords().find((row) => row.operationId === PAUSED_ROW_ID);
     expect(paused).toMatchObject({ state: "failed", recoveryRequired: true, settlement });
-    expect(journal.records().map((job) => job.operationKey)).toContain(PREPARE_KEY);
+    expect(journal.foreignRecords().map((job) => job.operationKey)).toContain(PREPARE_KEY);
   });
 
   it("fails an unfinished row with an unknown state or phase as recovery_required instead of refusing the journal", async () => {
@@ -188,7 +175,13 @@ describe("agent journal version 1", () => {
       .foreignRecords()
       .filter((row) => row.recoveryRequired)
       .map((row) => row.operationId);
-    expect(failed.sort()).toEqual([DRAINING_ROW_ID, PAUSED_ROW_ID].sort());
+    expect(failed.sort()).toEqual(
+      [
+        DRAINING_ROW_ID,
+        PAUSED_ROW_ID,
+        journal.foreignRecords().find((row) => row.operationKey === PREPARE_KEY)?.operationId,
+      ].sort(),
+    );
     expect(journal.foreignRecords().find((row) => row.operationId === PAUSED_ROW_ID)?.state).toBe(
       "failed",
     );

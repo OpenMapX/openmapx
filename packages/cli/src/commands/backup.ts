@@ -926,28 +926,7 @@ export function extensionBackupServiceIds(
     .map((service) => service.manifest.id);
 }
 
-/**
- * The backup before an extension update, under the store lock: the platform
- * database and the volumes the extension's enabled services flag for backup.
- * Its purpose label keeps it apart from routine backups, and its extension
- * label lets the retention keep the newest one of each extension.
- */
-export async function createPreExtensionUpdateBackup(
-  extensionId: string,
-  opts: { rootDir?: string } = {},
-): Promise<CreateBackupResult> {
-  const { root, infraDir } = repoPaths(opts.rootDir);
-  const registry = new ServiceRegistry({ rootDir: root });
-  await registry.load();
-  applyServiceSelection(registry, { rootDir: root });
-  const extensionServiceIds = extensionBackupServiceIds(registry.enabled(), extensionId);
-  mkdirSync(join(infraDir, "backups"), { recursive: true, mode: 0o700 });
-  return coreServices.withBackupStoreLock(infraDir, () =>
-    createBackup(extensionBackupOptions(extensionId, extensionServiceIds, opts.rootDir)),
-  );
-}
-
-function extensionBackupOptions(extensionId: string, ids: string[], rootDir?: string) {
+export function extensionBackupOptions(extensionId: string, ids: string[], rootDir?: string) {
   return {
     ...(rootDir === undefined ? {} : { rootDir }),
     name: `pre-extension-update-${extensionId}-${defaultBackupName()}`,

@@ -8,13 +8,12 @@
  * applies, finishes and reverts releases.
  */
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   type ControlInstallation,
   closeControlInstallation,
-  controlChildOperationKey,
   type LeaseStore,
   leaseRules,
   leaseStoreDirectory,
@@ -23,24 +22,10 @@ import {
   provisionControlDirectories,
   releaseLeaseSettlement,
 } from "@openmapx/core/build-artifacts";
-import {
-  canonicalJson,
-  createControlRootOperationKey,
-  executionFingerprint,
-  type OpsRole,
-  opsOperationFingerprint,
-  prepareConfigurationCandidate,
-} from "@openmapx/core/ops";
+import { canonicalJson, createControlRootOperationKey, type OpsRole } from "@openmapx/core/ops";
 import type { FastifyInstance } from "fastify";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { apiJobId as releaseApiJobId, releaseHost } from "./__fixtures__/release-maintenance";
 import { buildControlTestServer, controlTestKey } from "./__fixtures__/server";
-import { readMaintenance } from "./maintenance";
-import { createMaintenanceRuntime } from "./maintenance-runtime";
-import {
-  planConfigurationMaintenance,
-  registerConfigurationMaintenanceSource,
-} from "./maintenance-source";
 import type { OpsRuntime } from "./runtime";
 
 const apiToken = Buffer.alloc(32, 41).toString("base64url");
@@ -68,104 +53,6 @@ const FORGED_RELEASE_OPERATIONS = [
   { kind: "release.revert", updateId },
 ] as const;
 
-const sourceRevision = "55555555-5555-4555-8555-555555555555";
-const FORGED_INTENTS = [
-  ["a release selection", { release: { releaseId: "1.2.0", manifestDigest: "a".repeat(64) } }],
-  ["a converge", { converge: true }],
-] as const;
-
-const maintenanceId = "11111111-1111-4111-8111-111111111111";
-const candidateId = "22222222-2222-4222-8222-222222222222";
-const payload = {
-  domain: "maps.example.test",
-  serviceConfigs: [],
-  serviceSecrets: [],
-  platform: { version: 1 as const },
-};
-
-/** A render candidate with this intent, bound to its prepare and parent as the API would bind it. */
-function renderCandidate(extra: Record<string, unknown> = {}, deadlineAt = Date.now() + 600_000) {
-  const root = createControlRootOperationKey({ notAfter: deadlineAt, nonce: Buffer.alloc(16, 7) });
-  const applyOperationKey = controlChildOperationKey(root, "configuration-commit", 0);
-  const prepared = prepareConfigurationCandidate({
-    role: "api",
-    operationKey: applyOperationKey,
-    payload,
-    issuedAtMs: Date.now(),
-    nonce: "nonce_forgedrelease0001",
-    operationForRevision: (revisionId, payloadDigest) => ({
-      kind: "stack.render",
-      revisionId,
-      payloadDigest,
-      expectedCurrentRevisionId: null,
-      expectedSourceRevision: sourceRevision,
-      coordinatorMode: "require-running",
-      maintenanceId,
-      candidateId,
-    }),
-  });
-  const parent = {
-    issuer: "api" as const,
-    apiJobId: "33333333-3333-4333-8333-333333333333",
-    apiOwnerVersion: 1,
-    operationKey: "opk1_originalApiParent0001",
-    fingerprint: "a".repeat(64),
-    deadlineAt,
-    attemptId: "44444444-4444-4444-8444-444444444444",
-    assertionDigest: "b".repeat(64),
-  };
-  const operation = {
-    kind: "configurationMaintenance.prepare" as const,
-    maintenanceId,
-    candidateId,
-    applyOperationKey,
-    applyOperationFingerprint: prepared.operationFingerprint,
-    revisionId: prepared.revisionId,
-    expectedCurrentRevisionId: null,
-    expectedSourceRevision: sourceRevision,
-    coordinatorMode: "require-running" as const,
-    followUp: "render-only" as const,
-  };
-  const operationFingerprint = opsOperationFingerprint(operation);
-  const execution = {
-    executor: "ops-agent" as const,
-    principal: "api" as const,
-    executionId: "job1_forgedReleasePrepare1",
-    operationKey: root,
-    deadlineAt,
-    operationFingerprint,
-    fingerprint: executionFingerprint({
-      kind: operation.kind,
-      operationFingerprint,
-      deadlineAt,
-      parent,
-    }),
-  };
-  const record = {
-    version: 1,
-    candidateId,
-    operationKey: applyOperationKey,
-    operation: prepared.operation,
-    sourceFingerprint: "a".repeat(64),
-    expectedSourceRevision: sourceRevision,
-    snapshot: prepared.snapshot,
-    payload,
-    privateOverlay: {},
-    apiJobId: parent.apiJobId,
-    actorId: "admin",
-    parentOperationKey: parent.operationKey,
-    parentFingerprint: parent.fingerprint,
-    parentDeadlineAt: parent.deadlineAt,
-    affectedServiceIds: [],
-    apiFollowUp: "none",
-    ...extra,
-    maintenanceId,
-    prepareOperationKey: root,
-  };
-  return { record, operation, execution, parent };
-}
-
-/** What the tests read of an injected reply. */
 interface Reply {
   statusCode: number;
   json(): { error?: { class?: string } };
@@ -204,7 +91,6 @@ async function serve(): Promise<Served> {
     "release.resolve": handler({}),
     "release.inspect": handler({}),
     "release.status": handler({ update: null, progress: null, open: false }),
-    "configuration.candidate.retain": handler({ retained: true }),
   };
   const app = await buildControlTestServer({
     tokens: TOKENS,
@@ -397,121 +283,4 @@ describe("admission while the host operator's finish or revert holds its release
       ).toBe(202);
     },
   );
-});
-
-describe("a disguised release or converge in a render candidate", () => {
-  it("retains a genuine render candidate", async () => {
-    const served = await serve();
-    const { record } = renderCandidate();
-    const response = await served.submit(
-      { kind: "configuration.candidate.retain", record },
-      "retainGenuine",
-    );
-    expect([400, 401, 403]).not.toContain(response.statusCode);
-    expect(served.runtime["configuration.candidate.retain"]).toHaveBeenCalledTimes(1);
-  });
-
-  it.each(FORGED_INTENTS)(
-    "refuses to retain a render candidate carrying %s",
-    async (name, extra) => {
-      const served = await serve();
-      const operation = {
-        kind: "configuration.candidate.retain",
-        record: renderCandidate(extra).record,
-      };
-      const key = `retain${name.replaceAll(" ", "")}`;
-      const response = await served.submit(operation, key);
-      expect(response.statusCode).toBe(400);
-      expect(response.json().error?.class).toBe("validation");
-      expect(served.runtime["configuration.candidate.retain"]).not.toHaveBeenCalled();
-    },
-  );
-
-  it.each(FORGED_INTENTS)(
-    "refuses to plan a maintenance from a stored candidate carrying %s before reading the host",
-    async (_name, extra) => {
-      const infraDir = mkdtempSync(join(tmpdir(), "openmapx-release-authority-plan-"));
-      cleanup.push(() => rmSync(infraDir, { recursive: true, force: true }));
-      const { record, operation, execution, parent } = renderCandidate(extra);
-      // Written beside the retain path, as a record the agent never accepted would be.
-      const candidates = join(infraDir, "candidates");
-      mkdirSync(candidates, { recursive: true, mode: 0o700 });
-      writeFileSync(join(candidates, `${record.operationKey}.json`), `${JSON.stringify(record)}\n`);
-      const execFile = vi.fn(async () => ({ stdout: "", stderr: "" }));
-      const inspectOwnedServices = vi.fn(async () => []);
-      const loadAuthority = vi.fn(async () => ({
-        revisionId: "registry-v1",
-        services: [],
-        integrationSchemas: new Map(),
-      }));
-      const runtime = {} as OpsRuntime;
-      registerConfigurationMaintenanceSource(runtime, {
-        rootDir: infraDir,
-        infraDir,
-        candidateSource: { directory: candidates },
-        stack: { infraDir, composePath: join(infraDir, "compose.yml") },
-        execFile: execFile as never,
-        loadAuthority: loadAuthority as never,
-        ownedServices: { inspectOwnedServices } as never,
-      });
-      await expect(
-        planConfigurationMaintenance(runtime, {
-          installation: { role: "ops-agent" } as ControlInstallation,
-          execution,
-          operation,
-          apiParent: parent,
-          journal: { records: () => [] },
-          signal: new AbortController().signal,
-        }),
-      ).rejects.toMatchObject({ name: "ZodError" });
-      expect(inspectOwnedServices).not.toHaveBeenCalled();
-      expect(loadAuthority).not.toHaveBeenCalled();
-      // Only the open-update check's helper listing ran.
-      for (const [, args] of execFile.mock.calls as unknown as [string, string[]][])
-        expect(args.slice(0, 2)).toEqual(["container", "ls"]);
-    },
-  );
-});
-
-describe("a release maintenance an earlier agent prepared", () => {
-  it("is not started by the API's apply, which leaves it prepared for abandoning", async () => {
-    const host = await releaseHost();
-    cleanup.push(() => host.close());
-    const maintenanceId = host.file.record.maintenanceId;
-    expect(host.file.plan.release).toBeDefined();
-    host.order.length = 0;
-    host.docker.calls.length = 0;
-    const runtime = createMaintenanceRuntime({
-      runtime: {} as OpsRuntime,
-      installation: host.installation,
-      journal: { records: () => [] },
-      runStepOperation: vi.fn(async () => {
-        throw Error("No step may run");
-      }),
-      otherActiveOperations: () => 0,
-    });
-    const refused = await runtime
-      .apply(
-        { kind: "configurationMaintenance.apply", maintenanceId },
-        {
-          execution: host.file.plan.prepare,
-          signal: AbortSignal.timeout(5000),
-          emitLog: () => {},
-          claim: {} as never,
-        },
-        releaseApiJobId,
-      )
-      .then(
-        () => undefined,
-        (error: unknown) => error,
-      );
-    expect(refused).toMatchObject({ errorClass: "conflict" });
-    expect(readMaintenance(host.installation, maintenanceId).record).toMatchObject({
-      state: "prepared",
-      steps: [expect.objectContaining({ state: "pending" })],
-    });
-    // No helper was launched, nor any update written.
-    expect(host.docker.calls).toEqual([]);
-    expect(host.order).toEqual([]);
-  });
 });

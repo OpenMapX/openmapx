@@ -60,13 +60,6 @@ vi.mock("./services/data-use-policy", async (importOriginal) => {
     ),
   };
 });
-vi.mock("./services/extension-recovery", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./services/extension-recovery")>()),
-  recoverInterruptedExtensionChanges: hooks.record(
-    "recoverInterruptedExtensionChanges",
-    hooks.done,
-  ),
-}));
 vi.mock("./privacy/encrypted-source-spool", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./privacy/encrypted-source-spool")>()),
   janitorEncryptedSourceSpools: hooks.record("janitorEncryptedSourceSpools", hooks.done),
@@ -164,7 +157,6 @@ vi.mock("./services/extension-compatibility", async (importOriginal) => ({
 
 /** What only the process that runs the background work starts. */
 const BACKGROUND_HOOKS = [
-  "recoverInterruptedExtensionChanges",
   "recoverInterruptedIntegrationTasks",
   "janitorEncryptedSourceSpools",
   "startMigrationStagePruning",

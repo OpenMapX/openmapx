@@ -176,6 +176,13 @@
       "when": 1797520874844,
       "tag": "0024_saved_place_ids",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797533535309,
+      "tag": "0025_retire_extension_jobs",
+      "breakpoints": true
     }
   ]
 }

@@ -26,13 +26,7 @@ const identity = {
   deadlineAt: 1000,
   fingerprint: "a".repeat(64),
 };
-const pullResult = {
-  changed: true,
-  revisionId: `cfg1_${"a".repeat(43)}`,
-  imageReference: "example/redis:1",
-  imageId: `sha256:${"b".repeat(64)}`,
-  releaseSelectionDigest: null,
-};
+const followResult = { lines: 1, truncated: false };
 class ProtocolTestClient extends OpsClient {
   constructor(options: ConstructorParameters<typeof OpsClient>[0]) {
     const transport = options.fetch ?? globalThis.fetch;
@@ -79,7 +73,7 @@ describe("ops client", () => {
     expect(opsRequestTimeoutMs("docker.status")).toBe(15_000);
     expect(opsRequestTimeoutMs("service.logs")).toBe(15_000);
     expect(opsRequestTimeoutMs("service.logs", 7)).toBe(7);
-    expect(opsRequestTimeoutMs("service.pull")).toBe(15_000);
+    expect(opsRequestTimeoutMs("service.logs.follow")).toBe(15_000);
   });
   it("reads exactly one bounded canonical file token", async () => {
     const token = Buffer.alloc(32, 3).toString("base64url");
@@ -338,7 +332,7 @@ describe("ops client", () => {
             execution: "async",
             operationId: "job1_reusableOperation1",
             operationKey: body.operationKey,
-            kind: "service.pull",
+            kind: "service.logs.follow",
             state: "running",
           },
         }),
@@ -354,9 +348,10 @@ describe("ops client", () => {
 
     await expect(
       client.execute({
-        kind: "service.pull",
+        kind: "service.logs.follow",
         serviceId: "redis",
-        expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+        tail: 1,
+        maxDurationSeconds: 30,
       }),
     ).rejects.toThrow("Async operation key is required");
     expect(fetch).not.toHaveBeenCalled();
@@ -364,17 +359,19 @@ describe("ops client", () => {
     const operationKey = client.createOperationKey();
     await client.execute(
       {
-        kind: "service.pull",
+        kind: "service.logs.follow",
         serviceId: "redis",
-        expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+        tail: 1,
+        maxDurationSeconds: 30,
       },
       { operationKey },
     );
     await client.execute(
       {
-        kind: "service.pull",
+        kind: "service.logs.follow",
         serviceId: "redis",
-        expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+        tail: 1,
+        maxDurationSeconds: 30,
       },
       { operationKey },
     );
@@ -515,9 +512,10 @@ describe("ops client", () => {
     const admissionAbort = new AbortController();
     const admission = client.execute(
       {
-        kind: "service.pull",
+        kind: "service.logs.follow",
         serviceId: "redis",
-        expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+        tail: 1,
+        maxDurationSeconds: 30,
       },
       { operationKey: "opk1_signalAdmission000", signal: admissionAbort.signal },
     );
@@ -526,7 +524,7 @@ describe("ops client", () => {
     await expect(admission).rejects.toMatchObject({ name: "AbortError" });
 
     const statusAbort = new AbortController();
-    const status = client.status("service.pull", "job1_signalStatus0000", {
+    const status = client.status("service.logs.follow", "job1_signalStatus0000", {
       signal: statusAbort.signal,
     });
     await vi.waitFor(() => expect(signals).toHaveLength(2));
@@ -566,7 +564,7 @@ describe("ops client", () => {
               execution: "async",
               operationId: `job1_retainedClient${index}00`,
               operationKey: body.operationKey,
-              kind: "service.pull",
+              kind: "service.logs.follow",
               state: states[index++],
             },
           }),
@@ -578,9 +576,10 @@ describe("ops client", () => {
       await expect(
         client.execute(
           {
-            kind: "service.pull",
+            kind: "service.logs.follow",
             serviceId: "redis",
-            expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+            tail: 1,
+            maxDurationSeconds: 30,
           },
           { operationKey: `opk1_retainedClient${stateIndex}00` },
         ),
@@ -609,21 +608,23 @@ describe("ops client", () => {
               ...identity,
               operationId: "job1_retainedOperation0",
               operationKey: "opk1_retainedOperation0",
-              kind: "service.pull",
+              kind: "service.logs.follow",
               resourceId: "redis",
               state: "succeeded",
               submittedAt: "2026-08-23T18:00:00.000Z",
               updatedAt: "2026-08-23T18:00:01.000Z",
-              result: pullResult,
+              result: followResult,
             };
         return new Response(JSON.stringify({ version: 1, requestId, ok: true, result }));
       },
     });
 
-    await expect(client.status("service.pull", "job1_retainedOperation0")).resolves.toMatchObject({
-      kind: "service.pull",
+    await expect(
+      client.status("service.logs.follow", "job1_retainedOperation0"),
+    ).resolves.toMatchObject({
+      kind: "service.logs.follow",
       state: "succeeded",
-      result: pullResult,
+      result: followResult,
     });
     await expect(
       client.events("job1_retainedOperation0", { after: 0, limit: 10 }),
@@ -635,45 +636,6 @@ describe("ops client", () => {
       errorClass: "runtime",
     });
   });
-
-  it.each([
-    [
-      "other_release",
-      { outcome: "not_committed", summary: { reason: "busy", cleanupFailed: false } },
-      true,
-    ],
-    ["other_release", { outcome: "committed", summary: {} }, false],
-    [
-      "conflict",
-      { outcome: "not_committed", summary: { reason: "busy", cleanupFailed: false } },
-      false,
-    ],
-  ])(
-    "reads the settlement of a %s refusal only in its own shape",
-    async (errorClass, settlement, read) => {
-      const client = new ProtocolTestClient({
-        baseUrl: "http://openmapx-ops-agent:4300",
-        tokenFile: tokenFile(),
-        fetch: async (_input, init) =>
-          new Response(
-            JSON.stringify({
-              version: 1,
-              requestId: new Headers(init?.headers).get("x-ops-request-id"),
-              ok: false,
-              error: {
-                class: errorClass,
-                message: OPS_PUBLIC_ERROR_MESSAGES[errorClass as "other_release"],
-                settlement,
-              },
-            }),
-            { status: 409 },
-          ),
-      });
-      await expect(client.status("stack.render", "job1_retainedOperation0")).rejects.toMatchObject(
-        read ? { errorClass, settlement } : { errorClass: "runtime" },
-      );
-    },
-  );
 
   it("reads an answer envelope that carries a key a later agent added", async () => {
     const client = new ProtocolTestClient({
@@ -690,19 +652,21 @@ describe("ops client", () => {
               ...identity,
               operationId: "job1_retainedOperation0",
               operationKey: "opk1_retainedOperation0",
-              kind: "service.pull",
+              kind: "service.logs.follow",
               resourceId: "redis",
               state: "succeeded",
               submittedAt: "2026-08-23T18:00:00.000Z",
               updatedAt: "2026-08-23T18:00:01.000Z",
-              result: pullResult,
+              result: followResult,
             },
           }),
         ),
     });
-    await expect(client.status("service.pull", "job1_retainedOperation0")).resolves.toMatchObject({
+    await expect(
+      client.status("service.logs.follow", "job1_retainedOperation0"),
+    ).resolves.toMatchObject({
       state: "succeeded",
-      result: pullResult,
+      result: followResult,
     });
   });
 
@@ -727,7 +691,7 @@ describe("ops client", () => {
           ),
       });
       await expect(
-        client.status("service.pull", "job1_retainedOperation0"),
+        client.status("service.logs.follow", "job1_retainedOperation0"),
         JSON.stringify(envelope),
       ).rejects.toMatchObject({ errorClass: "runtime" });
     }
@@ -750,7 +714,7 @@ describe("ops client", () => {
         ),
     });
     const error = await client
-      .status("service.pull", "job1_retainedOperation0")
+      .status("service.logs.follow", "job1_retainedOperation0")
       .catch((caught) => caught);
     expect(error).toMatchObject({ errorClass: "busy" });
     expect(error).not.toHaveProperty("retryAfterMs");
@@ -773,7 +737,7 @@ describe("ops client", () => {
           ),
       });
       const error = await client
-        .status("service.pull", "job1_retainedOperation0")
+        .status("service.logs.follow", "job1_retainedOperation0")
         .catch((caught) => caught);
       expect(error).toMatchObject({ errorClass });
       // The text shown is this release's own for the class, never the agent's.
@@ -796,65 +760,9 @@ describe("ops client", () => {
           { status: 429 },
         ),
     });
-    await expect(client.status("service.pull", "job1_retainedOperation0")).rejects.toMatchObject({
-      errorClass: "runtime",
-    });
-  });
-
-  it("reads the settlement of a refusal whose error object carries a key a later agent added", async () => {
-    const settlement = {
-      outcome: "not_committed",
-      summary: { reason: "busy", cleanupFailed: false },
-    };
-    const client = new ProtocolTestClient({
-      baseUrl: "http://openmapx-ops-agent:4300",
-      tokenFile: tokenFile(),
-      fetch: async (_input, init) =>
-        new Response(
-          JSON.stringify({
-            version: 1,
-            requestId: new Headers(init?.headers).get("x-ops-request-id"),
-            ok: false,
-            error: {
-              class: "other_release",
-              message: OPS_PUBLIC_ERROR_MESSAGES.other_release,
-              settlement,
-              recordedBy: "a later release",
-            },
-          }),
-          { status: 409 },
-        ),
-    });
-    await expect(client.status("stack.render", "job1_retainedOperation0")).rejects.toMatchObject({
-      errorClass: "other_release",
-      settlement,
-    });
-  });
-
-  it("still refuses a conflict refusal that carries a settlement beside a key a later agent added", async () => {
-    const client = new ProtocolTestClient({
-      baseUrl: "http://openmapx-ops-agent:4300",
-      tokenFile: tokenFile(),
-      fetch: async (_input, init) =>
-        new Response(
-          JSON.stringify({
-            version: 1,
-            requestId: new Headers(init?.headers).get("x-ops-request-id"),
-            ok: false,
-            error: {
-              class: "conflict",
-              message: OPS_PUBLIC_ERROR_MESSAGES.conflict,
-              settlement: {
-                outcome: "not_committed",
-                summary: { reason: "busy", cleanupFailed: false },
-              },
-              traceId: "abc",
-            },
-          }),
-          { status: 409 },
-        ),
-    });
-    await expect(client.status("stack.render", "job1_retainedOperation0")).rejects.toMatchObject({
+    await expect(
+      client.status("service.logs.follow", "job1_retainedOperation0"),
+    ).rejects.toMatchObject({
       errorClass: "runtime",
     });
   });
@@ -881,7 +789,7 @@ describe("ops client", () => {
               ...identity,
               operationId: "job1_anotherOperation00",
               operationKey: "opk1_retainedOperation0",
-              kind: "service.pull",
+              kind: "service.logs.follow",
               resourceId: "redis",
               state: "running",
               submittedAt: "2026-08-23T18:00:00.000Z",
@@ -890,7 +798,9 @@ describe("ops client", () => {
         return new Response(JSON.stringify({ version: 1, requestId, ok: true, result }));
       },
     });
-    await expect(client.status("service.pull", "job1_retainedOperation0")).rejects.toMatchObject({
+    await expect(
+      client.status("service.logs.follow", "job1_retainedOperation0"),
+    ).rejects.toMatchObject({
       errorClass: "runtime",
     });
     await expect(
@@ -923,7 +833,9 @@ it("refuses an agent of another protocol version before any mutation admission",
             execution: "async",
             operationId: "job1_abcdefghijklmnop",
             operationKey: body.operationKey,
-            kind: "service.remove",
+            tail: 1,
+            maxDurationSeconds: 30,
+            kind: "service.logs.follow",
             state: "running",
           },
         }),
@@ -933,7 +845,7 @@ it("refuses an agent of another protocol version before any mutation admission",
   });
   const error = await client
     .execute(
-      { kind: "service.remove", serviceId: "osrm" },
+      { tail: 1, maxDurationSeconds: 30, kind: "service.logs.follow", serviceId: "osrm" },
       { operationKey: "opk1_abcdefghijklmnop" },
     )
     .catch((error) => error);
@@ -1006,7 +918,7 @@ it("reports an agent that does not answer as unreachable, not as one needing an 
   });
   const error = await client
     .execute(
-      { kind: "service.remove", serviceId: "osrm" },
+      { tail: 1, maxDurationSeconds: 30, kind: "service.logs.follow", serviceId: "osrm" },
       { operationKey: "opk1_abcdefghijklmnop" },
     )
     .catch((error) => error);

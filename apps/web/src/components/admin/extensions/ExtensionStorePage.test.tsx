@@ -581,7 +581,7 @@ describe("installed extensions", () => {
 });
 
 describe("host commands of an installed extension", () => {
-  it("offers update, disable and both uninstalls for an enabled extension with an update", async () => {
+  it("offers update, disable and separate remove and purge commands for an enabled extension with an update", async () => {
     await openInstalled([installed({ id: "maps", name: "Maps" })]);
     const dialog = await hostCommandsOf("Maps");
     expect(within(dialog).getByText("maps")).toBeInTheDocument();
@@ -589,12 +589,14 @@ describe("host commands of an installed extension", () => {
       "openmapx ext preview <id>",
       "openmapx ext update <id> --confirmation <fingerprint>",
       "openmapx ext disable <id>",
-      "openmapx ext remove <id> --keep-data",
-      "openmapx ext remove <id> --remove-data",
+      "openmapx ext remove <id>",
+      "openmapx ext purge <id>",
     ]);
     expect(step(dialog, "Enable")).toBeNull();
     expect(
-      within(dialog).getByText("Remove its data as well. This cannot be undone."),
+      within(dialog).getByText(
+        "After removal, permanently delete the kept data. This cannot be undone.",
+      ),
     ).toBeVisible();
     expect(
       within(dialog).getByText("Not deleted: backups made before now, and the audit trail."),
@@ -664,8 +666,8 @@ describe("host commands of an installed extension", () => {
   it("does not offer keeping data while erasures are pending", async () => {
     await openInstalled([installed({ id: "maps", name: "Maps", pendingErasures: 2 })]);
     const dialog = await hostCommandsOf("Maps");
-    expect(shownCommands(dialog)).not.toContain("openmapx ext remove <id> --keep-data");
-    expect(shownCommands(dialog)).toContain("openmapx ext remove <id> --remove-data");
+    expect(shownCommands(dialog)).not.toContain("openmapx ext remove <id>");
+    expect(shownCommands(dialog)).not.toContain("openmapx ext purge <id>");
     expect(within(dialog).getByText(/2 erasure requests for this extension's data/)).toBeVisible();
   });
 

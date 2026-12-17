@@ -22,7 +22,7 @@ it("keeps API parent preparation pure until the allocation CAS wins", () => {
   expect(
     prepareApiJobChildAttempt(
       ctx,
-      { kind: "extensionNetworks.remove", extensionId: "old" },
+      { kind: "service.logs.follow", tail: 1, maxDurationSeconds: 30, serviceId: "old" },
       "opk1_abcdefghijklmnop",
     ),
   ).toBeDefined();
@@ -41,7 +41,7 @@ it("checkpoints a stable address and final timed root together before signing or
   await expect(
     executeAdminJobOperation(
       ctx,
-      { kind: "extensionNetworks.remove", extensionId: "old" },
+      { kind: "service.logs.follow", tail: 1, maxDurationSeconds: 30, serviceId: "old" },
       "test.renewal",
       {
         client: { execute } as never,
@@ -84,7 +84,7 @@ it("keeps a fixed pre-admission prerequisite separate from an agent terminal rec
     await expect(
       executeAdminJobOperation(
         ctx,
-        { kind: "extensionNetworks.remove", extensionId: "daily" },
+        { kind: "service.logs.follow", tail: 1, maxDurationSeconds: 30, serviceId: "daily" },
         "test",
         {
           client: { execute, lookup } as never,
@@ -111,11 +111,7 @@ it("refuses an unowned direct mutation before it can send an opaque root", async
   const { executeAndWait } = await import("../ops-client"),
     execute = vi.fn();
   await expect(
-    executeAndWait(
-      { execute } as never,
-      { kind: "extensionNetworks.remove", extensionId: "daily" },
-      "opk1_opaqueDirect12345",
-    ),
+    executeAndWait({ execute } as never, { kind: "release.resolve" }, "opk1_opaqueDirect12345"),
   ).rejects.toMatchObject({ errorClass: "validation" });
   expect(execute).not.toHaveBeenCalled();
 });

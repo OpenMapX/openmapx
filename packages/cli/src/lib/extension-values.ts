@@ -15,10 +15,7 @@ import { keyBytes } from "./extension-overlay";
 
 type Decision = services.ExtensionDecision;
 type Values = ReturnType<typeof services.readExtensionValues>;
-type Entry = NonNullable<Decision["manifest"]["config"]>[number];
 export type SettingInputs = { set?: string[]; setFile?: string[] };
-const hostKey = (e: Entry) =>
-  e.targets.some((t) => "capability" in t || t.component.startsWith("service:"));
 export class DormantSecretError extends Error {
   constructor(key: string) {
     super(
@@ -48,7 +45,6 @@ export async function stageHostValues(
   record: services.ExtensionRecord,
   inputs: SettingInputs,
   inspected: ReadonlyMap<string, { manifest: services.ServiceManifest }>,
-  transfers: Values = [],
   integrations: ReadonlyMap<string, { configSchema?: Record<string, unknown> }> = new Map(),
 ) {
   const { id, previous, next, pending } = record;
@@ -72,7 +68,7 @@ export async function stageHostValues(
           services.publisherKey(next.sourceUrl, next.catalogUrl)
       )
         throw new DormantSecretError(item.key);
-      if (!entry?.generated || !hostKey(entry)) {
+      if (!entry?.generated || !services.hostOwnsSetting(entry)) {
         dormant.set(item.key, dormantSecret(previous, item));
         old.delete(item.key);
       }
@@ -83,7 +79,7 @@ export async function stageHostValues(
     if (!entry || (pending.action === "settings" && !Object.hasOwn(supplied, key))) continue;
     if (
       !entry.generated ||
-      !hostKey(entry) ||
+      !services.hostOwnsSetting(entry) ||
       hidden.trust !== next.sourceTrust ||
       hidden.publisher !== services.publisherKey(next.sourceUrl, next.catalogUrl) ||
       !isDeepStrictEqual(new Set(hidden.targets), new Set(entry.targets))
@@ -97,7 +93,11 @@ export async function stageHostValues(
     deltas: Values = [];
   for (const key of Object.keys(supplied)) {
     const entry = config.find((c) => c.key === key);
-    if (!entry || entry.generated || (!hostKey(entry) && pending.action === "settings"))
+    if (
+      !entry ||
+      entry.generated ||
+      (!services.hostOwnsSetting(entry) && pending.action === "settings")
+    )
       throw Error("Setting is unknown, generated or managed by Admin");
   }
   if (pending.action === "settings" && !Object.keys(supplied).length)
@@ -115,11 +115,11 @@ export async function stageHostValues(
   }
   for (const entry of config) {
     const { key } = entry;
-    const host = hostKey(entry);
+    const host = services.hostOwnsSetting(entry);
     const integration = entry.targets.some(
       (t) => "component" in t && t.component.startsWith("integration:"),
     );
-    let value = old.get(key) ?? transfers.find((v) => v.key === key);
+    let value = host ? old.get(key) : undefined;
     let text = Object.hasOwn(supplied, key) ? supplied[key] : undefined;
     if (value && "sealed" in value !== !!entry.secret) value = undefined;
     if (!value && host && text === undefined) {
@@ -184,7 +184,7 @@ export async function stageHostValues(
         throw Error("Invalid extension setting");
     }
     if (host && !("value" in value && value.value === "")) saved.push(value);
-    if (integration && (host || text !== undefined || old.has(key))) deltas.push(value);
+    if (integration && (host || text !== undefined)) deltas.push(value);
   }
   if (dormant.size) next.dormantGenerated = [...dormant.keys()];
   else delete next.dormantGenerated;

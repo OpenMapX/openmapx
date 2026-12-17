@@ -994,8 +994,17 @@ integration("schema hygiene", () => {
 
   it("admits a cancel_pending admin job and refuses an unknown status or type", async () => {
     await fixture.sql`INSERT INTO admin_job (type, status) VALUES ('integration.reload', 'cancel_pending')`;
-    for (const type of ["extension.enable", "extension.disable", "extension.purge"])
-      await fixture.sql`INSERT INTO admin_job (type) VALUES (${type})`;
+    for (const type of [
+      "extension.install",
+      "extension.enable",
+      "extension.disable",
+      "extension.remove",
+      "extension.purge",
+      "service.apply",
+    ])
+      await expect(
+        fixture.sql`INSERT INTO admin_job (type) VALUES (${type})`,
+      ).rejects.toMatchObject({ constraint_name: "admin_job_type_check" });
     await expect(
       fixture.sql`INSERT INTO admin_job (type, status) VALUES ('integration.reload', 'cancelling')`,
     ).rejects.toMatchObject({ constraint_name: "admin_job_status_check" });

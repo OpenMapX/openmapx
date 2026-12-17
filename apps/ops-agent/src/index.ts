@@ -1,7 +1,4 @@
 import { join } from "node:path";
-import { CommunityRepositoryStore } from "@openmapx/cli/community-repositories";
-import { dockerHostPathProbe } from "@openmapx/cli/extension-resources";
-import { IntegrationStore } from "@openmapx/cli/integration-store";
 import {
   leaseStoreDirectory,
   loadControlStartup,
@@ -17,10 +14,7 @@ import {
 } from "./administrative-runtime";
 import { startOpsAgentServer } from "./bootstrap";
 import { loadOpsAgentConfig } from "./config";
-import { configurationCandidateSource } from "./configuration-candidate-source";
-import { configurationPayloadSource } from "./configuration-payload-source";
 import { describeDeploymentUserAtStart } from "./deployment-user-at-start";
-import { runContainedProcess } from "./docker-runtime";
 import { openOpsJobJournal } from "./journal";
 import { createProductionRegistryResourceClaimer } from "./policy";
 import {
@@ -29,17 +23,13 @@ import {
   productionOwnedServices,
   productionReleaseEffects,
 } from "./production-runtime";
+import { observeHostReleaseAttempts } from "./release-launcher";
 import { agentLogLine, describeServiceFilesAtStart } from "./service-files-at-start";
 import {
   afterValidatedServiceAuthority,
-  dropRetiredSelectionRoots,
   resolveBootstrapEnabledServiceIds,
 } from "./startup-authority";
-import {
-  initializeTrustedConfigurationRuntime,
-  readTrustedEnabledServiceIds,
-  retiredServiceIds,
-} from "./trusted-config-runtime";
+import { readTrustedEnabledServiceIds, retiredServiceIds } from "./trusted-config-runtime";
 import { createTrustedConfigurationAuthorityLoader } from "./trusted-configuration-authority";
 
 async function main(): Promise<void> {
@@ -56,36 +46,10 @@ async function main(): Promise<void> {
     ]);
     const builtInServices = releaseAuthority.services.map((service) => structuredClone(service));
     const paths = repoPaths(config.rootDir);
-    const uid = process.geteuid?.() ?? 0;
     const authorityOptions = {
       rootDir: config.rootDir,
       builtInAuthorityDigest: releaseAuthority.digest,
     };
-    const builtInIntegrationIds = () =>
-      new Set(
-        (
-          services.embeddedBuiltInIntegrationManifests() ??
-          services.checkoutBuiltInIntegrationManifests(config.rootDir)
-        ).ids,
-      );
-    // The agent is the only writer of its community store. An interrupted
-    // repository transaction is undone before any authority load, which
-    // refuses a checkout it cannot validate.
-    const communityRepositories = new CommunityRepositoryStore({
-      rootDir: config.rootDir,
-      uid,
-      loadAuthority: () => authorityLoader(),
-      hostPathExists: dockerHostPathProbe(runContainedProcess, paths.infraDir),
-    });
-    await communityRepositories.recover();
-    // And of its integration store; an interrupted install is undone before
-    // any authority load reads the integrations.
-    const integrationStore = new IntegrationStore({
-      rootDir: config.rootDir,
-      uid,
-      builtInIds: builtInIntegrationIds,
-    });
-    await integrationStore.recover();
     // The generations the agent writes require UID and GID in .env, which
     // only a render on the host writes. Problems are reported, not fatal.
     for (const line of describeDeploymentUserAtStart(paths.infraDir)) {
@@ -97,8 +61,6 @@ async function main(): Promise<void> {
       join(paths.infraDir, ".env"),
     );
     if (environmentProblem) process.stderr.write(`${environmentProblem}\n`);
-    // Repair an interrupted publication before resolving potentially stale roots.
-    await initializeTrustedConfigurationRuntime(paths.infraDir);
     // The operator's selection can name installed community services as well
     // as built-in ones.
     const startAuthority = await createTrustedConfigurationAuthorityLoader({
@@ -106,8 +68,7 @@ async function main(): Promise<void> {
       builtInServices,
     })();
     const communityServices = startAuthority.services.filter((service) => !service.isBuiltIn);
-    // A recorded repository this release cannot run is set aside. Its services
-    // leave the selection here, once, before anything reads it.
+    // The host CLI owns selection. Report incompatible services without editing roots.
     const startRetiredIds = retiredServiceIds(startAuthority);
     for (const retired of startAuthority.retiredServices ?? []) {
       process.stderr.write(
@@ -115,15 +76,6 @@ async function main(): Promise<void> {
           ? `Community service "${retired.serviceId}" is not loaded: it needs platform ${retired.requiredPlatform}; this release provides ${services.PLATFORM_VERSION}\n`
           : `Community service "${retired.serviceId}" is not loaded: this release's manifest rules refuse it\n`,
       );
-    }
-    if (startRetiredIds.size > 0) {
-      const selection = await services.withConfigurationGenerationWriter(paths.infraDir, async () =>
-        dropRetiredSelectionRoots(paths.infraDir, startRetiredIds),
-      );
-      if (selection.source === "env" && selection.dropped.length > 0)
-        process.stderr.write(
-          `OPENMAPX_ENABLED_SERVICES names service(s) this release cannot run: ${selection.dropped.join(", ")}. Remove them from the variable; configuration renders are refused until then\n`,
-        );
     }
     const bootstrapEnabledServiceIds = resolveBootstrapEnabledServiceIds(
       [...builtInServices, ...communityServices],
@@ -142,13 +94,6 @@ async function main(): Promise<void> {
         `Kept ${foreignRows.length} job journal row(s) that another release recorded in a form this release cannot read; ${recovery} need recovery. Callers asking for them are told so\n`,
       );
     }
-    // After replacement, this agent may start before
-    // anything has rendered with its code, so the state directories it opens
-    // may not exist yet.
-    await services.withConfigurationGenerationWriter(paths.infraDir, async () => {
-      services.prepareAgentStateDirectories(paths.infraDir);
-      services.prepareAnonymousRegistry(paths.infraDir);
-    });
     // Every lease lives in one store, which the agent, the host CLI and
     // data-manager each open.
     const leaseStore = openLeaseStore({
@@ -179,10 +124,7 @@ async function main(): Promise<void> {
       rootDir: config.rootDir,
       stack: paths,
       loadAuthority: authorityLoader,
-      communityRepositories,
-      integrationStore,
       runFixedCli: administrativeCli,
-      candidateSource: configurationCandidateSource(paths.infraDir),
       apiToken,
       leases: leaseStore,
       ...(controlStartup.installation ? { controlInstallation: controlStartup.installation } : {}),
@@ -200,6 +142,22 @@ async function main(): Promise<void> {
           retentionRetry = setTimeout(
             () => {
               retentionRetry = undefined;
+              // The host CLI may have committed the update just before losing
+              // its status write. Repair that status without launching any work.
+              let checking = false;
+              const observeRelease = async () => {
+                if (checking) return;
+                checking = true;
+                try {
+                  await observeHostReleaseAttempts(paths, AbortSignal.timeout(60000));
+                } catch {
+                  console.warn("Release status observation failed");
+                } finally {
+                  checking = false;
+                }
+              };
+              void observeRelease();
+              setInterval(observeRelease, 5000).unref();
               runBackupRetention();
             },
             60 * 60 * 1_000,
@@ -248,7 +206,6 @@ async function main(): Promise<void> {
             );
             return trusted ?? bootstrapEnabledServiceIds;
           },
-          trustedData: configurationPayloadSource,
           resourceAuthority: {
             allowBackup: (kind, backupId) => inspectBackupAuthority(config.rootDir, kind, backupId),
           },

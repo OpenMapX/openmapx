@@ -262,12 +262,6 @@ const execute = vi.fn(
         kind: operation.kind,
         value: { services: [{ serviceId: "motis", state: "running" }] },
       };
-    if (operation.kind === "configuration.inspect")
-      return {
-        execution: "sync",
-        kind: operation.kind,
-        value: { revisionId: null },
-      };
     if (operation.kind === "backup.list")
       return { execution: "sync", kind: operation.kind, value: backupInventory };
     if (operation.kind !== "service.logs.follow" || !options.operationKey)

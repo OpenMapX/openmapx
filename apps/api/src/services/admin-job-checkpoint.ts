@@ -5,7 +5,6 @@ import { type OpsProjection, readProjection } from "./admin-job-projection";
 import {
   ADMIN_JOB_LOG_LIMITS,
   type AdminJobProtocol,
-  cancelRequestedAt,
   type JobExecution,
   JobOwnershipLost,
   JobStepAllocationConflict,
@@ -63,28 +62,7 @@ export async function checkpointOwnedAdminJob(
         return { conflict: true as const, result: current, protocol: currentProtocol };
       if (Object.keys(old.steps).length >= 64 || Object.keys(old.operations).length >= 64)
         return { capacity: true as const, result: current, protocol: currentProtocol };
-      // Cancellation never authorizes a forward phase. Only the settlement of
-      // this job's own configuration maintenance may still be sent.
-      const body = operation.operation,
-        cancelledMaintenanceSettlement =
-          body?.kind === "configurationMaintenance.settle" &&
-          cancelRequestedAt(currentProtocol) !== undefined &&
-          currentProtocol.candidate?.maintenanceId === body.maintenanceId;
-      // The cancellation may have read the job before the worker reserved
-      // completion. Recheck under the row lock before reserving abandonment.
-      if (
-        body?.kind === "configurationMaintenance.settle" &&
-        body.outcome === "abandon" &&
-        Object.values(old.operations).some(
-          ({ operation }) =>
-            operation?.kind === "configurationMaintenance.settle" &&
-            operation.maintenanceId === body.maintenanceId &&
-            operation.outcome === "complete",
-        )
-      )
-        throw new JobOwnershipLost();
-      if (row.status !== "running" && !cancelledMaintenanceSettlement) throw new JobOwnershipLost();
-      if (currentProtocol.cancelRequestedAt !== undefined && !cancelledMaintenanceSettlement)
+      if (row.status !== "running" || currentProtocol.cancelRequestedAt !== undefined)
         throw new JobOwnershipLost();
       if (current._parentExecution && !equal(current._parentExecution, candidate._parentExecution))
         return { conflict: true as const, result: current, protocol: currentProtocol };

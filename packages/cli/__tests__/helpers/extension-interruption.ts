@@ -118,7 +118,6 @@ async function exercise() {
         });
         await store.publish(
           {
-            kind: "catalogIntegration.publish",
             extensionId: id,
             integrationId: child,
             source: { kind: "artifact", url: artifact, sha256 },

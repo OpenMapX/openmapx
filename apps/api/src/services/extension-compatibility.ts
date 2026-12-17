@@ -19,7 +19,7 @@ import {
   readCommunityServices,
 } from "./community-service-inventory";
 import {
-  activeExtensionJobIds,
+  changingExtensionIds,
   installedExtensionManifests,
   installedExtensionRecord,
   serializeExtensionChecks,
@@ -322,7 +322,7 @@ async function reconcileNow(): Promise<ExtensionReconciliation> {
       for (const service of inspection.result.services)
         if (service.containerId) leftContainers.add(service.serviceId);
     } else result.retry = true;
-    const changing = await activeExtensionJobIds();
+    const changing = changingExtensionIds();
     const installed = new Set<string>();
     let reload = false;
     // Only this release's own verdict holds code back; the revocation feed never does.

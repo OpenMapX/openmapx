@@ -18,7 +18,6 @@ import Fastify from "fastify";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { IntegrationStore } from "../../../../../packages/cli/src/lib/integration-store";
 import { ownedServiceHost } from "../../../../ops-agent/src/__fixtures__/owned-service-host";
-import { installIntegrationRuntime } from "../../../../ops-agent/src/integration-store-runtime";
 import { openOpsJobJournal } from "../../../../ops-agent/src/journal";
 import { buildOpsAgentServer } from "../../../../ops-agent/src/server";
 import { createMigratedPostgresFixture } from "../../test/postgres-fixture";
@@ -136,7 +135,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         builtInIds: () => new Set(["alpha", "beta"]),
       });
       await store.recover();
-      installIntegrationRuntime(host.runtime, store);
       installation = openControlInstallation({
         infraDir: host.infraDir,
         role: "ops-agent",

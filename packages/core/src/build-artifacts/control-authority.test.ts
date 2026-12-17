@@ -25,7 +25,12 @@ it("renewal refuses an expired timed root after all original identity details we
     role: "host-cli",
     serviceIds: ["osrm"],
   });
-  const operation = { kind: "service.remove" as const, serviceId: "osrm" };
+  const operation = {
+    tail: 1,
+    maxDurationSeconds: 30,
+    kind: "service.logs.follow" as const,
+    serviceId: "osrm",
+  };
   const hash = opsOperationFingerprint(operation);
   const expiredAt = Date.now() - 96 * 3600_000;
   const operationKey = `opk1_t1_${expiredAt.toString(16).padStart(14, "0")}_AAAAAAAAAAAAAAAAAAAAAA`;

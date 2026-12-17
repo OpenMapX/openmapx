@@ -16,7 +16,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { COMPONENT_ID_PATTERN } from "@openmapx/core/component-id";
-import type { OpsOperation, OpsResultFor } from "@openmapx/core/ops";
+
 import { services as coreServices, safeDownload } from "@openmapx/core/server";
 import {
   extractIntegrationArchive,
@@ -419,10 +419,10 @@ export class IntegrationStore {
   }
 
   async inspect(
-    operation: Extract<OpsOperation, { kind: "catalogIntegration.inspect" }>,
+    operation: { source: IntegrationSource },
     signal: AbortSignal,
     stagingRoot?: string,
-  ): Promise<OpsResultFor<"catalogIntegration.inspect">> {
+  ) {
     let staged: Staged;
     try {
       staged = await this.stage(operation.source, signal, stagingRoot);
@@ -448,10 +448,10 @@ export class IntegrationStore {
   }
 
   publish(
-    operation: Extract<OpsOperation, { kind: "catalogIntegration.publish" }>,
+    operation: { source: IntegrationSource; integrationId: string; extensionId?: string },
     signal: AbortSignal,
     transactionId?: string,
-  ): Promise<OpsResultFor<"catalogIntegration.publish">> {
+  ) {
     return this.serialize(async () => {
       if (transactionId !== undefined && !/^itx1_[a-f0-9]{24}$/.test(transactionId))
         throw Error("Invalid transaction id");
@@ -547,9 +547,9 @@ export class IntegrationStore {
   }
 
   settle(
-    operation: Extract<OpsOperation, { kind: "catalogIntegration.settle" }>,
+    operation: { integrationId: string; transactionId: string; outcome: "commit" | "rollback" },
     signal?: AbortSignal,
-  ): Promise<OpsResultFor<"catalogIntegration.settle">> {
+  ) {
     return this.serialize(async () => {
       signal?.throwIfAborted();
       const { integrationId, transactionId, outcome } = operation;
@@ -571,10 +571,10 @@ export class IntegrationStore {
   }
 
   remove(
-    operation: Extract<OpsOperation, { kind: "catalogIntegration.remove" }>,
+    operation: { integrationId: string; extensionId?: string },
     signal?: AbortSignal,
     retiredTransaction?: string,
-  ): Promise<OpsResultFor<"catalogIntegration.remove">> {
+  ) {
     return this.serialize(async () => {
       signal?.throwIfAborted();
       const { integrationId } = operation;

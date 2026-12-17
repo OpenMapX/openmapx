@@ -113,7 +113,6 @@ export function extensionComponents(infraDir: string, signal: AbortSignal) {
       const serviceIds = entries.map((e) => e.service);
       const result = await stores.store.publish(
         {
-          kind: "serviceRepository.publish",
           extensionId: id,
           url: first.repo,
           commit: pin.commit,
@@ -142,7 +141,6 @@ export function extensionComponents(infraDir: string, signal: AbortSignal) {
       if (!pin) throw mismatch();
       const result = await stores.integrations.publish(
         {
-          kind: "catalogIntegration.publish",
           extensionId: id,
           integrationId,
           source: { kind: "artifact", url: artifact, sha256 },
@@ -178,14 +176,12 @@ export function extensionComponents(infraDir: string, signal: AbortSignal) {
     if (outcome !== "release")
       for (const [integrationId, pin] of Object.entries(next.integrations))
         await stores.integrations.settle({
-          kind: "catalogIntegration.settle",
           integrationId,
           transactionId: pin.transactionId,
           outcome,
         });
     for (const [repository, pin] of Object.entries(next.repositories))
       await stores.store.settle({
-        kind: "serviceRepository.settle",
         repository,
         transactionId: pin.transactionId,
         outcome,
@@ -203,7 +199,7 @@ export function extensionComponents(infraDir: string, signal: AbortSignal) {
       )
         throw mismatch();
       await stores.integrations.remove(
-        { kind: "catalogIntegration.remove", integrationId, extensionId: id },
+        { integrationId, extensionId: id },
         signal,
         pin.transactionId,
       );
@@ -227,7 +223,7 @@ export function extensionComponents(infraDir: string, signal: AbortSignal) {
         }
       }
       await stores.store.remove(
-        { kind: "serviceRepository.remove", repository: hash, extensionId: id },
+        { repository: hash, extensionId: id },
         signal,
         { inspectOwnedServices: () => stackContainers(infraDir) },
         undefined,
@@ -288,7 +284,7 @@ export function extensionComponents(infraDir: string, signal: AbortSignal) {
     const id = next.manifest.id;
     const seen: Record<string, string> = {};
     const verify = (key: string, identity: string) => {
-      if (expected && expected[key] !== identity) throw Error("Purge resource changed: " + key);
+      if (expected && expected[key] !== identity) throw Error(`Purge resource changed: ${key}`);
       seen[key] = identity;
     };
     const check = { extensionId: id, checkOnly: true, verify };
@@ -296,7 +292,7 @@ export function extensionComponents(infraDir: string, signal: AbortSignal) {
     await resources.removeNetworks(check, signal);
     for (const claim of next.retainedClaims ?? []) {
       if (claim.kind !== "database-role") continue;
-      const key = "role:" + claim.name;
+      const key = `role:${claim.name}`;
       const result = (await roles.run(["inspect-removal", claim.name, id])).trim();
       if (result === "absent" && expected) continue;
       if (result !== "absent" && !/^[0-9a-f]{64}$/.test(result)) throw mismatch();
@@ -322,7 +318,7 @@ export function extensionComponents(infraDir: string, signal: AbortSignal) {
       : next.retainedClaims?.filter((c) => c.kind === "database-role").map((c) => c.name);
     const inventory = before.purgeInventory;
     const verify = (key: string, identity: string) => {
-      if (inventory?.[key] !== identity) throw Error("Purge resource changed: " + key);
+      if (inventory?.[key] !== identity) throw Error(`Purge resource changed: ${key}`);
     };
     if (!undo) {
       if (!inventory) throw mismatch();
@@ -348,7 +344,7 @@ export function extensionComponents(infraDir: string, signal: AbortSignal) {
       await resources.removeNetworks({ extensionId: id, verify }, signal);
     }
     for (const role of names ?? []) {
-      const expected = inventory?.["role:" + role];
+      const expected = inventory?.[`role:${role}`];
       if (!undo && !expected) throw mismatch();
       if (!undo) await purgeInventory(next, inventory);
       const removed = await services.removeExtensionDatabaseRoles(

@@ -10,16 +10,16 @@ import {
 } from "@openmapx/extension-contracts/platform";
 import { criticalAdvisoryFor } from "./extension-critical-advisory";
 import { REVOCATION_UNVERIFIED_MESSAGE } from "./extension-errors";
+import { claimedExtensionIds } from "./extension-name-claims";
 import {
   advisoryKey,
   type FeedAdvisory,
   feedAdvisoryFor,
   readRevocations,
 } from "./extension-revocations";
-import { findExtensionJobPendingRecovery } from "./extension-rollback-retry";
 import {
-  activeExtensionJobIds,
   extensionPendingErasures,
+  installedExtensionIds,
   installedExtensionRecord,
 } from "./extension-state";
 import { getKillSwitch } from "./extension-store";
@@ -86,32 +86,6 @@ function refusal(status: 404 | 409, code: string, error: string): ExtensionAdmin
   return { status, body: { code, error } };
 }
 
-/** A change of this extension whose undo has not finished refuses a new one. */
-async function pendingRecovery(id: string): Promise<ExtensionAdminRefusal | null> {
-  const stuck = await findExtensionJobPendingRecovery();
-  if (stuck?.extensionId !== id) return null;
-  return refusal(
-    409,
-    "EXTENSION_RECOVERY_PENDING",
-    `Job ${stuck.id} has not finished undoing a change of extension "${id}"; resolve what blocks it and retry its recovery in Activity or with "openmapx extensions recover ${stuck.id}", then try again`,
-  );
-}
-
-/**
- * One change of an extension at a time: a second one queued behind the first
- * would be decided on a state the first is about to change, and would fail, or
- * undo it, minutes later in Activity. A job parked until its undo is retried
- * is not counted here; `pendingRecovery` names it with what to do.
- */
-export async function activeJobRefusal(id: string): Promise<ExtensionAdminRefusal | null> {
-  if (!(await activeExtensionJobIds()).has(id)) return null;
-  return refusal(
-    409,
-    "EXTENSION_JOB_ACTIVE",
-    `Another change of extension "${id}" is queued or running; wait for it to finish (see Activity), then try again`,
-  );
-}
-
 /**
  * Whether an enable may be queued. An extension a current critical advisory
  * from the catalogue or the feed covers is refused. A version
@@ -135,8 +109,7 @@ export async function admitEnable(
         "This OpenMapX version cannot run the extension",
       ),
     };
-  const busy = (await pendingRecovery(id)) ?? (await activeJobRefusal(id));
-  if (busy) return { refusal: busy };
+
   // Afresh; the stored copy, the last answer this host could read, stands in
   // when the feed cannot be read.
   const kill = await getKillSwitch({ maxAgeMs: 0 });
@@ -174,7 +147,7 @@ export async function admitDisable(id: string): Promise<ExtensionAdminRefusal | 
   const extension = await installedExtensionRecord(id);
   if (extension?.installationKind !== "catalog")
     return refusal(404, "EXTENSION_NOT_INSTALLED", "Extension is not installed");
-  return (await pendingRecovery(id)) ?? (await activeJobRefusal(id));
+  return null;
 }
 
 /**
@@ -199,7 +172,7 @@ export async function admitRemove(
         },
       };
   }
-  return (await pendingRecovery(id)) ?? (await activeJobRefusal(id));
+  return null;
 }
 
 /**
@@ -214,11 +187,14 @@ export async function admitPurge(id: string): Promise<ExtensionAdminRefusal | nu
       "EXTENSION_INSTALLED",
       `Extension "${id}" is installed; uninstall it with its data instead`,
     );
-  const busy = (await pendingRecovery(id)) ?? (await activeJobRefusal(id));
-  if (busy) return busy;
-  // Loaded on use: the lifecycle jobs pull in the installer and its runtime.
-  const { retainedExtensionIds } = await import("./extension-lifecycle");
   if (!(await retainedExtensionIds()).includes(id))
     return refusal(404, "EXTENSION_NOT_RETAINED", `No data of extension "${id}" is kept`);
   return null;
+}
+
+/** Extension ids that still own data and are not installed: claimed ids without an `installed_extension` row. */
+export async function retainedExtensionIds(): Promise<string[]> {
+  const [claimed, installed] = await Promise.all([claimedExtensionIds(), installedExtensionIds()]);
+  const present = new Set(installed);
+  return claimed.filter((id) => !present.has(id));
 }

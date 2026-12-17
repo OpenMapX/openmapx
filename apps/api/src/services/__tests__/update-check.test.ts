@@ -310,7 +310,7 @@ describe("a run of the update check", () => {
     await runUpdateCheck({ signal });
     expect(agentCalls().map((c) => c.kind)).toEqual(["release.status"]);
     store.activeJobs.clear();
-    store.activeJobs.add("service.apply");
+    store.activeJobs.add("data.operation.run");
     await runUpdateCheck({ signal });
     expect(agentCalls().map((c) => c.kind)).toEqual(["release.status", "release.status"]);
     expect(store.writes).toEqual([]);

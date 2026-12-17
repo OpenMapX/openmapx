@@ -292,7 +292,12 @@ export async function stageExtensionSettings(
   tx: Transaction,
   manifest: ExtensionManifest,
   supplied: readonly ExtensionSettingValue[],
-  options: { reconcile?: boolean; restoreGenerated?: boolean } = {},
+  options: {
+    reconcile?: boolean;
+    restoreGenerated?: boolean;
+    hostOnlyKeys?: ReadonlySet<string>;
+    editOnly?: boolean;
+  } = {},
 ): Promise<string[]> {
   const reconcile = options.reconcile ?? true;
   const extensionId = manifest.id;
@@ -302,12 +307,14 @@ export async function stageExtensionSettings(
     ).map((row) => [row.key, row]),
   );
   const declared = new Set((manifest.config ?? []).map((entry) => entry.key));
-  if (reconcile)
+  if (reconcile && !options.editOnly)
     await deleteExtensionSettings(
       tx,
       extensionId,
       [...stored.entries()]
-        .filter(([key, row]) => !declared.has(key) && !row.generated)
+        .filter(
+          ([key, row]) => !declared.has(key) && (!row.generated || options.hostOnlyKeys?.has(key)),
+        )
         .map(([key]) => key),
     );
   const existing = new Set([...stored.keys()].filter((key) => declared.has(key)));
@@ -489,7 +496,10 @@ export async function listExtensionSettingRows(database: typeof db = db) {
 }
 
 /** One extension's stored settings. */
-export async function readExtensionSettingRows(extensionId: string, database: typeof db = db) {
+export async function readExtensionSettingRows(
+  extensionId: string,
+  database: Pick<typeof db, "select"> = db,
+) {
   return database
     .select()
     .from(extensionSetting)
@@ -510,7 +520,13 @@ export async function saveExtensionSettings(
 ): Promise<string[]> {
   const save = async (tx: Transaction) => {
     await deleteExtensionSettings(tx, manifest.id, cleared);
-    return stageExtensionSettings(tx, manifest, supplied);
+    const keys = new Set([...supplied.map((v) => v.key), ...cleared]);
+    return stageExtensionSettings(
+      tx,
+      { ...manifest, config: manifest.config?.filter((c) => keys.has(c.key)) },
+      supplied,
+      { editOnly: true },
+    );
   };
   return transaction ? save(transaction) : db.transaction(save);
 }
@@ -518,8 +534,9 @@ export async function saveExtensionSettings(
 /** The manifest an installed extension was installed with, or null when it is not installed. */
 export async function installedExtensionManifest(
   extensionId: string,
+  database: Pick<typeof db, "select"> = db,
 ): Promise<ExtensionManifest | null> {
-  const [row] = await db
+  const [row] = await database
     .select({ manifest: installedExtension.manifest })
     .from(installedExtension)
     .where(eq(installedExtension.id, extensionId))

@@ -10,14 +10,11 @@ import {
   ActiveMaintenanceConflict,
   isActiveMaintenanceViolation,
 } from "./active-maintenance-conflict";
-import { JobOwnershipLost, jobOwnership } from "./admin-job-state";
-import type { JobContext } from "./job-runner";
-import { createDurableOpsKey } from "./ops-client";
 
 // Service/backup additions share admission identity only. Their existing
 // operation observers and coordinator recovery remain unchanged; they are not
 // added to the finite retainedMaintenanceJob handler-replay routing list.
-export type RetainedMaintenanceJobType = Extract<AdminJobType, "service.apply" | "backup.copy.run">;
+export type RetainedMaintenanceJobType = Extract<AdminJobType, "backup.copy.run">;
 export class MaintenanceRequestConflict extends Error {}
 function maintenanceRequestDigest(type: string, payload: unknown, actorId: string | null): string {
   return createHash("sha256")
@@ -41,34 +38,6 @@ export async function retainMaintenanceJob(
   transaction?: Transaction,
 ): Promise<string> {
   return retainRequest(type, payload, actorId, key, intent, transaction);
-}
-
-/** An extension change has no user account on the host. Require the running
- * workflow itself to own the request, even on a retry after a lost reply. */
-export async function retainExtensionConsumerApply(
-  ctx: JobContext,
-  consumer: string,
-): Promise<string> {
-  if (
-    !ctx.execution ||
-    !ctx.jobType ||
-    !["extension.install", "extension.enable", "extension.disable", "extension.remove"].includes(
-      ctx.jobType,
-    ) ||
-    consumer !== "data-manager"
-  )
-    throw new Error("Expected an extension change and its platform consumer");
-  return db.transaction(async (tx) => {
-    const [parent] = await tx
-      .select({ type: adminJob.type, createdByUserId: adminJob.createdByUserId })
-      .from(adminJob)
-      .where(jobOwnership(ctx.jobId, ctx.execution))
-      .for("share");
-    if (!parent || parent.type !== ctx.jobType) throw new JobOwnershipLost();
-    const payload = { service: consumer };
-    const key = createDurableOpsKey("capability-consumer.apply", `${ctx.jobId}:${consumer}`);
-    return retainRequest("service.apply", payload, parent.createdByUserId, key, payload, tx);
-  });
 }
 
 async function retainRequest(

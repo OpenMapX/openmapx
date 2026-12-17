@@ -1,3 +1,4 @@
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { findRepoRoot, services } from "@openmapx/core/server";
 import { verifyExtensionChildren } from "@openmapx/core/services/extension-children";
@@ -8,6 +9,7 @@ import {
 import { eq, inArray } from "drizzle-orm";
 import { db } from "../db";
 import {
+  extensionNameClaim,
   installedExtension,
   installedExtensionComponent,
   installedIntegration,
@@ -132,7 +134,44 @@ export async function checkPendingActivation({ next, pending }: services.Extensi
     await assertNotRevoked(next.manifest.id, next.manifest.version, action === "enable");
 }
 
-/** The cutover will call this on every discovery, even when no SQL row exists. */
+/** Existing catalogs and retained names cannot be converted into a trusted host decision. */
+export async function assertHostExtensionParents() {
+  const infra = join(findRepoRoot(), "infra", "docker");
+  const { community } = services.agentStatePaths(infra);
+  const owners = new Set<string>();
+  const check = (
+    child?: {
+      extensionId: string | null;
+      pending?: { next: { extensionId: string | null } } | null;
+    } | null,
+  ) => {
+    const id = child?.pending?.next.extensionId ?? child?.extensionId;
+    if (id) owners.add(id);
+  };
+  if (existsSync(community))
+    for (const file of readdirSync(community)) {
+      const hash = services.communityRecordRepository(file);
+      if (hash) check(services.readCommunityRepositoryRecord(community, hash));
+    }
+  const integrations =
+    process.env.NODE_ENV === "production"
+      ? services.readIntegrationRecordsAt(DEPLOYED_INTEGRATION_RECORDS_DIR)
+      : services.readIntegrationRecords(infra);
+  for (const entry of integrations.records.values()) check(entry);
+  for (const row of await db.select({ id: installedExtension.id }).from(installedExtension))
+    owners.add(row.id);
+  for (const row of await db
+    .selectDistinct({ id: extensionNameClaim.extensionId })
+    .from(extensionNameClaim))
+    owners.add(row.id);
+  for (const id of owners)
+    if (!services.readExtensionRecord(infra, id))
+      throw Error(
+        `Extension "${id}" has no host record. Rebuild the instance and reinstall the extension with openmapx ext install.`,
+      );
+}
+
+/** Read the decision on every discovery, even when no SQL row exists. */
 export async function canLoadHostExtension(id: string, integrationId: string) {
   try {
     const record = hostDecision(id);

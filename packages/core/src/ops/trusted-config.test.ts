@@ -1,10 +1,5 @@
 import { assert, describe, expect, it } from "vitest";
-import {
-  inspectPreparedConfigurationRecord,
-  prepareConfigurationCandidate,
-} from "./configuration-preparation";
 import { missingServiceSettingsSchema } from "./configuration-result-records";
-import { parseOpsRequest } from "./contract";
 import {
   configurationPayloadDigest,
   createConfigurationSnapshot,
@@ -40,29 +35,6 @@ function snapshot(input: TrustedConfigurationPayload, ttlMs?: number) {
     ...(ttlMs === undefined ? {} : { ttlMs }),
     nonce: "nonce_0123456789abcdef",
   });
-}
-
-function render(revisionId: string, payloadDigest: string) {
-  return {
-    kind: "stack.render" as const,
-    revisionId,
-    payloadDigest,
-    expectedCurrentRevisionId: null,
-    expectedSourceRevision: "11111111-1111-4111-8111-111111111111",
-    coordinatorMode: "ensure-running" as const,
-  };
-}
-
-function request(operation: unknown, body?: unknown) {
-  return {
-    version: 1,
-    requestId: "ops1_0123456789abcdef0123456789ab",
-    operationKey,
-    issuedAt: new Date(now).toISOString(),
-    expiresAt: new Date(now + 20_000).toISOString(),
-    operation,
-    ...(body === undefined ? {} : { payload: body }),
-  };
 }
 
 describe("configuration payload", () => {
@@ -109,91 +81,6 @@ describe("configuration payload", () => {
       ),
     ).toThrow();
     expect(() => snapshot(payload(), 0)).toThrow("Configuration payload rejected");
-  });
-
-  it("binds a candidate's apply operation to the payload digest and refuses a read-only kind", () => {
-    const candidate = prepareConfigurationCandidate({
-      role: "api",
-      operationKey,
-      payload: payload(),
-      issuedAtMs: now,
-      nonce: "nonce_0123456789abcdef",
-      operationForRevision: render,
-    });
-    expect(candidate.operation).toMatchObject({
-      revisionId: candidate.revisionId,
-      payloadDigest: configurationPayloadDigest(payload()),
-    });
-    expect(() =>
-      prepareConfigurationCandidate({
-        role: "api",
-        operationKey,
-        payload: payload(),
-        issuedAtMs: now,
-        nonce: "nonce_0123456789abcdef",
-        operationForRevision: (revisionId) =>
-          ({
-            kind: "configuration.hardlinks.preview",
-            candidateId: "22222222-2222-4222-8222-222222222222",
-            revisionId,
-            expectedCurrentRevisionId: null,
-            expectedSourceRevision: "11111111-1111-4111-8111-111111111111",
-            coordinatorMode: "ensure-running",
-          }) as never,
-      }),
-    ).toThrow("Prepared configuration unavailable");
-  });
-
-  it("refuses a stored candidate whose payload no longer matches its snapshot", () => {
-    const candidate = prepareConfigurationCandidate({
-      role: "api",
-      operationKey,
-      payload: payload(),
-      issuedAtMs: now,
-      nonce: "nonce_0123456789abcdef",
-      operationForRevision: render,
-    });
-    const record = {
-      version: 1,
-      candidateId: "22222222-2222-4222-8222-222222222222",
-      operationKey,
-      operation: candidate.operation,
-      sourceFingerprint: "0".repeat(64),
-      expectedSourceRevision: "11111111-1111-4111-8111-111111111111",
-      snapshot: candidate.snapshot,
-      payload: payload(),
-      privateOverlay: {},
-      apiJobId: "33333333-3333-4333-8333-333333333333",
-      actorId: "admin",
-      parentOperationKey: operationKey,
-      parentFingerprint: "0".repeat(64),
-      parentDeadlineAt: now,
-      affectedServiceIds: [],
-      maintenanceId: null,
-      prepareOperationKey: null,
-    };
-    expect(inspectPreparedConfigurationRecord(record).snapshot.revisionId).toBe(
-      candidate.revisionId,
-    );
-    expect(() =>
-      inspectPreparedConfigurationRecord({
-        ...record,
-        payload: { ...payload(), domain: "x.test" },
-      }),
-    ).toThrow();
-  });
-
-  it("requires exactly the digested payload beside an apply and none beside other kinds", () => {
-    const digest = configurationPayloadDigest(payload());
-    const apply = render(snapshot(payload()).revisionId, digest);
-    expect(parseOpsRequest(request(apply, payload()), { role: "api" }).payload).toEqual(payload());
-    expect(() => parseOpsRequest(request(apply), { role: "api" })).toThrow();
-    expect(() =>
-      parseOpsRequest(request(apply, { ...payload(), domain: "x.test" }), { role: "api" }),
-    ).toThrow();
-    expect(() =>
-      parseOpsRequest(request({ kind: "docker.status" }, payload()), { role: "api" }),
-    ).toThrow();
   });
 
   it("refuses integration settings in a host deployment payload", () => {

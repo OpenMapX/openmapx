@@ -1,32 +1,25 @@
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Readable } from "node:stream";
 import type { AdminExtensionInstallPreview } from "@openmapx/core/api-contracts";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerExtCommands } from "../src/commands/ext";
 import { runsInAgent } from "../src/lib/agent-integrations";
-import { SETTING_FILE_MAX_BYTES } from "../src/lib/extension-admin";
 
-// Review, install, update and the lifecycle changes go through the host
-// transport: each has a spy and one error class whose message the CLI may print.
 const transport = vi.hoisted(() => {
   class HostExtensionError extends Error {}
   return {
     HostExtensionError,
     previewHostExtension: vi.fn(),
-    installHostExtension: vi.fn(),
-    updateHostExtension: vi.fn(),
-    changeHostExtension: vi.fn(),
   };
 });
 vi.mock("../src/lib/extension-host", () => transport);
-const { HostExtensionError } = transport;
-// The backup before an update, on the host.
-const backups = vi.hoisted(() => ({ createPreExtensionUpdateBackup: vi.fn() }));
-vi.mock("../src/commands/backup", () => backups);
-const BACKUP = "pre-extension-update-synthetic-2026-12-15T00-00-00Z";
+const execute = vi.hoisted(() => vi.fn());
+vi.mock("../src/lib/extension-execution", () => ({
+  executeExtensionChange: execute,
+  ExtensionChangeError: class extends Error {},
+}));
 vi.mock("../src/lib/agent-integrations", async (original) => ({
   ...(await original<typeof import("../src/lib/agent-integrations")>()),
   runsInAgent: vi.fn(() => false),
@@ -171,15 +164,11 @@ const run = (...args: string[]) =>
 /** Review, install, update and the lifecycle changes run on the host, without a session. */
 const host = (...args: string[]) => makeProgram().parseAsync(["ext", ...args], { from: "user" });
 const hostPreview = transport.previewHostExtension;
-const hostInstall = transport.installHostExtension;
-const hostUpdate = transport.updateHostExtension;
 function reviewedBy(...reviews: AdminExtensionInstallPreview[]): void {
   for (const review of reviews) hostPreview.mockResolvedValueOnce(structuredClone(review));
 }
 function expectNoHostChange(): void {
-  expect(hostInstall).not.toHaveBeenCalled();
-  expect(hostUpdate).not.toHaveBeenCalled();
-  expect(transport.changeHostExtension).not.toHaveBeenCalled();
+  expect(execute).not.toHaveBeenCalled();
 }
 async function expectHostFailure(args: string[]): Promise<void> {
   await host(...args);
@@ -223,9 +212,8 @@ beforeEach(() => {
   });
   vi.mocked(runsInAgent).mockReset().mockReturnValue(false);
   // An unexpected host call fails with text that must never be printed.
-  for (const spy of [hostPreview, hostInstall, hostUpdate, transport.changeHostExtension])
+  for (const spy of [hostPreview, execute])
     spy.mockReset().mockRejectedValue(new Error("SECRET_SENTINEL unexpected host call"));
-  backups.createPreExtensionUpdateBackup.mockReset().mockResolvedValue({ name: BACKUP });
 });
 afterEach(() => {
   rmSync(sessionDir, { recursive: true, force: true });
@@ -372,26 +360,6 @@ describe("extension CLI through the final generated SDK", () => {
     expect(stderr()).toContain("HTTP 400: Extension request rejected");
   });
 
-  it("retries the recovery of a stuck extension job", async () => {
-    const jobId = "0193e4a0-0000-7000-8001-000000000001";
-    fetchMock.mockResolvedValueOnce(respond({ ok: true }));
-    await run("recover", jobId);
-    expect(process.exitCode).toBe(0);
-    expect(request().url).toBe(`https://maps.example.test/api/admin/jobs/${jobId}/retry-recovery`);
-    expect(request().init.method).toBe("POST");
-    expect(stdout()).toContain(`The rollback of job ${jobId} is tried again`);
-  });
-  it("says why a recovery cannot be retried, and refuses an id that is not a job's", async () => {
-    fetchMock.mockResolvedValueOnce(
-      respond({ error: "Job is not an extension change waiting to finish its rollback" }, 409),
-    );
-    await expectFailure(["recover", "0193e4a0-0000-7000-8001-000000000001"]);
-    expect(stderr()).toContain("not waiting to finish its rollback");
-    fetchMock.mockClear();
-    await run("recover", "not-a-job");
-    expect(process.exitCode).toBe(1);
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
   it.each(["browse", "list"])(
     "%s sends the administrator session without browser credentials on every request",
     async (action) => {
@@ -549,31 +517,6 @@ describe("safe finite CLI failures without retry", () => {
   );
 });
 describe("review, install and update on the host", () => {
-  const queued = { jobId: "job-synthetic-1" };
-  const withSecret: AdminExtensionInstallPreview = {
-    ...preview,
-    settings: [
-      ...preview.settings,
-      {
-        key: "relayToken",
-        secret: true,
-        generated: false,
-        required: false,
-        hasValue: false,
-        targets: [{ component: "service:synthetic-service", key: "RELAY_TOKEN" }],
-      },
-    ],
-  };
-  async function withStandardInput(value: Readable, action: () => Promise<unknown>) {
-    const stdin = Object.getOwnPropertyDescriptor(process, "stdin");
-    Object.defineProperty(process, "stdin", { configurable: true, value });
-    try {
-      await action();
-    } finally {
-      if (stdin) Object.defineProperty(process, "stdin", stdin);
-    }
-  }
-
   describe("without the API", () => {
     it.each([
       ["preview", ["preview", "synthetic"]],
@@ -602,13 +545,10 @@ describe("review, install and update on the host", () => {
       ["update", ["update", "synthetic", "--confirmation", fingerprint]],
     ])("%s sends no HTTP request when it succeeds", async (action, args) => {
       reviewedBy(noPorts);
-      hostInstall.mockResolvedValueOnce(queued);
-      hostUpdate.mockResolvedValueOnce(queued);
+      execute.mockResolvedValueOnce(undefined);
       await host(...args);
       expect(process.exitCode).toBe(0);
-      expect(hostPreview).toHaveBeenCalledTimes(1);
-      expect(hostInstall).toHaveBeenCalledTimes(action === "install" ? 1 : 0);
-      expect(hostUpdate).toHaveBeenCalledTimes(action === "update" ? 1 : 0);
+      expect(hostPreview).toHaveBeenCalledTimes(action === "preview" ? 1 : 0);
       expect(fetchMock).not.toHaveBeenCalled();
     });
   });
@@ -791,320 +731,21 @@ describe("review, install and update on the host", () => {
     });
   });
 
-  describe("install", () => {
-    it.each(["synthetic", "https://example.test/extension.json?q=a%2Fb#snapshot"])(
-      "checks a fresh review, then queues an install with the exact selector: %s",
-      async (selector) => {
-        reviewedBy(noPorts);
-        hostInstall.mockResolvedValueOnce(queued);
-        await host("install", selector, "--confirmation", fingerprint);
-        const target = selector.startsWith("https:") ? { manifestUrl: selector } : { id: selector };
-        expect(hostPreview).toHaveBeenCalledWith(target);
-        expect(hostInstall).toHaveBeenCalledWith({ ...target, confirmation: fingerprint });
-        expect(hostPreview.mock.invocationCallOrder[0]).toBeLessThan(
-          hostInstall.mock.invocationCallOrder[0] ?? 0,
-        );
-        expect(stdout()).toContain("Install queued (job job-synthetic-1).");
-        expect(stdout()).toContain(
-          "The job still has to finish. Follow it under Admin → Activity.",
-        );
-        expect(process.exitCode).toBe(0);
-      },
+  it.each(["install", "update"])("passes the exact review and settings to %s", async (action) => {
+    execute.mockResolvedValueOnce(undefined);
+    await host(
+      action,
+      "synthetic",
+      "--confirmation",
+      fingerprint,
+      "--set",
+      "a=b",
+      "--set-file",
+      "token=-",
     );
-
-    it("sends the settings it was given, a file's without its trailing newline", async () => {
-      const secretFile = join(sessionDir, "relay-token");
-      writeFileSync(secretFile, "SECRET_SENTINEL-value\n", { mode: 0o600 });
-      reviewedBy(withSecret);
-      hostInstall.mockResolvedValueOnce(queued);
-      await host(
-        "install",
-        "synthetic",
-        "--confirmation",
-        fingerprint,
-        "--set",
-        "instanceId=maps.example.org",
-        "--set-file",
-        `relayToken=${secretFile}`,
-      );
-      expect(hostInstall).toHaveBeenCalledWith({
-        id: "synthetic",
-        confirmation: fingerprint,
-        settings: { instanceId: "maps.example.org", relayToken: "SECRET_SENTINEL-value" },
-      });
-      expect(`${stdout()}${stderr()}`).not.toContain("SECRET_SENTINEL");
-    });
-
-    it("refuses an install without --confirmation before anything", async () => {
-      await expect(host("install", "synthetic")).rejects.toMatchObject({
-        code: "commander.missingMandatoryOptionValue",
-      });
-      expect(hostPreview).not.toHaveBeenCalled();
-      expectNoHostChange();
-    });
-
-    it.each(["--host-port-confirmation", "--yes"])("does not know %s", async (option) => {
-      await expect(
-        host("install", "synthetic", "--confirmation", fingerprint, option, fingerprint),
-      ).rejects.toMatchObject({ code: "commander.unknownOption" });
-      expect(hostPreview).not.toHaveBeenCalled();
-      expectNoHostChange();
-    });
-
-    it("refuses an install whose review lists problems, and names them", async () => {
-      reviewedBy({ ...preview, problems: ["Host path /srv/x does not exist"], confirmation: null });
-      await expectHostFailure(["install", "synthetic", "--confirmation", fingerprint]);
-      expect(stderr()).toContain("Host path /srv/x does not exist");
-      expectNoHostChange();
-    });
-
-    it("names the problems of a refused install without their terminal controls", async () => {
-      reviewedBy({
-        ...preview,
-        problems: ["Host path \u001b]0;owned\u0007/srv/x\u202e does not exist"],
-        confirmation: null,
-      });
-      await expectHostFailure(["install", "synthetic", "--confirmation", fingerprint]);
-      expect(stderr()).toContain("Host path \\u001b]0;owned\\u0007/srv/x\\u202e does not exist");
-      expect(stderr()).not.toMatch(TERMINAL_UNSAFE);
-      expectNoHostChange();
-    });
-
-    it("requires a new deliberate review when a direct URL's manifest moves after the preview", async () => {
-      const url = "https://example.test/extension.json";
-      reviewedBy(preview, {
-        ...preview,
-        confirmation: "c".repeat(64),
-        services: [{ ...previewService, repositoryCommit: "d".repeat(40) }],
-      });
-      await host("preview", url);
-      vi.mocked(console.log).mockClear();
-      await expectHostFailure(["install", url, "--confirmation", fingerprint]);
-      expect(hostPreview).toHaveBeenCalledTimes(2);
-      expectNoHostChange();
-    });
-
-    it("refuses a review that is not a complete disclosure before any change", async () => {
-      const { deploymentVariables: _missing, ...incompleteRating } = rating;
-      hostPreview.mockResolvedValueOnce({
-        ...preview,
-        services: [{ ...previewService, securityRating: incompleteRating }],
-        // biome-ignore lint/suspicious/noExplicitAny: an invalid answer from the host
-      } as any);
-      await expectHostFailure(["install", "synthetic", "--confirmation", fingerprint]);
-      expectNoHostChange();
-    });
-  });
-
-  describe("update", () => {
-    it("checks a fresh review of the same id, backs up on the host, then queues the update", async () => {
-      reviewedBy(preview);
-      hostUpdate.mockResolvedValueOnce(queued);
-      await host("update", "synthetic", "--confirmation", fingerprint, "--set", "instanceId=x");
-      expect(hostPreview).toHaveBeenCalledWith({ id: "synthetic" });
-      expect(backups.createPreExtensionUpdateBackup).toHaveBeenCalledWith("synthetic");
-      expect(hostUpdate).toHaveBeenCalledWith({
-        id: "synthetic",
-        confirmation: fingerprint,
-        settings: { instanceId: "x" },
-      });
-      const backupOrder = backups.createPreExtensionUpdateBackup.mock.invocationCallOrder[0] ?? 0;
-      expect(hostPreview.mock.invocationCallOrder[0]).toBeLessThan(backupOrder);
-      expect(backupOrder).toBeLessThan(hostUpdate.mock.invocationCallOrder[0] ?? 0);
-      expect(stdout()).toContain(`Created the backup ${BACKUP} before the update.`);
-      expect(stdout()).toContain("Update queued (job job-synthetic-1).");
-      expect(stdout()).toContain("The job still has to finish. Follow it under Admin → Activity.");
-      expect(hostInstall).not.toHaveBeenCalled();
-    });
-
-    it("sends no settings when none were given", async () => {
-      reviewedBy(noPorts);
-      hostUpdate.mockResolvedValueOnce(queued);
-      await host("update", "synthetic", "--confirmation", fingerprint);
-      expect(hostUpdate).toHaveBeenCalledWith({ id: "synthetic", confirmation: fingerprint });
-    });
-
-    it("queues nothing when the backup fails, and names the cause inertly", async () => {
-      reviewedBy(noPorts);
-      backups.createPreExtensionUpdateBackup.mockRejectedValueOnce(
-        new Error("Backup store is busy\u001b[31m"),
-      );
-      await host("update", "synthetic", "--confirmation", fingerprint);
-      expect(process.exitCode).toBe(1);
-      expect(stderr()).toContain(
-        "The backup before the update failed, so the update was not asked for. Nothing was changed. Backup store is busy\\u001b[31m",
-      );
-      expect(stderr()).not.toContain("\u001b");
-      expectNoHostChange();
-    });
-
-    it("refuses an update without --confirmation before anything", async () => {
-      await expect(host("update", "synthetic")).rejects.toMatchObject({
-        code: "commander.missingMandatoryOptionValue",
-      });
-      expect(hostPreview).not.toHaveBeenCalled();
-      expectNoHostChange();
-    });
-
-    it("refuses a stale confirmation even if the new snapshot has no ports, before any backup", async () => {
-      reviewedBy(noPorts);
-      await expectHostFailure(["update", "synthetic", "--confirmation", "c".repeat(64)]);
-      expectNoHostChange();
-      expect(backups.createPreExtensionUpdateBackup).not.toHaveBeenCalled();
-    });
-  });
-
-  describe("confirmation and settings checks", () => {
-    it.each(["install", "update"])(
-      "%s refuses a wrong or changed-snapshot fingerprint before a change",
-      async (action) => {
-        for (const supplied of ["wrong", "c".repeat(64)]) {
-          reviewedBy(preview);
-          vi.mocked(console.error).mockClear();
-          await expectHostFailure([
-            action,
-            "synthetic",
-            "--confirmation",
-            supplied,
-            "--set-file",
-            `relayToken=${sessionDir}/missing`,
-          ]);
-          expect(stderr()).not.toContain("cannot be read");
-          expect(stderr()).toMatch(/preview/);
-          expect(stderr()).toMatch(/inspect|review/i);
-          expect(stderr()).not.toContain(fingerprint);
-        }
-        expectNoHostChange();
-      },
+    expect(execute).toHaveBeenCalledExactlyOnceWith(
+      { action, id: "synthetic", confirmation: fingerprint, set: ["a=b"], setFile: ["token=-"] },
+      expect.any(AbortSignal),
     );
-
-    it.each(["install", "update"])(
-      "%s refuses a secret given with --set before any change",
-      async (action) => {
-        reviewedBy(withSecret);
-        await expectHostFailure([
-          action,
-          "synthetic",
-          "--confirmation",
-          fingerprint,
-          "--set",
-          "relayToken=SECRET_SENTINEL-value",
-        ]);
-        expect(stderr()).toContain(
-          'Setting "relayToken" is secret; pass it with --set-file relayToken=<path>, or --set-file relayToken=- to read it from standard input',
-        );
-        expect(hostPreview).toHaveBeenCalledTimes(1);
-        expectNoHostChange();
-      },
-    );
-
-    it.each(["install", "update"])(
-      "%s reads a secret from standard input with --set-file <key>=-",
-      async (action) => {
-        reviewedBy(withSecret);
-        hostInstall.mockResolvedValueOnce(queued);
-        hostUpdate.mockResolvedValueOnce(queued);
-        await withStandardInput(Readable.from([Buffer.from("SECRET_SENTINEL-stdin\n")]), () =>
-          host(action, "synthetic", "--confirmation", fingerprint, "--set-file", "relayToken=-"),
-        );
-        const sent = (action === "install" ? hostInstall : hostUpdate).mock.calls[0]?.[0];
-        expect(sent).toMatchObject({ settings: { relayToken: "SECRET_SENTINEL-stdin" } });
-        expect(stderr()).not.toContain("Reading relayToken");
-        expect(`${stdout()}${stderr()}`).not.toContain("SECRET_SENTINEL");
-      },
-    );
-
-    it("says it waits for standard input when that is a terminal", async () => {
-      reviewedBy(withSecret);
-      hostInstall.mockResolvedValueOnce(queued);
-      const terminal = Object.assign(Readable.from([Buffer.from("SECRET_SENTINEL-tty\n")]), {
-        isTTY: true,
-      });
-      await withStandardInput(terminal, () =>
-        host("install", "synthetic", "--confirmation", fingerprint, "--set-file", "relayToken=-"),
-      );
-      expect(stderr()).toContain("Reading relayToken from standard input; end it with Ctrl-D.");
-      expect(`${stdout()}${stderr()}`).not.toContain("SECRET_SENTINEL");
-    });
-
-    it.each(["install", "update"])(
-      "%s refuses an oversized or non-regular settings file before a change",
-      async (action) => {
-        reviewedBy(withSecret, withSecret);
-        const large = join(sessionDir, "large");
-        writeFileSync(large, "x".repeat(SETTING_FILE_MAX_BYTES + 1));
-        const args = [action, "synthetic", "--confirmation", fingerprint, "--set-file"];
-        await expectHostFailure([...args, `relayToken=${large}`]);
-        expect(stderr()).toContain(
-          `The file for --set-file relayToken is larger than ${SETTING_FILE_MAX_BYTES} bytes`,
-        );
-        process.exitCode = 0;
-        await expectHostFailure([...args, `relayToken=${sessionDir}`]);
-        expect(stderr()).toContain("The file for --set-file relayToken is not a regular file");
-        expect(hostPreview).toHaveBeenCalledTimes(2);
-        expectNoHostChange();
-      },
-    );
-  });
-
-  describe("failures", () => {
-    const stages = [
-      ["preview", ["preview", "synthetic"], "preview"],
-      ["install", ["install", "synthetic", "--confirmation", fingerprint], "preview"],
-      ["install", ["install", "synthetic", "--confirmation", fingerprint], "install"],
-      ["update", ["update", "synthetic", "--confirmation", fingerprint], "preview"],
-      ["update", ["update", "synthetic", "--confirmation", fingerprint], "update"],
-    ] as const;
-    const spyFor = { preview: hostPreview, install: hostInstall, update: hostUpdate };
-
-    it.each(stages)(
-      "%s prints exactly the host's operator-facing refusal (failing at %s → %s)",
-      async (_action, args, stage) => {
-        if (stage !== "preview") reviewedBy(noPorts);
-        spyFor[stage].mockRejectedValueOnce(
-          new HostExtensionError("The extension host refused: synthetic is already installed."),
-        );
-        await expectHostFailure([...args]);
-        expect(vi.mocked(console.error).mock.calls).toEqual([
-          [
-            expect.stringContaining(
-              "✗ The extension host refused: synthetic is already installed.",
-            ),
-          ],
-        ]);
-      },
-    );
-
-    it.each(stages)(
-      "%s keeps any other failure's text to itself (failing at %s → %s)",
-      async (_action, args, stage) => {
-        if (stage !== "preview") reviewedBy(noPorts);
-        const failure = Object.assign(new Error("SECRET_SENTINEL docker stderr"), {
-          stderr: "SECRET_SENTINEL",
-        });
-        spyFor[stage].mockRejectedValueOnce(failure);
-        await expectHostFailure([...args]);
-        expect(stderr()).toMatch(/without a confirmed result/);
-        expect(stderr()).toMatch(/Admin → Activity/);
-      },
-    );
-
-    it.each([
-      [{}],
-      [{ jobId: "" }],
-      [{ jobId: "job-synthetic-1", secret: "SECRET_SENTINEL" }],
-      [{ jobId: "SECRET_SENTINEL\u001b[31m" }],
-      [{ jobId: 7 }],
-    ])("never reports a malformed acceptance %j as a queued job", async (accepted) => {
-      for (const action of ["install", "update"] as const) {
-        reviewedBy(noPorts);
-        // biome-ignore lint/suspicious/noExplicitAny: an invalid answer from the host
-        (action === "install" ? hostInstall : hostUpdate).mockResolvedValueOnce(accepted as any);
-        vi.mocked(console.error).mockClear();
-        await expectHostFailure([action, "synthetic", "--confirmation", fingerprint]);
-        expect(stderr()).toMatch(/without a confirmed result/);
-        expect(stderr()).not.toContain("\u001b");
-      }
-    });
   });
 });

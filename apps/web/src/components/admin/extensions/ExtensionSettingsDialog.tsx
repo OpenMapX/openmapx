@@ -16,6 +16,7 @@ import { useExtensionSettings, useUpdateExtensionSettings } from "@/hooks/useExt
 import { AdminRequestError, adminErrorText } from "@/lib/admin/adminRequestError";
 import {
   ExtensionSettingsForm,
+  hostManaged,
   missingRequiredSettings,
   settingRefusals,
 } from "./ExtensionSettingsForm";
@@ -35,7 +36,7 @@ function errorCode(error: unknown): string | undefined {
 function initialValues(settings: readonly AdminExtensionSetting[]): Record<string, string> {
   return Object.fromEntries(
     settings
-      .filter((setting) => !setting.secret && !setting.generated)
+      .filter((setting) => !hostManaged(setting) && !setting.secret && !setting.generated)
       .map((setting) => [setting.key, setting.value ?? ""]),
   );
 }
@@ -66,7 +67,7 @@ function SettingsEditor({
   const refill = useRef<ReadonlySet<string>>(new Set());
   const changed = Object.fromEntries(
     settings
-      .filter((setting) => !setting.generated)
+      .filter((setting) => !hostManaged(setting) && !setting.generated)
       .flatMap((setting) => {
         const value = values[setting.key] ?? "";
         if (setting.secret) return value === "" ? [] : [[setting.key, value]];

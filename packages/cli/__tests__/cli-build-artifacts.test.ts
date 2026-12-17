@@ -383,7 +383,12 @@ describe("build bundles", () => {
       try {
         const admittedAt = Date.now(),
           deadlineAt = admittedAt + 60000,
-          operation = { kind: "service.remove" as const, serviceId: "osrm" },
+          operation = {
+            kind: "service.logs.follow" as const,
+            serviceId: "osrm",
+            tail: 1,
+            maxDurationSeconds: 30,
+          },
           operationFingerprint = ops.opsOperationFingerprint(operation),
           execution = {
             executor: "host-cli" as const,

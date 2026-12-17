@@ -6,7 +6,6 @@ import {
 } from "../services/configuration-ownership-view";
 import { UpdateOpenConflict, UpdateOpenUnknown } from "../services/open-update-guard";
 import { MaintenanceRequestConflict } from "../services/retained-maintenance-job";
-import { TrustedConfigurationApplyError } from "../services/trusted-config-outcome";
 import { createAdminRouteRegistrar } from "./admin-contract";
 
 const register = createAdminRouteRegistrar(serviceAdminOperations, {
@@ -43,9 +42,6 @@ export const registerServiceAdminRoute: typeof register = (app, operation, handl
           error instanceof UpdateOpenUnknown
         )
           return reply.code(409).send({ error: error.message });
-        if (error instanceof TrustedConfigurationApplyError && error.statusCode === 409) {
-          return reply.code(409).send(error.reply());
-        }
         return reply.code(500).send({ error: "Service administration failed" });
       }
     },

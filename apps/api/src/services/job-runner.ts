@@ -8,19 +8,13 @@ import { adminJobStatusIn } from "../db/admin-job-schema";
 import { adminJob } from "../db/schema";
 import { processLogger } from "../process-logger";
 import { actorUserIdOrNull } from "../utils/actor";
-import { sanitizeExtensionOutputString, sanitizeLogMetadata } from "../utils/safe-log-fields";
 import {
   ActiveMaintenanceConflict,
   isActiveMaintenanceViolation,
 } from "./active-maintenance-conflict";
 import { checkpointOwnedAdminJob } from "./admin-job-checkpoint";
 import { apiKeyedDigest } from "./admin-job-digest";
-import {
-  AdminJobFailure,
-  ConfigurationPrerequisiteFailure,
-  JobObservationPending,
-  publicAdminJobResult,
-} from "./admin-job-failure";
+import { AdminJobFailure, JobObservationPending, publicAdminJobResult } from "./admin-job-failure";
 import {
   cancelAdminJobOperations,
   resumeAdminJobObservation,
@@ -53,10 +47,7 @@ import {
   IntegrationConfigurationConflict,
   restoreConfigurationRejection,
 } from "./configuration-ownership-view";
-import { normalizeExtensionInstallPayload } from "./extension-install-payload";
-import { extensionJobPendingRecovery, isPendingRecoveryRow } from "./extension-rollback-retry";
-import { EXTENSION_WORKFLOW_JOB_TYPES, hasRetainedExtensionWorkflow } from "./extension-workflow";
-import { hostOwnedJob, hostReceipt, isHostOwnedJob, isHostReceipt } from "./host-owned-jobs";
+import { hostReceipt, isHostOwnedJob, isHostReceipt } from "./host-owned-jobs";
 import { IntegrationBindingConflict } from "./integration-application";
 import {
   IntegrationBindingNotApplied,
@@ -69,10 +60,6 @@ import { refuseWhileUpdateOpen } from "./open-update-guard";
 import { ApiOpsError, OpsObservationPending } from "./ops-client";
 import { type RetainedMaintenanceJobType, retainMaintenanceJob } from "./retained-maintenance-job";
 import { parseSystemUpdateCheck } from "./system-update-request";
-import {
-  completeTrustedConfigurationApply,
-  parseTrustedConfigurationApplyOutcome,
-} from "./trusted-config-outcome";
 
 export interface JobContext {
   jobId: string;
@@ -144,31 +131,7 @@ function cancellationReceiptContext(job: typeof adminJob.$inferSelect): JobConte
   return context;
 }
 type JobHandler = (ctx: JobContext) => Promise<Record<string, unknown> | undefined>;
-function sanitizeExtensionRecord(value: Record<string, unknown>): Record<string, unknown> {
-  try {
-    const output = value;
-    // Host-owned recovery packets are protocol state, not extension output.
-    // Redacting their keys or owner IDs would lose the original identity.
-    const retained = Object.fromEntries(
-      Object.entries(output).filter(([key]) => key.startsWith("_")),
-    );
-    const ordinaryOutput = Object.fromEntries(
-      Object.entries(output).filter(([key]) => !key.startsWith("_")),
-    );
-    const serialized = JSON.stringify(ordinaryOutput, (_key, child: unknown) =>
-      typeof child === "string" ? sanitizeExtensionOutputString(child) : child,
-    );
-    if (serialized === undefined) return { value: "[redacted]" };
-    const sanitized = sanitizeLogMetadata(JSON.parse(serialized) as unknown);
-    Object.assign(sanitized, retained);
-    return sanitized;
-  } catch {
-    return { value: "[redacted]" };
-  }
-}
-
 const IMMEDIATE_CONFIGURATION_JOB_TYPES = [
-  "service.apply",
   "configuration.apply",
   "integration.binding.apply",
   "configuration.migration.apply",
@@ -176,11 +139,6 @@ const IMMEDIATE_CONFIGURATION_JOB_TYPES = [
 ] as const satisfies readonly AdminJobType[];
 
 export const AGENT_RECOVERABLE_ADMIN_JOB_TYPES = [
-  "extension.install",
-  "extension.remove",
-  "extension.enable",
-  "extension.disable",
-  "extension.purge",
   "data.operation.run",
   ...IMMEDIATE_CONFIGURATION_JOB_TYPES,
 ] as const satisfies readonly AdminJobType[];
@@ -235,25 +193,7 @@ function hasRetainedImmediateConfiguration(job: {
     /^opk1_[A-Za-z0-9_-]{16,64}$/.test(payload.operationKey)
   );
 }
-/** A queued configuration candidate resumes from its own recorded phase. */
-function hasRetainedQueuedCoordinator(job: { payload: unknown; protocol: unknown }) {
-  return Boolean(job.payload) && readAdminJobProtocol(job.protocol).candidate !== undefined;
-}
-
 class JobPersistenceUnavailable extends Error {}
-
-/** Rejoin original extension receipts only; a nested service completion is not
- * evidence that the extension's bookkeeping and transaction settlement finished. */
-async function observeExtensionJob(ctx: JobContext): Promise<Record<string, unknown> | undefined> {
-  try {
-    const result = await resumeAdminJobObservation(ctx);
-    const settled = ctx.checkpointResult?._settled as { status?: unknown } | undefined;
-    if (settled?.status === "succeeded") return result;
-  } catch (error) {
-    if (!(error instanceof AdminJobFailure)) throw error;
-  }
-  throw new JobObservationPending("recovery_required");
-}
 
 const PUMP_RETRY_BASE_MS = 1_000;
 const PUMP_RETRY_MAX_MS = 30_000;
@@ -292,8 +232,6 @@ class AdminJobRunner {
     if (isHostReceipt(type, payload)) throw new Error("Only the host records this work");
     if (type === "system.update") parseSystemUpdateCheck(payload);
     if (!transaction) await refuseWhileUpdateOpen(type, createdBy ?? null);
-    const durablePayload =
-      type === "extension.install" ? normalizeExtensionInstallPayload(payload) : payload;
     let created: { id: string } | undefined;
     try {
       [created] = await (transaction ?? db)
@@ -301,7 +239,7 @@ class AdminJobRunner {
         .values({
           type,
           status: "queued",
-          payload: durablePayload,
+          payload,
           createdByUserId: actorUserIdOrNull(createdBy),
           ...(protocol ? { protocol: protocol as Record<string, unknown> } : {}),
         })
@@ -338,7 +276,6 @@ class AdminJobRunner {
     options: {
       type:
         | "configuration.apply"
-        | "service.apply"
         | "integration.binding.apply"
         | "configuration.migration.preview"
         | "configuration.migration.apply"
@@ -515,39 +452,7 @@ class AdminJobRunner {
         ctx,
         { actorId: immediate.actorId, operationKey: ctx.payload.operationKey as string },
       );
-    const actorId = immediate.actorId,
-      operationKey = ctx.payload.operationKey as string,
-      { withAdministrativeConfigurationJob, withAdministrativeConfigurationWriter } = await import(
-        "./administrative-configuration-writer"
-      ),
-      { resumeConfigurationCandidate } = await import("./prospective-configuration"),
-      result = await withAdministrativeConfigurationJob(ctx, () =>
-        withAdministrativeConfigurationWriter(
-          { actorId, operationKey, integrationIds: [], signal: ctx.signal },
-          () => resumeConfigurationCandidate(),
-        ),
-      );
-    const [canceled] = await db
-      .select()
-      .from(adminJob)
-      .where(jobOwnership(ctx.jobId, ctx.execution, ["cancelled"]));
-    if (canceled) {
-      // The producer already recorded its own cancelled completion under this
-      // nonce. Observe it; generic settlement must not overwrite it with
-      // success or failure.
-      this.announce(ctx.jobId, "cancelled", {
-        result: canceled.result as Record<string, unknown> | null,
-        finishedAt: canceled.finishedAt?.toISOString(),
-      });
-      throw new JobOwnershipLost();
-    }
-    if (
-      !completeTrustedConfigurationApply(
-        parseTrustedConfigurationApplyOutcome(result.configuration),
-      )
-    )
-      throw new AdminJobFailure("Original configuration did not apply", result);
-    return result;
+    throw new JobObservationPending("recovery_required");
   }
 
   runImmediateConfigurationMigrationPreview(input: {
@@ -595,50 +500,6 @@ class AdminJobRunner {
         if (result.migration)
           return result.migration as import("./configuration-migration/apply").MigrationResult;
         throw new JobObservationPending("recovery_required");
-      },
-    );
-  }
-
-  /** Desired values remain transient or in the guarded private candidate, never job payload/result. */
-  applyImmediateConfiguration(
-    options: import("./trusted-config-operations").ApplyTrustedConfigurationOptions,
-  ) {
-    return this.immediate(
-      {
-        type: "configuration.apply",
-        actorId: options.actorId,
-        operationKey: options.operationKey,
-        signal: options.signal,
-        intent: {
-          kind: options.kind,
-          selectedRoots: options.selectedRoots,
-          overlay: options.overlay,
-          coordinatorMode: options.coordinatorMode,
-          ...(options.expectedCurrentRevisionId !== undefined
-            ? { expectedCurrentRevisionId: options.expectedCurrentRevisionId }
-            : {}),
-        },
-      },
-      async (ctx) => {
-        const { applyTrustedConfigurationWithEvidence } = await import(
-          "./trusted-configuration-producer"
-        );
-        const value = await applyTrustedConfigurationWithEvidence({
-          ...options,
-          ctx,
-          signal: ctx.signal,
-        });
-        return {
-          value: { ...value, jobId: ctx.jobId },
-          result: { configuration: value.outcome },
-          failed: value.outcome.outcome !== "committed" || value.outcome.followUp !== "complete",
-        };
-      },
-      (result, jobId) => {
-        if (result.errorCode === "CONFIGURATION_PREREQUISITE")
-          throw new ConfigurationPrerequisiteFailure();
-        const outcome = parseTrustedConfigurationApplyOutcome(result.configuration);
-        return { outcome, jobId };
       },
     );
   }
@@ -754,7 +615,7 @@ class AdminJobRunner {
         and(
           eq(adminJob.id, jobId),
           eq(adminJob.status, "queued"),
-          not(hostOwnedJob()),
+          not(hostReceipt()),
           noUnsettledManagedOperation(),
         ),
       )
@@ -778,10 +639,8 @@ class AdminJobRunner {
           eq(adminJob.id, jobId),
           inArray(adminJob.status, ["running", "cancel_pending"]),
           not(eq(adminJob.type, "integration.reload")),
-          not(hostOwnedJob()),
+          not(hostReceipt()),
           not(committedSettings),
-          // Its unfinished rollback holds changes only it can settle.
-          not(extensionJobPendingRecovery()),
         ),
       )
       .returning();
@@ -806,18 +665,6 @@ class AdminJobRunner {
     (this.active.get(jobId) ?? this.unmeteredActive.get(jobId))?.abort();
     let outcome: Awaited<ReturnType<typeof cancelAdminJobOperations>> = "pending";
     const context = cancellationReceiptContext(job);
-    // Only a retained candidate can own configuration maintenance. Keep the
-    // configuration graph out of unrelated cancellations.
-    if (context.protocol?.candidate) {
-      try {
-        const { abandonAppliedConfigurationMaintenance } = await import(
-          "./prospective-configuration"
-        );
-        await abandonAppliedConfigurationMaintenance(context);
-      } catch {
-        /* The job's next run sends the same abandonment. */
-      }
-    }
     try {
       outcome = directJobBeforeDispatch(job)
         ? "canceled"
@@ -1047,11 +894,7 @@ class AdminJobRunner {
   ): Promise<void> {
     const job = { ...row, result: jobCheckpoint(row.result, row.protocol) },
       controller = new AbortController(),
-      retainedConfiguration =
-        observe &&
-        (hasRetainedImmediateConfiguration(job) ||
-          hasRetainedQueuedCoordinator(job) ||
-          hasRetainedExtensionWorkflow(job));
+      retainedConfiguration = observe && hasRetainedImmediateConfiguration(job);
     const active = (UNMETERED_ADMIN_JOB_TYPES as readonly string[]).includes(job.type)
       ? this.unmeteredActive
       : this.active;
@@ -1127,62 +970,35 @@ class AdminJobRunner {
     };
     const retainedImmediate =
         observe && hasRetainedImmediateConfiguration({ type, payload, protocol }),
-      retainedQueuedCoordinator = observe && hasRetainedQueuedCoordinator({ payload, protocol }),
-      retainedExtension =
-        observe && hasRetainedExtensionWorkflow({ type, result: checkpointResult }),
-      retainedConfiguration = retainedImmediate || retainedQueuedCoordinator || retainedExtension,
+      retainedConfiguration = retainedImmediate,
       handler = retainedImmediate
         ? (ctx: JobContext) => this.resumeImmediateConfiguration(ctx)
-        : type === "data.operation.run" || retainedQueuedCoordinator || retainedExtension
+        : type === "data.operation.run"
           ? this.handlers.get(type)
           : observe
-            ? (EXTENSION_WORKFLOW_JOB_TYPES as readonly string[]).includes(type)
-              ? observeExtensionJob
-              : resumeAdminJobObservation
+            ? resumeAdminJobObservation
             : (immediateHandler ?? this.handlers.get(type));
     const execution = readJobExecution(protocol);
     let checkpointTail = Promise.resolve();
     let checkpointBaseline = structuredClone((checkpointResult ?? {}) as Record<string, unknown>);
-    const sanitizeExtensionOutput = type === "extension.install";
-    let executionPayload = payload;
-    if (sanitizeExtensionOutput) {
-      try {
-        executionPayload = normalizeExtensionInstallPayload(payload);
-      } catch {
-        const finishedAt = new Date();
-        const error = "Invalid extension install payload";
-        await db
-          .update(adminJob)
-          .set({ status: "failed", error, finishedAt })
-          .where(jobOwnership(jobId, execution));
-        this.announce(jobId, "failed", { error, finishedAt: finishedAt.toISOString() });
-        return;
-      }
-    }
-    const durableRecord = (value: Record<string, unknown>): Record<string, unknown> =>
-      sanitizeExtensionOutput ? sanitizeExtensionRecord(value) : value;
-    const durableLine = (value: string): string =>
-      sanitizeExtensionOutput ? sanitizeExtensionOutputString(value) : value;
-
     const ctx: JobContext = {
       jobId,
       jobType: type,
       execution,
       observationOnly: observe && !retainedConfiguration,
-      payload: executionPayload,
+      payload,
       signal,
-      checkpointResult: checkpointResult === null ? null : durableRecord(checkpointResult),
+      checkpointResult,
       protocol: readAdminJobProtocol(protocol),
       log: async (line, stream = "stdout", sourceEventId) => {
         const createdAt = new Date();
-        const durableLogLine = durableLine(line);
         signal.throwIfAborted();
         let inserted: { seq: number } | null;
         try {
           inserted = await insertOwnedJobLog(execution, {
             jobId,
             stream,
-            line: durableLogLine,
+            line,
             createdAt,
             ...(sourceEventId === undefined ? {} : { sourceEventId }),
           });
@@ -1196,7 +1012,7 @@ class AdminJobRunner {
           type: "log",
           seq: inserted.seq,
           stream,
-          line: durableLogLine,
+          line,
           createdAt: createdAt.toISOString(),
         });
       },
@@ -1214,7 +1030,6 @@ class AdminJobRunner {
         jobEventBus.publish(jobId, { type: "progress", progress });
       },
       checkpoint: async (result, progress, admissionKey, stepAddress, operations) => {
-        result = durableRecord(result);
         const write = checkpointTail.then(async () => {
           // A job that records agent operations checkpoints them with its result.
           const recorded =
@@ -1364,7 +1179,6 @@ class AdminJobRunner {
       error?: string,
       knownFailure = false,
     ) => {
-      if (error !== undefined) error = durableLine(error);
       try {
         await checkpointTail;
         if (
@@ -1381,14 +1195,13 @@ class AdminJobRunner {
         }
         const merged: Record<string, unknown> = { ...ctx.checkpointResult, ...result };
         delete merged.observation;
-        const safeMerged = durableRecord(merged);
         if (hasUnsettledManagedOperation(ctx.checkpointResult, ctx.protocol)) {
           if (status === "succeeded" || knownFailure)
             await db
               .update(adminJob)
               .set(
                 mergeJobCheckpoint({
-                  _settled: { status, result: publicAdminJobResult(safeMerged), error },
+                  _settled: { status, result: publicAdminJobResult(merged), error },
                 }),
               )
               .where(jobOwnership(jobId, execution, ["running", "cancel_pending"]));
@@ -1399,7 +1212,7 @@ class AdminJobRunner {
           .update(adminJob)
           .set({
             status,
-            ...mergeJobCheckpoint(safeMerged, { dropObservation: true }),
+            ...mergeJobCheckpoint(merged, { dropObservation: true }),
             error: error ?? null,
             finishedAt,
             ...(status === "succeeded" ? { progress: 100 } : {}),
@@ -1408,7 +1221,7 @@ class AdminJobRunner {
           .returning({ id: adminJob.id });
         if (rows.length) {
           this.announce(jobId, status, {
-            result: publicAdminJobResult(safeMerged),
+            result: publicAdminJobResult(merged),
             error: error ?? null,
             ...(status === "succeeded" ? { progress: 100 } : {}),
             finishedAt: finishedAt.toISOString(),
@@ -1419,7 +1232,7 @@ class AdminJobRunner {
             .update(adminJob)
             .set(
               mergeJobCheckpoint({
-                _settled: { status, result: publicAdminJobResult(safeMerged), error },
+                _settled: { status, result: publicAdminJobResult(merged), error },
               }),
             )
             .where(jobOwnership(jobId, execution, ["running", "cancel_pending"]));
@@ -1441,14 +1254,6 @@ class AdminJobRunner {
           .where(jobOwnership(jobId, execution, ["running", "cancel_pending"]))
           .limit(1);
         if (!current) return;
-        // A cancellation that reached a job finishing its rollback, before such
-        // a cancellation was refused, is not honoured: ending it would leave the
-        // operations agent's changes it holds unsettled for good. It waits, as
-        // any job pending recovery, for an administrator to retry its recovery.
-        if (current.status === "cancel_pending" && isPendingRecoveryRow(current)) {
-          await pending("recovery_required");
-          return;
-        }
         if (current.status === "cancel_pending") {
           const original = jobCheckpoint(current.result, current.protocol);
           const outcome = directJobBeforeDispatch(current)
@@ -1607,12 +1412,7 @@ class AdminJobRunner {
     for (const job of due) {
       if (signal?.aborted) break;
       if (this.active.has(job.id) || this.unmeteredActive.has(job.id)) continue;
-      const historical = job.status === "failed";
-      const claimed = await claimAdminJob(
-        job,
-        historical ? { status: "running", finishedAt: null } : {},
-        !historical,
-      );
+      const claimed = await claimAdminJob(job, {}, true);
       if (claimed) await this.launchJob(claimed, true, signal);
     }
     // A one-shot operator command, or a request to a serve-only API process

@@ -2,7 +2,6 @@ import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { ApiClientError, createApiClient, isApiRequestAbortedError } from "@openmapx/core";
 import type { AdminExtensionInstallPreview } from "@openmapx/core/api-contracts";
 import {
-  adminExtensionAcceptedSchema,
   adminExtensionInstallPreviewSchema,
   EXTENSION_SECRET_SETTING_VALUE_MAX_LENGTH,
 } from "@openmapx/core/api-contracts";
@@ -76,7 +75,7 @@ export async function runHostExtensionAction(
     log.err(
       localRefusal(error) ??
         safeMessage(error) ??
-        "The extension operation ended without a confirmed result. Work may still be running on the host; check Admin → Activity before deliberately retrying.",
+        "The extension operation ended without a confirmed result. Check the installation and run openmapx ext recover <id> for an interrupted change.",
     );
     process.exitCode = 1;
   }
@@ -129,18 +128,6 @@ export function validatedPreview(answer: unknown): AdminExtensionInstallPreview 
   return parsed.data;
 }
 
-/** A job id short and plain enough to print and look up under Admin → Activity. */
-const PRINTABLE_JOB_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
-
-/** The id of the job the host queued; anything else is not reported as queued. */
-export function queuedJobId(answer: unknown): string {
-  const parsed = adminExtensionAcceptedSchema.safeParse(answer);
-  if (!parsed.success || !PRINTABLE_JOB_ID.test(parsed.data.jobId))
-    throw new UnvalidatedAnswer("The acceptance is not a queued job");
-  return parsed.data.jobId;
-}
-
-/** A fresh preview is a check, never consent. Worker enforcement remains authoritative. */
 export function requireReviewedConfirmation(
   preview: AdminExtensionInstallPreview,
   supplied: string | undefined,
@@ -387,6 +374,6 @@ export function printExtensionPreview(preview: AdminExtensionInstallPreview): vo
       : `Confirmation: ${preview.confirmation}`,
   );
   log.info(
-    "Inspect all fields before install/update, then deliberately supply --confirmation <fingerprint>. A changed snapshot requires a new review. Acceptance is queued; check Admin → Activity for completion.",
+    "Inspect all fields before install/update, then deliberately supply --confirmation <fingerprint>. A changed snapshot requires a new review.",
   );
 }

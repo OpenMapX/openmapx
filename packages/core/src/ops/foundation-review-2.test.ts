@@ -17,14 +17,14 @@ describe("second reviewed ops protocol", () => {
       version: 1,
       operationId: "job1_exactOperation000",
       operationKey: "opk1_exactOperation000",
-      kind: "service.pull",
+      kind: "service.logs.follow",
       resourceId: "redis",
       state: "running",
       submittedAt: "2026-08-23T18:00:00.000Z",
       updatedAt: "2026-08-23T18:00:01.000Z",
     };
     expect(() =>
-      parseOpsJobStatusForKind("service.pull", status, {
+      parseOpsJobStatusForKind("service.logs.follow", status, {
         operationId: "job1_otherOperation000",
       }),
     ).toThrow();

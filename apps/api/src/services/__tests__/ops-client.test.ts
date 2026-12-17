@@ -4,7 +4,6 @@ import {
   type OpsEventBatch,
   type OpsJobStatusFor,
   type OpsOperationKind,
-  type OpsSettlement,
   type OpsSubmitResult,
   opsBusyHolderMessage,
 } from "@openmapx/core/ops";
@@ -15,22 +14,13 @@ import {
   createApiOpsClient,
   createDurableOpsKey,
   executeAndWait,
-  executeTrustedConfigurationAndWait,
   followOpsEvents,
   OpsObservationPending,
-  OpsSettledByOtherRelease,
   submitOpsOperationWithRecovery,
   waitForOpsResult,
 } from "../ops-client.js";
 
-// Typed transport fixture only; not an ownership or image-source proof.
-const pullResult = {
-  changed: true as const,
-  revisionId: `cfg1_${"a".repeat(43)}`,
-  imageReference: "example/redis:1",
-  imageId: `sha256:${"b".repeat(64)}`,
-  releaseSelectionDigest: null,
-};
+const pullResult = { lines: 1, truncated: false };
 // The execution identity every admission and status carries.
 const identity = {
   version: 1 as const,
@@ -69,58 +59,56 @@ describe("API ops client construction", () => {
   });
 
   it("derives stable, domain-separated operation keys from durable identities", () => {
-    const first = createDurableOpsKey("admin-job.service.start", "job-123");
-    expect(first).toBe(createDurableOpsKey("admin-job.service.start", "job-123"));
+    const first = createDurableOpsKey("admin-job.service.logs.follow", "job-123");
+    expect(first).toBe(createDurableOpsKey("admin-job.service.logs.follow", "job-123"));
     expect(first).not.toBe(createDurableOpsKey("admin-job.service.stop", "job-123"));
-    expect(first).not.toBe(createDurableOpsKey("admin-job.service.start", "job-456"));
+    expect(first).not.toBe(createDurableOpsKey("admin-job.service.logs.follow", "job-456"));
     expect(first).toMatch(/^opk1_[A-Za-z0-9_-]{43}$/);
   });
 });
 
 describe("bounded async ops helpers", () => {
-  it.each([
-    "service.start",
-    "service.recreate",
-    "service.recreateIsolated",
-    "service.remove",
-  ] as const)("derives a 635-second bounded result wait for %s", async (kind) => {
-    let now = 0;
-    const admission = {
-      execution: "async" as const,
-      ...identity,
-      operationId: "job1_abcdefghijklmnop",
-      operationKey: "opk1_abcdefghijklmnop",
-      kind,
-      state: "running" as const,
-    };
-    const client = fakeClient({
-      status: async () => ({
+  it.each(["service.logs.follow"] as const)(
+    "derives a 905-second bounded result wait for %s",
+    async (kind) => {
+      let now = 0;
+      const admission = {
+        execution: "async" as const,
         ...identity,
-        operationId: admission.operationId,
-        operationKey: admission.operationKey,
+        operationId: "job1_abcdefghijklmnop",
+        operationKey: "opk1_abcdefghijklmnop",
         kind,
-        resourceId: "postgis",
-        state: "running",
-        submittedAt: "2026-08-23T10:00:00.000Z",
-        updatedAt: "2026-08-23T10:00:00.000Z",
-      }),
-    });
-    const checkpoints: number[] = [];
-    await expect(
-      waitForOpsResult(client, kind, admission, {
-        now: () => now,
-        pollIntervalMs: 10_000,
-        sleep: async (ms) => {
-          now += ms;
-          checkpoints.push(now);
-        },
-      }),
-    ).rejects.toMatchObject({ name: "OpsObservationPending" });
-    expect(checkpoints).toContain(630_000);
-    expect(now).toBe(635_000);
-    expect(client.execute).not.toHaveBeenCalled();
-    expect(client.cancel).not.toHaveBeenCalled();
-  });
+        state: "running" as const,
+      };
+      const client = fakeClient({
+        status: async () => ({
+          ...identity,
+          operationId: admission.operationId,
+          operationKey: admission.operationKey,
+          kind,
+          resourceId: "postgis",
+          state: "running",
+          submittedAt: "2026-08-23T10:00:00.000Z",
+          updatedAt: "2026-08-23T10:00:00.000Z",
+        }),
+      });
+      const checkpoints: number[] = [];
+      await expect(
+        waitForOpsResult(client, kind, admission, {
+          now: () => now,
+          pollIntervalMs: 10_000,
+          sleep: async (ms) => {
+            now += ms;
+            checkpoints.push(now);
+          },
+        }),
+      ).rejects.toMatchObject({ name: "OpsObservationPending" });
+      expect(checkpoints).toContain(900_000);
+      expect(now).toBe(905_000);
+      expect(client.execute).not.toHaveBeenCalled();
+      expect(client.cancel).not.toHaveBeenCalled();
+    },
+  );
 
   it("recovers a disconnected admission by key lookup without creating a fresh follow", async () => {
     const controller = new AbortController();
@@ -216,7 +204,7 @@ describe("bounded async ops helpers", () => {
       ...identity,
       operationId: "job1_ambiguousAdmission00",
       operationKey,
-      kind: "service.pull" as const,
+      kind: "service.logs.follow" as const,
       state: "running" as const,
     };
     const execute = vi.fn().mockRejectedValueOnce(new ApiOpsError("runtime"));
@@ -245,9 +233,10 @@ describe("bounded async ops helpers", () => {
       executeAndWait(
         fakeClient({ execute, status, lookup }),
         {
-          kind: "service.pull",
+          kind: "service.logs.follow",
           serviceId: "redis",
-          expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+          tail: 1,
+          maxDurationSeconds: 30,
         },
         operationKey,
         { parentAssertion: "retained-test-parent" },
@@ -257,17 +246,19 @@ describe("bounded async ops helpers", () => {
     expect(execute).toHaveBeenNthCalledWith(
       1,
       {
-        kind: "service.pull",
+        kind: "service.logs.follow",
         serviceId: "redis",
-        expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+        tail: 1,
+        maxDurationSeconds: 30,
       },
       expect.objectContaining({ operationKey }),
     );
     expect(lookup).toHaveBeenCalledWith(
       {
-        kind: "service.pull",
+        kind: "service.logs.follow",
         serviceId: "redis",
-        expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+        tail: 1,
+        maxDurationSeconds: 30,
       },
       operationKey,
       expect.anything(),
@@ -280,7 +271,7 @@ describe("bounded async ops helpers", () => {
       ...identity,
       operationId: "job1_transientStatus000",
       operationKey: "opk1_transientStatus000",
-      kind: "service.pull" as const,
+      kind: "service.logs.follow" as const,
       state: "running" as const,
     };
     const success = {
@@ -313,20 +304,20 @@ describe("bounded async ops helpers", () => {
   });
 
   it("waits for and returns the exact typed terminal result", async () => {
-    const admission: OpsSubmitResult<"service.start"> = {
+    const admission: OpsSubmitResult<"service.logs.follow"> = {
       execution: "async",
       ...identity,
       operationId: "job1_abcdefghijklmnop",
       operationKey: "opk1_abcdefghijklmnop",
-      kind: "service.start",
+      kind: "service.logs.follow",
       state: "queued",
     };
-    const statuses: OpsJobStatusFor<"service.start">[] = [
+    const statuses: OpsJobStatusFor<"service.logs.follow">[] = [
       {
         ...identity,
         operationId: admission.operationId,
         operationKey: admission.operationKey,
-        kind: "service.start",
+        kind: "service.logs.follow",
         resourceId: "redis",
         state: "running",
         submittedAt: "2026-08-23T10:00:00.000Z",
@@ -336,12 +327,12 @@ describe("bounded async ops helpers", () => {
         ...identity,
         operationId: admission.operationId,
         operationKey: admission.operationKey,
-        kind: "service.start",
+        kind: "service.logs.follow",
         resourceId: "redis",
         state: "succeeded",
         submittedAt: "2026-08-23T10:00:00.000Z",
         updatedAt: "2026-08-23T10:00:02.000Z",
-        result: { changed: true },
+        result: pullResult,
       },
     ];
     const client = fakeClient({
@@ -353,12 +344,12 @@ describe("bounded async ops helpers", () => {
     });
 
     await expect(
-      waitForOpsResult(client, "service.start", admission, {
+      waitForOpsResult(client, "service.logs.follow", admission, {
         pollIntervalMs: 1,
         timeoutMs: 100,
         sleep: async () => undefined,
       }),
-    ).resolves.toEqual({ changed: true });
+    ).resolves.toEqual(pullResult);
     expect(client.status).toHaveBeenCalledTimes(2);
   });
 
@@ -368,7 +359,7 @@ describe("bounded async ops helpers", () => {
       ...identity,
       operationId: "job1_abcdefghijklmnop",
       operationKey: "opk1_abcdefghijklmnop",
-      kind: "service.remove" as const,
+      kind: "service.logs.follow" as const,
       state: "running" as const,
     };
     const failed = fakeClient({
@@ -423,7 +414,7 @@ describe("bounded async ops helpers", () => {
       ...identity,
       operationId: "job1_abcdefghijklmnop",
       operationKey: "opk1_abcdefghijklmnop",
-      kind: "service.start" as const,
+      kind: "service.logs.follow" as const,
       state: "running" as const,
     };
     const client = fakeClient({
@@ -436,7 +427,7 @@ describe("bounded async ops helpers", () => {
         state: "succeeded",
         submittedAt: "2026-08-23T10:00:00.000Z",
         updatedAt: "2026-08-23T10:00:01.000Z",
-        result: { changed: true },
+        result: pullResult,
       })),
     });
     await expect(waitForOpsResult(client, admission.kind, admission)).rejects.toMatchObject({
@@ -452,7 +443,7 @@ describe("bounded async ops helpers", () => {
       ...identity,
       operationId: "job1_abcdefghijklmnop",
       operationKey: "opk1_abcdefghijklmnop",
-      kind: "service.remove" as const,
+      kind: "service.logs.follow" as const,
       state: "queued" as const,
     };
     let effectiveSignal: AbortSignal | undefined;
@@ -470,7 +461,7 @@ describe("bounded async ops helpers", () => {
           state: reads === 1 ? "running" : "succeeded",
           submittedAt: "2026-08-23T10:00:00.000Z",
           updatedAt: "2026-08-23T10:00:01.000Z",
-          ...(reads === 1 ? {} : { result: { changed: true } }),
+          ...(reads === 1 ? {} : { result: pullResult }),
         };
       },
     });
@@ -480,7 +471,7 @@ describe("bounded async ops helpers", () => {
         pollIntervalMs: 1,
         timeoutMs: 100,
       }),
-    ).resolves.toEqual({ changed: true });
+    ).resolves.toEqual(pullResult);
     if (!effectiveSignal) throw new Error("Status did not receive the observer signal");
     expect(getEventListeners(effectiveSignal, "abort")).toHaveLength(0);
     expect(reads).toBe(2);
@@ -628,172 +619,6 @@ describe("bounded async ops helpers", () => {
   });
 });
 
-describe("configuration outcome evidence", () => {
-  const operation = {
-    expectedCurrentRevisionId: null,
-    expectedSourceRevision: "11111111-1111-4111-8111-111111111111",
-    coordinatorMode: "ensure-running" as const,
-    kind: "stack.render" as const,
-    revisionId: `cfg1_${"a".repeat(43)}`,
-    payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-  };
-  it("treats arbitrary submission failure as unknown and submits once", async () => {
-    const client = fakeClient({
-      execute: vi.fn().mockRejectedValue(new Error("connection lost after send")),
-    });
-    expect(
-      await executeTrustedConfigurationAndWait(client, operation, "opk1_configOutcome123", {
-        parentAssertion: "retained-test-parent",
-      }),
-    ).toEqual({ outcome: "unknown", reason: "transport_or_result" });
-    expect(client.execute).toHaveBeenCalledTimes(1);
-  });
-  it.each(["failed", "timed_out"] as const)(
-    "does not infer non-commit from generic %s job state",
-    async (state) => {
-      const client = fakeClient({
-        execute: vi.fn().mockResolvedValue({
-          execution: "async",
-          ...identity,
-          kind: operation.kind,
-          operationId: "job",
-          operationKey: "opk1_configOutcome123",
-          state: "queued",
-        }),
-        status: vi.fn().mockResolvedValue({
-          ...identity,
-          operationId: "job",
-          operationKey: "opk1_configOutcome123",
-          kind: operation.kind,
-          state,
-          submittedAt: "2026-08-23T10:00:00.000Z",
-          updatedAt: "2026-08-23T10:00:01.000Z",
-          errorClass: "runtime",
-        }),
-      });
-      expect(
-        await executeTrustedConfigurationAndWait(client, operation, "opk1_configOutcome123", {
-          parentAssertion: "retained-test-parent",
-        }),
-      ).toEqual({ outcome: "unknown", reason: "transport_or_result" });
-      expect(client.execute).toHaveBeenCalledTimes(1);
-    },
-  );
-  it("accepts explicit conflict and rejects a committed result for another candidate", async () => {
-    const execute = vi
-      .fn()
-      .mockResolvedValueOnce({
-        execution: "sync",
-        value: {
-          outcome: "not_committed",
-          reason: "conflict",
-          currentRevisionId: null,
-          cleanupFailed: false,
-        },
-      })
-      .mockResolvedValueOnce({
-        execution: "sync",
-        value: {
-          outcome: "committed",
-          revisionId: `cfg1_${"b".repeat(43)}`,
-          enabledServiceIds: [],
-          followUp: "complete",
-          cleanupFailed: false,
-        },
-      });
-    const client = fakeClient({ execute });
-    expect(
-      await executeTrustedConfigurationAndWait(client, operation, "opk1_configOutcome123", {
-        parentAssertion: "retained-test-parent",
-      }),
-    ).toMatchObject({ outcome: "not_committed", reason: "conflict" });
-    expect(
-      await executeTrustedConfigurationAndWait(client, operation, "opk1_configOutcome456", {
-        parentAssertion: "retained-test-parent",
-      }),
-    ).toEqual({ outcome: "unknown", reason: "transport_or_result" });
-  });
-});
-
-describe("operations another release recorded", () => {
-  const admission = {
-    execution: "async" as const,
-    ...identity,
-    kind: "configurationMaintenance.apply" as const,
-    operationId: "job1_abcdefghijklmnop",
-    operationKey: "opk1_abcdefghijklmnop",
-    state: "running" as const,
-  };
-  const otherRelease = (settlement?: OpsSettlement) =>
-    Object.assign(new OpsClientError("other_release", 409), settlement ? { settlement } : {});
-
-  it("settles a finished configuration apply from its settlement", async () => {
-    const client = fakeClient({
-      status: async () => {
-        throw otherRelease({
-          outcome: "committed",
-          summary: {
-            revisionId: `cfg1_${"c".repeat(43)}`,
-            enabledServiceIds: ["api"],
-            followUp: "complete",
-            cleanupFailed: false,
-          },
-        });
-      },
-    });
-    const settled = await waitForOpsResult(client, admission.kind, admission).catch(
-      (error: unknown) => error,
-    );
-    expect(settled).toBeInstanceOf(OpsSettledByOtherRelease);
-    expect((settled as OpsSettledByOtherRelease).configuration).toEqual({
-      outcome: "committed",
-      revisionId: `cfg1_${"c".repeat(43)}`,
-      enabledServiceIds: ["api"],
-      followUp: "complete",
-      cleanupFailed: false,
-    });
-  });
-
-  it("settles from the row found by key when the operation id was never kept", async () => {
-    const execute = vi.fn();
-    const lookup = vi.fn(async () => {
-      throw otherRelease({
-        outcome: "not_committed",
-        summary: { reason: "failed", cleanupFailed: false },
-      });
-    });
-    const { submitOpsOperationWithRecovery } = await import("../ops-client.js");
-    const settled = await submitOpsOperationWithRecovery(
-      fakeClient({ execute, lookup }),
-      {
-        kind: "configurationMaintenance.apply",
-        maintenanceId: "0c8d7f4e-1c42-4b77-9f0e-0f1a2b3c4d5e",
-      },
-      admission.operationKey,
-      { admissionAlreadyAttempted: true, recoveryTimeoutMs: 5 },
-    ).catch((error: unknown) => error);
-    expect(settled).toBeInstanceOf(OpsSettledByOtherRelease);
-    expect((settled as OpsSettledByOtherRelease).configuration).toEqual({
-      outcome: "not_committed",
-      reason: "failed",
-      cleanupFailed: false,
-    });
-    expect(execute).not.toHaveBeenCalled();
-  });
-
-  it("leaves a row without a settlement to recovery", async () => {
-    const client = fakeClient({
-      status: async () => {
-        throw otherRelease();
-      },
-    });
-    await expect(waitForOpsResult(client, admission.kind, admission)).rejects.toMatchObject({
-      name: "OpsObservationPending",
-      reason: "recovery_required",
-    });
-  });
-});
-
 describe("independent observation deadlines", () => {
   it("observes beyond thirty minutes without extending or canceling backend work", async () => {
     let now = 0;
@@ -916,9 +741,10 @@ it("records validated busy holder detail on OpsObservationPending for fresh and 
     lookup: vi.fn().mockRejectedValue(new OpsClientError("not_found", 404)),
   });
   const operation = {
-    kind: "service.start" as const,
+    kind: "service.logs.follow" as const,
     serviceId: "svc-one",
-    expectedConfigurationRevisionId: `cfg1_${"r".repeat(43)}`,
+    tail: 1,
+    maxDurationSeconds: 30,
   };
   await expect(
     submitOpsOperationWithRecovery(client, operation, "opk1_busyHolderTest00001", {
@@ -952,9 +778,10 @@ it("records validated busy holder detail on OpsObservationPending for fresh and 
 
 it("translates an expired resubmission 409 recovery_required confirmed not_found into ApiOpsError(expired)", async () => {
   const operation = {
-    kind: "service.start" as const,
+    kind: "service.logs.follow" as const,
     serviceId: "svc-one",
-    expectedConfigurationRevisionId: `cfg1_${"r".repeat(43)}`,
+    tail: 1,
+    maxDurationSeconds: 30,
   };
   const operationKey = "opk1_expiredResubmitTest01";
 
@@ -993,7 +820,7 @@ it("translates an expired resubmission 409 recovery_required confirmed not_found
     ...identity,
     operationId: "job1_foundAfterRecovery00",
     operationKey,
-    kind: "service.start" as const,
+    kind: "service.logs.follow" as const,
     resourceId: "svc-one",
     state: "running" as const,
     submittedAt: "2026-08-23T10:00:00.000Z",

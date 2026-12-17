@@ -87,21 +87,31 @@ vi.mock("../../services/extension-settings-request", async (original) => ({
     work: () => Promise<unknown>,
   ) => work(),
   findRecordedExtensionSettingsRequest: async () => false,
+  findExtensionSettingsReload: async () => null,
 }));
 const registry = vi.fn();
 vi.mock("../../services/service-registry", () => ({ getServiceRegistry: () => registry() }));
 // Every installed extension reports a plain state here; the state itself is
 // tested with the routes.
+vi.mock("../../services/extension-host-lock", () => ({ lockExtension: async () => {} }));
+vi.mock("@openmapx/core/server", async (original) => {
+  const actual = await original<typeof import("@openmapx/core/server")>();
+  return {
+    ...actual,
+    services: {
+      ...actual.services,
+      readExtensionRecord: () => ({ next: { state: "enabled", manifest: settingsManifest } }),
+    },
+  };
+});
 vi.mock("../../services/extension-admin-state", () => ({
+  retainedExtensionIds: (...a: unknown[]) => retained(...a),
   installedExtensionStates: async (rows: { id: string }[]) =>
     new Map(
       rows.map(({ id }) => [id, { disabledReason: null, advisoryKey: null, pendingErasures: 0 }]),
     ),
 }));
 const retained = vi.fn();
-vi.mock("../../services/extension-lifecycle", () => ({
-  retainedExtensionIds: (...a: unknown[]) => retained(...a),
-}));
 const optIn = vi.fn();
 vi.mock("../../services/extension-catalog-select", async (original) => ({
   ...(await original<typeof import("../../services/extension-catalog-select")>()),
@@ -193,11 +203,14 @@ function client(headers: Record<string, string> = {}) {
   });
 }
 const path = (suffix: string) => `/api/admin/extensions${suffix}`;
-/** An installed extension with one setting, which reaches the enabled service. */
+/** An installed extension with one setting, which reaches an integration. */
 const settingsManifest = {
   ...manifest,
   id: entry.id,
-  config: [{ key: "label", targets: [{ component: "service:synthetic", key: "LABEL" }] }],
+  integrations: [
+    { id: "synthetic", artifact: "https://example.test/oc.tar.gz", sha256: "a".repeat(64) },
+  ],
+  config: [{ key: "label", targets: [{ component: "integration:synthetic", key: "LABEL" }] }],
 };
 function useSettingsManifest() {
   installedManifest.mockResolvedValue(settingsManifest);
@@ -360,7 +373,7 @@ describe("actual extension producers", () => {
             generated: false,
             required: false,
             hasValue: false,
-            targets: [{ component: "service:synthetic", key: "LABEL" }],
+            targets: [{ component: "integration:synthetic", key: "LABEL" }],
           },
         ],
       },
@@ -395,7 +408,7 @@ describe("actual extension producers", () => {
     }
     for (const r of recorded.filter((r) => r.body != null))
       expect(r.media).toBe("application/json");
-    // Only the apply a settings change enqueues; the pre-release choice, both
+    // Only the reload a settings change enqueues; the pre-release choice, both
     // source changes, the refresh and the settings change are audited.
     expect(enqueue).toHaveBeenCalledTimes(1);
     expect(audit).toHaveBeenCalledTimes(5);

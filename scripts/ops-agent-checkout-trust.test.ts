@@ -1,5 +1,5 @@
 import { type ChildProcess, execFile, spawn } from "node:child_process";
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -16,19 +16,9 @@ import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 import { gzipSync } from "node:zlib";
-import {
-  createControlRootOperationKey,
-  OpsClient,
-  type OpsOperation,
-  type OpsOperationKind,
-  opsExecutionBudget,
-  prepareConfigurationCandidate,
-  type ReceivedOpsResultFor,
-  type TrustedConfigurationPayload,
-} from "@openmapx/core/ops";
+import { OpsClient } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { waitForOpsResult } from "../apps/api/src/services/ops-client";
 import { extractIntegrationArchive } from "../packages/integration-framework/src/installer";
 import {
   buildRuntimeBundle,
@@ -190,86 +180,15 @@ async function startAgent(checkout: string): Promise<RunningAgent> {
 }
 
 /** The fixed local CLI's truthful bearer-root identity; no API job is invented. */
-function localRootIdentity(kind: OpsOperationKind) {
-  const requestedDeadlineAt = Date.now() + opsExecutionBudget(kind).processMs;
-  return {
-    operationKey: createControlRootOperationKey({
-      notAfter: requestedDeadlineAt,
-      nonce: randomBytes(16),
-    }),
-    execution: { requestedDeadlineAt },
-  };
-}
-
-async function executeLocalRoot<K extends OpsOperationKind>(
-  client: OpsClient,
-  operation: Extract<OpsOperation, { kind: K }>,
-  identity = localRootIdentity(operation.kind),
-  payload?: TrustedConfigurationPayload,
-): Promise<ReceivedOpsResultFor<K>> {
-  const submitted = await client.execute<K>(operation, { ...identity, payload });
-  if (submitted.execution === "sync") return submitted.value;
-  return waitForOpsResult<K>(client, operation.kind, submitted, {
-    execution: identity.execution,
-    observerDeadlineAt: identity.execution.requestedDeadlineAt,
-  });
-}
-
-/** Sends a real configuration payload and the current source witness over agent HTTP. */
-async function expectTrustedConfigurationCommitted(
-  checkout: string,
-  agent: RunningAgent,
-  name: string,
-): Promise<void> {
+async function checkSources(checkout: string, agent: RunningAgent) {
   const infra = join(checkout, "infra", "docker");
   const tokenFile = join(infra, "secrets", "ops-agent-api-token");
   const client = new OpsClient({ baseUrl: `http://127.0.0.1:${agent.port}`, tokenFile });
-  const inspected = await client.execute({ kind: "configuration.sources.inspect" });
-  if (inspected.execution !== "sync") throw Error("Expected a synchronous source inspection");
-  const identity = localRootIdentity("stack.render");
-  const { operationKey } = identity;
-  const before = services.currentConfigurationGeneration(infra);
-  const payload = {
-    domain: `${name}.example.test`,
-    serviceConfigs: [],
-    serviceSecrets: [],
-  };
-  const sealed = prepareConfigurationCandidate({
-    role: "api",
-    nonce: `nonce_${randomUUID().replaceAll("-", "")}`,
-    operationKey,
-    operationForRevision: (revisionId, payloadDigest) => ({
-      kind: "stack.render",
-      revisionId,
-      payloadDigest,
-      expectedCurrentRevisionId: before,
-      expectedSourceRevision: inspected.value.sourceRevision,
-      coordinatorMode: "require-running",
-    }),
-    payload,
+  const result = await client.execute({ kind: "configuration.sources.inspect" });
+  expect(result).toMatchObject({
+    execution: "sync",
+    value: { revisionId: services.currentConfigurationGeneration(infra) },
   });
-  let submission: PromiseSettledResult<unknown>;
-  try {
-    submission = {
-      status: "fulfilled",
-      value: await executeLocalRoot(client, sealed.operation, identity, payload),
-    };
-  } catch (reason) {
-    submission = { status: "rejected", reason };
-  }
-  const consumed = { submission };
-  expect(consumed.submission.status, agent.output()).toBe("fulfilled");
-  const result = consumed.submission.status === "fulfilled" ? consumed.submission.value : undefined;
-  expect(result, `${JSON.stringify(result)}\n${agent.output()}`).toMatchObject({
-    outcome: "committed",
-  });
-  expect(services.currentConfigurationGeneration(infra)).not.toBe(before);
-  expect(
-    readFileSync(
-      join(infra, services.CURRENT_CONFIGURATION, "docker-compose.generated.yml"),
-      "utf8",
-    ),
-  ).toContain(`${name}.example.test`);
 }
 
 describe("a checkout written under umask 002", () => {
@@ -288,7 +207,7 @@ describe("a checkout written under umask 002", () => {
     expect(rendered.stdout, rendered.stderr).toContain("Rendered");
 
     const agent = await startAgent(checkout);
-    await expectTrustedConfigurationCommitted(checkout, agent, "umask-002-checkout");
+    await checkSources(checkout, agent);
     agent.stop();
     // The explicitly hardened authority ancestors retain their operator modes;
     // source directories keep their original umask-002 permissions.
@@ -332,7 +251,7 @@ function tarGz(
   return gzipSync(Buffer.concat([...blocks, Buffer.alloc(1024)]));
 }
 
-describe("integrations installed through the operations agent", () => {
+describe("integrations installed on the host", () => {
   it("installs, refuses and authorizes them on a umask-002 checkout", async () => {
     const checkout = await umask002Checkout();
     const infra = join(checkout, "infra", "docker");
@@ -348,18 +267,15 @@ describe("integrations installed through the operations agent", () => {
       });
     const artifacts = join(checkout, "..", "artifacts");
     mkdirSync(artifacts);
-    /** An archive staged where the host CLI stages one for the agent. */
+    /** A local archive passed to the host CLI. */
     const upload = (name: string, entries: Parameters<typeof tarGz>[0]) => {
       const bytes = tarGz(entries);
       writeFileSync(join(artifacts, `${name}.tar.gz`), bytes);
       const sha256 = createHash("sha256").update(bytes).digest("hex");
-      const uploads = services.integrationUploadsDirectory(infra);
-      mkdirSync(uploads, { recursive: true, mode: 0o700 });
-      writeFileSync(join(uploads, `${sha256}.tar.gz`), bytes, { mode: 0o600 });
       return sha256;
     };
 
-    // The agent's integration store.
+    // The host's integration store.
     const store = services.agentStatePaths(infra).customIntegrations;
     // Files placed in the store by hand: a group-writable directory and no
     // record.
@@ -396,30 +312,23 @@ describe("integrations installed through the operations agent", () => {
       'Integration "by-hand" is not loaded: It was not installed through the operations agent.',
     );
 
-    // The fixed CLI the host CLI runs in the agent's container.
-    const agentCli = (...args: string[]) =>
-      runUnderUmask002(process.execPath, [join(outdir, "cli.mjs"), ...args], {
-        cwd: checkout,
-        env: {
-          PATH: process.env.PATH,
-          HOME: process.env.HOME,
-          OPENMAPX_ROOT_DIR: checkout,
-          OPS_AGENT_API_TOKEN_FILE: join(infra, "secrets", "ops-agent-api-token"),
-          PORT: String(agent.port),
-        },
-      }).catch((error: { stdout: string; stderr: string; code: number }) => error);
+    const install = (name: string, sha256: string) =>
+      cli(
+        checkout,
+        "integrations",
+        "install",
+        join(artifacts, `${name}.tar.gz`),
+        "--artifact",
+        "--sha256",
+        sha256,
+      );
     const looseModes = upload("loose-modes", [
       { name: "manifest.json", data: manifest("loose-modes"), mode: 0o666 },
       { name: "strings/en.json", data: "{}", mode: 0o664 },
     ]);
-    const installed = await agentCli("integrations", "install", "--upload", looseModes);
-    expect(`${installed.stdout}${installed.stderr}`).toContain(
-      "Installed integration loose-modes through the operations agent",
-    );
-    const client = new OpsClient({
-      baseUrl: `http://127.0.0.1:${agent.port}`,
-      tokenFile: join(infra, "secrets", "ops-agent-api-token"),
-    });
+    const installed = await install("loose-modes", looseModes);
+    expect(installed.code, installed.stderr).toBe(0);
+    expect(installed.stdout).toContain("Installed loose-modes");
     for (const [name, entries, problem] of [
       [
         "hard-linked",
@@ -438,24 +347,18 @@ describe("integrations installed through the operations agent", () => {
         "Unsupported artifact entry type '2'",
       ],
     ] as const) {
-      // The agent diagnoses the specific archive entry. The CLI reports a
-      // definite refusal without echoing archive-controlled diagnostics.
       const sha256 = upload(name, entries as unknown as Parameters<typeof tarGz>[0]);
-      const inspection = await executeLocalRoot<"catalogIntegration.inspect">(client, {
-        kind: "catalogIntegration.inspect",
-        source: { kind: "upload", sha256 },
-      });
-      expect(inspection, name).toMatchObject({ valid: false, problems: [problem] });
-      const refused = await agentCli("integrations", "install", "--upload", sha256);
-      expect("code" in refused && refused.code, name).toBe(3);
+      const refused = await install(name, sha256);
+      expect(refused.code, name).toBe(1);
       const output = `${refused.stdout}${refused.stderr}`;
-      expect(output, name).toContain("Nothing was installed.");
+      expect(output, name).toContain("Could not install this integration.");
       expect(output, name).not.toContain(problem);
       expect(existsSync(join(store, name)), name).toBe(false);
       expect(existsSync(services.integrationRecordPath(infra, name)), name).toBe(false);
     }
 
-    await expectTrustedConfigurationCommitted(checkout, agent, "installed-integrations");
+    expect((await cli(checkout, "compose", "render")).code).toBe(0);
+    await checkSources(checkout, agent);
     const compose = readFileSync(
       join(infra, services.CURRENT_CONFIGURATION, "docker-compose.generated.yml"),
       "utf8",

@@ -1,16 +1,13 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type OpsOperation, opsOperationFingerprint } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { writeRecordedRepository } from "../../../packages/core/src/services/__tests__/__fixtures__/recorded-repository";
-import { testExecution } from "./__fixtures__/execution";
-import { installExtensionDatabaseRuntime } from "./extension-database-runtime";
-import { createUnavailableRuntime, dispatchOpsOperation } from "./runtime";
+
+import { extensionRoleHelper } from "../src/lib/extension-role-helper";
 
 interface Call {
-  file: string;
   args: readonly string[];
   options: { stdin?: string; timeout: number };
 }
@@ -54,47 +51,24 @@ function failNext(verb: string): void {
   failing = verb;
 }
 
-function runtime() {
-  const instance = createUnavailableRuntime();
-  installExtensionDatabaseRuntime(instance, {
-    rootDir: root,
-    infraDir,
-    uid: process.geteuid?.() ?? 0,
-    execFile: async (file, args, options) => {
-      calls.push({ file, args, options });
-      const verb = args[args.indexOf("/usr/local/bin/openmapx-extension-roles") + 1] as
-        | "inspect"
-        | "provision"
-        | "remove";
-      if (failing === verb) {
-        failing = null;
-        throw new Error("Contained process failed");
-      }
-      return { stdout: queued[verb]?.shift() ?? answers[verb], stderr: "" };
-    },
-  });
-  return instance;
-}
-
-function run<K extends "extensionDatabase.provision" | "extensionDatabase.remove">(
-  operation: Extract<OpsOperation, { kind: K }>,
-) {
-  return dispatchOpsOperation(runtime(), operation, {
-    execution: testExecution(),
-    signal: new AbortController().signal,
-    emitLog() {},
-    claim: {
-      operation,
-      fingerprint: opsOperationFingerprint(operation),
-      source: "registry",
-      capability: { revisionId: "registry-v1", values: {} },
-    },
+function roleHelper() {
+  return extensionRoleHelper(async (args, options) => {
+    calls.push({ args, options });
+    const verb = args[args.indexOf("/usr/local/bin/openmapx-extension-roles") + 1] as
+      | "inspect"
+      | "provision"
+      | "remove";
+    if (failing === verb) {
+      failing = null;
+      throw new Error("Contained process failed");
+    }
+    return queued[verb]?.shift() ?? answers[verb];
   });
 }
-
-const provision = () => run({ kind: "extensionDatabase.provision", extensionId: "demo-ext" });
+const provision = () =>
+  services.provisionExtensionDatabaseRoles(infraDir, "demo-ext", roleHelper());
 const remove = (request: { extensionId: string; roles?: string[] }) =>
-  run({ kind: "extensionDatabase.remove", ...request });
+  services.removeExtensionDatabaseRoles(infraDir, request, roleHelper(), process.geteuid?.() ?? 0);
 const lastStdin = () =>
   calls.filter((call) => call.options.stdin !== undefined).at(-1)?.options.stdin;
 const SCRAM_VERIFIER =
@@ -138,7 +112,6 @@ describe("extension database runtime", () => {
       refused: [],
     });
     const call = calls.find((entry) => entry.args.includes("provision"));
-    expect(call?.file).toBe("docker");
     expect(call?.args).toEqual([
       "exec",
       "-i",

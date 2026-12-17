@@ -1,4 +1,3 @@
-import { lstatSync } from "node:fs";
 import { services } from "@openmapx/core/server";
 
 /**
@@ -40,36 +39,6 @@ export function resolveBootstrapEnabledServiceIds(
     }
   }
   throw new Error("Service selection rejected");
-}
-
-/**
- * Removes the services this release cannot run from the operator's
- * `service-selection.json`, once at start, so every later reader of the
- * selection sees only services the agent loaded. The file keeps its mode and
- * is replaced atomically, and only when a root is dropped; the previous roots
- * stay in the applied generation, which a rollback writes back. A selection
- * from `OPENMAPX_ENABLED_SERVICES` cannot be rewritten: the retired ids it
- * names are reported for the operator to remove. Call under the
- * configuration generation writer.
- */
-export function dropRetiredSelectionRoots(
-  infraDir: string,
-  retiredIds: ReadonlySet<string>,
-  env: NodeJS.ProcessEnv = process.env,
-): { source: services.DesiredSelectionSource; dropped: string[] } {
-  // Read through the owned-file reader, which refuses a symbolic link, another
-  // owner and a group- or world-writable file.
-  const desired = services.readDesiredSelection(infraDir, env);
-  const dropped = desired.roots.filter((id) => retiredIds.has(id));
-  if (desired.source === "file" && dropped.length > 0) {
-    const mode = lstatSync(services.serviceSelectionPath(infraDir)).mode & 0o755;
-    services.writeServiceSelectionFile(
-      infraDir,
-      desired.roots.filter((id) => !retiredIds.has(id)),
-      mode,
-    );
-  }
-  return { source: desired.source, dropped };
 }
 
 export async function afterValidatedServiceAuthority<T>(

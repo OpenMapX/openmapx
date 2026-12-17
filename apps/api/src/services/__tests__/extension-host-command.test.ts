@@ -26,10 +26,10 @@ const hash = createHash("sha256")
   .update(readFileSync(join(folder, latest.tag + ".sql")))
   .digest("hex");
 const request = {
-  action: "install",
-  target: { id: "example", confirmation: "a".repeat(64), settings: { token: "PRIVATE" } },
+  action: "preflight",
+  target: { id: "example", operation: "disable" },
 };
-const accepted = { outcome: "queued", jobId: "58eb3800-957d-4cbb-8413-6c8c76379855" };
+const accepted = { outcome: "admitted", claims: [] };
 const invalid = { outcome: "refused", reason: "invalid" };
 const unavailable = { outcome: "refused", reason: "unavailable" };
 const input = JSON.stringify(request);
@@ -95,8 +95,10 @@ it("confirms reconcile only after the live reload succeeds", async () => {
     action: "reconcile",
     target: { id: "example", transactionId: `txn1_${"a".repeat(24)}`, deltas: [] },
   });
+  const jobId = "58eb3800-957d-4cbb-8413-6c8c76379855";
+  calls.admit.mockResolvedValue({ outcome: "queued", jobId });
   calls.wait.mockRejectedValueOnce(Error("unconfirmed"));
   await expect(send(input)).rejects.toThrow("unconfirmed");
-  expect(calls.wait).toHaveBeenCalledExactlyOnceWith(accepted.jobId);
+  expect(calls.wait).toHaveBeenCalledExactlyOnceWith(jobId);
   expect(await send(input)).toEqual({ outcome: "reconciled" });
 });

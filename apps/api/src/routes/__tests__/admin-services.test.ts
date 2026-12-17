@@ -4,7 +4,6 @@ import type { FastifyInstance } from "fastify";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeBackupTarget } from "../../__tests__/support/fake-backup-target";
 import { ActiveMaintenanceConflict } from "../../services/active-maintenance-conflict";
-import { applyTrustedConfiguration } from "../../services/trusted-config-operations";
 import { callArg } from "../../test/mock-calls";
 import { createAdminTestApp, installAdminRouteMocks } from "./admin-test-helpers.js";
 import { serviceDataFixture, serviceSelectionFixture } from "./helpers/service-admin-fixtures";
@@ -224,9 +223,6 @@ const mockMergeServiceConfig = vi.fn().mockResolvedValue(undefined);
 vi.mock("../../services/service-config-writer.js", () => ({
   mergeServiceConfig: (...args: unknown[]) => mockMergeServiceConfig(...args),
 }));
-vi.mock("../../services/trusted-config-operations.js", () => ({
-  applyTrustedConfiguration: vi.fn().mockResolvedValue({ revisionId: "revision_1" }),
-}));
 
 // @openmapx/core/server — getProvidedCapabilityNames + serviceConfigEnvPrefix
 vi.mock("@openmapx/core/server", async (original) => ({
@@ -343,9 +339,6 @@ afterEach(async () => {
   vi.clearAllMocks();
   mockRegistryGet.mockReset();
   mockRegistryGet.mockReturnValue(null);
-  vi.mocked(applyTrustedConfiguration)
-    .mockReset()
-    .mockResolvedValue({ jobId: "job-secret", revisionId: `cfg1_${"a".repeat(43)}` } as never);
 });
 
 describe("GET /admin/services", () => {
@@ -1523,7 +1516,6 @@ describe("host service deployment", () => {
     const response = await app.inject({ ...route, headers, payload: { selectedRoots: ["motis"] } });
     expect(app.hasRoute(route)).toBe(false);
     expect(response.statusCode).toBe(404);
-    expect(applyTrustedConfiguration).not.toHaveBeenCalled();
     expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
     expect(mockWriteAuditLog).not.toHaveBeenCalled();
   });

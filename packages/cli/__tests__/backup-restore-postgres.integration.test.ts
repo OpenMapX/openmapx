@@ -1154,7 +1154,7 @@ VALUES ('${DELETED_USER_ID}', 'Mixed Restore User', '${DELETED_EMAIL}', true, no
 INSERT INTO admin_job (payload, type, status, finished_at)
 VALUES
   ('{"label":"job-queued"}', 'system.update', 'queued', NULL),
-  ('{"label":"job-running"}', 'service.apply', 'running', NULL),
+  ('{"label":"job-running"}', 'data.operation.run', 'running', NULL),
   ('{"label":"job-cancel-pending"}', 'backup.copy.run', 'cancel_pending', NULL),
   ('{"label":"job-succeeded"}', 'system.update', 'succeeded', now()),
   ('{"label":"job-failed"}', 'system.update', 'failed', now()),

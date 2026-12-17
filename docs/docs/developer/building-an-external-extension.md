@@ -268,6 +268,8 @@ The engine scaffold includes `service/service.json`. Supply a publicly pullable 
 
 ### Extension settings (`config`)
 
+Keep each key’s `generated` flag and ownership stable across releases. Adding a service or platform capability to an integration-only key moves it from Admin to the host, even if an integration still receives it. Removing the last host target has the opposite effect. Both changes require a new key, as does switching generation on or off. If you need the old value, read both keys in a transition release. See [Extension compatibility](./extension-compatibility.md).
+
 Declare `config[]` in `extension.source.json`. Keys are lowerCamel, at most 64 characters, and target component fields or a supported platform capability:
 
 ```json

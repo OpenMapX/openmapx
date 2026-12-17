@@ -1,20 +1,18 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { HOST_EXTENSION_REQUEST_BYTES } from "@openmapx/core/api-contracts";
-import { opsOperationSchema } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { withLocalDeadline } from "../src/lib/execution-deadline";
 import {
-  changeHostExtension,
   HostExtensionError,
-  installHostExtension,
   previewHostExtension,
   reconcileRestoredExtensions,
-  updateHostExtension,
+  sendHostExtension,
 } from "../src/lib/extension-host";
 
 const mocks = vi.hoisted(() => ({
+  record: vi.fn(),
   records: vi.fn(),
   values: vi.fn(),
   inspect: vi.fn(),
@@ -59,6 +57,7 @@ vi.mock("@openmapx/core/server", async (original) => {
     ...actual,
     services: {
       ...actual.services,
+      readExtensionRecord: mocks.record,
       stableExtensionRecords: mocks.records,
       readExtensionValues: mocks.values,
       currentConfigurationGeneration: mocks.current,
@@ -70,15 +69,19 @@ vi.mock("@openmapx/core/server", async (original) => {
     },
   };
 });
-const jobId = "28a72fd3-d742-499e-9478-dcc24cd390d5";
-const accepted = JSON.stringify({ outcome: "queued", jobId });
 const id = "example";
 const token = "private-value";
-const target = { id, confirmation: "a".repeat(64), settings: { token } };
+const accepted = JSON.stringify({ outcome: "reconciled" });
+const target = {
+  id,
+  transactionId: "txn1_" + "a".repeat(24),
+  deltas: [{ key: "token", value: token }],
+};
+const reconcile = () => sendHostExtension({ action: "reconcile", target });
 const api = {
   serviceId: "api",
   containerId: "c".repeat(64),
-  imageId: "sha256:" + "e".repeat(64),
+  imageId: `sha256:${"e".repeat(64)}`,
   revisionId: "previous",
 };
 const preview = {
@@ -96,7 +99,7 @@ const preview = {
   changes: null,
   warnings: [],
   problems: [],
-  confirmation: target.confirmation,
+  confirmation: "a".repeat(64),
 };
 beforeEach(() => {
   vi.resetAllMocks();
@@ -111,8 +114,56 @@ beforeEach(() => {
   mocks.run.mockResolvedValue({ stdout: accepted, exitCode: 0 });
 });
 describe("operator admission through the installed API", () => {
+  it.each([
+    ["generated on", false, true, "service", "service"],
+    ["generated off", true, false, "service", "service"],
+    ["to host", false, false, "integration", "service"],
+    ["to Admin", false, false, "service", "integration"],
+    ["rotated Admin secret", false, true, "integration", "mixed"],
+    ["unset Admin secret", false, true, "integration", "mixed"],
+  ] as const)(
+    "refuses %s before inspecting or starting any component",
+    async (history, was, now, from, to) => {
+      const build = (generated: boolean, owner: string) => ({
+        ...preview.extension,
+        platform: "1.0",
+        services: [{ repo: "https://github.com/example/server.git", service: "server" }],
+        integrations: [
+          { id: "demo", artifact: "https://example.test/demo.tar.gz", sha256: "c".repeat(64) },
+        ],
+        config: [
+          {
+            key: "token",
+            secret: true,
+            generated,
+            targets: [
+              ...(owner !== "integration" ? [{ component: "service:server", key: "TOKEN" }] : []),
+              ...(owner !== "service" ? [{ component: "integration:demo", key: "token" }] : []),
+            ],
+          },
+        ],
+      });
+      mocks.record.mockReturnValue({ next: { state: "enabled", manifest: build(was, from) } });
+      mocks.run.mockResolvedValueOnce({
+        exitCode: 0,
+        stdout: JSON.stringify({
+          outcome: "resolved",
+          sourceTrust: "community",
+          installedVersion: "1.0.0",
+          manifest: build(now, to),
+        }),
+      });
+      await expect(previewHostExtension({ id })).rejects.toThrow(
+        /introduce a new key.*read both keys in a transition release/,
+      );
+      expect(mocks.run, history).toHaveBeenCalledTimes(1);
+      expect(mocks.repository).not.toHaveBeenCalled();
+      expect(mocks.inspect).not.toHaveBeenCalled();
+    },
+  );
+
   it("uses a single fixed command by full container ID; only stdin carries settings", async () => {
-    await expect(installHostExtension(target)).resolves.toEqual({ jobId });
+    await expect(reconcile()).resolves.toEqual({ outcome: "reconciled" });
     expect(mocks.run).toHaveBeenCalledExactlyOnceWith(
       "docker",
       [
@@ -130,7 +181,7 @@ describe("operator admission through the installed API", () => {
       expect.objectContaining({
         extendEnv: false,
         env: { PATH: "safe" },
-        input: JSON.stringify({ action: "install", target }),
+        input: JSON.stringify({ action: "reconcile", target }),
         stderr: "ignore",
         reject: false,
         timeout: 180000,
@@ -154,8 +205,6 @@ describe("operator admission through the installed API", () => {
     ]);
     expect(mocks.audit).toHaveBeenCalledBefore(mocks.run);
     expect(JSON.stringify(mocks.audit.mock.calls)).not.toContain(token);
-    expect(JSON.stringify(mocks.audit.mock.calls)).not.toContain(target.confirmation);
-    expect(JSON.stringify(mocks.audit.mock.calls)).toContain(jobId);
   });
   it.each([false, true])(
     "recomputes the reviewed digest from a local archive (changed %s)",
@@ -220,13 +269,7 @@ describe("operator admission through the installed API", () => {
         }),
       });
       mocks.repository.mockResolvedValueOnce({ valid: false });
-      const admitted = opsOperationSchema.safeParse({
-        kind: "serviceRepository.inspect",
-        url: repo,
-        serviceIds: ["demo"],
-        ref,
-      }).success;
-      expect(admitted).toBe(ref !== "_release");
+      const admitted = ref !== "_release";
       await expect(previewHostExtension({ id })).rejects.toThrow();
       expect(mocks.repository).toHaveBeenCalledTimes(admitted ? 1 : 0);
       expect(mocks.run).toHaveBeenCalledOnce();
@@ -353,10 +396,10 @@ describe("operator admission through the installed API", () => {
     },
   );
 
-  it("allows a checked development image and sends an update", async () => {
+  it("allows a checked development image and sends a reconcile request", async () => {
     mocks.pin.mockReturnValue({ imageReference: null });
-    await expect(updateHostExtension(target)).resolves.toEqual({ jobId });
-    expect(JSON.parse(mocks.run.mock.calls[0]?.[2].input)).toEqual({ action: "update", target });
+    await expect(reconcile()).resolves.toEqual({ outcome: "reconciled" });
+    expect(JSON.parse(mocks.run.mock.calls[0]?.[2].input)).toEqual({ action: "reconcile", target });
   });
   it.each([
     ["in the agent", () => mocks.agent.mockReturnValue(true)],
@@ -377,7 +420,7 @@ describe("operator admission through the installed API", () => {
     ["wrong release", () => mocks.pin.mockReturnValue({ imageReference: "elsewhere" })],
     [
       "wrong image",
-      () => mocks.list.mockResolvedValue([{ ...api, imageId: "sha256:" + "f".repeat(64) }]),
+      () => mocks.list.mockResolvedValue([{ ...api, imageId: `sha256:${"f".repeat(64)}` }]),
     ],
     [
       "unhealthy",
@@ -393,31 +436,25 @@ describe("operator admission through the installed API", () => {
     ],
   ] as const)("sends nothing with %s", async (_, arrange) => {
     arrange();
-    const result = await installHostExtension(target).catch((err: unknown) => err);
+    const result = await reconcile().catch((err: unknown) => err);
     expect(result).toBeInstanceOf(HostExtensionError);
     expect(String(result)).not.toContain(token);
     expect(mocks.run).not.toHaveBeenCalled();
   });
   it("requires a complete and bounded request before Docker", async () => {
-    await expect(updateHostExtension({ ...target, confirmation: "" })).rejects.toBeInstanceOf(
-      HostExtensionError,
-    );
-    await expect(
-      updateHostExtension({
-        ...target,
-        settings: Object.fromEntries(
-          Array.from({ length: HOST_EXTENSION_REQUEST_BYTES / 16_384 }, (_, i) => [
-            String(i),
-            "x".repeat(16_384),
-          ]),
-        ),
-      }),
-    ).rejects.toBeInstanceOf(HostExtensionError);
+    for (const invalid of [
+      { ...target, transactionId: "" },
+      { ...target, deltas: [{ key: "token", value: "x".repeat(8193) }] },
+    ]) {
+      await expect(
+        sendHostExtension({ action: "reconcile", target: invalid }),
+      ).rejects.toBeInstanceOf(HostExtensionError);
+    }
     expect(mocks.list).not.toHaveBeenCalled();
     expect(mocks.run).not.toHaveBeenCalled();
   });
   it.each([
-    accepted + "\n" + accepted,
+    `${accepted}\n${accepted}`,
     token,
     JSON.stringify({ outcome: "queued", jobId: token }),
     JSON.stringify({ outcome: "refused", reason: "invalid", message: token }),
@@ -427,27 +464,25 @@ describe("operator admission through the installed API", () => {
     "treats a malformed or mismatched response as ambiguous without retrying ($#)",
     async (stdout) => {
       mocks.run.mockResolvedValue({ exitCode: 0, stdout });
-      const result = await installHostExtension(target).catch((err: unknown) => err);
+      const result = await reconcile().catch((err: unknown) => err);
       expect(result).toBeInstanceOf(HostExtensionError);
-      expect(String(result)).toMatch(/Activity/);
+      expect(String(result)).toMatch(/Recover/);
       expect(String(result)).not.toContain(token);
       expect(mocks.run).toHaveBeenCalledTimes(1);
     },
   );
-  it("does not mistake a queue acceptance for a review", async () => {
+  it("does not mistake reconciliation for a review", async () => {
     await expect(previewHostExtension({ id })).rejects.toBeInstanceOf(HostExtensionError);
   });
   it("deducts a shutdown margin from a shorter inherited deadline", async () => {
     const start = Date.now();
-    await withLocalDeadline(30_000, () => installHostExtension(target));
+    await withLocalDeadline(30_000, () => reconcile());
     const deadline = Number(mocks.run.mock.calls[0]?.[1][3].split("=")[1]);
     expect(deadline).toBeGreaterThanOrEqual(start + 24_900);
     expect(deadline).toBeLessThanOrEqual(Date.now() + 25_100);
   });
   it("does not submit or start a host audit when no execution time remains", async () => {
-    await expect(withLocalDeadline(4_000, () => installHostExtension(target))).rejects.toThrow(
-      /Nothing was sent/,
-    );
+    await expect(withLocalDeadline(4_000, () => reconcile())).rejects.toThrow(/Nothing was sent/);
     expect(mocks.run).not.toHaveBeenCalled();
     expect(mocks.audit).not.toHaveBeenCalled();
   });
@@ -476,34 +511,25 @@ describe("operator admission through the installed API", () => {
         aborted = options.cancelSignal?.aborted === true;
         return { exitCode: 0, stdout: accepted };
       });
-      await expect(installHostExtension(target)).rejects.toThrow(/Activity/);
+      await expect(reconcile()).rejects.toThrow(/Recover/);
       expect(aborted).toBe(true);
       expect(stillHandling).toBe(true);
       expect(counts()).toEqual(originalCounts);
       expect(mocks.run).toHaveBeenCalledTimes(1);
       expect(mocks.audit).toHaveBeenLastCalledWith(expect.any(String), {
-        action: "extension.install",
+        action: "extension.reconcile",
         phase: "unconfirmed",
       });
     },
   );
-  it("distinguishes removing an installed extension from purging retained data", async () => {
-    mocks.run.mockResolvedValue({
-      exitCode: 0,
-      stdout: JSON.stringify({ outcome: "refused", reason: "already-installed" }),
-    });
-    await expect(changeHostExtension({ action: "purge", target: { id } })).rejects.toThrow(
-      /ext remove/,
-    );
-  });
   it("explains refusals using local messages", async () => {
     mocks.run.mockResolvedValue({
       exitCode: 0,
       stdout: JSON.stringify({ outcome: "refused", reason: "revoked" }),
     });
-    await expect(updateHostExtension(target)).rejects.toThrow(/advisory|withdrawn/);
+    await expect(reconcile()).rejects.toThrow(/advisory|withdrawn/);
     expect(mocks.audit).toHaveBeenLastCalledWith(expect.any(String), {
-      action: "extension.update",
+      action: "extension.reconcile",
       phase: "refused",
       reason: "revoked",
     });
@@ -513,32 +539,16 @@ describe("operator admission through the installed API", () => {
       .mockRejectedValueOnce(Error(token))
       .mockResolvedValueOnce({ exitCode: 1, stdout: accepted });
     for (let i = 0; i < 2; i++) {
-      const err = await installHostExtension(target).catch((e: unknown) => e);
-      expect(String(err)).toMatch(/Activity/);
+      const err = await reconcile().catch((e: unknown) => e);
+      expect(String(err)).toMatch(/Recover/);
       expect(String(err)).not.toContain(token);
     }
     expect(mocks.run).toHaveBeenCalledTimes(2);
     expect(mocks.audit).toHaveBeenLastCalledWith(expect.any(String), {
-      action: "extension.install",
+      action: "extension.reconcile",
       phase: "unconfirmed",
     });
   });
-  it("preserves the job id if only the final audit write fails", async () => {
-    mocks.audit
-      .mockImplementationOnce(() => {})
-      .mockImplementationOnce(() => {
-        throw Error(token);
-      });
-    await expect(installHostExtension(target)).resolves.toEqual({ jobId });
-    expect(mocks.run).toHaveBeenCalledTimes(1);
-  });
-});
-
-it("sends the explicit choice to the fixed executor without flags or URLs", async () => {
-  const request = { action: "remove", target: { id, data: "keep" } } as const;
-  await expect(changeHostExtension(request)).resolves.toEqual({ jobId });
-  expect(JSON.parse(mocks.run.mock.calls[0]?.[2].input)).toEqual(request);
-  expect(JSON.stringify(mocks.audit.mock.calls)).toContain("extension.remove");
 });
 
 it("restores only recorded extensions through the healthy installed API and keeps deltas off argv and audit", async () => {

@@ -9,7 +9,7 @@ import { expect, it } from "vitest";
 import { openOpsJobJournal } from "./journal";
 import { buildOpsAgentServer } from "./server";
 
-it("admits a network removal without a lease", async () => {
+it("admits a log reader without a lease", async () => {
   const root = mkdtempSync(join(tmpdir(), "omx-lease-admission-"));
   mkdirSync(join(root, "data"), { mode: 0o700 });
   await control.provisionControlDirectories(root);
@@ -28,14 +28,14 @@ it("admits a network removal without a lease", async () => {
     controlInstallation: installation,
     journal: await openOpsJobJournal(coreServices.agentStatePaths(root).journal),
     tokens: { api: token, "data-manager": "b".repeat(32) },
-    resourcePolicy: { allowGlobal: () => true },
+    resourcePolicy: { allowService: () => true },
     leaseStore,
     dispatch: async (operation) => {
       heldWhileRunning.set(
         operation.kind,
         [...new Set(leaseStore.list().flatMap((lease) => lease.targets))].sort(),
       );
-      return { removed: [], inUse: [] };
+      return { lines: 1, truncated: false };
     },
   });
   const submit = (operation: Record<string, unknown>) => {
@@ -59,10 +59,15 @@ it("admits a network removal without a lease", async () => {
     });
   };
   try {
-    const removed = await submit({ kind: "extensionNetworks.remove", extensionId: "maps" });
+    const removed = await submit({
+      kind: "service.logs.follow",
+      serviceId: "maps",
+      tail: 1,
+      maxDurationSeconds: 60,
+    });
     expect(removed.statusCode, removed.body).toBe(202);
-    await expect.poll(() => heldWhileRunning.has("extensionNetworks.remove")).toBe(true);
-    expect(heldWhileRunning.get("extensionNetworks.remove")).toEqual([]);
+    await expect.poll(() => heldWhileRunning.has("service.logs.follow")).toBe(true);
+    expect(heldWhileRunning.get("service.logs.follow")).toEqual([]);
     await expect.poll(() => leaseStore.list()).toEqual([]);
   } finally {
     await app.close();

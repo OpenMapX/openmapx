@@ -5,7 +5,6 @@ import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import { artifactPublicationResultSchema } from "../ops/artifact-transfer";
-import type { PreparedConfigurationRecord } from "../ops/configuration-preparation";
 import {
   configurationGenerationRevisionSchema,
   type OpsOperationKind,
@@ -22,7 +21,6 @@ import {
   opsExecutionBudget,
   opsExecutionMaximumMs,
   type RetainedParentExecution,
-  retainedParentExecutionSchema,
 } from "../ops/execution-identity";
 import {
   canonicalJson,
@@ -30,13 +28,12 @@ import {
   opsOperationFingerprint,
 } from "../ops/fingerprint";
 import { dataWorkflowReceiptSchema } from "../ops/job-evidence";
-import { hostServiceUpdateOperationSchema } from "../ops/service-operation-records";
+import {
+  hostServiceStartOperationSchema,
+  hostServiceUpdateOperationSchema,
+} from "../ops/service-operation-records";
 import { verifiedParentOrigins, verifiedParents } from "../ops/verified-parent-internal";
 import { OPS_JOB_JOURNAL_FILE, OPS_JOB_JOURNAL_VERSION } from "../services/agent-state";
-import {
-  type OriginalConfigurationGenerationNonCommit,
-  originalConfigurationGenerationNonCommitSource,
-} from "../services/configuration-generation";
 import {
   type DataControlDelegation,
   dataControlDelegationSchema,
@@ -280,11 +277,15 @@ function requestedAdmission(
       controlDigest(command) !== execution.operationFingerprint
     )
       throw Error("Expected a host data command");
-  } else if (input.kind === "service.update") {
+  } else if (input.kind === "service.update" || input.kind === "service.start") {
     // The host operator's own `openmapx services update`: no operation of the
     // agent's protocol, so never an execution of the agent, a child it starts,
     // or anything another execution delegates.
-    const update = hostServiceUpdateOperationSchema.safeParse(input.operation);
+    const update = (
+      input.kind === "service.start"
+        ? hostServiceStartOperationSchema
+        : hostServiceUpdateOperationSchema
+    ).safeParse(input.operation);
     if (
       installation.role !== "host-cli" ||
       state.fixedChildId ||
@@ -645,60 +646,6 @@ export function settleExecution(
     recordSettlement(progress, payload, { replaceUnknown: true }),
   );
 }
-/** Fixed writer producer only. A DTO, caller error or parsed result cannot
- * substitute for the actual completed native writer observation. */
-export async function retainConfigurationGenerationNonCommit(
-  handle: ExecutionHandle,
-  observation: OriginalConfigurationGenerationNonCommit,
-): Promise<void> {
-  const actual = originalConfigurationGenerationNonCommitSource(observation),
-    operation = opsOperationSchema.parse(handle.operation);
-  if (
-    handle.installation.fixedChildId ||
-    handle.installation.installation.role !== "ops-agent" ||
-    !["stack.render", "serviceSelection.apply"].includes(handle.kind) ||
-    !("revisionId" in operation) ||
-    !("expectedCurrentRevisionId" in operation) ||
-    handle.execution.operationKey !== actual.operationKey ||
-    operation.revisionId !== actual.revisionId ||
-    operation.expectedCurrentRevisionId !== actual.expectedCurrentRevisionId
-  )
-    throw Error("Original writer/execution noncommit binding required");
-  const receipt = effectObservationSchema.parse({
-    kind: "configuration-generation-not-committed",
-    revisionId: actual.revisionId,
-    expectedCurrentRevisionId: actual.expectedCurrentRevisionId,
-    result: actual.result,
-  });
-  const payload: ExecutionSettlement = {
-    identity: handle.execution,
-    outcome: "contained",
-    publication: "not_started",
-    terminalReceiptDigest: controlDigest(receipt),
-    receipt,
-  };
-  await updateProgress(handle, (progress) => {
-    if (progress.settlement && canonicalJson(progress.settlement) !== canonicalJson(payload))
-      throw Error("Original writer noncommit source changed");
-    recordSettlement(progress, payload, { replaceUnknown: false });
-  });
-}
-/** Actual private source, not a caller outcome flag. */
-export async function inspectConfigurationGenerationNonCommit(
-  installation: ControlInstallation,
-  execution: ExecutionRef,
-) {
-  const handle = await restoreAdmittedControlExecution(installation, execution),
-    effect = settlementOf(await rowOf(handle));
-  if (
-    !effect ||
-    effect.receipt.kind !== "configuration-generation-not-committed" ||
-    effect.outcome !== "contained" ||
-    effect.publication !== "not_started"
-  )
-    throw Error("Actual original generation noncommit required");
-  return effect.receipt;
-}
 /** The receipt the execution's own settlement recorded. */
 export async function executionReceipt(handle: ExecutionHandle): Promise<EffectReceipt> {
   const settlement = settlementOf(await rowOf(handle));
@@ -722,48 +669,6 @@ export async function beginControlEffect(handle: ExecutionHandle): Promise<void>
     assertOwnForward(handle, progress);
     progress.effectStartedAt = Date.now();
   });
-}
-function assertConfigurationPreEffectSource(handle: ExecutionHandle) {
-  const operation = opsOperationSchema.parse(handle.operation);
-  if (
-    handle.installation.fixedChildId ||
-    handle.installation.installation.role !== "ops-agent" ||
-    opsOperationFingerprint(operation) !== handle.execution.operationFingerprint ||
-    !(operation.kind === "service.start" && operation.serviceId !== "data-manager")
-  )
-    throw Error("Fixed managed configuration pre-effect source required");
-}
-/** Whether any reserved child was bound or sent. */
-function anyChildAttempted(progress: ExecutionProgress): boolean {
-  return progress.children.some((cell) => cell.binding !== null || cell.delegation !== null);
-}
-/** Existing not-started evidence, only after the original lifecycle is frozen
- * and every reserved child remains unissued and unbound. */
-export async function retainConfigurationPreEffectRefusal(handle: ExecutionHandle): Promise<void> {
-  assertConfigurationPreEffectSource(handle);
-  if ((await cancelControlExecution(handle)).length || anyChildAttempted(await progressOf(handle)))
-    throw Error("Issued or bound managed configuration must remain fenced");
-  await retainControlEffectReceipt(handle, {
-    outcome: "failed_without_effect",
-    publication: "not_started",
-    receipt: { kind: "not-started" },
-  });
-}
-/** The transition/restart observer consumes the actual recorded effect;
- * an error class or caller status never qualifies nonissuance. */
-export async function inspectConfigurationPreEffectRefusal(handle: ExecutionHandle): Promise<void> {
-  assertConfigurationPreEffectSource(handle);
-  const row = await rowOf(handle),
-    effect = settlementOf(row);
-  if (
-    !effect ||
-    effect.receipt.kind !== "not-started" ||
-    effect.outcome !== "failed_without_effect" ||
-    effect.publication !== "not_started"
-  )
-    throw Error("Actual unstarted managed configuration receipt required");
-  if (attemptedChildren(row.progress).length || anyChildAttempted(row.progress))
-    throw Error("Unstarted managed configuration child source changed");
 }
 /** The settlement a receipt states. The execution's owner writes it about its
  * own effect, so only the kind's own rules apply: a result that commits, a
@@ -892,71 +797,6 @@ export async function verifyControlEffectSettlement(
   const { receipt: _receipt, ...known } = settlement;
   return known;
 }
-/** Fixed read-only source check for maintenance's pre-root ordinary DM Start.
- * It reads this role's actual original admission, terminal, effect result and
- * released target tree. Candidate metadata alone proves nothing. */
-export async function verifyMaintenanceCoordinatorPrerequisite(
-  installation: ControlInstallation,
-  record: PreparedConfigurationRecord,
-): Promise<void> {
-  const local = installationState(installation),
-    fixed = record.coordinatorPrerequisite;
-  if (
-    installation.role !== "ops-agent" ||
-    local.fixedChildId ||
-    !record.maintenanceId ||
-    !fixed ||
-    fixed.operation.kind !== "service.start" ||
-    fixed.operation.serviceId !== "data-manager" ||
-    fixed.root.operationKey === record.prepareOperationKey ||
-    fixed.root.parent.operationKey !== record.parentOperationKey ||
-    fixed.root.parent.fingerprint !== record.parentFingerprint ||
-    fixed.root.parent.deadlineAt !== record.parentDeadlineAt
-  )
-    throw Error("Original maintenance coordinator prerequisite required");
-  const row = await local.rows.read(fixed.root.operationKey);
-  if (!row) throw missingRow();
-  const admitted = row.admission,
-    parent = retainedParentExecutionSchema
-      .refine((value) => value.issuer === "api")
-      .parse(admitted.parent);
-  if (
-    admitted.kind !== "service.start" ||
-    admitted.requestedDeadlineAt === undefined ||
-    admitted.execution.operationKey !== fixed.root.operationKey ||
-    admitted.requestedDeadlineAt !== fixed.root.requestedDeadlineAt ||
-    admitted.execution.deadlineAt > admitted.requestedDeadlineAt ||
-    admitted.execution.deadlineAt <= admitted.admittedAt ||
-    admitted.execution.operationFingerprint !== opsOperationFingerprint(fixed.operation) ||
-    admitted.execution.fingerprint !==
-      executionFingerprint({
-        kind: "service.start",
-        operationFingerprint: opsOperationFingerprint(fixed.operation),
-        deadlineAt: admitted.execution.deadlineAt,
-        parent,
-      }) ||
-    canonicalJson(opsOperationSchema.parse(admitted.operation)) !==
-      canonicalJson(fixed.operation) ||
-    parent.apiJobId !== record.apiJobId ||
-    parent.operationKey !== record.parentOperationKey ||
-    parent.fingerprint !== record.parentFingerprint ||
-    parent.deadlineAt !== record.parentDeadlineAt
-  )
-    throw Error("Original coordinator admission changed");
-  const handle = handleOf(local, admitted),
-    effect = settlementOf(row);
-  if (
-    !effect ||
-    effect.outcome !== "committed" ||
-    effect.publication !== "committed" ||
-    effect.receipt.kind !== "ops-result" ||
-    (parseBoundedOpsResult("service.start", effect.receipt.result) as { changed: boolean })
-      .changed !== true
-  )
-    throw Error("Conclusive successful coordinator prerequisite required");
-  await verifyLocalArtifactTargetRootRelease(handle);
-}
-
 /** The maintenance file of a `configurationMaintenance.prepare` root, by its admitted body. */
 function maintenanceFileOf(handle: ExecutionHandle): MaintenanceFile {
   const maintenanceId = uuid.parse(
@@ -1213,7 +1053,7 @@ const spawnIntentSchema = z.strictObject({
   plan: z.array(plannedChildAdmitSchema).max(64),
   reservations: z.array(controlChildReservationSchema).max(64).optional(),
   execution: executionRefSchema,
-  operation: opsOperationSchema,
+  operation: hostServiceStartOperationSchema,
   args: z.array(z.string().max(4096)).max(64),
   serviceIds: targetSchema,
   admittedAt: z.number().int().nonnegative().safe(),
@@ -1245,7 +1085,7 @@ export async function retainFixedCliSpawnIntent(
   if (handle.installation.installation.role !== "ops-agent" || handle.installation.fixedChildId)
     throw Error("Only the agent spawns fixed children");
   const id = uuid.parse(input.childKey);
-  const operation = opsOperationSchema.parse(input.operation);
+  const operation = hostServiceStartOperationSchema.parse(input.operation);
   const slot = [...handle.plan, ...handle.reservations].find(
     (p) => p.execution.executionId === input.execution.executionId && p.recipient === "fixed-cli",
   );
@@ -1258,7 +1098,7 @@ export async function retainFixedCliSpawnIntent(
     : undefined;
   if (
     !plan ||
-    opsOperationFingerprint(operation) !== input.execution.operationFingerprint ||
+    hostServiceLifecycleFingerprint(operation) !== input.execution.operationFingerprint ||
     operation.kind !== plan.kind ||
     canonicalJson(fixedCliArguments(operation)) !== canonicalJson(input.args)
   )
@@ -1280,7 +1120,9 @@ export async function retainFixedCliSpawnIntent(
     true,
   );
 }
-export function fixedCliArguments(operation: import("../ops/contract").OpsOperation): string[] {
+export function fixedCliArguments(
+  operation: import("../ops/service-operation-records").HostServiceStartOperation,
+): string[] {
   switch (operation.kind) {
     case "service.start":
       return [
@@ -1306,7 +1148,7 @@ export function readFixedCliSpawnIntent(
     controlDigest(execution) !== controlDigest(saved.execution) ||
     canonicalJson(args) !== canonicalJson(saved.args) ||
     canonicalJson(fixedCliArguments(saved.operation)) !== canonicalJson(saved.args) ||
-    opsOperationFingerprint(saved.operation) !== execution.operationFingerprint
+    hostServiceLifecycleFingerprint(saved.operation) !== execution.operationFingerprint
   )
     throw Error("Fixed CLI spawn identity/command mismatch");
   s.registeredTargets = new Set(saved.serviceIds);

@@ -7,7 +7,6 @@ import {
   ConfigurationSourceOwned,
   IntegrationConfigurationConflict,
 } from "../services/configuration-ownership-view";
-import { TrustedConfigurationApplyError } from "../services/trusted-config-outcome";
 import { createAdminRouteRegistrar } from "./admin-contract";
 
 const register = createAdminRouteRegistrar(integrationAdminOperations, {
@@ -46,9 +45,6 @@ export const registerIntegrationAdminRoute: typeof register = (app, operation, h
             .send({ code: error.code, error: error.message, ownership: error.ownership });
         if (error instanceof ConfigurationPrerequisiteFailure)
           return reply.code(409).send({ error: error.message });
-        if (error instanceof TrustedConfigurationApplyError && error.statusCode === 409) {
-          return reply.code(409).send(error.reply());
-        }
         return reply.code(500).send({ error: "Integration administration failed" });
       }
     },

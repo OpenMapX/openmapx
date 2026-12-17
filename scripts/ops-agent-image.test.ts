@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import {
   mkdirSync,
   mkdtempSync,
@@ -18,7 +18,6 @@ import {
   type OpsOperation,
   type OpsOperationKind,
   opsExecutionBudget,
-  prepareConfigurationCandidate,
   type ReceivedOpsResultFor,
   type TrustedConfigurationPayload,
 } from "@openmapx/core/ops";
@@ -267,53 +266,6 @@ describe.skipIf(process.platform !== "linux" || !IMAGE)(
       });
     }
 
-    /** The actual sealed configuration body and current source witness over agent HTTP. */
-    async function commit(root: string, agent: Agent, name: string): Promise<void> {
-      const infra = join(root, "infra", "docker");
-      const inspected = await agent.client.execute({ kind: "configuration.sources.inspect" });
-      if (inspected.execution !== "sync") throw Error("Expected a synchronous source inspection");
-      const identity = localRootIdentity("stack.render");
-      const { operationKey } = identity;
-      const before = services.currentConfigurationGeneration(infra);
-      const payload = {
-        domain: `${name}.example.test`,
-        serviceConfigs: [],
-        serviceSecrets: [],
-      };
-      const sealed = prepareConfigurationCandidate({
-        role: "api",
-        nonce: `nonce_${randomUUID().replaceAll("-", "")}`,
-        operationKey,
-        operationForRevision: (revisionId, payloadDigest) => ({
-          kind: "stack.render",
-          revisionId,
-          payloadDigest,
-          expectedCurrentRevisionId: before,
-          expectedSourceRevision: inspected.value.sourceRevision,
-          coordinatorMode: "require-running",
-        }),
-        payload,
-      });
-      let submission: PromiseSettledResult<unknown>;
-      try {
-        submission = {
-          status: "fulfilled",
-          value: await operate(agent, sealed.operation, identity, payload),
-        };
-      } catch (reason) {
-        submission = { status: "rejected", reason };
-      }
-      const consumed = { submission };
-      expect(consumed.submission.status, await agent.logs()).toBe("fulfilled");
-      const result =
-        consumed.submission.status === "fulfilled" ? consumed.submission.value : undefined;
-      expect(result, `${JSON.stringify(result)}\n${await agent.logs()}`).toMatchObject({
-        outcome: "committed",
-        revisionId: sealed.operation.revisionId,
-      });
-      expect(services.currentConfigurationGeneration(infra)).not.toBe(before);
-    }
-
     it("creates an instance directory with the CLI's init and the .env.example it embeds", async () => {
       const parent = mkdtempSync(join(tmpdir(), "openmapx-agent-init-"));
       roots.push(parent);
@@ -395,9 +347,15 @@ describe.skipIf(process.platform !== "linux" || !IMAGE)(
         expect(probe, absent).toMatchObject({ failed: 1 });
       }
 
-      // A configuration change through the admin panel's path, with the
-      // override in place of the release's file.
-      await commit(root, agent, "agent");
+      // The host commits the override. Admin can only inspect configuration sources.
+      const before = services.currentConfigurationGeneration(infra);
+      expect(await hostRender(root)).toContain("Rendered");
+      expect(services.currentConfigurationGeneration(infra)).not.toBe(before);
+      const sources = await agent.client.execute({ kind: "configuration.sources.inspect" });
+      expect(sources).toMatchObject({
+        execution: "sync",
+        value: { revisionId: services.currentConfigurationGeneration(infra) },
+      });
       expect(
         readFileSync(
           join(services.agentStatePaths(infra).directory, "traefik/dynamic/middlewares.yml"),

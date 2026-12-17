@@ -4,8 +4,6 @@ import { execa } from "execa";
 import { databaseClientExec } from "../lib/database-session";
 import { dockerCompose } from "../lib/docker";
 import { cliProcessOptions } from "../lib/execution-deadline";
-import { withHostTargets } from "../lib/host-effect";
-import { openUpdateRefusal } from "../lib/open-update-guard";
 import { log } from "../lib/output";
 import { repoPaths } from "../lib/paths";
 import { stackContainers } from "../release-helper/plan";
@@ -46,39 +44,9 @@ function ownedServices(root: string, id: string): Set<string> {
 /** Leave integrations out of the next startup and stop the verified service
  * containers without needing a working API. */
 export async function disableExtensionOffline(id: string): Promise<number> {
-  if (!isComponentId(id)) {
-    log.err(`Not an extension id: ${JSON.stringify(id)}`);
-    return 1;
-  }
+  if (!isComponentId(id)) throw Error("Invalid extension id");
   const paths = repoPaths();
-  try {
-    const recorded = ownedServices(paths.root, id);
-    return await withHostTargets(
-      {
-        kind: "extensions.disable",
-        targets: [CORE_SERVICE_ID.postgis, CORE_SERVICE_ID.api, ...recorded],
-        outcomeOf: (code) => (code === 0 ? "committed" : "contained"),
-      },
-      async () => {
-        const refusal = openUpdateRefusal(paths.infraDir, "extensions disable");
-        if (refusal) {
-          log.err(refusal);
-          return 1;
-        }
-        return disableUnderLease(id, paths, recorded);
-      },
-    );
-  } catch (error) {
-    log.err(`Offline disable could not finish: ${(error as Error).message}`);
-    return 1;
-  }
-}
-
-async function disableUnderLease(
-  id: string,
-  paths: ReturnType<typeof repoPaths>,
-  recorded: ReadonlySet<string>,
-): Promise<number> {
+  const recorded = ownedServices(paths.root, id);
   const containers = await stackContainers(paths.infraDir);
   if (containers.filter((entry) => entry.serviceId === CORE_SERVICE_ID.postgis).length !== 1) {
     log.err("Cannot verify a single PostGIS container for this installation. Check the stack.");
@@ -165,7 +133,7 @@ COMMIT;
       )
     )
       throw new Error("Cannot verify service ownership");
-    // During an update the agent can start a service before the API records
+    // During an update the host can start a service before the API records
     // it as an installed component. Cover every service confirmed by both
     // reads of the local records and protected by this lease.
     const targets = current;
@@ -188,6 +156,5 @@ COMMIT;
     if (stopping) throw error;
     return 1;
   }
-  log.ok(`Disabled ${id}; restart the api service to unload it`);
   return 0;
 }

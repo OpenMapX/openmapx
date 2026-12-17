@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { services } from "@openmapx/core/server";
 import { prepareExtensionBackup, recoverExtensionBackup } from "../commands/backup";
+import { disableExtensionOffline } from "../commands/extensions-offline";
 import { ctxFromRepo, listRunningServices, readBackupDatabaseState } from "./backup-common";
 import { requireReviewedConfirmation } from "./extension-admin";
 import {
@@ -32,13 +33,22 @@ import { applyServiceSelection, selectedRootsForEdit } from "./service-selection
 type Change = { id: string } & (
   | ({ action: "install" | "update"; confirmation: string; manifestUrl?: string } & SettingInputs)
   | { action: "enable" | "remove" | "recover" }
-  | { action: "disable"; deselect?: string[] }
+  | { action: "disable"; deselect?: string[]; offline?: boolean }
   | { action: "purge"; confirmed: boolean }
   | ({ action: "settings" } & SettingInputs)
 );
 type Review = Awaited<ReturnType<typeof reviewHostExtension>>;
 const serviceIds = (decision?: services.ExtensionDecision | null) =>
   decision?.manifest.services?.map((s) => s.service) ?? [];
+export class ExtensionChangeError extends Error {
+  constructor(
+    readonly operatorMessage: string,
+    cause?: unknown,
+  ) {
+    super(operatorMessage + (cause instanceof Error ? ` ${cause.message}` : ""), { cause });
+  }
+}
+
 function guidance(id: string, pending: Intent["pending"], error: unknown, undone = false) {
   const unknown = hostEffectUnreported(error);
   const disable =
@@ -49,14 +59,14 @@ function guidance(id: string, pending: Intent["pending"], error: unknown, undone
       ? "Review and run the change again."
       : `Run openmapx ext recover ${id}${disable ? ` or openmapx ext disable ${id}` : ""}.`;
   const backup = pending.backup?.complete ? ` Backup: ${pending.backup.name}` : "";
-  const detail = error instanceof Error ? ` ${error.message}` : "";
+  const detail = error instanceof ExtensionSelectionError ? ` ${error.message}` : "";
   const message =
     (undone ? "Extension preparation was undone." : "Extension change incomplete.") +
     detail +
     " " +
     instruction +
     backup;
-  return Object.assign(Error(message, { cause: error }), { isTerminated: unknown });
+  return Object.assign(new ExtensionChangeError(message, error), { isTerminated: unknown });
 }
 function stable(infra: string, next: services.ExtensionDecision) {
   services.writeExtensionRecord(infra, {
@@ -132,9 +142,17 @@ async function finish(
   signal: AbortSignal,
   replay: boolean,
   deselect?: string[],
+  offline = false,
 ) {
   const { id, next, pending } = record;
   const store = extensionComponents(infra, signal);
+  if (offline) {
+    if (pending.action !== "disable" || next.state !== "disabled")
+      throw Error("Expected an offline disable");
+    store.verify(next);
+    if (await disableExtensionOffline(id)) throw Error("Offline disable failed");
+    return;
+  }
   if (pending.action === "purge") {
     store.verify(next);
     const admission = await sendHostExtension({
@@ -231,7 +249,7 @@ async function begin(
   const store = extensionComponents(infra, signal);
   const registry = await loadedRegistry();
   const revisionBefore = services.currentConfigurationGeneration(infra);
-  if (!revisionBefore) throw Error("An applied configuration is required");
+  if (!revisionBefore) throw new ExtensionChangeError("An applied configuration is required");
   const selectionBefore = services.readDesiredSelection(infra);
   selectedRootsForEdit();
   applyServiceSelection(registry);
@@ -251,22 +269,25 @@ async function begin(
           prior.state === "retained" ||
           prior.manifest.version !== review.resolved.installedVersion)
     )
-      throw Error("The reviewed extension changed");
+      throw new ExtensionChangeError("The reviewed extension changed");
     requireReviewedConfirmation(review.preview, input.confirmation);
     next = reviewedDecision(review);
   } else {
     if (!prior || (prior.state === "retained") !== (action === "purge"))
-      throw Error("Extension state does not allow this operation");
+      throw new ExtensionChangeError("Extension state does not allow this operation");
     if (action === "purge" && !input.confirmed)
       throw Error("Confirm permanent removal of extension data");
-    const result = await sendHostExtension({
-      action: "preflight",
-      target: {
-        id,
-        operation: action,
-        ...(old?.pending ? { transactionId: old.pending.transactionId } : {}),
-      },
-    });
+    const result =
+      action === "disable" && input.offline
+        ? { outcome: "admitted" as const, claims: [] }
+        : await sendHostExtension({
+            action: "preflight",
+            target: {
+              id,
+              operation: action,
+              ...(old?.pending ? { transactionId: old.pending.transactionId } : {}),
+            },
+          });
     if (result.outcome !== "admitted") throw Error("Extension preflight refused");
     next = {
       ...prior,
@@ -323,7 +344,9 @@ async function begin(
           !images[consumer],
       )
     )
-      throw Error("Render the missing consumer image before changing the extension");
+      throw new ExtensionChangeError(
+        "Render the missing consumer image before changing the extension",
+      );
   }
   if (action === "purge")
     record.pending.resourcesBefore.purgeInventory = await store.purgeInventory(next);
@@ -358,7 +381,6 @@ async function begin(
         record,
         input,
         review?.inspected ?? new Map(registry.list().map((s) => [s.manifest.id, s])),
-        review?.transfers,
         review?.schemas ?? priorChildren?.schemas,
       );
     if (action === "update") await prepareExtensionBackup(record, registry, publishIntent);
@@ -371,10 +393,10 @@ async function begin(
     record.pending.phase = "published";
     services.writeExtensionRecord(infra, record);
   }
-  await finish(infra, record, signal, false);
+  await finish(infra, record, signal, false, undefined, action === "disable" && input.offline);
 }
 
-/** Library entry point. Production commands continue to enqueue the agent-backed jobs. */
+/** All host changes share the store lock with instance backups and the service leases with convergence. */
 export async function executeExtensionChange(
   input: Change,
   signal = AbortSignal.timeout(2 * 3600_000),
@@ -395,7 +417,6 @@ export async function executeExtensionChange(
     !initial?.pending && (action === "install" || action === "update")
       ? await reviewHostExtension(
           action === "install" && input.manifestUrl ? { manifestUrl: input.manifestUrl } : { id },
-          true,
         )
       : undefined;
   mkdirSync(join(infra, "backups"), { recursive: true, mode: 0o700 });
@@ -404,7 +425,7 @@ export async function executeExtensionChange(
     async () => {
       const all = services.extensionRecords(infra);
       if (all.some((r) => r.pending && r.id !== id))
-        throw Error("Recover the pending extension first");
+        throw new ExtensionChangeError("Recover the pending extension first");
       const targets = [
         ...services.RELEASE_BUILT_IN_SERVICE_IDS,
         ...(!initial?.pending ? await registeredServiceIds() : initial.pending.runningBefore),
@@ -417,15 +438,18 @@ export async function executeExtensionChange(
         if (refusal) throw Error(refusal);
         services.assertNoRestoreInProgress(infra);
         if ((await readBackupDatabaseState()).replayPending)
-          throw Error("Finish restore replay before changing extensions");
+          throw new ExtensionChangeError("Finish restore replay before changing extensions");
         const old = services.readExtensionRecord(infra, id);
         if (
           (reviewedBase && base() !== reviewedBase) ||
           services.fingerprintJson(initial) !== services.fingerprintJson(old)
         )
-          throw Error("Review the extension again");
+          throw new ExtensionChangeError("Review the extension again");
         services.sweepExtensionValues(infra, id);
         const pending = old?.pending;
+        const offline = action === "disable" && input.offline;
+        if (offline && input.deselect?.length)
+          throw new ExtensionSelectionError("Deselect blocking roots online.");
         const deselect = action === "disable" ? input.deselect : undefined;
         if (
           deselect?.length &&
@@ -447,11 +471,11 @@ export async function executeExtensionChange(
             pending.phase !== "published" ||
             !["install", "update", "enable"].includes(pending.action))
         )
-          throw Error("Recover the pending extension first");
+          throw new ExtensionChangeError("Recover the pending extension first");
         try {
           if (replay) {
             if (pending.phase === "published")
-              return await finish(infra, { ...old, pending }, signal, true, deselect);
+              return await finish(infra, { ...old, pending }, signal, true, deselect, offline);
             await undo(infra, { ...old, pending }, signal);
             throw guidance(id, pending, undefined, true);
           }
