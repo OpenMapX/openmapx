@@ -262,7 +262,7 @@ describe("end-to-end: built-in manifests render to a valid compose", () => {
     expect(result.composeYaml).not.toContain("./data/osrm/osm-pbf:/data");
   });
 
-  it("renders TileServer with MBTiles and fonts while styles stay in the web app", async () => {
+  it("renders TileServer with regional MBTiles, world PMTiles and local fonts", async () => {
     const registry = new ServiceRegistry({ rootDir: repoRoot });
     await registry.load();
 
@@ -292,15 +292,17 @@ describe("end-to-end: built-in manifests render to a valid compose", () => {
     );
     expect(result.composeYaml).toContain("./data/tileserver/tile-mbtiles:/data/mbtiles:ro");
     expect(result.composeYaml).toContain("./data/tileserver/tile-fonts:/data/fonts:ro");
+    expect(result.composeYaml).toContain("./data/openfreemap/live:/data/world:ro");
     expect(result.composeYaml).not.toContain("tile-styles");
     // Hosted-basemap builds have no tiles.mbtiles: TileServer serves whichever archive exists.
     expect(result.composeYaml).toContain("--ignore-missing-files");
     const config = JSON.parse(
       readFileSync(join(repoRoot, "services/tileserver/config/config.json"), "utf8"),
-    ) as { data: Record<string, { mbtiles: string }> };
+    ) as { data: Record<string, { mbtiles: string } | { pmtiles: string }> };
     expect(config.data).toEqual({
       openmapx: { mbtiles: "tiles.mbtiles" },
       street_detail: { mbtiles: "street_detail.mbtiles" },
+      world: { pmtiles: "planet.pmtiles" },
     });
   });
 
