@@ -72,7 +72,12 @@ describe("search suggestion fan-out", () => {
       coordinates: [8.03, 50.0001],
     };
     const ctx = context([
-      provider("osm", { suggestions: [restaurant], attributions: [osm], freshnessSeconds: 300 }),
+      provider("geocoding", {
+        suggestions: [],
+        autocomplete: [restaurant],
+        attributions: [osm],
+        freshnessSeconds: 300,
+      }),
       provider("overture", {
         suggestions: [second],
         attributions: [overture],
@@ -114,7 +119,7 @@ describe("search suggestion fan-out", () => {
       limit: 8,
     });
 
-    expect(result.suggestions.map((row) => row.searchMatch.kind)).toEqual([
+    expect(result.suggestions.map((row) => row.searchMatch?.kind)).toEqual([
       "authoritative_code",
       "explicit_alias",
       "generated_acronym",
@@ -161,6 +166,63 @@ describe("search suggestion fan-out", () => {
 
     expect(blocked.searchSuggestions).not.toHaveBeenCalled();
     expect(result).toEqual({ suggestions: [], attributions: [], partial: false });
+  });
+
+  it("returns ready catalog rows at one deadline even with slow providers queued", async () => {
+    vi.useFakeTimers();
+    try {
+      const slow = vi.fn<SearchSuggestionProvider["searchSuggestions"]>(
+        () => new Promise(() => {}),
+      );
+      const catalog = provider("poi-search", {
+        suggestions: [],
+        autocomplete: [{ id: "coffee", label: "Coffee", type: "category" }],
+        attributions: [],
+        freshnessSeconds: 300,
+      });
+      const ctx = context([
+        ...Array.from({ length: 6 }, (_, index) => ({
+          id: `slow-${index}`,
+          searchSuggestions: slow,
+        })),
+        catalog,
+      ]);
+      const work = createSearchSuggestionsOrchestrator(ctx).search({
+        query: "coffee",
+        lang: "en",
+        limit: 8,
+      });
+      await vi.advanceTimersByTimeAsync(1_000);
+      await expect(work).resolves.toMatchObject({
+        suggestions: [{ id: "coffee" }],
+        partial: true,
+      });
+      expect(slow).toHaveBeenCalledTimes(4);
+      for (const [, call] of slow.mock.calls) expect(call.signal.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("ranks again after a lower duplicate supplies fame, before applying the limit", async () => {
+    const ctx = context([
+      provider("geocoding", {
+        suggestions: [],
+        autocomplete: [
+          { id: "other", label: "Paris", type: "region", fame: 0.3 },
+          { id: "city", label: "Paris", type: "region" },
+          { id: "city", label: "Ville de Paris", type: "region", fame: 1 },
+        ],
+        attributions: [],
+        freshnessSeconds: 300,
+      }),
+    ]);
+    const result = await createSearchSuggestionsOrchestrator(ctx).search({
+      query: "Paris",
+      lang: "en",
+      limit: 1,
+    });
+    expect(result.suggestions).toMatchObject([{ id: "city", label: "Paris", fame: 1 }]);
   });
 
   it("aborts timed-out provider work and records timeout separately", async () => {

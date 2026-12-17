@@ -10,11 +10,9 @@ import {
   isPlaceRow,
   isSameDestination,
   MIN_SUGGESTION_TEXT_SCORE,
-  mergeAutocompleteSuggestions,
   normalizeSearchTerm,
   prominence,
   queryNamesLocation,
-  type RankedSuggestion,
   type SuggestionScoreContext,
   suggestionScore,
   textMatchScore,
@@ -29,10 +27,7 @@ export interface AutocompleteCandidates {
   recents?: readonly AutocompleteResult[];
   /** Built-in and integration categories. */
   categories?: readonly AutocompleteResult[];
-  /** Tagging-schema presets; also category rows, sharing the category quota. */
-  presets?: readonly AutocompleteResult[];
-  brands?: readonly AutocompleteResult[];
-  /** Geocoder and aggregate place suggestions, possibly overlapping. */
+  /** Ranked, conflated remote rows, including catalog shortcuts. */
   places?: readonly AutocompleteResult[];
 }
 
@@ -57,17 +52,6 @@ export const DEFAULT_AUTOCOMPLETE_ROW_LIMITS: AutocompleteRowLimits = {
 
 type QuotaKey = Exclude<keyof AutocompleteRowLimits, "total">;
 
-/** Each row's position among the rows its provider returned, in the order given. */
-function withProviderRanks(rows: readonly AutocompleteResult[]): RankedSuggestion[] {
-  const seen = new Map<string, number>();
-  return rows.map((row) => {
-    if (!row.provider) return row;
-    const providerRank = seen.get(row.provider) ?? 0;
-    seen.set(row.provider, providerRank + 1);
-    return { ...row, providerRank };
-  });
-}
-
 function quotaOf(row: AutocompleteResult): QuotaKey | undefined {
   if (row.type === "category") return "categories";
   if (row.type === "brand") return "brands";
@@ -90,18 +74,17 @@ export function rankAutocompleteRows(
   const categoryLabels = new Set(categories.map((row) => normalizeSearchTerm(row.label)));
   // A preset repeating a built-in category's name, or its singular ("Museum"
   // beside "Museums"), offers the same search twice.
-  const presets = (candidates.presets ?? []).filter((row) => {
+  const ordered = (candidates.places ?? []).filter((row) => {
+    if (row.type !== "category") return true;
     const label = normalizeSearchTerm(row.label);
     return !categoryLabels.has(label) && !categoryLabels.has(`${label}s`);
   });
-  const shortcuts = [
-    ...categories,
-    ...presets,
-    ...(candidates.brands ?? []),
-    ...(candidates.recents ?? []),
-  ].filter((row) => textMatchScore(row, context.query) >= MIN_SUGGESTION_TEXT_SCORE);
-  const places = mergeAutocompleteSuggestions(withProviderRanks(candidates.places ?? []), context);
-  const ordered = [...shortcuts, ...places].sort((a, b) => compareSearchSuggestions(a, b, context));
+  // Insert local shortcuts without reordering or conflating remote results.
+  for (const row of [...categories, ...(candidates.recents ?? [])]) {
+    if (textMatchScore(row, context.query) < MIN_SUGGESTION_TEXT_SCORE) continue;
+    const index = ordered.findIndex((other) => compareSearchSuggestions(row, other, context) < 0);
+    ordered.splice(index < 0 ? ordered.length : index, 0, row);
+  }
 
   const rows = [...(candidates.saved ?? [])];
   const used: Record<QuotaKey, number> = { categories: 0, brands: 0, recents: 0 };
@@ -364,6 +347,7 @@ export function brandSuggestionRows(
     sublabel: brand.description ?? fallbackSublabel,
     type: "brand",
     brand,
+    contributors: brand.contributors,
     brandPresence: brand.presence,
     searchMatch: shortcutMatch(brand.matchedOn, brand.matchedValue),
   }));

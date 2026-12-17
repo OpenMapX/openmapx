@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "author": "OpenMapX",
   "license": "MIT",
-  "domains": ["poi-search"],
+  "domains": ["poi-search", "search-suggestions"],
   "backend": {
     "routes": true
   },

@@ -39,8 +39,15 @@ async function get<T>(path: string, params: Record<string, string>): Promise<T> 
   return (await response.json()) as T;
 }
 
-/** The fields ranking reads; everything else would only bloat the fixtures. */
-const PLACE_FIELDS = [
+function provenance() {
+  const revision = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+  const dirty = execFileSync("git", ["status", "--porcelain"], { encoding: "utf8" }).trim() !== "";
+  return captureMetadata(api, revision, new Date(), dirty);
+}
+
+// Keep ranking evidence and shortcut identities. Omit provider receipts, photos
+// and other details the offline ranking evaluation never reads.
+const RANKING_FIELDS = new Set([
   "id",
   "ids",
   "label",
@@ -52,60 +59,29 @@ const PLACE_FIELDS = [
   "importance",
   "fame",
   "provider",
-] as const;
-
-function pick<T extends object>(item: T, fields: readonly string[]): Partial<T> {
-  return Object.fromEntries(
-    fields.filter((field) => field in item).map((field) => [field, item[field as keyof T]]),
-  ) as Partial<T>;
-}
-
-function provenance() {
-  const revision = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
-  const dirty = execFileSync("git", ["status", "--porcelain"], { encoding: "utf8" }).trim() !== "";
-  return captureMetadata(api, revision, new Date(), dirty);
-}
+  "providerRank",
+  "brandPresence",
+]);
 
 async function recordCase(evalCase: EvalCase, capture: ReturnType<typeof captureMetadata>) {
   const [lng, lat] = evalCase.center;
   const near = { lat: lat.toFixed(2), lng: lng.toFixed(2) };
   const q = evalCase.query;
-  const country = await get<{ countryCode: string | null }>(
-    "/api/integrations/geocoding/geocode/country",
-    { lat: String(Math.round(lat)), lng: String(Math.round(lng)) },
-  );
-  const [autocomplete, aggregate, brands, presets] = await Promise.all([
-    get<object[]>("/api/integrations/geocoding/autocomplete", {
+  const { suggestions, partial } = await get<{ suggestions: object[]; partial: boolean }>(
+    "/api/integrations/search-suggestions/search",
+    {
       q,
       lang: evalCase.lang,
       ...near,
       zoom: String(Math.floor(evalCase.zoom)),
-    }),
-    get<{ suggestions: object[] }>("/api/integrations/search-suggestions/search", {
-      q,
-      lang: evalCase.lang,
-      ...near,
-      limit: "8",
-    }).catch(() => ({ suggestions: [] })),
-    get<{ matches: object[] }>("/api/integrations/poi-search/brand-suggest", {
-      q,
-      kind: "brand",
-      ...(country.countryCode ? { country: country.countryCode } : {}),
-    }),
-    get<{ matches: object[] }>("/api/integrations/poi-search/preset-suggest", {
-      q,
-      lang: evalCase.lang,
-    }),
-  ]);
+      limit: "20",
+    },
+  );
+  if (partial) throw new Error(`Incomplete suggestions for ${evalCase.id}`);
   return {
     capture: { ...capture, recordedAt: new Date().toISOString() },
-    autocomplete: autocomplete.map((item) => pick(item, PLACE_FIELDS)),
-    aggregate: aggregate.suggestions.map((item) => pick(item, PLACE_FIELDS)),
-    brands: brands.matches.map((item) =>
-      pick(item, ["qid", "name", "description", "kind", "matchedOn", "matchedValue", "presence"]),
-    ),
-    presets: presets.matches.map((item) =>
-      pick(item, ["id", "name", "tags", "matchedOn", "matchedValue"]),
+    suggestions: suggestions.map((row) =>
+      Object.fromEntries(Object.entries(row).filter(([field]) => RANKING_FIELDS.has(field))),
     ),
   };
 }
@@ -141,9 +117,7 @@ async function main() {
       join(FIXTURE_DIR, `${evalCase.id}.json`),
       `${JSON.stringify(recorded, null, 1)}\n`,
     );
-    console.log(
-      `${evalCase.id}: ${recorded.autocomplete.length} geocoder, ${recorded.aggregate.length} aggregate, ${recorded.brands.length} chains, ${recorded.presets.length} presets`,
-    );
+    console.log(`${evalCase.id}: ${recorded.suggestions.length} suggestions`);
   }
   // Written as the repository formats JSON, so a re-record passes `biome check`.
   execFileSync("pnpm", ["exec", "biome", "format", "--write", FIXTURE_DIR], { stdio: "ignore" });

@@ -13,6 +13,7 @@ export {
 export {
   compareSearchSuggestions,
   editDistance,
+  hasSpecialistSearchPrefix,
   isRailwayStationCategory,
   isUppercaseAcronymIntent,
   localityScore,

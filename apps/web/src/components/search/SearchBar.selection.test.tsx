@@ -1,4 +1,5 @@
 import {
+  brandSuggestionRows,
   PANEL,
   useCategorySearchStore,
   useDataSourceStore,
@@ -74,15 +75,12 @@ const HAMBURG_HBF: TransitStop = {
 type Answers = Partial<Record<string, unknown>>;
 
 const EMPTY_ANSWERS: Record<string, unknown> = {
-  "/api/integrations/geocoding/autocomplete": [],
   "/api/integrations/geocoding/geocode": [],
   "/api/integrations/search-suggestions/search": {
     suggestions: [],
     attributions: [],
     partial: false,
   },
-  "/api/integrations/poi-search/preset-suggest": { matches: [] },
-  "/api/integrations/poi-search/brand-suggest": { matches: [] },
   "/api/integrations/poi-search/chip-translations": {},
   "/api/integrations/data-source": { sources: [] },
   "/api/integrations/transit/stops": [],
@@ -236,15 +234,17 @@ const CASES: SelectionCase[] = [
   {
     branch: "transit_stop",
     answers: {
-      "/api/integrations/geocoding/autocomplete": [
-        {
-          id: HAMBURG_HBF.id,
-          label: HAMBURG_HBF.name,
-          coordinates: [HAMBURG_HBF.lng, HAMBURG_HBF.lat],
-          type: "transit_stop",
-          transitStop: HAMBURG_HBF,
-        },
-      ],
+      "/api/integrations/search-suggestions/search": {
+        suggestions: [
+          {
+            id: HAMBURG_HBF.id,
+            label: HAMBURG_HBF.name,
+            coordinates: [HAMBURG_HBF.lng, HAMBURG_HBF.lat],
+            type: "transit_stop",
+            transitStop: HAMBURG_HBF,
+          },
+        ],
+      },
     },
     typed: "Hamburg Hbf",
     row: /^Hamburg Hbf/,
@@ -265,17 +265,20 @@ const CASES: SelectionCase[] = [
   {
     branch: "brand",
     answers: {
-      "/api/integrations/poi-search/brand-suggest": {
-        matches: [
-          {
-            qid: "Q37158",
-            name: "Starbucks",
-            kind: ["brand"],
-            matchedOn: "name",
-            matchedValue: "Starbucks",
-            presence: "here",
-          },
-        ],
+      "/api/integrations/search-suggestions/search": {
+        suggestions: brandSuggestionRows(
+          [
+            {
+              qid: "Q37158",
+              name: "Starbucks",
+              kind: ["brand"],
+              matchedOn: "name",
+              matchedValue: "Starbucks",
+              presence: "here",
+            },
+          ],
+          "",
+        ),
       },
     },
     typed: "Starbu",
@@ -334,16 +337,18 @@ const CASES: SelectionCase[] = [
   {
     branch: "region",
     answers: {
-      "/api/integrations/geocoding/autocomplete": [
-        {
-          id: "osm:relation/62782",
-          label: "Hamburg",
-          sublabel: "Germany",
-          coordinates: [10.0, 53.55],
-          type: "region",
-          rawCategory: "place/city",
-        },
-      ],
+      "/api/integrations/search-suggestions/search": {
+        suggestions: [
+          {
+            id: "osm:relation/62782",
+            label: "Hamburg",
+            sublabel: "Germany",
+            coordinates: [10.0, 53.55],
+            type: "region",
+            rawCategory: "place/city",
+          },
+        ],
+      },
     },
     typed: "Hambur",
     row: /^Hamburg/,
@@ -363,16 +368,18 @@ const CASES: SelectionCase[] = [
   {
     branch: "a geocoded station",
     answers: {
-      "/api/integrations/geocoding/autocomplete": [
-        {
-          id: "osm:node/1",
-          label: "Hamburg Hbf",
-          sublabel: "Hamburg, Germany",
-          coordinates: [10.0069, 53.5528],
-          type: "poi",
-          rawCategory: "railway/station",
-        },
-      ],
+      "/api/integrations/search-suggestions/search": {
+        suggestions: [
+          {
+            id: "osm:node/1",
+            label: "Hamburg Hbf",
+            sublabel: "Hamburg, Germany",
+            coordinates: [10.0069, 53.5528],
+            type: "poi",
+            rawCategory: "railway/station",
+          },
+        ],
+      },
       "/api/integrations/transit/stops": [HAMBURG_HBF],
     },
     typed: "Hamburg Hbf",
@@ -438,7 +445,9 @@ describe("choosing a search suggestion", () => {
     fireEvent.change(input, { target: { value: "Hamburg" } });
     const lookups = () => requests.mock.calls.filter(([url]) => String(url).includes(geocode));
     await waitFor(() =>
-      expect(requests.mock.calls.some(([url]) => String(url).includes("/autocomplete"))).toBe(true),
+      expect(
+        requests.mock.calls.some(([url]) => String(url).includes("/search-suggestions/search")),
+      ).toBe(true),
     );
     expect(lookups()).toHaveLength(0);
     fireEvent.submit(input.closest("form") as HTMLFormElement);

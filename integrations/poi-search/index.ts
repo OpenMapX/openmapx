@@ -4,6 +4,7 @@ import {
   type BrandKind,
   type BrandSummary,
   bboxCacheKey,
+  brandSuggestionRows,
   fetchCommonsMetadata,
   isDisplayablePhoto,
   normalizeFilter,
@@ -11,6 +12,7 @@ import {
   OverpassTimeoutError,
   OverpassUnavailableError,
   type PlacePhoto,
+  presetSuggestionRows,
   validateOverpassFilter,
 } from "@openmapx/core";
 import { currentOpeningHoursInfo } from "@openmapx/core/server";
@@ -260,6 +262,44 @@ export function setup(ctx: HostIntegrationContext): void {
     }
   });
 
+  function presets(q: string, lang: string | undefined, limitN: number) {
+    const cacheKey = `preset-suggest:${lang ?? "en"}:${limitN}:${q.toLowerCase()}`;
+    return ctx.cache.withCache(cacheKey, 300, async () => ({
+      matches: suggestPresets(q, lang, limitN),
+    }));
+  }
+  function brands(q: string, cc: string | undefined, limitN: number, brandKind?: BrandKind) {
+    const cacheKey = `brand-suggest:v3:${cc ?? "-"}:${brandKind ?? "-"}:${limitN}:${q.trim().toLowerCase()}`;
+    return ctx.cache.withCache(cacheKey, 3600, async () => ({
+      matches: suggestBrands(q, cc, limitN, brandKind).map((brand) => captureBrand(brand)),
+    }));
+  }
+
+  ctx.registerSearchSuggestionProvider({
+    id: "poi-search-presets",
+    async searchSuggestions({ query, lang, limit }) {
+      const { matches } = await presets(query, lang, limit);
+      return {
+        suggestions: [],
+        autocomplete: presetSuggestionRows(matches, ""),
+        attributions: [],
+        freshnessSeconds: 300,
+      };
+    },
+  });
+  ctx.registerSearchSuggestionProvider({
+    id: "poi-search-brands",
+    async searchSuggestions({ query, country, limit }) {
+      const { matches } = await brands(query, country, limit, "brand");
+      return {
+        suggestions: [],
+        autocomplete: brandSuggestionRows(matches, ""),
+        attributions: [],
+        freshnessSeconds: 3600,
+      };
+    },
+  });
+
   ctx.registerRoute("GET", "/preset-suggest", async (req, reply) => {
     const { q, lang, limit } = scalarQueries(req.query) as {
       q?: string;
@@ -275,11 +315,7 @@ export function setup(ctx: HostIntegrationContext): void {
 
     const parsedLimit = limit ? Number.parseInt(limit, 10) : Number.NaN;
     const limitN = Number.isFinite(parsedLimit) ? Math.max(1, Math.min(20, parsedLimit)) : 8;
-    const cacheKey = `preset-suggest:${lang ?? "en"}:${limitN}:${q.toLowerCase()}`;
-    const result = await ctx.cache.withCache(cacheKey, 300, async () => ({
-      matches: suggestPresets(q, lang, limitN),
-    }));
-
+    const result = await presets(q, lang, limitN);
     reply.header("Cache-Control", "public, max-age=300");
     reply.send(result);
   });
@@ -310,11 +346,7 @@ export function setup(ctx: HostIntegrationContext): void {
     // Unknown roles are ignored like an unknown country, so the filter only narrows.
     const brandKind = BRAND_KINDS.find((known) => known === kind);
 
-    const cacheKey = `brand-suggest:v3:${cc ?? "-"}:${brandKind ?? "-"}:${limitN}:${q.trim().toLowerCase()}`;
-    const result = await ctx.cache.withCache(cacheKey, 3600, async () => ({
-      matches: suggestBrands(q, cc, limitN, brandKind).map((brand) => captureBrand(brand)),
-    }));
-
+    const result = await brands(q, cc, limitN, brandKind);
     reply.header("Cache-Control", "public, max-age=3600");
     reply.send(result);
   });

@@ -1,6 +1,10 @@
 import { assert, describe, expect, it } from "vitest";
 import type { AutocompleteResult } from "../../types/geocoding";
-import { queryNamesLocation, textMatchScore } from "../searchSuggestion";
+import {
+  mergeAutocompleteSuggestions,
+  queryNamesLocation,
+  textMatchScore,
+} from "../searchSuggestion";
 import { enterAction, rankAutocompleteRows } from "../suggestionRanking";
 import captured from "./fixtures/business-location-intent.json";
 
@@ -14,6 +18,17 @@ const context = {
   zoom: 15,
 };
 
+// The capture is in geocoder order. The server ranks it at the wire precision
+// before the client applies row limits and decides Enter at the actual map centre.
+function rankCapturedPlaces(view: typeof context, candidates = places) {
+  const [lng, lat] = view.proximity;
+  const ranked = mergeAutocompleteSuggestions(candidates, {
+    ...view,
+    proximity: [Number(lng.toFixed(2)), Number(lat.toFixed(2))],
+  });
+  return rankAutocompleteRows({ places: ranked }, view);
+}
+
 describe("business location evidence", () => {
   it("retains a partial street match without treating it as an exact destination", () => {
     expect(textMatchScore(rijswijk, context.query)).toBeLessThan(0.75);
@@ -25,7 +40,7 @@ describe("business location evidence", () => {
 
   it("ranks Berlin above the weak remote prefix despite Rijswijk-first retrieval", () => {
     expect(places[0]?.id).toBe("maptiler:poi.15539884");
-    const rows = rankAutocompleteRows({ places }, context);
+    const rows = rankCapturedPlaces(context);
     expect(rows).toHaveLength(places.length);
     expect(rows[0]?.id).toBe("maptiler:poi.15422100");
     expect(rows[1]?.id).toBe("maptiler:poi.15539884");
@@ -40,8 +55,9 @@ describe("business location evidence", () => {
   ])("retains complete remote city/address intent: %s", (query) => {
     const remote = { ...context, query };
     expect(queryNamesLocation(rijswijk, query)).toBe(true);
-    expect(rankAutocompleteRows({ places }, remote)[0]?.id).toBe(rijswijk.id);
-    expect(enterAction(rankAutocompleteRows({ places }, remote), remote)).toMatchObject({
+    const rows = rankCapturedPlaces(remote);
+    expect(rows[0]?.id).toBe(rijswijk.id);
+    expect(enterAction(rows, remote)).toMatchObject({
       kind: "open",
       row: { id: rijswijk.id },
     });
@@ -82,9 +98,8 @@ describe("business location evidence", () => {
         searchMatch: { kind, value: "MMA", normalized: "mma" },
       };
       const remote = { ...context, query: "MMA" };
-      expect(
-        enterAction(rankAutocompleteRows({ places: [berlin, row] }, remote), remote),
-      ).toMatchObject({ kind: "open", row: { id: rijswijk.id } });
+      const rows = rankCapturedPlaces(remote, [berlin, row]);
+      expect(enterAction(rows, remote)).toMatchObject({ kind: "open", row: { id: rijswijk.id } });
     },
   );
 
@@ -96,8 +111,9 @@ describe("business location evidence", () => {
       rawCategory: "railway/station",
     };
     expect(textMatchScore(station, "Neuss Hauptbahnhof")).toBe(1);
-    expect(rankAutocompleteRows({ places }, { ...context, query: "MediaMarkt" })[0]?.id).toBe(
-      berlin.id,
-    );
+    const local = { ...context, query: "MediaMarkt" };
+    const rows = rankCapturedPlaces(local);
+    expect(rows[0]?.id).toBe(berlin.id);
+    expect(enterAction(rows, local)).toMatchObject({ kind: "open", row: { id: berlin.id } });
   });
 });

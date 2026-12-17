@@ -76,10 +76,15 @@ describe("geocoding autocomplete route", () => {
 
     await call({ q: "bias-forward", lang: "de", lat: "52.52049", lng: "13.40471", zoom: "13.8" });
 
-    expect(autocomplete).toHaveBeenCalledWith("bias-forward", "de", {
-      proximity: [13.4, 52.52],
-      zoom: 13,
-    });
+    expect(autocomplete).toHaveBeenCalledWith(
+      "bias-forward",
+      "de",
+      {
+        proximity: [13.4, 52.52],
+        zoom: 13,
+      },
+      expect.objectContaining({ signal: expect.anything() }),
+    );
   });
 
   it("drops an unusable zoom but keeps the point bias", async () => {
@@ -89,7 +94,12 @@ describe("geocoding autocomplete route", () => {
     await call({ q: "bias-zoom", lat: "52.52", lng: "13.4", zoom: "-1" });
 
     expect(autocomplete).toHaveBeenCalledTimes(1);
-    expect(autocomplete).toHaveBeenCalledWith("bias-zoom", "en", { proximity: [13.4, 52.52] });
+    expect(autocomplete).toHaveBeenCalledWith(
+      "bias-zoom",
+      "en",
+      { proximity: [13.4, 52.52] },
+      expect.objectContaining({ signal: expect.anything() }),
+    );
     expect(cacheKeys).toHaveLength(1);
   });
 

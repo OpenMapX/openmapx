@@ -193,6 +193,79 @@ export function setup(ctx: HostIntegrationContext): void {
     { rateLimitTier: "expensive" },
   );
 
+  async function autocomplete(
+    q: string,
+    effectiveLang: string,
+    bias?: GeocodingBias,
+    caller?: AbortSignal,
+  ) {
+    const expandedQ = expandSearchQuery(q);
+    // Normalize for cache key so "Hamburg"/"hamburg" and "Hbf"/"Hauptbahnhof" share a slot
+    const normalizedQ = expandedQ.trim().toLowerCase();
+    const disallowed = await ctx.getDisallowedIntegrationIds?.();
+    const key = hashKey("cache:autocomplete", {
+      excluded: disallowed && ctx.getProviderOrder("geocoding").filter((id) => disallowed.has(id)),
+      identity: geocodingCacheIdentity(ctx),
+      q: normalizedQ,
+      lang: effectiveLang,
+      prox: bias ? bias.proximity.join(",") : "none",
+      zoom: bias?.zoom ?? "none",
+    });
+    const provider = getGeocodingProvider(ctx, disallowed);
+    const requestGeneration = generation;
+    const load = (signal: AbortSignal) =>
+      fetchWithVariants(q, (v) => {
+        signal.throwIfAborted();
+        return provider.autocomplete(v, effectiveLang, bias, { signal });
+      });
+    const remember = (data: AutocompleteResult[]) => {
+      if (cacheAvailable && requestGeneration === generation) {
+        memCache.set(key, data, MEM_SOFT_MS, MEM_HARD_MS);
+      }
+    };
+
+    // L1: in-memory check (sub-millisecond)
+    const mem = cacheAvailable ? memCache.get(key) : null;
+    if (mem) {
+      if (mem.stale) {
+        // Stale-while-revalidate: serve immediately, refresh in background
+        void ctx.cache
+          .withCache(key, TTL_AUTOCOMPLETE, load)
+          .then(remember)
+          .catch(() => {});
+      }
+      return { rows: mem.data, stale: false };
+    }
+
+    try {
+      const rows = await ctx.cache.withCache(key, TTL_AUTOCOMPLETE, load, caller);
+      remember(rows);
+      return { rows, stale: false };
+    } catch (err) {
+      caller?.throwIfAborted();
+      const stale = await ctx.cache.get<AutocompleteResult[]>(key);
+      if (!stale) throw err;
+      remember(stale);
+      return { rows: stale, stale: true };
+    }
+  }
+
+  ctx.registerSearchSuggestionProvider({
+    id: "geocoding",
+    async searchSuggestions({ query, lang, proximity, zoom }, { signal }) {
+      const bias = proximity
+        ? { proximity: [round(proximity[0], 2), round(proximity[1], 2)] as [number, number], zoom }
+        : undefined;
+      const { rows, stale } = await autocomplete(query, lang, bias, signal);
+      return {
+        suggestions: [],
+        autocomplete: rows,
+        attributions: [],
+        freshnessSeconds: stale ? 60 : TTL_AUTOCOMPLETE,
+      };
+    },
+  });
+
   // GET /autocomplete
   ctx.registerRoute(
     "GET",
@@ -240,57 +313,12 @@ export function setup(ctx: HostIntegrationContext): void {
           : undefined;
 
       const effectiveLang = lang ?? "en";
-      const expandedQ = expandSearchQuery(q);
-      // Normalize for cache key so "Hamburg"/"hamburg" and "Hbf"/"Hauptbahnhof" share a slot
-      const normalizedQ = expandedQ.trim().toLowerCase();
-      const key = hashKey("cache:autocomplete", {
-        identity: geocodingCacheIdentity(ctx),
-        q: normalizedQ,
-        lang: effectiveLang,
-        prox: bias ? bias.proximity.join(",") : "none",
-        zoom: bias?.zoom ?? "none",
-      });
-      const provider = getGeocodingProvider(ctx);
-      const requestGeneration = generation;
-      const load = () => fetchWithVariants(q, (v) => provider.autocomplete(v, effectiveLang, bias));
-      const remember = (data: AutocompleteResult[]) => {
-        if (cacheAvailable && requestGeneration === generation) {
-          memCache.set(key, data, MEM_SOFT_MS, MEM_HARD_MS);
-        }
-      };
-
-      // L1: in-memory check (sub-millisecond)
-      const mem = cacheAvailable ? memCache.get(key) : null;
-      if (mem) {
-        if (mem.stale) {
-          // Stale-while-revalidate: serve immediately, refresh in background
-          void ctx.cache
-            .withCache(key, TTL_AUTOCOMPLETE, load)
-            .then(remember)
-            .catch(() => {});
-        }
-        reply.header("Cache-Control", "public, max-age=3600");
-        reply.send(mem.data);
-        return;
-      }
-
-      // L2: Redis + upstream -- gracefully degrade on failure
       try {
-        const result = await ctx.cache.withCache(key, TTL_AUTOCOMPLETE, load);
-        remember(result);
-        reply.header("Cache-Control", "public, max-age=3600");
-        reply.send(result);
+        const { rows, stale } = await autocomplete(q, effectiveLang, bias, req.signal);
+        reply.header("Cache-Control", stale ? "public, max-age=60" : "public, max-age=3600");
+        reply.send(rows);
       } catch (err) {
-        ctx.log.error("autocomplete upstream failed, trying stale cache", err);
-        // Try stale Redis data before giving up
-        const stale = await ctx.cache.get<AutocompleteResult[]>(key);
-        if (stale) {
-          remember(stale);
-          reply.header("Cache-Control", "public, max-age=60");
-          reply.send(stale);
-          return;
-        }
-        // No cached data at all -- return empty instead of 500
+        ctx.log.error("autocomplete upstream failed", err);
         reply.header("Cache-Control", "no-cache");
         reply.send([]);
       }

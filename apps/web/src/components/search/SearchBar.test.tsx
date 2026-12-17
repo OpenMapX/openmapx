@@ -27,14 +27,16 @@ import distinctBusinesses from "../../../../../packages/core/src/search/__tests_
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 
-const useAutocompleteMock = vi.fn();
+const cityLookup = vi.fn();
+const geocoder = vi.fn();
 const useGeocodingMock = vi.fn();
 const useNlpSearchMock = vi.fn();
 const useSearchSuggestionsMock = vi.fn();
-const useBrandSuggestMock = vi.fn();
+const specialist = vi.fn();
+const brands = vi.fn();
 const useCountryMock = vi.fn();
 const useBrandLogoAttributionMock = vi.fn();
-const usePresetSuggestMock = vi.fn();
+const presets = vi.fn();
 const useChipTranslationsMock = vi.fn();
 const useDataSourcesMock = vi.fn();
 const useLabeledPlacesMock = vi.fn();
@@ -70,14 +72,12 @@ vi.mock("@openmapx/core", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@openmapx/core")>();
   return {
     ...actual,
-    useAutocomplete: (...a: unknown[]) => useAutocompleteMock(...a),
+    useAutocomplete: (...args: unknown[]) => cityLookup(...args),
     useGeocoding: (...a: unknown[]) => useGeocodingMock(...a),
     useNlpSearch: (...a: unknown[]) => useNlpSearchMock(...a),
     useSearchSuggestions: (...a: unknown[]) => useSearchSuggestionsMock(...a),
-    useBrandSuggest: (...a: unknown[]) => useBrandSuggestMock(...a),
     useBrandLogoAttribution: () => useBrandLogoAttributionMock(),
     resolveStopAsPlace: (...a: unknown[]) => resolveStopAsPlaceMock(...a),
-    usePresetSuggest: (...a: unknown[]) => usePresetSuggestMock(...a),
     useChipTranslations: (...a: unknown[]) => useChipTranslationsMock(...a),
     useDataSources: () => useDataSourcesMock(),
     useCountryFromCoordinates: (...a: unknown[]) => useCountryMock(...a),
@@ -137,10 +137,13 @@ import type {
 } from "@openmapx/core";
 import {
   apiClient,
+  brandSuggestionRows,
   configureStorage,
   createPlace,
   getStorage,
+  mergeAutocompleteSuggestions,
   PANEL,
+  presetSuggestionRows,
   STORAGE_KEYS,
   useCategorySearchStore,
   useDirectionsStore,
@@ -175,14 +178,31 @@ beforeEach(() => {
   consentActions = undefined;
   useLabeledPlacesMock.mockReset().mockReturnValue({ data: undefined });
   useSessionMock.mockReset().mockReturnValue({ data: null });
-  useAutocompleteMock.mockReset().mockReturnValue({ data: undefined, isFetching: false });
+  cityLookup.mockReset().mockReturnValue({});
+  geocoder.mockReset().mockReturnValue({ data: undefined, isFetching: false });
   useGeocodingMock.mockReset().mockReturnValue({ data: [] });
   useNlpSearchMock.mockReset().mockReturnValue({ data: undefined, isFetching: false });
-  useSearchSuggestionsMock.mockReset().mockReturnValue({ data: undefined, isFetching: false });
+  specialist.mockReset().mockReturnValue({});
+  // Serve the provider fixtures as a single ranked server response.
+  useSearchSuggestionsMock.mockReset().mockImplementation((query, lang, proximity, limit, zoom) => {
+    const places = geocoder(query, lang, { proximity, zoom });
+    const result = specialist(query);
+    if (!query) return { data: undefined, isFetching: false };
+    const suggestions = mergeAutocompleteSuggestions(
+      [
+        ...(result.data?.suggestions ?? []),
+        ...(places.data ?? []),
+        ...brandSuggestionRows(brands().data?.matches ?? [], ""),
+        ...presetSuggestionRows(presets().data?.matches ?? [], ""),
+      ],
+      { query, proximity, zoom },
+    ).slice(0, limit);
+    return { ...places, ...result, data: { ...result.data, suggestions } };
+  });
   useCountryMock.mockReset().mockReturnValue({ data: null });
-  useBrandSuggestMock.mockReset().mockReturnValue({ data: undefined });
+  brands.mockReset().mockReturnValue({ data: undefined });
   useBrandLogoAttributionMock.mockReset().mockReturnValue({ data: undefined });
-  usePresetSuggestMock.mockReset().mockReturnValue({ data: undefined });
+  presets.mockReset().mockReturnValue({ data: undefined });
   useChipTranslationsMock.mockReset().mockReturnValue({ data: {} });
   useDataSourcesMock
     .mockReset()
@@ -285,7 +305,7 @@ describe("SearchBar", () => {
         vi.advanceTimersByTime(500);
       });
 
-      for (const hook of [useAutocompleteMock, useSearchSuggestionsMock, useGeocodingMock]) {
+      for (const hook of [geocoder, useSearchSuggestionsMock, useGeocodingMock]) {
         expect(hook.mock.calls.every((call) => call[0] === "")).toBe(true);
       }
 
@@ -293,7 +313,7 @@ describe("SearchBar", () => {
       act(() => {
         vi.advanceTimersByTime(150);
       });
-      expect(useAutocompleteMock.mock.calls.at(-1)?.[0]).toBe("Louvre Museum");
+      expect(geocoder.mock.calls.at(-1)?.[0]).toBe("Louvre Museum");
       expect(useSearchSuggestionsMock.mock.calls.at(-1)?.[0]).toBe("Louvre Museum");
     } finally {
       vi.useRealTimers();
@@ -325,7 +345,7 @@ describe("SearchBar", () => {
       destinations: [{ id: "osm:node/43", label: "Fixture Gardens", coordinates: [13.4, 52.53] }],
     });
     useSearchStore.setState({ query: "Fixture", isFocused: true });
-    useAutocompleteMock.mockReturnValue({ isFetching: true });
+    geocoder.mockReturnValue({ isFetching: true });
     const view = renderBar([], client);
     expect(screen.getByRole("option", { name: /Fixture Café/ })).toBeVisible();
     expect(screen.getByRole("option", { name: /Fixture Gardens/ })).toBeVisible();
@@ -343,7 +363,7 @@ describe("SearchBar", () => {
       client.setQueryData(["savedLists", "owner"], [{ id: "list" }]);
     });
     expect(screen.getByRole("option", { name: /Fixture Café/ })).toBeVisible();
-    useAutocompleteMock.mockReturnValue({
+    geocoder.mockReturnValue({
       isFetching: false,
       data: [
         {
@@ -376,7 +396,7 @@ describe("SearchBar", () => {
   it("reuses the map country without requesting it to rank brands", async () => {
     const core = await vi.importActual<typeof import("@openmapx/core")>("@openmapx/core");
     useCountryMock.mockImplementation(core.useCountryFromCoordinates);
-    useBrandSuggestMock.mockImplementation(core.useBrandSuggest);
+    useSearchSuggestionsMock.mockImplementation(core.useSearchSuggestions);
     const get = vi
       .spyOn(apiClient, "get")
       .mockImplementation(async () => new Promise<never>(() => {}));
@@ -395,7 +415,9 @@ describe("SearchBar", () => {
       expect(get.mock.calls.some(([path]) => path === core.API_ENDPOINTS.geocodeCountry)).toBe(
         false,
       );
-      const brands = get.mock.calls.filter(([path]) => path === core.API_ENDPOINTS.brandSuggest);
+      const brands = get.mock.calls.filter(
+        ([path]) => path === core.API_ENDPOINTS.searchSuggestions,
+      );
       expect(brands.map(([, params]) => params)).toMatchObject([
         { q: "Aldi", country: "de" },
         { q: "Ax", country: "de" },
@@ -423,13 +445,7 @@ describe("SearchBar", () => {
         renderBar();
         await act(async () => vi.advanceTimersByTime(600));
         expect(screen.getAllByRole("option").length).toBeGreaterThan(0);
-        for (const hook of [
-          useAutocompleteMock,
-          useSearchSuggestionsMock,
-          usePresetSuggestMock,
-          useBrandSuggestMock,
-          useGeocodingMock,
-        ]) {
+        for (const hook of [geocoder, useSearchSuggestionsMock, useGeocodingMock]) {
           expect(hook.mock.calls.some(([text]) => text)).toBe(false);
         }
       } finally {
@@ -536,7 +552,7 @@ describe("SearchBar", () => {
 
   it("labels suggestion distance from the shown user location", async () => {
     useMapStore.setState({ userLocation: [6.084, 50.775] });
-    useSearchSuggestionsMock.mockReturnValue({
+    specialist.mockReturnValue({
       data: aggregateResponse([
         aggregateSuggestion({
           label: "Central Cafe",
@@ -570,7 +586,7 @@ describe("SearchBar", () => {
         placeholder: "directions.chooseDestination",
         onPick,
       };
-      useAutocompleteMock.mockImplementation((q: string) => ({
+      geocoder.mockImplementation((q: string) => ({
         data: [
           {
             id: q,
@@ -617,7 +633,7 @@ describe("SearchBar", () => {
   it("resolves a short Plus Code against the edited city before choosing the stop", async () => {
     vi.useFakeTimers();
     const onPick = vi.fn();
-    useAutocompleteMock.mockImplementation((q: string) => ({
+    cityLookup.mockImplementation((q: string) => ({
       data:
         q === "Berlin"
           ? [{ coordinates: [13.405, 52.52] }]
@@ -656,7 +672,7 @@ describe("SearchBar", () => {
   });
 
   it("chooses a trip stop for directions instead of opening the place", async () => {
-    useSearchSuggestionsMock.mockReturnValue({
+    specialist.mockReturnValue({
       data: aggregateResponse([
         aggregateSuggestion({
           label: "Central Cafe",
@@ -784,12 +800,12 @@ describe("SearchBar", () => {
       fireEvent.change(input, { target: { value: "berlin" } });
 
       // Debounce hasn't fired yet — only the empty-input mount call has landed.
-      expect(useAutocompleteMock).not.toHaveBeenCalledWith("berlin", "en");
+      expect(geocoder).not.toHaveBeenCalledWith("berlin", "en");
 
       act(() => {
         vi.advanceTimersByTime(150);
       });
-      expect(useAutocompleteMock.mock.calls.at(-1)?.slice(0, 2)).toEqual(["berlin", "en"]);
+      expect(geocoder.mock.calls.at(-1)?.slice(0, 2)).toEqual(["berlin", "en"]);
     } finally {
       vi.useRealTimers();
     }
@@ -801,11 +817,11 @@ describe("SearchBar", () => {
     const input = screen.getByLabelText("search.ariaLabel");
     fireEvent.focus(input);
     fireEvent.change(input, { target: { value: "zzcoffee" } });
-    await waitFor(() => expect(useAutocompleteMock.mock.calls.at(-1)?.[0]).toBe("zzcoffee"));
+    await waitFor(() => expect(geocoder.mock.calls.at(-1)?.[0]).toBe("zzcoffee"));
     expect(useGeocodingMock.mock.calls.every(([q]) => !q)).toBe(true);
     fireEvent.submit(input.closest("form") as HTMLFormElement);
     await waitFor(() => {
-      expect(useAutocompleteMock.mock.calls.at(-1)?.[2]).toEqual({
+      expect(geocoder.mock.calls.at(-1)?.[2]).toEqual({
         proximity: [13.405, 52.52],
         zoom: 10,
       });
@@ -822,7 +838,7 @@ describe("SearchBar", () => {
       type: "poi",
       coordinates: [13.369, 52.525],
     };
-    useAutocompleteMock.mockReturnValue({ data: [suggestion], isFetching: false });
+    geocoder.mockReturnValue({ data: [suggestion], isFetching: false });
 
     renderBar();
     const input = screen.getByLabelText("search.ariaLabel");
@@ -852,7 +868,7 @@ describe("SearchBar", () => {
     async (method, id, address, coordinates) => {
       fakeMap.state.center = { lng: 13.4, lat: 52.52 };
       fakeMap.state.zoom = 15;
-      useAutocompleteMock.mockReturnValue({ data: distinctBusinesses, isFetching: false });
+      geocoder.mockReturnValue({ data: distinctBusinesses, isFetching: false });
       useSearchStore.setState({ query: "REWE", isFocused: true });
       renderBar();
       const input = screen.getByLabelText("search.ariaLabel");
@@ -878,8 +894,8 @@ describe("SearchBar", () => {
   it("merges a corroborated cross-source branch duplicate while retaining the other branch", async () => {
     fakeMap.state.center = { lng: 13.4, lat: 52.52 };
     fakeMap.state.zoom = 15;
-    useAutocompleteMock.mockReturnValue({ data: distinctBusinesses, isFetching: false });
-    useSearchSuggestionsMock.mockReturnValue({
+    geocoder.mockReturnValue({ data: distinctBusinesses, isFetching: false });
+    specialist.mockReturnValue({
       data: aggregateResponse([
         aggregateSuggestion({
           ...distinctBusinesses[0],
@@ -900,7 +916,7 @@ describe("SearchBar", () => {
     fakeMap.state.center = { lng: 13.416, lat: 52.5194 };
     fakeMap.state.zoom = 15;
     const places = businessLocationFixture as AutocompleteResult[];
-    useAutocompleteMock.mockReturnValue({ data: places, isFetching: false });
+    geocoder.mockReturnValue({ data: places, isFetching: false });
     // Forward retrieval is independently remote-first; it must not rescue a weak POI match.
     useGeocodingMock.mockReturnValue({
       data: places.map((p) => ({ ...p, label: p.sublabel, confidence: 0.78 })),
@@ -927,7 +943,7 @@ describe("SearchBar", () => {
     async (query, id, address) => {
       fakeMap.state.center = { lng: 13.416, lat: 52.5194 };
       fakeMap.state.zoom = 15;
-      useAutocompleteMock.mockReturnValue({ data: businessLocationFixture, isFetching: false });
+      geocoder.mockReturnValue({ data: businessLocationFixture, isFetching: false });
       renderBar();
       const input = screen.getByLabelText("search.ariaLabel");
       fireEvent.focus(input);
@@ -946,7 +962,7 @@ describe("SearchBar", () => {
   it("plain Enter still opens the explicitly named remote business city", async () => {
     fakeMap.state.center = { lng: 13.416, lat: 52.5194 };
     fakeMap.state.zoom = 15;
-    useAutocompleteMock.mockReturnValue({ data: businessLocationFixture, isFetching: false });
+    geocoder.mockReturnValue({ data: businessLocationFixture, isFetching: false });
     useSearchStore.setState({ query: "MediaMarkt Rijswijk", isFocused: true });
     renderBar();
     const input = screen.getByLabelText("search.ariaLabel");
@@ -983,7 +999,7 @@ describe("SearchBar", () => {
     // Query results keep their identity between renders, as TanStack's do.
     const staleResult = { data: [stale], isFetching: false };
     const currentResult = { data: [current], isFetching: false };
-    useAutocompleteMock.mockImplementation((...args: unknown[]) =>
+    geocoder.mockImplementation((...args: unknown[]) =>
       args[0] === "bernau" ? currentResult : staleResult,
     );
 
@@ -1021,7 +1037,7 @@ describe("SearchBar", () => {
           },
         ];
         useSearchStore.setState({ query: "Berlin", isFocused: true });
-        useAutocompleteMock.mockReturnValue({ data: suggestions, isFetching: true });
+        geocoder.mockReturnValue({ data: suggestions, isFetching: true });
         const view = renderBar();
         const input = screen.getByLabelText("search.ariaLabel");
         fireEvent.submit(input.closest("form") as HTMLFormElement);
@@ -1029,7 +1045,7 @@ describe("SearchBar", () => {
         expect(usePlaceStore.getState().selectedPlace?.id).toBe("osm:street");
 
         if (completion === "settlement") {
-          useAutocompleteMock.mockReturnValue({ data: suggestions, isFetching: false });
+          geocoder.mockReturnValue({ data: suggestions, isFetching: false });
           rerenderBar(view);
         }
         await act(async () => vi.advanceTimersByTime(3_000));
@@ -1049,7 +1065,7 @@ describe("SearchBar", () => {
       try {
         useSettingsStore.setState({ aiSearchEnabled: false });
         useSearchStore.setState({ query: "Unknown place", isFocused: true });
-        useAutocompleteMock.mockReturnValue({ data: undefined, isFetching: true });
+        geocoder.mockReturnValue({ data: undefined, isFetching: true });
         useMediaQueryMock.mockReturnValue(dismissal === "mobile back");
         const view = renderBar();
         const input = screen.getByLabelText("search.ariaLabel");
@@ -1061,7 +1077,7 @@ describe("SearchBar", () => {
         } else {
           fireEvent.click(screen.getByRole("button", { name: "search.getDirectionsAriaLabel" }));
         }
-        useAutocompleteMock.mockReturnValue({ data: undefined, isFetching: false });
+        geocoder.mockReturnValue({ data: undefined, isFetching: false });
         rerenderBar(view);
         expect(launchTextSearch).not.toHaveBeenCalled();
         await act(async () => vi.advanceTimersByTime(3_000));
@@ -1078,7 +1094,7 @@ describe("SearchBar", () => {
     try {
       useSettingsStore.setState({ aiSearchEnabled: false });
       useSearchStore.setState({ query: "Unknown place", isFocused: true });
-      useAutocompleteMock.mockReturnValue({ data: undefined, isFetching: true });
+      geocoder.mockReturnValue({ data: undefined, isFetching: true });
       renderBar();
       fireEvent.submit(
         screen.getByLabelText("search.ariaLabel").closest("form") as HTMLFormElement,
@@ -1095,7 +1111,7 @@ describe("SearchBar", () => {
 
   it("plain Enter opens the top-ranked city rather than a foreign chain of the same name", async () => {
     fakeMap.state.center = { lng: 13.405, lat: 52.52 };
-    useBrandSuggestMock.mockReturnValue({
+    brands.mockReturnValue({
       data: {
         matches: [
           {
@@ -1109,7 +1125,7 @@ describe("SearchBar", () => {
         ],
       },
     });
-    useAutocompleteMock.mockReturnValue({
+    geocoder.mockReturnValue({
       data: [
         {
           id: "osm:paris",
@@ -1145,7 +1161,7 @@ describe("SearchBar", () => {
   });
 
   it("offers the area search as the last row", async () => {
-    useAutocompleteMock.mockReturnValue({
+    geocoder.mockReturnValue({
       data: [{ id: "geo:1", label: "Pizza Max", type: "poi", coordinates: [0, 0] }],
       isFetching: false,
     });
@@ -1162,7 +1178,7 @@ describe("SearchBar", () => {
   });
 
   it("reopens the list when typing or pressing an arrow key after Escape", async () => {
-    useAutocompleteMock.mockReturnValue({
+    geocoder.mockReturnValue({
       data: [{ id: "geo:1", label: "Pizza Max", type: "poi", coordinates: [0, 0] }],
       isFetching: false,
     });
@@ -1183,7 +1199,7 @@ describe("SearchBar", () => {
   });
 
   it("points the combobox at the highlighted option", async () => {
-    useAutocompleteMock.mockReturnValue({
+    geocoder.mockReturnValue({
       data: [{ id: "geo:1", label: "Pizza Max", type: "poi", coordinates: [0, 0] }],
       isFetching: false,
     });
@@ -1209,7 +1225,7 @@ describe("SearchBar", () => {
       type: "poi",
       coordinates: [0, 0],
     };
-    useAutocompleteMock.mockReturnValue({ data: [pizzeria], isFetching: false });
+    geocoder.mockReturnValue({ data: [pizzeria], isFetching: false });
     const { rerender } = renderBar();
     const input = screen.getByLabelText("search.ariaLabel");
     fireEvent.focus(input);
@@ -1218,7 +1234,7 @@ describe("SearchBar", () => {
     fireEvent.keyDown(input, { key: "ArrowDown" });
 
     // An exact-name place arrives later and ranks first.
-    useSearchSuggestionsMock.mockReturnValue({
+    specialist.mockReturnValue({
       data: aggregateResponse([
         aggregateSuggestion({
           id: "osm:pizza",
@@ -1249,8 +1265,8 @@ describe("SearchBar", () => {
       matchedOn: "name" as const,
       matchedValue: "Cafe Chain",
     };
-    useBrandSuggestMock.mockReturnValue({ data: { matches: [brand] } });
-    useAutocompleteMock.mockReturnValue({
+    brands.mockReturnValue({ data: { matches: [brand] } });
+    geocoder.mockReturnValue({
       data: [
         {
           id: "osm:node/42",
@@ -1269,7 +1285,7 @@ describe("SearchBar", () => {
     fireEvent.change(input, { target: { value: "caf" } });
 
     const categoryRow = await screen.findByRole("option", { name: /Cafes/ });
-    const brandRow = screen.getByRole("option", { name: /Cafe Chain/ });
+    const brandRow = await screen.findByRole("option", { name: /Cafe Chain/ });
     const placeRow = screen.getByRole("option", { name: /Cafe Central/ });
     const rows = screen.getAllByRole("option");
     expect(rows.indexOf(categoryRow)).toBe(0);
@@ -1289,7 +1305,7 @@ describe("SearchBar", () => {
   });
 
   it("shows an exact geographic place before same-named brand actions", async () => {
-    useBrandSuggestMock.mockReturnValue({
+    brands.mockReturnValue({
       data: {
         matches: [
           { qid: "Q1", name: "Aachen", kind: ["brand"], matchedOn: "name", matchedValue: "Aachen" },
@@ -1303,7 +1319,7 @@ describe("SearchBar", () => {
         ],
       },
     });
-    useSearchSuggestionsMock.mockReturnValue({
+    specialist.mockReturnValue({
       data: aggregateResponse([
         aggregateSuggestion({
           id: "geo:aachen",
@@ -1330,7 +1346,7 @@ describe("SearchBar", () => {
 
   it("ranks a nearby place above a far area of the same name and caps chain rows", async () => {
     fakeMap.state.center = { lng: 13.405, lat: 52.52 };
-    useBrandSuggestMock.mockReturnValue({
+    brands.mockReturnValue({
       data: {
         matches: ["Coffee Lab", "Coffee Culture", "Coffee Company"].map((name, i) => ({
           qid: `Q${i}`,
@@ -1342,7 +1358,7 @@ describe("SearchBar", () => {
         })),
       },
     });
-    useAutocompleteMock.mockReturnValue({
+    geocoder.mockReturnValue({
       data: [
         {
           id: "osm:county",
@@ -1483,7 +1499,7 @@ describe("SearchBar", () => {
   });
 
   it("plain Enter selects an exact brand name", async () => {
-    useBrandSuggestMock.mockReturnValue({
+    brands.mockReturnValue({
       data: {
         matches: [
           {
@@ -1501,7 +1517,7 @@ describe("SearchBar", () => {
     const input = screen.getByLabelText("search.ariaLabel");
     fireEvent.focus(input);
     fireEvent.change(input, { target: { value: "Starbucks" } });
-    await waitFor(() => expect(useBrandSuggestMock.mock.calls.at(-1)?.[0]).toBe("Starbucks"));
+    await waitFor(() => expect(useSearchSuggestionsMock.mock.calls.at(-1)?.[0]).toBe("Starbucks"));
     fireEvent.submit(input.closest("form") as HTMLFormElement);
 
     expect(useCategorySearchStore.getState().activeBrand?.qid).toBe("Q37158");
@@ -1509,7 +1525,7 @@ describe("SearchBar", () => {
   });
 
   it("shows a brand's canonical label for a recognized alias and selects that brand", async () => {
-    useBrandSuggestMock.mockReturnValue({
+    brands.mockReturnValue({
       data: {
         matches: [
           {
@@ -1535,7 +1551,7 @@ describe("SearchBar", () => {
   });
 
   it("shows and selects the canonical preset for a recognized search term", async () => {
-    usePresetSuggestMock.mockReturnValue({
+    presets.mockReturnValue({
       data: {
         matches: [
           {
@@ -1557,7 +1573,7 @@ describe("SearchBar", () => {
   });
 
   it("plain Enter selects an exact preset name", async () => {
-    usePresetSuggestMock.mockReturnValue({
+    presets.mockReturnValue({
       data: {
         matches: [
           {
@@ -1575,7 +1591,7 @@ describe("SearchBar", () => {
     const input = screen.getByLabelText("search.ariaLabel");
     fireEvent.focus(input);
     fireEvent.change(input, { target: { value: "Ice cream" } });
-    await waitFor(() => expect(usePresetSuggestMock.mock.calls.at(-1)?.[0]).toBe("Ice cream"));
+    await waitFor(() => expect(useSearchSuggestionsMock.mock.calls.at(-1)?.[0]).toBe("Ice cream"));
     fireEvent.submit(input.closest("form") as HTMLFormElement);
 
     expect(useCategorySearchStore.getState().activeCategory).toBe("preset:amenity/ice_cream");
@@ -1583,7 +1599,7 @@ describe("SearchBar", () => {
   });
 
   it("plain Enter selects a current explicit alias from aggregate search", async () => {
-    useSearchSuggestionsMock.mockReturnValue({
+    specialist.mockReturnValue({
       data: aggregateResponse([
         aggregateSuggestion({
           id: "osm:node/123",
@@ -1609,7 +1625,7 @@ describe("SearchBar", () => {
   });
 
   it("normalizes punctuation in a current explicit alias", async () => {
-    useSearchSuggestionsMock.mockReturnValue({
+    specialist.mockReturnValue({
       data: aggregateResponse([
         aggregateSuggestion({
           label: "Saint Xavier University",
@@ -1634,14 +1650,14 @@ describe("SearchBar", () => {
     useChipTranslationsMock.mockReturnValue({
       data: { cafes: { name: "Cafes", terms: ["coffee"] } },
     });
-    useBrandSuggestMock.mockReturnValue({
+    brands.mockReturnValue({
       data: {
         matches: [
           { qid: "Q1", name: "Coffee", kind: ["brand"], matchedOn: "name", matchedValue: "Coffee" },
         ],
       },
     });
-    useSearchSuggestionsMock.mockReturnValue({
+    specialist.mockReturnValue({
       data: aggregateResponse([
         aggregateSuggestion({
           label: "Coffee House",
@@ -1656,7 +1672,7 @@ describe("SearchBar", () => {
     const input = screen.getByLabelText("search.ariaLabel");
     fireEvent.focus(input);
     fireEvent.change(input, { target: { value: "coffee" } });
-    await waitFor(() => expect(useBrandSuggestMock.mock.calls.at(-1)?.[0]).toBe("coffee"));
+    await waitFor(() => expect(useSearchSuggestionsMock.mock.calls.at(-1)?.[0]).toBe("coffee"));
     const top = nth(screen.getAllByRole("option"), 0);
     expect(top.textContent).toContain("Cafes");
     fireEvent.submit(input.closest("form") as HTMLFormElement);
@@ -1700,11 +1716,11 @@ describe("SearchBar", () => {
       provider: "knowledge-ourairports",
       contributors: [{ sourceId: "ourairports", name: "OurAirports" }],
     });
-    useSearchSuggestionsMock.mockReturnValue({
+    specialist.mockReturnValue({
       data: aggregateResponse([airport], [{ sourceId: "ourairports", name: "OurAirports" }]),
       isFetching: false,
     });
-    useAutocompleteMock.mockReturnValue({
+    geocoder.mockReturnValue({
       data: [
         {
           id: "geo:fra",
@@ -1733,7 +1749,7 @@ describe("SearchBar", () => {
       useMediaQueryMock.mockReturnValue(mobile);
       const shown = { sourceId: "shown-feed", name: "Visible supplier" };
       const hidden = { sourceId: "hidden-feed", name: "Hidden supplier" };
-      useSearchSuggestionsMock.mockReturnValue({
+      specialist.mockReturnValue({
         data: aggregateResponse(
           [aggregateSuggestion({ label: "Visible station", contributors: [shown] })],
           [shown, hidden],
@@ -1753,7 +1769,7 @@ describe("SearchBar", () => {
   );
 
   it("keeps an explicit alias ahead of a generated acronym collision", async () => {
-    useSearchSuggestionsMock.mockReturnValue({
+    specialist.mockReturnValue({
       data: aggregateResponse([
         aggregateSuggestion({
           id: "osm:node/1",
@@ -1782,7 +1798,7 @@ describe("SearchBar", () => {
   });
 
   it("places a generated acronym below a geocoder hit named by the text and selects its stable OSM id", async () => {
-    useSearchSuggestionsMock.mockReturnValue({
+    specialist.mockReturnValue({
       data: aggregateResponse([
         aggregateSuggestion({
           id: "osm:node/123",
@@ -1793,7 +1809,7 @@ describe("SearchBar", () => {
       ]),
       isFetching: false,
     });
-    useAutocompleteMock.mockReturnValue({
+    geocoder.mockReturnValue({
       data: [
         {
           id: "geo:uncc-arena",
@@ -1842,7 +1858,7 @@ describe("SearchBar", () => {
       coordinates: [10.0067, 53.5526],
     } as Place;
     resolveStopAsPlaceMock.mockResolvedValue(place);
-    useSearchSuggestionsMock.mockReturnValue({
+    specialist.mockReturnValue({
       data: aggregateResponse([
         aggregateSuggestion({
           id: "db:8000207",
@@ -1884,7 +1900,7 @@ describe("SearchBar", () => {
           finish = resolve;
         }),
       );
-      useSearchSuggestionsMock.mockReturnValue({
+      specialist.mockReturnValue({
         data: aggregateResponse([
           aggregateSuggestion({
             id: stop.id,
@@ -1939,7 +1955,7 @@ describe("SearchBar", () => {
         finish = resolve;
       }),
     );
-    useSearchSuggestionsMock.mockReturnValue({
+    specialist.mockReturnValue({
       data: aggregateResponse([
         aggregateSuggestion({
           id: stop.id,
@@ -1957,11 +1973,11 @@ describe("SearchBar", () => {
     fireEvent.focus(input);
     fireEvent.change(input, { target: { value: "8000207" } });
     fireEvent.click(await screen.findByText("Hamburg Hbf"));
-    useAutocompleteMock.mockReturnValue({
+    geocoder.mockReturnValue({
       data: [{ id: "osm:node/42", label: "Museum B", coordinates: [9, 51], type: "poi" }],
       isFetching: false,
     });
-    useSearchSuggestionsMock.mockReturnValue({ data: undefined, isFetching: false });
+    specialist.mockReturnValue({ data: undefined, isFetching: false });
     fireEvent.focus(input);
     fireEvent.change(input, { target: { value: "Museum B" } });
     fireEvent.click(await screen.findByRole("option", { name: /Museum B/ }));
@@ -1998,7 +2014,7 @@ describe("SearchBar", () => {
         address: "Station A",
       } as Place);
       try {
-        useAutocompleteMock.mockReturnValue({
+        geocoder.mockReturnValue({
           data: [
             {
               id: "osm:node/1",
@@ -2044,13 +2060,13 @@ describe("SearchBar", () => {
     },
   );
 
-  it("keeps geocoder, brand, and category suggestions when aggregate search fails", async () => {
-    useSearchSuggestionsMock.mockReturnValue({ data: undefined, isFetching: false, isError: true });
-    useAutocompleteMock.mockReturnValue({
+  it("keeps geocoder, brand, and category suggestions when a specialist fails", async () => {
+    specialist.mockReturnValue({ data: undefined, isFetching: false, isError: true });
+    geocoder.mockReturnValue({
       data: [{ id: "geo:bari", label: "Bari", coordinates: [16.87, 41.12], type: "region" }],
       isFetching: false,
     });
-    useBrandSuggestMock.mockReturnValue({
+    brands.mockReturnValue({
       data: {
         matches: [
           {
@@ -2211,13 +2227,13 @@ describe("SearchBar", () => {
   );
 
   it("silently swallows an autocomplete error (no dropdown, no crash)", async () => {
-    useAutocompleteMock.mockReturnValue({ data: undefined, isFetching: false, isError: true });
+    geocoder.mockReturnValue({ data: undefined, isFetching: false, isError: true });
     renderBar();
     const input = screen.getByLabelText("search.ariaLabel");
     fireEvent.focus(input);
     fireEvent.change(input, { target: { value: "berlin" } });
 
-    await waitFor(() => expect(useAutocompleteMock.mock.calls.at(-1)?.[0]).toBe("berlin"));
+    await waitFor(() => expect(geocoder.mock.calls.at(-1)?.[0]).toBe("berlin"));
 
     expect(screen.queryByText("search.searchCategory")).toBeNull();
     // No place rows: only the plain search of the visible area is offered.
@@ -2227,7 +2243,7 @@ describe("SearchBar", () => {
   });
 
   it("shows skeleton rows while autocomplete is loading", async () => {
-    useAutocompleteMock.mockReturnValue({ data: undefined, isFetching: true });
+    geocoder.mockReturnValue({ data: undefined, isFetching: true });
     const { container } = renderBar();
     const input = screen.getByLabelText("search.ariaLabel");
     fireEvent.focus(input);
@@ -2364,7 +2380,7 @@ describe("SearchBar NLP submission context", () => {
 
   it("keeps the explicit text and viewport while suggestions for a new query settle", async () => {
     const move = viewport();
-    useAutocompleteMock.mockReturnValue({ data: undefined, isFetching: true });
+    geocoder.mockReturnValue({ data: undefined, isFetching: true });
     renderBar();
     const input = screen.getByLabelText("search.ariaLabel");
     fireEvent.focus(input);
@@ -2373,14 +2389,14 @@ describe("SearchBar NLP submission context", () => {
     expect(lastContext().enabled).toBe(false);
     move(bboxB, [14, 53]);
     unrelatedRender();
-    await waitFor(() => expect(useAutocompleteMock.mock.calls.at(-1)?.[0]).toBe(query));
-    useAutocompleteMock.mockReturnValue({ data: undefined, isFetching: false });
+    await waitFor(() => expect(geocoder.mock.calls.at(-1)?.[0]).toBe(query));
+    geocoder.mockReturnValue({ data: undefined, isFetching: false });
     act(() => useMapStore.setState({ userLocation: null }));
     await waitFor(() =>
       expect(lastContext()).toEqual({ query, center: [13.4, 52.5], bbox: bboxA, enabled: true }),
     );
     // Suggestion proximity remains live while NLP uses the submitted context.
-    expect(useAutocompleteMock.mock.calls.at(-1)?.[2]).toEqual({ proximity: [14, 53], zoom: 10 });
+    expect(geocoder.mock.calls.at(-1)?.[2]).toEqual({ proximity: [14, 53], zoom: 10 });
   });
 
   it("suspends the previous parse when a new submission waits for suggestions", async () => {
@@ -2391,14 +2407,14 @@ describe("SearchBar NLP submission context", () => {
     submit(input);
     await waitFor(() => expect(lastContext().enabled).toBe(true));
     move(bboxB);
-    useAutocompleteMock.mockReturnValue({ data: undefined, isFetching: true });
+    geocoder.mockReturnValue({ data: undefined, isFetching: true });
     unrelatedRender();
     useNlpSearchMock.mockClear();
     submit(input);
     expect(lastContext().enabled).toBe(false);
     expect(useNlpSearchMock.mock.calls.every((call) => call[3] === false)).toBe(true);
     move(bboxA, [14, 53]);
-    useAutocompleteMock.mockReturnValue({ data: undefined, isFetching: false });
+    geocoder.mockReturnValue({ data: undefined, isFetching: false });
     act(() => useMapStore.setState({ userLocation: null }));
     await waitFor(() =>
       expect(lastContext()).toEqual({ query, center: [13.4, 52.5], bbox: bboxB, enabled: true }),
@@ -2410,7 +2426,7 @@ describe("SearchBar NLP submission context", () => {
     try {
       const move = viewport();
       useSearchStore.setState({ query, isFocused: true });
-      useAutocompleteMock.mockReturnValue({ data: undefined, isFetching: true });
+      geocoder.mockReturnValue({ data: undefined, isFetching: true });
       renderBar();
       submit(screen.getByLabelText("search.ariaLabel"));
       move(bboxB, [14, 53]);
@@ -2459,9 +2475,7 @@ describe("SearchBar NLP submission context", () => {
     submit(input);
     await waitFor(() => expect(lastContext().enabled).toBe(true));
     fireEvent.change(input, { target: { value: "quiet cafes with wifi" } });
-    await waitFor(() =>
-      expect(useAutocompleteMock.mock.calls.at(-1)?.[0]).toBe("quiet cafes with wifi"),
-    );
+    await waitFor(() => expect(geocoder.mock.calls.at(-1)?.[0]).toBe("quiet cafes with wifi"));
     expect(lastContext().enabled).toBe(false);
     submit(input);
     await waitFor(() =>
@@ -2488,7 +2502,7 @@ describe("SearchBar NLP submission context", () => {
     "captures a %s submission before its suggestions settle",
     async (path) => {
       const move = viewport();
-      useAutocompleteMock.mockReturnValue({ data: undefined, isFetching: true });
+      geocoder.mockReturnValue({ data: undefined, isFetching: true });
       if (path === "recent") useRecentSearchStore.getState().add(query);
       renderBar();
       const input = screen.getByLabelText("search.ariaLabel");
@@ -2498,8 +2512,8 @@ describe("SearchBar NLP submission context", () => {
       expect(useSearchStore.getState().query).toBe(query);
       move(bboxB, [14, 53]);
       unrelatedRender();
-      await waitFor(() => expect(useAutocompleteMock.mock.calls.at(-1)?.[0]).toBe(query));
-      useAutocompleteMock.mockReturnValue({ data: undefined, isFetching: false });
+      await waitFor(() => expect(geocoder.mock.calls.at(-1)?.[0]).toBe(query));
+      geocoder.mockReturnValue({ data: undefined, isFetching: false });
       act(() => useMapStore.setState({ userLocation: null }));
       await waitFor(() =>
         expect(lastContext()).toEqual({ query, center: [13.4, 52.5], bbox: bboxA, enabled: true }),
@@ -2776,7 +2790,7 @@ describe("SearchBar NLP submission ownership", () => {
       useNlpSearchMock.mockImplementation((...args: unknown[]) =>
         useRealNlpSearch(...(args as Parameters<typeof useRealNlpSearch>)),
       );
-      useAutocompleteMock.mockReturnValue({ data: undefined, isFetching: true });
+      geocoder.mockReturnValue({ data: undefined, isFetching: true });
       useSearchStore.setState({ query, isFocused: true });
       renderBar();
       fireEvent.submit(
@@ -2790,7 +2804,7 @@ describe("SearchBar NLP submission ownership", () => {
         }
       });
       const state = visibleState();
-      useAutocompleteMock.mockReturnValue({ data: undefined, isFetching: false });
+      geocoder.mockReturnValue({ data: undefined, isFetching: false });
       act(() => useMapStore.setState({ userLocation: [1, 1] }));
       await act(async () => {});
       expect(post).not.toHaveBeenCalled();
@@ -2887,7 +2901,7 @@ describe("SearchBar NLP submission ownership", () => {
         brand: { qid: "Q1", name: "Coffee Place", kind: ["brand"], matchedOn: "name" },
       });
     if (action === "labeled place") row.type = "labeled_place";
-    useAutocompleteMock.mockReturnValue({ data: [row], isFetching: false });
+    useSearchSuggestionsMock.mockReturnValue({ data: { suggestions: [row] }, isFetching: false });
     act(() => useMapStore.setState({ userLocation: [1, 1] }));
     if (action === "nearby selection") {
       act(() =>
@@ -2913,7 +2927,7 @@ describe("SearchBar NLP submission ownership", () => {
       useNlpSearchMock.mockImplementation((...args: unknown[]) =>
         useRealNlpSearch(...(args as Parameters<typeof useRealNlpSearch>)),
       );
-      useAutocompleteMock.mockReturnValue({ data: undefined, isFetching: true });
+      geocoder.mockReturnValue({ data: undefined, isFetching: true });
       useSearchStore.setState({ query, isFocused: true });
       renderBar();
       const input = screen.getByLabelText("search.ariaLabel");
@@ -2932,7 +2946,7 @@ describe("SearchBar NLP submission ownership", () => {
           useDirectionsStore.getState().close();
         });
       const state = visibleState();
-      useAutocompleteMock.mockReturnValue({ data: undefined, isFetching: false });
+      geocoder.mockReturnValue({ data: undefined, isFetching: false });
       act(() => useMapStore.setState({ userLocation: [1, 1] }));
       await act(async () => {});
       expect(post).not.toHaveBeenCalled();
@@ -2951,7 +2965,7 @@ describe("SearchBar NLP submission ownership", () => {
         useNlpSearchMock.mockImplementation((...args: unknown[]) =>
           useRealNlpSearch(...(args as Parameters<typeof useRealNlpSearch>)),
         );
-        useAutocompleteMock.mockReturnValue({ data: undefined, isFetching: true });
+        geocoder.mockReturnValue({ data: undefined, isFetching: true });
         useSearchStore.setState({ query, isFocused: true });
         renderBar();
         const input = screen.getByLabelText("search.ariaLabel");
@@ -2985,11 +2999,11 @@ describe("SearchBar NLP submission ownership", () => {
       useRealNlpSearch(...(args as Parameters<typeof useRealNlpSearch>)),
     );
     useSettingsStore.setState({ aiSearchEnabled: false });
-    useAutocompleteMock.mockReturnValue({ data: undefined, isFetching: true });
+    geocoder.mockReturnValue({ data: undefined, isFetching: true });
     useSearchStore.setState({ query, isFocused: true });
     renderBar();
     fireEvent.submit(screen.getByLabelText("search.ariaLabel").closest("form") as HTMLFormElement);
-    useAutocompleteMock.mockReturnValue({ data: undefined, isFetching: false });
+    geocoder.mockReturnValue({ data: undefined, isFetching: false });
     act(() => useMapStore.setState({ userLocation: [1, 1] }));
     await waitFor(() => expect(launchTextSearch).toHaveBeenCalledWith(fakeMap.map, query));
     expect(launchTextSearch).toHaveBeenCalledTimes(1);
@@ -3174,7 +3188,7 @@ describe("SearchBar NLP submission ownership", () => {
 it("keeps captured source fields when an autocomplete row becomes a selected place", async () => {
   const name = { sourceId: "name", name: "Name supplier" };
   const geometry = { sourceId: "geometry", name: "Geometry supplier" };
-  useAutocompleteMock.mockReturnValue({
+  geocoder.mockReturnValue({
     data: [
       {
         id: "osm:node/1",
@@ -3214,7 +3228,7 @@ it("retains direct object and address evidence when a MapTiler row is selected",
     components: { road: "Grunerstraße", house_number: "20" },
   };
   const reference = { source: "geocoding-maptiler", recordId: "maptiler:poi.1", osmRef: "way/1" };
-  useAutocompleteMock.mockReturnValue({
+  geocoder.mockReturnValue({
     data: [
       {
         id: "maptiler:poi.1",
@@ -3253,7 +3267,7 @@ describe("SearchBar credit focus ownership", () => {
     "retains %s brand credit controls and dialogs (mobile=%s, %s)",
     async (_surface, mobile, interaction) => {
       useMediaQueryMock.mockReturnValue(mobile);
-      useBrandSuggestMock.mockReturnValue({
+      brands.mockReturnValue({
         data: {
           matches: [
             {
@@ -3337,7 +3351,7 @@ it("keeps an address house number in selection and both history records", async 
       components: { postcode: "52064", city: "Aachen" },
     },
   };
-  useAutocompleteMock.mockReturnValue({ data: [row], isFetching: false });
+  geocoder.mockReturnValue({ data: [row], isFetching: false });
   renderBar();
   const input = screen.getByLabelText("search.ariaLabel");
   fireEvent.focus(input);
