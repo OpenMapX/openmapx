@@ -302,6 +302,11 @@ describe("schedule deep-link param", () => {
     });
   });
 
+  it("retains dwell times specified in seconds", () => {
+    const encoded = formatScheduleParam([{ coords: [1, 2], schedule: { dwellSeconds: 90 } }]);
+    expect(parseScheduleParam(encoded)).toEqual({ 0: { dwellSeconds: 90 } });
+  });
+
   it("drops an unknown version wholesale", () => {
     expect(parseScheduleParam("2|0,d=2026-09-02T09:30")).toEqual({});
   });

@@ -1,4 +1,5 @@
 import type { TransitStopArea, TripItinerary } from "@openmapx/mobility-core/transit";
+import type { JourneyIntent } from "../routing/journeyIntent";
 import { type TransitNavigationStartPackage, transitStartPackageSchema } from "./mobileProtocol";
 import { captureTransitLegStops, type JourneyStopLike } from "./transitStops";
 
@@ -30,6 +31,7 @@ export interface BuildTransitPackageInput {
   journeys: Readonly<Record<string, readonly JourneyStopLike[] | undefined>>;
   /** Stop shapes by stop id, as fetched alongside the journeys; any may be missing. */
   stopAreas?: Readonly<Record<string, TransitStopArea>>;
+  journey?: JourneyIntent;
   replanOptions?: Record<string, unknown>;
   locale: "en" | "de";
   units: "metric" | "imperial";
@@ -106,6 +108,7 @@ export function buildTransitNavigationPackage(
     ...(input.stopAreas && Object.keys(input.stopAreas).length > 0
       ? { stopAreas: input.stopAreas }
       : {}),
+    journey: input.journey,
     ...(input.replanOptions ? { replanOptions: input.replanOptions } : {}),
     locale: input.locale,
     units: input.units,

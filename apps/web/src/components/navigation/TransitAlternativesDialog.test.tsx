@@ -34,6 +34,19 @@ const trip = (): TripItinerary => ({
     },
   ],
 });
+it("retains the chosen place when a replan ends at a different station", () => {
+  const nav = useNavigationStore.getState();
+  const destination = { lng: 0.023, lat: 0, label: "Museum", place: { placeId: "osm:node/9" } };
+  nav.startTransitNavigation(trip(), undefined, {
+    version: 2,
+    mode: "transit",
+    waypoints: [{ lng: 0, lat: 0 }, destination],
+  });
+  const alternative = { ...trip(), id: "alternative" };
+  nav.replaceItinerary(alternative);
+  expect(useNavigationStore.getState().itinerary).toBe(alternative);
+  expect(useNavigationStore.getState().journey?.waypoints.at(-1)).toEqual(destination);
+});
 function start() {
   const s = useNavigationStore.getState();
   s.startTransitNavigation(trip(), { wheelchairRequired: true, modes: ["BUS"] });

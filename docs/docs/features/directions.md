@@ -59,7 +59,9 @@ Use **Search along route** to look up to 25 km ahead. **By road** shows a detour
 
 ## Sharing a route
 
-Sign in and choose **Share → Create share link** for a ground route. Anyone with the link can see the shared locations and labels. Opening it recalculates the route, so the path and time can change. Appointments and visit durations are omitted.
+Sign in and choose **Share → Create share link** for a ground or transit route. Anyone with the link can read the stops, labels, place identifiers, known entrances, travel mode, times and route preferences. Check appointments, visit durations and accessibility settings before sharing.
+
+Choose **Open route in OpenMapX** to plan the trip from those inputs. The path, transit connections and travel time can change.
 
 The link has no automatic expiry and counts toward your limit of 100 stored links. Rotate or delete it in **Account settings → Shared links** to revoke the old URL.
 

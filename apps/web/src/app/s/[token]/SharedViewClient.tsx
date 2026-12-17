@@ -8,6 +8,7 @@ import Typography from "@mui/material/Typography";
 import type { LngLat, PublicShare, PublicSharePlace, Route } from "@openmapx/core";
 import {
   coordinateId,
+  decodeJourneyIntent,
   formatDuration,
   formatOverviewDistance,
   isSystemSavedList,
@@ -19,6 +20,7 @@ import { savedPlaceContributors } from "@openmapx/core/saved-place-contributors"
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import { useLocale, useTranslations } from "next-intl";
 import { useMemo } from "react";
+import { drivingWallClocks } from "@/components/panels/directions/directionsRequests";
 import { SharedMapView } from "@/components/share/SharedMapView";
 import { AttributionDetailsGroup } from "@/components/ui/AttributionDetailsGroup";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
@@ -60,16 +62,17 @@ export function SharedViewClient({ share, token }: { share: PublicShare | null; 
 
   const routeShare = share?.type === "route" ? share : null;
   const directions = useDirections({
-    waypoints: routeShare ? routeShare.route.waypoints.map((w) => [w.lng, w.lat] as LngLat) : [],
-    mode: routeShare?.route.mode,
-    avoidHighways: routeShare?.route.avoidHighways ?? false,
-    avoidTolls: routeShare?.route.avoidTolls ?? false,
-    avoidFerries: routeShare?.route.avoidFerries ?? false,
-    bikeProfile: routeShare?.route.bikeProfile,
-    bikeHillPreference: routeShare?.route.bikeHillPreference,
-    bikePreferQuietRoads: routeShare?.route.bikePreferQuietRoads,
-    bikePreferSmoothSurfaces: routeShare?.route.bikePreferSmoothSurfaces,
-    bikeSpeedKmh: routeShare?.route.bikeSpeedKmh,
+    ...routeShare?.route,
+    waypoints:
+      routeShare && routeShare.route.mode !== "transit"
+        ? routeShare.route.waypoints.map((w) => [w.lng, w.lat] as LngLat)
+        : [],
+    ...(routeShare?.route.tripTime &&
+      drivingWallClocks(
+        routeShare.route.mode,
+        routeShare.route.timeMode ?? "now",
+        new Date(routeShare.route.tripTime),
+      )),
     lang: locale,
   });
   const activeRoute = directions.data?.routes[directions.data.activeRouteIndex ?? 0] ?? null;
@@ -208,21 +211,7 @@ function SharedRouteContent({
     [registry, provider, activeRoute],
   );
   const openUrl = toRelative(
-    buildDirectionsDeepLinkUrl("http://share.invalid/", {
-      waypoints: share.route.waypoints.map((w) => ({
-        coords: [w.lng, w.lat] as LngLat,
-        label: w.label,
-      })),
-      mode: share.route.mode,
-      avoidHighways: share.route.avoidHighways,
-      avoidTolls: share.route.avoidTolls,
-      avoidFerries: share.route.avoidFerries,
-      bikeProfile: share.route.bikeProfile,
-      bikeHillPreference: share.route.bikeHillPreference,
-      bikePreferQuietRoads: share.route.bikePreferQuietRoads,
-      bikePreferSmoothSurfaces: share.route.bikePreferSmoothSurfaces,
-      bikeSpeedKmh: share.route.bikeSpeedKmh,
-    }),
+    buildDirectionsDeepLinkUrl("http://share.invalid/", decodeJourneyIntent(share.route)),
   );
   return (
     <Box>

@@ -24,7 +24,7 @@ import {
 import { shareMintLimit, shareResolveLimit } from "../utils/rate-limit";
 import { getUserId, requireAuthHook } from "../utils/require-auth";
 import { declareRouteAuth } from "../utils/route-auth";
-import { PLACE_ORDER } from "./saved";
+import { capturePlace, PLACE_ORDER, restrictedSources } from "./saved";
 import { registerSharingRoute } from "./sharing-contract";
 
 /** Test hook: drop limiter buckets so injected requests never hit a stale 429. */
@@ -177,6 +177,18 @@ export const sharesRoute: FastifyPluginAsync = async (fastify) => {
           } else {
             const route = validateRouteShare(body.route);
             if (!route) throw httpError(400, "Invalid route payload");
+            if (route.waypoints.some((stop) => stop.place)) {
+              const restricted = await restrictedSources();
+              for (const stop of route.waypoints) {
+                if (!stop.place) continue;
+                const captured = { ...stop.place, name: stop.label ?? "" };
+                if (!capturePlace(captured, restricted))
+                  throw httpError(400, "Invalid route place");
+                stop.place.placeId = captured.placeId;
+                stop.place.ids = captured.ids;
+                stop.label = captured.name || undefined;
+              }
+            }
             row = {
               userId,
               tokenHash: hashShareToken(token),

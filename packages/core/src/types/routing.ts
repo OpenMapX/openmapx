@@ -43,6 +43,8 @@ export interface WaypointSchedule {
 }
 
 export interface Waypoint {
+  /** Durable saved-place identity, independent of the current routing target. */
+  place?: ReturnType<typeof import("./placeIds").savedPlaceIds> & { routingEntrance?: LngLat };
   id: string;
   coords: LngLat | null;
   label: string;

@@ -1,0 +1,100 @@
+import { afterEach, expect, it } from "vitest";
+import { useDirectionsStore } from "../stores/directionsStore";
+import {
+  decodeJourneyIntent,
+  encodeJourneyIntent,
+  journeyDraft,
+  journeyIntentSchema,
+  sharingRouteSchema,
+  waypointPlace,
+} from "./journeyIntent";
+
+const destination = waypointPlace({
+  id: "osm:node/9",
+  ids: { saved: "private", wikidata: "Q42" },
+  routingEntrance: [11, 51],
+});
+function plan() {
+  const s = useDirectionsStore.getState();
+  s.setWaypoint(0, [10, 50], "Start");
+  s.setWaypoint(1, [11, 51], "Museum", destination);
+  s.setWaypointSchedule(1, {
+    fixedAt: "2026-12-19T12:30",
+    dwellSeconds: 1800,
+    timeZone: "Europe/Berlin",
+  });
+  return s;
+}
+afterEach(() => useDirectionsStore.getState().close());
+it.each(["transit", "cycling", "motorcycle", "walking", "driving"] as const)(
+  "round trips %s inputs without results or private ids",
+  (mode) => {
+    const s = plan();
+    s.setMode(mode);
+    const time = new Date("2026-12-19T10:00:00Z");
+    s.setTransitTimeMode("arrive");
+    s.setTransitArrivalTime(time);
+    s.toggleTransitPreferredMode("train");
+    s.setTimeMode("depart");
+    s.setTripTime(time);
+    s.setActiveRouteIndex(2);
+    const state = useDirectionsStore.getState();
+    const intent = encodeJourneyIntent(journeyDraft(state));
+    const decoded = sharingRouteSchema.parse(JSON.parse(JSON.stringify(intent)));
+    expect(decoded).toEqual(intent);
+    expect(decoded).toMatchObject({
+      version: 2,
+      mode,
+      tripTime: time.toISOString(),
+      timeMode: mode === "transit" ? "arrive" : "depart",
+    });
+    if (mode === "transit") expect(decoded.transit?.transitPreferredModes).toEqual(["train"]);
+    expect(JSON.stringify(intent)).not.toMatch(/activeRouteIndex|private|transitItineraries/);
+    expect(decodeJourneyIntent(decoded).waypoints.at(-1)).toEqual({
+      coords: [11, 51],
+      label: "Museum",
+      place: destination,
+      schedule: state.waypoints.at(-1)?.schedule,
+    });
+    s.openJourney(decodeJourneyIntent(decoded));
+    expect(encodeJourneyIntent(journeyDraft(useDirectionsStore.getState()))).toEqual(intent);
+  },
+);
+it("only an explicit stop change replaces the last place", () => {
+  const s = plan();
+  s.insertWaypoint(1, [10.5, 50.5], "Cafe");
+  s.setMode("transit");
+  s.setTransitItineraries([]);
+  s.setMode("cycling");
+  s.setEvMode(true);
+  expect(encodeJourneyIntent(journeyDraft(useDirectionsStore.getState()))).toMatchObject({
+    isEvMode: true,
+  });
+  s.setEvMode(false);
+  s.setRoutingProvider("router");
+  expect(useDirectionsStore.getState().waypoints.at(-1)?.place).toEqual(destination);
+  s.setWaypoint(1, [10, 50], "Pin");
+  expect(useDirectionsStore.getState().waypoints.at(-1)?.place).toBeUndefined();
+});
+it("rejects broken references, partial trips and unsupported versions", () => {
+  expect(encodeJourneyIntent(journeyDraft(useDirectionsStore.getState()))).toBeNull();
+  plan();
+  const intent = encodeJourneyIntent(journeyDraft(useDirectionsStore.getState()));
+  expect(journeyIntentSchema.safeParse({ ...intent, version: 1 }).success).toBe(false);
+  for (const place of [
+    { placeId: "saved:private" },
+    { placeId: "osm:node/9", ids: { osm: "node/7" } },
+    { placeId: null, routingEntrance: [90, 100] },
+  ]) {
+    expect(
+      sharingRouteSchema.safeParse({
+        mode: "transit",
+        version: 2,
+        waypoints: [
+          { lng: 0, lat: 0 },
+          { lng: 1, lat: 1, place },
+        ],
+      }).success,
+    ).toBe(false);
+  }
+});

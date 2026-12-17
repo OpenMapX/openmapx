@@ -9095,9 +9095,7 @@
           "placeId": {
             "anyOf": [
               {
-                "type": "string",
-                "maxLength": 200,
-                "pattern": "^(?!(?:style-poi|saved|label|coordinate):)[a-z][a-z0-9-]*:.+$"
+                "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema1"
               },
               {
                 "type": "null"
@@ -9108,29 +9106,26 @@
             "type": "object",
             "properties": {
               "name": {
-                "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema1"
+                "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema2"
               },
               "address": {
-                "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema8"
-              },
-              "lat": {
                 "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema9"
               },
-              "lng": {
+              "lat": {
                 "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema10"
+              },
+              "lng": {
+                "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema11"
               }
             },
             "additionalProperties": false
           },
           "ids": {
-            "type": "object",
-            "propertyNames": {
-              "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema11"
-            },
-            "additionalProperties": {
-              "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema12"
-            },
-            "maxProperties": 16
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema12"
+              }
+            ]
           },
           "note": {
             "anyOf": [
@@ -9152,14 +9147,19 @@
         "additionalProperties": false
       },
       "Sharing_resolvePublicShare_200___schema1": {
+        "type": "string",
+        "maxLength": 200,
+        "pattern": "^(?!(?:style-poi|saved|label|coordinate):)[a-z][a-z0-9-]*:.+$"
+      },
+      "Sharing_resolvePublicShare_200___schema2": {
         "readOnly": true,
         "maxItems": 32,
         "type": "array",
         "items": {
-          "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema2"
+          "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema3"
         }
       },
-      "Sharing_resolvePublicShare_200___schema2": {
+      "Sharing_resolvePublicShare_200___schema3": {
         "type": "object",
         "properties": {
           "sourceId": {
@@ -9187,7 +9187,7 @@
                 "maxItems": 64,
                 "type": "array",
                 "items": {
-                  "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema3"
+                  "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema4"
                 }
               },
               "declarations": {
@@ -9195,7 +9195,7 @@
                 "maxItems": 64,
                 "type": "array",
                 "items": {
-                  "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema7"
+                  "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema8"
                 }
               }
             },
@@ -9242,7 +9242,7 @@
         ],
         "additionalProperties": false
       },
-      "Sharing_resolvePublicShare_200___schema3": {
+      "Sharing_resolvePublicShare_200___schema4": {
         "type": "object",
         "properties": {
           "scope": {
@@ -9256,7 +9256,7 @@
             ]
           },
           "subject": {
-            "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema4"
+            "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema5"
           },
           "license": {
             "oneOf": [
@@ -9270,12 +9270,12 @@
                     ]
                   },
                   "expression": {
-                    "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema4"
+                    "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema5"
                   },
                   "url": {
                     "allOf": [
                       {
-                        "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema5"
+                        "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema6"
                       }
                     ]
                   }
@@ -9296,7 +9296,7 @@
                     ]
                   },
                   "id": {
-                    "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema4"
+                    "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema5"
                   },
                   "namespace": {
                     "type": "string",
@@ -9304,19 +9304,19 @@
                     "maxLength": 256
                   },
                   "name": {
-                    "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema4"
+                    "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema5"
                   },
                   "url": {
                     "allOf": [
                       {
-                        "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema5"
+                        "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema6"
                       }
                     ]
                   },
                   "version": {
                     "allOf": [
                       {
-                        "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema4"
+                        "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema5"
                       }
                     ]
                   }
@@ -9341,14 +9341,14 @@
                   "raw": {
                     "allOf": [
                       {
-                        "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema4"
+                        "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema5"
                       }
                     ]
                   },
                   "url": {
                     "allOf": [
                       {
-                        "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema5"
+                        "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema6"
                       }
                     ]
                   }
@@ -9370,14 +9370,14 @@
                   "raw": {
                     "allOf": [
                       {
-                        "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema4"
+                        "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema5"
                       }
                     ]
                   },
                   "url": {
                     "allOf": [
                       {
-                        "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema5"
+                        "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema6"
                       }
                     ]
                   }
@@ -9397,12 +9397,12 @@
                     ]
                   },
                   "name": {
-                    "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema4"
+                    "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema5"
                   },
                   "url": {
                     "allOf": [
                       {
-                        "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema5"
+                        "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema6"
                       }
                     ]
                   }
@@ -9431,7 +9431,7 @@
                   "url": {
                     "allOf": [
                       {
-                        "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema5"
+                        "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema6"
                       }
                     ]
                   }
@@ -9454,7 +9454,7 @@
             "maxItems": 32,
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema4"
+              "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema5"
             }
           },
           "attribution": {
@@ -9473,7 +9473,7 @@
                 "maxItems": 3,
                 "type": "array",
                 "items": {
-                  "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema6"
+                  "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema7"
                 }
               },
               "basis": {
@@ -9496,7 +9496,7 @@
                 "maxItems": 8,
                 "type": "array",
                 "items": {
-                  "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema5"
+                  "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema6"
                 }
               },
               "reason": {
@@ -9549,17 +9549,17 @@
         ],
         "additionalProperties": false
       },
-      "Sharing_resolvePublicShare_200___schema4": {
+      "Sharing_resolvePublicShare_200___schema5": {
         "type": "string",
         "minLength": 1,
         "maxLength": 1000
       },
-      "Sharing_resolvePublicShare_200___schema5": {
+      "Sharing_resolvePublicShare_200___schema6": {
         "type": "string",
         "maxLength": 2048,
         "format": "uri"
       },
-      "Sharing_resolvePublicShare_200___schema6": {
+      "Sharing_resolvePublicShare_200___schema7": {
         "type": "string",
         "enum": [
           "map",
@@ -9567,40 +9567,32 @@
           "image"
         ]
       },
-      "Sharing_resolvePublicShare_200___schema7": {
+      "Sharing_resolvePublicShare_200___schema8": {
         "type": "object",
         "properties": {
           "text": {
             "allOf": [
               {
-                "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema4"
+                "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema5"
               }
             ]
           },
           "url": {
             "allOf": [
               {
-                "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema5"
+                "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema6"
               }
             ]
           }
         },
         "additionalProperties": false
       },
-      "Sharing_resolvePublicShare_200___schema8": {
-        "readOnly": true,
-        "maxItems": 32,
-        "type": "array",
-        "items": {
-          "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema2"
-        }
-      },
       "Sharing_resolvePublicShare_200___schema9": {
         "readOnly": true,
         "maxItems": 32,
         "type": "array",
         "items": {
-          "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema2"
+          "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema3"
         }
       },
       "Sharing_resolvePublicShare_200___schema10": {
@@ -9608,41 +9600,89 @@
         "maxItems": 32,
         "type": "array",
         "items": {
-          "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema2"
+          "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema3"
         }
       },
       "Sharing_resolvePublicShare_200___schema11": {
-        "type": "string"
+        "readOnly": true,
+        "maxItems": 32,
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema3"
+        }
       },
       "Sharing_resolvePublicShare_200___schema12": {
+        "type": "object",
+        "propertyNames": {
+          "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema13"
+        },
+        "additionalProperties": {
+          "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema14"
+        },
+        "maxProperties": 16
+      },
+      "Sharing_resolvePublicShare_200___schema13": {
+        "type": "string"
+      },
+      "Sharing_resolvePublicShare_200___schema14": {
         "type": "string",
         "minLength": 1,
         "maxLength": 198
       },
-      "Sharing_resolvePublicShare_200___schema13": {
+      "Sharing_resolvePublicShare_200___schema15": {
+        "type": "number",
+        "enum": [
+          2
+        ]
+      },
+      "Sharing_resolvePublicShare_200___schema16": {
+        "type": "string",
+        "enum": [
+          "driving",
+          "walking",
+          "cycling",
+          "motorcycle",
+          "transit"
+        ]
+      },
+      "Sharing_resolvePublicShare_200___schema17": {
         "minItems": 2,
         "maxItems": 10,
         "type": "array",
         "items": {
-          "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema14"
+          "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema18"
         }
       },
-      "Sharing_resolvePublicShare_200___schema14": {
+      "Sharing_resolvePublicShare_200___schema18": {
         "type": "object",
         "properties": {
           "lat": {
-            "type": "number",
-            "minimum": -90,
-            "maximum": 90
+            "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema19"
           },
           "lng": {
-            "type": "number",
-            "minimum": -180,
-            "maximum": 180
+            "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema20"
           },
           "label": {
             "type": "string",
             "maxLength": 200
+          },
+          "place": {
+            "type": "object",
+            "properties": {
+              "placeId": {
+                "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema21"
+              },
+              "ids": {
+                "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema22"
+              },
+              "routingEntrance": {
+                "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema23"
+              }
+            },
+            "required": [
+              "placeId"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -9651,51 +9691,46 @@
         ],
         "additionalProperties": false
       },
-      "Sharing_resolvePublicShare_200___schema15": {
-        "type": "string",
-        "enum": [
-          "driving",
-          "walking",
-          "cycling",
-          "motorcycle"
-        ]
-      },
-      "Sharing_resolvePublicShare_200___schema16": {
-        "type": "boolean"
-      },
-      "Sharing_resolvePublicShare_200___schema17": {
-        "type": "boolean"
-      },
-      "Sharing_resolvePublicShare_200___schema18": {
-        "type": "boolean"
-      },
       "Sharing_resolvePublicShare_200___schema19": {
-        "type": "string",
-        "enum": [
-          "trekking",
-          "road",
-          "gravel",
-          "mountain"
-        ]
+        "type": "number",
+        "minimum": -90,
+        "maximum": 90
       },
       "Sharing_resolvePublicShare_200___schema20": {
-        "type": "string",
-        "enum": [
-          "default",
-          "avoid",
-          "strongly-avoid"
-        ]
+        "type": "number",
+        "minimum": -180,
+        "maximum": 180
       },
       "Sharing_resolvePublicShare_200___schema21": {
-        "type": "boolean"
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema1"
+          },
+          {
+            "type": "null"
+          }
+        ]
       },
       "Sharing_resolvePublicShare_200___schema22": {
-        "type": "boolean"
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema12"
+          }
+        ]
       },
       "Sharing_resolvePublicShare_200___schema23": {
-        "type": "number",
-        "minimum": 5,
-        "maximum": 60
+        "type": "array",
+        "items": false,
+        "minItems": 2,
+        "maxItems": 2,
+        "prefixItems": [
+          {
+            "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema20"
+          },
+          {
+            "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema19"
+          }
+        ]
       },
       "Sharing_resolvePublicShare_200___schema24": {
         "minItems": 2,
@@ -9737,6 +9772,141 @@
           {
             "type": "null"
           }
+        ]
+      },
+      "Sharing_resolvePublicShare_200___schema26": {
+        "type": "boolean"
+      },
+      "Sharing_resolvePublicShare_200___schema27": {
+        "type": "boolean"
+      },
+      "Sharing_resolvePublicShare_200___schema28": {
+        "type": "boolean"
+      },
+      "Sharing_resolvePublicShare_200___schema29": {
+        "type": "string",
+        "enum": [
+          "trekking",
+          "road",
+          "gravel",
+          "mountain"
+        ]
+      },
+      "Sharing_resolvePublicShare_200___schema30": {
+        "type": "string",
+        "enum": [
+          "default",
+          "avoid",
+          "strongly-avoid"
+        ]
+      },
+      "Sharing_resolvePublicShare_200___schema31": {
+        "type": "boolean"
+      },
+      "Sharing_resolvePublicShare_200___schema32": {
+        "type": "boolean"
+      },
+      "Sharing_resolvePublicShare_200___schema33": {
+        "type": "number",
+        "minimum": 5,
+        "maximum": 60
+      },
+      "Sharing_resolvePublicShare_200___schema34": {
+        "type": "string",
+        "enum": [
+          "depart",
+          "arrive"
+        ]
+      },
+      "Sharing_resolvePublicShare_200___schema35": {
+        "type": "string",
+        "format": "date-time",
+        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+      },
+      "Sharing_resolvePublicShare_200___schema36": {
+        "type": "boolean",
+        "enum": [
+          true
+        ]
+      },
+      "Sharing_resolvePublicShare_200___schema37": {
+        "type": "object",
+        "properties": {
+          "transitPreferredModes": {
+            "maxItems": 4,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema38"
+            }
+          },
+          "transitRoutePreference": {
+            "type": "string",
+            "enum": [
+              "best",
+              "fewerTransfers",
+              "lessWalking"
+            ]
+          },
+          "transitAccessMode": {
+            "type": "string",
+            "enum": [
+              "walk",
+              "bike",
+              "bike_share",
+              "scooter_share",
+              "car_share",
+              "car"
+            ]
+          },
+          "wheelchairRequired": {
+            "type": "boolean"
+          },
+          "maxTransfers": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 8
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "transferBuffer": {
+            "type": "string",
+            "enum": [
+              "standard",
+              "relaxed",
+              "extra"
+            ]
+          },
+          "requireBikeTransport": {
+            "type": "boolean"
+          },
+          "deutschlandticketOnly": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "transitPreferredModes",
+          "transitRoutePreference",
+          "transitAccessMode",
+          "wheelchairRequired",
+          "maxTransfers",
+          "transferBuffer",
+          "requireBikeTransport",
+          "deutschlandticketOnly"
+        ],
+        "additionalProperties": false
+      },
+      "Sharing_resolvePublicShare_200___schema38": {
+        "type": "string",
+        "enum": [
+          "bus",
+          "subway",
+          "train",
+          "tram"
         ]
       },
       "Sharing_resolvePublicShare_400___schema0": {
@@ -10241,29 +10411,59 @@
         "maximum": 365
       },
       "Sharing_createShare_body___schema1": {
+        "type": "number",
+        "enum": [
+          2
+        ]
+      },
+      "Sharing_createShare_body___schema2": {
+        "type": "string",
+        "enum": [
+          "driving",
+          "walking",
+          "cycling",
+          "motorcycle",
+          "transit"
+        ]
+      },
+      "Sharing_createShare_body___schema3": {
         "minItems": 2,
         "maxItems": 10,
         "type": "array",
         "items": {
-          "$ref": "#/components/schemas/Sharing_createShare_body___schema2"
+          "$ref": "#/components/schemas/Sharing_createShare_body___schema4"
         }
       },
-      "Sharing_createShare_body___schema2": {
+      "Sharing_createShare_body___schema4": {
         "type": "object",
         "properties": {
           "lat": {
-            "type": "number",
-            "minimum": -90,
-            "maximum": 90
+            "$ref": "#/components/schemas/Sharing_createShare_body___schema5"
           },
           "lng": {
-            "type": "number",
-            "minimum": -180,
-            "maximum": 180
+            "$ref": "#/components/schemas/Sharing_createShare_body___schema6"
           },
           "label": {
             "type": "string",
             "maxLength": 200
+          },
+          "place": {
+            "type": "object",
+            "properties": {
+              "placeId": {
+                "$ref": "#/components/schemas/Sharing_createShare_body___schema7"
+              },
+              "ids": {
+                "$ref": "#/components/schemas/Sharing_createShare_body___schema8"
+              },
+              "routingEntrance": {
+                "$ref": "#/components/schemas/Sharing_createShare_body___schema11"
+              }
+            },
+            "required": [
+              "placeId"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -10272,51 +10472,59 @@
         ],
         "additionalProperties": false
       },
-      "Sharing_createShare_body___schema3": {
-        "type": "string",
-        "enum": [
-          "driving",
-          "walking",
-          "cycling",
-          "motorcycle"
-        ]
-      },
-      "Sharing_createShare_body___schema4": {
-        "type": "boolean"
-      },
       "Sharing_createShare_body___schema5": {
-        "type": "boolean"
+        "type": "number",
+        "minimum": -90,
+        "maximum": 90
       },
       "Sharing_createShare_body___schema6": {
-        "type": "boolean"
+        "type": "number",
+        "minimum": -180,
+        "maximum": 180
       },
       "Sharing_createShare_body___schema7": {
-        "type": "string",
-        "enum": [
-          "trekking",
-          "road",
-          "gravel",
-          "mountain"
+        "anyOf": [
+          {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "^(?!(?:style-poi|saved|label|coordinate):)[a-z][a-z0-9-]*:.+$"
+          },
+          {
+            "type": "null"
+          }
         ]
       },
       "Sharing_createShare_body___schema8": {
-        "type": "string",
-        "enum": [
-          "default",
-          "avoid",
-          "strongly-avoid"
-        ]
+        "type": "object",
+        "propertyNames": {
+          "$ref": "#/components/schemas/Sharing_createShare_body___schema9"
+        },
+        "additionalProperties": {
+          "$ref": "#/components/schemas/Sharing_createShare_body___schema10"
+        },
+        "maxProperties": 16
       },
       "Sharing_createShare_body___schema9": {
-        "type": "boolean"
+        "type": "string"
       },
       "Sharing_createShare_body___schema10": {
-        "type": "boolean"
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 198
       },
       "Sharing_createShare_body___schema11": {
-        "type": "number",
-        "minimum": 5,
-        "maximum": 60
+        "type": "array",
+        "items": false,
+        "minItems": 2,
+        "maxItems": 2,
+        "prefixItems": [
+          {
+            "$ref": "#/components/schemas/Sharing_createShare_body___schema6"
+          },
+          {
+            "$ref": "#/components/schemas/Sharing_createShare_body___schema5"
+          }
+        ]
       },
       "Sharing_createShare_body___schema12": {
         "minItems": 2,
@@ -10358,6 +10566,141 @@
           {
             "type": "null"
           }
+        ]
+      },
+      "Sharing_createShare_body___schema14": {
+        "type": "boolean"
+      },
+      "Sharing_createShare_body___schema15": {
+        "type": "boolean"
+      },
+      "Sharing_createShare_body___schema16": {
+        "type": "boolean"
+      },
+      "Sharing_createShare_body___schema17": {
+        "type": "string",
+        "enum": [
+          "trekking",
+          "road",
+          "gravel",
+          "mountain"
+        ]
+      },
+      "Sharing_createShare_body___schema18": {
+        "type": "string",
+        "enum": [
+          "default",
+          "avoid",
+          "strongly-avoid"
+        ]
+      },
+      "Sharing_createShare_body___schema19": {
+        "type": "boolean"
+      },
+      "Sharing_createShare_body___schema20": {
+        "type": "boolean"
+      },
+      "Sharing_createShare_body___schema21": {
+        "type": "number",
+        "minimum": 5,
+        "maximum": 60
+      },
+      "Sharing_createShare_body___schema22": {
+        "type": "string",
+        "enum": [
+          "depart",
+          "arrive"
+        ]
+      },
+      "Sharing_createShare_body___schema23": {
+        "type": "string",
+        "format": "date-time",
+        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+      },
+      "Sharing_createShare_body___schema24": {
+        "type": "boolean",
+        "enum": [
+          true
+        ]
+      },
+      "Sharing_createShare_body___schema25": {
+        "type": "object",
+        "properties": {
+          "transitPreferredModes": {
+            "maxItems": 4,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Sharing_createShare_body___schema26"
+            }
+          },
+          "transitRoutePreference": {
+            "type": "string",
+            "enum": [
+              "best",
+              "fewerTransfers",
+              "lessWalking"
+            ]
+          },
+          "transitAccessMode": {
+            "type": "string",
+            "enum": [
+              "walk",
+              "bike",
+              "bike_share",
+              "scooter_share",
+              "car_share",
+              "car"
+            ]
+          },
+          "wheelchairRequired": {
+            "type": "boolean"
+          },
+          "maxTransfers": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 8
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "transferBuffer": {
+            "type": "string",
+            "enum": [
+              "standard",
+              "relaxed",
+              "extra"
+            ]
+          },
+          "requireBikeTransport": {
+            "type": "boolean"
+          },
+          "deutschlandticketOnly": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "transitPreferredModes",
+          "transitRoutePreference",
+          "transitAccessMode",
+          "wheelchairRequired",
+          "maxTransfers",
+          "transferBuffer",
+          "requireBikeTransport",
+          "deutschlandticketOnly"
+        ],
+        "additionalProperties": false
+      },
+      "Sharing_createShare_body___schema26": {
+        "type": "string",
+        "enum": [
+          "bus",
+          "subway",
+          "train",
+          "tram"
         ]
       },
       "Sharing_listOwnerShares_200___schema0": {
@@ -179048,43 +179391,58 @@
                       "route": {
                         "type": "object",
                         "properties": {
-                          "waypoints": {
+                          "version": {
                             "$ref": "#/components/schemas/Sharing_createShare_body___schema1"
                           },
                           "mode": {
+                            "$ref": "#/components/schemas/Sharing_createShare_body___schema2"
+                          },
+                          "waypoints": {
                             "$ref": "#/components/schemas/Sharing_createShare_body___schema3"
-                          },
-                          "avoidHighways": {
-                            "$ref": "#/components/schemas/Sharing_createShare_body___schema4"
-                          },
-                          "avoidTolls": {
-                            "$ref": "#/components/schemas/Sharing_createShare_body___schema5"
-                          },
-                          "avoidFerries": {
-                            "$ref": "#/components/schemas/Sharing_createShare_body___schema6"
-                          },
-                          "bikeProfile": {
-                            "$ref": "#/components/schemas/Sharing_createShare_body___schema7"
-                          },
-                          "bikeHillPreference": {
-                            "$ref": "#/components/schemas/Sharing_createShare_body___schema8"
-                          },
-                          "bikePreferQuietRoads": {
-                            "$ref": "#/components/schemas/Sharing_createShare_body___schema9"
-                          },
-                          "bikePreferSmoothSurfaces": {
-                            "$ref": "#/components/schemas/Sharing_createShare_body___schema10"
-                          },
-                          "bikeSpeedKmh": {
-                            "$ref": "#/components/schemas/Sharing_createShare_body___schema11"
                           },
                           "schedules": {
                             "$ref": "#/components/schemas/Sharing_createShare_body___schema12"
+                          },
+                          "avoidHighways": {
+                            "$ref": "#/components/schemas/Sharing_createShare_body___schema14"
+                          },
+                          "avoidTolls": {
+                            "$ref": "#/components/schemas/Sharing_createShare_body___schema15"
+                          },
+                          "avoidFerries": {
+                            "$ref": "#/components/schemas/Sharing_createShare_body___schema16"
+                          },
+                          "bikeProfile": {
+                            "$ref": "#/components/schemas/Sharing_createShare_body___schema17"
+                          },
+                          "bikeHillPreference": {
+                            "$ref": "#/components/schemas/Sharing_createShare_body___schema18"
+                          },
+                          "bikePreferQuietRoads": {
+                            "$ref": "#/components/schemas/Sharing_createShare_body___schema19"
+                          },
+                          "bikePreferSmoothSurfaces": {
+                            "$ref": "#/components/schemas/Sharing_createShare_body___schema20"
+                          },
+                          "bikeSpeedKmh": {
+                            "$ref": "#/components/schemas/Sharing_createShare_body___schema21"
+                          },
+                          "timeMode": {
+                            "$ref": "#/components/schemas/Sharing_createShare_body___schema22"
+                          },
+                          "tripTime": {
+                            "$ref": "#/components/schemas/Sharing_createShare_body___schema23"
+                          },
+                          "isEvMode": {
+                            "$ref": "#/components/schemas/Sharing_createShare_body___schema24"
+                          },
+                          "transit": {
+                            "$ref": "#/components/schemas/Sharing_createShare_body___schema25"
                           }
                         },
                         "required": [
-                          "waypoints",
-                          "mode"
+                          "mode",
+                          "waypoints"
                         ],
                         "additionalProperties": false
                       },
@@ -181860,43 +182218,58 @@
                         "route": {
                           "type": "object",
                           "properties": {
-                            "waypoints": {
-                              "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema13"
-                            },
-                            "mode": {
+                            "version": {
                               "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema15"
                             },
-                            "avoidHighways": {
+                            "mode": {
                               "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema16"
                             },
-                            "avoidTolls": {
+                            "waypoints": {
                               "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema17"
-                            },
-                            "avoidFerries": {
-                              "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema18"
-                            },
-                            "bikeProfile": {
-                              "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema19"
-                            },
-                            "bikeHillPreference": {
-                              "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema20"
-                            },
-                            "bikePreferQuietRoads": {
-                              "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema21"
-                            },
-                            "bikePreferSmoothSurfaces": {
-                              "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema22"
-                            },
-                            "bikeSpeedKmh": {
-                              "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema23"
                             },
                             "schedules": {
                               "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema24"
+                            },
+                            "avoidHighways": {
+                              "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema26"
+                            },
+                            "avoidTolls": {
+                              "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema27"
+                            },
+                            "avoidFerries": {
+                              "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema28"
+                            },
+                            "bikeProfile": {
+                              "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema29"
+                            },
+                            "bikeHillPreference": {
+                              "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema30"
+                            },
+                            "bikePreferQuietRoads": {
+                              "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema31"
+                            },
+                            "bikePreferSmoothSurfaces": {
+                              "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema32"
+                            },
+                            "bikeSpeedKmh": {
+                              "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema33"
+                            },
+                            "timeMode": {
+                              "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema34"
+                            },
+                            "tripTime": {
+                              "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema35"
+                            },
+                            "isEvMode": {
+                              "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema36"
+                            },
+                            "transit": {
+                              "$ref": "#/components/schemas/Sharing_resolvePublicShare_200___schema37"
                             }
                           },
                           "required": [
-                            "waypoints",
-                            "mode"
+                            "mode",
+                            "waypoints"
                           ],
                           "additionalProperties": false
                         }

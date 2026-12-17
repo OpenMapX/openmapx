@@ -1,9 +1,10 @@
-import type { LngLat } from "@openmapx/core";
+import type { LngLat, Waypoint } from "@openmapx/core";
 import { create } from "zustand";
 
 /** A trip stop chosen in the search. */
 export interface PickedStop {
   coordinates: LngLat;
+  place?: Waypoint["place"];
   label: string;
 }
 

@@ -13,6 +13,7 @@ import type {
 } from "@openmapx/core";
 import {
   brandForPlaceLogo,
+  categoryPlaceToPlace,
   formatMeasurementDistance,
   isDisplayablePhoto,
   proxyImageUrl,
@@ -100,7 +101,9 @@ function ResultQuickActions({ place }: { place: CategoryPlace }) {
         variant="tonal"
         startIcon={<DirectionsIcon />}
         aria-label={tp("directionsTo", { name: place.name })}
-        onClick={() => routeFromOrTo("destination", place.coordinates, place.name)}
+        onClick={() =>
+          routeFromOrTo("destination", place.coordinates, place.name, categoryPlaceToPlace(place))
+        }
         sx={pill}
       >
         {tp("directions")}

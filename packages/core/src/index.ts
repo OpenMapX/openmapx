@@ -280,6 +280,22 @@ export * from "./places";
 export * from "./platform";
 export * from "./road-conditions";
 export * from "./routing";
+export {
+  buildDirectionsDeepLinkUrl,
+  decodeJourneyIntent,
+  encodeJourneyIntent,
+  formatLabeledPoint,
+  formatScheduleParam,
+  formatWaypointParams,
+  type JourneyDraft,
+  type JourneyIntent,
+  journeyDraft,
+  parseLabeledPoint,
+  parseScheduleParam,
+  readJourneyParams,
+  waypointPlace,
+  writeJourneyParams,
+} from "./routing/journeyIntent";
 export * from "./schemas";
 export * from "./search";
 export * from "./stores";

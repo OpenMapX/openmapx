@@ -5,8 +5,5 @@ export type SharingResolvePublicShare200Schema15 =
   (typeof SharingResolvePublicShare200Schema15)[keyof typeof SharingResolvePublicShare200Schema15];
 
 export const SharingResolvePublicShare200Schema15 = {
-  driving: "driving",
-  walking: "walking",
-  cycling: "cycling",
-  motorcycle: "motorcycle",
+  NUMBER_2: 2,
 } as const;

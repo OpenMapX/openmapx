@@ -486,6 +486,40 @@ describe("DeepLinkManager directions waypoints", () => {
     useSidebarStore.getState().openSidebar(PANEL.DIRECTIONS);
   }
 
+  it("reopens transit timing, preferences, appointments and the original place", () => {
+    render(<DeepLinkManager />);
+    const arrival = new Date("2026-12-19T14:00:00Z");
+    const place = { placeId: "osm:node/9", routingEntrance: berlin, ids: { osm: "node/9" } };
+    act(() => {
+      const d = useDirectionsStore.getState();
+      d.setWaypoint(0, aachen, "Aachen");
+      d.setWaypoint(1, berlin, "Museum", place);
+      d.setWaypointSchedule(1, { dwellSeconds: 120 });
+      d.setMode("transit");
+      d.setTransitTimeMode("arrive");
+      d.setTransitArrivalTime(arrival);
+      d.setWheelchairRequired(true);
+      d.toggleTransitPreferredMode("train");
+      openDirections();
+    });
+    writeNow();
+    reopen(window.location.search);
+    const state = useDirectionsStore.getState();
+    expect(state).toMatchObject({
+      mode: "transit",
+      transitTimeMode: "arrive",
+      transitArrivalTime: arrival,
+      wheelchairRequired: true,
+      transitPreferredModes: ["train"],
+    });
+    expect(state.waypoints.at(-1)).toMatchObject({
+      coords: berlin,
+      label: "Museum",
+      place,
+      schedule: { dwellSeconds: 120 },
+    });
+  });
+
   it("puts a blank origin and a destination back into their own fields", () => {
     render(<DeepLinkManager />);
     act(() => {

@@ -40,7 +40,9 @@ import {
   type IsochroneTravelMode,
   idsFromPrimaryOrCoords,
   isOverlayOpenOnlyByContext,
+  journeyDraft,
   type LngLat,
+  MAX_DIRECTIONS_WAYPOINTS,
   type MapLayer,
   OVERLAY_REGISTRY,
   PANEL,
@@ -86,16 +88,13 @@ import {
   formatCameraParam,
   formatLngLat,
   formatLngLatList,
-  formatScheduleParam,
-  formatWaypointParams,
   navigationPath,
   type ParsedDeepLink,
   paramsWithoutDeepLink,
   parseDeepLinkSearch,
   setCsvParam,
   splitCsv,
-  writeAvoidParam,
-  writeBikeParams,
+  writeJourneyParams,
   writePlaceParams,
 } from "@/lib/deepLink";
 import { restoreSavedPlace } from "@/lib/openSavedPlace";
@@ -115,6 +114,7 @@ const DIRECTION_MODES = [
   "walking",
   "cycling",
   "transit",
+  "motorcycle",
 ] as const satisfies readonly TravelMode[];
 const ISO_MODES = [
   "driving",
@@ -457,37 +457,20 @@ function applyDirections(parsed: ParsedDeepLink["directions"]): void {
   if (!parsed) return;
   const directions = useDirectionsStore.getState();
 
-  directions.close();
-  const mode = oneOf(parsed.mode, DIRECTION_MODES);
-  if (mode) directions.setMode(mode);
-  directions.applyLinkedRoutePrefs({
-    avoidHighways: parsed.avoid.includes("highways"),
-    avoidTolls: parsed.avoid.includes("tolls"),
-    avoidFerries: parsed.avoid.includes("ferries"),
-    ...(mode === "cycling" && {
-      bikeProfile: parsed.bikeProfile ?? "trekking",
-      bikeHillPreference: parsed.bikeHillPreference ?? "default",
-      bikePreferQuietRoads: parsed.bikePreferQuietRoads ?? false,
-      bikePreferSmoothSurfaces: parsed.bikePreferSmoothSurfaces ?? false,
-      bikeSpeedKmh: parsed.bikeSpeedKmh,
-    }),
+  const { waypoints, schedules, ...options } = parsed;
+  directions.openJourney({
+    ...options,
+    mode: oneOf(parsed.mode, DIRECTION_MODES) ?? "driving",
+    waypoints: Array.from(
+      { length: Math.min(MAX_DIRECTIONS_WAYPOINTS, Math.max(2, waypoints.length)) },
+      (_, i) => ({
+        coords: null,
+        label: "",
+        ...waypoints[i],
+        schedule: schedules[i],
+      }),
+    ),
   });
-
-  const waypoints = parsed.waypoints.slice(0, 10);
-  for (let index = 0; index < Math.max(0, waypoints.length - 2); index += 1) {
-    directions.addWaypoint(index);
-  }
-  for (let index = 0; index < waypoints.length; index += 1) {
-    const waypoint = waypoints[index];
-    // A blank slot stays blank; it is there so the ones after it keep their place.
-    if (waypoint) directions.setWaypoint(index, waypoint.coords, waypoint.label);
-  }
-  // Applied after the waypoints exist; an out-of-range index is a store no-op.
-  for (const [index, schedule] of Object.entries(parsed.schedules ?? {})) {
-    directions.setWaypointSchedule(Number(index), schedule);
-  }
-
-  directions.open();
   useSidebarStore.getState().openSidebar(PANEL.DIRECTIONS);
 }
 
@@ -703,16 +686,7 @@ function encodeDirections(params: URLSearchParams): void {
   const directions = useDirectionsStore.getState();
   if (!directions.isOpen && useSidebarStore.getState().activeSidebarId !== PANEL.DIRECTIONS) return;
 
-  params.set(P.panel, PANEL.DIRECTIONS);
-  if (directions.mode !== "driving") params.set(P.travelMode, directions.mode);
-
-  writeBikeParams(params, directions.mode, directions);
-  writeAvoidParam(params, directions);
-
-  for (const value of formatWaypointParams(directions.waypoints)) params.append(P.waypoint, value);
-
-  const schedule = formatScheduleParam(directions.waypoints);
-  if (schedule) params.set(P.schedule, schedule);
+  writeJourneyParams(params, journeyDraft(directions));
 }
 
 function encodePanelState(params: URLSearchParams, map: maplibregl.Map | null): void {

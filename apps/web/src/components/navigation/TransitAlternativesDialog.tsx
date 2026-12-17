@@ -78,7 +78,7 @@ export function TransitAlternativesDialog({
       setLoading(false);
       return;
     }
-    const destination = store.itinerary.legs.at(-1)?.to;
+    const destination = store.journey?.waypoints.at(-1) ?? store.itinerary.legs.at(-1)?.to;
     if (!destination) return;
     const run = {
       controller: new AbortController(),
@@ -136,6 +136,7 @@ export function TransitAlternativesDialog({
     setError(null);
     try {
       const built = await prepareTransitStart({
+        journey: store.journey ?? undefined,
         itinerary: next,
         client: apiClient,
         replanOptions: store.transitReplanOptions as never,

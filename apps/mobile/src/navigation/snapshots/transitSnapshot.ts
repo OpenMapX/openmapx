@@ -64,6 +64,7 @@ export function transitFullSnapshot(
     status: session.status,
     kind: "transit",
     itineraryFingerprint: startPackage.itineraryFingerprint,
+    ...(startPackage.journey && { journey: structuredClone(startPackage.journey) }),
     itinerary: stripTransitSecretsForSnapshot(structuredClone(startPackage.itinerary)),
     captures: stripTransitSecretsForSnapshot(structuredClone(startPackage.captures)),
     transitReplanOptions: stripTransitSecretsForSnapshot(startPackage.replanOptions ?? null),

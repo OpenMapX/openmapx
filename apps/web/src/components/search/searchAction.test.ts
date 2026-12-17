@@ -289,6 +289,7 @@ it("opens a recent destination at its stored coordinates or picks it as a stop",
   });
   expect(resolveSearchAction(row, { ...context, stopSearch: true })).toEqual({
     kind: "pick-stop",
+    place: { placeId: row.id, ids: { osm: "node/42" } },
     label: row.label,
     coordinates: HAMBURG,
   });

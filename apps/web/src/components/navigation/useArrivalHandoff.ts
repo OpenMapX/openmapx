@@ -3,6 +3,7 @@
 import {
   bboxAroundPoint,
   type CategoryPlace,
+  encodeJourneyIntent,
   fetchDirections,
   haversineDistance,
   type LngLat,
@@ -19,11 +20,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type SaveParkingResult, useSaveParking } from "@/components/panels/parking/useSaveParking";
 import { useNavigationMutations } from "@/lib/mobile/useNavigationMutations";
 import { useStartNavigation } from "@/lib/mobile/useStartNavigation";
-import {
-  ARRIVAL_WAYPOINT_MATCH_TOLERANCE_METERS,
-  setPendingArrivalHandoff,
-  usePendingArrivalHandoff,
-} from "./arrivalHandoffState";
 import {
   byDistance,
   MEASURED_PARKING,
@@ -99,7 +95,8 @@ export function useArrivalHandoff({
   const progress = useNavigationStore((state) => state.progress);
   const routeOptions = useNavigationStore((state) => state.routeOptions);
   const routeProvider = useNavigationStore((state) => state.routeProvider);
-  const pendingHandoff = usePendingArrivalHandoff();
+  const journey = useNavigationStore((s) => s.journey);
+  const parkingLeg = useNavigationStore((s) => s.parkingLeg);
   const { completeArrival } = useNavigationMutations();
   const { startGround } = useStartNavigation();
   const { saveHere, isSaving: isSavingParking } = useSaveParking();
@@ -113,24 +110,42 @@ export function useArrivalHandoff({
   const handoffInFlight = useRef(false);
 
   const isDrivingArrival = kind === "ground" && PARKING_MODES.has(mode);
-  const routeEndpoint = route?.geometry.at(-1) ?? null;
-  const activePendingHandoff =
-    pendingHandoff &&
-    routeEndpoint &&
-    haversineDistance(pendingHandoff.parkingCoords, routeEndpoint) <=
-      ARRIVAL_WAYPOINT_MATCH_TOLERANCE_METERS
-      ? pendingHandoff
-      : null;
-
-  useEffect(() => {
-    if (pendingHandoff && routeEndpoint && !activePendingHandoff) {
-      setPendingArrivalHandoff(null);
-    }
-  }, [activePendingHandoff, pendingHandoff, routeEndpoint]);
   const canSaveParking = isDrivingArrival;
-  const showParkingOptions = isDrivingArrival && activePendingHandoff === null;
-  const destinationCoords = activePendingHandoff?.destinationCoords ?? finalPoint(route, waypoints);
-  const resolvedDestinationName = activePendingHandoff?.destinationName ?? destinationName;
+  const showParkingOptions = isDrivingArrival && !parkingLeg;
+  const destination = journey?.waypoints.at(-1);
+  const destinationCoords = useMemo<LngLat | null>(
+    () => (destination ? [destination.lng, destination.lat] : finalPoint(route, waypoints)),
+    [destination, route, waypoints],
+  );
+  const resolvedDestinationName = destination?.label || destinationName;
+  // Car and replay starts can have a route without a planner draft. Capture its
+  // endpoints before replacing the active leg, while the destination is known.
+  const handoffJourney = useMemo(() => {
+    if (journey) return journey;
+    const origin = waypoints[0] ?? route?.geometry[0];
+    if (!origin || !destinationCoords || !isDrivingArrival) return undefined;
+    return (
+      encodeJourneyIntent({
+        mode,
+        waypoints: [
+          { coords: origin, label: "" },
+          { coords: destinationCoords, label: resolvedDestinationName ?? "" },
+        ],
+        avoidHighways: routeOptions.avoidHighways,
+        avoidTolls: routeOptions.avoidTolls,
+        avoidFerries: routeOptions.avoidFerries,
+      }) ?? undefined
+    );
+  }, [
+    journey,
+    waypoints,
+    route,
+    destinationCoords,
+    resolvedDestinationName,
+    mode,
+    routeOptions,
+    isDrivingArrival,
+  ]);
   const currentCoords = progress?.snapped ?? route?.geometry.at(-1) ?? destinationCoords;
 
   const parkingBbox = useMemo(
@@ -350,12 +365,9 @@ export function useArrivalHandoff({
         if (!parkingRoute) return false;
         const completed = await completeArrival();
         if (!completed) return false;
-        setPendingArrivalHandoff({
-          parkingCoords,
-          destinationCoords,
-          destinationName: resolvedDestinationName,
-        });
         const started = await startGround({
+          journey: handoffJourney,
+          parkingLeg: true,
           route: parkingRoute,
           alternatives,
           mode,
@@ -366,10 +378,8 @@ export function useArrivalHandoff({
           locale: navigationLocale,
           units,
         });
-        if (!started.ok) setPendingArrivalHandoff(null);
         return started.ok;
       } catch {
-        setPendingArrivalHandoff(null);
         return false;
       } finally {
         handoffInFlight.current = false;
@@ -383,7 +393,7 @@ export function useArrivalHandoff({
       locale,
       mode,
       navigationLocale,
-      resolvedDestinationName,
+      handoffJourney,
       routeOptions,
       routeProvider,
       startGround,
@@ -401,6 +411,7 @@ export function useArrivalHandoff({
       const completed = await completeArrival();
       if (!completed) return false;
       const started = await startGround({
+        journey: handoffJourney,
         route: walkingPlan.route,
         alternatives: walkingPlan.alternatives,
         mode: "walking",
@@ -411,10 +422,8 @@ export function useArrivalHandoff({
         locale: navigationLocale,
         units,
       });
-      setPendingArrivalHandoff(null);
       return started.ok;
     } catch {
-      setPendingArrivalHandoff(null);
       return false;
     } finally {
       handoffInFlight.current = false;
@@ -424,6 +433,7 @@ export function useArrivalHandoff({
     completeArrival,
     currentCoords,
     destinationCoords,
+    handoffJourney,
     navigationLocale,
     routeOptions,
     routeProvider,
@@ -431,11 +441,6 @@ export function useArrivalHandoff({
     units,
     walkingPlan,
   ]);
-
-  const handleDone = useCallback(() => {
-    setPendingArrivalHandoff(null);
-    onClose();
-  }, [onClose]);
 
   return {
     destinationName: resolvedDestinationName,
@@ -454,6 +459,6 @@ export function useArrivalHandoff({
     handleSelectParking,
     handleDriveToParking,
     isStartingHandoff,
-    handleDone,
+    handleDone: onClose,
   };
 }

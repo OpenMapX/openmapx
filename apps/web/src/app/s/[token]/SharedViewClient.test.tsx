@@ -1,3 +1,4 @@
+import { readJourneyParams } from "@openmapx/core";
 import { en } from "@openmapx/i18n";
 import { cleanup, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
@@ -91,6 +92,33 @@ describe("SharedViewClient", () => {
     ]);
   });
 
+  it("opens a transit share with its place, time and visit duration", () => {
+    const place = { placeId: "osm:node/9", routingEntrance: [10, 53] as [number, number] };
+    renderShare({
+      type: "route",
+      mode: "snapshot",
+      route: {
+        version: 2,
+        mode: "transit",
+        timeMode: "arrive",
+        tripTime: "2026-12-19T13:00:00Z",
+        waypoints: [
+          { lat: 52, lng: 13 },
+          { lat: 53, lng: 10, label: "Museum", place },
+        ],
+        schedules: [null, { dwellSeconds: 90 }],
+      },
+    });
+    const link = screen.getByRole("link", { name: "Open route in OpenMapX" });
+    const url = new URL(link.getAttribute("href") ?? "", "https://share.example");
+    expect(readJourneyParams(url.searchParams)).toMatchObject({
+      mode: "transit",
+      timeMode: "arrive",
+      tripTime: "2026-12-19T13:00:00Z",
+      waypoints: [expect.anything(), { label: "Museum", place }],
+      schedules: { 1: { dwellSeconds: 90 } },
+    });
+  });
   it("renders the unavailable state for a null share", () => {
     renderShare(null);
     expect(

@@ -1,6 +1,7 @@
 import { parseContributors } from "@openmapx/mobility-core/contributors";
 import { parseGeometryContributors } from "@openmapx/mobility-core/geometry-contributors";
 import { z } from "zod";
+import { journeyIntentSchema } from "../routing/journeyIntent";
 import {
   INTAKE_CHUNK_BYTES,
   intakeChunkSchema,
@@ -293,6 +294,8 @@ export const groundStartPackageSchema = z
     kind: z.literal("ground"),
     route: navigationRouteSchema,
     alternatives: z.array(navigationRouteSchema).max(8).default([]),
+    journey: journeyIntentSchema.optional(),
+    parkingLeg: z.boolean().optional(),
     mode: groundModeSchema,
     destinationWaypoints: z.array(lngLatSchema).min(1).max(64),
     routeProvider: z.string().max(64).optional(),
@@ -397,6 +400,7 @@ export const transitStopAreaSchema = z
 export const transitStartPackageSchema = z
   .object({
     kind: z.literal("transit"),
+    journey: journeyIntentSchema.optional(),
     itinerary: z.record(z.string(), z.unknown()),
     captures: z.array(transitLegCaptureSchema).max(MAX_LEGS).default([]),
     /** The shapes of the trip's stops, captured with the journeys; absent ones are circles. */

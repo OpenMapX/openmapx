@@ -2,7 +2,10 @@
 
 import {
   buildGroundNavigationPackage,
+  encodeJourneyIntent,
   type GroundNavigationSettings,
+  type JourneyIntent,
+  journeyDraft,
   type LandmarkReference,
   type LngLat,
   type NavigationRouteOptions,
@@ -10,6 +13,7 @@ import {
   type Route,
   type TransitReplanOptions,
   type TravelMode,
+  useDirectionsStore,
   useNavigationStore,
   useSettingsStore,
 } from "@openmapx/core";
@@ -37,6 +41,8 @@ export type StartFailure =
   | "rejected";
 
 export interface StartGroundInput {
+  journey?: JourneyIntent;
+  parkingLeg?: boolean;
   route: Route;
   alternatives?: readonly Route[];
   mode: TravelMode;
@@ -114,6 +120,8 @@ export function useStartNavigation() {
           [...(input.alternatives ?? [])],
           input.routeProvider,
           {
+            journey: input.journey,
+            parkingLeg: input.parkingLeg,
             routeIntent: input.routeSelectionIntent,
             routeOptions: input.routeOptions,
             roadConditionImpact: input.roadConditionImpact,
@@ -138,6 +146,8 @@ export function useStartNavigation() {
       };
 
       const built = buildGroundNavigationPackage({
+        journey: input.journey,
+        parkingLeg: input.parkingLeg,
         route: input.route,
         alternatives: input.alternatives,
         mode: input.mode,
@@ -175,8 +185,13 @@ export function useStartNavigation() {
     async (input: StartTransitInput): Promise<StartResult> => {
       const store = useNavigationStore.getState();
 
+      const directions = useDirectionsStore.getState();
+      const journey =
+        directions.mode === "transit"
+          ? (encodeJourneyIntent(journeyDraft(directions)) ?? undefined)
+          : undefined;
       if (runtime.browserAuthority) {
-        store.startTransitNavigation(input.itinerary, input.replanOptions);
+        store.startTransitNavigation(input.itinerary, input.replanOptions, journey);
         return { ok: true };
       }
 
@@ -190,6 +205,7 @@ export function useStartNavigation() {
       // Captured while the connection still works. Underground, the stop count
       // this produces is the only thing the rider has.
       const prepared = await prepareTransitStart({
+        journey,
         itinerary: input.itinerary,
         client: input.client,
         locale: input.locale,

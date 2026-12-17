@@ -1,10 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import {
   MAX_EXPIRES_IN_DAYS,
-  MAX_SHARE_LABEL_LENGTH as MAX_LABEL_LENGTH,
   MAX_SHARES_PER_USER,
   MAX_SNAPSHOT_PLACES,
-  MAX_SHARE_WAYPOINTS as MAX_WAYPOINTS,
   type OwnerShare,
   type PublicListShare,
   type PublicRouteShare,
@@ -15,11 +13,8 @@ import {
   type StoredListSnapshot,
   sharingListSnapshotSchema,
   sharingOwnerSchema,
+  sharingRouteSchema,
 } from "@openmapx/core/api-contracts";
-import {
-  type BikeRoutingOptions,
-  validBikeRoutingOptions,
-} from "@openmapx/core/routing/bicycleOptions";
 import {
   parseSavedPlaceContributors,
   type SavedPlaceFieldContributors,
@@ -38,9 +33,6 @@ export type {
 export { MAX_EXPIRES_IN_DAYS, MAX_SHARES_PER_USER, MAX_SNAPSHOT_PLACES, SHARE_TOKEN_PATTERN };
 export type ShareMode = "live" | "snapshot";
 export type ShareTargetType = "list" | "route";
-const ROUTE_SHARE_MODES = ["driving", "walking", "cycling", "motorcycle"] as const;
-export type RouteShareMode = (typeof ROUTE_SHARE_MODES)[number];
-
 export function generateShareToken(): string {
   return randomBytes(32).toString("base64url");
 }
@@ -54,114 +46,12 @@ export function isExpired(row: { expiresAt: Date | null }, now: Date): boolean {
   return row.expiresAt !== null && row.expiresAt.getTime() <= now.getTime();
 }
 
-const SHARE_WALL_CLOCK = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
-const MAX_SHARE_DWELL_SECONDS = 86_400;
-
-/**
- * `undefined` means "reject the whole payload"; `null` means "this waypoint is
- * unconstrained". A malformed schedule is never trimmed away — a share link
- * that silently dropped an appointment would be worse than no link.
- */
-function validSchedule(value: unknown): ShareWaypointSchedule | null | undefined {
-  if (value === null || value === undefined) return null;
-  if (typeof value !== "object" || Array.isArray(value)) return undefined;
-  const source = value as Record<string, unknown>;
-  const known = new Set(["departAfter", "arriveBy", "fixedAt", "dwellSeconds", "timeZone"]);
-  if (Object.keys(source).some((key) => !known.has(key))) return undefined;
-
-  const schedule: ShareWaypointSchedule = {};
-  for (const field of ["departAfter", "arriveBy", "fixedAt"] as const) {
-    const raw = source[field];
-    if (raw === undefined) continue;
-    if (typeof raw !== "string" || !SHARE_WALL_CLOCK.test(raw)) return undefined;
-    schedule[field] = raw;
-  }
-  if (source.timeZone !== undefined) {
-    if (typeof source.timeZone !== "string") return undefined;
-    try {
-      new Intl.DateTimeFormat("en-US", { timeZone: source.timeZone });
-    } catch {
-      return undefined;
-    }
-    schedule.timeZone = source.timeZone;
-  }
-  if (source.dwellSeconds !== undefined) {
-    const dwell = source.dwellSeconds;
-    if (
-      typeof dwell !== "number" ||
-      !Number.isInteger(dwell) ||
-      dwell < 0 ||
-      dwell > MAX_SHARE_DWELL_SECONDS
-    ) {
-      return undefined;
-    }
-    schedule.dwellSeconds = dwell;
-  }
-  return Object.keys(schedule).length > 0 ? schedule : null;
-}
-
-function validWaypoint(value: unknown): RouteShareWaypoint | null {
-  if (typeof value !== "object" || value === null) return null;
-  const { lat, lng, label } = value as Record<string, unknown>;
-  if (typeof lat !== "number" || !Number.isFinite(lat) || lat < -90 || lat > 90) return null;
-  if (typeof lng !== "number" || !Number.isFinite(lng) || lng < -180 || lng > 180) return null;
-  if (label !== undefined && (typeof label !== "string" || label.length > MAX_LABEL_LENGTH)) {
-    return null;
-  }
-  return label === undefined ? { lat, lng } : { lat, lng, label };
-}
-
-/**
- * Semantic validation of a route share payload (the Fastify body schema does
- * the structural bounds; this re-validates so stored snapshots read back from
- * jsonb go through the exact same gate).
- */
+const storedRoute = sharingRouteSchema.strip();
 export function validateRouteShare(input: unknown): RouteSharePayload | null {
-  if (typeof input !== "object" || input === null) return null;
-  const { waypoints, mode, avoidHighways, avoidTolls, avoidFerries, schedules } = input as Record<
-    string,
-    unknown
-  >;
-  if (!ROUTE_SHARE_MODES.includes(mode as RouteShareMode)) return null;
-  if (!validBikeRoutingOptions(input as Record<string, unknown>)) return null;
-  if (!Array.isArray(waypoints) || waypoints.length < 2 || waypoints.length > MAX_WAYPOINTS) {
-    return null;
-  }
-  const parsed: RouteShareWaypoint[] = [];
-  for (const candidate of waypoints) {
-    const waypoint = validWaypoint(candidate);
-    if (!waypoint) return null;
-    parsed.push(waypoint);
-  }
-  for (const flag of [avoidHighways, avoidTolls, avoidFerries]) {
-    if (flag !== undefined && typeof flag !== "boolean") return null;
-  }
-  const payload: RouteSharePayload = { waypoints: parsed, mode: mode as RouteShareMode };
-  if (avoidHighways !== undefined) payload.avoidHighways = avoidHighways as boolean;
-  if (avoidTolls !== undefined) payload.avoidTolls = avoidTolls as boolean;
-  if (avoidFerries !== undefined) payload.avoidFerries = avoidFerries as boolean;
-  if (mode === "cycling") {
-    const bike = input as BikeRoutingOptions;
-    if (bike.bikePreferSmoothSurfaces !== undefined)
-      payload.bikePreferSmoothSurfaces = bike.bikePreferSmoothSurfaces;
-    if (bike.bikeSpeedKmh !== undefined) payload.bikeSpeedKmh = bike.bikeSpeedKmh;
-    if (bike.bikeProfile !== undefined) payload.bikeProfile = bike.bikeProfile;
-    if (bike.bikeHillPreference !== undefined) payload.bikeHillPreference = bike.bikeHillPreference;
-    if (bike.bikePreferQuietRoads !== undefined)
-      payload.bikePreferQuietRoads = bike.bikePreferQuietRoads;
-  }
-
-  if (schedules !== undefined) {
-    if (!Array.isArray(schedules) || schedules.length !== parsed.length) return null;
-    const parsedSchedules: (ShareWaypointSchedule | null)[] = [];
-    for (const candidate of schedules) {
-      const schedule = validSchedule(candidate);
-      if (schedule === undefined) return null;
-      parsedSchedules.push(schedule);
-    }
-    if (parsedSchedules.some((schedule) => schedule !== null)) payload.schedules = parsedSchedules;
-  }
-  return payload;
+  const route = storedRoute.safeParse(input).data;
+  if (!route) return null;
+  if (!route.schedules?.some(Boolean)) delete route.schedules;
+  return route;
 }
 
 /** The snapshot format every new snapshot share is written in. */

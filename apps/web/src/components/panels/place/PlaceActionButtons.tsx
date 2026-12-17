@@ -19,6 +19,7 @@ import {
   usePlaceStore,
   useSession,
   useSidebarStore,
+  waypointPlace,
 } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
@@ -117,7 +118,12 @@ export function PlaceActionButtons({ place, layout = "circles" }: Props) {
 
   const handleDirections = () => {
     const destinationIndex = useDirectionsStore.getState().waypoints.length - 1;
-    setWaypoint(destinationIndex, place.coordinates, place.name);
+    setWaypoint(
+      destinationIndex,
+      place.routingEntrance ?? place.coordinates,
+      place.name,
+      waypointPlace(place),
+    );
     openDirections();
     setSelectedPlace(null);
     useSidebarStore.getState().openSidebar(PANEL.DIRECTIONS);

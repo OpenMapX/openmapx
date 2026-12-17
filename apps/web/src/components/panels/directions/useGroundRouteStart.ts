@@ -1,7 +1,14 @@
 "use client";
 
 import type { RoadConditionRouteImpact, Route, Waypoint } from "@openmapx/core";
-import { honoursRoadAvoidance, useDirectionsStore, useSettingsStore } from "@openmapx/core";
+import {
+  bicycleOptions,
+  encodeJourneyIntent,
+  honoursRoadAvoidance,
+  journeyDraft,
+  useDirectionsStore,
+  useSettingsStore,
+} from "@openmapx/core";
 import { useLocale } from "next-intl";
 import { useSyncExternalStore } from "react";
 import { useMobileRuntimeContext } from "@/lib/mobile/MobileRuntimeProvider";
@@ -102,37 +109,25 @@ export function useGroundRouteStart({
     flight.set({ starting: true, error: null, errorRoute: null });
     let nextError: StartFailure | null = null;
     try {
-      const {
-        avoidHighways,
-        avoidTolls,
-        avoidFerries,
-        bikeProfile,
-        bikeHillPreference,
-        bikePreferQuietRoads,
-        bikePreferSmoothSurfaces,
-        bikeSpeedKmh,
-      } = useDirectionsStore.getState();
+      const journey = encodeJourneyIntent(journeyDraft(useDirectionsStore.getState(), waypoints));
+      if (!journey) {
+        nextError = "invalid-route";
+        return;
+      }
       const avoidIncidents = useSettingsStore.getState().avoidIncidents;
       const result = await startGround({
         route,
         alternatives,
         mode: route.mode,
+        journey,
         destinationWaypoints: coords,
         routeProvider: provider,
         routeSelectionIntent: index === 0 ? "automatic" : "userSelected",
         routeOptions: {
-          avoidHighways: honoursRoadAvoidance(route.mode) && avoidHighways,
-          avoidTolls: honoursRoadAvoidance(route.mode) && avoidTolls,
-          avoidFerries,
-          ...(route.mode === "cycling"
-            ? {
-                bikeProfile,
-                bikeHillPreference,
-                bikePreferQuietRoads,
-                bikePreferSmoothSurfaces,
-                bikeSpeedKmh,
-              }
-            : {}),
+          avoidHighways: honoursRoadAvoidance(route.mode) && !!journey.avoidHighways,
+          avoidTolls: honoursRoadAvoidance(route.mode) && !!journey.avoidTolls,
+          avoidFerries: !!journey.avoidFerries,
+          ...bicycleOptions(route.mode, journey),
           avoidClosures: avoidIncidents,
         },
         roadConditionImpact,

@@ -24,6 +24,7 @@ import { getStorage } from "../platform/storage";
 import { STORAGE_KEYS } from "../platform/storageKeys";
 import { expireRoadConditionRouteImpact } from "../road-conditions/roadConditionRouteImpact";
 import type { BikeRoutingOptions } from "../routing/bicycleOptions";
+import type { JourneyIntent } from "../routing/journeyIntent";
 import type { LngLat } from "../types/geometry";
 import type { RoadConditionRouteImpact, Route, TravelMode } from "../types/routing";
 
@@ -76,6 +77,8 @@ export type AlertAvailability = "scheduled" | "unavailable" | "disabled" | "unkn
  * construction, so a native snapshot cannot hydrate any of it.
  */
 export interface NativeNavigationProjection {
+  journey?: JourneyIntent;
+  parkingLeg?: boolean;
   sessionId: string;
   revision: number;
   /** The revision this delta was computed against; absent on a full snapshot. */
@@ -127,6 +130,8 @@ export interface NavigationRouteOptions extends BikeRoutingOptions {
 
 /** Optional context captured when a ground navigation session starts. */
 export interface NavigationStartOptions {
+  journey?: JourneyIntent;
+  parkingLeg?: boolean;
   routeIntent?: RouteSelectionIntent;
   routeOptions?: Partial<NavigationRouteOptions>;
   roadConditionImpact?: RoadConditionRouteImpact;
@@ -197,6 +202,9 @@ export interface GroundFixStoreUpdate {
 }
 
 interface NavigationState {
+  /** Frozen user inputs. The last stop is the destination even on another leg. */
+  journey: JourneyIntent | null;
+  parkingLeg: boolean;
   status: NavStatus;
   kind: NavKind;
   mode: TravelMode;
@@ -327,7 +335,11 @@ interface NavigationState {
    * stale progress like a reroute.
    */
   addStop: (route: Route, waypoints: LngLat[], provider?: string) => void;
-  startTransitNavigation: (itinerary: TripItinerary, replanOptions?: TransitReplanOptions) => void;
+  startTransitNavigation: (
+    itinerary: TripItinerary,
+    replanOptions?: TransitReplanOptions,
+    journey?: JourneyIntent,
+  ) => void;
   applyTransitProgress: (p: TransitProgress) => void;
   applyTransitAction: (action: TransitRiderAction) => boolean;
   setTransitCaptures: (captures: TransitLegCapture[]) => void;
@@ -441,6 +453,8 @@ function nativeStatePatch(projection: NativeNavigationProjection): Partial<Navig
     const value = projection[key];
     if (value !== undefined) (patch as Record<string, unknown>)[key] = value;
   };
+  copy("journey");
+  copy("parkingLeg");
   copy("mode");
   copy("route");
   copy("routes");
@@ -505,6 +519,8 @@ const ROUTE_IDENTITY_RESET = {
 let nextTransitRequestId = 0;
 
 const INITIAL = {
+  journey: null as JourneyIntent | null,
+  parkingLeg: false,
   status: "idle" as NavStatus,
   kind: "ground" as NavKind,
   mode: "driving" as TravelMode,
@@ -655,6 +671,8 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
       mode,
       route,
       routes: [route, ...alternatives],
+      journey: options?.journey ?? null,
+      parkingLeg: options?.parkingLeg ?? false,
       routeSelectionIntent: options?.routeIntent ?? "automatic",
       routeOptions: { ...DEFAULT_ROUTE_OPTIONS, ...options?.routeOptions },
       routeProvider: provider ?? null,
@@ -693,7 +711,7 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
       routeSelectionIntent: "userSelected",
       roadConditionImpact: null,
     })),
-  startTransitNavigation: (itinerary, replanOptions) => {
+  startTransitNavigation: (itinerary, replanOptions, journey) => {
     if (refuseBrowserStart(get().navigationAuthority, "startTransitNavigation")) return;
     resetSession(set, (current) => ({
       status: "navigating",
@@ -703,6 +721,7 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
       route: null,
       progress: null,
       transitProgress: null,
+      journey: journey ?? null,
       transitReplanOptions: replanOptions ?? null,
       connectivity: current.connectivity,
       liveDataUnavailable: current.connectivity === "offline",
@@ -897,6 +916,8 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
       activeRouteIndex: snapshot.activeRouteIndex,
       routeSelectionIntent: snapshot.routeSelectionIntent,
       mode: snapshot.mode,
+      journey: snapshot.journey,
+      parkingLeg: snapshot.parkingLeg,
       routeOptions: snapshot.routeOptions,
       routeProvider: snapshot.routeProvider,
       destinationWaypoints: snapshot.destinationWaypoints,
@@ -914,6 +935,8 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
       routes: restored.routes,
       activeRouteIndex: restored.activeRouteIndex,
       routeSelectionIntent: restored.routeSelectionIntent,
+      journey: restored.journey,
+      parkingLeg: restored.parkingLeg,
       routeOptions: restored.routeOptions,
       routeProvider: restored.routeProvider,
       destinationWaypoints: restored.destinationWaypoints,

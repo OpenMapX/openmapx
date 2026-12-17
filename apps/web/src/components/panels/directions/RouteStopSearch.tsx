@@ -16,6 +16,7 @@ import {
   type AlongRoutePoi,
   type BrandSummary,
   type CategoryPlace,
+  categoryPlaceToPlace,
   type DirectionsQueryParams,
   formatOverviewDistance,
   MAX_DIRECTIONS_WAYPOINTS,
@@ -24,6 +25,7 @@ import {
   useBrandSuggest,
   useDebounce,
   useDirectionsStore,
+  waypointPlace,
 } from "@openmapx/core";
 import {
   contributorsForRecordFields,
@@ -258,7 +260,15 @@ export function RouteStopSearch({ route, provider, request, units }: RouteStopSe
       waypointCoords.length === waypoints.length
         ? routeStopInsertIndex(route.geometry, waypointCoords, target)
         : -1;
-    if (index > 0 && insertWaypoint(index, target, selected.place.name)) {
+    if (
+      index > 0 &&
+      insertWaypoint(
+        index,
+        target,
+        selected.place.name,
+        waypointPlace(categoryPlaceToPlace(selected.place)),
+      )
+    ) {
       reset();
       return;
     }

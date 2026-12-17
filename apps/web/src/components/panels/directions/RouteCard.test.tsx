@@ -517,9 +517,15 @@ function renderInShell(
 function seedWaypoints() {
   useDirectionsStore.setState({
     waypoints: [
-      { id: "a", query: "A", coords: [6.08, 50.77] },
-      { id: "b", query: "B", coords: [6.68, 51.51] },
-    ] as never,
+      { id: "a", label: "A", type: "origin", coords: [6.08, 50.77] },
+      {
+        id: "b",
+        label: "B",
+        type: "destination",
+        place: { placeId: "osm:node/9" },
+        coords: [6.68, 51.51],
+      },
+    ],
   });
 }
 
@@ -560,6 +566,13 @@ describe("RouteCard Start under native authority", () => {
     expect(sent.find((message) => message.type === "session.prepare")?.payload).toMatchObject({
       startPackage: {
         kind: "ground",
+        journey: {
+          version: 2,
+          waypoints: [
+            expect.anything(),
+            expect.objectContaining({ label: "B", place: { placeId: "osm:node/9" } }),
+          ],
+        },
         route: {
           geometry: [
             [6.08, 50.77],

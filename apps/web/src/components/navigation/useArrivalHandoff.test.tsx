@@ -9,7 +9,15 @@ import {
 } from "@openmapx/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, nth, renderHook, waitFor } from "@/test";
-import { getPendingArrivalHandoff, setPendingArrivalHandoff } from "./arrivalHandoffState";
+
+const museumJourney = {
+  version: 2 as const,
+  mode: "driving" as const,
+  waypoints: [
+    { lng: 10, lat: 50 },
+    { lng: 10.02, lat: 50.02, label: "Museum", place: { placeId: "osm:node/9" } },
+  ],
+};
 
 const state = vi.hoisted(() => ({
   saveHere: vi.fn(async () => "saved" as const),
@@ -124,7 +132,7 @@ describe("useArrivalHandoff", () => {
       isError: false,
       partial: null,
     });
-    setPendingArrivalHandoff(null);
+    useNavigationStore.setState({ journey: null, parkingLeg: false });
     useNavigationStore.setState({
       status: "arrived",
       kind: "ground",
@@ -399,26 +407,14 @@ describe("useArrivalHandoff", () => {
     expect(result.current.nearbyParking.map((place) => place.id)).toEqual(["poi"]);
   });
 
-  it("rejects and clears a pending handoff for a different parking destination", () => {
-    setPendingArrivalHandoff({
-      parkingCoords: [10.02, 50.02],
-      destinationCoords: [10.03, 50.03],
-      destinationName: "Wrong session",
-    });
-
-    const { result } = renderHook(() => useArrivalHandoff({ onClose: vi.fn() }));
-
-    expect(getPendingArrivalHandoff()).toBeNull();
-    expect(result.current.destinationName).toBeNull();
-    expect(result.current.showParkingOptions).toBe(true);
+  it("does not carry a parking leg into a different session", () => {
+    useNavigationStore.setState({ parkingLeg: true, journey: museumJourney });
+    useNavigationStore.getState().stopNavigation();
+    expect(useNavigationStore.getState()).toMatchObject({ journey: null, parkingLeg: false });
   });
 
   it("starts the walking leg through the authority-aware navigation adapter", async () => {
-    setPendingArrivalHandoff({
-      parkingCoords: [10.01, 50.01],
-      destinationCoords: [10.02, 50.02],
-      destinationName: "Museum",
-    });
+    useNavigationStore.setState({ parkingLeg: true, journey: museumJourney });
     fetchDirections.mockResolvedValue({ routes: [walkingRoute], provider: "openroute" });
     const { result } = renderHook(() => useArrivalHandoff({ onClose: vi.fn() }));
     await waitFor(() => expect(result.current.walkingRoute).toEqual(walkingRoute));
@@ -439,6 +435,7 @@ describe("useArrivalHandoff", () => {
     expect(state.startGround).toHaveBeenCalledWith(
       expect.objectContaining({
         route: walkingRoute,
+        journey: museumJourney,
         routeProvider: "openroute",
         mode: "walking",
         destinationWaypoints: [
@@ -450,11 +447,7 @@ describe("useArrivalHandoff", () => {
   });
 
   it("does not start a continuation if completing the arrived session fails", async () => {
-    setPendingArrivalHandoff({
-      parkingCoords: [10.01, 50.01],
-      destinationCoords: [10.02, 50.02],
-      destinationName: null,
-    });
+    useNavigationStore.setState({ parkingLeg: true, journey: museumJourney });
     state.completeArrival.mockResolvedValue(false);
     fetchDirections.mockResolvedValue({ routes: [walkingRoute], provider: "openroute" });
     const { result } = renderHook(() => useArrivalHandoff({ onClose: vi.fn() }));
@@ -465,11 +458,7 @@ describe("useArrivalHandoff", () => {
   });
 
   it("converts a rejected walking start into a failed handoff result", async () => {
-    setPendingArrivalHandoff({
-      parkingCoords: [10.01, 50.01],
-      destinationCoords: [10.02, 50.02],
-      destinationName: null,
-    });
+    useNavigationStore.setState({ parkingLeg: true, journey: museumJourney });
     fetchDirections.mockResolvedValue({ routes: [walkingRoute] });
     state.startGround.mockRejectedValue(new Error("start failed"));
     const { result } = renderHook(() => useArrivalHandoff({ onClose: vi.fn() }));
@@ -479,11 +468,7 @@ describe("useArrivalHandoff", () => {
   });
 
   it("guards two same-tick walking actions synchronously", async () => {
-    setPendingArrivalHandoff({
-      parkingCoords: [10.01, 50.01],
-      destinationCoords: [10.02, 50.02],
-      destinationName: null,
-    });
+    useNavigationStore.setState({ parkingLeg: true, journey: museumJourney });
     fetchDirections.mockResolvedValue({ routes: [walkingRoute] });
     let releaseCompletion!: (value: boolean) => void;
     state.completeArrival.mockReturnValue(
@@ -507,8 +492,40 @@ describe("useArrivalHandoff", () => {
     expect(state.startGround).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps the original endpoint of a coordinate-only route on a parking handoff", async () => {
+    fetchDirections.mockResolvedValue({ routes: [drivingRoute] });
+    const { result } = renderHook(() => useArrivalHandoff({ onClose: vi.fn() }));
+    await act(() =>
+      result.current.handleDriveToParking({
+        id: "p1",
+        name: "Garage",
+        coordinates: [10.015, 50.015],
+      }),
+    );
+    expect(state.startGround).toHaveBeenCalledWith(
+      expect.objectContaining({
+        parkingLeg: true,
+        journey: expect.objectContaining({
+          waypoints: [expect.anything(), expect.objectContaining({ lng: 10.01, lat: 50.01 })],
+        }),
+      }),
+    );
+  });
+
   it("routes motorcycles to parking as motorcycles and preserves the final destination", async () => {
-    act(() => useNavigationStore.setState({ mode: "motorcycle" }));
+    act(() =>
+      useNavigationStore.setState({
+        mode: "motorcycle",
+        journey: {
+          ...museumJourney,
+          mode: "motorcycle",
+          waypoints: [
+            { lng: 10, lat: 50 },
+            { lng: 10.01, lat: 50.01, label: "Museum" },
+          ],
+        },
+      }),
+    );
     const parkingRoute = {
       ...drivingRoute,
       mode: "motorcycle" as const,
@@ -542,26 +559,26 @@ describe("useArrivalHandoff", () => {
     await act(() => result.current.handleDriveToParking(parking));
     expect(fetchDirections).toHaveBeenCalledWith(expect.objectContaining({ mode: "motorcycle" }));
     expect(state.completeArrival).toHaveBeenCalledTimes(1);
-    expect(getPendingArrivalHandoff()).toEqual({
-      parkingCoords: [10.015, 50.015],
-      destinationCoords: [10.01, 50.01],
-      destinationName: "Museum",
-    });
+    expect(state.startGround).toHaveBeenCalledWith(
+      expect.objectContaining({
+        parkingLeg: true,
+        journey: expect.objectContaining({
+          waypoints: expect.arrayContaining([
+            expect.objectContaining({ label: "Museum", lng: 10.01, lat: 50.01 }),
+          ]),
+        }),
+      }),
+    );
     expect(state.startGround).toHaveBeenCalledWith(
       expect.objectContaining({ mode: "motorcycle", route: parkingRoute }),
     );
   });
 
-  it("clears pending handoff state when Done closes the arrival card", () => {
+  it("closes the arrival card on Done", () => {
     const onClose = vi.fn();
-    setPendingArrivalHandoff({
-      parkingCoords: [10.01, 50.01],
-      destinationCoords: [10.02, 50.02],
-      destinationName: null,
-    });
+    useNavigationStore.setState({ parkingLeg: true, journey: museumJourney });
     const { result } = renderHook(() => useArrivalHandoff({ onClose }));
     act(() => result.current.handleDone());
-    expect(getPendingArrivalHandoff()).toBeNull();
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

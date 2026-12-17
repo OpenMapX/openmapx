@@ -3,6 +3,7 @@ import {
   readCapturedFieldContributors,
 } from "@openmapx/mobility-core/contributors";
 import { parseGeometryContributors } from "@openmapx/mobility-core/geometry-contributors";
+import type { JourneyIntent } from "../routing/journeyIntent";
 import type { LngLat } from "../types/geometry";
 import type { Route, TravelMode } from "../types/routing";
 import { type GroundNavigationStartPackage, groundStartPackageSchema } from "./mobileProtocol";
@@ -36,6 +37,8 @@ export interface GroundNavigationSettings {
 }
 
 export interface BuildGroundPackageInput {
+  journey?: JourneyIntent;
+  parkingLeg?: boolean;
   route: Route;
   /** The other routes offered, so a mid-trip switch needs no network. */
   alternatives?: readonly Route[];
@@ -127,6 +130,8 @@ export function buildGroundNavigationPackage(
 
   const candidate = {
     kind: "ground" as const,
+    journey: input.journey,
+    parkingLeg: input.parkingLeg,
     route: projectRoute(input.route),
     alternatives: alternatives.map(projectRoute) as unknown[],
     mode: input.mode,

@@ -3733,6 +3733,9 @@
           "reviewLinks?": {
             "signature": "PlaceReviewLink[] | undefined"
           },
+          "routingEntrance?": {
+            "signature": "LngLat | undefined"
+          },
           "socials?": {
             "signature": "string[] | undefined"
           },
@@ -6473,6 +6476,9 @@
           },
           "label": {
             "signature": "string"
+          },
+          "place?": {
+            "signature": "({ ids?: undefined | { [k: string]: string; }; placeId: null | string; } & { routingEntrance?: LngLat | undefined; }) | undefined"
           },
           "schedule?": {
             "signature": "WaypointSchedule | undefined"

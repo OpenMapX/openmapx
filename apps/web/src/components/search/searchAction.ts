@@ -16,6 +16,7 @@ import {
   idsFromPrimaryOrCoords,
   isTransitRawCategory,
   resolveStopAsPlace,
+  waypointPlace,
 } from "@openmapx/core";
 import type { ContributingRecord, FieldContributors } from "@openmapx/mobility-core/contributors";
 import {
@@ -24,6 +25,7 @@ import {
 } from "@openmapx/mobility-core/contributors";
 import type { TransitStop } from "@openmapx/mobility-core/transit";
 import { savedPlaceToPlace } from "@/lib/openSavedPlace";
+import type { PickedStop } from "@/stores/stopSearchStore";
 import { savedRecord } from "./localSuggestions";
 
 /** A selection's record in the search history: the text and the destination it named. */
@@ -50,7 +52,7 @@ export type SearchTarget =
 
 export type SearchAction =
   /** Phone directions borrowed the search to choose a stop. */
-  | { kind: "pick-stop"; coordinates: LngLat; label: string }
+  | ({ kind: "pick-stop" } & PickedStop)
   /** A past search runs again, as if typed and submitted. */
   | { kind: "run-recent"; text: string }
   /** The plain search of the visible area for the typed text. */
@@ -123,7 +125,12 @@ export function resolveSearchAction(
     return { kind: "run-recent", text: row.label };
   if (context.stopSearch) {
     return row.coordinates
-      ? { kind: "pick-stop", coordinates: row.coordinates, label: row.label }
+      ? {
+          kind: "pick-stop",
+          coordinates: row.coordinates,
+          label: row.label,
+          place: waypointPlace(row),
+        }
       : { kind: "none" };
   }
   if (row.type === "text_search") return { kind: "search-area", text: context.query };
@@ -266,7 +273,13 @@ export function resolveGeocodeAction(
 /** The action a saved Home, Work or custom place from the empty search starts. */
 export function resolveLabeledPlaceAction(place: LabeledPlace, stopSearch: boolean): SearchAction {
   const coordinates: LngLat = [place.lng, place.lat];
-  if (stopSearch) return { kind: "pick-stop", coordinates, label: place.name };
+  if (stopSearch)
+    return {
+      kind: "pick-stop",
+      coordinates,
+      label: place.name,
+      place: waypointPlace(savedPlaceToPlace(place)),
+    };
   return {
     kind: "select",
     query: place.label,

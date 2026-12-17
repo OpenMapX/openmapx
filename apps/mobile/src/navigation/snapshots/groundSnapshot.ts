@@ -19,8 +19,8 @@ import {
  * Neither carries the raw last fix. The page needs the *snapped* position to
  * draw a puck on a route, and it is already inside `progress`; the raw
  * coordinate adds nothing it can use and is the most sensitive value the session
- * holds. Destination waypoints, routing options and any refresh material stay
- * native-side for the same reason.
+ * holds. The original journey returns to the page for the arrival handoff.
+ * Live reroute points, engine options and refresh material stay native-side.
  *
  * Both shapes are the shared snapshot contract (`nativeSnapshot` in core), which
  * the page parses with its own, more tolerant schema.
@@ -36,6 +36,8 @@ export function groundFullSnapshot(session: GroundMobileSession): GroundFullSnap
     status: session.status,
     kind: "ground",
     mode: startPackage.mode,
+    ...(startPackage.journey && { journey: structuredClone(startPackage.journey) }),
+    ...(startPackage.parkingLeg && { parkingLeg: true }),
     routeFingerprint: routeFingerprint(startPackage.route.geometry),
     // Deep-copied, so a consumer mutating what it received cannot reach into
     // persisted state through a shared array.

@@ -83,6 +83,28 @@ describe("navigationStore offline state", () => {
     useNavigationStore.getState().stopNavigation();
   });
 
+  it("preserves the original place across parking, restore, reroute and route selection", () => {
+    const journey = {
+      version: 2 as const,
+      mode: "driving" as const,
+      waypoints: [
+        { lng: 10, lat: 50 },
+        { lng: 11, lat: 51, label: "Museum", place: { placeId: "osm:node/9" } },
+      ],
+    };
+    const saved = createNavigationSessionSnapshot({ ...snapshot(), journey, parkingLeg: true });
+    const nav = useNavigationStore.getState();
+    nav.restoreGroundNavigation(saved);
+    expect(useNavigationStore.getState().journey).not.toBe(journey);
+    nav.applyReroute(route(410), "osrm", [route(430)], undefined, [geometry[1], geometry[2]]);
+    expect(useNavigationStore.getState()).toMatchObject({
+      journey,
+      parkingLeg: true,
+      destinationWaypoints: [geometry[1], geometry[2]],
+    });
+    nav.selectRoute(1);
+    expect(useNavigationStore.getState()).toMatchObject({ activeRouteIndex: 1, journey });
+  });
   it("starts online with rerouting and live data available", () => {
     useNavigationStore
       .getState()

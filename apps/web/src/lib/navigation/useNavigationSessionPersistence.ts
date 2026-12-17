@@ -95,6 +95,8 @@ function createSnapshotForState(
       activeRouteIndex: routeList.activeRouteIndex,
       routeSelectionIntent: state.routeSelectionIntent,
       mode: state.mode as "driving" | "walking" | "cycling" | "motorcycle",
+      journey: state.journey,
+      parkingLeg: state.parkingLeg,
       routeOptions: state.routeOptions,
       routeProvider: state.routeProvider,
       destinationWaypoints: state.destinationWaypoints,
@@ -322,6 +324,8 @@ export function useNavigationSessionPersistence(
         next.route !== previous.route ||
         next.routes !== previous.routes ||
         next.activeRouteIndex !== previous.activeRouteIndex ||
+        next.journey !== previous.journey ||
+        next.parkingLeg !== previous.parkingLeg ||
         next.mode !== previous.mode ||
         next.routeProvider !== previous.routeProvider ||
         next.routeOptions !== previous.routeOptions ||

@@ -308,7 +308,7 @@ export function MapContextMenu(): React.ReactNode {
 
   const chooseRouteEndpoint = (endpoint: "origin" | "destination") => {
     if (!target) return;
-    routeFromOrTo(endpoint, target.coordinates, actionLabel);
+    routeFromOrTo(endpoint, target.coordinates, actionLabel, place);
     closeMenu();
   };
 

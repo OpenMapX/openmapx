@@ -17,6 +17,25 @@ function session(overrides: Partial<TransitMobileSession> = {}): TransitMobileSe
 }
 
 describe("transitFullSnapshot", () => {
+  it("returns an independent copy of the planned destination on full snapshots only", () => {
+    const s = session();
+    const journey = {
+      version: 2 as const,
+      mode: "transit" as const,
+      waypoints: [
+        { lng: 7, lat: 50 },
+        { lng: 8, lat: 51, label: "Museum", place: { placeId: "osm:node/9" } },
+      ],
+    };
+    s.payload.startPackage.journey = journey;
+
+    const snapshot = transitFullSnapshot(s, "unavailable");
+    expect(transitFullSnapshotSchema.parse(snapshot).journey).toEqual(journey);
+    expect(snapshot.journey?.waypoints).not.toBe(journey.waypoints);
+
+    expect(transitProgressSnapshot(s)).not.toHaveProperty("journey");
+  });
+
   it("carries the identity and itinerary a page needs to render", () => {
     const snapshot = transitFullSnapshot(session(), "unavailable");
 

@@ -103,7 +103,12 @@ it("publishes saved defaults to the car even while viewing a shared route", ({
     store.hydrateRoutePrefs();
   });
   store.setAvoidTolls(true);
-  store.applyLinkedRoutePrefs({ avoidTolls: false, avoidHighways: true });
+  store.openJourney({
+    mode: "driving",
+    waypoints: store.waypoints,
+    avoidTolls: false,
+    avoidHighways: true,
+  });
   render(<CarDestinationsPublisher />);
   expect(state.request).toHaveBeenLastCalledWith(
     "destinations.update",
