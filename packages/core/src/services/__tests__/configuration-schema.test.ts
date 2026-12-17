@@ -39,6 +39,7 @@ describe("ops-agent trusted configuration schema", () => {
     ["type", { type: "null" }],
     ["readOnly", { readOnly: "yes" }],
     ["x-openmapx-secret", { "x-openmapx-secret": "yes" }],
+    ["x-openmapx-private-endpoint", { "x-openmapx-private-endpoint": "yes" }],
     ["title", { title: 1 }],
     ["description", { description: 1 }],
     ["x-openmapx-sharedSecretName", { "x-openmapx-sharedSecretName": 1 }],

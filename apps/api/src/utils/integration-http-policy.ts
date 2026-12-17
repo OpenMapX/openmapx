@@ -25,6 +25,7 @@ export function integrationHttpPolicy(
   env: Record<string, string | undefined> = process.env,
   ownership: HttpServiceOwnership = {},
 ): IntegrationHttpPolicy {
+  const dynamicPhoton = integration.isBuiltIn && integration.id === "geocoding-photon";
   const hosts = new Set<string>();
   const add = (value: unknown) => {
     if (typeof value !== "string" || !value.trim()) return;
@@ -43,7 +44,8 @@ export function integrationHttpPolicy(
     }
   };
   for (const service of services.values()) {
-    if (!service.enabled) continue;
+    if (!service.enabled || (dynamicPhoton && ["photon", "tachyon"].includes(service.serviceId)))
+      continue;
     const ownService =
       !coreServiceIds.has(service.serviceId) &&
       !!ownership.extensionId &&
@@ -61,7 +63,7 @@ export function integrationHttpPolicy(
       const error = engineUrlError(value);
       if (error) return { configurationError: error };
       if (isDefaultOrigin(id, value)) continue;
-      add(value);
+      if (!dynamicPhoton) add(value);
       const header = engineAuthorization(integration, id, value);
       if (header) authorization = { origin: new URL(value).origin, value: header };
     }
@@ -75,7 +77,7 @@ export function integrationHttpPolicy(
     if (integration.id === "transit-otp" && !integration.config.endpoint)
       add("http://localhost:8090");
   }
-  if (integration.isBuiltIn && integration.id === "geocoding-photon") {
+  if (dynamicPhoton) {
     // Photon and Tachyon can switch without a generation reload.
     const active = () => resolvePhotonEndpoints(integration.config, (id) => services.get(id), env);
     return {
@@ -83,7 +85,7 @@ export function integrationHttpPolicy(
         return [
           ...hosts,
           ...active()
-            .filter((e) => e.source === "service")
+            .filter((e) => e.source === "service" || !isDefaultOrigin("photon", e.url))
             .map((e) => new URL(e.url).hostname),
         ];
       },

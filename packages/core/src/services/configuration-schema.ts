@@ -75,6 +75,7 @@ const SCHEMA_KEYWORDS = new Set([
   "description",
   "readOnly",
   "x-openmapx-secret",
+  "x-openmapx-private-endpoint",
   "x-openmapx-setup",
   "x-openmapx-sharedSecretName",
 ]);
@@ -152,8 +153,9 @@ function assertSchemaNode(
     rejected(path, "type");
   if (schema.readOnly !== undefined && typeof schema.readOnly !== "boolean")
     rejected(path, "readOnly");
-  if (schema["x-openmapx-secret"] !== undefined && typeof schema["x-openmapx-secret"] !== "boolean")
-    rejected(path, "x-openmapx-secret");
+  for (const key of ["x-openmapx-secret", "x-openmapx-private-endpoint"]) {
+    if (schema[key] !== undefined && typeof schema[key] !== "boolean") rejected(path, key);
+  }
   if (
     schema.title !== undefined &&
     (typeof schema.title !== "string" || schema.title.length > 1_024)

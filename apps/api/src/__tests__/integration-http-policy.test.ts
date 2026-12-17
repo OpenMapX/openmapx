@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { setPhotonServices } from "@openmapx/integration-framework";
 import { describe, expect, it, vi } from "vitest";
 import {
   endpointSources,
@@ -309,6 +310,30 @@ describe("remote engine configuration", () => {
     expect(
       integrationHttpPolicy(osrm, new Map(), { OSRM_URL: endpoint }).configurationError,
     ).toMatch(/HTTPS|credentials/);
+  });
+  it("updates private destinations and credentials when the Photon service selection changes", () => {
+    const policy = integrationHttpPolicy(
+      {
+        id: "geocoding-photon",
+        isBuiltIn: true,
+        manifest: manifest("geocoding-photon"),
+        config: { endpoint: "https://remote.example", endpointAuthorization: "Bearer fixture" },
+      },
+      new Map([["photon", { serviceId: "photon", enabled: true, url: "http://local-photon" }]]),
+      {},
+    );
+    try {
+      expect(policy.allowPrivateHosts).toEqual(["local-photon"]);
+      expect(policy.authorization).toBeUndefined();
+      setPhotonServices({ photon: null, tachyon: "http://local-tachyon" });
+      expect(policy.allowPrivateHosts).toEqual(["local-tachyon", "remote.example"]);
+      expect(policy.authorization?.origin).toBe("https://remote.example");
+      setPhotonServices({ photon: "http://replacement", tachyon: null });
+      expect(policy.allowPrivateHosts).toEqual(["replacement"]);
+      expect(policy.authorization).toBeUndefined();
+    } finally {
+      setPhotonServices(null);
+    }
   });
   it("keeps a leftover secret off service and public default origins", () => {
     const services = new Map([
