@@ -77,6 +77,38 @@ describe("vector basemap selection", () => {
     streetDetailTilesUrl: "" as const,
   });
 
+  it("only enables fallback for matching managed tiles and a usable provider", () => {
+    const coverage = [
+      {
+        outer: [
+          [
+            [0, 0],
+            [1, 0],
+            [1, 1],
+            [0, 0],
+          ],
+        ],
+        exclusions: [],
+      },
+    ] as const;
+    const local = { ...hosted("auto"), selfHostedTilesUrl: "/tiles/data/openmapx.json" as const };
+    expect(buildClientEnv(local, {}).basemapFallback).toBeUndefined();
+    const enabled = { ...local, fallbackCoverage: coverage };
+    expect(buildClientEnv(enabled, {})).toMatchObject({
+      basemapProvider: "selfhosted",
+      basemapFallback: { provider: "openfreemap", coverage },
+    });
+    expect(
+      buildClientEnv({ ...enabled, maptilerConfigured: true }, {}).basemapFallback?.provider,
+    ).toBe("maptiler");
+    expect(
+      buildClientEnv({ ...enabled, hostedBasemapProvider: "maptiler" }, {}).basemapFallback,
+    ).toBeUndefined();
+    expect(
+      buildClientEnv(enabled, { NEXT_PUBLIC_TILES_URL: "/other.json" }).basemapFallback,
+    ).toBeUndefined();
+  });
+
   it("passes the street detail TileJSON through and never derives it from the tiles URL", () => {
     process.env.NEXT_PUBLIC_TILES_URL = "https://local.test/tiles.json";
     expect(buildClientEnv(hosted("auto")).streetDetailTilesUrl).toBe("");

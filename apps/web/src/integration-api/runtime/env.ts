@@ -16,6 +16,10 @@ import { hostedBasemapProviderSchema, type MapConfig } from "@openmapx/core/map-
 
 export interface ClientEnv {
   basemapProvider?: "selfhosted" | "openfreemap" | "maptiler";
+  basemapFallback?: {
+    provider: "openfreemap" | "maptiler";
+    coverage: NonNullable<MapConfig["fallbackCoverage"]>;
+  };
   apiUrl: string;
   mapStyleUrl: string;
   tilesUrl: string;
@@ -59,13 +63,15 @@ export function buildClientEnv(
   const keyConfigured =
     mapConfig?.maptilerConfigured ??
     Boolean(runtime.MAPTILER_API_KEY?.trim() || runtime.NEXT_PUBLIC_MAPTILER_KEY?.trim());
-  const basemapProvider = tilesUrl
-    ? "selfhosted"
-    : preference === "auto"
-      ? keyConfigured
-        ? "maptiler"
-        : "openfreemap"
-      : preference;
+  const hosted = preference === "auto" ? (keyConfigured ? "maptiler" : "openfreemap") : preference;
+  const basemapProvider = tilesUrl ? "selfhosted" : hosted;
+  // A custom TileJSON may represent a completely different extract.
+  const fallbackCoverage =
+    tilesUrl &&
+    tilesUrl === mapConfig?.selfHostedTilesUrl &&
+    (hosted !== "maptiler" || keyConfigured)
+      ? mapConfig.fallbackCoverage
+      : undefined;
   const styleProvider =
     basemapProvider === "maptiler" && runtime.NEXT_PUBLIC_STYLE_PROVIDER === "maptiler"
       ? "maptiler"
@@ -82,6 +88,9 @@ export function buildClientEnv(
     mapStyleUrl,
     tilesUrl,
     basemapProvider,
+    ...(fallbackCoverage?.length
+      ? { basemapFallback: { provider: hosted, coverage: fallbackCoverage } }
+      : {}),
     styleProvider,
     trafficTileUrlTemplate:
       url("NEXT_PUBLIC_TRAFFIC_TILE_URL_TEMPLATE", true) ||

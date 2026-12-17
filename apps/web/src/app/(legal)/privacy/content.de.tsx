@@ -60,7 +60,7 @@ export default function PrivacyContentDe({
           mb: 4,
         }}
       >
-        Zuletzt aktualisiert: 14. Dezember 2026
+        Zuletzt aktualisiert: 17. Dezember 2026
       </Typography>
       <Section title={T.controller}>
         <Typography>
@@ -736,6 +736,13 @@ export default function PrivacyContentDe({
 
         <Typography variant="subtitle1" sx={{ fontWeight: 600, mt: 3, mb: 1 }}>
           Kernkartenanzeige
+        </Typography>
+        <Typography variant="body2" sx={{ mb: 1 }}>
+          Wenn der Betreiber externe Kacheln außerhalb der lokalen Abdeckung aktiviert, lädt die
+          Hauptkarte dort Kacheln vom ausgewählten Anbieter aus der folgenden Tabelle. In der
+          Übersicht gilt das auch für Kacheln, die den Rand des lokalen Kartenausschnitts schneiden.
+          Die Kachelkoordinaten verraten ungefähr, welchen Bereich Sie ansehen. Solange diese
+          Kacheln sichtbar sind, nennen die Quellenangaben auf der Karte den Anbieter.
         </Typography>
         <ServiceTable
           rows={[

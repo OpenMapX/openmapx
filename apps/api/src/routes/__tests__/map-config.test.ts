@@ -1,5 +1,8 @@
+import { mapConfigSchema } from "@openmapx/core/map-config";
+import { setOsmQueryEngineState } from "@openmapx/core/utils/osm-query-state";
 import Fastify from "fastify";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { SETTING_DEFS } from "../../services/setting-defs.js";
 
 const state = vi.hoisted(() => ({
   rows: [] as { key: string; value: unknown }[],
@@ -45,6 +48,7 @@ import { invalidateMapSettings } from "../../utils/map-settings.js";
 import { mapConfigRoute } from "../map-config.js";
 
 afterEach(() => {
+  setOsmQueryEngineState(null);
   state.rows = [];
   state.secrets = {};
   state.local = false;
@@ -63,6 +67,60 @@ async function request() {
 }
 
 describe("public map configuration", () => {
+  const extractCoverage = [
+    {
+      outer: [
+        [
+          [5, 47],
+          [16, 47],
+          [16, 56],
+          [5, 56],
+          [5, 47],
+        ],
+      ],
+      exclusions: [],
+    },
+  ] as const;
+  function localExtract() {
+    state.local = true;
+    state.datasets = { basemap: true, streetDetail: false };
+    setOsmQueryEngineState({
+      engines: [],
+      selectionVerified: true,
+      allowPublicOverpass: false,
+      extractCoverage,
+    });
+  }
+  it("keeps local tiles private by default and when settings are unavailable", async () => {
+    localExtract();
+    const setting = SETTING_DEFS.find((def) => def.key === "basemap.hostedFallback");
+    expect(setting?.default).toBe(false);
+    expect(setting?.env).toBeFalsy();
+    state.rows = [{ key: "basemap.hostedFallback", value: setting?.default }];
+    expect((await request()).json()).not.toHaveProperty("fallbackCoverage");
+    state.fail = true;
+    expect((await request()).json()).not.toHaveProperty("fallbackCoverage");
+  });
+  it("only publishes the boundary and hosted choice for opted-in managed tiles with known coverage", async () => {
+    state.rows = [
+      { key: "basemap.hostedFallback", value: true },
+      { key: "basemap.provider", value: "maptiler" },
+    ];
+    state.secrets = { "maptiler.apiKey": "private-key" };
+    state.local = true;
+    expect((await request()).json()).not.toHaveProperty("fallbackCoverage");
+    localExtract();
+    const res = await request();
+    expect(mapConfigSchema.parse(res.json())).toMatchObject({
+      fallbackCoverage: extractCoverage,
+      hostedBasemapProvider: "maptiler",
+      maptilerConfigured: true,
+      selfHostedTilesUrl: "/tiles/data/openmapx.json",
+    });
+    expect(res.body).not.toContain("private-key");
+    state.datasets = { basemap: false, streetDetail: true };
+    expect((await request()).json()).not.toHaveProperty("fallbackCoverage");
+  });
   it("returns keyless defaults without secret fields", async () => {
     vi.stubEnv("MAPTILER_API_KEY", "");
     const res = await request();

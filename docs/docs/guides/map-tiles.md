@@ -17,6 +17,16 @@ Explicit `NEXT_PUBLIC_TILES_URL` or discovered local base tiles take precedence 
 
 OpenMapX supplies its own light and dark styles and sprites. Keep the map credits visible, including OpenStreetMap, OpenMapTiles and the selected provider. Review terrain, imagery, [search](./geocoders.md) and other external requests separately.
 
+## Show a map beyond your local extract
+
+If you host a region such as Germany, the main map can use a hosted provider elsewhere. This is off by default. In **Admin → Settings → Map**, choose **Hosted vector basemap**, enable **Use hosted tiles outside local coverage**, save and reload the map. No deployment change is needed.
+
+Keep your managed tiles aligned with the current OpenStreetMap extract. OpenMapX uses the extract’s boundary and cannot check whether a separately built tile archive matches it. If the boundary is missing, a different TileJSON URL overrides the managed source or the selected MapTiler account lacks a key, the map stays local.
+
+Each vector tile comes from one source. Tiles inside the boundary stay local. Outside tiles use the hosted provider. At zooms 0–7, tiles crossing the boundary also use the hosted provider so a whole country can fit in a world view. From zoom 8, crossing tiles stay local and may have a blank edge. Local street detail ends at the boundary. Offline packages always use local data.
+
+Tile coordinates reveal roughly where people look. OpenFreeMap receives the browser’s IP address directly. MapTiler requests go through the API and count toward your quota. The hosted provider appears in the map credits alongside OpenStreetMap and OpenMapTiles while its tiles are visible.
+
 ## Build local tiles {/* #tileserver-gl-inputs */}
 
 Start with a working [installation](../install/getting-started.md) and Data Manager. Reserve space for the OpenStreetMap extract, build workspace, active tiles and replacements. For a larger build host, see [Preparing data](../install/preparing-data.md). To keep a hosted base map and add only street detail, [choose that mode first](#street-detail).

@@ -179,7 +179,7 @@ OSM_DISCOVERY_URL=https://master.apis.dev.openstreetmap.org/.well-known/openid-c
 
 ### Map style and tiles {/* #map-style--tiles */}
 
-The default `BASEMAP_PROVIDER` value, `auto`, selects MapTiler when `MAPTILER_API_KEY` is available and OpenFreeMap otherwise, unless you configured local tiles. `MAPTILER_DAILY_REQUEST_LIMIT` caps proxy requests. Check provider terms and usage separately. For your own tiles set `NEXT_PUBLIC_TILES_URL` to the TileJSON address and `NEXT_PUBLIC_MAP_STYLE_URL` to the glyph server base URL. Values prefixed `NEXT_PUBLIC_` are public. See [map tiles and attribution](../guides/map-tiles.md).
+The default `BASEMAP_PROVIDER` value, `auto`, selects MapTiler when `MAPTILER_API_KEY` is available and OpenFreeMap otherwise, unless you configured local tiles. To use that provider beyond a managed extract, turn on [Use hosted tiles outside local coverage](../guides/map-tiles.md#show-a-map-beyond-your-local-extract) in Admin. `MAPTILER_DAILY_REQUEST_LIMIT` caps proxy requests. Check provider terms and usage separately. For your own tiles set `NEXT_PUBLIC_TILES_URL` to the TileJSON address and `NEXT_PUBLIC_MAP_STYLE_URL` to the glyph server base URL. Values prefixed `NEXT_PUBLIC_` are public. See [map tiles and attribution](../guides/map-tiles.md).
 
 ### Backend endpoint overrides
 

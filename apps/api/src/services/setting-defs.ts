@@ -245,11 +245,20 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     key: "basemap.provider",
     label: "Hosted Vector Basemap",
     description:
-      "Used only when self-hosted tiles are not configured or enabled. Auto uses MapTiler with a configured key, otherwise OpenFreeMap. Reload the map after saving.",
+      "Auto uses MapTiler with a configured key, otherwise OpenFreeMap. Local tiles take priority. Reload the map after saving.",
     type: "select",
     options: ["auto", "openfreemap", "maptiler"],
     env: true,
     default: "auto",
+  },
+  {
+    group: "map",
+    key: "basemap.hostedFallback",
+    label: "Use hosted tiles outside local coverage",
+    description:
+      "Use the selected hosted basemap outside the local extract and for overview tiles that cross its edge. Tile coordinates reveal roughly where you look. OpenFreeMap also receives your IP address. MapTiler requests go through the server. Reload the map after saving.",
+    type: "boolean",
+    default: false,
   },
   {
     group: "map",
