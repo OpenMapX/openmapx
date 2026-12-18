@@ -947,7 +947,14 @@ it.each([true, false])(
     installed();
     const prior = addLegacyAgent();
     prior.running = running;
+    const outcomes: unknown[] = [];
+    docker.onCall = (args) => {
+      if (args[1] === prior.id && (args[0] === "stop" || args[0] === "rm"))
+        outcomes.push(readProgress().outcome);
+    };
     await expect(runApply()).resolves.toBe("committed");
+    expect(outcomes).toEqual(["partial", "partial"]);
+    expect(readProgress().outcome).toBe("committed");
     expect(
       docker.calls.filter(
         (args) => args.includes(prior.id) && ["stop", "rm"].includes(args[0] ?? ""),

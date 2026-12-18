@@ -292,11 +292,14 @@ export async function endAttempt(
       final = "unknown";
     text = messageOf(`The services could not be observed: ${messageOf(error)}`);
   }
-  // Only retire after the soak and final observations. Until then an automatic
-  // rollback still needs the old service. A failed cleanup stays open for finish.
+  // Before stopping the old service, leave the update open for finish. A crash
+  // during retirement must not let a resumed soak roll back without that service.
   if (final === "committed") {
     try {
-      await retireLegacyAgent(run.infraDir, () => forward(run));
+      await retireLegacyAgent(run.infraDir, () => {
+        forward(run);
+        if (run.progress.current.outcome !== "partial") run.progress.record({ outcome: "partial" });
+      });
     } catch (error) {
       final = "partial";
       text = messageOf(`Could not retire the old operations service: ${messageOf(error)}`);

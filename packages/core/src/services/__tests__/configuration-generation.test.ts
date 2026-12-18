@@ -1569,7 +1569,7 @@ describe("provisioned database credentials", () => {
       false,
     );
     expect(committed.warnings).toContainEqual(
-      `The database role state of extension "demo-ext" cannot be read (role demo_writer, ${file}), so service demo is omitted from Compose; give the file back to the operations agent's user with mode 0600, or provision the extension's roles again`,
+      `The database role state of extension "demo-ext" cannot be read (role demo_writer, ${file}), so service demo is omitted from Compose; give the file back to the instance owner with mode 0600, or provision the extension's roles again`,
     );
   });
 

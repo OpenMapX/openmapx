@@ -195,6 +195,7 @@ function createdByG1(serviceIds: readonly string[]): void {
 
 interface ProgressState {
   phase?: string;
+  outcome?: ReleaseProgress["outcome"];
   committedRevisionId?: string | null;
   services?: { id: string; phase: string }[];
 }
@@ -241,6 +242,7 @@ async function state(input: {
     }
     new ProgressWriter(infraDir, interrupted, testClock).record({
       phase: progress.phase ?? "verifying",
+      outcome: progress.outcome ?? null,
       fingerprintBefore: { ...before, extensionMigrations: { ...before.extensionMigrations } },
       committedRevisionId:
         progress.committedRevisionId === undefined ? G1 || null : progress.committedRevisionId,
@@ -483,6 +485,34 @@ it.each(["stopped", "removed"])("finishes retirement after the old agent was %s"
     phase === "stopped" ? 1 : 0,
   );
 });
+
+it.each([null, "partial"] as const)(
+  "only rolls back a failed resumed soak before agent retirement (outcome=%s)",
+  async (outcome) => {
+    await state({
+      pointer: "G1",
+      fingerprint: before,
+      progress: {
+        phase: "soaking",
+        outcome,
+        services: PINNED.map((id) => ({ id, phase: "verified" })),
+      },
+    });
+    createdByG1(PINNED);
+    const api = docker.containers.find((container) => container.serviceId === "api");
+    if (!api) throw Error("missing API container");
+    api.running = false;
+    if (outcome === null) {
+      await expect(resolve()).resolves.toBe("rolled_back");
+      expect(currentConfigurationGeneration(infraDir)).toBe(G0);
+      return;
+    }
+    await expect(resolve()).resolves.toBe("partial");
+    expect(currentConfigurationGeneration(infraDir)).toBe(G1);
+    expect(docker.recreates).toEqual([]);
+    expect(coreServices.openReleaseUpdate(infraDir)?.reason).toBe("partial");
+  },
+);
 
 it("soaks the replaced services again after a host reboot during the soak", async () => {
   await state({
