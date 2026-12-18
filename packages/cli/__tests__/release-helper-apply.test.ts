@@ -523,12 +523,24 @@ it("ends contained when fingerprintBefore cannot be read, before rendering", asy
   expect(readProgress()).toMatchObject({ outcome: "contained", fingerprintBefore: null });
 });
 
-it("ends contained with G0 current when the render throws", async () => {
+function addLegacyAgent() {
+  const prior = serviceContainer(
+    "ops-agent",
+    realpathSync(coreServices.configurationGenerationComposeFile(infraDir, G0)),
+  );
+  docker.containers.push(prior);
+  return prior;
+}
+
+it("leaves the old agent running when the render throws before commit", async () => {
+  const prior = addLegacyAgent();
   editService(rootDir, "redis", (manifest) => {
     manifest.container = "broken" as never;
   });
   await expect(runApply()).resolves.toBe("contained");
   expect(currentGeneration()).toBe(G0);
+  expect(docker.containers).toContain(prior);
+  expect(prior.running).toBe(true);
 });
 
 it("ends partial, keeps G1 and leaves API N stopped when the forward deadline passes right after a committed migration", async () => {
@@ -933,12 +945,8 @@ it.each([true, false])(
   "removes the previous installation's operations service (running=%s)",
   async (running) => {
     installed();
-    const prior = serviceContainer(
-      "ops-agent",
-      realpathSync(coreServices.configurationGenerationComposeFile(infraDir, G0)),
-    );
+    const prior = addLegacyAgent();
     prior.running = running;
-    docker.containers.push(prior);
     await expect(runApply()).resolves.toBe("committed");
     expect(
       docker.calls.filter(
@@ -1102,6 +1110,7 @@ it("records no hold when nothing is held", async () => {
 
 it("fails the soak and rolls back when a replaced service restarts", async () => {
   installed();
+  const prior = addLegacyAgent();
   docker.onCall = () => {
     const api = docker.containers.find(
       (container) =>
@@ -1110,6 +1119,8 @@ it("fails the soak and rolls back when a replaced service restarts", async () =>
     if (readProgressIfAny()?.phase === "soaking" && api) api.restartCount = 1;
   };
   await expect(runApply()).resolves.toBe("rolled_back");
+  expect(docker.containers).toContain(prior);
+  expect(prior.running).toBe(true);
   expect(readProgress()).toMatchObject({ failedService: "api" });
   expect(docker.recreatedFrom(G0).at(0)).toBe("api");
 });

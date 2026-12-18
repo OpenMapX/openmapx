@@ -43,6 +43,7 @@ import {
 import { selectedReleaseServiceFiles } from "../lib/release-service-files";
 import { applyServiceSelection } from "../lib/service-selection";
 import { ensureTransitousApiKeysFile } from "../lib/transitous-api-keys";
+import { retireLegacyAgent } from "../release-helper/plan";
 
 const {
   prepareAgentStateDirectories,
@@ -571,6 +572,8 @@ export function registerComposeCommands(program: Command): void {
         for (const warning of r.selectionWarnings) log.warn(warning);
         for (const warning of r.renderWarnings) log.warn(warning);
         await applyGeneratedHardlinksBeforeStart();
+        if (!release.manifest)
+          await retireLegacyAgent(repoPaths().infraDir, assertCliExecutionAvailable);
       } catch (err) {
         log.err(`Render failed: ${(err as Error).message}`);
         process.exit(1);

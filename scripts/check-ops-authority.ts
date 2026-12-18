@@ -53,10 +53,6 @@ const SUPERUSER_DATABASE_URL = /postgres(?:ql)?:\/\/postgres[:@]/;
 /** A Compose reference to the superuser's password: `$POSTGRES_PASSWORD` or `${POSTGRES_PASSWORD…}`. */
 const SUPERUSER_PASSWORD_REFERENCE = /\$\{?POSTGRES_PASSWORD(?![A-Za-z0-9_])/;
 
-/** `$OPENMAPX_HOST_DIR`, `${OPENMAPX_HOST_DIR}` or `${OPENMAPX_HOST_DIR:?…}`, then the rest of the path. */
-const HOST_DIR_SOURCE =
-  /^\$(?:OPENMAPX_HOST_DIR(?![A-Za-z0-9_])|\{OPENMAPX_HOST_DIR(?:[:?+-][^}]*)?\})(.*)$/s;
-
 /**
  * Where a bind source resolves in the checkout, as a normalized relative path
  * (`..` when it leaves the checkout), or `null` when it cannot be known here:
@@ -64,10 +60,8 @@ const HOST_DIR_SOURCE =
  */
 function checkoutPath(serviceId: string, source: string): string | null {
   const within = (...parts: string[]) => posix.normalize(posix.join(...parts)).replace(/\/+$/, "");
-  const [, hostDirRest] = HOST_DIR_SOURCE.exec(source) ?? [];
-  // Compose interpolates a `$` anywhere in the rendered path.
-  if ((hostDirRest ?? source).includes("$")) return null;
-  if (hostDirRest !== undefined) return within(".", hostDirRest);
+  // Compose expands host variables before mounting, including OPENMAPX_HOST_DIR.
+  if (source.includes("$")) return null;
   if (source.startsWith("/")) return null;
   if (source.startsWith("@infra:")) return within("infra/docker", source.slice("@infra:".length));
   if (source.startsWith("@service:")) {
@@ -110,7 +104,18 @@ const DOCKER_INVOCATION =
  */
 const SHARED_ADMISSION_DIRECTORY = [".admin", "target", "control"].join("-");
 const ADMISSION_SCAN_ROOTS = ["apps", "services", "packages", "scripts"];
-const ADMISSION_SCAN_EXTENSIONS = [".ts", ".tsx", ".mts", ".js", ".mjs", ".json", ".sh", ".yml"];
+const ADMISSION_SCAN_EXTENSIONS = [
+  ".ts",
+  ".tsx",
+  ".mts",
+  ".js",
+  ".mjs",
+  ".json",
+  ".sh",
+  ".yml",
+  ".yaml",
+  ".toml",
+];
 
 function walkAll(root: string, directory: string): string[] {
   const files: string[] = [];
@@ -318,18 +323,13 @@ export function findAuthorityViolations(root: string = ROOT): AuthorityViolation
           detail: `service "${serviceId}" mounts the Docker socket`,
         });
       }
-      // The repository root itself. A narrower `${HOST_DIR}/<subdir>` mount is
-      // application data (extension artifacts), not repository authority; what
-      // is forbidden is mounting the checkout itself.
-      const mountsRepositoryRoot =
-        source.includes("OPENMAPX_HOST_DIR") && target.includes("OPENMAPX_HOST_DIR");
-      if (mountsRepositoryRoot) {
+      if (target.includes("OPENMAPX_HOST_DIR")) {
         violations.push({
-          file: relative(root, manifestPath),
-          detail: `service "${serviceId}" mounts the host repository root`,
+          file,
+          detail: `service "${serviceId}" uses OPENMAPX_HOST_DIR in a mount target`,
         });
       }
-      // The agent's own state (job journal, configuration candidates, privacy
+      // Protected host state (job journal, configuration candidates, privacy
       // scratch, stores). The API reads integration files, records, community manifests and selection, Traefik its own
       // files, web the update status and Data Manager its applied plan and host status.
       if (source !== "@docker-socket") {
@@ -385,20 +385,6 @@ export function findAuthorityViolations(root: string = ROOT): AuthorityViolation
     }
   }
 
-  // A Traefik-style Docker provider is socket access by another name.
-  const traefikConfig = join(root, "services", "traefik", "config", "traefik.yml");
-  try {
-    const contents = readFileSync(traefikConfig, "utf8");
-    if (/^\s*docker:\s*$/m.test(contents) || contents.includes("unix:///var/run/docker.sock")) {
-      violations.push({
-        file: relative(root, traefikConfig),
-        detail: "Traefik declares a Docker provider",
-      });
-    }
-  } catch {
-    // No Traefik config in this checkout; nothing to enforce.
-  }
-
   for (const sourceRoot of PRODUCTION_SOURCE_ROOTS) {
     for (const file of walk(join(root, sourceRoot))) {
       const contents = readFileSync(file, "utf8");
@@ -418,7 +404,20 @@ export function findAuthorityViolations(root: string = ROOT): AuthorityViolation
 
   for (const scanRoot of ADMISSION_SCAN_ROOTS) {
     for (const file of walkAll(root, join(root, scanRoot))) {
-      if (readFileSync(file, "utf8").includes(SHARED_ADMISSION_DIRECTORY)) {
+      const contents = readFileSync(file, "utf8");
+      if (
+        scanRoot === "services" &&
+        /\.(?:ya?ml|toml|json)$/.test(file) &&
+        /(?:^|[{,])\s*["']?docker["']?\s*:|providers\.docker\b|unix:\/\/\/var\/run\/docker\.sock/m.test(
+          contents,
+        )
+      ) {
+        violations.push({
+          file: relative(root, file),
+          detail: "Service configuration declares a Docker provider",
+        });
+      }
+      if (contents.includes(SHARED_ADMISSION_DIRECTORY)) {
         violations.push({
           file: relative(root, file),
           detail: `names the removed shared admission directory ${SHARED_ADMISSION_DIRECTORY}`,

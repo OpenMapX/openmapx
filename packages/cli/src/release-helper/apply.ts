@@ -38,7 +38,7 @@ import {
   readDecidingFingerprint,
   restoreOriginal,
 } from "./outcome";
-import { stackContainers } from "./plan";
+import { retireLegacyAgent, stackContainers } from "./plan";
 import { ProgressWriter } from "./progress";
 import { candidateEngineHolds, helperDocker, renderCandidate } from "./render";
 import {
@@ -292,6 +292,16 @@ export async function endAttempt(
       final = "unknown";
     text = messageOf(`The services could not be observed: ${messageOf(error)}`);
   }
+  // Only retire after the soak and final observations. Until then an automatic
+  // rollback still needs the old service. A failed cleanup stays open for finish.
+  if (final === "committed") {
+    try {
+      await retireLegacyAgent(run.infraDir, () => forward(run));
+    } catch (error) {
+      final = "partial";
+      text = messageOf(`Could not retire the old operations service: ${messageOf(error)}`);
+    }
+  }
   run.progress.record({ outcome: final, message: text });
   updateStatus(run, final);
   await run.lease.settle(final);
@@ -533,17 +543,8 @@ export async function continueFromVerify(run: AttemptRun): Promise<ReleaseOutcom
   try {
     forward(run);
     engineHolds = await candidateEngineHolds({ rootDir: run.rootDir, update: run.update });
-    // Retire only containers proven to belong to this installation. A stopped
-    // container also retains the socket mount and could be restarted later.
-    for (const container of await stackContainers(run.infraDir)) {
-      if (container.serviceId !== "ops-agent") continue;
-      if (!container.containerId)
-        throw new Error("Cannot identify the legacy operations container");
-      forward(run);
-      await helperDocker(["stop", container.containerId]);
-      forward(run);
-      await helperDocker(["rm", container.containerId]);
-    }
+    // Check ownership before rendering, without disturbing the current release.
+    await stackContainers(run.infraDir);
     forward(run);
   } catch (error) {
     return endAttempt(run, "contained", messageOf(error));

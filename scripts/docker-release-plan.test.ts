@@ -189,6 +189,35 @@ describe("docs PR validation input coverage", () => {
 });
 
 describe("selective release planning", () => {
+  it("cold-builds the CLI when the previous release shipped the operations service", () => {
+    const previous = baseline();
+    const { cli, ...images } = previous.images;
+    const { cli: metadata, ...builds } = previous.buildMetadata.images;
+    if (!cli || !metadata) throw new Error("Missing CLI fixture");
+    const legacy = {
+      ...previous,
+      images: { ...images, "ops-agent": cli.replace("/cli@", "/ops-agent@") },
+      buildMetadata: { ...previous.buildMetadata, images: { ...builds, "ops-agent": metadata } },
+    };
+    const plan = createReleasePlan({ ...options, previous: legacy });
+    expect(plan.images.filter((image) => image.rebuild).map((image) => image.app)).toEqual(["cli"]);
+    expect(plannedImage(plan, "cli")).toMatchObject({
+      refresh: true,
+      reason: "bootstrap",
+      digest: "",
+    });
+    expect(plan.buildMetadata.images).not.toHaveProperty("ops-agent");
+    legacy.images["ops-agent"] = cli;
+    expect(() => createReleasePlan({ ...options, previous: legacy })).toThrow(
+      "Invalid previous release image: ops-agent",
+    );
+    legacy.images["ops-agent"] = cli.replace("/cli@", "/ops-agent@");
+    legacy.buildMetadata.images["ops-agent"] = { ...metadata, inputHash: "invalid" };
+    expect(() => createReleasePlan({ ...options, previous: legacy })).toThrow(
+      "Invalid previous build metadata: ops-agent",
+    );
+  });
+
   it("bootstraps every published image without a previous release", () => {
     expect(createReleasePlan(options).images.map((image) => image.app)).toEqual(
       targets.map((target) => target.app),

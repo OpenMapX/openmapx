@@ -176,7 +176,9 @@ export async function resolveReleaseManifest(
     await docker(["cp", `${containerId}:${RELEASE_MANIFEST_CONTAINER_PATH}`, copied]);
     const manifest = parseReleaseManifest(readCopiedManifest(copied), selection.imagePrefix);
     if (manifest.images.cli.includes("/ops-agent@"))
-      throw new Error("Select a release with a dedicated CLI image.");
+      throw new Error(
+        "Select a release with a dedicated CLI image. To restore an older backup, use the launcher from the release that created the backup, then update the restored instance.",
+      );
     validateResolvedSelection(selection, manifest, ociDigest);
     return { manifest, manifestDigest: `sha256:${releaseManifestDigest(manifest)}`, ociDigest };
   } finally {

@@ -27,6 +27,7 @@ import {
   docker,
   type FakeContainer,
   generationContainers,
+  serviceContainer,
   testClock,
 } from "./helpers/release-helper-docker";
 import {
@@ -465,6 +466,22 @@ it("replaces a service recorded verified whose container the committed generatio
     from: "replace",
     pending: ["transitous-runner", "web", "api"],
   });
+});
+
+it.each(["stopped", "removed"])("finishes retirement after the old agent was %s", async (phase) => {
+  await state({
+    pointer: "G1",
+    progress: { phase: "soaking", services: PINNED.map((id) => ({ id, phase: "verified" })) },
+  });
+  createdByG1(PINNED);
+  const prior = serviceContainer("ops-agent", composeFileOf(G0));
+  prior.running = false;
+  if (phase === "stopped") docker.containers.push(prior);
+  await expect(resolve()).resolves.toBe("committed");
+  expect(docker.containers).not.toContain(prior);
+  expect(docker.calls.filter((args) => args[0] === "rm" && args.includes(prior.id))).toHaveLength(
+    phase === "stopped" ? 1 : 0,
+  );
 });
 
 it("soaks the replaced services again after a host reboot during the soak", async () => {

@@ -456,12 +456,19 @@ describe("Gate C — host authority", () => {
         "/srv/openmapx/infra/docker/state",
       ]);
       expect(stateDetails(findAuthorityViolations(root))).toEqual([
+        'service "api" mounts a host path this gate cannot place in the checkout (${OPENMAPX_HOST_DIR:?OPENMAPX_HOST_DIR must be set}/custom_integrations)',
         ...[
           "${OPENMAPX_HOST_DIR}/infra/docker/state/ops-agent",
           "$OPENMAPX_HOST_DIR/infra/docker/state",
           "${OPENMAPX_HOST_DIR:-/srv/openmapx}/infra/docker",
           "${OPENMAPX_HOST_DIR}/infra/",
           "${OPENMAPX_HOST_DIR}/infra/docker/data/../.runtime-recovery",
+          "${OPENMAPX_HOST_DIR}/infra/docker/data",
+        ].map(
+          (source) =>
+            `service "data-manager" mounts a host path this gate cannot place in the checkout (${source})`,
+        ),
+        ...[
           "@infra:data/../state/ops-agent",
           "@infra:../..",
           "@service:pelias:../../infra/docker/state",
@@ -663,14 +670,21 @@ describe("Gate C — host authority", () => {
   });
   // biome-ignore-end lint/suspicious/noTemplateCurlyInString: literal Compose variable sources under test
 
-  it("declares no Docker provider anywhere in production service configuration", () => {
-    // Traefik's socket provider was host authority by another name.
-    const traefik = readFileSync(
-      join(ROOT, "services", "traefik", "config", "traefik.yml"),
-      "utf8",
-    );
-    expect(traefik).not.toContain("docker.sock");
-    expect(traefik).not.toMatch(/^\s*docker:\s*$/m);
+  it("rejects a Docker provider in nested configuration of another service", () => {
+    const root = mkdtempSync(join(tmpdir(), "openmapx-authority-"));
+    try {
+      const dir = join(root, "services", "other", "config", "proxy");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "nested.yaml"), "providers:\n  docker: {}\n");
+      expect(findAuthorityViolations(root)).toEqual([
+        {
+          file: "services/other/config/proxy/nested.yaml",
+          detail: "Service configuration declares a Docker provider",
+        },
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("passes the standalone policy gate with no violations", () => {

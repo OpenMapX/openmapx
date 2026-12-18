@@ -304,7 +304,7 @@ Check other stopped clients separately. For an interrupted full rebuild, [resume
 
 ## Rebuild on a new host
 
-Use an **instance** backup. A services-only snapshot lacks the recovery kit and extension state. A rebuild restores the recorded release. To move from pre-beta to beta, [start with a fresh installation](../install/getting-started.md).
+Use an **instance** backup. A services-only snapshot lacks the recovery kit and extension state. A rebuild restores the recorded release. If that release ran `openmapx-ops-agent`, use the verified launcher from the release that made the backup for the entire rebuild. After verifying the restore, [update the instance](../install/upgrading.md) with the target release’s launcher. To move from pre-beta to beta, [start with a fresh installation](../install/getting-started.md).
 
 **Isolate a test rebuild before starting.** The restore starts services automatically with the original instance ID. Block access to the live backup target and other production systems so a test instance cannot copy or prune real backups. Restrict outbound access before starting if the test host must avoid public services. Data Manager can [request Wikidata on startup](#restoring).
 

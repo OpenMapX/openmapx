@@ -9,7 +9,7 @@ description: Check and apply an OpenMapX release, recover an interrupted update 
 
 Review the release under **Admin → System → Updates**. Run the update and any recovery commands on the host as the instance owner. An application update coordinates the API, web app, Data Manager and Transitous runner. Update [community extensions](../administration/community-extensions.md) and [refresh engine data](./preparing-data.md) separately.
 
-If your instance runs `openmapx-ops-agent`, finish any open update with your installed launcher first. Install the target release’s launcher before running `openmapx update check`. Use the release asset or [print the launcher from its CLI image](./getting-started.md#1-install-the-launcher) using the target tag in your existing instance directory. Remove `ops-agent` from an explicit `OPENMAPX_ENABLED_SERVICES` list. The update stops and removes the old container. Leave `infra/docker/state/ops-agent` in place. It holds configuration, backup checks and update records.
+If your instance runs `openmapx-ops-agent`, finish any open update with your installed launcher first. Keep a copy of that launcher for rollback. Install the target release’s launcher before running `openmapx update check`. Use the release asset or [print the launcher from its CLI image](./getting-started.md#1-install-the-launcher) using the target tag in your existing instance directory. Remove `ops-agent` from an explicit `OPENMAPX_ENABLED_SERVICES` list. The update stops and removes the old container. Leave `infra/docker/state/ops-agent` in place. It holds configuration, backup checks and update records.
 
 If an update already stopped partway through, [recover the original update](#when-an-update-did-not-complete) before making any other changes.
 
@@ -131,6 +131,8 @@ Use `openmapx control clear --op OPERATION_KEY` or `openmapx control clear --loc
 After a **completed** update, `openmapx control rollback` prints a plan for the newest retained configuration of an earlier release. Read the plan before running `openmapx control rollback --yes`. This reverts service selection, settings, secrets and routes to the previous configuration. It keeps today's `.env` and file overrides. Check for newly unselected services still running and reapply any intended settings.
 
 Rollback requires a retained release, compatible database and available images. Keep PostGIS running for the schema check. A migration newer than the target release or an incompatible cluster blocks rollback. Prefer fixing forward. If you must return across a schema change, [restore a compatible backup](../administration/backup-and-restore.md#restoring) in a maintenance window, keeping database clients stopped (`--leave-stopped`), then follow the rollback plan.
+
+After returning to a release that runs `openmapx-ops-agent`, reinstall its saved launcher before running `openmapx compose up` or other commands for that release.
 
 If a rollback changed the selected configuration but did not restart every service, **do not run rollback again**. It could select an even older release. Inspect the failed services, repair the filesystem or image problem, settle the held operation as instructed and run `openmapx compose up`. If service selection publication failed, restore `state/ops-agent/service-selection.json` from `state/ops-agent/configuration/current/service-selection.json` under `infra/docker/` unless an environment override controls selection.
 
