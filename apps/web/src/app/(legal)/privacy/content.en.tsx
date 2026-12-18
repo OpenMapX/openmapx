@@ -60,7 +60,7 @@ export default function PrivacyContent({
           mb: 4,
         }}
       >
-        Last updated: December 17, 2026
+        Last updated: December 18, 2026
       </Typography>
       <Section title={T.controller}>
         <Typography>
@@ -315,7 +315,8 @@ export default function PrivacyContent({
             <Typography>
               <strong>Saved places</strong> — if you save places while signed in, the place name,
               coordinates, and associated metadata are stored in our database so they can be
-              synchronized across devices
+              synchronized across devices. When you choose Save trip, we also store the trip name,
+              stops, labels, travel mode, times and route preferences in your account.
             </Typography>
           </li>
           <li>
@@ -1160,7 +1161,8 @@ export default function PrivacyContent({
           </li>
           <li>
             <Typography>
-              <strong>Saved places</strong> — retained until you remove them or delete your account.
+              <strong>Saved places and trips</strong> — retained until you remove them or delete
+              your account.
             </Typography>
           </li>
           <li>

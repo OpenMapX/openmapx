@@ -60,7 +60,7 @@ export default function PrivacyContentDe({
           mb: 4,
         }}
       >
-        Zuletzt aktualisiert: 17. Dezember 2026
+        Zuletzt aktualisiert: 18. Dezember 2026
       </Typography>
       <Section title={T.controller}>
         <Typography>
@@ -326,7 +326,9 @@ export default function PrivacyContentDe({
             <Typography>
               <strong>Gespeicherte Orte</strong> &mdash; wenn Sie Orte speichern, während Sie
               angemeldet sind, werden Ortsname, Koordinaten und zugehörige Metadaten in unserer
-              Datenbank gespeichert, damit sie geräteübergreifend synchronisiert werden können
+              Datenbank gespeichert, damit sie geräteübergreifend synchronisiert werden können. Mit
+              „Reise speichern“ speichern Sie auch den Namen der Reise, Halte, Bezeichnungen,
+              Verkehrsmittel, Zeiten und Routenoptionen in Ihrem Konto.
             </Typography>
           </li>
           <li>
@@ -1246,8 +1248,8 @@ export default function PrivacyContentDe({
           </li>
           <li>
             <Typography>
-              <strong>Gespeicherte Orte</strong> &mdash; werden aufbewahrt, bis Sie sie entfernen
-              oder Ihr Konto löschen.
+              <strong>Gespeicherte Orte und Reisen</strong> &mdash; werden aufbewahrt, bis Sie sie
+              entfernen oder Ihr Konto löschen.
             </Typography>
           </li>
           <li>

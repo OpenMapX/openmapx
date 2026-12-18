@@ -36,6 +36,7 @@ export const DIRECT_USER_FK_CLASSIFICATIONS: Record<string, string> = {
   "passkey.user_id": "auth-passkeys",
   "personal_timeline_connection.user_id": "timeline-connections",
   "personal_vehicle.user_id": "personal-vehicles",
+  "saved_journey.user_id": "saved-journeys",
   "saved_list.user_id": "saved-lists",
   "service_secret.updated_by_user_id": "secret-update-attribution",
   "system_secret.updated_by_user_id": "secret-update-attribution",

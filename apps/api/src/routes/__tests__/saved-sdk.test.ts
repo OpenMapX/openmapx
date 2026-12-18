@@ -84,26 +84,30 @@ describe("saved serialized wire contracts", () => {
     expect(response.statusCode).toBe(500);
     expect(response.body).not.toContain("not-a-count");
   });
-  it("registers the complete fourteen-operation session family", () => {
+  it("registers the complete saved session family", () => {
     expect(registered.map((route) => route.id).sort()).toEqual([
       "checkSavedPlace",
+      "createSavedJourney",
       "createSavedList",
       "createSavedPlace",
+      "deleteSavedJourney",
       "deleteSavedLabel",
       "deleteSavedList",
       "deleteSavedPlace",
       "exportSavedList",
       "importSavedPlaces",
+      "listSavedJourneys",
       "listSavedLabels",
       "listSavedListPlaces",
       "listSavedLists",
+      "renameSavedJourney",
       "updateSavedList",
       "updateSavedPlace",
       "writeSavedLabel",
     ]);
     expect(registered.every((route) => route.auth === "session")).toBe(true);
   });
-  it("round-trips all fourteen real producers through the generated SDK and actual ApiClient", async () => {
+  it("round-trips place and list producers through the generated SDK and actual ApiClient", async () => {
     database.queueSelect([
       { ...list, createdAt: new Date(timestamp), updatedAt: new Date(timestamp) },
     ]);

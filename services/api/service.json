@@ -13,6 +13,7 @@
       "account-profile",
       "auth-accounts",
       "auth-sessions",
+      "saved-journeys",
       "saved-lists",
       "saved-places",
       "labeled-places",

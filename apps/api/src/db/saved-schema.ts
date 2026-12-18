@@ -1,3 +1,4 @@
+import type { JourneyIntent } from "@openmapx/core/api-contracts";
 import { SESSION_LOCAL_PLACE_ID_SCHEMES } from "@openmapx/core/place-ids";
 import type { SavedPlaceFieldContributors } from "@openmapx/core/saved-place-contributors";
 import { relations, type SQL, sql } from "drizzle-orm";
@@ -47,6 +48,29 @@ function persistedPlaceId(column: AnyPgColumn): SQL {
 export const SAVED_LIST_NAME_UNIQUE = "saved_list_user_id_name_key";
 /** One label per account and spelling, whatever its case. */
 export const LABELED_PLACE_LABEL_UNIQUE = "labeled_place_user_id_lower_label_key";
+
+export const savedJourney = pgTable(
+  "saved_journey",
+  {
+    id: uuid("id").primaryKey().default(sql`uuidv7()`),
+    userId: text("user_id").notNull(),
+    name: text("name").notNull(),
+    intent: jsonb("intent").$type<JourneyIntent>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: "saved_journey_user_id_fkey",
+      columns: [table.userId],
+      foreignColumns: [user.id],
+    }).onDelete("cascade"),
+    index("saved_journey_user_id_idx").on(table.userId),
+  ],
+);
 
 export const savedList = pgTable(
   "saved_list",

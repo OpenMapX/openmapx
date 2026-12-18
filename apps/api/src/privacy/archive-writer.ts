@@ -21,6 +21,7 @@ export const ARCHIVE_PATHS = Object.freeze({
   requests: "openmapx-data-export/article-15/requests.jsonl",
   other: "openmapx-data-export/article-15/other-processing.jsonl",
   profile: "openmapx-data-export/portable/profile.json",
+  "portable-journeys": "openmapx-data-export/portable/saved-journeys.json",
   "portable-lists": "openmapx-data-export/portable/saved-lists.json",
   "portable-places": "openmapx-data-export/portable/saved-places.geojson",
   "portable-vehicles": "openmapx-data-export/portable/vehicles.json",

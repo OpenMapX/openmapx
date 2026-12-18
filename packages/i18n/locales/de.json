@@ -3281,6 +3281,15 @@
     }
   },
   "saved": {
+    "trips": "Reisen",
+    "saveTrip": "Reise speichern",
+    "tripName": "Name der Reise",
+    "tripSaved": "Reise gespeichert",
+    "renameTrip": "Reise umbenennen",
+    "deleteTrip": "Reise löschen",
+    "deleteTripConfirm": "„{name}“ aus deinen Reisen löschen?",
+    "emptyTrips": "Wähle in der Routenplanung „Reise speichern“, um hier eine Reise abzulegen.",
+    "tripLimit": "Du kannst bis zu 500 Reisen speichern. Lösche eine Reise und versuche es erneut.",
     "title": "Gespeichert",
     "lists": "Listen",
     "labeled": "Mit Label",
@@ -4046,6 +4055,15 @@
         },
         "offline-package-ownership": {
           "retention": "Bis das Paket entfernt oder Ihr Konto gelöscht wird; Datensätze eines gelöschten Kontos, die eine Wiederherstellung aus einer Sicherung zurückbringt, werden 30 Tage nach ihrer Erfassung gelöscht"
+        },
+        "saved-journeys": {
+          "category": "Gespeicherte Reisen",
+          "purpose": "Reisen auf Ihren Geräten neu planen",
+          "source": "Von Ihnen in der Routenplanung gespeicherte Reisen",
+          "retention": "Bis zur Löschung oder Kontoschließung",
+          "safeRepresentation": "Reisenamen, Halte, Zeiten und Routenoptionen werden aufgenommen",
+          "portabilityExclusion": "Als JSON enthalten",
+          "rightsOfOthers": "Geteilte Inhalte können geprüft werden"
         },
         "saved-lists": {
           "category": "Gespeicherte Listen",

@@ -510,7 +510,8 @@ function applyDataSource(parsed: ParsedDeepLink["dataSource"]): void {
 function applySaved(parsed: ParsedDeepLink["saved"]): void {
   if (!parsed) return;
   const store = useSavedPlacesStore.getState();
-  if (parsed.tab === "lists" || parsed.tab === "labeled") store.setActiveTab(parsed.tab);
+  if (parsed.tab === "lists" || parsed.tab === "labeled" || parsed.tab === "trips")
+    store.setActiveTab(parsed.tab);
   if (parsed.listId) store.selectList(parsed.listId);
   useSidebarStore.getState().openSidebar(PANEL.SAVED);
 }

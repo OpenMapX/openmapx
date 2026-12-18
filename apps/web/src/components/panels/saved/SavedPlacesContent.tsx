@@ -9,6 +9,7 @@ import { BRAND } from "@/integration-api/runtime/theme";
 import { SavedLabeledTab } from "./SavedLabeledTab";
 import { SavedListDetail } from "./SavedListDetail";
 import { SavedListsTab } from "./SavedListsTab";
+import { SavedTripsTab } from "./SavedTripsTab";
 
 export function SavedPlacesContent() {
   const t = useTranslations("saved");
@@ -38,8 +39,8 @@ export function SavedPlacesContent() {
   return (
     <>
       <Tabs
-        value={activeTab === "lists" ? 0 : 1}
-        onChange={(_, v: number) => setActiveTab(v === 0 ? "lists" : "labeled")}
+        value={activeTab}
+        onChange={(_, v: typeof activeTab) => setActiveTab(v)}
         sx={{
           minHeight: 48,
           "& .MuiTabs-list": { justifyContent: "space-evenly" },
@@ -68,11 +69,14 @@ export function SavedPlacesContent() {
           borderBottom: "1px solid var(--omx-border-light)",
         }}
       >
-        <Tab label={t("lists")} />
-        <Tab label={t("labeled")} />
+        <Tab value="lists" label={t("lists")} />
+        <Tab value="labeled" label={t("labeled")} />
+        <Tab value="trips" label={t("trips")} />
       </Tabs>
 
-      {activeTab === "lists" ? <SavedListsTab /> : <SavedLabeledTab />}
+      {activeTab === "lists" && <SavedListsTab />}
+      {activeTab === "labeled" && <SavedLabeledTab />}
+      {activeTab === "trips" && session?.user?.id && <SavedTripsTab key={session.user.id} />}
     </>
   );
 }

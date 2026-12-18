@@ -11,6 +11,12 @@ description: Plan a route, add timed stops, compare charging options and follow 
 
 The server sends your trip to a [routing provider](../guides/routing-engines.md). Even a self-hosted instance can use an external service. If a route fails, try **Retry** or **Try with …** to use a different compatible engine when offered. Timed stops and EV plans limit your choices.
 
+## Save a trip
+
+Sign in, fill in all the stops and choose **Save trip** (the bookmark with a plus). Enter a name and confirm **Save trip**. Your account can hold up to 500 trips. Saving adds the stops, labels, travel mode, times and route preferences to your account.
+
+On any device signed in to the same account, open **Saved → Trips** and select a trip. Directions plans it again, so the route and travel time can change. Check the date and time before leaving. Use the pencil to rename a trip or the bin to delete it from your account.
+
 ## Route options
 
 To compare alternatives, start with just two points. Adding intermediate stops removes alternatives. You can avoid ferries and closures where supported, and highways and tolls when driving. Choose a departure or arrival time for driving or motorcycle trips to account for scheduled restrictions where available.

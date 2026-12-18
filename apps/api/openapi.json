@@ -1175,6 +1175,1477 @@
           }
         ]
       },
+      "Saved_listSavedJourneys_200___schema0": {
+        "type": "number",
+        "enum": [
+          2
+        ]
+      },
+      "Saved_listSavedJourneys_200___schema1": {
+        "type": "string",
+        "enum": [
+          "driving",
+          "walking",
+          "cycling",
+          "motorcycle",
+          "transit"
+        ]
+      },
+      "Saved_listSavedJourneys_200___schema2": {
+        "minItems": 2,
+        "maxItems": 10,
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/Saved_listSavedJourneys_200___schema3"
+        }
+      },
+      "Saved_listSavedJourneys_200___schema3": {
+        "type": "object",
+        "properties": {
+          "lat": {
+            "$ref": "#/components/schemas/Saved_listSavedJourneys_200___schema4"
+          },
+          "lng": {
+            "$ref": "#/components/schemas/Saved_listSavedJourneys_200___schema5"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "place": {
+            "type": "object",
+            "properties": {
+              "placeId": {
+                "$ref": "#/components/schemas/Saved_listSavedJourneys_200___schema6"
+              },
+              "ids": {
+                "$ref": "#/components/schemas/Saved_listSavedJourneys_200___schema7"
+              },
+              "routingEntrance": {
+                "$ref": "#/components/schemas/Saved_listSavedJourneys_200___schema10"
+              }
+            },
+            "required": [
+              "placeId"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "lat",
+          "lng"
+        ],
+        "additionalProperties": false
+      },
+      "Saved_listSavedJourneys_200___schema4": {
+        "type": "number",
+        "minimum": -90,
+        "maximum": 90
+      },
+      "Saved_listSavedJourneys_200___schema5": {
+        "type": "number",
+        "minimum": -180,
+        "maximum": 180
+      },
+      "Saved_listSavedJourneys_200___schema6": {
+        "anyOf": [
+          {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "^(?!(?:style-poi|saved|label|coordinate):)[a-z][a-z0-9-]*:.+$"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "Saved_listSavedJourneys_200___schema7": {
+        "type": "object",
+        "propertyNames": {
+          "$ref": "#/components/schemas/Saved_listSavedJourneys_200___schema8"
+        },
+        "additionalProperties": {
+          "$ref": "#/components/schemas/Saved_listSavedJourneys_200___schema9"
+        },
+        "maxProperties": 16
+      },
+      "Saved_listSavedJourneys_200___schema8": {
+        "type": "string"
+      },
+      "Saved_listSavedJourneys_200___schema9": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 198
+      },
+      "Saved_listSavedJourneys_200___schema10": {
+        "type": "array",
+        "items": false,
+        "minItems": 2,
+        "maxItems": 2,
+        "prefixItems": [
+          {
+            "$ref": "#/components/schemas/Saved_listSavedJourneys_200___schema5"
+          },
+          {
+            "$ref": "#/components/schemas/Saved_listSavedJourneys_200___schema4"
+          }
+        ]
+      },
+      "Saved_listSavedJourneys_200___schema11": {
+        "minItems": 2,
+        "maxItems": 10,
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/Saved_listSavedJourneys_200___schema12"
+        }
+      },
+      "Saved_listSavedJourneys_200___schema12": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "departAfter": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}$"
+              },
+              "arriveBy": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}$"
+              },
+              "fixedAt": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}$"
+              },
+              "dwellSeconds": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 86400
+              },
+              "timeZone": {
+                "type": "string",
+                "maxLength": 256
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "Saved_listSavedJourneys_200___schema13": {
+        "type": "boolean"
+      },
+      "Saved_listSavedJourneys_200___schema14": {
+        "type": "boolean"
+      },
+      "Saved_listSavedJourneys_200___schema15": {
+        "type": "boolean"
+      },
+      "Saved_listSavedJourneys_200___schema16": {
+        "type": "string",
+        "enum": [
+          "trekking",
+          "road",
+          "gravel",
+          "mountain"
+        ]
+      },
+      "Saved_listSavedJourneys_200___schema17": {
+        "type": "string",
+        "enum": [
+          "default",
+          "avoid",
+          "strongly-avoid"
+        ]
+      },
+      "Saved_listSavedJourneys_200___schema18": {
+        "type": "boolean"
+      },
+      "Saved_listSavedJourneys_200___schema19": {
+        "type": "boolean"
+      },
+      "Saved_listSavedJourneys_200___schema20": {
+        "type": "number",
+        "minimum": 5,
+        "maximum": 60
+      },
+      "Saved_listSavedJourneys_200___schema21": {
+        "type": "string",
+        "enum": [
+          "depart",
+          "arrive"
+        ]
+      },
+      "Saved_listSavedJourneys_200___schema22": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          {
+            "type": "string",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z)|(?:[01]\\d|2[0-3]):[0-5]\\d)$"
+          }
+        ]
+      },
+      "Saved_listSavedJourneys_200___schema23": {
+        "type": "boolean",
+        "enum": [
+          true
+        ]
+      },
+      "Saved_listSavedJourneys_200___schema24": {
+        "type": "object",
+        "properties": {
+          "transitPreferredModes": {
+            "maxItems": 4,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Saved_listSavedJourneys_200___schema25"
+            }
+          },
+          "transitRoutePreference": {
+            "type": "string",
+            "enum": [
+              "best",
+              "fewerTransfers",
+              "lessWalking"
+            ]
+          },
+          "transitAccessMode": {
+            "type": "string",
+            "enum": [
+              "walk",
+              "bike",
+              "bike_share",
+              "scooter_share",
+              "car_share",
+              "car"
+            ]
+          },
+          "wheelchairRequired": {
+            "type": "boolean"
+          },
+          "maxTransfers": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 8
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "transferBuffer": {
+            "type": "string",
+            "enum": [
+              "standard",
+              "relaxed",
+              "extra"
+            ]
+          },
+          "requireBikeTransport": {
+            "type": "boolean"
+          },
+          "deutschlandticketOnly": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "transitPreferredModes",
+          "transitRoutePreference",
+          "transitAccessMode",
+          "wheelchairRequired",
+          "maxTransfers",
+          "transferBuffer",
+          "requireBikeTransport",
+          "deutschlandticketOnly"
+        ],
+        "additionalProperties": false
+      },
+      "Saved_listSavedJourneys_200___schema25": {
+        "type": "string",
+        "enum": [
+          "bus",
+          "subway",
+          "train",
+          "tram"
+        ]
+      },
+      "Saved_listSavedJourneys_200___schema26": {
+        "type": "string",
+        "format": "date-time",
+        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+      },
+      "Saved_listSavedJourneys_400___schema0": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "keys": {
+            "minItems": 1,
+            "maxItems": 512,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Saved_listSavedJourneys_400___schema1"
+            }
+          }
+        },
+        "required": [
+          "serviceId",
+          "keys"
+        ],
+        "additionalProperties": false
+      },
+      "Saved_listSavedJourneys_400___schema1": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "Saved_listSavedJourneys_401___schema0": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "keys": {
+            "minItems": 1,
+            "maxItems": 512,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Saved_listSavedJourneys_401___schema1"
+            }
+          }
+        },
+        "required": [
+          "serviceId",
+          "keys"
+        ],
+        "additionalProperties": false
+      },
+      "Saved_listSavedJourneys_401___schema1": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "Saved_listSavedJourneys_403___schema0": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "keys": {
+            "minItems": 1,
+            "maxItems": 512,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Saved_listSavedJourneys_403___schema1"
+            }
+          }
+        },
+        "required": [
+          "serviceId",
+          "keys"
+        ],
+        "additionalProperties": false
+      },
+      "Saved_listSavedJourneys_403___schema1": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "Saved_listSavedJourneys_404___schema0": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "keys": {
+            "minItems": 1,
+            "maxItems": 512,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Saved_listSavedJourneys_404___schema1"
+            }
+          }
+        },
+        "required": [
+          "serviceId",
+          "keys"
+        ],
+        "additionalProperties": false
+      },
+      "Saved_listSavedJourneys_404___schema1": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "Saved_listSavedJourneys_413___schema0": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "keys": {
+            "minItems": 1,
+            "maxItems": 512,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Saved_listSavedJourneys_413___schema1"
+            }
+          }
+        },
+        "required": [
+          "serviceId",
+          "keys"
+        ],
+        "additionalProperties": false
+      },
+      "Saved_listSavedJourneys_413___schema1": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "Saved_listSavedJourneys_415___schema0": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "keys": {
+            "minItems": 1,
+            "maxItems": 512,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Saved_listSavedJourneys_415___schema1"
+            }
+          }
+        },
+        "required": [
+          "serviceId",
+          "keys"
+        ],
+        "additionalProperties": false
+      },
+      "Saved_listSavedJourneys_415___schema1": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "Saved_listSavedJourneys_429___schema0": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "keys": {
+            "minItems": 1,
+            "maxItems": 512,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Saved_listSavedJourneys_429___schema1"
+            }
+          }
+        },
+        "required": [
+          "serviceId",
+          "keys"
+        ],
+        "additionalProperties": false
+      },
+      "Saved_listSavedJourneys_429___schema1": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "Saved_listSavedJourneys_500___schema0": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "keys": {
+            "minItems": 1,
+            "maxItems": 512,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Saved_listSavedJourneys_500___schema1"
+            }
+          }
+        },
+        "required": [
+          "serviceId",
+          "keys"
+        ],
+        "additionalProperties": false
+      },
+      "Saved_listSavedJourneys_500___schema1": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "Saved_createSavedJourney_400___schema0": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "keys": {
+            "minItems": 1,
+            "maxItems": 512,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Saved_createSavedJourney_400___schema1"
+            }
+          }
+        },
+        "required": [
+          "serviceId",
+          "keys"
+        ],
+        "additionalProperties": false
+      },
+      "Saved_createSavedJourney_400___schema1": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "Saved_createSavedJourney_401___schema0": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "keys": {
+            "minItems": 1,
+            "maxItems": 512,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Saved_createSavedJourney_401___schema1"
+            }
+          }
+        },
+        "required": [
+          "serviceId",
+          "keys"
+        ],
+        "additionalProperties": false
+      },
+      "Saved_createSavedJourney_401___schema1": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "Saved_createSavedJourney_403___schema0": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "keys": {
+            "minItems": 1,
+            "maxItems": 512,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Saved_createSavedJourney_403___schema1"
+            }
+          }
+        },
+        "required": [
+          "serviceId",
+          "keys"
+        ],
+        "additionalProperties": false
+      },
+      "Saved_createSavedJourney_403___schema1": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "Saved_createSavedJourney_404___schema0": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "keys": {
+            "minItems": 1,
+            "maxItems": 512,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Saved_createSavedJourney_404___schema1"
+            }
+          }
+        },
+        "required": [
+          "serviceId",
+          "keys"
+        ],
+        "additionalProperties": false
+      },
+      "Saved_createSavedJourney_404___schema1": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "Saved_createSavedJourney_413___schema0": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "keys": {
+            "minItems": 1,
+            "maxItems": 512,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Saved_createSavedJourney_413___schema1"
+            }
+          }
+        },
+        "required": [
+          "serviceId",
+          "keys"
+        ],
+        "additionalProperties": false
+      },
+      "Saved_createSavedJourney_413___schema1": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "Saved_createSavedJourney_415___schema0": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "keys": {
+            "minItems": 1,
+            "maxItems": 512,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Saved_createSavedJourney_415___schema1"
+            }
+          }
+        },
+        "required": [
+          "serviceId",
+          "keys"
+        ],
+        "additionalProperties": false
+      },
+      "Saved_createSavedJourney_415___schema1": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "Saved_createSavedJourney_429___schema0": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "keys": {
+            "minItems": 1,
+            "maxItems": 512,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Saved_createSavedJourney_429___schema1"
+            }
+          }
+        },
+        "required": [
+          "serviceId",
+          "keys"
+        ],
+        "additionalProperties": false
+      },
+      "Saved_createSavedJourney_429___schema1": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "Saved_createSavedJourney_500___schema0": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "keys": {
+            "minItems": 1,
+            "maxItems": 512,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Saved_createSavedJourney_500___schema1"
+            }
+          }
+        },
+        "required": [
+          "serviceId",
+          "keys"
+        ],
+        "additionalProperties": false
+      },
+      "Saved_createSavedJourney_500___schema1": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "Saved_createSavedJourney_body___schema0": {
+        "type": "number",
+        "enum": [
+          2
+        ]
+      },
+      "Saved_createSavedJourney_body___schema1": {
+        "type": "string",
+        "enum": [
+          "driving",
+          "walking",
+          "cycling",
+          "motorcycle",
+          "transit"
+        ]
+      },
+      "Saved_createSavedJourney_body___schema2": {
+        "minItems": 2,
+        "maxItems": 10,
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/Saved_createSavedJourney_body___schema3"
+        }
+      },
+      "Saved_createSavedJourney_body___schema3": {
+        "type": "object",
+        "properties": {
+          "lat": {
+            "$ref": "#/components/schemas/Saved_createSavedJourney_body___schema4"
+          },
+          "lng": {
+            "$ref": "#/components/schemas/Saved_createSavedJourney_body___schema5"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "place": {
+            "type": "object",
+            "properties": {
+              "placeId": {
+                "$ref": "#/components/schemas/Saved_createSavedJourney_body___schema6"
+              },
+              "ids": {
+                "$ref": "#/components/schemas/Saved_createSavedJourney_body___schema7"
+              },
+              "routingEntrance": {
+                "$ref": "#/components/schemas/Saved_createSavedJourney_body___schema10"
+              }
+            },
+            "required": [
+              "placeId"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "lat",
+          "lng"
+        ],
+        "additionalProperties": false
+      },
+      "Saved_createSavedJourney_body___schema4": {
+        "type": "number",
+        "minimum": -90,
+        "maximum": 90
+      },
+      "Saved_createSavedJourney_body___schema5": {
+        "type": "number",
+        "minimum": -180,
+        "maximum": 180
+      },
+      "Saved_createSavedJourney_body___schema6": {
+        "anyOf": [
+          {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "^(?!(?:style-poi|saved|label|coordinate):)[a-z][a-z0-9-]*:.+$"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "Saved_createSavedJourney_body___schema7": {
+        "type": "object",
+        "propertyNames": {
+          "$ref": "#/components/schemas/Saved_createSavedJourney_body___schema8"
+        },
+        "additionalProperties": {
+          "$ref": "#/components/schemas/Saved_createSavedJourney_body___schema9"
+        },
+        "maxProperties": 16
+      },
+      "Saved_createSavedJourney_body___schema8": {
+        "type": "string"
+      },
+      "Saved_createSavedJourney_body___schema9": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 198
+      },
+      "Saved_createSavedJourney_body___schema10": {
+        "type": "array",
+        "items": false,
+        "minItems": 2,
+        "maxItems": 2,
+        "prefixItems": [
+          {
+            "$ref": "#/components/schemas/Saved_createSavedJourney_body___schema5"
+          },
+          {
+            "$ref": "#/components/schemas/Saved_createSavedJourney_body___schema4"
+          }
+        ]
+      },
+      "Saved_createSavedJourney_body___schema11": {
+        "minItems": 2,
+        "maxItems": 10,
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/Saved_createSavedJourney_body___schema12"
+        }
+      },
+      "Saved_createSavedJourney_body___schema12": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "departAfter": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}$"
+              },
+              "arriveBy": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}$"
+              },
+              "fixedAt": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}$"
+              },
+              "dwellSeconds": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 86400
+              },
+              "timeZone": {
+                "type": "string",
+                "maxLength": 256
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "Saved_createSavedJourney_body___schema13": {
+        "type": "boolean"
+      },
+      "Saved_createSavedJourney_body___schema14": {
+        "type": "boolean"
+      },
+      "Saved_createSavedJourney_body___schema15": {
+        "type": "boolean"
+      },
+      "Saved_createSavedJourney_body___schema16": {
+        "type": "string",
+        "enum": [
+          "trekking",
+          "road",
+          "gravel",
+          "mountain"
+        ]
+      },
+      "Saved_createSavedJourney_body___schema17": {
+        "type": "string",
+        "enum": [
+          "default",
+          "avoid",
+          "strongly-avoid"
+        ]
+      },
+      "Saved_createSavedJourney_body___schema18": {
+        "type": "boolean"
+      },
+      "Saved_createSavedJourney_body___schema19": {
+        "type": "boolean"
+      },
+      "Saved_createSavedJourney_body___schema20": {
+        "type": "number",
+        "minimum": 5,
+        "maximum": 60
+      },
+      "Saved_createSavedJourney_body___schema21": {
+        "type": "string",
+        "enum": [
+          "depart",
+          "arrive"
+        ]
+      },
+      "Saved_createSavedJourney_body___schema22": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          {
+            "type": "string",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z)|(?:[01]\\d|2[0-3]):[0-5]\\d)$"
+          }
+        ]
+      },
+      "Saved_createSavedJourney_body___schema23": {
+        "type": "boolean",
+        "enum": [
+          true
+        ]
+      },
+      "Saved_createSavedJourney_body___schema24": {
+        "type": "object",
+        "properties": {
+          "transitPreferredModes": {
+            "maxItems": 4,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Saved_createSavedJourney_body___schema25"
+            }
+          },
+          "transitRoutePreference": {
+            "type": "string",
+            "enum": [
+              "best",
+              "fewerTransfers",
+              "lessWalking"
+            ]
+          },
+          "transitAccessMode": {
+            "type": "string",
+            "enum": [
+              "walk",
+              "bike",
+              "bike_share",
+              "scooter_share",
+              "car_share",
+              "car"
+            ]
+          },
+          "wheelchairRequired": {
+            "type": "boolean"
+          },
+          "maxTransfers": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 8
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "transferBuffer": {
+            "type": "string",
+            "enum": [
+              "standard",
+              "relaxed",
+              "extra"
+            ]
+          },
+          "requireBikeTransport": {
+            "type": "boolean"
+          },
+          "deutschlandticketOnly": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "transitPreferredModes",
+          "transitRoutePreference",
+          "transitAccessMode",
+          "wheelchairRequired",
+          "maxTransfers",
+          "transferBuffer",
+          "requireBikeTransport",
+          "deutschlandticketOnly"
+        ],
+        "additionalProperties": false
+      },
+      "Saved_createSavedJourney_body___schema25": {
+        "type": "string",
+        "enum": [
+          "bus",
+          "subway",
+          "train",
+          "tram"
+        ]
+      },
+      "Saved_renameSavedJourney_400___schema0": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "keys": {
+            "minItems": 1,
+            "maxItems": 512,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Saved_renameSavedJourney_400___schema1"
+            }
+          }
+        },
+        "required": [
+          "serviceId",
+          "keys"
+        ],
+        "additionalProperties": false
+      },
+      "Saved_renameSavedJourney_400___schema1": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "Saved_renameSavedJourney_401___schema0": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "keys": {
+            "minItems": 1,
+            "maxItems": 512,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Saved_renameSavedJourney_401___schema1"
+            }
+          }
+        },
+        "required": [
+          "serviceId",
+          "keys"
+        ],
+        "additionalProperties": false
+      },
+      "Saved_renameSavedJourney_401___schema1": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "Saved_renameSavedJourney_403___schema0": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "keys": {
+            "minItems": 1,
+            "maxItems": 512,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Saved_renameSavedJourney_403___schema1"
+            }
+          }
+        },
+        "required": [
+          "serviceId",
+          "keys"
+        ],
+        "additionalProperties": false
+      },
+      "Saved_renameSavedJourney_403___schema1": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "Saved_renameSavedJourney_404___schema0": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "keys": {
+            "minItems": 1,
+            "maxItems": 512,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Saved_renameSavedJourney_404___schema1"
+            }
+          }
+        },
+        "required": [
+          "serviceId",
+          "keys"
+        ],
+        "additionalProperties": false
+      },
+      "Saved_renameSavedJourney_404___schema1": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "Saved_renameSavedJourney_413___schema0": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "keys": {
+            "minItems": 1,
+            "maxItems": 512,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Saved_renameSavedJourney_413___schema1"
+            }
+          }
+        },
+        "required": [
+          "serviceId",
+          "keys"
+        ],
+        "additionalProperties": false
+      },
+      "Saved_renameSavedJourney_413___schema1": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "Saved_renameSavedJourney_415___schema0": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "keys": {
+            "minItems": 1,
+            "maxItems": 512,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Saved_renameSavedJourney_415___schema1"
+            }
+          }
+        },
+        "required": [
+          "serviceId",
+          "keys"
+        ],
+        "additionalProperties": false
+      },
+      "Saved_renameSavedJourney_415___schema1": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "Saved_renameSavedJourney_429___schema0": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "keys": {
+            "minItems": 1,
+            "maxItems": 512,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Saved_renameSavedJourney_429___schema1"
+            }
+          }
+        },
+        "required": [
+          "serviceId",
+          "keys"
+        ],
+        "additionalProperties": false
+      },
+      "Saved_renameSavedJourney_429___schema1": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "Saved_renameSavedJourney_500___schema0": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "keys": {
+            "minItems": 1,
+            "maxItems": 512,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Saved_renameSavedJourney_500___schema1"
+            }
+          }
+        },
+        "required": [
+          "serviceId",
+          "keys"
+        ],
+        "additionalProperties": false
+      },
+      "Saved_renameSavedJourney_500___schema1": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "Saved_deleteSavedJourney_400___schema0": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "keys": {
+            "minItems": 1,
+            "maxItems": 512,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Saved_deleteSavedJourney_400___schema1"
+            }
+          }
+        },
+        "required": [
+          "serviceId",
+          "keys"
+        ],
+        "additionalProperties": false
+      },
+      "Saved_deleteSavedJourney_400___schema1": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "Saved_deleteSavedJourney_401___schema0": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "keys": {
+            "minItems": 1,
+            "maxItems": 512,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Saved_deleteSavedJourney_401___schema1"
+            }
+          }
+        },
+        "required": [
+          "serviceId",
+          "keys"
+        ],
+        "additionalProperties": false
+      },
+      "Saved_deleteSavedJourney_401___schema1": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "Saved_deleteSavedJourney_403___schema0": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "keys": {
+            "minItems": 1,
+            "maxItems": 512,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Saved_deleteSavedJourney_403___schema1"
+            }
+          }
+        },
+        "required": [
+          "serviceId",
+          "keys"
+        ],
+        "additionalProperties": false
+      },
+      "Saved_deleteSavedJourney_403___schema1": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "Saved_deleteSavedJourney_404___schema0": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "keys": {
+            "minItems": 1,
+            "maxItems": 512,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Saved_deleteSavedJourney_404___schema1"
+            }
+          }
+        },
+        "required": [
+          "serviceId",
+          "keys"
+        ],
+        "additionalProperties": false
+      },
+      "Saved_deleteSavedJourney_404___schema1": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "Saved_deleteSavedJourney_413___schema0": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "keys": {
+            "minItems": 1,
+            "maxItems": 512,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Saved_deleteSavedJourney_413___schema1"
+            }
+          }
+        },
+        "required": [
+          "serviceId",
+          "keys"
+        ],
+        "additionalProperties": false
+      },
+      "Saved_deleteSavedJourney_413___schema1": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "Saved_deleteSavedJourney_415___schema0": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "keys": {
+            "minItems": 1,
+            "maxItems": 512,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Saved_deleteSavedJourney_415___schema1"
+            }
+          }
+        },
+        "required": [
+          "serviceId",
+          "keys"
+        ],
+        "additionalProperties": false
+      },
+      "Saved_deleteSavedJourney_415___schema1": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "Saved_deleteSavedJourney_429___schema0": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "keys": {
+            "minItems": 1,
+            "maxItems": 512,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Saved_deleteSavedJourney_429___schema1"
+            }
+          }
+        },
+        "required": [
+          "serviceId",
+          "keys"
+        ],
+        "additionalProperties": false
+      },
+      "Saved_deleteSavedJourney_429___schema1": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "Saved_deleteSavedJourney_500___schema0": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "keys": {
+            "minItems": 1,
+            "maxItems": 512,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Saved_deleteSavedJourney_500___schema1"
+            }
+          }
+        },
+        "required": [
+          "serviceId",
+          "keys"
+        ],
+        "additionalProperties": false
+      },
+      "Saved_deleteSavedJourney_500___schema1": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
       "Saved_listSavedLists_200___schema0": {
         "type": "string",
         "format": "date-time",
@@ -163947,6 +165418,3243 @@
                           "type": "array",
                           "items": {
                             "$ref": "#/components/schemas/Saved_checkSavedPlace_500___schema0"
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "missingSettings"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "statusCode": {
+                          "type": "integer",
+                          "minimum": 400,
+                          "maximum": 599
+                        },
+                        "error": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "statusCode",
+                        "error",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "saved-places"
+        ],
+        "x-openmapx-auth": "session"
+      }
+    },
+    "/api/saved/journeys": {
+      "get": {
+        "operationId": "listSavedJourneys",
+        "responses": {
+          "200": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "journeys": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          },
+                          "intent": {
+                            "type": "object",
+                            "properties": {
+                              "version": {
+                                "$ref": "#/components/schemas/Saved_listSavedJourneys_200___schema0"
+                              },
+                              "mode": {
+                                "$ref": "#/components/schemas/Saved_listSavedJourneys_200___schema1"
+                              },
+                              "waypoints": {
+                                "$ref": "#/components/schemas/Saved_listSavedJourneys_200___schema2"
+                              },
+                              "schedules": {
+                                "$ref": "#/components/schemas/Saved_listSavedJourneys_200___schema11"
+                              },
+                              "avoidHighways": {
+                                "$ref": "#/components/schemas/Saved_listSavedJourneys_200___schema13"
+                              },
+                              "avoidTolls": {
+                                "$ref": "#/components/schemas/Saved_listSavedJourneys_200___schema14"
+                              },
+                              "avoidFerries": {
+                                "$ref": "#/components/schemas/Saved_listSavedJourneys_200___schema15"
+                              },
+                              "bikeProfile": {
+                                "$ref": "#/components/schemas/Saved_listSavedJourneys_200___schema16"
+                              },
+                              "bikeHillPreference": {
+                                "$ref": "#/components/schemas/Saved_listSavedJourneys_200___schema17"
+                              },
+                              "bikePreferQuietRoads": {
+                                "$ref": "#/components/schemas/Saved_listSavedJourneys_200___schema18"
+                              },
+                              "bikePreferSmoothSurfaces": {
+                                "$ref": "#/components/schemas/Saved_listSavedJourneys_200___schema19"
+                              },
+                              "bikeSpeedKmh": {
+                                "$ref": "#/components/schemas/Saved_listSavedJourneys_200___schema20"
+                              },
+                              "timeMode": {
+                                "$ref": "#/components/schemas/Saved_listSavedJourneys_200___schema21"
+                              },
+                              "tripTime": {
+                                "$ref": "#/components/schemas/Saved_listSavedJourneys_200___schema22"
+                              },
+                              "isEvMode": {
+                                "$ref": "#/components/schemas/Saved_listSavedJourneys_200___schema23"
+                              },
+                              "transit": {
+                                "$ref": "#/components/schemas/Saved_listSavedJourneys_200___schema24"
+                              }
+                            },
+                            "required": [
+                              "version",
+                              "mode",
+                              "waypoints"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "createdAt": {
+                            "$ref": "#/components/schemas/Saved_listSavedJourneys_200___schema26"
+                          },
+                          "updatedAt": {
+                            "$ref": "#/components/schemas/Saved_listSavedJourneys_200___schema26"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "intent",
+                          "id",
+                          "createdAt",
+                          "updatedAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "journeys"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "jobId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "REQUIRED_SETTINGS_MISSING"
+                          ]
+                        },
+                        "missingSettings": {
+                          "minItems": 1,
+                          "maxItems": 256,
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Saved_listSavedJourneys_400___schema0"
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "missingSettings"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "statusCode": {
+                          "type": "integer",
+                          "minimum": 400,
+                          "maximum": 599
+                        },
+                        "error": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "statusCode",
+                        "error",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "jobId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "REQUIRED_SETTINGS_MISSING"
+                          ]
+                        },
+                        "missingSettings": {
+                          "minItems": 1,
+                          "maxItems": 256,
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Saved_listSavedJourneys_401___schema0"
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "missingSettings"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "statusCode": {
+                          "type": "integer",
+                          "minimum": 400,
+                          "maximum": 599
+                        },
+                        "error": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "statusCode",
+                        "error",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "jobId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "REQUIRED_SETTINGS_MISSING"
+                          ]
+                        },
+                        "missingSettings": {
+                          "minItems": 1,
+                          "maxItems": 256,
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Saved_listSavedJourneys_403___schema0"
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "missingSettings"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "statusCode": {
+                          "type": "integer",
+                          "minimum": 400,
+                          "maximum": 599
+                        },
+                        "error": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "statusCode",
+                        "error",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "jobId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "REQUIRED_SETTINGS_MISSING"
+                          ]
+                        },
+                        "missingSettings": {
+                          "minItems": 1,
+                          "maxItems": 256,
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Saved_listSavedJourneys_404___schema0"
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "missingSettings"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "statusCode": {
+                          "type": "integer",
+                          "minimum": 400,
+                          "maximum": 599
+                        },
+                        "error": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "statusCode",
+                        "error",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "jobId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "REQUIRED_SETTINGS_MISSING"
+                          ]
+                        },
+                        "missingSettings": {
+                          "minItems": 1,
+                          "maxItems": 256,
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Saved_listSavedJourneys_413___schema0"
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "missingSettings"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "statusCode": {
+                          "type": "integer",
+                          "minimum": 400,
+                          "maximum": 599
+                        },
+                        "error": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "statusCode",
+                        "error",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "jobId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "REQUIRED_SETTINGS_MISSING"
+                          ]
+                        },
+                        "missingSettings": {
+                          "minItems": 1,
+                          "maxItems": 256,
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Saved_listSavedJourneys_415___schema0"
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "missingSettings"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "statusCode": {
+                          "type": "integer",
+                          "minimum": 400,
+                          "maximum": 599
+                        },
+                        "error": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "statusCode",
+                        "error",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Response",
+            "headers": {
+              "retry-after": {
+                "schema": {
+                  "type": "string",
+                  "pattern": "^[1-9]\\d*$"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "error": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string",
+                              "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "jobId": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "error"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "error": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUIRED_SETTINGS_MISSING"
+                              ]
+                            },
+                            "missingSettings": {
+                              "minItems": 1,
+                              "maxItems": 256,
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/components/schemas/Saved_listSavedJourneys_429___schema0"
+                              }
+                            }
+                          },
+                          "required": [
+                            "error",
+                            "code",
+                            "missingSettings"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "statusCode": {
+                              "type": "integer",
+                              "minimum": 400,
+                              "maximum": 599
+                            },
+                            "error": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "statusCode",
+                            "error",
+                            "message"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "retryAfter": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "retryAfter"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "jobId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "REQUIRED_SETTINGS_MISSING"
+                          ]
+                        },
+                        "missingSettings": {
+                          "minItems": 1,
+                          "maxItems": 256,
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Saved_listSavedJourneys_500___schema0"
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "missingSettings"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "statusCode": {
+                          "type": "integer",
+                          "minimum": 400,
+                          "maximum": 599
+                        },
+                        "error": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "statusCode",
+                        "error",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "saved-places"
+        ],
+        "x-openmapx-auth": "session"
+      },
+      "post": {
+        "operationId": "createSavedJourney",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "intent": {
+                    "type": "object",
+                    "properties": {
+                      "version": {
+                        "$ref": "#/components/schemas/Saved_createSavedJourney_body___schema0"
+                      },
+                      "mode": {
+                        "$ref": "#/components/schemas/Saved_createSavedJourney_body___schema1"
+                      },
+                      "waypoints": {
+                        "$ref": "#/components/schemas/Saved_createSavedJourney_body___schema2"
+                      },
+                      "schedules": {
+                        "$ref": "#/components/schemas/Saved_createSavedJourney_body___schema11"
+                      },
+                      "avoidHighways": {
+                        "$ref": "#/components/schemas/Saved_createSavedJourney_body___schema13"
+                      },
+                      "avoidTolls": {
+                        "$ref": "#/components/schemas/Saved_createSavedJourney_body___schema14"
+                      },
+                      "avoidFerries": {
+                        "$ref": "#/components/schemas/Saved_createSavedJourney_body___schema15"
+                      },
+                      "bikeProfile": {
+                        "$ref": "#/components/schemas/Saved_createSavedJourney_body___schema16"
+                      },
+                      "bikeHillPreference": {
+                        "$ref": "#/components/schemas/Saved_createSavedJourney_body___schema17"
+                      },
+                      "bikePreferQuietRoads": {
+                        "$ref": "#/components/schemas/Saved_createSavedJourney_body___schema18"
+                      },
+                      "bikePreferSmoothSurfaces": {
+                        "$ref": "#/components/schemas/Saved_createSavedJourney_body___schema19"
+                      },
+                      "bikeSpeedKmh": {
+                        "$ref": "#/components/schemas/Saved_createSavedJourney_body___schema20"
+                      },
+                      "timeMode": {
+                        "$ref": "#/components/schemas/Saved_createSavedJourney_body___schema21"
+                      },
+                      "tripTime": {
+                        "$ref": "#/components/schemas/Saved_createSavedJourney_body___schema22"
+                      },
+                      "isEvMode": {
+                        "$ref": "#/components/schemas/Saved_createSavedJourney_body___schema23"
+                      },
+                      "transit": {
+                        "$ref": "#/components/schemas/Saved_createSavedJourney_body___schema24"
+                      }
+                    },
+                    "required": [
+                      "version",
+                      "mode",
+                      "waypoints"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "name",
+                  "intent"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "jobId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "REQUIRED_SETTINGS_MISSING"
+                          ]
+                        },
+                        "missingSettings": {
+                          "minItems": 1,
+                          "maxItems": 256,
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Saved_createSavedJourney_400___schema0"
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "missingSettings"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "statusCode": {
+                          "type": "integer",
+                          "minimum": 400,
+                          "maximum": 599
+                        },
+                        "error": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "statusCode",
+                        "error",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "jobId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "REQUIRED_SETTINGS_MISSING"
+                          ]
+                        },
+                        "missingSettings": {
+                          "minItems": 1,
+                          "maxItems": 256,
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Saved_createSavedJourney_401___schema0"
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "missingSettings"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "statusCode": {
+                          "type": "integer",
+                          "minimum": 400,
+                          "maximum": 599
+                        },
+                        "error": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "statusCode",
+                        "error",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "jobId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "REQUIRED_SETTINGS_MISSING"
+                          ]
+                        },
+                        "missingSettings": {
+                          "minItems": 1,
+                          "maxItems": 256,
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Saved_createSavedJourney_403___schema0"
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "missingSettings"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "statusCode": {
+                          "type": "integer",
+                          "minimum": 400,
+                          "maximum": 599
+                        },
+                        "error": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "statusCode",
+                        "error",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "jobId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "REQUIRED_SETTINGS_MISSING"
+                          ]
+                        },
+                        "missingSettings": {
+                          "minItems": 1,
+                          "maxItems": 256,
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Saved_createSavedJourney_404___schema0"
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "missingSettings"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "statusCode": {
+                          "type": "integer",
+                          "minimum": 400,
+                          "maximum": 599
+                        },
+                        "error": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "statusCode",
+                        "error",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "SAVED_JOURNEY_LIMIT"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "jobId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "REQUIRED_SETTINGS_MISSING"
+                          ]
+                        },
+                        "missingSettings": {
+                          "minItems": 1,
+                          "maxItems": 256,
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Saved_createSavedJourney_413___schema0"
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "missingSettings"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "statusCode": {
+                          "type": "integer",
+                          "minimum": 400,
+                          "maximum": 599
+                        },
+                        "error": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "statusCode",
+                        "error",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "jobId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "REQUIRED_SETTINGS_MISSING"
+                          ]
+                        },
+                        "missingSettings": {
+                          "minItems": 1,
+                          "maxItems": 256,
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Saved_createSavedJourney_415___schema0"
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "missingSettings"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "statusCode": {
+                          "type": "integer",
+                          "minimum": 400,
+                          "maximum": 599
+                        },
+                        "error": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "statusCode",
+                        "error",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Response",
+            "headers": {
+              "retry-after": {
+                "schema": {
+                  "type": "string",
+                  "pattern": "^[1-9]\\d*$"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "error": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string",
+                              "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "jobId": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "error"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "error": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUIRED_SETTINGS_MISSING"
+                              ]
+                            },
+                            "missingSettings": {
+                              "minItems": 1,
+                              "maxItems": 256,
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/components/schemas/Saved_createSavedJourney_429___schema0"
+                              }
+                            }
+                          },
+                          "required": [
+                            "error",
+                            "code",
+                            "missingSettings"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "statusCode": {
+                              "type": "integer",
+                              "minimum": 400,
+                              "maximum": 599
+                            },
+                            "error": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "statusCode",
+                            "error",
+                            "message"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "retryAfter": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "retryAfter"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "jobId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "REQUIRED_SETTINGS_MISSING"
+                          ]
+                        },
+                        "missingSettings": {
+                          "minItems": 1,
+                          "maxItems": 256,
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Saved_createSavedJourney_500___schema0"
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "missingSettings"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "statusCode": {
+                          "type": "integer",
+                          "minimum": 400,
+                          "maximum": 599
+                        },
+                        "error": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "statusCode",
+                        "error",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "saved-places"
+        ],
+        "x-openmapx-auth": "session"
+      }
+    },
+    "/api/saved/journeys/{id}": {
+      "delete": {
+        "operationId": "deleteSavedJourney",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "jobId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "REQUIRED_SETTINGS_MISSING"
+                          ]
+                        },
+                        "missingSettings": {
+                          "minItems": 1,
+                          "maxItems": 256,
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Saved_deleteSavedJourney_400___schema0"
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "missingSettings"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "statusCode": {
+                          "type": "integer",
+                          "minimum": 400,
+                          "maximum": 599
+                        },
+                        "error": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "statusCode",
+                        "error",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "jobId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "REQUIRED_SETTINGS_MISSING"
+                          ]
+                        },
+                        "missingSettings": {
+                          "minItems": 1,
+                          "maxItems": 256,
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Saved_deleteSavedJourney_401___schema0"
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "missingSettings"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "statusCode": {
+                          "type": "integer",
+                          "minimum": 400,
+                          "maximum": 599
+                        },
+                        "error": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "statusCode",
+                        "error",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "jobId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "REQUIRED_SETTINGS_MISSING"
+                          ]
+                        },
+                        "missingSettings": {
+                          "minItems": 1,
+                          "maxItems": 256,
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Saved_deleteSavedJourney_403___schema0"
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "missingSettings"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "statusCode": {
+                          "type": "integer",
+                          "minimum": 400,
+                          "maximum": 599
+                        },
+                        "error": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "statusCode",
+                        "error",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "jobId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "REQUIRED_SETTINGS_MISSING"
+                          ]
+                        },
+                        "missingSettings": {
+                          "minItems": 1,
+                          "maxItems": 256,
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Saved_deleteSavedJourney_404___schema0"
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "missingSettings"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "statusCode": {
+                          "type": "integer",
+                          "minimum": 400,
+                          "maximum": 599
+                        },
+                        "error": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "statusCode",
+                        "error",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "jobId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "REQUIRED_SETTINGS_MISSING"
+                          ]
+                        },
+                        "missingSettings": {
+                          "minItems": 1,
+                          "maxItems": 256,
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Saved_deleteSavedJourney_413___schema0"
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "missingSettings"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "statusCode": {
+                          "type": "integer",
+                          "minimum": 400,
+                          "maximum": 599
+                        },
+                        "error": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "statusCode",
+                        "error",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "jobId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "REQUIRED_SETTINGS_MISSING"
+                          ]
+                        },
+                        "missingSettings": {
+                          "minItems": 1,
+                          "maxItems": 256,
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Saved_deleteSavedJourney_415___schema0"
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "missingSettings"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "statusCode": {
+                          "type": "integer",
+                          "minimum": 400,
+                          "maximum": 599
+                        },
+                        "error": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "statusCode",
+                        "error",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Response",
+            "headers": {
+              "retry-after": {
+                "schema": {
+                  "type": "string",
+                  "pattern": "^[1-9]\\d*$"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "error": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string",
+                              "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "jobId": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "error"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "error": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUIRED_SETTINGS_MISSING"
+                              ]
+                            },
+                            "missingSettings": {
+                              "minItems": 1,
+                              "maxItems": 256,
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/components/schemas/Saved_deleteSavedJourney_429___schema0"
+                              }
+                            }
+                          },
+                          "required": [
+                            "error",
+                            "code",
+                            "missingSettings"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "statusCode": {
+                              "type": "integer",
+                              "minimum": 400,
+                              "maximum": 599
+                            },
+                            "error": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "statusCode",
+                            "error",
+                            "message"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "retryAfter": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "retryAfter"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "jobId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "REQUIRED_SETTINGS_MISSING"
+                          ]
+                        },
+                        "missingSettings": {
+                          "minItems": 1,
+                          "maxItems": 256,
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Saved_deleteSavedJourney_500___schema0"
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "missingSettings"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "statusCode": {
+                          "type": "integer",
+                          "minimum": 400,
+                          "maximum": 599
+                        },
+                        "error": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "statusCode",
+                        "error",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "saved-places"
+        ],
+        "x-openmapx-auth": "session"
+      },
+      "patch": {
+        "operationId": "renameSavedJourney",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "jobId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "REQUIRED_SETTINGS_MISSING"
+                          ]
+                        },
+                        "missingSettings": {
+                          "minItems": 1,
+                          "maxItems": 256,
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Saved_renameSavedJourney_400___schema0"
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "missingSettings"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "statusCode": {
+                          "type": "integer",
+                          "minimum": 400,
+                          "maximum": 599
+                        },
+                        "error": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "statusCode",
+                        "error",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "jobId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "REQUIRED_SETTINGS_MISSING"
+                          ]
+                        },
+                        "missingSettings": {
+                          "minItems": 1,
+                          "maxItems": 256,
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Saved_renameSavedJourney_401___schema0"
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "missingSettings"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "statusCode": {
+                          "type": "integer",
+                          "minimum": 400,
+                          "maximum": 599
+                        },
+                        "error": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "statusCode",
+                        "error",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "jobId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "REQUIRED_SETTINGS_MISSING"
+                          ]
+                        },
+                        "missingSettings": {
+                          "minItems": 1,
+                          "maxItems": 256,
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Saved_renameSavedJourney_403___schema0"
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "missingSettings"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "statusCode": {
+                          "type": "integer",
+                          "minimum": 400,
+                          "maximum": 599
+                        },
+                        "error": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "statusCode",
+                        "error",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "jobId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "REQUIRED_SETTINGS_MISSING"
+                          ]
+                        },
+                        "missingSettings": {
+                          "minItems": 1,
+                          "maxItems": 256,
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Saved_renameSavedJourney_404___schema0"
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "missingSettings"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "statusCode": {
+                          "type": "integer",
+                          "minimum": 400,
+                          "maximum": 599
+                        },
+                        "error": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "statusCode",
+                        "error",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "jobId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "REQUIRED_SETTINGS_MISSING"
+                          ]
+                        },
+                        "missingSettings": {
+                          "minItems": 1,
+                          "maxItems": 256,
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Saved_renameSavedJourney_413___schema0"
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "missingSettings"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "statusCode": {
+                          "type": "integer",
+                          "minimum": 400,
+                          "maximum": 599
+                        },
+                        "error": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "statusCode",
+                        "error",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "jobId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "REQUIRED_SETTINGS_MISSING"
+                          ]
+                        },
+                        "missingSettings": {
+                          "minItems": 1,
+                          "maxItems": 256,
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Saved_renameSavedJourney_415___schema0"
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "missingSettings"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "statusCode": {
+                          "type": "integer",
+                          "minimum": 400,
+                          "maximum": 599
+                        },
+                        "error": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "statusCode",
+                        "error",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Response",
+            "headers": {
+              "retry-after": {
+                "schema": {
+                  "type": "string",
+                  "pattern": "^[1-9]\\d*$"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "error": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string",
+                              "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "jobId": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "error"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "error": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUIRED_SETTINGS_MISSING"
+                              ]
+                            },
+                            "missingSettings": {
+                              "minItems": 1,
+                              "maxItems": 256,
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/components/schemas/Saved_renameSavedJourney_429___schema0"
+                              }
+                            }
+                          },
+                          "required": [
+                            "error",
+                            "code",
+                            "missingSettings"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "statusCode": {
+                              "type": "integer",
+                              "minimum": 400,
+                              "maximum": 599
+                            },
+                            "error": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "statusCode",
+                            "error",
+                            "message"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "retryAfter": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "retryAfter"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "jobId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "REQUIRED_SETTINGS_MISSING"
+                          ]
+                        },
+                        "missingSettings": {
+                          "minItems": 1,
+                          "maxItems": 256,
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Saved_renameSavedJourney_500___schema0"
                           }
                         }
                       },

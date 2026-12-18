@@ -27,7 +27,7 @@ import {
   placesToGpx,
   placesToKml,
 } from "@openmapx/core/saved-place-export";
-import { and, between, eq, isNull, ne, or, sql } from "drizzle-orm";
+import { and, between, desc, eq, isNull, ne, or, sql } from "drizzle-orm";
 import type { FastifyPluginAsync } from "fastify";
 import { db } from "../db/index";
 import {
@@ -35,7 +35,7 @@ import {
   LABELED_PLACE_LABEL_UNIQUE,
   SAVED_LIST_NAME_UNIQUE,
 } from "../db/saved-schema";
-import { labeledPlace, savedList, savedPlace, user } from "../db/schema";
+import { labeledPlace, savedJourney, savedList, savedPlace, user } from "../db/schema";
 import { isUniqueViolation } from "../db/unique-violation";
 import { planSavedImport, suffixedListName } from "../services/saved-import-plan";
 import { savedImportLimit } from "../utils/rate-limit";
@@ -245,6 +245,61 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
   fastify.addHook("onSend", async (_req, reply, payload) => {
     reply.header("Cache-Control", "no-store");
     return payload;
+  });
+
+  registerSavedRoute(fastify, "listSavedJourneys", async (req) => {
+    const rows = await db
+      .select({
+        id: savedJourney.id,
+        name: savedJourney.name,
+        intent: savedJourney.intent,
+        createdAt: savedJourney.createdAt,
+        updatedAt: savedJourney.updatedAt,
+      })
+      .from(savedJourney)
+      .where(eq(savedJourney.userId, getUserId(req)))
+      .orderBy(desc(savedJourney.updatedAt), desc(savedJourney.id));
+    return {
+      journeys: rows.map((row) => ({
+        ...row,
+        createdAt: row.createdAt.toISOString(),
+        updatedAt: row.updatedAt.toISOString(),
+      })),
+    };
+  });
+
+  registerSavedRoute(fastify, "createSavedJourney", async (req, reply) => {
+    const userId = getUserId(req);
+    const created = await db.transaction(async (tx) => {
+      await lockSavedQuota(tx, userId);
+      if ((await tx.$count(savedJourney, eq(savedJourney.userId, userId))) >= 500) return false;
+      await tx.insert(savedJourney).values({ ...req.body, userId });
+      return true;
+    });
+    if (!created)
+      return reply
+        .status(409)
+        .send({ error: "Accounts can save at most 500 trips", code: "SAVED_JOURNEY_LIMIT" });
+    return { ok: true };
+  });
+
+  registerSavedRoute(fastify, "renameSavedJourney", async (req, reply) => {
+    const [row] = await db
+      .update(savedJourney)
+      .set({ name: req.body.name })
+      .where(and(eq(savedJourney.id, req.params.id), eq(savedJourney.userId, getUserId(req))))
+      .returning({ id: savedJourney.id });
+    if (!row) return reply.status(404).send({ error: "Trip not found" });
+    return { ok: true };
+  });
+
+  registerSavedRoute(fastify, "deleteSavedJourney", async (req, reply) => {
+    const [row] = await db
+      .delete(savedJourney)
+      .where(and(eq(savedJourney.id, req.params.id), eq(savedJourney.userId, getUserId(req))))
+      .returning({ id: savedJourney.id });
+    if (!row) return reply.status(404).send({ error: "Trip not found" });
+    return { ok: true };
   });
 
   registerSavedRoute(fastify, "listSavedLists", async (req, _reply) => {

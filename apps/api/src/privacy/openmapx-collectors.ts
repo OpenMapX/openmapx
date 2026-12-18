@@ -36,6 +36,7 @@ import {
   passkey,
   personalTimelineConnection,
   personalVehicle,
+  savedJourney,
   savedList,
   savedPlace,
   serviceSecret,
@@ -547,6 +548,22 @@ export async function* streamOpenMapxRegistrationRecords(
           )
           .orderBy(asc(oauthAccessToken.id)),
         { policyCodes: OAUTH_POLICY_CODES, map: digestOAuthIds },
+      );
+      return;
+    case "saved-journeys":
+      yield* emit(
+        database
+          .select({
+            id: savedJourney.id,
+            name: savedJourney.name,
+            intent: savedJourney.intent,
+            createdAt: savedJourney.createdAt,
+            updatedAt: savedJourney.updatedAt,
+          })
+          .from(savedJourney)
+          .where(and(eq(savedJourney.userId, context.userId), lte(savedJourney.createdAt, cutoff)))
+          .orderBy(asc(savedJourney.id)),
+        { portable: true },
       );
       return;
     case "saved-lists":
@@ -1352,6 +1369,7 @@ const PRIMARY_ARTICLE_TARGETS: Readonly<Record<string, string>> = {
   "auth-oauth-resources": "authentication",
   "auth-oauth-tokens": "authentication",
   "mobile-auth-handoffs": "authentication",
+  "saved-journeys": "saved-content",
   "saved-lists": "saved-content",
   "saved-places": "saved-content",
   "labeled-places": "saved-content",
@@ -1368,6 +1386,7 @@ const PRIMARY_ARTICLE_TARGETS: Readonly<Record<string, string>> = {
 
 const PRIMARY_PORTABLE_TARGETS: Readonly<Record<string, string>> = {
   "account-profile": "profile",
+  "saved-journeys": "portable-journeys",
   "saved-lists": "portable-lists",
   "saved-places": "portable-places",
   "labeled-places": "portable-places",
@@ -1462,6 +1481,7 @@ async function collectOpenMapxStreams(
 
     const portableTargets = [
       "profile",
+      "portable-journeys",
       "portable-lists",
       "portable-places",
       "portable-vehicles",

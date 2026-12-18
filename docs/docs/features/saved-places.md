@@ -8,6 +8,8 @@ sidebar_position: 8
 
 Sign in, open a [place card](./places.md) and choose **Save**. Choose a list, then open **Saved** from the main menu to find it on any device where you sign in.
 
+For journeys with several stops or route preferences, [save a trip in Directions](./directions.md#save-a-trip). Find it under **Saved → Trips**. Trips stay separate from place lists and their shared links.
+
 ## Lists and labels
 
 In **Saved → Lists**, choose **Favorites**, **Want to go**, **Starred places** or create a list with a unique name and an emoji. Open a list to add or remove places and write notes. Each account can have 500 lists, including the built-in ones, and 50,000 saved places across them. Remove items to make room if you reach a limit.

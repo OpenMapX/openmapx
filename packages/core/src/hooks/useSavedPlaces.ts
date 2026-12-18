@@ -22,6 +22,46 @@ export function useSavedOwner() {
   return owner === undefined ? false : owner;
 }
 
+export function useSavedJourneys() {
+  const owner = useSavedOwner();
+  return useQuery({
+    queryKey: ["savedJourneys", owner],
+    queryFn: ({ signal }) =>
+      sdk
+        .listSavedJourneys({ ...expectedOwner(owner), signal })
+        .then(sdk.unwrapSavedResponse)
+        .then((r) => r.journeys),
+    enabled: typeof owner === "string",
+  });
+}
+
+export function useSaveJourney(options: MutationHookOptions = {}) {
+  const queryClient = useQueryClient();
+  const owner = useSavedOwner();
+  return useMutation({
+    ...options,
+    ...personalWrite,
+    mutationFn: (
+      trip:
+        | { name: string; intent: sdk.JourneyIntent }
+        | { id: string; name: string }
+        | { id: string },
+    ) => {
+      const headers = expectedOwner(owner);
+      if ("intent" in trip)
+        return sdk.createSavedJourney(trip, headers).then(sdk.unwrapSavedResponse);
+      if ("name" in trip)
+        return sdk
+          .renameSavedJourney(trip.id, { name: trip.name }, headers)
+          .then(sdk.unwrapSavedResponse);
+      return sdk.deleteSavedJourney(trip.id, headers).then(sdk.unwrapSavedResponse);
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["savedJourneys", owner] });
+    },
+  });
+}
+
 export function useSavedLists() {
   const owner = useSavedOwner();
   return useQuery({

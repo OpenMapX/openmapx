@@ -28,7 +28,13 @@ function writerGeneration() {
 }
 
 const MIRROR_KEY = SAVED_PLACES_MIRROR_KEY;
-const SAVED_QUERY_ROOTS = ["savedLists", "labeledPlaces", "savedListPlaces", "savedCheck"];
+const SAVED_QUERY_ROOTS = [
+  "savedLists",
+  "labeledPlaces",
+  "savedListPlaces",
+  "savedCheck",
+  "savedJourneys",
+];
 
 interface StoredSavedMirror extends SavedMirror {
   version: typeof SAVED_PLACES_MIRROR_VERSION;
