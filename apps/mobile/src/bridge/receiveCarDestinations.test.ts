@@ -32,7 +32,7 @@ const payload = carDestinationsSchema.parse({
 
 it("persists minimal scoped places, replaces accounts, clears on logout and instance changes", async () => {
   const database = openTestDatabase();
-  await migrateSessionSchema(database, 1_000);
+  await migrateSessionSchema(database, 1_000, "https://one.example");
   (getDatabase as jest.Mock).mockResolvedValue(database);
   try {
     await receiveCarDestinations("https://one.example", payload);
@@ -79,7 +79,7 @@ it.each([
   "revokes screen and reconnect before a stalled $stall settles for $account",
   async ({ account, stall }) => {
     const database = openTestDatabase();
-    await migrateSessionSchema(database, 1_000);
+    await migrateSessionSchema(database, 1_000, "https://one.example");
     (getDatabase as jest.Mock).mockResolvedValue(database);
     const webOrigin = "https://one.example";
     const { bridge, registry } = createShellBridge({ webOrigin, inject: jest.fn() });

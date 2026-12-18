@@ -23,13 +23,20 @@ import { carInstanceChanged } from "./car/carRuntime";
 import { getRuntimeConfig, type MobileRuntimeConfig } from "./config/runtimeConfig";
 import { useConnectivity } from "./connectivity/useConnectivity";
 import { checkTripCleanup } from "./instances/checkTripCleanup";
-import { instanceConfig, selectedConfig, selectInstance } from "./instances/instances";
+import {
+  instanceConfig,
+  removeInstance,
+  selectedConfig,
+  selectInstance,
+} from "./instances/instances";
 import { ServerPicker } from "./instances/ServerPicker";
+import { clearWebsiteData } from "./instances/websiteData";
 import { useAppVisibility } from "./lifecycle/useAppLifecycle";
 import { buildWebVisibilityScript } from "./lifecycle/webVisibility";
 import type { DeepLinkIntent } from "./links/deepLinkIntent";
 import { useIncomingLinks } from "./links/useIncomingLinks";
 import { getSharedCoordinatorCore } from "./navigation/createCoordinator";
+import { navigationExecutor } from "./navigation/serialExecutor";
 import { surfaceCopy } from "./navigation/surfaces/surfaceModel";
 import { PermissionPrompts } from "./permissions/PermissionPrompts";
 import { FeasibilityOverlay } from "./shell/FeasibilityOverlay";
@@ -78,6 +85,66 @@ function ProductShell({
     const items = await intakePort.list().catch(() => null);
     if (!items) return "intakeUnavailable" as const;
     return items.length ? ("pendingIntake" as const) : null;
+  }
+
+  // Wait for React to detach the document before erasing its storage.
+  const [detached, setDetached] = useState<() => void>();
+  useEffect(() => {
+    detached?.();
+  }, [detached]);
+  async function clear(origin: string | null) {
+    if (switching.current) throw new Error("Selection in progress");
+    const replace = origin === config.webOrigin;
+    const defaults = getRuntimeConfig();
+    // Removing an idle server must not drop commands from the running trip.
+    switching.current = replace || origin === null;
+    let committed = false;
+    try {
+      return await navigationExecutor.run(async () => {
+        const db = await getDatabase();
+        if (replace) {
+          if (await db.getFirstAsync(HAS_TRIP)) return "removeTrip" as const;
+          if (!(await checkTripCleanup(true).catch(() => false))) return "cleanupFailed" as const;
+          const blocked = await checkInbox();
+          if (blocked) return blocked;
+        }
+        if (replace || origin === null) {
+          voice.cancel();
+          shell.registry.invalidate();
+          shell.bridge.discardQueue();
+          await new Promise<void>((resolve) => setDetached(() => resolve));
+        }
+        if (origin === null) {
+          await clearWebsiteData(null);
+        } else {
+          const result = await removeInstance(
+            db,
+            origin,
+            config.webOrigin,
+            defaults.webOrigin,
+            async () => {
+              await clearWebsiteData(origin);
+              // A share may have arrived while WebKit was clearing records.
+              if (replace && (await checkInbox())) throw new Error("Inbox changed");
+            },
+          );
+          if (result !== "removed") return result;
+          if (replace) {
+            committed = true;
+            carInstanceChanged(defaults.webOrigin);
+            onSelected(defaults);
+          }
+        }
+        return "cleared" as const;
+      });
+    } catch {
+      return "clearFailed" as const;
+    } finally {
+      if (!committed) {
+        switching.current = false;
+        setDetached(undefined);
+      }
+    }
   }
 
   async function select(origin: string, confirmedTrip?: string) {
@@ -397,62 +464,66 @@ function ProductShell({
   return (
     <View style={[styles.root, { backgroundColor: palette.background }]}>
       <ShellStatusBar palette={palette} />
-      {!config.feasibilityMode && <ServerPicker config={config} locale={locale} select={select} />}
+      {!config.feasibilityMode && (
+        <ServerPicker config={config} locale={locale} select={select} clear={clear} />
+      )}
       {/* Touching the server picker must not authorize web voice input. */}
       <View style={styles.root} onTouchStart={voiceIntent.touched} testID="product-shell">
-        <WebView
-          key={loadAttempt}
-          ref={webViewRef}
-          source={webSource}
-          style={styles.webView}
-          // A wrapper whitelist miss launches Linking before our policy runs.
-          // Route every request to handleNavigationRequest, including custom schemes.
-          originWhitelist={["*"]}
-          mixedContentMode="never"
-          allowFileAccess={false}
-          allowFileAccessFromFileURLs={false}
-          allowUniversalAccessFromFileURLs={false}
-          allowsInlineMediaPlayback={false}
-          // Native voice input owns the microphone; WebView capture remains denied.
-          mediaCapturePermissionGrantType="deny"
-          // Android only: a page that could ask the WebView for geolocation would
-          // be a second location producer racing native's, which keeps working
-          // with the screen off. iOS has no such switch; there WebKit asks the
-          // user when page code calls navigator.geolocation.
-          geolocationEnabled={false}
-          setSupportMultipleWindows={false}
-          javaScriptCanOpenWindowsAutomatically={false}
-          sharedCookiesEnabled
-          thirdPartyCookiesEnabled={false}
-          allowsBackForwardNavigationGestures
-          onShouldStartLoadWithRequest={handleNavigationRequest}
-          // Android's Back button goes back in the page before it leaves the app.
-          onNavigationStateChange={handleNavigationStateChange}
-          onOpenWindow={(event) => {
-            // Popups get the same structural policy as ordinary navigation; they
-            // never open a second in-app browser.
-            handleNavigationRequest({ url: event.nativeEvent.targetUrl });
-          }}
-          // The nonce goes in before any page script runs, and only into the main
-          // frame — an iframe never receives it, so it cannot address the channel.
-          injectedJavaScriptBeforeContentLoaded={buildChannelBootstrapScript(publishedNonce)}
-          injectedJavaScriptBeforeContentLoadedForMainFrameOnly
-          injectedJavaScriptForMainFrameOnly
-          // Only the map zooms; the interface never scales under a pinch or double
-          // tap. WKWebView has no such switch, so the page narrows its own viewport
-          // when it finds the shell descriptor.
-          setBuiltInZoomControls={false}
-          setDisplayZoomControls={false}
-          onMessage={handleMessage}
-          onLoadStart={handleLoadStart}
-          onLoadEnd={handleLoadEnd}
-          onError={handleLoadFailure}
-          onHttpError={handleLoadFailure}
-          // Remote inspection only in development builds; a release WebView stays
-          // closed to debuggers.
-          webviewDebuggingEnabled={__DEV__}
-          testID="product-webview"
-        />
+        {!detached && (
+          <WebView
+            key={loadAttempt}
+            ref={webViewRef}
+            source={webSource}
+            style={styles.webView}
+            // A wrapper whitelist miss launches Linking before our policy runs.
+            // Route every request to handleNavigationRequest, including custom schemes.
+            originWhitelist={["*"]}
+            mixedContentMode="never"
+            allowFileAccess={false}
+            allowFileAccessFromFileURLs={false}
+            allowUniversalAccessFromFileURLs={false}
+            allowsInlineMediaPlayback={false}
+            // Native voice input owns the microphone; WebView capture remains denied.
+            mediaCapturePermissionGrantType="deny"
+            // Android only: a page that could ask the WebView for geolocation would
+            // be a second location producer racing native's, which keeps working
+            // with the screen off. iOS has no such switch; there WebKit asks the
+            // user when page code calls navigator.geolocation.
+            geolocationEnabled={false}
+            setSupportMultipleWindows={false}
+            javaScriptCanOpenWindowsAutomatically={false}
+            sharedCookiesEnabled
+            thirdPartyCookiesEnabled={false}
+            allowsBackForwardNavigationGestures
+            onShouldStartLoadWithRequest={handleNavigationRequest}
+            // Android's Back button goes back in the page before it leaves the app.
+            onNavigationStateChange={handleNavigationStateChange}
+            onOpenWindow={(event) => {
+              // Popups get the same structural policy as ordinary navigation; they
+              // never open a second in-app browser.
+              handleNavigationRequest({ url: event.nativeEvent.targetUrl });
+            }}
+            // The nonce goes in before any page script runs, and only into the main
+            // frame — an iframe never receives it, so it cannot address the channel.
+            injectedJavaScriptBeforeContentLoaded={buildChannelBootstrapScript(publishedNonce)}
+            injectedJavaScriptBeforeContentLoadedForMainFrameOnly
+            injectedJavaScriptForMainFrameOnly
+            // Only the map zooms; the interface never scales under a pinch or double
+            // tap. WKWebView has no such switch, so the page narrows its own viewport
+            // when it finds the shell descriptor.
+            setBuiltInZoomControls={false}
+            setDisplayZoomControls={false}
+            onMessage={handleMessage}
+            onLoadStart={handleLoadStart}
+            onLoadEnd={handleLoadEnd}
+            onError={handleLoadFailure}
+            onHttpError={handleLoadFailure}
+            // Remote inspection only in development builds; a release WebView stays
+            // closed to debuggers.
+            webviewDebuggingEnabled={__DEV__}
+            testID="product-webview"
+          />
+        )}
         {shellState.state.kind === "loading" ? <LoadingOverlay locale={locale} /> : null}
         <NativeRecoveryOverlay
           locale={locale}

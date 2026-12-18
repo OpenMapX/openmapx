@@ -2,8 +2,11 @@ import { getRuntimeConfig, type MobileRuntimeConfig } from "../config/runtimeCon
 import { navigationExecutor } from "../navigation/serialExecutor";
 import { type Database, getDatabase } from "../storage/database";
 import {
+  CURRENT_INSTANCE,
+  HAS_INSTANCE_TRIP,
   HAS_TRIP,
   LIST_INSTANCES,
+  REMOVE_INSTANCE,
   SELECT_INSTANCE,
   STARTUP_INSTANCE,
   USE_INSTANCE,
@@ -89,6 +92,37 @@ export async function selectInstance(
     }
     await tx.runAsync(USE_INSTANCE, [origin, new URL(origin).host, now, now]);
     await tx.runAsync(SELECT_INSTANCE, [origin]);
+  });
+  return result;
+}
+
+/** Called on the navigation executor. A failed website purge rolls back every native change. */
+export async function removeInstance(
+  db: Database,
+  origin: string,
+  current: string,
+  fallback: string,
+  clear: () => Promise<void>,
+): Promise<"removed" | "removeTrip"> {
+  if (origin === fallback) throw new Error("Cannot remove the default server");
+  let result: "removed" | "removeTrip" = "removeTrip";
+  await db.withExclusiveTransactionAsync(async (tx) => {
+    const selection = await tx.getFirstAsync<{ origin: string }>(CURRENT_INSTANCE);
+    if (
+      selection?.origin !== current ||
+      !(await listInstances(tx)).some((row) => row.origin === origin)
+    )
+      throw new Error("Saved servers changed");
+    if (await tx.getFirstAsync(HAS_INSTANCE_TRIP, [origin])) return;
+    if (current === origin) {
+      if (await tx.getFirstAsync(HAS_TRIP)) return;
+      const now = Date.now();
+      await tx.runAsync(USE_INSTANCE, [fallback, new URL(fallback).host, now, now]);
+      await tx.runAsync(SELECT_INSTANCE, [fallback]);
+    }
+    for (const statement of REMOVE_INSTANCE) await tx.runAsync(statement, [origin]);
+    await clear();
+    result = "removed";
   });
   return result;
 }

@@ -58,7 +58,11 @@ export async function receiveCarDestinations(
       value.saved = matching?.saved ?? [];
       value.recent = matching?.recent ?? [];
     }
-    await database.runAsync(UPSERT_CAR_DESTINATIONS, [instance, JSON.stringify(value)]);
+    const written = await database.runAsync(UPSERT_CAR_DESTINATIONS, [
+      instance,
+      JSON.stringify(value),
+    ]);
+    if (!written.changes) throw new Error("Destinations superseded");
     requireCurrent();
     if (!revoke || value.saved.length || value.recent.length) {
       await car.destinations(JSON.stringify(value));

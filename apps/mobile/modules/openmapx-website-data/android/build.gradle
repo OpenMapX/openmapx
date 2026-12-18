@@ -1,0 +1,15 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+group = 'org.openmapx.websitedata'
+version = '1.0.0'
+android {
+  namespace "expo.modules.openmapxwebsitedata"
+  defaultConfig { versionCode 1; versionName "1.0.0" }
+  buildFeatures { buildConfig true }
+}
+dependencies {
+  implementation 'androidx.webkit:webkit:1.14.0'
+  testImplementation 'junit:junit:4.13.2'
+}

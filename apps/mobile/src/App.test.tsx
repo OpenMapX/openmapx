@@ -18,6 +18,7 @@ import { createOnShouldStartLoadWithRequest } from "react-native-webview/lib/Web
 import { App } from "./App";
 import { type SystemAuthResult, SystemAuthSession } from "./auth/SystemAuthSession";
 import { resetRuntimeConfigCache } from "./config/runtimeConfig";
+import * as websiteData from "./instances/websiteData";
 import { IntakeController } from "./intake/IntakeController";
 import * as intakeModule from "./intake/nativeIntakeModule";
 import { resetLaunchClaimForTests } from "./links/useIncomingLinks";
@@ -1511,6 +1512,106 @@ describe("server selection", () => {
       "INSERT INTO instances VALUES ('https://other.example','other.example',1,1)",
     );
     jest.spyOn(intakeModule, "createNativeIntakePort").mockReturnValue(emptyInbox());
+  });
+
+  it("confirms the exact server, keeps it listed on failure and falls back on retry", async () => {
+    const origin = "https://other.example";
+    await appDb.runAsync(SELECT_INSTANCE, [origin]);
+    const alert = jest.spyOn(Alert, "alert");
+    const clear = jest
+      .spyOn(websiteData, "clearWebsiteData")
+      .mockRejectedValueOnce(new Error("locked"))
+      .mockResolvedValue(undefined);
+    const view = await renderApp();
+    await fireEvent.press(view.getByTestId("open-servers"));
+    expect(view.queryByText("Clear all website data")).toBeNull();
+    await fireEvent.press(view.getByText("Remove server"));
+    expect(alert).toHaveBeenCalledWith(
+      origin,
+      expect.stringContaining("sign-in cookies"),
+      expect.any(Array),
+    );
+    expect(clear).not.toHaveBeenCalled();
+    const confirm = async () =>
+      act(async () => {
+        alert.mock.calls.at(-1)?.[2]?.[1]?.onPress?.();
+      });
+    await confirm();
+    expect(view.getByText(/Your server list is unchanged/)).toBeTruthy();
+    expect(view.getByText(origin)).toBeTruthy();
+    expect(view.getByTestId("product-webview")).toBeTruthy();
+    expect(await appDb.getFirstAsync(CURRENT_INSTANCE)).toEqual({ origin });
+    await fireEvent.press(view.getByText("Remove server"));
+    await confirm();
+    expect(clear).toHaveBeenCalledWith(origin);
+    expect(mockWebViewProps.source).toEqual({ uri: "https://openmapx.com/" });
+    await fireEvent.press(view.getByTestId("open-servers"));
+    expect(view.queryByText("Remove server")).toBeNull();
+    expect(view.queryByText(origin)).toBeNull();
+  });
+
+  it("keeps the selection if a share arrives during website removal", async () => {
+    const origin = "https://other.example";
+    await appDb.runAsync(SELECT_INSTANCE, [origin]);
+    const inbox = emptyInbox();
+    jest.spyOn(intakeModule, "createNativeIntakePort").mockReturnValue(inbox);
+    const alert = jest.spyOn(Alert, "alert");
+    jest.spyOn(websiteData, "clearWebsiteData").mockImplementation(async () => {
+      inbox.list = async () => [
+        {
+          id: "f386e706-b728-40a3-9554-881d0ff0958a",
+          kind: "text",
+          name: "Shared trip",
+          createdAtMs: 1,
+          byteLength: 500,
+        },
+      ];
+    });
+    const view = await renderApp();
+    await fireEvent.press(view.getByTestId("open-servers"));
+    await fireEvent.press(view.getByText("Remove server"));
+    await act(async () =>
+      alert.mock.calls
+        .at(-1)?.[2]
+        ?.find((button) => button.style === "destructive")
+        ?.onPress?.(),
+    );
+    expect(view.getByText(/Your server list is unchanged/)).toBeTruthy();
+    expect(await appDb.getFirstAsync(CURRENT_INSTANCE)).toEqual({ origin });
+    expect(inbox.complete).not.toHaveBeenCalled();
+  });
+
+  it("refuses removal if the selected server owns a trip", async () => {
+    const origin = "https://other.example";
+    await appDb.runAsync(SELECT_INSTANCE, [origin]);
+    const alert = jest.spyOn(Alert, "alert");
+    const clear = jest.spyOn(websiteData, "clearWebsiteData").mockResolvedValue(undefined);
+    const view = await renderApp();
+    await fireEvent.press(view.getByTestId("open-servers"));
+    await fireEvent.press(view.getByText("Remove server"));
+    const { repository } = await getSharedCoordinatorCore(origin);
+    await repository.createPreparing(groundSessionFixture({ status: "active" }));
+    await act(async () => {
+      alert.mock.calls.at(-1)?.[2]?.[1]?.onPress?.();
+    });
+    expect(view.getByText(/End your trip before removing/)).toBeTruthy();
+    expect(clear).not.toHaveBeenCalled();
+    expect(mockNavigation.coordinator.stopNatively).not.toHaveBeenCalled();
+  });
+
+  it("clears all website data in debug without deleting saved servers", async () => {
+    mockManifest = { ...RELEASE_MANIFEST, release: false };
+    const alert = jest.spyOn(Alert, "alert");
+    const clear = jest.spyOn(websiteData, "clearWebsiteData").mockResolvedValue(undefined);
+    const view = await renderApp();
+    await fireEvent.press(view.getByTestId("open-servers"));
+    await fireEvent.press(view.getByText("Clear all website data"));
+    await act(async () => {
+      alert.mock.calls.at(-1)?.[2]?.[1]?.onPress?.();
+    });
+    expect(clear).toHaveBeenCalledWith(null);
+    expect(view.getByTestId("product-webview")).toBeTruthy();
+    expect(await appDb.getAllAsync("SELECT origin FROM instances")).toHaveLength(2);
   });
 
   it("opens the trip owner and repairs stale selection before rendering the phone map", async () => {

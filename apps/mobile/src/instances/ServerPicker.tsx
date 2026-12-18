@@ -2,6 +2,7 @@ import Constants from "expo-constants";
 import { useEffect, useReducer, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Modal,
   Pressable,
   ScrollView,
@@ -12,7 +13,7 @@ import {
 } from "react-native";
 import type { MobileLocale } from "../../config/nativeCopy";
 import { probeInstance } from "../api/nativeApiClient";
-import type { MobileRuntimeConfig } from "../config/runtimeConfig";
+import { getRuntimeConfig, type MobileRuntimeConfig } from "../config/runtimeConfig";
 import { BUTTON_SHAPE, useNativePalette } from "../shell/nativeTheme";
 import { type ShellCopyKey, shellCopy } from "../shell/shellCopy";
 import { SCROLL_SAFE_AREA, topBarInset } from "../shell/systemBars";
@@ -23,6 +24,16 @@ import { serverReducer } from "./serverReducer";
 interface Props {
   config: MobileRuntimeConfig;
   locale: MobileLocale;
+  clear(
+    origin: string | null,
+  ): Promise<
+    | "cleared"
+    | "removeTrip"
+    | "clearFailed"
+    | "pendingIntake"
+    | "intakeUnavailable"
+    | "cleanupFailed"
+  >;
   select(
     origin: string,
     confirmedTrip?: string,
@@ -65,7 +76,8 @@ export function ServerPicker(props: Props) {
   );
 }
 
-function ServerList({ config, locale, select, close }: Props & { close(): void }) {
+function ServerList({ config, locale, select, clear, close }: Props & { close(): void }) {
+  const defaultOrigin = getRuntimeConfig().webOrigin;
   const [rows, setRows] = useState<Instance[]>();
   const [state, dispatch] = useReducer(serverReducer, { step: "list" });
   const palette = useNativePalette();
@@ -114,6 +126,30 @@ function ServerList({ config, locale, select, close }: Props & { close(): void }
     }
   }
 
+  function confirmClear(origin: string | null) {
+    const label = copy(origin === null ? "clearAllWebsiteData" : "removeServer");
+    Alert.alert(
+      origin ?? label,
+      copy(origin === null ? "clearAllDisclosure" : "removeDisclosure"),
+      [
+        { text: copy("cancelServer"), style: "cancel" },
+        {
+          text: label,
+          style: "destructive",
+          onPress: () => {
+            dispatch({ type: "select", origin: origin ?? config.webOrigin });
+            void clear(origin)
+              .then((result) => {
+                if (result === "cleared") close();
+                else dispatch({ type: "failed", error: result });
+              })
+              .catch(() => dispatch({ type: "failed", error: "clearFailed" }));
+          },
+        },
+      ],
+    );
+  }
+
   const button = (label: ShellCopyKey, action: () => void) => (
     <Pressable
       accessibilityRole="button"
@@ -128,7 +164,7 @@ function ServerList({ config, locale, select, close }: Props & { close(): void }
   const title =
     state.step === "endTrip"
       ? "endTripTitle"
-      : state.step === "list"
+      : state.step === "list" || state.step === "saving"
         ? "servers"
         : state.step === "confirm"
           ? "trustServer"
@@ -161,28 +197,40 @@ function ServerList({ config, locale, select, close }: Props & { close(): void }
             {rows?.map((row) => {
               const selected = row.origin === config.webOrigin;
               return (
-                <Pressable
-                  key={row.origin}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected }}
-                  onPress={() => void choose(row.origin)}
-                  style={[styles.row, { borderColor: palette.outline }]}
-                >
-                  <View style={styles.rowLabel}>
-                    <Text style={{ fontWeight: "600", color: palette.title, fontSize: 17 }}>
-                      {row.label}
-                    </Text>
-                    <Text style={{ color: palette.body }}>{row.origin}</Text>
-                  </View>
-                  {selected && (
-                    <Text style={{ color: palette.accent }}>{copy("selectedServer")}</Text>
+                <View key={row.origin} style={[styles.row, { borderColor: palette.outline }]}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    onPress={() => void choose(row.origin)}
+                    style={styles.choice}
+                  >
+                    <View style={styles.rowLabel}>
+                      <Text style={{ fontWeight: "600", color: palette.title, fontSize: 17 }}>
+                        {row.label}
+                      </Text>
+                      <Text style={{ color: palette.body }}>{row.origin}</Text>
+                    </View>
+                    {selected && (
+                      <Text style={{ color: palette.accent }}>{copy("selectedServer")}</Text>
+                    )}
+                  </Pressable>
+                  {row.origin !== defaultOrigin && (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`${copy("removeServer")} ${row.label}`}
+                      onPress={() => confirmClear(row.origin)}
+                      style={styles.close}
+                    >
+                      <Text style={{ color: palette.accent }}>{copy("removeServer")}</Text>
+                    </Pressable>
                   )}
-                </Pressable>
+                </View>
               );
             })}
             {rows
               ? button("addServer", () => dispatch({ type: "edit", input: "" }))
               : !state.error && <ActivityIndicator color={palette.accent} />}
+            {__DEV__ && !config.release && button("clearAllWebsiteData", () => confirmClear(null))}
           </>
         )}
         {state.step === "edit" && (
@@ -245,6 +293,7 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: 24, paddingBottom: 48, paddingTop: 12 },
   title: { fontWeight: "600", fontSize: 26, marginBottom: 20 },
   host: { fontWeight: "600", fontSize: 19, marginBottom: 16 },
+  choice: { flex: 1, gap: 4, minHeight: 48, justifyContent: "center" },
   row: {
     flexDirection: "row",
     alignItems: "center",
@@ -252,7 +301,7 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  rowLabel: { flex: 1, gap: 4 },
+  rowLabel: { gap: 4 },
   close: { alignSelf: "flex-end", minHeight: 48, justifyContent: "center" },
   button: {
     minHeight: 48,

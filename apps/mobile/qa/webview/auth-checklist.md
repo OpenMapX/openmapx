@@ -6,6 +6,8 @@ Run the verified callback checks with the build’s default server selected. Add
 - [ ] Return to the default and verify that the added server’s session is not reused. Start a verified sign-in there. Reload the requesting page before the browser returns. Expect no result or code exchange on the replacement page.
 - [ ] With the added server selected, open a verified callback link for the default host. Check that the added page receives neither a deep link nor a sign-in result. Keep codes, verifiers and state out of logs.
 
+- [ ] On a physical Pixel and iPhone, [remove and re-add the signed-in server](./storage-checklist.md#remove-a-server-and-clear-website-data). Verify an unrelated server stays signed in. Repeat with **Clear all website data** in debug and check both servers require sign-in after relaunch. Check the WebView session separately from system-browser sign-in.
+
 Virtual runs can exercise URL construction, state matching, code consumption,
 expiry and failures through a composed test build. Real authenticators, provider
 consent, signed-app associations and lifecycle behavior need physical evidence.
