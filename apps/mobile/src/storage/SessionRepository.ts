@@ -309,6 +309,7 @@ export class SessionRepository {
    * same answer instead of running the mutation twice.
    */
   async rememberCommand(
+    instance: string,
     messageId: string,
     sessionId: string | null,
     response: unknown,
@@ -316,6 +317,7 @@ export class SessionRepository {
   ): Promise<void> {
     await this.database.withExclusiveTransactionAsync(async (tx) => {
       await tx.runAsync(INSERT_PROCESSED_COMMAND, [
+        instance,
         messageId,
         sessionId,
         JSON.stringify(response),
@@ -327,11 +329,11 @@ export class SessionRepository {
     });
   }
 
-  async lookupCommand(messageId: string, nowMs: number): Promise<unknown | null> {
+  async lookupCommand(instance: string, messageId: string, nowMs: number): Promise<unknown | null> {
     const row = await this.database.getFirstAsync<{
       response_json: string;
       expires_at_ms: number;
-    }>(SELECT_PROCESSED_COMMAND, [messageId]);
+    }>(SELECT_PROCESSED_COMMAND, [instance, messageId]);
     if (!row || row.expires_at_ms <= nowMs) return null;
     return JSON.parse(row.response_json);
   }

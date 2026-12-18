@@ -5,7 +5,7 @@ description: "Trace the web and native parts of a session, handle the bridge and
 
 # Mobile architecture
 
-The installed app in `apps/mobile` shows the web map in a React Native WebView at a fixed origin. The web page handles phone rendering, search and planning. The native shell handles permissions, system sign-in and active navigation. The [device test guide](./mobile-feasibility.md) distinguishes source capabilities from behavior qualified on hardware.
+The installed app in `apps/mobile` shows the web map in a React Native WebView at the selected server’s origin. The web page handles phone rendering, search and planning. The native shell handles permissions, system sign-in and active navigation. The [device test guide](./mobile-feasibility.md) distinguishes source capabilities from behavior qualified on hardware.
 
 ## The authority matrix
 
@@ -59,17 +59,23 @@ Every native send reports `sent`, `queued`, `dropped` or `invalid`. Its payload 
 
 A protocol change ships the web build and the installed app together: an installed app whose version does not match the page shows the update prompt until it is replaced. Queued navigation messages are stamped only after negotiation. Pending inbox items survive until a compatible page opens them, the user discards them, or their 24-hour expiry.
 
-## Fixed origin
+## Instances {/* #instances */}
 
-`config/mobileConfig.ts` validates the origin at build time. Release origins must use HTTPS and pass its public-host checks. The official application identifier `org.openmapx.app` is restricted to `https://openmapx.com` for both web and API. There is no runtime server selector.
+Open **Servers** above the map. Choose a saved server, or choose **Add server**, enter the host name or HTTPS origin and tap **Check server**. The check sends the server your IP address and the app’s protocol version. Check the displayed origin before choosing **Use server**. Only use servers whose operators and extensions you trust. They provide the page and can receive searches, routes, sign-in details, shared files and location. End any current trip before switching.
 
-`App.tsx` applies a navigation allowlist, App-Bound Domains on iOS, WebView geolocation disabled on Android (the switch has no iOS counterpart) and denied media capture. The microphone boundary applies to browser capture, not native voice search. iOS denies capture with `mediaCapturePermissionGrantType="deny"`; the Android WebView patch denies audio and video capture. The web shell microphone flag remains false even when native voice input is available. Deep-link parsing reduces accepted links to a map query or an active-navigation intent; parser support does not establish end-to-end OS link delivery in the current app.
+The build defaults to `https://openmapx.com`. `config/mobileConfig.ts` validates the default web and API origins, including public-host checks for release builds. Added servers serve the web page, `/health` and `/api` on one origin. Release builds require HTTPS. Use a publicly trusted certificate. A second port on the same host is refused because cookies can be shared across ports. A 426 response to the protocol check calls for an app or server update. After the page loads, `web.hello` still negotiates compatibility.
+
+One SQLite database stores the server list and selected origin. Switching creates a new WebView, bridge and navigation composition. Native requests, background guidance and Android Auto use the selected configuration. The command cache keys replies by exact web origin and message ID. A failed selection read offers a retry without contacting another server. Map and navigation intents go to the selected server. An HTTPS link for another origin cannot change it.
+
+The iOS build omits App-Bound Domains so added servers can use the document-start script and message handlers. Do not rely on a service worker, cached tiles or a cold offline page in the iOS app. See [offline storage](./offline-maps.md#download-and-storage-guarantees).
+
+`App.tsx` applies an exact-origin navigation allowlist, WebView geolocation disabled on Android (the switch has no iOS counterpart) and denied media capture. The microphone boundary applies to browser capture, not native voice search. iOS denies capture with `mediaCapturePermissionGrantType="deny"`; the Android WebView patch denies audio and video capture. The web shell microphone flag remains false even when native voice input is available. Deep-link parsing reduces accepted links to a map query or an active-navigation intent; parser support does not establish end-to-end OS link delivery in the current app.
 
 Self-hosted distributions need their own application identifier, scheme, signing, associations, origin and trademark-compliant name.
 
 ## Authentication
 
-Email/password, verification, email-code password reset and TOTP use the web UI and its session cookie. OAuth and passkeys go through `auth.open`: the shell opens `/mobile-auth` with `expo-web-browser` (a Custom Tab on Android, `ASWebAuthenticationSession` on iOS). That page signs the user in inside the real browser when needed and then hands back a callback code on `/mobile-auth/callback` of its own origin, a verified link: an Android App Link or an iOS Universal Link. The custom scheme still carries map and navigation deep links, but never the sign-in callback.
+Email/password, verification, email-code password reset and TOTP use the web UI and its session cookie. Only the build’s associated host has a verified callback. On added servers use email, password and TOTP in the web view. On the associated host, OAuth and passkeys go through `auth.open`: the shell opens `/mobile-auth` with `expo-web-browser` (a Custom Tab on Android, `ASWebAuthenticationSession` on iOS). That page signs the user in inside the real browser when needed and then hands back a callback code on `/mobile-auth/callback` of its own origin, a verified link: an Android App Link or an iOS Universal Link. The custom scheme still carries map and navigation deep links, but never the sign-in callback.
 
 The verified callback needs an HTTPS origin whose association files name the build's application identifier and signing identity (see [Store operations](./mobile-store-operations.md#verified-links)). On iOS it requires 17.4 or later, where `ASWebAuthenticationSession` can match an HTTPS callback. On earlier versions the shell does not open a browser and answers `auth.result` with `unsupported` instead of falling back to a custom scheme; the sign-in dialog then explains that the device needs iOS 17.4 or later and turns off provider and passkey sign-in, leaving email and password. The deployment target stays at iOS 16.4. The deployment's well-known service lists the allowed app identifiers; development builds use `org.openmapx.app.dev` and their own signing certificate, so they complete the handoff only when the operator also lists that identifier (and, on Android, its fingerprint). A development build against a plain-HTTP origin, or without an Apple Team ID, cannot complete the handoff at all. When the OS does not take the link over, the browser shows the callback page, which asks the user to return to the app.
 

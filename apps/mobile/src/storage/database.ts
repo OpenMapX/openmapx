@@ -1,4 +1,5 @@
 import * as SQLite from "expo-sqlite";
+import { getRuntimeConfig } from "../config/runtimeConfig";
 import { migrateSessionSchema } from "./migrations";
 
 /**
@@ -76,14 +77,14 @@ export function serialiseWrites(database: Database): Database {
  * Separate from opening so a test can apply exactly this to its own SQLite
  * engine instead of re-stating it.
  */
-export async function prepareDatabase(opened: Database): Promise<Database> {
+export async function prepareDatabase(opened: Database, defaultOrigin?: string): Promise<Database> {
   const database = serialiseWrites(opened);
   await database.execAsync("PRAGMA journal_mode = WAL");
   await database.execAsync("PRAGMA foreign_keys = ON");
   // A lock held by another process (or a connection this queue does not
   // see) is waited for briefly instead of failing outright.
   await database.execAsync("PRAGMA busy_timeout = 5000");
-  await migrateSessionSchema(database);
+  await migrateSessionSchema(database, Date.now(), defaultOrigin);
   return database;
 }
 
@@ -92,7 +93,7 @@ let opening: Promise<Database> | null = null;
 export function getDatabase(): Promise<Database> {
   opening ??= (async () => {
     const opened = (await SQLite.openDatabaseAsync(DATABASE_NAME)) as unknown as Database;
-    return prepareDatabase(opened);
+    return prepareDatabase(opened, getRuntimeConfig().webOrigin);
   })().catch((error) => {
     // A failed open must not poison every later attempt.
     opening = null;

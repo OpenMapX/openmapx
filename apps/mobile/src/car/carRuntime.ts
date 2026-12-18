@@ -1,6 +1,6 @@
 import { AppRegistry } from "react-native";
-import { readCarDestinations } from "../bridge/receiveCarDestinations";
-import { getRuntimeConfig } from "../config/runtimeConfig";
+import { forgetCarDestinations, readCarDestinations } from "../bridge/receiveCarDestinations";
+import { selectedConfig } from "../instances/instances";
 import { getSharedCoordinatorCore } from "../navigation/createCoordinator";
 import {
   createInvisibleNavigation,
@@ -21,32 +21,57 @@ let runtime: Promise<ForegroundNavigation> | null = null;
 export function carCoordinator() {
   return foregroundCoordinator() ?? runtime?.then((value) => value.coordinator);
 }
+// A connected car task outlives the phone WebView. Retire its planner and
+// listener before composing the selected server, even during cold startup.
+let generation = 0;
+let retire: (() => void) | undefined;
+export function carInstanceChanged(origin: string) {
+  generation++;
+  forgetCarDestinations();
+  retire?.();
+  // CarState can outlive a disconnected host. Replace its origin now so
+  // reconnecting cannot load the former server before the next task starts.
+  void nativeCar()
+    ?.configure(origin, deviceMobileLocale(), "metric")
+    .catch(() => {});
+}
+
 let activeTask: Promise<void> | null = null;
 export async function startCarRuntime(): Promise<void> {
   if (activeTask) return activeTask;
-  activeTask = runCarRuntime().finally(() => {
+  activeTask = (async () => {
+    let current: number;
+    do {
+      current = generation;
+      await runCarRuntime(current);
+    } while (current !== generation);
+  })().finally(() => {
     activeTask = null;
   });
   return activeTask;
 }
-async function runCarRuntime(): Promise<void> {
+async function runCarRuntime(current: number): Promise<void> {
   const native = nativeCar();
   if (!native) return;
-  const config = getRuntimeConfig();
+  const config = await selectedConfig();
   const { repository } = await getSharedCoordinatorCore();
-  if (!(await native.isConnected())) return;
+  if (!(await native.isConnected()) || generation !== current) return;
   const preferences = readCarDestinations(config.webOrigin);
-  await native.destinations(
-    JSON.stringify(preferences ?? { account: null, saved: [], recent: [] }),
-  );
   const session = await repository.loadActive(Date.now());
   const locale = session?.locale ?? preferences?.locale ?? deviceMobileLocale();
+  if (current !== generation) return;
   await native.configure(
     config.webOrigin,
     locale,
     session?.units ?? preferences?.units ?? "metric",
   );
-  const compose = () => createInvisibleNavigation({ apiOrigin: config.apiOrigin, locale });
+  if (current !== generation) return;
+  await native.destinations(
+    JSON.stringify(preferences ?? { account: null, saved: [], recent: [] }),
+  );
+  if (current !== generation) return;
+  const compose = () =>
+    createInvisibleNavigation({ webOrigin: config.webOrigin, apiOrigin: config.apiOrigin, locale });
   let connected = true;
   const ensureOwner = async (): Promise<
     import("../navigation/NavigationCoordinator").NavigationCoordinator
@@ -78,7 +103,13 @@ async function runCarRuntime(): Promise<void> {
   const finished = new Promise<void>((resolve) => {
     detach = resolve;
   });
+  retire = () => {
+    connected = false;
+    commands.disconnect();
+    detach();
+  };
   const subscription = native.addListener("onCommand", (event) => {
+    if (!connected) return;
     void (async () => {
       if (event.command === "detach") {
         // A detach from an ended session can arrive after the next session connected;
@@ -114,12 +145,14 @@ async function runCarRuntime(): Promise<void> {
   });
   try {
     await ensureOwner();
+    if (!connected) return;
     await native.runtimeReady();
     await native.attach();
     if (!(await native.isConnected())) detach();
     await publishCarState(repository, Date.now(), true);
     await finished;
   } finally {
+    retire = undefined;
     connected = false;
     commands.disconnect();
     // A simulated trip has no real position to continue on once the car is gone.

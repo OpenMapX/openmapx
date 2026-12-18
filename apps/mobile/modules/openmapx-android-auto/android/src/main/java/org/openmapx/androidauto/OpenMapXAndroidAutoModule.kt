@@ -64,7 +64,7 @@ class OpenMapXAndroidAutoModule : Module() {
         require(
           uri.scheme in listOf("https", "http") && uri.host != null && uri.path.isNullOrEmpty()
         )
-        CarState.origin = origin
+        CarState.changeOrigin(origin)
         CarState.changed()
       }
       .runOnQueue(Queues.MAIN)

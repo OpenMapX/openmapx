@@ -1,6 +1,6 @@
 import { requireOptionalNativeModule } from "expo";
 import { AppState } from "react-native";
-import { getRuntimeConfig } from "../../config/runtimeConfig";
+import { selectedConfig } from "../../instances/instances";
 import type { SessionRepository } from "../../storage/SessionRepository";
 import { SurfaceController } from "./SurfaceController";
 import { SURFACE_BYTES } from "./surfaceModel";
@@ -17,7 +17,7 @@ function getController(): SurfaceController {
       if (new TextEncoder().encode(payload).byteLength > SURFACE_BYTES) return false;
       const native = requireOptionalNativeModule<NativeSurfaces>("OpenMapXNavigationSurfaces");
       return native
-        ? native.updateAsync(payload, getRuntimeConfig().scheme.toLowerCase(), foreground)
+        ? native.updateAsync(payload, (await selectedConfig()).scheme.toLowerCase(), foreground)
         : false;
     },
     clear: async (owner) => {

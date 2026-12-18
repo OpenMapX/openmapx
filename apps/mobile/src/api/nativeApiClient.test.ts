@@ -4,7 +4,7 @@ import {
   ApiRequestAbortedError,
   fetchDirections,
 } from "@openmapx/core/navigation/api";
-import { createNativeApiClient, isUpdateRequired } from "./nativeApiClient";
+import { createNativeApiClient, isUpdateRequired, probeInstance } from "./nativeApiClient";
 
 describe("createNativeApiClient", () => {
   const realFetch = globalThis.fetch;
@@ -12,7 +12,7 @@ describe("createNativeApiClient", () => {
     globalThis.fetch = realFetch;
   });
 
-  it("calls the compiled origin without cookies and names the mobile protocol", async () => {
+  it("calls the selected origin without cookies and names the mobile protocol", async () => {
     const fetchMock = jest.fn(
       async () =>
         new Response(JSON.stringify({ routes: [] }), {
@@ -56,5 +56,27 @@ describe("isUpdateRequired", () => {
     null,
   ])("leaves other failures to their own handling (%p)", (error) => {
     expect(isUpdateRequired(error)).toBe(false);
+  });
+});
+
+describe("server check", () => {
+  it.each([
+    [200, '{"status":"ok"}', "ok"],
+    [200, "{}", "unreachable"],
+    [426, "", "updateRequired"],
+    [500, "", "unreachable"],
+  ] as const)("checks GET /health for status %s", async (status, body, result) => {
+    const signal = new AbortController().signal;
+    const request = jest
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(body, { status }));
+    expect(await probeInstance("https://custom.example", signal)).toBe(result);
+    expect(request).toHaveBeenCalledWith("https://custom.example/health", {
+      method: "GET",
+      credentials: "omit",
+      headers: { "X-OpenMapX-Mobile-Protocol": String(MOBILE_PROTOCOL_MAX) },
+      redirect: "error",
+      signal,
+    });
   });
 });

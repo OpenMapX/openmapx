@@ -3,8 +3,8 @@ export const CAR_PERMISSIONS = [
   "androidx.car.app.NAVIGATION_TEMPLATES",
   "androidx.car.app.ACCESS_SURFACE",
 ] as const;
-/** Library manifest owns the services/resources; the host declares its compiled origin and permissions. */
-export function applyCarConfig(manifest: AndroidManifestLike, origin: string): AndroidManifestLike {
+/** Library manifest owns the services/resources; the host declares permissions and waits for the selected origin. */
+export function applyCarConfig(manifest: AndroidManifestLike): AndroidManifestLike {
   const existing = manifest.manifest["uses-permission"] ?? [];
   const permissions = [
     ...existing,
@@ -44,7 +44,6 @@ export function applyCarConfig(manifest: AndroidManifestLike, origin: string): A
           ...((app["meta-data"] ?? []) as Array<{ $: Record<string, string> }>).filter(
             (node) => node.$["android:name"] !== "org.openmapx.androidauto.WEB_ORIGIN",
           ),
-          { $: { "android:name": "org.openmapx.androidauto.WEB_ORIGIN", "android:value": origin } },
         ],
       })),
     },

@@ -127,6 +127,7 @@ async function harness(
 
   let sessionCounter = 0;
   const deps: CoordinatorDeps = {
+    instance: "https://openmapx.test",
     repository,
     processors,
     effects: new EffectRunner({
@@ -813,7 +814,9 @@ describe("NavigationCoordinator storage cleanup", () => {
       cmd("session.stop", {}, { sessionId, messageId: "stop-final" }),
     );
 
-    const cached = JSON.stringify(await context.repository.lookupCommand("stop-final", NOW));
+    const cached = JSON.stringify(
+      await context.repository.lookupCommand("https://openmapx.test", "stop-final", NOW),
+    );
     expect(cached).toContain("session.stopped");
     for (const forbidden of [
       "50.11",

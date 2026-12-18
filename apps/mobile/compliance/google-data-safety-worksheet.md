@@ -10,10 +10,8 @@ providers have completed runtime and privacy review. Confirm each answer against
 the current console form on the day of submission. This worksheet records no
 completed store review or proof of compliance.
 
-`apps/mobile/src/App.tsx` does not compose native navigation or system-auth
-dispatch. Installed ground/transit guidance, background location, local alerts
-and speech are unavailable. Native component descriptions are intended practices
-requiring composition and device qualification.
+Check the default host and an added host. Searches, routes, account details and location can reach the server you choose and its configured providers. Verify each deployment’s disclosures, retention and background navigation behavior on the candidate build.
+
 See [Mobile architecture](../../../docs/docs/developer/mobile-architecture.md).
 
 ## Collected and shared
@@ -103,4 +101,4 @@ and current Play Console questions to resolve these proposals before submission.
 The native components are intended to use background location only during an
 active navigation session the user started. Qualify disclosure, permission denial,
 foreground-only behavior, locked-screen guidance and stop/revocation handling in
-the composed candidate. The current installed shell cannot demonstrate this flow.
+the composed candidate.

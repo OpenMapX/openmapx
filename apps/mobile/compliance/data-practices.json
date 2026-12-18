@@ -2,11 +2,40 @@
   "version": 1,
   "practices": [
     {
+      "id": "server-check",
+      "dataType": "Network metadata including IP address and mobile protocol version",
+      "source": "derived",
+      "leavesDevice": true,
+      "recipient": "The operator of the server you choose to check",
+      "endpoint": "GET /health",
+      "purpose": "Check reachability and protocol compatibility before saving a server. The request omits credentials and sends no trip or location.",
+      "linkedToAccount": false,
+      "retention": {
+        "kind": "ephemeral",
+        "note": "Proposed for request handling only. Server and proxy logs depend on the operator. The phone retains the selected origin, saved server names and usage times locally until app data is cleared."
+      },
+      "shared": "none",
+      "encryptedInTransit": true,
+      "userControl": "Choose Check server to send the request. Cancel before Use server to keep the current selection.",
+      "appleLabel": {
+        "collected": false,
+        "category": "Other Data",
+        "usedForTracking": false,
+        "exemptionReason": "Draft request-processing exemption pending review of the chosen server’s access logs and retention."
+      },
+      "googleDataSafety": {
+        "collected": false,
+        "shared": false,
+        "ephemeral": true
+      },
+      "legalSection": "hosting"
+    },
+    {
       "id": "precise-location-active-navigation",
       "dataType": "Precise location (GPS), while a navigation session the user started is running",
       "source": "device-sensor",
       "leavesDevice": false,
-      "purpose": "Native navigation components use the latest fix to advance route progress, time instructions and detect departure from a captured route on the device. App.tsx does not currently compose these components into installed navigation.",
+      "purpose": "Native navigation components use the latest fix to advance route progress, time instructions and detect departure from a captured route on the device.",
       "linkedToAccount": false,
       "retention": {
         "kind": "bounded",
@@ -14,7 +43,7 @@
         "note": "The native session stores the route and latest accepted fix in SQLite, with a maximum session age of 24 hours. Termination removes location-bearing session rows; expiry is handled when navigation or recovery runs, not by a guaranteed deletion timer. Verify backup exclusion in the candidate binary."
       },
       "shared": "none",
-      "userControl": "Once native navigation is composed, end the session or revoke location permission. Foreground-only mode is implemented in components and still needs installed-device qualification.",
+      "userControl": "End the session or revoke location permission. Foreground-only mode is implemented in components and still needs installed-device qualification.",
       "appleLabel": {
         "collected": false,
         "category": "Precise Location",
@@ -27,14 +56,14 @@
         "category": "Location"
       },
       "legalSection": "navigation-location",
-      "notes": "DRAFT registry: classification values are proposals pending privacy review against the exact binary, served web/API builds, deployment and providers. Native component behavior is not proof of installed availability. App.tsx does not compose navigation or system-auth dispatch."
+      "notes": "DRAFT registry: classification values are proposals pending privacy review against the exact binary, served web/API builds, deployment and providers. Native component behavior is not proof of installed availability."
     },
     {
       "id": "background-location-active-navigation",
       "dataType": "Precise location while the screen is locked or the app is in the background",
       "source": "device-sensor",
       "leavesDevice": false,
-      "purpose": "Native components are intended to continue guidance during a user-started session while the screen is locked or the app is backgrounded. App.tsx does not currently compose native navigation, so this behavior is unavailable in the installed shell.",
+      "purpose": "Native components are intended to continue guidance during a user-started session while the screen is locked or the app is backgrounded.",
       "linkedToAccount": false,
       "retention": {
         "kind": "bounded",
@@ -42,7 +71,7 @@
         "note": "The intended native session uses the same 24-hour maximum age as foreground navigation. Termination removes its location-bearing rows; expiry cleanup requires navigation or recovery execution."
       },
       "shared": "none",
-      "userControl": "The permission controller supports foreground-only mode and the coordinator supports ending navigation. Both require foreground composition and qualification in the candidate binary.",
+      "userControl": "The permission controller supports foreground-only mode and the coordinator supports ending navigation. Both require qualification in the candidate binary.",
       "appleLabel": {
         "collected": false,
         "category": "Precise Location",
@@ -61,7 +90,7 @@
       "dataType": "Start, destination and waypoint coordinates",
       "source": "user-entered",
       "leavesDevice": true,
-      "recipient": "The OpenMapX API operated by this deployment",
+      "recipient": "The OpenMapX API on the server you choose",
       "endpoint": "GET /api/integrations/routing/directions; POST /api/integrations/routing/directions/schedule; POST /api/integrations/routing/directions/ev",
       "purpose": "Computing directions from the start, destination and waypoints supplied to the OpenMapX API and its configured routing providers.",
       "linkedToAccount": false,
@@ -71,7 +100,7 @@
       },
       "shared": "processor",
       "encryptedInTransit": true,
-      "userControl": "Request directions only when willing to send route inputs to this deployment and its configured providers.",
+      "userControl": "Request directions only when willing to send route inputs to the server you choose and its configured providers.",
       "appleLabel": {
         "collected": true,
         "category": "Precise Location",
@@ -93,9 +122,9 @@
       "dataType": "Current position submitted for a reroute or replan",
       "source": "device-sensor",
       "leavesDevice": true,
-      "recipient": "The OpenMapX API operated by this deployment",
+      "recipient": "The OpenMapX API on the server you choose",
       "endpoint": "GET /api/integrations/routing/directions; GET /api/integrations/transit/plan",
-      "purpose": "Native components request a replacement route when a session leaves its route or misses a transit connection. Requests follow reroute decisions, not a continuous location stream. Installed native navigation is not currently composed.",
+      "purpose": "Native components request a replacement route when a session leaves its route or misses a transit connection. Requests follow reroute decisions, not a continuous location stream.",
       "linkedToAccount": false,
       "retention": {
         "kind": "ephemeral",
@@ -103,7 +132,7 @@
       },
       "shared": "processor",
       "encryptedInTransit": true,
-      "userControl": "The offline navigation components suppress network rerouting. Installed navigation and this control still require composition and device qualification.",
+      "userControl": "The offline navigation components suppress network rerouting. Installed navigation and this control still require device qualification.",
       "appleLabel": {
         "collected": true,
         "category": "Precise Location",
@@ -126,9 +155,9 @@
       "dataType": "Transit origin, destination, departure time, and a rotating refresh token",
       "source": "user-entered",
       "leavesDevice": true,
-      "recipient": "The OpenMapX API, which queries the configured schedule service",
+      "recipient": "The OpenMapX API on the server you choose, which queries the configured schedule service",
       "endpoint": "GET /api/integrations/transit/plan; POST /api/integrations/transit/plan/chain; POST /api/integrations/transit/plan/refresh",
-      "purpose": "Planning a journey through the API and configured transit providers. Native components also support live refresh during navigation, which is not currently composed in App.tsx. The refresh token represents itinerary state; it does not establish anonymity.",
+      "purpose": "Planning a journey through the API and configured transit providers. Native components also support live refresh during navigation. The refresh token represents itinerary state; it does not establish anonymity.",
       "linkedToAccount": false,
       "retention": {
         "kind": "ephemeral",
@@ -158,7 +187,7 @@
       "dataType": "The board-to-alight stop list of each ridden leg",
       "source": "third-party",
       "leavesDevice": false,
-      "purpose": "Native transit components use a captured board-to-alight stop list for stop counting without further network access. The list is obtained online before navigation. Installed transit navigation is not currently composed.",
+      "purpose": "Native transit components use a captured board-to-alight stop list for stop counting without further network access. The list is obtained online before navigation.",
       "linkedToAccount": false,
       "retention": {
         "kind": "bounded",
@@ -166,7 +195,7 @@
         "note": "Captured stops belong to the native session, whose maximum age is 24 hours. Termination deletes location-bearing session rows; expiry cleanup runs through navigation or recovery."
       },
       "shared": "none",
-      "userControl": "Once native transit navigation is composed, end navigation to remove the session and its captures. Verify the complete flow on the candidate device.",
+      "userControl": "End navigation to remove the session and its captures. Verify the complete flow on the candidate device.",
       "appleLabel": {
         "collected": false,
         "category": "Other Data",
@@ -208,9 +237,9 @@
       "dataType": "Email address, display name, and authentication credentials",
       "source": "user-entered",
       "leavesDevice": true,
-      "recipient": "The OpenMapX API operated by this deployment",
+      "recipient": "The OpenMapX API on the server you choose",
       "endpoint": "/api/auth/*",
-      "purpose": "Creating and using an account for synchronized saved content and account features. Authentication uses server sessions and WebView cookies. The native system-browser helper returns handoff material rather than a session cookie; it is not currently composed into App.tsx.",
+      "purpose": "Creating and using an account for synchronized saved content and account features. Authentication uses server sessions and WebView cookies. The native system-browser helper returns handoff material rather than a session cookie.",
       "linkedToAccount": true,
       "retention": {
         "kind": "account-lifetime",
@@ -240,7 +269,7 @@
       "dataType": "Saved places, labels, and app preferences",
       "source": "user-entered",
       "leavesDevice": true,
-      "recipient": "The OpenMapX API operated by this deployment",
+      "recipient": "The OpenMapX API on the server you choose",
       "endpoint": "/api/saved/*",
       "purpose": "Synchronizing saved lists and labels across devices. The API and operators with application or database access can read them. Users can publish live or snapshot share links that anyone holding the link can read. Some app preferences remain local.",
       "linkedToAccount": true,
@@ -272,7 +301,7 @@
       "dataType": "Trip names, stop coordinates, labels, place IDs, entrances, travel modes, times and route preferences",
       "source": "user-entered",
       "leavesDevice": true,
-      "recipient": "The OpenMapX API operated by this deployment",
+      "recipient": "The OpenMapX API on the server you choose",
       "endpoint": "/api/saved/journeys",
       "purpose": "Save a trip on request so the same account can reopen it and calculate a new route on another device. Operators with application or database access can read the inputs.",
       "linkedToAccount": true,
@@ -304,7 +333,7 @@
       "dataType": "Encrypted local review signing key material and public unlock metadata",
       "source": "derived",
       "leavesDevice": true,
-      "recipient": "The OpenMapX API, which stores encrypted private-key material, the public key and unlock-method metadata",
+      "recipient": "The OpenMapX API on the server you choose, which stores encrypted private-key material, the public key and unlock-method metadata",
       "endpoint": "/api/reviews/keypair",
       "purpose": "Synchronizing an optional local signing key. The browser encrypts the private key with a passphrase or supported passkey before upload; plaintext private-key storage is not supported. This protects stored material against database-only disclosure, not compromised application code.",
       "linkedToAccount": true,
@@ -426,9 +455,9 @@
       "dataType": "A single-use callback code and a per-attempt PKCE verifier",
       "source": "derived",
       "leavesDevice": true,
-      "recipient": "The OpenMapX API operated by this deployment",
+      "recipient": "The OpenMapX API on the server you choose",
       "endpoint": "POST /api/mobile-auth/issue, POST /api/mobile-auth/exchange",
-      "purpose": "The system-browser helper returns a callback code, state and PKCE verifier through auth.result to the WebView, which sends them to the API /mobile-auth/exchange endpoint. The server checks the verifier against its stored challenge and releases a one-time token. App.tsx does not currently compose this flow.",
+      "purpose": "The system-browser helper returns a callback code, state and PKCE verifier through auth.result to the WebView, which sends them to the API /mobile-auth/exchange endpoint. The server checks the verifier against its stored challenge and releases a one-time token.",
       "linkedToAccount": true,
       "retention": {
         "kind": "bounded",
@@ -456,7 +485,7 @@
       "dataType": "Cookies, local storage, IndexedDB, service-worker caches and offline archives used by the web app",
       "source": "derived",
       "leavesDevice": false,
-      "purpose": "Retaining browser state and local copies for the web UI at the compiled origin. This row describes local storage: session cookies are also sent with authenticated requests, and cached/offline data comes from network-backed features covered separately.",
+      "purpose": "Retaining browser state and local copies for the web UI on the server you choose. Switching servers keeps website data on the device. This row describes local storage: session cookies are also sent with authenticated requests, and cached/offline data comes from network-backed features covered separately.",
       "linkedToAccount": true,
       "retention": {
         "kind": "account-lifetime",
@@ -480,7 +509,7 @@
       "dataType": "Tile and imagery requests revealing the viewed area, with network metadata such as IP address",
       "source": "derived",
       "leavesDevice": true,
-      "recipient": "The map tile and imagery providers this deployment is configured to use",
+      "recipient": "The map tile and imagery providers configured by the server you choose",
       "purpose": "Loading map tiles and imagery from the configured sources. Request coordinates or tile paths reveal the viewed area; direct provider requests also expose network metadata to that provider.",
       "linkedToAccount": false,
       "retention": {

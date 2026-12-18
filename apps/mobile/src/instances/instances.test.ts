@@ -1,0 +1,94 @@
+import { migrateSessionSchema } from "../storage/migrations";
+import { CURRENT_INSTANCE, INSERT_SCHEDULED_ALERT, UPSERT_ACTIVE } from "../storage/sql";
+import { openTestDatabase } from "../storage/testing/nodeSqliteDatabase";
+import {
+  hostConflict,
+  instanceConfig,
+  listInstances,
+  normalizeOrigin,
+  selectInstance,
+} from "./instances";
+import { serverReducer } from "./serverReducer";
+
+const origin = "https://maps.example.org";
+const defaults = {
+  webOrigin: origin,
+  apiOrigin: "https://api.example.org",
+  webHost: "maps.example.org",
+  scheme: "openmapx",
+  appId: "org.openmapx.app",
+  release: true,
+  feasibilityMode: false,
+};
+
+it("normalizes an exact web origin and preserves only the default's separate API", () => {
+  expect(normalizeOrigin(" MAPS.Example.org:443/ ", true)).toBe(origin);
+  expect(normalizeOrigin("http://localhost:3000", false)).toBe("http://localhost:3000");
+  expect(instanceConfig(defaults, origin)).toBe(defaults);
+  const added = "https://second.example.org:8443";
+  expect(instanceConfig(defaults, added)).toMatchObject({
+    webOrigin: added,
+    apiOrigin: added,
+    webHost: "second.example.org",
+  });
+  expect(hostConflict(`${origin}:8443`, [{ origin, label: "maps" }])).toBe(true);
+  expect(hostConflict(added, [{ origin, label: "maps" }])).toBe(false);
+});
+it.each([
+  "http://example.org",
+  "https://user:pass@example.org",
+  "ftp://example.org",
+  "https://maps.example.org.",
+  "maps.example.org/path",
+  "https://example.org?redirect=example.com",
+  "example.org#fragment",
+  "",
+  "https://",
+  "https://host:99999",
+  "example.org\\@another.org",
+])("refuses unsafe release input %s", (input) => expect(normalizeOrigin(input, true)).toBeNull());
+
+it("requires a successful current probe before showing confirmation", () => {
+  const checking = serverReducer({ step: "edit", input: origin }, { type: "check", origin });
+  const done = { type: "checked", origin, result: "ok" } as const;
+  expect(serverReducer(checking, done)).toEqual({ step: "confirm", origin });
+  expect(serverReducer(checking, { ...done, origin: "https://other.example" })).toBe(checking);
+  expect(serverReducer(checking, { ...done, result: "updateRequired" })).toEqual({
+    step: "edit",
+    input: origin,
+    error: "updateRequired",
+  });
+  expect(serverReducer(serverReducer(checking, { type: "back" }), done)).toEqual({ step: "list" });
+});
+
+it("persists selection, refuses port aliases and blocks switching until the trip ends", async () => {
+  const db = openTestDatabase();
+  try {
+    await migrateSessionSchema(db, 100, origin);
+    expect(await selectInstance(db, `${origin}:8443`, 200)).toBe("hostConflict");
+    const other = "https://second.example.org";
+    expect(await selectInstance(db, other, 300)).toBe("selected");
+    await migrateSessionSchema(db, 400, origin);
+    expect(await db.getFirstAsync(CURRENT_INSTANCE)).toEqual({ origin: other });
+    expect(await listInstances(db)).toHaveLength(2);
+    await db.runAsync(UPSERT_ACTIVE, ["s", 1, "ground", "active", 1, 1, 1000, "{}"]);
+    await db.runAsync(INSERT_SCHEDULED_ALERT, ["a", "s", 1, 2, 1]);
+    expect(await db.getFirstAsync("SELECT instance FROM active_navigation")).toEqual({
+      instance: other,
+    });
+    expect(await db.getFirstAsync("SELECT instance FROM scheduled_alerts")).toEqual({
+      instance: other,
+    });
+    expect(await selectInstance(db, origin, 500)).toBe("activeTrip");
+    expect(await db.getFirstAsync(CURRENT_INSTANCE)).toEqual({ origin: other });
+    await db.execAsync("DELETE FROM active_navigation");
+    expect(await selectInstance(db, origin, 600)).toBe("selected");
+    expect(
+      await db.getFirstAsync("SELECT added_at_ms,last_used_at_ms FROM instances WHERE origin = ?", [
+        origin,
+      ]),
+    ).toEqual({ added_at_ms: 100, last_used_at_ms: 600 });
+  } finally {
+    await db.closeAsync();
+  }
+});

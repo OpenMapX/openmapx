@@ -9,10 +9,7 @@ submission-ready declaration, evidence of a store review or proof of compliance.
 Review the exact binary, served web/API builds, runtime data flows and privacy
 practices, then confirm the current console requirements before submission.
 
-`apps/mobile/src/App.tsx` does not compose the native navigation/permission/effect
-ports or system-auth dispatch. The shell reports background navigation, local
-notifications and speech unavailable. Existing components and tests do not
-establish installed locked-screen or foreground-only guidance.
+The phone processes route progress locally. Requests for a replacement route can send a location to the server you choose. Verify locked-screen and foreground-only guidance with the default server and with an added server.
 
 Check consistent, accurate descriptions in the OS purpose strings, in-app
 disclosure, privacy policy, store description, console declaration and reviewer
@@ -20,7 +17,7 @@ notes. This generator does not update or verify those other surfaces.
 
 ## Intended native behavior
 
-Native components are intended to continue guidance during a user-started session while the screen is locked or the app is backgrounded. App.tsx does not currently compose native navigation, so this behavior is unavailable in the installed shell.
+Native components are intended to continue guidance during a user-started session while the screen is locked or the app is backgrounded.
 
 ## When it is active
 

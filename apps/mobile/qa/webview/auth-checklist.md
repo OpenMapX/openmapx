@@ -1,9 +1,6 @@
 # WebView authentication qualification
 
-Use this checklist after connecting `auth.open` to a system-browser adapter in
-`src/App.tsx`. The current shell has no command dispatcher and returns
-`unsupported-capability`; helper and API tests do not establish this installed
-flow. Record that prerequisite as blocked rather than passing the cases below.
+Run the verified callback checks with the build’s default server selected. Adding a server does not extend the app’s link associations. On an added HTTPS server, test email, password and TOTP inside the web view. Return to the default and verify that the added server’s session is not reused.
 
 Virtual runs can exercise URL construction, state matching, code consumption,
 expiry and failures through a composed test build. Real authenticators, provider

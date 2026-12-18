@@ -133,6 +133,12 @@ class CarSurfaceHost(private val context: CarContext, private val following: (Bo
     check(Looper.myLooper() == Looper.getMainLooper())
     val view = web ?: return
     val origin = CarState.origin ?: return
+    if (loadedOrigin != null && loadedOrigin != origin) {
+      // A fresh view also discards the previous document's reply proxy and listener.
+      lastPosition = null
+      container?.let { onSurfaceAvailable(it) }
+      return
+    }
     if (loadedOrigin != origin) {
       if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
       loadedOrigin = origin
@@ -142,7 +148,7 @@ class CarSurfaceHost(private val context: CarContext, private val following: (Bo
         source,
         main,
         proxy ->
-        if (!main || !sameOrigin(source.toString()) || (message.data?.length ?: 0) > 4096)
+        if (web !== view || !main || !sameOrigin(source.toString()) || (message.data?.length ?: 0) > 4096)
           return@addWebMessageListener
         val data =
           try {

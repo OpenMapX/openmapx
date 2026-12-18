@@ -72,6 +72,7 @@ function build(
   });
 
   const deps: CoordinatorDeps = {
+    instance: "https://openmapx.test",
     repository,
     processors,
     effects: new EffectRunner({

@@ -35,7 +35,7 @@ pnpm mobile:bundle:check
 
 ### `pnpm mobile:verify`
 
-Runs Jest, the native audio-policy suites, mobile TypeScript checks and the project's Expo doctor wrapper, in order. Jest includes the fixed-origin policy, bridge, coordinator, processors and SQLite-backed repository tests. SwiftPM and Gradle test framework-free audio policy. They do not exercise the real `AVAudioSession` or Android `TextToSpeech` behavior. Compiling a Release build also does not establish that those APIs behave correctly on hardware.
+Runs Jest, the native audio-policy suites, mobile TypeScript checks and the project's Expo doctor wrapper, in order. Jest includes the selected-origin policy, bridge, coordinator, processors and SQLite-backed repository tests. SwiftPM and Gradle test framework-free audio policy. They do not exercise the real `AVAudioSession` or Android `TextToSpeech` behavior. Compiling a Release build also does not establish that those APIs behave correctly on hardware.
 
 The native test runner can generate the Android project if it is absent. Expo doctor uses `scripts/doctorPolicy.ts`; inspect tolerated findings and failures rather than treating every doctor message as equivalent.
 
@@ -72,7 +72,7 @@ pnpm -C apps/mobile ios --configuration Debug
 pnpm -C apps/mobile android --variant debug
 ```
 
-Use a simulator/emulator available on the host. A local web origin needs matching build-time origin configuration; a store release refuses non-public origins and refuses the official identity against another origin.
+Use a simulator/emulator available on the host. For local HTTP development, configure the development origin at build time. Release defaults must pass public-host checks. Use [Servers](./mobile-architecture.md#instances) to test another HTTPS instance without rebuilding.
 
 Android debug builds permit HTTP to Metro only through `10.0.2.2` (the emulator host alias), `localhost` and `127.0.0.1`. For a USB-connected physical device, forward the selected Metro port with `adb reverse tcp:8081 tcp:8081` and use loopback. These exceptions live in the generated debug resource overlay; release builds keep the compiled app's transport policy and ship no Metro exceptions. A debug build using an HTTPS web origin still needs this overlay.
 

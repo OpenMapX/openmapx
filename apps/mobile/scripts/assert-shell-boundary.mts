@@ -3,7 +3,7 @@
 /**
  * Fails when the WebView would grant the page camera or microphone capture,
  * when the Android geolocation switch is no longer off, when the WebView would
- * leave the origin it was built for, or when host code stops consulting the
+ * leave the selected origin, or when host code stops consulting the
  * shell's feature flags.
  *
  * The page is the instance's web app, with whatever UI its administrator
@@ -12,7 +12,7 @@
  * shell's feature flags tell host code and the web SDK's device functions to
  * leave those page APIs alone and use the bridge's bounded messages instead;
  * the flags take nothing away from the page. What binds every page script is
- * separate: the WebView loads only the compiled origin, denies page camera and
+ * separate: the WebView loads only the selected origin, denies page camera and
  * microphone capture (and geolocation on Android), and injects no script beyond
  * the channel bootstrap. On iOS nothing denies WebView geolocation: the switch
  * this checks exists on Android only, and WebKit asks the user.
@@ -95,16 +95,16 @@ for (const file of SHELL_BOUNDARY_CONSUMERS) {
   }
 }
 
-/** The signed shell must expose no origin override or script capability. */
+/** The signed shell must expose no page-controlled origin override or script capability. */
 const APP = "apps/mobile/src/App.tsx";
 const app = read(APP);
 
 if (app) {
-  if (!app.includes("limitsNavigationsToAppBoundDomains")) {
-    findings.push({ file: APP, problem: "does not limit navigation to app-bound domains" });
+  if (app.includes("limitsNavigationsToAppBoundDomains")) {
+    findings.push({ file: APP, problem: "would disable the bridge on added servers" });
   }
   if (!app.includes("originWhitelist={[config.webOrigin]}")) {
-    findings.push({ file: APP, problem: "does not allowlist exactly the compiled origin" });
+    findings.push({ file: APP, problem: "does not allowlist exactly the selected origin" });
   }
   if (!app.includes('mediaCapturePermissionGrantType="deny"')) {
     findings.push({ file: APP, problem: "does not deny page camera and microphone" });
@@ -174,5 +174,5 @@ if (findings.length > 0) {
 }
 
 console.log(
-  "[assert-shell-boundary] the WebView keeps to the compiled origin and its capture denials are in place",
+  "[assert-shell-boundary] the WebView keeps to the selected origin and its capture denials are in place",
 );

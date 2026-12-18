@@ -10,9 +10,9 @@ commands and qualification limits.
 - The library manifest owns `OpenMapXCarService`, the internal runtime service,
   the automotive descriptor, surface/navigation permissions and Car API 7 floor.
   Gradle pins AndroidX Car App/app-projected/app-testing to 1.7.0. The native config
-  plugin supplies the compiled web origin and Activity navigation-intent filters.
+  plugin supplies Activity navigation-intent filters. The car waits for the selected server from SQLite.
   Debuggable builds allow all hosts; production uses signed host validation.
-- `CarSurfaceHost` loads the compiled origin's `/car` map-only page in a WebView
+- `CarSurfaceHost` loads the selected origin's `/car` map-only page in a WebView
   inside a Presentation/VirtualDisplay. Directions, lanes, ETA and destination
   controls belong to host templates. `carSurfaceProtocol.ts` owns the v1 surface
   contract; dimensions/insets/gestures use CSS pixels converted by `dpi / 160`.

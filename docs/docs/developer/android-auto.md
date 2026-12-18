@@ -9,7 +9,7 @@ This implementation covers phone-projected Android Auto ground navigation. Do no
 
 ## Templates and the map surface
 
-Follow [Google's car app quality rules](https://developer.android.com/docs/quality-guidelines/car-app-quality). Draw map content on the surface and put directions, lanes and arrival estimates in the template. The phone and car share one active navigation session. The car owns a dedicated `/car` map WebView. Keep it restricted to the approved origin, fixed layers and validated messages. Use native templates for actions and keep the map clear of system controls and insets.
+Follow [Google's car app quality rules](https://developer.android.com/docs/quality-guidelines/car-app-quality). Draw map content on the surface and put directions, lanes and arrival estimates in the template. The phone and car share one active navigation session. The car owns a dedicated `/car` map WebView. Keep it restricted to the [selected server](./mobile-architecture.md#instances), fixed layers and validated messages. Use native templates for actions and keep the map clear of system controls and insets.
 
 ## One navigation authority
 
@@ -22,7 +22,7 @@ The relevant owners are:
 | `apps/web/src/app/car`                               | Passive map rendering and snapshot reconciliation                                              |
 | `packages/core/src/navigation/carSurfaceProtocol.ts` | Versioned surface message schemas and bounds                                                   |
 | `packages/core/src/navigation/mobileProtocol.ts`     | Phone bridge, including optional destinations capability                                       |
-| `apps/mobile/plugins/carConfigTransforms.ts`         | Compiled web origin, permissions and phone Activity navigation-intent filters                  |
+| `apps/mobile/plugins/carConfigTransforms.ts`         | Permissions and phone Activity navigation-intent filters                                       |
 
 `CarRuntimeService` starts the registered `OpenMapXCarRuntime` headless task through React Native's `HeadlessJsTaskService`. It uses the application's existing `ReactHost` in the same Android process, without a second Hermes engine or phone WebView. `carRuntime.ts` reuses the registered foreground coordinator when present; otherwise it composes its own with `createInvisibleNavigation`, the factory the headless location task also uses, over the shared coordinator core and the same device ports, including reroute and audio. It disposes that car composition on phone takeover or detach.
 
@@ -40,7 +40,7 @@ An unanswered session lookup leaves recent history and the car cache alone. Whil
 
 The shell stores one current instance and account in SQLite. New updates replace the row. Sign-out removes saved places and switches recent scope. On an owner change or an explicit clear, the shell immediately revokes replay and sends empty lists to the car, even during a previous SQLite write. Writes finish in order, but a superseded update cannot publish or confirm the old destinations. If replacement fails, reconnecting cannot replay the old row. After a process restart, the car starts empty until the phone page confirms ownership and the shell successfully publishes an update. An account change also clears native preview and results and cancels outstanding planning. The cache contains labels, coordinates and an account identifier. It depends on phone updates to learn of a session change.
 
-The host list obeys its content limit. Search goes to the compiled instance's public geocoding API with omitted credentials, a 350 ms debounce, cancellation, timeout and bounded results. Coordinate `geo:`/`google.navigation:` requests and address queries received by the car session enter this same planning/search flow; end-to-end external-intent delivery needs device verification.
+The host list obeys its content limit. Search goes to the selected instance's public geocoding API with omitted credentials, a 350 ms debounce, cancellation, timeout and bounded results. Coordinate `geo:`/`google.navigation:` requests and address queries received by the car session enter this same planning/search flow; end-to-end external-intent delivery needs device verification.
 
 `CarRoutePlanner` obtains a fresh shell location fix with background permission and requests driving directions through `fetchDirections`, outside the coordinator queue. It rejects a missing fix, one older than 15 seconds or accuracy worse than 100 meters, builds validated ground navigation packages and keeps up to eight candidates. Preview rows show each candidate's duration and distance with a letter badge (A, B, C …); the map draws the same letter where that route departs furthest from the others, and the selected route above the alternatives. A row tap re-highlights its route (`select` command); Start sits in the template's action strip, because the host draws no action below a list there. The initial selection is candidate zero. Search requests pass the car's last fix rounded to about 1 km as `lat`/`lng`, so nearby places rank first, as on the phone. Start enters the shared executor with command-generation checks. Replacing an active trip requires confirmation bound to its session ID.
 

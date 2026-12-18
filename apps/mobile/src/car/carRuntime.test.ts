@@ -1,9 +1,15 @@
 jest.mock("react-native", () => ({ AppRegistry: { registerHeadlessTask: jest.fn() } }));
-jest.mock("../config/runtimeConfig", () => ({
-  getRuntimeConfig: () => ({ webOrigin: "https://example.com", apiOrigin: "https://example.com" }),
+jest.mock("../instances/instances", () => ({
+  selectedConfig: jest.fn(async () => ({
+    webOrigin: "https://example.com",
+    apiOrigin: "https://example.com",
+  })),
 }));
 jest.mock("../shell/shellCopy", () => ({ deviceMobileLocale: () => "de" }));
-jest.mock("../bridge/receiveCarDestinations", () => ({ readCarDestinations: () => null }));
+jest.mock("../bridge/receiveCarDestinations", () => ({
+  forgetCarDestinations: jest.fn(),
+  readCarDestinations: () => null,
+}));
 jest.mock("../navigation/createCoordinator", () => ({
   getSharedCoordinatorCore: async () => ({ repository: { loadActive: async () => null } }),
 }));
@@ -22,10 +28,12 @@ jest.mock("./testDrive", () => ({
 }));
 jest.mock("./nativeCar", () => ({ nativeCar: jest.fn() }));
 
+import { selectedConfig } from "../instances/instances";
 import { createInvisibleNavigation } from "../navigation/createForegroundNavigation";
 import { registerForegroundCoordinator } from "../navigation/foregroundCoordinator";
 import type { NavigationCoordinator } from "../navigation/NavigationCoordinator";
-import { startCarRuntime } from "./carRuntime";
+import { CarCommands } from "./CarCommands";
+import { carInstanceChanged, startCarRuntime } from "./carRuntime";
 import { nativeCar } from "./nativeCar";
 
 it("uses the phone composition without constructing another chain and resolves on detach", async () => {
@@ -129,5 +137,46 @@ it("ignores a detach from an ended session once the next car session is connecte
   listener?.({ command: "detach" });
   await task;
   expect(native.detach).toHaveBeenCalledTimes(1);
+  unregister();
+});
+
+it("reconfigures a connected car and its planner when the phone selects another server", async () => {
+  const unregister = registerForegroundCoordinator({} as NavigationCoordinator);
+  let listener: ((event: { command: string }) => void) | undefined;
+  let connected = true;
+  let attached!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    attached = resolve;
+  });
+  const native = {
+    destinations: jest.fn(),
+    configure: jest.fn(async () => {}),
+    runtimeReady: jest.fn(),
+    isConnected: async () => connected,
+    attach: jest.fn(async () => {
+      if (native.attach.mock.calls.length === 1) attached();
+      else {
+        connected = false;
+        listener?.({ command: "detach" });
+      }
+    }),
+    detach: jest.fn(),
+    acknowledge: jest.fn(),
+    addListener: (_name: string, fn: typeof listener) => {
+      listener = fn;
+      return { remove: jest.fn() };
+    },
+  };
+  (nativeCar as jest.Mock).mockReturnValue(native);
+  const task = startCarRuntime();
+  await ready;
+  const origin = "https://other.example";
+  (selectedConfig as jest.Mock).mockResolvedValueOnce({ webOrigin: origin, apiOrigin: origin });
+  carInstanceChanged(origin);
+  await task;
+  expect(native.configure).toHaveBeenLastCalledWith(origin, "de", "metric");
+  expect((CarCommands as jest.Mock).mock.calls.at(-1)?.slice(1, 3)).toEqual([origin, origin]);
+  expect(native.attach).toHaveBeenCalledTimes(2);
+  expect(native.detach).toHaveBeenCalledTimes(2);
   unregister();
 });

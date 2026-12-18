@@ -1,4 +1,4 @@
-import { getRuntimeConfig } from "../config/runtimeConfig";
+import { selectedConfig } from "../instances/instances";
 import {
   createInvisibleNavigation,
   type ForegroundDevice,
@@ -41,11 +41,17 @@ export function getHeadlessCoordinator(
   overrides: HeadlessOverrides = {},
 ): Promise<NavigationCoordinator> {
   if (!headless) {
-    const composing = createInvisibleNavigation({
-      apiOrigin: overrides.apiOrigin ?? getRuntimeConfig().apiOrigin,
-      locale: deviceMobileLocale(),
-      ...(overrides.device ? { device: overrides.device } : {}),
-    });
+    const composing = (async () => {
+      const config = overrides.apiOrigin
+        ? { webOrigin: overrides.apiOrigin, apiOrigin: overrides.apiOrigin }
+        : await selectedConfig();
+      return createInvisibleNavigation({
+        webOrigin: config.webOrigin,
+        apiOrigin: config.apiOrigin,
+        locale: deviceMobileLocale(),
+        ...(overrides.device ? { device: overrides.device } : {}),
+      });
+    })();
     headless = composing;
     composing.catch(() => {
       if (headless === composing) releaseHeadlessComposition();

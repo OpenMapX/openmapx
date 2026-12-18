@@ -6,7 +6,6 @@ import {
   applyAndroidApplicationSecurity,
   applyAndroidPermissions,
   applyAndroidReleaseSigning,
-  applyAppBoundDomains,
   applyAppTransportSecurity,
   applyAssociatedDomains,
   applyBackgroundModes,
@@ -16,6 +15,7 @@ import {
   buildNetworkSecurityConfigXml,
   IOS_ONLY_STRING_RESOURCE_KEYS,
   type NativeConfigInput,
+  removeAppBoundDomains,
   removeUnusedUsageDescriptions,
   stripIosOnlyStringResources,
 } from "./nativeConfigTransforms";
@@ -87,9 +87,9 @@ describe("nativeConfigInputFrom", () => {
 });
 
 describe("iOS transforms", () => {
-  it("replaces a wildcard or extra App-Bound Domain rather than merging it", () => {
-    const result = applyAppBoundDomains({ WKAppBoundDomains: ["*.evil.example"] }, RELEASE);
-    expect(result.WKAppBoundDomains).toEqual(["openmapx.com"]);
+  it("removes inherited App-Bound Domains", () => {
+    const result = removeAppBoundDomains({ WKAppBoundDomains: ["*.evil.example"] });
+    expect(result.WKAppBoundDomains).toBeUndefined();
   });
 
   it("never keeps an audio background mode", () => {
@@ -324,7 +324,7 @@ describe("idempotency", () => {
     const info = (plist: Record<string, unknown>) =>
       applyUrlSchemes(
         applyAppTransportSecurity(
-          removeUnusedUsageDescriptions(applyBackgroundModes(applyAppBoundDomains(plist, input))),
+          removeUnusedUsageDescriptions(applyBackgroundModes(removeAppBoundDomains(plist))),
           input,
         ),
         input.scheme,

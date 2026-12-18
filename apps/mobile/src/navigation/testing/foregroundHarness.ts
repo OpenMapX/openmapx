@@ -494,6 +494,7 @@ export interface HarnessOptions {
   /** Answers the page's one-shot requests; declines them by default. */
   auxiliary?: AuxiliaryCommandHandler;
   locale?: "en" | "de";
+  webOrigin?: string;
   apiOrigin?: string;
   /**
    * Where the composition's messages go after they are recorded in `sent`.
@@ -568,6 +569,7 @@ async function openForegroundHarness(options: HarnessOptions): Promise<Foregroun
   const device = phoneDevice(phone);
 
   const navigation = await createForegroundNavigation({
+    webOrigin: options.webOrigin ?? "https://openmapx.test",
     apiOrigin: options.apiOrigin ?? "https://api.openmapx.test",
     locale: options.locale ?? "en",
     send: (type, payload, stamp) => {

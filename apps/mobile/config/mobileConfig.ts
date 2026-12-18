@@ -1,9 +1,7 @@
 /**
  * The mobile app's only source of build-time configuration.
  *
- * Every value is read once, validated, and frozen so a signed binary can never
- * be repointed at another server. There is deliberately no runtime override, no
- * settings screen, and no deep-link parameter that reaches this module.
+ * The signed defaults also determine which host has verified OS links.
  */
 
 export interface MobileBuildConfig {
@@ -44,7 +42,7 @@ function exactOrigin(value: string, release: boolean): URL {
   return url;
 }
 
-/** The official store identity, and the only origins it may ever be built against. */
+/** The official store identity, and default server. */
 export const OFFICIAL_APP_ID = "org.openmapx.app";
 export const OFFICIAL_ORIGIN = "https://openmapx.com";
 
@@ -106,17 +104,6 @@ export function readMobileConfig(env: MobileEnv): Readonly<MobileBuildConfig> {
       if (isNonPublicHost(url.hostname)) {
         throw new Error("release origins must be publicly reachable hosts");
       }
-    }
-    // The official identity is bound to the official origins. A self-hoster
-    // changes the application id, scheme, associations and signing — they do not
-    // repoint the signed OpenMapX app.
-    if (
-      baseId === OFFICIAL_APP_ID &&
-      (web.origin !== OFFICIAL_ORIGIN || api.origin !== OFFICIAL_ORIGIN)
-    ) {
-      throw new Error(
-        `the official identity ${OFFICIAL_APP_ID} may only be built against ${OFFICIAL_ORIGIN}`,
-      );
     }
   }
 

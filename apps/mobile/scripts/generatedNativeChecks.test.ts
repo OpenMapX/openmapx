@@ -108,7 +108,6 @@ function surface(): GeneratedNativeSurface {
           ],
         },
       },
-      WKAppBoundDomains: ["openmapx.com"],
       UIBackgroundModes: ["location"],
       NSAppTransportSecurity: { NSAllowsArbitraryLoads: false },
       NSLocationWhenInUseUsageDescription:
@@ -175,6 +174,7 @@ describe("iOS policy", () => {
   });
 
   it.each([
+    [["openmapx.com"], "default host"],
     [["*.openmapx.com"], "wildcard"],
     [["openmapx.com", "cdn.openmapx.com"], "extra host"],
     [["openmapx.com.evil.example"], "lookalike host"],

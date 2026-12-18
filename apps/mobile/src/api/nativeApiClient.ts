@@ -6,7 +6,7 @@ const PROTOCOL_HEADERS: Readonly<Record<string, string>> = Object.freeze({
 });
 
 /**
- * The client every native API request goes through: the compiled API origin,
+ * The client every native API request goes through: the selected API origin,
  * no cookies, and the mobile protocol this build speaks.
  *
  * No WebView cookie, token or session travels with these requests. The car
@@ -28,4 +28,23 @@ export function createNativeApiClient(apiOrigin: string): ApiClient {
  */
 export function isUpdateRequired(error: unknown): boolean {
   return isApiClientError(error) && error.status === 426;
+}
+
+/** Only a reachability and protocol check. The document must still negotiate web.hello. */
+export async function probeInstance(origin: string, signal: AbortSignal) {
+  const url = `${origin}/health`;
+  const response = await fetch(url, {
+    method: "GET",
+    credentials: "omit",
+    headers: PROTOCOL_HEADERS,
+    redirect: "error",
+    signal,
+  });
+  if (response.redirected || (response.url && response.url !== url)) return "unreachable";
+  if (response.status === 426) return "updateRequired";
+  if (!response.ok) return "unreachable";
+  const body: unknown = await response.json();
+  return body && typeof body === "object" && "status" in body && body.status === "ok"
+    ? "ok"
+    : "unreachable";
 }

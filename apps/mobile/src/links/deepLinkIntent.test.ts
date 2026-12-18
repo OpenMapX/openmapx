@@ -4,6 +4,19 @@ const CONFIG: DeepLinkConfig = { webOrigin: "https://openmapx.com", scheme: "ope
 
 const parse = (link: string) => parseDeepLinkIntent(link, CONFIG);
 
+it("delivers links only to the selected server and never selects one from a link", () => {
+  const other = { ...CONFIG, webOrigin: "https://maps.example:8443" };
+  expect(parseDeepLinkIntent("https://openmapx.com/?query=cafe", other)).toBeNull();
+  expect(parseDeepLinkIntent("https://maps.example:8443/?query=cafe", other)).toEqual({
+    kind: "map",
+    query: "?query=cafe",
+  });
+  expect(parseDeepLinkIntent("openmapx://?query=cafe", other)).toEqual({
+    kind: "map",
+    query: "?query=cafe",
+  });
+});
+
 describe("parseDeepLinkIntent accepts", () => {
   it("the bare scheme link", () => {
     expect(parse("openmapx://")).toEqual({ kind: "map", query: "" });
@@ -24,14 +37,14 @@ describe("parseDeepLinkIntent accepts", () => {
     },
   );
 
-  it("a verified HTTPS link on the compiled origin", () => {
+  it("a verified HTTPS link on the selected origin", () => {
     expect(parse("https://openmapx.com/?query=cafe")).toEqual({
       kind: "map",
       query: "?query=cafe",
     });
   });
 
-  it("the compiled origin with a trailing slash and no query", () => {
+  it("the selected origin with a trailing slash and no query", () => {
     expect(parse("https://openmapx.com/")).toEqual({ kind: "map", query: "" });
   });
 

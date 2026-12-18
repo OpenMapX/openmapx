@@ -125,24 +125,18 @@ describe("readMobileConfig immutability", () => {
 });
 
 describe("release policy", () => {
-  it("prevents repointing the official signed identity", () => {
-    expect(() =>
-      readMobileConfig({
-        OPENMAPX_MOBILE_RELEASE: "1",
-        OPENMAPX_MOBILE_APP_ID: "org.openmapx.app",
-        OPENMAPX_MOBILE_WEB_ORIGIN: "https://maps.example.org",
-        OPENMAPX_APPLE_TEAM_ID: "ABCDEFGHIJ",
-      }),
-    ).toThrow(/official identity/);
-  });
-
-  it("prevents pointing the official identity's API elsewhere", () => {
-    expect(() =>
+  it("allows an official build to supply its default server and API", () => {
+    expect(
       readMobileConfig({
         ...RELEASE_ENV,
+        OPENMAPX_MOBILE_WEB_ORIGIN: "https://maps.example.org:8443",
         OPENMAPX_MOBILE_API_ORIGIN: "https://api.example.org",
       }),
-    ).toThrow(/official identity/);
+    ).toMatchObject({
+      appId: "org.openmapx.app",
+      webOrigin: "https://maps.example.org:8443",
+      apiOrigin: "https://api.example.org",
+    });
   });
 
   it("lets a self-hosted release use its own identity and origin", () => {
@@ -194,12 +188,6 @@ describe("release policy", () => {
     expect(() =>
       readMobileConfig({ ...RELEASE_ENV, OPENMAPX_MOBILE_APP_ID: "org.openmapx.app.dev" }),
     ).toThrow(/\.dev/);
-  });
-
-  it("rejects a non-default port on the official identity", () => {
-    expect(() =>
-      readMobileConfig({ ...RELEASE_ENV, OPENMAPX_MOBILE_WEB_ORIGIN: "https://openmapx.com:8443" }),
-    ).toThrow(/official identity/);
   });
 
   it("allows a self-hosted release to use a non-default port", () => {

@@ -117,6 +117,7 @@ export interface ConnectivityPort {
 }
 
 export interface CoordinatorDeps {
+  instance: string;
   repository: SessionRepository;
   processors: ProcessorRegistry;
   effects: EffectRunner;
@@ -308,7 +309,7 @@ export class NavigationCoordinator {
       // A page that retried after a timeout must get the same answer, not a
       // second execution. The durable table is what makes that survive a
       // restart; the channel's in-memory set only covers one document.
-      const cached = await repository.lookupCommand(command.messageId, now);
+      const cached = await repository.lookupCommand(this.deps.instance, command.messageId, now);
       if (cached) {
         const response = cached as CommandResponse;
         if (response.type === "session.stopped" && response.sessionId) {
@@ -331,6 +332,7 @@ export class NavigationCoordinator {
 
     if (response && MUTATING.has(command.type)) {
       await repository.rememberCommand(
+        this.deps.instance,
         command.messageId,
         response.sessionId ?? null,
         response,

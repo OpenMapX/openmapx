@@ -19,7 +19,6 @@ import {
   applyAndroidApplicationSecurity,
   applyAndroidPermissions,
   applyAndroidReleaseSigning,
-  applyAppBoundDomains,
   applyAppTransportSecurity,
   applyAssociatedDomains,
   applyBackgroundModes,
@@ -31,6 +30,7 @@ import {
   FORBIDDEN_IOS_SHARING_KEYS,
   type InfoPlistLike,
   type NativeConfigInput,
+  removeAppBoundDomains,
   removeUnusedUsageDescriptions,
   stripIosOnlyStringResources,
   UNUSED_IOS_USAGE_DESCRIPTION_KEYS,
@@ -56,7 +56,7 @@ export function nativeConfigInputFrom(mobile: Readonly<MobileBuildConfig>): Nati
 
 /**
  * Applies the OpenMapX-specific native settings that Expo's own plugins do not
- * express: App-Bound Domains, the exact background-mode set, associated
+ * express: the exact background-mode set, associated
  * domains, transport policy, and the Android location foreground-service type.
  *
  * Every mod is a pure transform over the document it receives, so a second
@@ -70,13 +70,17 @@ export const withOpenMapXNativeConfig: ConfigPlugin = (config) => {
     const updated = applyDataProtection(
       applyUrlSchemes(
         applyAppTransportSecurity(
-          removeUnusedUsageDescriptions(applyBackgroundModes(applyAppBoundDomains(plist, input))),
+          removeUnusedUsageDescriptions(applyBackgroundModes(removeAppBoundDomains(plist))),
           input,
         ),
         input.scheme,
       ),
     );
-    for (const key of [...UNUSED_IOS_USAGE_DESCRIPTION_KEYS, ...FORBIDDEN_IOS_SHARING_KEYS]) {
+    for (const key of [
+      "WKAppBoundDomains",
+      ...UNUSED_IOS_USAGE_DESCRIPTION_KEYS,
+      ...FORBIDDEN_IOS_SHARING_KEYS,
+    ]) {
       delete plistConfig.modResults[key];
     }
     Object.assign(plistConfig.modResults, updated);
@@ -98,10 +102,7 @@ export const withOpenMapXNativeConfig: ConfigPlugin = (config) => {
   next = withAndroidManifest(next, (manifestConfig) => {
     const manifest = manifestConfig.modResults as unknown as AndroidManifestLike;
     const updated = applyAndroidApplicationSecurity(
-      applyCarConfig(
-        applyLocationServiceType(applyAndroidPermissions(manifest)),
-        readMobileConfig(process.env).webOrigin,
-      ),
+      applyCarConfig(applyLocationServiceType(applyAndroidPermissions(manifest))),
       input,
     );
     // Service intent visibility is sufficient for the on-device recognizer;

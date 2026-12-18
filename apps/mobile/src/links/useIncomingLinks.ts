@@ -8,6 +8,7 @@ export function useIncomingLinks(
   config: DeepLinkConfig,
   deliver: (intent: DeepLinkIntent) => void,
   requestNativeEnd?: (sessionId: string) => void,
+  readLaunchUrl = true,
 ) {
   const state = useMemo(() => {
     let ready = false;
@@ -46,15 +47,16 @@ export function useIncomingLinks(
     });
     // A newer URL event wins over a delayed initial-URL promise. It also avoids
     // applying one launch twice when Android delivers both forms.
-    void Linking.getInitialURL()
-      .then((url) => {
-        if (!disposed && !eventReceived && url) state.receive(url);
-      })
-      .catch(() => undefined);
+    if (readLaunchUrl)
+      void Linking.getInitialURL()
+        .then((url) => {
+          if (!disposed && !eventReceived && url) state.receive(url);
+        })
+        .catch(() => undefined);
     return () => {
       disposed = true;
       subscription.remove();
     };
-  }, [state]);
+  }, [state, readLaunchUrl]);
   return state;
 }

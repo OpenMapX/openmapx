@@ -38,7 +38,6 @@ function androidManifest(): AndroidManifestLike {
 function surface(): GeneratedNativeSurface {
   return {
     infoPlist: {
-      WKAppBoundDomains: ["openmapx.com"],
       UIBackgroundModes: ["location"],
       NSAppTransportSecurity: { NSAllowsArbitraryLoads: false },
       NSLocationWhenInUseUsageDescription: "why",

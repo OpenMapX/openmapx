@@ -8,7 +8,7 @@
  *
  * The single rule that everything else follows from: **a link can never select a
  * server.** Not by host, not by port, not by percent-encoding, not by a userinfo
- * segment that makes one host look like another. The origin is compiled in; a
+ * segment that makes one host look like another. The user selects the origin; a
  * link that disagrees with it is discarded rather than corrected, because a link
  * that could point the app at a different backend is a link that could point it
  * at somebody else's.
@@ -28,7 +28,7 @@ export type DeepLinkIntent =
   | { kind: "active-navigation" };
 
 export interface DeepLinkConfig {
-  /** The compiled web origin, e.g. `https://openmapx.com`. */
+  /** The selected web origin, e.g. `https://openmapx.com`. */
   webOrigin: string;
   /** The compiled custom scheme, without `:`, e.g. `openmapx`. */
   scheme: string;
@@ -101,15 +101,15 @@ function parseSchemeLink(url: URL): DeepLinkIntent | null {
  * origin check that only happens sometimes is not an origin check.
  */
 function parseHttpsLink(url: URL, config: DeepLinkConfig): DeepLinkIntent | null {
-  let compiled: URL;
+  let selected: URL;
   try {
-    compiled = new URL(config.webOrigin);
+    selected = new URL(config.webOrigin);
   } catch {
     return null;
   }
   // Compared as a whole origin, so a matching host on a different port — or a
   // host that only matches after some encoding is undone — is not a match.
-  if (url.origin !== compiled.origin) return null;
+  if (url.origin !== selected.origin) return null;
 
   const path = normalisePath(url.pathname);
   if (REFUSED_PATH_PREFIXES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`))) {

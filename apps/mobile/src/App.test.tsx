@@ -109,7 +109,14 @@ async function renderApp() {
   return render(<App />);
 }
 
+let appDb: storage.Database;
+afterEach(async () => {
+  await appDb.closeAsync();
+});
 beforeEach(async () => {
+  appDb = openTestDatabase();
+  await migrateSessionSchema(appDb);
+  jest.spyOn(storage, "getDatabase").mockResolvedValue(appDb);
   mockManifest = RELEASE_MANIFEST;
   mockWebViewProps = {};
   mockInjectedScripts = [];
@@ -175,7 +182,7 @@ describe("App WebView policy", () => {
 
   it("enables the hardening flags the security model depends on", async () => {
     await renderApp();
-    expect(mockWebViewProps.limitsNavigationsToAppBoundDomains).toBe(true);
+    expect(mockWebViewProps.limitsNavigationsToAppBoundDomains).toBeUndefined();
     expect(mockWebViewProps.mixedContentMode).toBe("never");
     expect(mockWebViewProps.allowFileAccess).toBe(false);
     expect(mockWebViewProps.allowFileAccessFromFileURLs).toBe(false);
@@ -1259,7 +1266,7 @@ describe("native diagnostic sharing", () => {
         const share = jest.spyOn(Share, "share").mockResolvedValue({ action });
         const view = await showRecovery();
         const scriptsBeforeReview = [...mockInjectedScripts];
-        expect(read).not.toHaveBeenCalled();
+        expect(read).toHaveBeenCalledTimes(1);
         expect(share).not.toHaveBeenCalled();
         await fireEvent.press(view.getByTestId("shell-action-review-diagnostics"));
         const message: string = view.getByTestId("diagnostics-preview").props.children;
@@ -1285,7 +1292,11 @@ describe("native diagnostic sharing", () => {
     try {
       await migrateSessionSchema(db, 1_000);
       const failure = new Error("/private/secret");
-      jest.spyOn(storage, "getDatabase").mockRejectedValueOnce(failure).mockResolvedValue(db);
+      jest
+        .spyOn(storage, "getDatabase")
+        .mockResolvedValueOnce(db)
+        .mockRejectedValueOnce(failure)
+        .mockResolvedValue(db);
       const share = jest.spyOn(Share, "share").mockRejectedValue(failure);
       const view = await showRecovery();
       const review = () => fireEvent.press(view.getByTestId("shell-action-review-diagnostics"));
@@ -1307,5 +1318,60 @@ describe("native diagnostic sharing", () => {
     } finally {
       await db.closeAsync();
     }
+  });
+});
+
+describe("server selection", () => {
+  it("checks before confirmation, remounts on the selected origin and consumes the launch URL once", async () => {
+    const fetch = jest
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response('{"status":"ok"}'));
+    const view = await renderApp();
+    const previous = mockWebViewProps.injectedJavaScriptBeforeContentLoaded;
+    await fireEvent.press(view.getByTestId("open-servers"));
+    await fireEvent.press(view.getByText("Add server"));
+    await fireEvent.changeText(view.getByTestId("server-address"), "openmapx.com:8443");
+    await fireEvent.press(view.getByText("Check server"));
+    expect(fetch).not.toHaveBeenCalled();
+    expect(view.getByText(/Different ports/)).toBeTruthy();
+    await fireEvent.changeText(view.getByTestId("server-address"), "Maps.Example.org/");
+    await fireEvent.press(view.getByText("Check server"));
+    expect(view.getByText("https://maps.example.org")).toBeTruthy();
+    expect(mockWebViewProps.source).toEqual({ uri: "https://openmapx.com/" });
+    await fireEvent.press(view.getByText("Use server"));
+    expect(mockWebViewProps.source).toEqual({ uri: "https://maps.example.org/" });
+    expect(mockWebViewProps.originWhitelist).toEqual(["https://maps.example.org"]);
+    expect(mockWebViewProps.injectedJavaScriptBeforeContentLoaded).not.toBe(previous);
+    expect(mockCreateForegroundNavigation).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        webOrigin: "https://maps.example.org",
+        apiOrigin: "https://maps.example.org",
+      }),
+    );
+    expect(Linking.getInitialURL).toHaveBeenCalledTimes(1);
+    await view.unmount();
+    const restarted = await renderApp();
+    expect(mockWebViewProps.source).toEqual({ uri: "https://maps.example.org/" });
+    await fireEvent.press(restarted.getByTestId("open-servers"));
+    await fireEvent.press(restarted.getByText("https://openmapx.com"));
+    expect(mockWebViewProps.source).toEqual({ uri: "https://openmapx.com/" });
+  });
+
+  it("keeps the previous shell when the durable trip has not ended", async () => {
+    await appDb.execAsync(`INSERT INTO instances VALUES ('https://other.example','other.example',1,1);
+      INSERT INTO active_navigation VALUES (1,'s',1,'ground','active',1,1,2,'{}','https://openmapx.com')`);
+    const view = await renderApp();
+    await fireEvent.press(view.getByTestId("open-servers"));
+    await fireEvent.press(view.getByText("https://other.example"));
+    expect(view.getByText("End your trip before switching servers.")).toBeTruthy();
+    expect(mockWebViewProps.source).toEqual({ uri: "https://openmapx.com/" });
+  });
+
+  it("never contacts the default server when the saved choice cannot be read", async () => {
+    jest.spyOn(storage, "getDatabase").mockRejectedValueOnce(new Error("locked"));
+    const view = await renderApp();
+    expect(view.queryByTestId("product-webview")).toBeNull();
+    await fireEvent.press(view.getByText("Try again"));
+    expect(view.getByTestId("product-webview")).toBeTruthy();
   });
 });

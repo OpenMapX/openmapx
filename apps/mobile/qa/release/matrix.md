@@ -34,7 +34,7 @@ permission scenarios; a granted permission carried over silently invalidates the
 next one.
 
 - [ ] Fresh launch shows no location prompt.
-- [ ] The WebView loads the compiled origin and nothing else.
+- [ ] The WebView loads only the selected origin. After switching, verify a fresh handshake and the same selection after relaunch.
 - [ ] Map, search and route planning work.
 - [ ] One-shot location centres the map; a denial degrades honestly.
 - [ ] Ground Start: disclosure → prompt → session → authoritative snapshot.

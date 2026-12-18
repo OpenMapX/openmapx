@@ -153,19 +153,61 @@ export const SESSION_TABLES = [
 ] as const;
 
 /** Every table a release database holds. */
-export const RELEASE_TABLES = [...SESSION_TABLES, "car_destinations"] as const;
+export const RELEASE_TABLES = [
+  ...SESSION_TABLES,
+  "car_destinations",
+  "instances",
+  "selected_instance",
+] as const;
 
 export const SELECT_APPLIED_MIGRATIONS =
   "SELECT version FROM schema_migrations ORDER BY version ASC";
 export const INSERT_APPLIED_MIGRATION =
   "INSERT INTO schema_migrations (version, applied_at_ms) VALUES (?, ?) ON CONFLICT(version) DO NOTHING";
 
+export const CREATE_INSTANCES = `CREATE TABLE instances (
+  origin TEXT PRIMARY KEY NOT NULL,
+  label TEXT NOT NULL,
+  added_at_ms INTEGER NOT NULL,
+  last_used_at_ms INTEGER NOT NULL
+)`;
+export const CREATE_SELECTION = `CREATE TABLE selected_instance (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  origin TEXT NOT NULL REFERENCES instances(origin)
+)`;
+export const USE_INSTANCE = `INSERT INTO instances (origin, label, added_at_ms, last_used_at_ms)
+  VALUES (?, ?, ?, ?) ON CONFLICT(origin) DO UPDATE SET last_used_at_ms = excluded.last_used_at_ms`;
+export const SELECT_INSTANCE = `INSERT INTO selected_instance (id, origin) VALUES (1, ?)
+  ON CONFLICT(id) DO UPDATE SET origin = excluded.origin`;
+export const CURRENT_INSTANCE = "SELECT origin FROM selected_instance WHERE id = 1";
+export const LIST_INSTANCES =
+  "SELECT origin, label FROM instances ORDER BY last_used_at_ms DESC, origin";
+export const ADD_INSTANCE_COLUMNS = `
+  ALTER TABLE active_navigation ADD COLUMN instance TEXT;
+  ALTER TABLE scheduled_alerts ADD COLUMN instance TEXT;
+  UPDATE active_navigation SET instance = (SELECT origin FROM selected_instance);
+  UPDATE scheduled_alerts SET instance = (SELECT origin FROM selected_instance);
+  CREATE TABLE instance_commands (
+    instance TEXT NOT NULL,
+    message_id TEXT NOT NULL,
+    session_id TEXT,
+    response_json TEXT NOT NULL,
+    created_at_ms INTEGER NOT NULL,
+    expires_at_ms INTEGER NOT NULL,
+    PRIMARY KEY (instance, message_id)
+  );
+  INSERT INTO instance_commands SELECT (SELECT origin FROM selected_instance), * FROM processed_commands;
+  DROP TABLE processed_commands;
+  ALTER TABLE instance_commands RENAME TO processed_commands;
+`;
+
+export const HAS_TRIP = "SELECT 1 FROM active_navigation WHERE id = 1";
 export const SELECT_ACTIVE =
   "SELECT session_id, revision, session_json FROM active_navigation WHERE id = 1";
 
 export const UPSERT_ACTIVE = `INSERT INTO active_navigation (
-  id, session_id, revision, kind, status, started_at_ms, updated_at_ms, expires_at_ms, session_json
-) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)
+  id, session_id, revision, kind, status, started_at_ms, updated_at_ms, expires_at_ms, session_json, instance
+) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT origin FROM selected_instance))
 ON CONFLICT(id) DO UPDATE SET
   session_id = excluded.session_id,
   revision = excluded.revision,
@@ -189,21 +231,21 @@ ON CONFLICT(session_id) DO UPDATE SET
 export const SELECT_TERMINAL_ACK = "SELECT * FROM terminal_ack WHERE session_id = ?";
 
 export const INSERT_PROCESSED_COMMAND = `INSERT INTO processed_commands (
-  message_id, session_id, response_json, created_at_ms, expires_at_ms
-) VALUES (?, ?, ?, ?, ?)
-ON CONFLICT(message_id) DO NOTHING`;
+  instance, message_id, session_id, response_json, created_at_ms, expires_at_ms
+) VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT(instance, message_id) DO NOTHING`;
 
 export const SELECT_PROCESSED_COMMAND =
-  "SELECT response_json, expires_at_ms FROM processed_commands WHERE message_id = ?";
+  "SELECT response_json, expires_at_ms FROM processed_commands WHERE instance = ? AND message_id = ?";
 export const DELETE_EXPIRED_COMMANDS = "DELETE FROM processed_commands WHERE expires_at_ms <= ?";
-export const TRIM_PROCESSED_COMMANDS = `DELETE FROM processed_commands WHERE message_id IN (
-  SELECT message_id FROM processed_commands ORDER BY created_at_ms DESC, message_id DESC LIMIT -1 OFFSET ?
+export const TRIM_PROCESSED_COMMANDS = `DELETE FROM processed_commands WHERE rowid IN (
+  SELECT rowid FROM processed_commands ORDER BY created_at_ms DESC, message_id DESC, instance LIMIT -1 OFFSET ?
 )`;
 export const DELETE_SESSION_COMMANDS = "DELETE FROM processed_commands WHERE session_id = ?";
 
 export const INSERT_SCHEDULED_ALERT = `INSERT INTO scheduled_alerts (
-  alert_id, session_id, leg_index, trigger_at_ms, state, updated_at_ms
-) VALUES (?, ?, ?, ?, 'scheduled', ?)`;
+  alert_id, session_id, leg_index, trigger_at_ms, state, updated_at_ms, instance
+) VALUES (?, ?, ?, ?, 'scheduled', ?, (SELECT origin FROM selected_instance))`;
 
 export const SELECT_SCHEDULED_ALERTS =
   "SELECT * FROM scheduled_alerts WHERE session_id = ? ORDER BY trigger_at_ms ASC, alert_id ASC";
