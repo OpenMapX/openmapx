@@ -118,14 +118,25 @@ describe("check-legal-updated merge handling", () => {
 describe("legal-date enforcement in CI", () => {
   it.each([
     {
-      name: "rejects changed legal content with unchanged dates",
-      change: true,
+      name: "accepts a second change on the same local calendar day",
+      changedAt: "2026-08-08T23:30:00-07:00",
+      bump: false,
+      status: 0,
+    },
+    {
+      name: "rejects changed legal content with an older date",
+      changedAt: "2026-08-09T00:30:00-07:00",
       bump: false,
       status: 1,
     },
-    { name: "accepts unchanged legal content", change: false, bump: false, status: 0 },
-    { name: "accepts a matching date update", change: true, bump: true, status: 0 },
-  ])("$name with an empty Git index", ({ change, bump, status }) => {
+    { name: "accepts unchanged legal content", changedAt: null, bump: false, status: 0 },
+    {
+      name: "accepts a matching date update",
+      changedAt: "2026-08-10T12:00:00-07:00",
+      bump: true,
+      status: 0,
+    },
+  ])("$name with an empty Git index", ({ changedAt, bump, status }) => {
     const fixture = mkdtempSync(join(tmpdir(), "openmapx-legal-ci-"));
     const scriptsDir = join(fixture, "scripts");
     mkdirSync(scriptsDir, { recursive: true });
@@ -133,6 +144,8 @@ describe("legal-date enforcement in CI", () => {
       join(SOURCE_ROOT, "scripts/check-legal-updated.ts"),
       join(scriptsDir, "check-legal-updated.ts"),
     );
+    const authoredAt = "2026-08-08T10:00:00-07:00";
+    let committedAt = authoredAt;
     const git = (...args: string[]) =>
       execFileSync(
         "git",
@@ -145,7 +158,11 @@ describe("legal-date enforcement in CI", () => {
           "user.name=Test",
           ...args,
         ],
-        { cwd: fixture, encoding: "utf8" },
+        {
+          cwd: fixture,
+          encoding: "utf8",
+          env: { ...process.env, GIT_AUTHOR_DATE: authoredAt, GIT_COMMITTER_DATE: committedAt },
+        },
       );
     try {
       git("init", "-q");
@@ -157,7 +174,7 @@ describe("legal-date enforcement in CI", () => {
       git("add", ".");
       git("commit", "-qm", "base");
       const base = git("rev-parse", "HEAD").trim();
-      if (change) {
+      if (changedAt) {
         const dir = join(fixture, "apps/web/src/app/(legal)/privacy");
         privacy(
           bump ? "August 9, 2026" : "August 8, 2026",
@@ -169,7 +186,13 @@ describe("legal-date enforcement in CI", () => {
           writeFileSync(path, `${readFileSync(path, "utf8")}New disclosure.\n`);
         }
         git("add", ".");
+        committedAt = changedAt;
         git("commit", "-qm", "legal change");
+        // A later synthetic CI merge inherits the legal file unchanged.
+        const topic = git("rev-parse", "HEAD").trim();
+        git("checkout", "-qb", "ci", base);
+        committedAt = "2026-08-11T12:00:00Z";
+        git("merge", "--no-ff", "-qm", "synthetic PR merge", topic);
       }
       expect(git("diff", "--cached")).toBe("");
       const run = (comparison: string) =>
