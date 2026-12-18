@@ -9,8 +9,8 @@ import { z } from "zod";
  * deliberate: a corrupted or tampered manifest must fail loudly at startup
  * rather than silently produce an app pointed somewhere else.
  *
- * There is no setter. Nothing in the app — not a deep link, not a bridge
- * message, not a preference — can change these values at runtime.
+ * These defaults stay immutable. The native server list derives a separate
+ * configuration for each selected origin.
  */
 const runtimeConfigSchema = z
   .object({

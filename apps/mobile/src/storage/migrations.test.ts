@@ -24,20 +24,23 @@ describe("migrateSessionSchema", () => {
     );
   });
 
-  it("starts the history with one baseline", () => {
-    expect(SESSION_MIGRATIONS.map((migration) => migration.version)).toEqual([1]);
+  it("appends instance support to the original baseline", () => {
+    expect(SESSION_MIGRATIONS.map((migration) => migration.version)).toEqual([1, 2]);
   });
 
   it("creates exactly the tables the release uses from an empty database", async () => {
     const database = openTestDatabase();
     const applied = await migrateSessionSchema(database, 1_000);
 
-    expect(applied).toEqual([1]);
+    expect(applied).toEqual([1, 2]);
     expect(
       await database.getAllAsync(
         "SELECT version, applied_at_ms FROM schema_migrations ORDER BY version",
       ),
-    ).toEqual([{ version: 1, applied_at_ms: 1_000 }]);
+    ).toEqual([
+      { version: 1, applied_at_ms: 1_000 },
+      { version: 2, applied_at_ms: 1_000 },
+    ]);
     const tables = await database.getAllAsync<{ name: string }>(
       "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
     );
@@ -142,4 +145,61 @@ describe("migrateSessionSchema", () => {
     ]);
     await database.closeAsync();
   });
+});
+
+async function seedVersionOne(db: Database) {
+  const [baseline] = SESSION_MIGRATIONS;
+  if (!baseline) throw new Error("Missing baseline");
+  for (const statement of baseline.statements) await db.execAsync(statement);
+  await db.execAsync(`
+      CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, applied_at_ms INTEGER NOT NULL);
+      INSERT INTO schema_migrations VALUES(1,10);
+      INSERT INTO processed_commands VALUES('m','s','{}',10,20);
+      INSERT INTO active_navigation VALUES(1,'s',1,'ground','active',1,1,20,'{}');
+      INSERT INTO scheduled_alerts VALUES('a','s',0,10,'scheduled',10);
+    `);
+}
+
+it("rolls back the v2 command table replacement if recording the migration fails", async () => {
+  const db = openTestDatabase();
+  try {
+    await seedVersionOne(db);
+    await db.execAsync(`CREATE TRIGGER fail_v2 BEFORE INSERT ON schema_migrations
+        WHEN NEW.version = 2 BEGIN SELECT RAISE(ABORT, 'ledger full'); END;`);
+    const before = await schemaSnapshot(db);
+    const rows = async () =>
+      Promise.all(
+        ["processed_commands", "active_navigation", "scheduled_alerts", "schema_migrations"].map(
+          (table) => db.getAllAsync(`SELECT * FROM ${table}`),
+        ),
+      );
+    const original = await rows();
+    await expect(migrateSessionSchema(db, 15)).rejects.toThrow("ledger full");
+    expect(await schemaSnapshot(db)).toBe(before);
+    expect(await rows()).toEqual(original);
+    await db.execAsync("DROP TRIGGER fail_v2");
+    expect(await migrateSessionSchema(db, 16)).toEqual([2]);
+  } finally {
+    await db.closeAsync();
+  }
+});
+
+it("upgrades v1 in place and assigns existing commands, trips and alerts to the build default", async () => {
+  const db = openTestDatabase();
+  try {
+    await seedVersionOne(db);
+    const instance = "https://custom.example";
+    expect(await migrateSessionSchema(db, 15, instance)).toEqual([2]);
+    expect(await db.getFirstAsync("SELECT instance, message_id FROM processed_commands")).toEqual({
+      instance,
+      message_id: "m",
+    });
+    expect(await db.getFirstAsync("SELECT instance FROM active_navigation")).toEqual({ instance });
+    expect(await db.getFirstAsync("SELECT instance FROM scheduled_alerts")).toEqual({ instance });
+    expect(await db.getFirstAsync("SELECT origin FROM selected_instance")).toEqual({
+      origin: instance,
+    });
+  } finally {
+    await db.closeAsync();
+  }
 });

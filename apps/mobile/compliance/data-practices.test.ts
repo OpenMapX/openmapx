@@ -64,6 +64,7 @@ const byId = new Map(practices.map((practice) => [practice.id, practice]));
 /** Every behaviour a reviewer would look for. A missing row is a missing answer. */
 const REQUIRED_PRACTICES = [
   "voice-search-audio",
+  "car-search-proximity",
   "precise-location-active-navigation",
   "background-location-active-navigation",
   "route-request-coordinates",
@@ -199,13 +200,14 @@ describe("the location story specifically", () => {
     }
   });
 
-  it("lists location disclosures for map requests, routing and explicitly saved trips", () => {
+  it("lists location disclosures for search, map requests, routing and explicitly saved trips", () => {
     const sending = practices.filter(
       (practice) => practice.leavesDevice && practice.appleLabel.category.includes("Location"),
     );
 
     // Every location transmission is a user-initiated request, not a stream.
     expect(sending.map((practice) => practice.id).sort()).toEqual([
+      "car-search-proximity",
       "map-and-media-providers",
       "reroute-coordinates",
       "route-request-coordinates",

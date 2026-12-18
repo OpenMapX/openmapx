@@ -13,6 +13,11 @@ let confirmed: { instance: string; value: CarDestinations } | null = null;
 let generation = 0;
 let destinationWrites = Promise.resolve();
 
+export function forgetCarDestinations() {
+  generation++;
+  confirmed = null;
+}
+
 export function readCarDestinations(instance: string): CarDestinations | null {
   return confirmed?.instance === instance ? confirmed.value : null;
 }
@@ -30,8 +35,7 @@ export async function receiveCarDestinations(
     readCarDestinations(instance)?.account !== value.account ||
     (!preserveSaved && !value.saved.length && !value.recent.length);
   if (revoke) {
-    generation++;
-    confirmed = null;
+    forgetCarDestinations();
   }
   if (!car) throw new Error("Android Auto unavailable");
 

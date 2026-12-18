@@ -1,6 +1,8 @@
 import { act, renderHook } from "@testing-library/react-native";
 import { Linking } from "react-native";
-import { useIncomingLinks } from "./useIncomingLinks";
+import { resetLaunchClaimForTests, useIncomingLinks } from "./useIncomingLinks";
+
+beforeEach(resetLaunchClaimForTests);
 
 afterEach(() => {
   jest.restoreAllMocks();

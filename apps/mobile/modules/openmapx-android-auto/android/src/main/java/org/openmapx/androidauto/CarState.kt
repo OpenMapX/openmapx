@@ -33,6 +33,20 @@ object CarState {
     result = JSONObject()
   }
 
+  fun changeOrigin(next: String) {
+    if (origin != next) {
+      // The phone may have published places before the first car connection.
+      // Refill from the selected instance, retaining a cold-start stop request.
+      if (origin != null) pending.removeAll { it.startsWith("car:") || it == "stop" }
+      destinations = JSONObject()
+      result = JSONObject()
+      snapshot = null
+      projection = null
+      preview = JSONObject().put("v", 1).put("type", "car-preview").put("routes", org.json.JSONArray())
+    }
+    origin = next
+  }
+
   fun command(command: String) {
     if (pending.add(command)) listener?.invoke(command)
   }

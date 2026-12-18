@@ -160,6 +160,7 @@ export function createShellRuntime(options: ShellRuntimeOptions): ShellRuntime {
   });
   if (!config.feasibilityMode) {
     navigation = createForegroundNavigation({
+      webOrigin: config.webOrigin,
       apiOrigin: config.apiOrigin,
       locale,
       send: (type, payload, sendOptions) => shell.bridge.send(type, payload, sendOptions),

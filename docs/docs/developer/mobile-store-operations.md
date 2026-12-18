@@ -25,6 +25,8 @@ Use this runbook after the account holder confirms enrollment, legal identity an
 
 ## Verified links
 
+Check the default host in `OPENMAPX_MOBILE_WEB_ORIGIN` before signing. It defaults to `https://openmapx.com`. The app’s iOS associated domains and Android verified callback filter apply to that host. Adding a server in [Servers](./mobile-architecture.md#instances) does not change these associations. Test email, password and TOTP on added servers. For store review, disclose that searches, routes and location can reach the server the user chooses and its configured providers. Verify the default and an added HTTPS server with a publicly trusted certificate.
+
 The well-known service renders `/.well-known/apple-app-site-association` and `/.well-known/assetlinks.json` when its container starts, from four service settings. Nothing is committed with real or placeholder identities: with no setting, both files are valid and claim no app, so no link opens an app and the in-app system-browser sign-in cannot complete.
 
 | Setting                      | Value                                                                    |

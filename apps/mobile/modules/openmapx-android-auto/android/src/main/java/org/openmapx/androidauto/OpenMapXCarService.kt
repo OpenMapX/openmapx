@@ -63,12 +63,7 @@ class OpenMapXCarService : CarAppService() {
       override fun onCreateScreen(intent: Intent): Screen {
         // HeadlessJsTaskService uses the application's one ReactHost, including when no Activity
         // exists.
-        val info =
-          carContext.packageManager.getApplicationInfo(
-            carContext.packageName,
-            android.content.pm.PackageManager.GET_META_DATA,
-          )
-        CarState.origin = info.metaData.getString("org.openmapx.androidauto.WEB_ORIGIN")
+        // A cold start waits for the selected origin from SQLite before loading the car map.
         CarState.beginSession()
         CarState.connected = true
         carContext.startService(Intent(carContext, CarRuntimeService::class.java))
@@ -116,7 +111,12 @@ class NavigationScreen(context: CarContext) : Screen(context), DefaultLifecycleO
     }
   private val manager = context.getCarService(NavigationManager::class.java)
   private val positions = CarPositionFeed(context) { surface.position(it) }
+  private var screenOrigin = CarState.origin
   private val observer: () -> Unit = {
+    if (screenOrigin != null && screenOrigin != CarState.origin) {
+      carContext.getCarService(ScreenManager::class.java).popToRoot()
+    }
+    screenOrigin = CarState.origin
     updateNavigation()
     updatePositions()
     invalidate()

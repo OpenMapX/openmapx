@@ -34,6 +34,7 @@ export interface CoordinatorComposition {
 }
 
 export interface CoordinatorOverrides {
+  instance: string;
   bridge: BridgePort;
   permissions: PermissionPort;
   driver: DriverPort;
@@ -97,6 +98,7 @@ export async function createCoordinator(
     overrides.openStorage,
   );
   const deps: CoordinatorDeps = {
+    instance: overrides.instance,
     repository,
     processors,
     effects: new EffectRunner(overrides.ports),

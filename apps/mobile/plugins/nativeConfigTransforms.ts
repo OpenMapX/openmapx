@@ -118,16 +118,11 @@ export function applyUrlSchemes(plist: InfoPlistLike, scheme: string): InfoPlist
   };
 }
 
-/**
- * WebKit App-Bound Domains. Exactly the compiled web host — no wildcard, no
- * subdomain, no second entry — so the product WebView cannot be navigated to
- * another origin even if a page tries.
- */
-export function applyAppBoundDomains(
-  plist: InfoPlistLike,
-  input: NativeConfigInput,
-): InfoPlistLike {
-  return { ...plist, WKAppBoundDomains: [input.webHost] };
+/** Static App-Bound Domains would disable the bridge on added servers. */
+export function removeAppBoundDomains(plist: InfoPlistLike): InfoPlistLike {
+  const result = { ...plist };
+  delete result.WKAppBoundDomains;
+  return result;
 }
 
 /**

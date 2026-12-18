@@ -14,8 +14,8 @@ import {
  * `onRecomposed`. The fresh bridge has no channel to the page that is already
  * loaded, so the caller reloads the page.
  *
- * The options are read once: the compiled configuration and the device locale
- * do not change while the process runs, and the callbacks read live state
+ * The options are read once: the selected configuration and the device locale
+ * do not change during a shell mount, and the callbacks read live state
  * through refs.
  */
 export function useShellRuntime(

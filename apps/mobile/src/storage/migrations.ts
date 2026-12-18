@@ -1,19 +1,25 @@
+import { OFFICIAL_ORIGIN } from "../../config/mobileConfig";
 import type { Database } from "./database";
 import {
+  ADD_INSTANCE_COLUMNS,
   CREATE_ACTIVE_NAVIGATION,
   CREATE_ACTIVE_NAVIGATION_INDEX,
   CREATE_CAR_DESTINATIONS,
   CREATE_DIAGNOSTIC_EVENTS,
   CREATE_DIAGNOSTIC_EVENTS_INDEX,
+  CREATE_INSTANCES,
   CREATE_PROCESSED_COMMANDS,
   CREATE_PROCESSED_COMMANDS_INDEX,
   CREATE_QUARANTINED_SESSIONS,
   CREATE_SCHEDULED_ALERTS,
   CREATE_SCHEDULED_ALERTS_INDEX,
   CREATE_SCHEMA_MIGRATIONS,
+  CREATE_SELECTION,
   CREATE_TERMINAL_ACK,
   INSERT_APPLIED_MIGRATION,
   SELECT_APPLIED_MIGRATIONS,
+  SELECT_INSTANCE,
+  USE_INSTANCE,
 } from "./sql";
 
 /**
@@ -46,6 +52,7 @@ export const SESSION_MIGRATIONS: readonly Migration[] = [
       CREATE_CAR_DESTINATIONS,
     ],
   },
+  { version: 2, statements: [CREATE_INSTANCES, CREATE_SELECTION] },
 ];
 
 export const LATEST_SCHEMA_VERSION = Math.max(
@@ -65,6 +72,7 @@ export const LATEST_SCHEMA_VERSION = Math.max(
 export async function migrateSessionSchema(
   database: Database,
   nowMs: number = Date.now(),
+  defaultOrigin = OFFICIAL_ORIGIN,
 ): Promise<number[]> {
   await database.execAsync(CREATE_SCHEMA_MIGRATIONS);
   const applied = new Set(
@@ -79,6 +87,13 @@ export async function migrateSessionSchema(
     if (applied.has(migration.version)) continue;
     await database.withExclusiveTransactionAsync(async (tx) => {
       for (const statement of migration.statements) await tx.execAsync(statement);
+      if (migration.version === 2) {
+        // Every pre-selector row belongs to this build's default web origin.
+        await tx.runAsync(USE_INSTANCE, [defaultOrigin, new URL(defaultOrigin).host, nowMs, nowMs]);
+        await tx.runAsync(SELECT_INSTANCE, [defaultOrigin]);
+        await tx.execAsync(ADD_INSTANCE_COLUMNS);
+        await tx.execAsync(CREATE_PROCESSED_COMMANDS_INDEX);
+      }
       await tx.runAsync(INSERT_APPLIED_MIGRATION, [migration.version, nowMs]);
     });
     performed.push(migration.version);

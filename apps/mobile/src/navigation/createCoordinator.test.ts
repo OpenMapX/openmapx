@@ -44,6 +44,7 @@ function overrides(sent: Array<{ type: NativeToWebMessage["type"]; forMessageId?
   };
 
   return {
+    instance: "https://openmapx.test",
     bridge: {
       send: (
         type: NativeToWebMessage["type"],

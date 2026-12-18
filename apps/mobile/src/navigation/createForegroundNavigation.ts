@@ -58,6 +58,7 @@ import { TransitRefreshService } from "./transit/TransitRefreshService";
  */
 
 export interface ForegroundNavigationOptions {
+  webOrigin: string;
   apiOrigin: string;
   locale: MobileLocale;
   /** Sends a message to the page; reports whether it was sent or queued. */
@@ -198,11 +199,13 @@ const NO_PERMISSION_SCREENS: PermissionUi = {
  * app's composition would.
  */
 export function createInvisibleNavigation(options: {
+  webOrigin: string;
   apiOrigin: string;
   locale: MobileLocale;
   device?: Partial<ForegroundDevice>;
 }): Promise<ForegroundNavigation> {
   return createForegroundNavigation({
+    webOrigin: options.webOrigin,
     apiOrigin: options.apiOrigin,
     locale: options.locale,
     send: () => "dropped",
@@ -339,6 +342,7 @@ export async function createForegroundNavigation(
   });
 
   const composition = await createCoordinator({
+    instance: options.webOrigin,
     openStorage: () => device.openStorage(),
     clock: now,
     connectivity,

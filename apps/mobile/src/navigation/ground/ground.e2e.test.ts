@@ -128,6 +128,7 @@ function buildHarness(
 
   let remote: RemoteWork;
   const deps: CoordinatorDeps = {
+    instance: "https://openmapx.test",
     repository,
     processors,
     effects: new EffectRunner({

@@ -10,10 +10,8 @@ configured providers have completed runtime and privacy review. Confirm the
 answers against the current console questions on the day of submission. This
 worksheet records no completed store review or proof of compliance.
 
-`apps/mobile/src/App.tsx` creates the shell bridge without native navigation
-or system-auth dispatch. Ground/transit guidance, background location, local
-notifications and speech are reported unavailable. Component behavior below
-describes intended native practices, not working installed-shell features.
+Check the default host and an added host. Searches, routes, account details and location can reach the server you choose and its configured providers. Verify each deployment’s disclosures, retention and background navigation behavior on the candidate build.
+
 See [Mobile architecture](../../../docs/docs/developer/mobile-architecture.md).
 
 ## Does this app collect data?
@@ -69,6 +67,8 @@ that condition. Review server rows, logs, backups and partner retention.
 The following retained registry values are unresolved proposals. No real-time
 exemption has been approved here, including for distributor operational data.
 
+- Network metadata including IP address and mobile protocol version: Draft request-processing exemption pending review of the chosen server’s access logs and retention.
+- Android Auto search query and approximate location when available (coordinates rounded to two decimal places): Android Auto search is unavailable on iOS. Review searches made in the web view separately.
 - A single-use callback code and a per-attempt PKCE verifier: UNRESOLVED proposal, not an approved exemption. The verifier is transmitted to the API and the server row is account-linked. An opaque code and short redemption lifetime do not establish Apple real-time-only retention or Google ephemeral handling.
 - Install, crash and delivery data collected by Apple and Google: Pending review of distributor handling, developer access and the exact binary SDK inventory. The retained not-collected values do not establish a real-time-processing exemption or prove that the operator receives no store diagnostics.
 

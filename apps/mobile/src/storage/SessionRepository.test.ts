@@ -18,6 +18,7 @@ jest.mock("@openmapx/core/navigation", () => {
 });
 const parseSpy = jest.mocked(parseMobileSession);
 
+const INSTANCE = "https://openmapx.test";
 const NOW = 1_700_000_100_000;
 const databases: Database[] = [];
 afterEach(async () => {
@@ -287,29 +288,37 @@ describe("SessionRepository", () => {
     it("does not overwrite a remembered response on replay", async () => {
       const { database, repository } = await freshRepository();
       const response = { type: "native.ack", status: "accepted", revision: 2 };
-      await repository.rememberCommand("m1", "session-1", response, NOW);
-      expect(await repository.lookupCommand("m1", NOW + 1000)).toEqual(response);
-      await repository.rememberCommand("m1", "session-1", { first: false }, NOW + 10);
+      await repository.rememberCommand(INSTANCE, "m1", "session-1", response, NOW);
+      expect(await repository.lookupCommand(INSTANCE, "m1", NOW + 1000)).toEqual(response);
+      await repository.rememberCommand(INSTANCE, "m1", "session-1", { first: false }, NOW + 10);
 
-      expect(await repository.lookupCommand("m1", NOW + 20)).toEqual(response);
-      expect(await repository.lookupCommand("m1", NOW + 86_400_000)).toBeNull();
+      expect(await repository.lookupCommand(INSTANCE, "m1", NOW + 20)).toEqual(response);
+      expect(await repository.lookupCommand(INSTANCE, "m1", NOW + 86_400_000)).toBeNull();
     });
 
     it("evicts expired rows and caps the table by count", async () => {
       const { database, repository } = await freshRepository();
-      await repository.rememberCommand("old", "session-1", {}, NOW - 86_400_000 * 2);
+      await repository.rememberCommand(INSTANCE, "old", "session-1", {}, NOW - 86_400_000 * 2);
       for (let index = 0; index < MAX_PROCESSED_COMMANDS + 5; index += 1) {
-        await repository.rememberCommand(`m${index}`, "session-1", { index }, NOW + index);
+        await repository.rememberCommand(
+          INSTANCE,
+          `m${index}`,
+          "session-1",
+          { index },
+          NOW + index,
+        );
       }
 
       const count = await database.getFirstAsync<{ n: number }>(
         "SELECT COUNT(*) AS n FROM processed_commands",
       );
       expect(count?.n).toBe(MAX_PROCESSED_COMMANDS);
-      expect(await repository.lookupCommand("old", NOW)).toBeNull();
+      expect(await repository.lookupCommand(INSTANCE, "old", NOW)).toBeNull();
       // The oldest survivors are evicted before the newest.
-      expect(await repository.lookupCommand("m0", NOW + 10_000)).toBeNull();
-      expect(await repository.lookupCommand(`m${MAX_PROCESSED_COMMANDS + 4}`, NOW)).toEqual({
+      expect(await repository.lookupCommand(INSTANCE, "m0", NOW + 10_000)).toBeNull();
+      expect(
+        await repository.lookupCommand(INSTANCE, `m${MAX_PROCESSED_COMMANDS + 4}`, NOW),
+      ).toEqual({
         index: MAX_PROCESSED_COMMANDS + 4,
       });
     });
@@ -380,7 +389,7 @@ describe("SessionRepository", () => {
         [{ alertId: "a1", legIndex: 0, triggerAtMs: NOW }],
         NOW,
       );
-      await repository.rememberCommand("m1", "session-1", { ok: true }, NOW);
+      await repository.rememberCommand(INSTANCE, "m1", "session-1", { ok: true }, NOW);
 
       const { ack, effects } = await repository.terminate("session-1", "arrived", NOW);
 
@@ -400,7 +409,7 @@ describe("SessionRepository", () => {
       ]);
       expect(await repository.loadActive(NOW)).toBeNull();
       expect(await repository.listScheduledAlerts("session-1")).toEqual([]);
-      expect(await repository.lookupCommand("m1", NOW)).toBeNull();
+      expect(await repository.lookupCommand(INSTANCE, "m1", NOW)).toBeNull();
     });
 
     it("is idempotent and ignores an unknown session", async () => {

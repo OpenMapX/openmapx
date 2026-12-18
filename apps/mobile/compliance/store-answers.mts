@@ -81,6 +81,8 @@ const REQUIRED_COVERAGE: { subject: string; practiceId: string }[] = [
     practiceId: "background-location-active-navigation",
   },
   { subject: "Android POST_NOTIFICATIONS", practiceId: "local-alerts" },
+  { subject: "GET /health", practiceId: "server-check" },
+  { subject: "GET /api/integrations/geocoding/geocode", practiceId: "car-search-proximity" },
   { subject: "GET /api/integrations/routing/directions", practiceId: "route-request-coordinates" },
   { subject: "GET /api/integrations/transit/plan", practiceId: "transit-plan-and-refresh" },
   { subject: "POST /api/mobile-auth/exchange", practiceId: "system-auth-handoff" },
@@ -165,10 +167,8 @@ configured providers have completed runtime and privacy review. Confirm the
 answers against the current console questions on the day of submission. This
 worksheet records no completed store review or proof of compliance.
 
-\`apps/mobile/src/App.tsx\` creates the shell bridge without native navigation
-or system-auth dispatch. Ground/transit guidance, background location, local
-notifications and speech are reported unavailable. Component behavior below
-describes intended native practices, not working installed-shell features.
+Check the default host and an added host. Searches, routes, account details and location can reach the server you choose and its configured providers. Verify each deployment’s disclosures, retention and background navigation behavior on the candidate build.
+
 See [Mobile architecture](../../../docs/docs/developer/mobile-architecture.md).
 
 ## Does this app collect data?
@@ -255,10 +255,8 @@ providers have completed runtime and privacy review. Confirm each answer against
 the current console form on the day of submission. This worksheet records no
 completed store review or proof of compliance.
 
-\`apps/mobile/src/App.tsx\` does not compose native navigation or system-auth
-dispatch. Installed ground/transit guidance, background location, local alerts
-and speech are unavailable. Native component descriptions are intended practices
-requiring composition and device qualification.
+Check the default host and an added host. Searches, routes, account details and location can reach the server you choose and its configured providers. Verify each deployment’s disclosures, retention and background navigation behavior on the candidate build.
+
 See [Mobile architecture](../../../docs/docs/developer/mobile-architecture.md).
 
 ## Collected and shared
@@ -324,7 +322,7 @@ and current Play Console questions to resolve these proposals before submission.
 The native components are intended to use background location only during an
 active navigation session the user started. Qualify disclosure, permission denial,
 foreground-only behavior, locked-screen guidance and stop/revocation handling in
-the composed candidate. The current installed shell cannot demonstrate this flow.
+the composed candidate.
 `;
 }
 
@@ -339,10 +337,7 @@ submission-ready declaration, evidence of a store review or proof of compliance.
 Review the exact binary, served web/API builds, runtime data flows and privacy
 practices, then confirm the current console requirements before submission.
 
-\`apps/mobile/src/App.tsx\` does not compose the native navigation/permission/effect
-ports or system-auth dispatch. The shell reports background navigation, local
-notifications and speech unavailable. Existing components and tests do not
-establish installed locked-screen or foreground-only guidance.
+The phone processes route progress locally. Requests for a replacement route can send a location to the server you choose. Separately, Android Auto search sends the query and, when available, approximate location to that server for nearby results. Verify locked-screen and foreground-only guidance with the default server and with an added server.
 
 Check consistent, accurate descriptions in the OS purpose strings, in-app
 disclosure, privacy policy, store description, console declaration and reviewer

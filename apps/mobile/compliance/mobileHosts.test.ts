@@ -6,10 +6,8 @@ import { describe, expect, it } from "vitest";
 /**
  * Which hosts the installed app can reach.
  *
- * The answer is meant to be "the compiled origin, and nothing else". Every
- * network request the product makes goes through the web UI inside the WebView,
- * which is limited to that origin by both the navigation allowlist and WebKit's
- * App-Bound Domains. The native side itself talks to nobody.
+ * Native requests use the server you choose. This scan covers hard-coded
+ * hosts, not the user-entered address or providers the web page contacts.
  *
  * This scans the committed native source for anything that looks like an
  * absolute URL. A new hard-coded endpoint — an analytics beacon, a crash
@@ -91,6 +89,22 @@ function hostsIn(source: string): string[] {
 const files = [...sourceFiles(mobileSrc), ...sourceFiles(mobileConfig)];
 
 describe("the installed app's reachable hosts", () => {
+  it("discloses the server check and the recipient of native route requests", () => {
+    const { practices } = JSON.parse(
+      readFileSync(resolve(import.meta.dirname, "data-practices.json"), "utf8"),
+    ) as { practices: Array<{ id: string; recipient?: string; endpoint?: string }> };
+    for (const id of [
+      "server-check",
+      "car-search-proximity",
+      "route-request-coordinates",
+      "reroute-coordinates",
+      "transit-plan-and-refresh",
+    ]) {
+      expect(practices.find((row) => row.id === id)?.recipient).toContain("the server you choose");
+    }
+    expect(practices.find((row) => row.id === "server-check")?.endpoint).toBe("GET /health");
+  });
+
   it("names no undeclared host in native source or configuration", () => {
     expect(files).toContain(join(mobileSrc, "App.tsx"));
     for (const file of files) {

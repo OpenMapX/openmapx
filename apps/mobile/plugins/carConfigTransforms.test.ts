@@ -6,8 +6,9 @@ describe("car host configuration", () => {
     const source = {
       manifest: { $: {}, application: [{ $: {}, service: [{ $: { "android:name": "other" } }] }] },
     };
-    const once = applyCarConfig(source, "https://openmapx.com");
-    expect(applyCarConfig(once, "https://openmapx.com")).toEqual(once);
+    const once = applyCarConfig(source);
+    expect(applyCarConfig(once)).toEqual(once);
+    expect(JSON.stringify(once)).not.toContain("WEB_ORIGIN");
     expect(once.manifest["uses-permission"]?.map((p) => p.$["android:name"])).toEqual(
       CAR_PERMISSIONS,
     );

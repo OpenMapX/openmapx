@@ -164,13 +164,8 @@ function checkIos(
     fail("Podfile deployment target disagrees with the configured minimum iOS version");
   }
 
-  const appBound = asStringArray(infoPlist.WKAppBoundDomains);
-  if (!appBound) fail("WKAppBoundDomains is missing or not a string array");
-  else if (appBound.length !== 1 || appBound[0] !== expected.webHost) {
-    fail(`WKAppBoundDomains must be exactly [${expected.webHost}], found [${appBound.join(", ")}]`);
-  } else if (appBound.some((domain) => domain.includes("*"))) {
-    fail("WKAppBoundDomains must not contain a wildcard");
-  }
+  if ("WKAppBoundDomains" in infoPlist)
+    fail("WKAppBoundDomains would disable the bridge on added servers");
 
   const backgroundModes = asStringArray(infoPlist.UIBackgroundModes) ?? [];
   if (backgroundModes.length !== 1 || backgroundModes[0] !== "location") {
@@ -499,8 +494,7 @@ export function summarizeGeneratedNativeSurface(
     release: expected.release,
     iosDeploymentTarget: expected.iosDeploymentTarget,
     iosBackgroundModes: backgroundModes.join(","),
-    iosAppBoundDomainsExact:
-      (asStringArray(generated.infoPlist.WKAppBoundDomains) ?? []).join(",") === expected.webHost,
+    iosAppBoundDomainsAbsent: !("WKAppBoundDomains" in generated.infoPlist),
     iosAssociatedDomains: Boolean(entitlementHasAssociatedDomains(generated.entitlements)),
     iosPushEntitlement: FORBIDDEN_IOS_ENTITLEMENTS.some((key) => key in generated.entitlements),
     androidLocationForegroundServiceType: generated.locationServiceForegroundType ?? "(none)",

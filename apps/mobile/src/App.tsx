@@ -7,15 +7,28 @@ import {
   useRef,
   useState,
 } from "react";
-import { Alert, Linking, Platform, StatusBar, StyleSheet, View } from "react-native";
+import {
+  Alert,
+  Linking,
+  Platform,
+  Pressable,
+  StatusBar,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { WebView } from "react-native-webview";
 import { buildChannelBootstrapScript } from "./bridge/outboundScript";
+import { carInstanceChanged } from "./car/carRuntime";
 import { getRuntimeConfig, type MobileRuntimeConfig } from "./config/runtimeConfig";
 import { useConnectivity } from "./connectivity/useConnectivity";
+import { instanceConfig, selectedConfig, selectInstance } from "./instances/instances";
+import { ServerPicker } from "./instances/ServerPicker";
 import { useAppVisibility } from "./lifecycle/useAppLifecycle";
 import { buildWebVisibilityScript } from "./lifecycle/webVisibility";
 import type { DeepLinkIntent } from "./links/deepLinkIntent";
 import { useIncomingLinks } from "./links/useIncomingLinks";
+import { getSharedCoordinatorCore } from "./navigation/createCoordinator";
 import { surfaceCopy } from "./navigation/surfaces/surfaceModel";
 import { PermissionPrompts } from "./permissions/PermissionPrompts";
 import { FeasibilityOverlay } from "./shell/FeasibilityOverlay";
@@ -24,17 +37,11 @@ import { NativeRecoveryOverlay } from "./shell/NativeRecoveryOverlay";
 import { type NativePalette, useNativePalette } from "./shell/nativeTheme";
 import { classifyNavigation } from "./shell/originPolicy";
 import type { ShellAction } from "./shell/ShellState";
-import { deviceMobileLocale } from "./shell/shellCopy";
+import { deviceMobileLocale, shellCopy } from "./shell/shellCopy";
 import { INITIAL_SHELL, shellReducer } from "./shell/shellReducer";
 import { useHardwareBack } from "./shell/useHardwareBack";
 import { useShellRuntime } from "./shell/useShellRuntime";
-
-/**
- * The entire visible product is the web UI inside one WebView pointed at the
- * origin compiled into this binary. Native UI exists only for the states the
- * WebView cannot render itself: the first load, a failed load, a session that
- * outlived its process, and a fatally misconfigured build.
- */
+import { getDatabase } from "./storage/database";
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
@@ -56,7 +63,49 @@ function ShellStatusBar({ palette }: { palette: NativePalette }): ReactElement {
   );
 }
 
-function ProductShell({ config }: { config: MobileRuntimeConfig }): ReactElement {
+function ProductShell({
+  config,
+  onSelected,
+}: {
+  config: MobileRuntimeConfig;
+  onSelected(config: MobileRuntimeConfig): void;
+}): ReactElement {
+  const switching = useRef(false);
+  async function select(origin: string) {
+    if (switching.current) throw new Error("Selection in progress");
+    const next = instanceConfig(getRuntimeConfig(), origin);
+    switching.current = true;
+    try {
+      // Wait behind already accepted phone and car commands. Check the durable
+      // row and commit selection together, before another start can run.
+      // A start may be waiting for a permission screen below this modal.
+      // Refuse immediately in that case, then recheck in the transaction.
+      if (await (await navigation)?.activeSession()) {
+        switching.current = false;
+        return "activeTrip" as const;
+      }
+      const { executor } = await getSharedCoordinatorCore();
+      return await executor.run(async () => {
+        // A postponed share is still readable through the next page's bridge.
+        // Fail closed on a listing error, even if the inbox is temporarily unavailable.
+        const items = await intakePort.list().catch(() => null);
+        if (!items || items.length > 0) {
+          switching.current = false;
+          return items ? ("pendingIntake" as const) : ("intakeUnavailable" as const);
+        }
+        const result = await selectInstance(await getDatabase(), origin, Date.now());
+        if (result === "selected") {
+          shell.registry.invalidate();
+          carInstanceChanged(origin);
+          onSelected(next);
+        } else switching.current = false;
+        return result;
+      });
+    } catch (error) {
+      switching.current = false;
+      throw error;
+    }
+  }
   const locale = useMemo(() => deviceMobileLocale(), []);
   const palette = useNativePalette();
   const [shellState, dispatchShell] = useReducer(shellReducer, INITIAL_SHELL);
@@ -218,6 +267,7 @@ function ProductShell({ config }: { config: MobileRuntimeConfig }): ReactElement
   }, [visibility, announceIntake]);
   const handleMessage = useCallback(
     (event: { nativeEvent: { url?: string; data?: string } }) => {
+      if (switching.current) return;
       // Rejections are silent by design: an error reply to an unauthenticated
       // sender is itself an oracle, and every rejection path is side-effect free.
       void shell.bridge
@@ -328,73 +378,71 @@ function ProductShell({ config }: { config: MobileRuntimeConfig }): ReactElement
   );
 
   return (
-    <View
-      style={[styles.root, { backgroundColor: palette.background }]}
-      // Observes (never claims) touches on the WebView for the voice gate.
-      onTouchStart={voiceIntent.touched}
-      testID="product-shell"
-    >
+    <View style={[styles.root, { backgroundColor: palette.background }]}>
       <ShellStatusBar palette={palette} />
-      <WebView
-        key={loadAttempt}
-        ref={webViewRef}
-        source={webSource}
-        style={styles.webView}
-        // Exact origin, both as a navigation allowlist and as the WebKit
-        // App-Bound Domain set generated into Info.plist.
-        originWhitelist={[config.webOrigin]}
-        limitsNavigationsToAppBoundDomains
-        mixedContentMode="never"
-        allowFileAccess={false}
-        allowFileAccessFromFileURLs={false}
-        allowUniversalAccessFromFileURLs={false}
-        allowsInlineMediaPlayback={false}
-        // Native voice input owns the microphone; WebView capture remains denied.
-        mediaCapturePermissionGrantType="deny"
-        // Android only: a page that could ask the WebView for geolocation would
-        // be a second location producer racing native's, which keeps working
-        // with the screen off. iOS has no such switch; there WebKit asks the
-        // user when page code calls navigator.geolocation.
-        geolocationEnabled={false}
-        setSupportMultipleWindows={false}
-        javaScriptCanOpenWindowsAutomatically={false}
-        sharedCookiesEnabled
-        thirdPartyCookiesEnabled={false}
-        allowsBackForwardNavigationGestures
-        onShouldStartLoadWithRequest={handleNavigationRequest}
-        // Android's Back button goes back in the page before it leaves the app.
-        onNavigationStateChange={handleNavigationStateChange}
-        onOpenWindow={(event) => {
-          // Popups get the same structural policy as ordinary navigation; they
-          // never open a second in-app browser.
-          handleNavigationRequest({ url: event.nativeEvent.targetUrl });
-        }}
-        // The nonce goes in before any page script runs, and only into the main
-        // frame — an iframe never receives it, so it cannot address the channel.
-        injectedJavaScriptBeforeContentLoaded={buildChannelBootstrapScript(publishedNonce)}
-        injectedJavaScriptBeforeContentLoadedForMainFrameOnly
-        injectedJavaScriptForMainFrameOnly
-        // Only the map zooms; the interface never scales under a pinch or double
-        // tap. WKWebView has no such switch, so the page narrows its own viewport
-        // when it finds the shell descriptor.
-        setBuiltInZoomControls={false}
-        setDisplayZoomControls={false}
-        onMessage={handleMessage}
-        onLoadStart={handleLoadStart}
-        onLoadEnd={handleLoadEnd}
-        onError={handleLoadFailure}
-        onHttpError={handleLoadFailure}
-        // Remote inspection only in development builds; a release WebView stays
-        // closed to debuggers.
-        webviewDebuggingEnabled={__DEV__}
-        testID="product-webview"
-      />
-      {shellState.state.kind === "loading" ? <LoadingOverlay locale={locale} /> : null}
-      <NativeRecoveryOverlay
-        locale={locale}
-        state={shellState.state}
-        onAction={handleShellAction}
-      />
+      {!config.feasibilityMode && <ServerPicker config={config} locale={locale} select={select} />}
+      {/* Touching the server picker must not authorize web voice input. */}
+      <View style={styles.root} onTouchStart={voiceIntent.touched} testID="product-shell">
+        <WebView
+          key={loadAttempt}
+          ref={webViewRef}
+          source={webSource}
+          style={styles.webView}
+          // A wrapper whitelist miss launches Linking before our policy runs.
+          // Route every request to handleNavigationRequest, including custom schemes.
+          originWhitelist={["*"]}
+          mixedContentMode="never"
+          allowFileAccess={false}
+          allowFileAccessFromFileURLs={false}
+          allowUniversalAccessFromFileURLs={false}
+          allowsInlineMediaPlayback={false}
+          // Native voice input owns the microphone; WebView capture remains denied.
+          mediaCapturePermissionGrantType="deny"
+          // Android only: a page that could ask the WebView for geolocation would
+          // be a second location producer racing native's, which keeps working
+          // with the screen off. iOS has no such switch; there WebKit asks the
+          // user when page code calls navigator.geolocation.
+          geolocationEnabled={false}
+          setSupportMultipleWindows={false}
+          javaScriptCanOpenWindowsAutomatically={false}
+          sharedCookiesEnabled
+          thirdPartyCookiesEnabled={false}
+          allowsBackForwardNavigationGestures
+          onShouldStartLoadWithRequest={handleNavigationRequest}
+          // Android's Back button goes back in the page before it leaves the app.
+          onNavigationStateChange={handleNavigationStateChange}
+          onOpenWindow={(event) => {
+            // Popups get the same structural policy as ordinary navigation; they
+            // never open a second in-app browser.
+            handleNavigationRequest({ url: event.nativeEvent.targetUrl });
+          }}
+          // The nonce goes in before any page script runs, and only into the main
+          // frame — an iframe never receives it, so it cannot address the channel.
+          injectedJavaScriptBeforeContentLoaded={buildChannelBootstrapScript(publishedNonce)}
+          injectedJavaScriptBeforeContentLoadedForMainFrameOnly
+          injectedJavaScriptForMainFrameOnly
+          // Only the map zooms; the interface never scales under a pinch or double
+          // tap. WKWebView has no such switch, so the page narrows its own viewport
+          // when it finds the shell descriptor.
+          setBuiltInZoomControls={false}
+          setDisplayZoomControls={false}
+          onMessage={handleMessage}
+          onLoadStart={handleLoadStart}
+          onLoadEnd={handleLoadEnd}
+          onError={handleLoadFailure}
+          onHttpError={handleLoadFailure}
+          // Remote inspection only in development builds; a release WebView stays
+          // closed to debuggers.
+          webviewDebuggingEnabled={__DEV__}
+          testID="product-webview"
+        />
+        {shellState.state.kind === "loading" ? <LoadingOverlay locale={locale} /> : null}
+        <NativeRecoveryOverlay
+          locale={locale}
+          state={shellState.state}
+          onAction={handleShellAction}
+        />
+      </View>
       <PermissionPrompts prompter={prompter} locale={locale} />
       {config.feasibilityMode ? <FeasibilityOverlay /> : null}
     </View>
@@ -406,15 +454,16 @@ export function App(): ReactElement {
   // mean guessing which server to trust.
   const configuration = useMemo(() => {
     try {
-      return { ok: true as const, config: getRuntimeConfig() };
+      getRuntimeConfig();
+      return true;
     } catch {
-      return { ok: false as const };
+      return false;
     }
   }, []);
   const locale = useMemo(() => deviceMobileLocale(), []);
   const palette = useNativePalette();
 
-  if (!configuration.ok) {
+  if (!configuration) {
     return (
       <View style={[styles.root, { backgroundColor: palette.background }]}>
         <ShellStatusBar palette={palette} />
@@ -426,5 +475,50 @@ export function App(): ReactElement {
       </View>
     );
   }
-  return <ProductShell config={configuration.config} />;
+  return <SelectedShell />;
+}
+
+function SelectedShell(): ReactElement {
+  const [selected, setSelected] = useState<MobileRuntimeConfig>();
+  const [failed, setFailed] = useState(false);
+  const locale = deviceMobileLocale();
+  const palette = useNativePalette();
+  useEffect(() => {
+    if (failed) return;
+    let disposed = false;
+    void selectedConfig()
+      .then((config) => {
+        if (!disposed) setSelected(config);
+      })
+      .catch(() => {
+        if (!disposed) setFailed(true);
+      });
+    return () => {
+      disposed = true;
+    };
+  }, [failed]);
+  if (failed)
+    return (
+      <View
+        style={{
+          flex: 1,
+          padding: 24,
+          justifyContent: "center",
+          backgroundColor: palette.background,
+        }}
+      >
+        <Text accessibilityRole="alert" style={{ color: palette.title }}>
+          {shellCopy(locale, "serverStorageError")}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setFailed(false)}
+          style={{ paddingVertical: 16 }}
+        >
+          <Text style={{ color: palette.accent }}>{shellCopy(locale, "retry")}</Text>
+        </Pressable>
+      </View>
+    );
+  if (!selected) return <LoadingOverlay locale={locale} />;
+  return <ProductShell key={selected.webOrigin} config={selected} onSelected={setSelected} />;
 }

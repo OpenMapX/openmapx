@@ -33,9 +33,11 @@ hours.
 
 ## Manual checks on a virtual device
 
-Run these when the protocol changes. Use a development identity for alternate
-local origins; the official release identity is bound to the official origin.
-Active-session checks require the normal composed dispatcher.
+Run these when the protocol changes. Use **Servers** to add a second HTTPS server on a different host. Local HTTP requires a development build with a matching network policy.
+
+- [ ] Check that a 426 response from `GET /health` shows the update notice and leaves the current server selected. For the handshake cases below, use a server whose health check succeeds.
+- [ ] Check the host and data disclosure before confirming. Switch and relaunch. Verify the new origin and a fresh handshake on both platforms, including iOS without App-Bound Domains.
+- [ ] Try a different port on the first host. Expect refusal. Try switching during guidance. Expect a request to end the trip first and uninterrupted guidance on the same server.
 
 - [ ] Point the app at a web build advertising a range below `MOBILE_PROTOCOL_MIN`
       (today v1). Confirm the update-required copy appears and that Start is disabled.

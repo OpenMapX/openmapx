@@ -36,7 +36,9 @@ Archive downloads support byte ranges and resume only when the server accepts th
 
 Metadata lives in IndexedDB. Archives use the Origin Private File System when available; the IndexedDB Blob fallback reads finalized archives in bounded slices instead of loading the entire PMTiles file into memory. Missing ready archives are reconciled into a resumable error state rather than advertised to the map.
 
-The service worker installs a credential-free offline entry page, both bundled styles, and required sprites as one app-shell generation. Navigation responses, including the home page, are never stored: documents are network-only and an offline failure may resolve only to that distinct `/offline` cache key. This prevents account, role, locale, reset-token, and callback state from crossing a browser-session boundary through Cache Storage.
+In the installed app, each [server](./mobile-architecture.md#instances) has its own origin for web storage. The iOS WebView does not declare App-Bound Domains. Keep native load recovery available when service workers or their caches are unavailable.
+
+Where supported, the service worker installs a credential-free offline entry page, both bundled styles, and required sprites as one app-shell generation. Navigation responses, including the home page, are never stored: documents are network-only and an offline failure may resolve only to that distinct `/offline` cache key. This prevents account, role, locale, reset-token, and callback state from crossing a browser-session boundary through Cache Storage.
 
 PMTiles bytes never enter Cache Storage: the page-side protocol reads them directly. Glyphs use a separate cache keyed by their content version and are removed only after the last package using that version is deleted. Glyph cache keys use the manifest's stable API path; `NEXT_PUBLIC_API_URL` only selects where missing glyphs are downloaded from, so moving the API origin does not strand installed assets. Cache Storage is required for readiness. A package is not advertised as ready if its glyphs cannot be retained durably.
 

@@ -1,7 +1,7 @@
 /**
  * The navigation policy for the product WebView.
  *
- * The WebView renders exactly one origin, fixed at build time. Everything else
+ * The WebView renders exactly one origin, selected by the user. Everything else
  * either goes to the operating system or is refused. The decision is made
  * structurally — parse the URL, compare scheme/host/port — never by prefix or
  * substring matching, which is what makes `openmapx.com.evil.example` and
@@ -11,7 +11,7 @@
 export type NavigationDecision = "allow-in-webview" | "open-system" | "reject";
 
 export interface NavigationPolicyConfig {
-  /** The compiled product origin, e.g. `https://openmapx.com`. */
+  /** The selected product origin, e.g. `https://openmapx.com`. */
   webOrigin: string;
 }
 

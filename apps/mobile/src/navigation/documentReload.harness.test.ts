@@ -3,6 +3,7 @@ import type { SystemAuthResult } from "../auth/SystemAuthSession";
 import { ChannelRegistry } from "../bridge/channel";
 import { NativeBridge, type ShellDescription } from "../bridge/nativeBridge";
 import { CarSessionAdapter } from "../car/CarSessionAdapter";
+import { selectInstance } from "../instances/instances";
 import type { ForegroundFixResult } from "../location/ForegroundLocationService";
 import { createAuxiliaryCommandHandler } from "../shell/auxiliaryCommands";
 import { SessionRepository } from "../storage/SessionRepository";
@@ -80,8 +81,10 @@ async function composeBehindBridge(
     openSettings: async () => "unavailable",
     signIn: async () => ({ status: "unsupported" }),
   },
+  webOrigin = WEB_ORIGIN,
+  phoneInput?: ForegroundHarness["phone"],
 ) {
-  let seed = 0;
+  let seed = phoneInput ? 42 : 0;
   const registry = new ChannelRegistry((byteLength) => {
     seed += 1;
     return new Uint8Array(byteLength).fill(seed);
@@ -90,12 +93,15 @@ async function composeBehindBridge(
   let counter = 0;
   let bridge: NativeBridge | undefined;
   harness = await startForegroundHarness({
+    ...(phoneInput ? { phone: phoneInput } : {}),
+    webOrigin,
+    apiOrigin: webOrigin,
     auxiliary: createAuxiliaryCommandHandler(auxiliary),
     send: (type, payload, stamp) => bridge?.send(type, payload, stamp) ?? "dropped",
   });
   const { navigation, phone } = harness;
   const live = new NativeBridge({
-    webOrigin: WEB_ORIGIN,
+    webOrigin,
     registry,
     now: phone.clock.now,
     nextMessageId: () => {
@@ -110,7 +116,7 @@ async function composeBehindBridge(
 
   const post = (nonce: string, type: string, messageId: string, payload: unknown, extra = {}) =>
     live.receive({
-      url: `${WEB_ORIGIN}/`,
+      url: `${webOrigin}/`,
       data: JSON.stringify({
         protocolVersion: MOBILE_PROTOCOL_MAX,
         type,
@@ -273,6 +279,36 @@ describe("a reload while a location fix is pending", () => {
 });
 
 describe("a remembered answer", () => {
+  it("executes a stop even when another server already used its message ID", async () => {
+    const a = await composeBehindBridge();
+    await selectInstance(harness.phone.storage.file, WEB_ORIGIN, harness.phone.clock.now());
+    const first = await a.load();
+    const tripA = await harness.start(groundStartPackage());
+    await a.post(first, "session.stop", "stop-1", {}, tripA);
+    await harness.settle();
+    expect(await harness.session()).toBeNull();
+    expect(harness.phone.location.running).toBe(false);
+    harness.navigation.dispose();
+
+    const other = "https://second.test";
+    expect(await selectInstance(harness.phone.storage.file, other, harness.phone.clock.now())).toBe(
+      "selected",
+    );
+    const b = await composeBehindBridge(undefined, other, harness.phone);
+    const second = await b.load();
+    expect(second).not.toBe(first);
+    const tripB = await harness.start(groundStartPackage());
+    expect(tripB.sessionId).not.toBe(tripA.sessionId);
+    await b.post(second, "session.stop", "stop-1", {}, tripB);
+    await harness.settle();
+    expect(b.receivedBy(second).find((m) => m.payload.forMessageId === "stop-1")).toMatchObject({
+      type: "session.stopped",
+      payload: { sessionId: tripB.sessionId },
+    });
+    expect(await harness.session()).toBeNull();
+    expect(harness.phone.location.running).toBe(false);
+  });
+
   it("is replayed only to the document that asked, and dropped once it is gone", async () => {
     const page = await composeBehindBridge();
     const first = await page.load();
