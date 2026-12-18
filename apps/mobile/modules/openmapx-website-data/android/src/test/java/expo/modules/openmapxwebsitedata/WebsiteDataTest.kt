@@ -1,0 +1,20 @@
+package expo.modules.openmapxwebsitedata
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class WebsiteDataTest {
+  @Test fun replacesCookieWithoutReplayingValueOrLifetime() {
+    assertEquals(listOf("sid=; Max-Age=0; Path=/; HttpOnly"), cookieExpirations(" sid=secret=="))
+    val expiry = "sid=; Max-Age=0; Path=/api; HttpOnly; Secure"
+    assertEquals(listOf(expiry, "$expiry; Domain=.example.org"),
+      cookieExpirations("sid=secret; Max-Age=999; Domain=.example.org; Path=/api; HttpOnly; Secure"))
+  }
+
+  @Test fun hostPrefixRequiresSecureAndForbidsDomain() {
+    assertEquals(listOf("__Host-sid=; Max-Age=0; Path=/; HttpOnly; Secure"),
+      cookieExpirations("__Host-sid=secret; Domain=maps.example.org; Path=/"))
+    assertEquals(listOf("__Secure-sid=; Max-Age=0; Path=/; HttpOnly; Secure"),
+      cookieExpirations("__Secure-sid=secret"))
+  }
+}

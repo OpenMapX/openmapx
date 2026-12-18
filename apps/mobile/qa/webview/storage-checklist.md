@@ -3,11 +3,6 @@
 Record WebView cache and session behavior separately from native navigation
 storage. The remote UI has no guaranteed offline cold start.
 
-The navigation cases require a composed native dispatcher, which `src/App.tsx`
-currently lacks. Keep those cases blocked until the candidate can start a real
-native session. Test fixtures and SQLite unit tests do not qualify the installed
-flow or background continuity.
-
 A pass on one WebView build says nothing about another, so record versions.
 
 ```
@@ -17,6 +12,16 @@ Android emulator (API level / device):
 App version / build:
 Web build id (from the handshake):
 ```
+
+## Remove a server and clear website data
+
+Repeat on a **physical Pixel** and a **physical iPhone**. Record the model, OS, WebView version and build IDs. Simulator and emulator storage behavior can differ. Use test accounts and disposable data.
+
+- [ ] Add two servers on unrelated domains. Sign in, set distinct storage markers and check cookies, local storage, IndexedDB and caches. Confirm switching preserves them. The default server has no **Remove server** action.
+- [ ] On an added server, start guidance. Choose **Remove server**, check the origin and warning, then cancel. Confirm removal on a second attempt. Expect refusal and uninterrupted guidance. End the trip and resolve pending shares.
+- [ ] Remove the selected server. Check that the default opens and stays selected after restart. Inspect SQLite for stale alerts, replies, stop acknowledgements and car destinations. Re-add the server and check for surviving cookies and markers before signing in. Check that the unrelated server retained its data.
+- [ ] Remove an unselected server. Check the selection and current trip stay intact. On the Pixel, check root and API cookies and record any surviving WebView storage by type. On the iPhone, repeat with sibling hosts under one registrable domain and record any shared loss. Check for cookies restored on relaunch.
+- [ ] In a debug build, choose **Servers** → **Clear all website data**. Cancel first, then confirm. Verify a fresh map load, cleared sessions and storage on both servers, and an unchanged server list and native trip. Check any native downloads separately from WebView caches. Verify the action is absent in release builds.
 
 ## Ordinary warm storage
 

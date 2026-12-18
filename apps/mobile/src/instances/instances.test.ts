@@ -3,9 +3,12 @@ import * as storage from "../storage/database";
 import { migrateSessionSchema } from "../storage/migrations";
 import {
   CURRENT_INSTANCE,
+  INSERT_PROCESSED_COMMAND,
   INSERT_SCHEDULED_ALERT,
   SELECT_INSTANCE,
   UPSERT_ACTIVE,
+  UPSERT_CAR_DESTINATIONS,
+  UPSERT_TERMINAL_ACK,
 } from "../storage/sql";
 import { openTestDatabase } from "../storage/testing/nodeSqliteDatabase";
 import {
@@ -13,6 +16,7 @@ import {
   instanceConfig,
   listInstances,
   normalizeOrigin,
+  removeInstance,
   selectedConfig,
   selectInstance,
 } from "./instances";
@@ -126,6 +130,75 @@ it("persists selection, refuses port aliases and blocks switching until the trip
         origin,
       ]),
     ).toEqual({ added_at_ms: 100, last_used_at_ms: 600 });
+  } finally {
+    await db.closeAsync();
+  }
+});
+
+it("rolls back the selection and all local records on a purge failure, then removes only the target", async () => {
+  const db = openTestDatabase();
+  const added = "https://other.example";
+  try {
+    await migrateSessionSchema(db, 100, origin);
+    await selectInstance(db, added, 200);
+    for (const server of [origin, added]) {
+      await db.runAsync(UPSERT_TERMINAL_ACK, [server, "s", "ground", "stopped", 1, 200]);
+      await db.runAsync(INSERT_PROCESSED_COMMAND, [server, "m", "s", "{}", 200, 400]);
+      await db.runAsync(INSERT_SCHEDULED_ALERT, [server, "s", 1, 2, 1, server]);
+    }
+    await db.runAsync(UPSERT_CAR_DESTINATIONS, [added, "{}"]);
+    const clear = jest
+      .fn()
+      .mockRejectedValueOnce(new Error("unavailable"))
+      .mockResolvedValue(undefined);
+    const remove = () => removeInstance(db, added, added, origin, clear);
+    await expect(remove()).rejects.toThrow("unavailable");
+    expect(await db.getFirstAsync(CURRENT_INSTANCE)).toEqual({ origin: added });
+    expect(await listInstances(db)).toHaveLength(2);
+    const queries = [
+      "SELECT instance FROM terminal_ack",
+      "SELECT instance FROM processed_commands",
+      "SELECT instance FROM scheduled_alerts",
+    ];
+    for (const query of queries) expect(await db.getAllAsync(query)).toHaveLength(2);
+    expect(await db.getFirstAsync("SELECT instance FROM car_destinations")).toEqual({
+      instance: added,
+    });
+    expect(await remove()).toBe("removed");
+    expect(await db.getFirstAsync(CURRENT_INSTANCE)).toEqual({ origin });
+    expect(await listInstances(db)).toEqual([{ origin, label: defaults.webHost }]);
+    for (const query of queries)
+      expect(await db.getAllAsync(query)).toEqual([{ instance: origin }]);
+    // A late reply or destination write from the detached page cannot undo the purge.
+    expect(
+      (await db.runAsync(INSERT_PROCESSED_COMMAND, [added, "late", "s", "{}", 200, 400])).changes,
+    ).toBe(0);
+    expect((await db.runAsync(UPSERT_CAR_DESTINATIONS, [added, "{}"])).changes).toBe(0);
+    expect(await db.getFirstAsync("SELECT instance FROM car_destinations")).toBeNull();
+  } finally {
+    await db.closeAsync();
+  }
+});
+
+it("protects the default and trip owner while allowing removal of an idle server", async () => {
+  const db = openTestDatabase();
+  const added = "https://other.example";
+  const idle = "https://idle.example";
+  const clear = jest.fn();
+  try {
+    await migrateSessionSchema(db, 100, origin);
+    await selectInstance(db, idle, 200);
+    await selectInstance(db, added, 300);
+    await db.runAsync(UPSERT_ACTIVE, ["s", 1, "ground", "active", 1, 1, 1000, "{}", added]);
+    await expect(removeInstance(db, origin, added, origin, clear)).rejects.toThrow("default");
+    expect(await removeInstance(db, added, added, origin, clear)).toBe("removeTrip");
+    expect(clear).not.toHaveBeenCalled();
+    expect(await removeInstance(db, idle, added, origin, clear)).toBe("removed");
+    expect(await db.getFirstAsync(CURRENT_INSTANCE)).toEqual({ origin: added });
+    expect(await db.getFirstAsync("SELECT instance FROM active_navigation")).toEqual({
+      instance: added,
+    });
+    expect(clear).toHaveBeenCalledTimes(1);
   } finally {
     await db.closeAsync();
   }

@@ -167,7 +167,7 @@ configured providers have completed runtime and privacy review. Confirm the
 answers against the current console questions on the day of submission. This
 worksheet records no completed store review or proof of compliance.
 
-Check the default host and an added host. Searches, routes, account details and location can reach the server you choose and its configured providers. Verify each deployment’s disclosures, retention and background navigation behavior on the candidate build.
+Check the default host and an added host. Route and reroute requests send trip and location data to the server you choose. Account details and searches can also reach that server. Check which data it forwards to providers. Removing a server from the phone leaves server records intact. Verify each deployment’s disclosures, retention and background navigation behavior on the candidate build.
 
 See [Mobile architecture](../../../docs/docs/developer/mobile-architecture.md).
 
@@ -255,7 +255,7 @@ providers have completed runtime and privacy review. Confirm each answer against
 the current console form on the day of submission. This worksheet records no
 completed store review or proof of compliance.
 
-Check the default host and an added host. Searches, routes, account details and location can reach the server you choose and its configured providers. Verify each deployment’s disclosures, retention and background navigation behavior on the candidate build.
+Check the default host and an added host. Route and reroute requests send trip and location data to the server you choose. Account details and searches can also reach that server. Check which data it forwards to providers. Removing a server from the phone leaves server records intact. Verify each deployment’s disclosures, retention and background navigation behavior on the candidate build.
 
 See [Mobile architecture](../../../docs/docs/developer/mobile-architecture.md).
 
@@ -337,7 +337,7 @@ submission-ready declaration, evidence of a store review or proof of compliance.
 Review the exact binary, served web/API builds, runtime data flows and privacy
 practices, then confirm the current console requirements before submission.
 
-The phone processes route progress locally. Requests for a replacement route can send a location to the server you choose. Separately, Android Auto search sends the query and, when available, approximate location to that server for nearby results. Verify locked-screen and foreground-only guidance with the default server and with an added server.
+The phone processes route progress locally. Requests for a replacement route send trip and location data to the server you choose, including during background guidance. Separately, Android Auto search sends the query and, when available, approximate location to that server for nearby results. Verify locked-screen and foreground-only guidance with the default server and with an added server.
 
 Check consistent, accurate descriptions in the OS purpose strings, in-app
 disclosure, privacy policy, store description, console declaration and reviewer

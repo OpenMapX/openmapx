@@ -257,9 +257,10 @@ ON CONFLICT(instance, session_id) DO UPDATE SET
 export const SELECT_TERMINAL_ACK =
   "SELECT * FROM terminal_ack WHERE instance = ? AND session_id = ?";
 
+// A command or car write queued behind removal must not recreate stored data.
 export const INSERT_PROCESSED_COMMAND = `INSERT INTO processed_commands (
   instance, message_id, session_id, response_json, created_at_ms, expires_at_ms
-) VALUES (?, ?, ?, ?, ?, ?)
+) SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM instances WHERE origin = ?1)
 ON CONFLICT(instance, message_id) DO NOTHING`;
 
 export const SELECT_PROCESSED_COMMAND =
@@ -300,10 +301,10 @@ export const TRIM_QUARANTINE = `DELETE FROM quarantined_sessions WHERE id NOT IN
   SELECT id FROM quarantined_sessions ORDER BY quarantined_at_ms DESC, id DESC LIMIT ?
 )`;
 
-export const UPSERT_CAR_DESTINATIONS =
-  "INSERT OR REPLACE INTO car_destinations (id, instance, payload) VALUES (1, ?, ?)";
-export const DELETE_OTHER_INSTANCE_CAR_DESTINATIONS =
-  "DELETE FROM car_destinations WHERE instance <> ?";
+export const UPSERT_CAR_DESTINATIONS = `INSERT OR REPLACE INTO car_destinations (id, instance, payload)
+  SELECT 1, ?1, ?2 WHERE EXISTS (SELECT 1 FROM selected_instance WHERE origin = ?1)`;
+export const DELETE_OTHER_INSTANCE_CAR_DESTINATIONS = `DELETE FROM car_destinations WHERE instance <> ?1
+  AND EXISTS (SELECT 1 FROM selected_instance WHERE origin = ?1)`;
 export const SELECT_CAR_DESTINATIONS = "SELECT payload FROM car_destinations WHERE id = 1";
 
 export const SELECT_FEASIBILITY_PROBE = "SELECT * FROM feasibility_probe WHERE id = 1";
@@ -326,3 +327,12 @@ ON CONFLICT(id) DO UPDATE SET
   audio_result_code = excluded.audio_result_code,
   updated_at_ms = excluded.updated_at_ms`;
 export const DELETE_FEASIBILITY_PROBE = "DELETE FROM feasibility_probe";
+
+export const HAS_INSTANCE_TRIP = "SELECT 1 FROM active_navigation WHERE instance = ?";
+export const REMOVE_INSTANCE = [
+  "DELETE FROM scheduled_alerts WHERE instance = ?",
+  "DELETE FROM terminal_ack WHERE instance = ?",
+  "DELETE FROM processed_commands WHERE instance = ?",
+  "DELETE FROM car_destinations WHERE instance = ?",
+  "DELETE FROM instances WHERE origin = ?",
+];

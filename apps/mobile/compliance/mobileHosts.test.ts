@@ -99,6 +99,7 @@ describe("the installed app's reachable hosts", () => {
       "route-request-coordinates",
       "reroute-coordinates",
       "transit-plan-and-refresh",
+      "saved-journeys",
     ]) {
       expect(practices.find((row) => row.id === id)?.recipient).toContain("the server you choose");
     }

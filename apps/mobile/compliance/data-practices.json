@@ -12,7 +12,7 @@
       "linkedToAccount": false,
       "retention": {
         "kind": "ephemeral",
-        "note": "Proposed for request handling only. Server and proxy logs depend on the operator. The phone retains the selected origin, saved server names and usage times locally until app data is cleared."
+        "note": "Proposed for request handling only. Server and proxy logs depend on the operator. The phone retains the selected origin, saved server names and usage times locally. Removing an added server deletes its entry and local navigation records. The default server stays listed."
       },
       "shared": "none",
       "encryptedInTransit": true,
@@ -156,7 +156,7 @@
       "leavesDevice": true,
       "recipient": "The OpenMapX API on the server you choose",
       "endpoint": "GET /api/integrations/routing/directions; GET /api/integrations/transit/plan",
-      "purpose": "Native components request a replacement route when a session leaves its route or misses a transit connection. Requests follow reroute decisions, not a continuous location stream.",
+      "purpose": "If you leave the route or miss a transit connection, a replacement route request sends trip and location data to the server you choose. Native guidance processes routine position updates on the phone.",
       "linkedToAccount": false,
       "retention": {
         "kind": "ephemeral",
@@ -524,7 +524,7 @@
         "note": "Sign-out invalidates the account session and clears the active review key and its query envelope; saved-data mirroring also handles observed sign-out. It does not clear all local storage, caches or downloaded offline areas. Each store has its own expiry, eviction or explicit removal behavior."
       },
       "shared": "none",
-      "userControl": "Sign out to end the account session. Remove offline areas and clear recent map data through their separate controls; clearing app/site data depends on the platform and must be verified.",
+      "userControl": "Sign out to end the account session. Remove server requests deletion of that server’s website data and cookies on this phone. iOS can clear other sites under the same registrable domain. Verify storage removal on each platform. Removing a server does not delete the account or server records.",
       "appleLabel": {
         "collected": false,
         "category": "Other Data",
