@@ -22,6 +22,11 @@ import { DetailsView } from "./DetailsView";
 import { MultiStopRouteSummary } from "./MultiStopRouteSummary";
 import { useGroundRouteStart } from "./useGroundRouteStart";
 
+vi.mock("@openmapx/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@openmapx/core")>()),
+  useSession: () => ({ data: null, isPending: false }),
+}));
+
 afterEach(cleanup);
 
 const ORIGIN: [number, number] = [13.3777, 52.5163];

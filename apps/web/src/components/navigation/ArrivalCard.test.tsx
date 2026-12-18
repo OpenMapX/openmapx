@@ -19,6 +19,7 @@ vi.mock("@openmapx/core", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@openmapx/core")>();
   return {
     ...actual,
+    useSession: () => ({ data: null, isPending: false }),
     fetchDirections: (...args: unknown[]) => mockFetchDirections(...args),
     useCategorySearch: () => mockUseCategorySearch(),
     // No parking source is offered, so arrival parking comes from the place search.
