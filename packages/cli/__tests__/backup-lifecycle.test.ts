@@ -1237,6 +1237,26 @@ describe("the pre-update backup of a host update", () => {
     reads = [];
   });
 
+  it("keeps a legacy failed check when the pre-update backup writes first", async () => {
+    preparedFences(() => [ownFence()]);
+    const old = join(infraDir(), "state/ops-agent/backup-checks.json");
+    mkdirSync(join(infraDir(), "state/ops-agent"), { recursive: true });
+    mkdirSync(join(backupsRoot(), "prior"), { recursive: true });
+    const failed = { ok: false, at: "2026-03-16T04:23:00.000Z" };
+    writeFileSync(
+      old,
+      JSON.stringify({
+        version: 1,
+        backups: { prior: { components: ["a".repeat(64)], integrity: failed, restoreTest: null } },
+      }),
+    );
+    const { manifest } = await underHostLease();
+    const record = coreServices.readBackupChecks(infraDir());
+    expect(coreServices.checksFor(record, manifest)?.integrity?.ok).toBe(true);
+    expect(record.backups.prior?.integrity).toEqual(failed);
+    expect(existsSync(old)).toBe(false);
+  });
+
   it("is taken under the update's own prepared fence, read with the fence's identity", async () => {
     preparedFences(() => [ownFence()]);
     const { manifest } = await underHostLease();

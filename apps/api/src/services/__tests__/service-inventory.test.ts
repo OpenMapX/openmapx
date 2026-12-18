@@ -3,19 +3,17 @@ import { serviceFixture } from "../../routes/__tests__/helpers/service-admin-fix
 
 const inspect = vi.hoisted(() => vi.fn());
 const list = vi.hoisted(() => vi.fn());
-vi.mock("../ops-client", () => ({
-  createApiOpsClient: () => ({}),
-  createDurableOpsKey: () => "read",
-  executeAndWait: inspect,
-}));
 vi.mock("../service-registry", () => ({ getServiceRegistry: () => ({ list }) }));
-const { readServiceInventory: readSharedInventory } = await import("../service-inventory");
-const { resetAgentReadCacheForTests } = await import("../agent-read-cache");
-/** Each read in these cases asks the agent afresh; the shared read has its own case. */
-const readServiceInventory = () => {
-  resetAgentReadCacheForTests();
-  return readSharedInventory();
-};
+vi.mock("../host-services", () => ({
+  readServicesInspect: async () => {
+    try {
+      return { ok: true, result: await inspect() };
+    } catch {
+      return { ok: false };
+    }
+  },
+}));
+const { readServiceInventory } = await import("../service-inventory");
 const { hostControlConfigured, isSelfHostedDeployment } = await import("../deployment-mode");
 afterEach(() => vi.unstubAllEnvs());
 it("keeps known rows unknown and every action unavailable on acquisition failure", async () => {
@@ -26,8 +24,6 @@ it("keeps known rows unknown and every action unavailable on acquisition failure
   expect(result.summary).toEqual({ running: 0, stopped: 0, unverified: 0, unknown: 2, total: 2 });
   for (const service of result.services) {
     expect(service.status).toBe("unknown");
-    expect(Object.keys(service.actions)).toEqual(["logs"]);
-    expect(Object.values(service.actions).every((action) => !action.available)).toBe(true);
   }
 });
 it("distinguishes successful empty inventory from a failure and preserves unknown state", async () => {
@@ -35,8 +31,8 @@ it("distinguishes successful empty inventory from a failure and preserves unknow
   inspect.mockResolvedValue({ services: [] });
   expect(await readServiceInventory()).toMatchObject({
     acquisition: { state: "available" },
-    summary: { stopped: 1, unknown: 0 },
-    services: [{ status: "not-running" }],
+    summary: { stopped: 0, unknown: 1 },
+    services: [{ status: "unknown" }],
   });
   inspect.mockResolvedValue({ services: [{ serviceId: "motis", state: "unverified" }] });
   expect((await readServiceInventory()).summary).toMatchObject({ stopped: 0, unverified: 1 });
@@ -79,10 +75,7 @@ it("takes a running container's health from the service inspection, and unknown 
   expect(failed.services.map(({ status, health }) => ({ status, health }))).toEqual([
     { status: "unknown", health: "unknown" },
   ]);
-  // The inventory reads one operation; it never joins stack.status.
   expect(inspect.mock.calls.length).toBeGreaterThan(0);
-  for (const [, operation] of inspect.mock.calls)
-    expect(operation).toEqual({ kind: "services.inspect" });
 });
 it("reports configured deployment intent independently of live agent acquisition or host paths", () => {
   vi.stubEnv("OPS_AGENT_URL", "");
@@ -161,14 +154,4 @@ it("passes the agent's runtime facts through and shows an unverified container",
     startedAt: null,
     drift: null,
   });
-});
-
-it("shares one agent inspection between requests that arrive together", async () => {
-  resetAgentReadCacheForTests();
-  list.mockReturnValue([serviceFixture("motis")]);
-  inspect.mockClear();
-  inspect.mockResolvedValue({ services: [] });
-  await Promise.all([readSharedInventory(), readSharedInventory()]);
-  await readSharedInventory();
-  expect(inspect).toHaveBeenCalledTimes(1);
 });

@@ -1,69 +1,40 @@
+import { resolve } from "node:path";
+import { type HostStatus, inspectBackupInventory } from "@openmapx/core/build-artifacts";
 import { BACKUP_STORE_MAX_ENTRIES, type ReceivedOpsResultFor } from "@openmapx/core/ops";
-import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "./ops-client";
+import { INFRA_DIR } from "./admin-ops";
 
-type BackupListPage = ReceivedOpsResultFor<"backup.list">;
-export type BackupInventory = Omit<BackupListPage, "nextCursor">;
-type BackupInventoryEntry = BackupInventory["backups"][number];
-
-const PAGE_TIMEOUT_MS = 30_000;
-const READ_TIMEOUT_MS = 60_000;
-
-function codeUnitOrder(left: string, right: string): number {
+function codeUnitOrder(left: string, right: string) {
   return left < right ? -1 : left > right ? 1 : 0;
 }
-
-/**
- * The agent's whole backup inventory, read page by page. Each page is its own
- * operation with its own durable key, derived from `identity` and the page's
- * cursor, since a key reused for another body is refused and one reused for
- * the same body replays its first answer. Every page must move strictly past
- * the cursor it was asked from: a cursor that does not advance, an entry at or
- * before the cursor, an entry seen before or a page that ends nothing while
- * naming a next cursor fails the read. The store-wide fields are the last
- * page's; the backups are sorted newest first, then by name.
- */
+export type BackupInventory = Omit<ReceivedOpsResultFor<"backup.list">, "nextCursor"> & {
+  /** An instance ID still identifies the backup schedule even when key comparison is unavailable. */
+  missingKeys?: true;
+};
 export async function readBackupInventoryPages(
-  namespace: string,
-  identity: string,
-  options: { signal?: AbortSignal } = {},
+  metadata: HostStatus["backup"],
 ): Promise<BackupInventory> {
-  const client = createApiOpsClient();
-  const deadline = AbortSignal.timeout(READ_TIMEOUT_MS);
-  const seen = new Set<string>();
-  const backups: BackupInventoryEntry[] = [];
+  const root = resolve(INFRA_DIR, "../..");
+  const backups: BackupInventory["backups"] = [];
   let cursor: string | undefined;
-  for (let page = 0; page <= BACKUP_STORE_MAX_ENTRIES; page += 1) {
-    const signals = [AbortSignal.timeout(PAGE_TIMEOUT_MS), deadline];
-    if (options.signal) signals.push(options.signal);
-    const result = await executeAndWait(
-      client,
-      cursor === undefined ? { kind: "backup.list" } : { kind: "backup.list", cursor },
-      createDurableOpsKey(namespace, `${identity}:${cursor ?? "-"}`),
-      { signal: AbortSignal.any(signals) },
-    );
-    for (const entry of result.backups) {
-      if (cursor !== undefined && entry.backupId <= cursor)
-        throw new Error("Backup inventory page went back before its cursor");
-      if (seen.has(entry.backupId)) throw new Error("Backup inventory repeated a backup");
-      seen.add(entry.backupId);
-      backups.push(entry);
-    }
-    if (result.nextCursor === null) {
-      const { nextCursor: _end, ...store } = result;
+  do {
+    const {
+      backups: entries,
+      nextCursor,
+      ...store
+    } = inspectBackupInventory(root, { cursor }, metadata);
+    backups.push(...entries);
+    if (backups.length > BACKUP_STORE_MAX_ENTRIES)
+      throw Error("Backup inventory exceeds its limit");
+    if (!nextCursor)
       return {
         ...store,
+        ...(!metadata?.keys ? { missingKeys: true } : {}),
         backups: backups.sort(
-          (left, right) =>
-            codeUnitOrder(right.createdAt, left.createdAt) ||
-            codeUnitOrder(left.backupId, right.backupId),
+          (a, b) =>
+            codeUnitOrder(b.createdAt, a.createdAt) || codeUnitOrder(a.backupId, b.backupId),
         ),
       };
-    }
-    if (result.backups.length === 0)
-      throw new Error("Backup inventory page named a next page without listing a backup");
-    if (cursor !== undefined && result.nextCursor <= cursor)
-      throw new Error("Backup inventory cursor did not advance");
-    cursor = result.nextCursor;
-  }
-  throw new Error("Backup inventory did not end");
+    cursor = nextCursor;
+  } while (cursor);
+  throw Error("Invalid backup inventory cursor");
 }

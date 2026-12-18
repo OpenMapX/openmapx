@@ -131,7 +131,7 @@ function generatedConsumerDiagnostics(files: { filename: string; content: string
     virtual.set(
       filename,
       `${virtual.get(filename)}
-      import { streamAdminServiceLogs, getAdminService, getAdminPlatformConfiguration, getAdminServiceSelection, copyAdminServiceBackup } from "./service-admin.generated";
+      import { getAdminService, getAdminPlatformConfiguration, getAdminServiceSelection, copyAdminServiceBackup } from "./service-admin.generated";
       import { downloadAdminDiagnosticsReport, getDownloadAdminDiagnosticsReportTarget } from "./service-admin.generated";
       downloadAdminDiagnosticsReport("00000000-0000-4000-8000-000000000001", {onByteChunk: () => {}}).then(response => { if (response.status === 200) { const data: undefined = response.data; } });
       getDownloadAdminDiagnosticsReportTarget("00000000-0000-4000-8000-000000000001");
@@ -150,17 +150,6 @@ function generatedConsumerDiagnostics(files: { filename: string; content: string
       const native:Promise<{url:string;ownership:"browser"}>=getDownloadAdminDiagnosticsReportTarget("00000000-0000-4000-8000-000000000001",{headers:{}});
       // @ts-expect-error Native navigation cannot send custom headers.
       getDownloadAdminDiagnosticsReportTarget("00000000-0000-4000-8000-000000000001",{headers:{Authorization:"x"}});
-      const logHeaders = {"idempotency-key": "synthetic-intent-0001"};
-      streamAdminServiceLogs("id", logHeaders, undefined, {onTextChunk: async (chunk) => { const text: string = chunk; }, timeoutMs: 100}).then(response => {
-        if (response.status === 200) { const data: undefined = response.data; }
-        if (response.status === 404) { const error: string = response.data.error; }
-      });
-      // @ts-expect-error Streams require an explicit callback-bearing options argument.
-      streamAdminServiceLogs("id", logHeaders);
-      // @ts-expect-error Signal alone cannot consume a stream.
-      streamAdminServiceLogs("id", logHeaders, undefined, {signal: new AbortController().signal});
-      // @ts-expect-error Streams never buffer a successful string.
-      streamAdminServiceLogs("id", logHeaders, undefined, {onTextChunk: () => {}}).then(response => {if (response.status === 200) {const data: string = response.data;}});
       getAdminPlatformConfiguration().then(response => {if (response.status === 200) {const domain: string = response.data.values.domain;}});
       // @ts-expect-error Only the host renders deployment configuration.
       import("./service-admin.generated").then(sdk => sdk.getAdminComposePreview);
@@ -1034,7 +1023,7 @@ describe("integration administration generation", () => {
 });
 
 describe("service administration custom-client generation", () => {
-  it("generates adopted service operations with callback-required logs and no deployment commands", async () => {
+  it("generates adopted service operations without container logs, statistics, checks or deployment commands", async () => {
     const { serviceAdminOperations } = await import(
       "../../packages/core/src/api/contracts/service-admin"
     );
@@ -1209,28 +1198,16 @@ describe("service administration custom-client generation", () => {
       const sdk = await import(
         `data:text/javascript;base64,${Buffer.from(nth(bundled.outputFiles, 0).text).toString("base64")}`
       );
-      const { createApiClient } = await import("../../packages/core/src/api/client");
-      const client = createApiClient({ baseUrl: "https://app.example", credentials: "include" });
-      const headers = { "idempotency-key": "synthetic-intent-0001" };
-      expect(sdk.getStreamAdminServiceLogsUrl("a/b?#", { lines: "20 &" })).toBe(
-        "/api/admin/services/a%2Fb%3F%23/logs?lines=20+%26",
-      );
       expect(sdk).not.toHaveProperty("getRestoreAdminServiceBackupUrl");
       expect(sdk).not.toHaveProperty("restoreAdminServiceBackup");
       expect(sdk.getDeleteAdminServiceBackupCopyUrl("a/b?#")).toBe(
         "/api/admin/services/backups/a%2Fb%3F%23/copy",
       );
-      let acquire: () => Response;
-      vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
-        expect(url).toMatch(/^https:\/\/app\.example\/api\/admin\//);
-        expect(init.credentials).toBe("include");
-        if (url.includes("/logs")) {
-          expect(url).toBe("https://app.example/api/admin/services/a%2Fb%3F%23/logs?lines=20");
-          expect(new Headers(init.headers).get("idempotency-key")).toBe("synthetic-intent-0001");
-        }
-        return acquire();
-      });
       for (const name of [
+        "streamAdminServiceLogs",
+        "getAdminServiceStats",
+        "checkAdminServices",
+        "checkAdminSystemUpdates",
         "getAdminComposePreview",
         "renderAdminComposeConfiguration",
         "previewAdminPlatformConfiguration",
@@ -1243,147 +1220,6 @@ describe("service administration custom-client generation", () => {
         expect(sdk).not.toHaveProperty(name);
         expect(sdk).not.toHaveProperty(`get${name[0]?.toUpperCase()}${name.slice(1)}Url`);
       }
-      for (const status of [404, 409]) {
-        acquire = () => Response.json({ error: "Synthetic log rejection" }, { status });
-        await expect(
-          sdk.streamAdminServiceLogs(
-            "a/b?#",
-            headers,
-            { lines: "20" },
-            {
-              client,
-              onTextChunk: () => {
-                throw new Error("Must not consume JSON as log text");
-              },
-            },
-          ),
-        ).resolves.toMatchObject({ status, data: { error: "Synthetic log rejection" } });
-      }
-      acquire = () => Response.json({ error: "x".repeat(100) }, { status: 404 });
-      await expect(
-        sdk.streamAdminServiceLogs(
-          "a/b?#",
-          headers,
-          { lines: "20" },
-          { client, maxErrorBytes: 10, onTextChunk: () => {} },
-        ),
-      ).rejects.toThrow(/contract/i);
-      const log = (options: Record<string, unknown>) =>
-        sdk.streamAdminServiceLogs("a/b?#", headers, { lines: "20" }, { client, ...options });
-      const utf8 = new TextEncoder().encode("first €\nlast");
-      let body = new ReadableStream<Uint8Array>({
-        start(controller) {
-          controller.enqueue(utf8.slice(0, 7));
-          controller.enqueue(utf8.slice(7));
-          controller.enqueue(new Uint8Array([0xe2]));
-          controller.close();
-        },
-      });
-      acquire = () =>
-        new Response(body, { headers: { "content-type": "text/plain; charset=utf-8" } });
-      const chunks: string[] = [];
-      await expect(
-        log({
-          onTextChunk: async (chunk: string) => {
-            chunks.push(chunk);
-          },
-        }),
-      ).resolves.toMatchObject({ status: 200, data: undefined });
-      expect(chunks.join("")).toBe("first €\nlast�");
-      expect(body.locked).toBe(false);
-      acquire = () => new Response("synthetic", { headers: { "content-type": "text/plain" } });
-      await expect(log({})).rejects.toThrow(/contract/i);
-      await expect(
-        sdk.streamAdminServiceLogs(
-          "a/b?#",
-          { "idempotency-key": "short" },
-          { lines: "20" },
-          { client, onTextChunk: () => {} },
-        ),
-      ).rejects.toThrow(/contract/i);
-      // A callback owns backpressure: the generated call cannot complete first.
-      let deliver!: () => void;
-      let deliveryStarted!: () => void;
-      const delivering = new Promise<void>((resolve) => {
-        deliveryStarted = resolve;
-      });
-      let completed = false;
-      const delivered = log({
-        onTextChunk: () => {
-          deliveryStarted();
-          return new Promise<void>((resolve) => {
-            deliver = resolve;
-          });
-        },
-      }).then((response: unknown) => {
-        completed = true;
-        return response;
-      });
-      await delivering;
-      expect(completed).toBe(false);
-      deliver();
-      await expect(delivered).resolves.toMatchObject({ status: 200, data: undefined });
-      acquire = () =>
-        new Response(body, { headers: { "content-type": "text/plain; charset=utf-8" } });
-      // Actual generated stream: errors, stalled reads/callbacks, owner abort and deadline.
-      vi.useFakeTimers();
-      for (const schedule of [
-        "callback failure",
-        "abort read",
-        "deadline read",
-        "abort callback",
-        "deadline callback",
-      ] as const) {
-        const canceled = vi.fn();
-        let reading!: () => void;
-        const readEntered = new Promise<void>((resolve) => {
-          reading = resolve;
-        });
-        body = new ReadableStream<Uint8Array>(
-          {
-            start(controller) {
-              if (schedule.includes("callback"))
-                controller.enqueue(new TextEncoder().encode("chunk"));
-            },
-            pull() {
-              reading();
-            },
-            cancel: canceled,
-          },
-          { highWaterMark: 0 },
-        );
-        const abort = new AbortController();
-        const removedListener = vi.spyOn(abort.signal, "removeEventListener");
-        let entered!: () => void;
-        const callbackEntered = new Promise<void>((resolve) => {
-          entered = resolve;
-        });
-        const callback = () => {
-          entered();
-          if (schedule === "callback failure") throw new Error("Synthetic callback failure");
-          return new Promise<void>(() => {});
-        };
-        const result = log({
-          signal: abort.signal,
-          ...(schedule.startsWith("deadline") ? { timeoutMs: 20 } : {}),
-          onTextChunk: callback,
-        });
-        const rejected = expect(result).rejects.toThrow();
-        if (schedule.includes("callback")) await callbackEntered;
-        else await readEntered;
-        if (schedule.startsWith("abort")) abort.abort();
-        if (schedule.startsWith("deadline")) await vi.advanceTimersByTimeAsync(20);
-        await rejected;
-        expect(canceled).toHaveBeenCalledTimes(1);
-        expect(body.locked).toBe(false);
-        expect(vi.getTimerCount()).toBe(0);
-        expect(removedListener).toHaveBeenCalledWith("abort", expect.any(Function));
-      }
-      vi.useRealTimers();
-      acquire = () => new Response("not JSON", { headers: { "content-type": "application/json" } });
-      await expect(log({ onTextChunk: () => {} })).rejects.toThrow(/contract/i);
-      acquire = () => new Response(null, { headers: { "content-type": "text/plain" } });
-      await expect(log({ onTextChunk: () => {} })).rejects.toThrow(/contract/i);
     } finally {
       vi.useRealTimers();
       vi.unstubAllGlobals();

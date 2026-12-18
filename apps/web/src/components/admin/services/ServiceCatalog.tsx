@@ -14,10 +14,8 @@ import type { AdminServiceSummary } from "@openmapx/core/api-contracts";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useMemo } from "react";
-import { useServiceHealthCheck, useServicesList } from "@/hooks/useServices";
+import { useServicesList } from "@/hooks/useServices";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
-import { adminErrorText } from "@/lib/admin/adminRequestError";
-import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
 import { useNow } from "@/lib/useNow";
 import { useActivityClient } from "../activity/activityQueries";
 import {
@@ -28,7 +26,6 @@ import {
 import { AdminPageHeader } from "../shared/AdminPageHeader";
 import { AdminTablePagination } from "../shared/AdminTablePagination";
 import { AdminTableSurface } from "../shared/AdminTableSurface";
-import { useAdminToast } from "../shared/AdminToast";
 import { useCatalogFilters } from "../shared/CatalogFilterState";
 import { CatalogFilters } from "../shared/CatalogFilters";
 import { CompactAlert } from "../shared/CompactAlert";
@@ -140,9 +137,6 @@ export function ServiceCatalog() {
 function ServiceCatalogView() {
   const t = useTranslations("adminServices");
   const tCommon = useTranslations("common");
-  const { client } = useActivityClient();
-  const owner = useAdminMutationOwner(client);
-  const showToast = useAdminToast();
   const { data, dataUpdatedAt, isLoading, isError, refetch } = useServicesList({ poll: true });
 
   const { filters, updateFilters, resetFilters } = useCatalogFilters();
@@ -160,18 +154,6 @@ function ServiceCatalogView() {
     setPage(0);
   };
 
-  const healthCheckMutation = useServiceHealthCheck();
-
-  async function checkHealth() {
-    const execution = owner;
-    try {
-      const result = await healthCheckMutation.mutateAsync();
-      if (execution.active) showToast(t("checkedServices", { count: result.statuses.length }));
-    } catch (error) {
-      if (execution.active) showToast(adminErrorText(error, t("checkFailed")), "error");
-    }
-  }
-
   return (
     <Stack
       sx={{
@@ -186,21 +168,14 @@ function ServiceCatalogView() {
           stopped: summary?.stopped ?? "—",
         })}
         actions={
-          <>
-            <Button
-              size="small"
-              variant="outlined"
-              onClick={() => void checkHealth()}
-              disabled={healthCheckMutation.isPending}
-            >
-              {healthCheckMutation.isPending ? t("checking") : t("runServiceCheck")}
-            </Button>
-            <Button size="small" component={Link} href="/admin/system/deployment">
-              {t("deployment")}
-            </Button>
-          </>
+          <Button size="small" component={Link} href="/admin/system/deployment">
+            {t("deployment")}
+          </Button>
         }
       />
+      <Typography variant="body2" sx={{ color: "text.secondary" }}>
+        {t("hostSnapshot")}
+      </Typography>
       {data?.acquisition.state === "unavailable" && (
         <CompactAlert severity="warning">
           {t("operationsAgentIsUnavailableService")}

@@ -1,14 +1,14 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readHostStatus } from "@openmapx/core/build-artifacts";
 import { repoPaths } from "@openmapx/core/server";
-import { dockerStatus } from "../utils/docker-compose";
 
 export type { HardlinkApplySummary } from "@openmapx/core/ops";
 
 // Path resolution for an API running on the host (`pnpm dev`), which can read
 // the deployment directly. The API container has no host checkout: its
 // `/app/infra/docker` holds no configuration, and the deployment reaches it
-// through baked environment and typed ops-agent operations instead.
+// through the environment and read-only mounts.
 //
 // Order of preference:
 //   1. `DOCKER_INFRA_DIR` — explicit override.
@@ -30,26 +30,9 @@ function findInfraDir(): string {
 
 export const INFRA_DIR = findInfraDir();
 
-// Docker availability — checked solely via `docker info`. The generated compose
-// file is rendered on demand by `pnpm openmapx compose render` and is not a
-// prerequisite for the daemon itself being reachable.
-
-let _dockerCache: boolean | null = null;
-let _dockerCacheAt = 0;
-const DOCKER_CACHE_TTL = 60_000; // 60 seconds
-
-export async function isDockerAvailable(): Promise<boolean> {
-  if (_dockerCache !== null && Date.now() - _dockerCacheAt < DOCKER_CACHE_TTL) return _dockerCache;
-  try {
-    _dockerCache = (await dockerStatus()).reachable;
-  } catch {
-    _dockerCache = false;
-  }
-  _dockerCacheAt = Date.now();
-  return _dockerCache;
+export function hostStatus() {
+  return readHostStatus(INFRA_DIR);
 }
-
-export function resetDockerCache(): void {
-  _dockerCache = null;
-  _dockerCacheAt = 0;
+export async function isDockerAvailable() {
+  return !!hostStatus()?.services;
 }

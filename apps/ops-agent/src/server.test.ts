@@ -834,12 +834,8 @@ describe("execution identity at the agent boundary", () => {
   });
 });
 
-it("observer abort leaves the admitted backend running until its real completion", async () => {
-  const { waitForOpsResult, OpsObservationPending } = await import(
-    "../../api/src/services/ops-client"
-  );
+it("admission returns while the backend runs and status records its actual completion", async () => {
   const { parseOpsJobStatusForKind } = await import("@openmapx/core/ops");
-  const observer = new AbortController();
   let backendSignal: AbortSignal | undefined;
   let finish!: (x: unknown) => void;
   const app = await buildOpsAgentServer({
@@ -872,22 +868,8 @@ it("observer abort leaves the admitted backend running until its real completion
           })
         ).json().result,
       );
-    const cancel = vi.fn();
-    await expect(
-      waitForOpsResult(
-        { status, cancel } as unknown as import("../../api/src/services/ops-client").ApiOpsClient,
-        "system.diagnostics",
-        admission,
-        {
-          signal: observer.signal,
-          sleep: async () => {
-            observer.abort();
-          },
-        },
-      ),
-    ).rejects.toBeInstanceOf(OpsObservationPending);
     expect(backendSignal?.aborted).toBe(false);
-    expect(cancel).not.toHaveBeenCalled();
+    expect((await status()).state).not.toBe("succeeded");
     finish({ ok: true, checks: [] });
     await vi.waitFor(async () => expect((await status()).state).toBe("succeeded"));
   } finally {

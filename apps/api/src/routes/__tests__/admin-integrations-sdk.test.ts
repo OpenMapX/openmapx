@@ -235,10 +235,6 @@ vi.mock("../../services/secrets.js", () => ({
 }));
 
 // Docker compose
-const mockDockerComposePs = vi.fn().mockResolvedValue([]);
-vi.mock("../../utils/docker-compose.js", () => ({
-  dockerComposePs: (...args: unknown[]) => mockDockerComposePs(...args),
-}));
 
 // Admin ops
 vi.mock("../../services/admin-ops.js", () => ({

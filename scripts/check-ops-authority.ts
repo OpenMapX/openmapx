@@ -353,13 +353,21 @@ export function findAuthorityViolations(root: string = ROOT): AuthorityViolation
       }
       // The agent's own state (job journal, configuration candidates, privacy
       // scratch, stores). The API reads integration files, records, community manifests and selection, Traefik its own
-      // files, web the update status and Data Manager only its non-secret applied plan.
+      // files, web the update status and Data Manager its applied plan and host status.
       if (source !== "@docker-socket") {
         const path = checkoutPath(serviceId, source);
         if (path === null) {
           violations.push({
             file: relative(root, manifestPath),
             detail: `service "${serviceId}" mounts a host path this gate cannot place in the checkout (${source})`,
+          });
+        } else if (
+          (path === "infra/docker/backups" || path.startsWith("infra/docker/backups/")) &&
+          !(serviceId === API_SERVICE && path === "infra/docker/backups" && readOnly)
+        ) {
+          violations.push({
+            file: relative(root, manifestPath),
+            detail: `service "${serviceId}" exceeds read-only API backup access (${source})`,
           });
         } else if (
           reachesAgentState(path) &&
@@ -369,6 +377,9 @@ export function findAuthorityViolations(root: string = ROOT): AuthorityViolation
               path === AGENT_INTEGRATION_RECORDS ||
               path === `${AGENT_STATE}/ops-agent/community` ||
               path === `${AGENT_STATE}/ops-agent/extensions` ||
+              path === `${AGENT_STATE}/host-status` ||
+              path === `${AGENT_STATE}/ops-agent/release-updates` ||
+              path === `${AGENT_STATE}/ops-agent/backup-status` ||
               path === `${AGENT_STATE}/api/selection`) &&
             readOnly
           ) &&
@@ -377,7 +388,8 @@ export function findAuthorityViolations(root: string = ROOT): AuthorityViolation
           !(
             serviceId === "data-manager" &&
             readOnly &&
-            path === `${AGENT_STATE}/data-manager/applied`
+            (path === `${AGENT_STATE}/data-manager/applied` ||
+              path === `${AGENT_STATE}/host-status`)
           ) &&
           !(serviceId === "data-manager" && DATA_MANAGER_STATE.has(path))
         ) {

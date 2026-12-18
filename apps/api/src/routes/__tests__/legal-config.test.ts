@@ -44,7 +44,9 @@ vi.mock("../../db/schema", () => ({
   systemSecret: { key: "key" },
 }));
 
-// The operations agent's backup inventory; unreachable unless a test says otherwise.
+// Retention comes from the host snapshot. Encryption also needs a cached inventory.
+const hostStatus = vi.hoisted(() => vi.fn());
+vi.mock("../../services/admin-ops", () => ({ hostStatus }));
 const readBackupInventoryPages = vi.hoisted(() => vi.fn());
 vi.mock("../../services/backup-inventory", () => ({ readBackupInventoryPages }));
 
@@ -74,23 +76,14 @@ vi.mock("../../services/backup-targets/listing", () => ({
         },
 }));
 
-function inventoryRetention(retentionDays: number | null) {
-  readBackupInventoryPages.mockResolvedValue({
-    backups: [],
-    warningCount: 0,
-    importLeftovers: [],
-    lastPrune: null,
-    retentionDays,
-    verifying: false,
-    instanceId: null,
-  });
-}
-
 let app: FastifyInstance;
 let invalidateBackupInventory: () => void;
+let readBackupInventory: typeof import("../../services/backup-status").readBackupInventory;
 
 beforeAll(async () => {
-  ({ invalidateBackupInventory } = await import("../../services/backup-status.js"));
+  ({ invalidateBackupInventory, readBackupInventory } = await import(
+    "../../services/backup-status.js"
+  ));
   const { legalConfigRoute } = await import("../legal-config.js");
   app = Fastify({ logger: false });
   await app.register(legalConfigRoute);
@@ -104,7 +97,8 @@ beforeEach(() => {
   offHostTarget.label = null;
   targetListing.copies = null;
   invalidateBackupInventory();
-  readBackupInventoryPages.mockRejectedValue(new Error("agent unavailable"));
+  hostStatus.mockReturnValue(null);
+  readBackupInventoryPages.mockRejectedValue(new Error("store unavailable"));
   for (const key of [
     "LEGAL_CONTROLLER_NAME",
     "LEGAL_CONTROLLER_STREET",
@@ -280,14 +274,14 @@ describe("GET /legal-config", () => {
     });
   });
 
-  it("states the retention the agent applies, not the environment's", async () => {
-    inventoryRetention(60);
+  it("prefers the retention observed by the host over the environment default", async () => {
+    hostStatus.mockReturnValue({ at: Date.now(), backup: { retentionDays: 60 } });
     vi.stubEnv("RETENTION_BACKUP_DAYS", "30");
     const body = (await app.inject({ method: "GET", url: "/legal-config" })).json();
     expect(body.backupRetentionDays).toBe(60);
   });
 
-  it("uses the host age despite a stored platform value when the agent is unavailable", async () => {
+  it("uses the host configuration when the snapshot is unavailable", async () => {
     vi.stubEnv("RETENTION_BACKUP_DAYS", "7");
     selectResolveWith = [
       {
@@ -301,7 +295,7 @@ describe("GET /legal-config", () => {
 
   it("names the enabled off-host target and whether its copies are encrypted", async () => {
     offHostTarget.label = "S3 (Example Storage)";
-    inventoryRetention(30);
+    hostStatus.mockReturnValue({ at: Date.now(), backup: { retentionDays: 30 } });
     let body = (await app.inject({ method: "GET", url: "/legal-config" })).json();
     expect(body.backupTarget).toEqual({ label: "S3 (Example Storage)", encrypted: null });
 
@@ -317,6 +311,7 @@ describe("GET /legal-config", () => {
       recipients: ["age1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"],
     };
     readBackupInventoryPages.mockResolvedValue(inventory);
+    await readBackupInventory();
     targetListing.copies = [true, true];
     body = (await app.inject({ method: "GET", url: "/legal-config" })).json();
     expect(body.backupTarget.encrypted).toBeNull();
@@ -325,6 +320,7 @@ describe("GET /legal-config", () => {
       ...inventory,
       instanceId: "11111111-1111-4111-8111-111111111111",
     });
+    await readBackupInventory();
     body = (await app.inject({ method: "GET", url: "/legal-config" })).json();
     expect(body.backupTarget).toEqual({ label: "S3 (Example Storage)", encrypted: true });
 
@@ -359,20 +355,23 @@ describe("GET /legal-config", () => {
       instanceId: null,
       recipients: [],
     });
+    await readBackupInventory();
     body = (await app.inject({ method: "GET", url: "/legal-config" })).json();
     expect(body.backupTarget).toEqual({ label: "S3 (Example Storage)", encrypted: null });
 
-    // The agent not answering leaves the encryption unstated.
+    // The public route cannot refresh the cache itself.
     invalidateBackupInventory();
-    readBackupInventoryPages.mockRejectedValue(new Error("agent unavailable"));
+    targetListing.copies = [true];
+    readBackupInventoryPages.mockClear();
     body = (await app.inject({ method: "GET", url: "/legal-config" })).json();
+    expect(readBackupInventoryPages).not.toHaveBeenCalled();
     expect(body.backupTarget).toEqual({ label: "S3 (Example Storage)", encrypted: null });
   });
 
-  it("asks a failing agent once for repeated requests", async () => {
+  it("does not scan the backup store for repeated public requests", async () => {
     await app.inject({ method: "GET", url: "/legal-config" });
     const res = await app.inject({ method: "GET", url: "/legal-config" });
     expect(res.json().backupRetentionDays).toBe(30);
-    expect(readBackupInventoryPages).toHaveBeenCalledTimes(1);
+    expect(readBackupInventoryPages).not.toHaveBeenCalled();
   });
 });

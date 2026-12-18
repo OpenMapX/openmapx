@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import type { OpsJobState, OpsOperation } from "@openmapx/core/ops";
-import type { DockerCommandRunner } from "./release-images";
+import type { DockerCommandRunner } from "../../../packages/cli/src/lib/release-images";
 
 const MOUNT_PATH = /^\/[^,\n\r]*$/;
 /** More would be no layout this release mounts. */

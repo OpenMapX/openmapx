@@ -47,7 +47,7 @@ vi.mock("../service-registry", async (actual) => ({
 
 import type { ConfigurationMigrationDocument } from "../../../../../packages/core/src/api/contracts/integration-admin/configuration-migration";
 import { integrationConfig, systemSetting, user } from "../../db/schema";
-import { createDurableOpsKey } from "../ops-client";
+import { createDurableOpsKey } from "../operation-key";
 
 describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
   "application configuration transfer / actual agent / owned PostgreSQL",

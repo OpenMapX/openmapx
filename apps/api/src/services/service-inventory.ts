@@ -3,14 +3,10 @@ import type {
   AdminServiceStatus,
   AdminServices,
 } from "@openmapx/core/api-contracts";
-import type { ReceivedOpsResultFor } from "@openmapx/core/ops";
+import type { HostStatus } from "@openmapx/core/build-artifacts";
 import { services as coreServices } from "@openmapx/core/server";
-import { readCachedServicesInspect } from "./agent-read-cache";
+import { readServicesInspect } from "./host-services";
 import { getServiceRegistry } from "./service-registry";
-
-const unavailableActions = () => ({
-  logs: { available: false, execution: "direct", reason: "unavailable", workflow: null } as const,
-});
 
 export async function readServiceInventory(): Promise<AdminServices> {
   return (await readServiceInventoryReading()).inventory;
@@ -23,19 +19,19 @@ export async function readServiceInventoryReading(): Promise<{
 }> {
   const registered = getServiceRegistry().list();
   // A failed read preserves registry rows and unknown acquisition; never infer stopped.
-  const read = await readCachedServicesInspect();
+  const read = await readServicesInspect();
   return { inventory: inventoryOf(registered, read.ok ? read.result : undefined), at: read.at };
 }
 
 function inventoryOf(
   registered: ReturnType<ReturnType<typeof getServiceRegistry>["list"]>,
-  inspection: ReceivedOpsResultFor<"services.inspect"> | undefined,
+  inspection: NonNullable<HostStatus["services"]> | undefined,
 ): AdminServices {
   const services = registered.map((service) => {
     const observed = inspection?.services.find((row) => row.serviceId === service.manifest.id);
-    const status: AdminServiceStatus = !inspection
+    const status: AdminServiceStatus = !observed
       ? "unknown"
-      : !observed || observed.state === "stopped"
+      : observed.state === "stopped"
         ? "not-running"
         : observed.state;
     // A stopped or unverified container may still carry a health status, which
@@ -60,8 +56,6 @@ function inventoryOf(
       restartCount: observed?.restartCount ?? null,
       startedAt: observed?.startedAt ?? null,
       drift: observed?.drift ?? null,
-      actions:
-        status === "unknown" ? unavailableActions() : (observed?.actions ?? unavailableActions()),
     };
   });
   return {

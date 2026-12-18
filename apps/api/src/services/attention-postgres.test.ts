@@ -1061,7 +1061,7 @@ dbDescribe("stored attention list", () => {
     const { raise } = evaluateBackupAttention({
       now: new Date(),
       scheduleEnabled: false,
-      inventory: { backups: [], lastPrune: null, retentionDays: 30 },
+      inventory: { backups: [], instanceId: null, lastPrune: null, retentionDays: 30 },
       scheduledRuns: [],
       copyRuns: [],
       targetRun: targetRuns.find((run) => run.targetId === "backup-target-s3") ?? null,

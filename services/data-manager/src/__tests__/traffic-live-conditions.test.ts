@@ -14,9 +14,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 // ops agent from a few handlers. Neither is involved in the live-traffic
 // cycle, so stub both rather than stand up a database.
 vi.mock("../db/index.js", () => ({ db: {}, sql: {} }));
-vi.mock("../ops-client.js", () => ({
-  runOpsOperation: vi.fn(async () => ({ changed: true })),
-}));
 
 import { type CronSetupOptions, setupCron } from "../cron.js";
 import type { WayEdge } from "../jobs/traffic/ways-to-edges.js";

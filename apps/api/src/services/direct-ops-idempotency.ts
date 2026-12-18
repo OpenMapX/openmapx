@@ -1,4 +1,4 @@
-import { createDurableOpsKey } from "./ops-client";
+import { createDurableOpsKey } from "./operation-key";
 
 export const DIRECT_OPS_IDEMPOTENCY_HEADER = "idempotency-key";
 const DIRECT_IDEMPOTENCY = /^[A-Za-z0-9][A-Za-z0-9._:-]{15,127}$/;

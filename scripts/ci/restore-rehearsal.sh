@@ -261,8 +261,14 @@ platform_sql() {
 # name or one schedule slot, once one exists:
 #   wait_for_new_job <type> <backup name or ""> <timeout seconds> [<slot>]
 wait_for_new_job() {
-  local type="$1" name="$2" deadline=$((SECONDS + $3)) slot="${4-}" id status
+  local type="$1" name="$2" deadline=$((SECONDS + $3)) slot="${4-}" id status next_status=0
   while true; do
+    # This host has no minute timer. The five-minute copy task needs a
+    # snapshot less than three minutes old, including after a long backup.
+    if [[ "$type" == backup.copy.run ]] && ((SECONDS >= next_status)); then
+      logged copy-status openmapx services recover-due >&2 || fail "could not publish backup status"
+      next_status=$((SECONDS + 60))
+    fi
     status="$(api "$admin_header" GET "/api/admin/jobs?limit=100")"
     if [[ "$status" == 200 ]] && id="$(TYPE="$type" NAME="$name" SLOT="$slot" node -e '
       const { jobs } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
@@ -621,6 +627,7 @@ apply_backup_policy() {
 }
 
 assert_backup_policy() {
+  logged policy-status openmapx services recover-due || fail "could not publish backup status"
   api_ok "$admin_header" GET /api/admin/services/backups
   [[ "$(json_get 'j.retentionDays')" == "$retention_days" ]] ||
     fail "the applied backup age is not $retention_days days"
@@ -1131,15 +1138,16 @@ rehearsal_assert_restored() {
 
   step "Check the secrets and the host backup policy"
   assert_secret_setting
-  copies="$(wait_for_target_listing)"
-  [[ " $copies " == *" $scheduled_backup "* && " $copies " == *" $manual_backup "* ]] ||
-    fail "the target's listing with the vault's credentials lacks S or M: $copies"
   grep -Fxq "BACKUP_RECIPIENTS=$age_recipient" "$new_dir/infra/docker/.env" ||
     fail "the restored host does not have the rehearsal's export key"
   grep -Fxq "RETENTION_BACKUP_DAYS=$retention_days" "$new_dir/infra/docker/.env" ||
     fail "the restored host does not have the rehearsal's backup age limit"
+  # The first watchdog run publishes the restored instance ID used to list copies.
   assert_backup_policy
   assert_backup_schedule "$scheduled_time"
+  copies="$(wait_for_target_listing)"
+  [[ " $copies " == *" $scheduled_backup "* && " $copies " == *" $manual_backup "* ]] ||
+    fail "the target's listing with the vault's credentials lacks S or M: $copies"
 
   step "Check the rewritten user and groups"
   [[ "$(sed -n 's/^UID=//p' "$new_dir/infra/docker/.env")" == "$(id -u)" ]] ||

@@ -6,10 +6,10 @@ const DAY_MS = 86_400_000;
 const JOURNAL_MARGIN_DAYS = 7;
 
 /**
- * Compacts the erasure journal to the backup retention the operations agent
- * applies, plus a week, read afresh at each run. When the agent's value is
+ * Compacts the erasure journal to the backup retention the host
+ * applies, plus a week, read afresh at each run. When the host's value is
  * not known it skips: the configured value may be shorter than the one the
- * agent still applies to the backups it keeps, so the journal keeps more,
+ * host still applies to the backups it keeps, so the journal keeps more,
  * never less. Returns whether it compacted.
  */
 export async function compactErasureJournalToBackupRetention(input: {
@@ -18,7 +18,7 @@ export async function compactErasureJournalToBackupRetention(input: {
   now?: () => Date;
 }): Promise<boolean> {
   const retention = await readBackupRetentionDays();
-  if (retention.source !== "agent") return false;
+  if (retention.source !== "host") return false;
   const now = (input.now ?? (() => new Date()))();
   compactErasureJournal(
     input.path,

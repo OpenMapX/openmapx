@@ -16,6 +16,7 @@ import {
   BACKUP_CHECKS_MAX_BYTES,
   checksFor,
   componentDigests,
+  migrateBackupChecks,
   readBackupChecks,
   updateBackupChecks,
 } from "../backup-checks";
@@ -62,6 +63,49 @@ beforeEach(() => {
 afterEach(() => rmSync(infra, { recursive: true, force: true }));
 
 describe("backup check record version 1", () => {
+  it("moves an existing record intact when no newer history exists", async () => {
+    const old = join(infra, "state/ops-agent/backup-checks.json");
+    mkdirSync(dirname(old), { recursive: true });
+    const history = readFixture("backup-checks-v1-restore-tests.json");
+    writeFileSync(old, history);
+    await migrateBackupChecks(infra);
+    expect(statSync(old, { throwIfNoEntry: false })).toBeUndefined();
+    expect(readFileSync(checksPath(), "utf8")).toBe(history);
+  });
+
+  it("merges both histories by name and does not duplicate tests after interruption", async () => {
+    const old = join(infra, "state/ops-agent/backup-checks.json");
+    const entry = {
+      components: componentDigests(m),
+      integrity: { at: T, ok: false },
+      restoreTest: null,
+    };
+    const restore = { at: T, backup: "b1", ok: true, skipped: null, durationMs: 3, message: null };
+    const prior = JSON.stringify({
+      version: 1,
+      backups: { b1: entry, b2: entry },
+      lastPrune: { at: T, ok: false },
+      restoreTests: [restore],
+    });
+    writeChecks(
+      JSON.stringify({
+        version: 1,
+        backups: { b2: { ...entry, integrity: { at: EARLIER, ok: true } } },
+        restoreTests: [{ ...restore, at: EARLIER }],
+      }),
+    );
+    writeFileSync(old, prior);
+    const expected = readBackupChecks(infra);
+    expect(expected.backups.b1?.integrity?.ok).toBe(false);
+    expect(expected.backups.b2?.integrity?.ok).toBe(true);
+    expect(expected.lastPrune?.ok).toBe(false);
+    expect(expected.restoreTests.map((test) => test.at)).toEqual([EARLIER, T]);
+    await migrateBackupChecks(infra);
+    writeFileSync(old, prior);
+    await migrateBackupChecks(infra);
+    expect(readBackupChecks(infra)).toEqual(expected);
+  });
+
   it("keeps the committed fixture byte for byte", () => {
     for (const [name, digest] of Object.entries(PINNED_FIXTURE_DIGESTS)) {
       const bytes = readFileSync(new URL(`./fixtures/${name}`, import.meta.url));

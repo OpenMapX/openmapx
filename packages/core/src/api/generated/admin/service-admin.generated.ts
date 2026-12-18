@@ -5,12 +5,9 @@ import type {
   AdminByteResponseRequestOptions,
   AdminNativeDownloadTarget,
   AdminNativeDownloadTargetOptions,
-  AdminTextStreamRequestOptions,
 } from "../../admin-sdk-transport";
 import { bindAdminDownloadTarget } from "../../admin-sdk-transport";
 import {
-  checkAdminServicesRequest,
-  checkAdminSystemUpdatesRequest,
   clearAdminCacheRequest,
   copyAdminServiceBackupRequest,
   deleteAdminServiceBackupCopyRequest,
@@ -28,7 +25,6 @@ import {
   getAdminServiceDataRequest,
   getAdminServiceRequest,
   getAdminServiceSelectionRequest,
-  getAdminServiceStatsRequest,
   getAdminSettingsRequest,
   getAdminSharedMobilityRequest,
   getAdminSystemStatusRequest,
@@ -46,29 +42,9 @@ import {
   runAdminOperationRequest,
   runAdminSystemDiagnosticsRequest,
   sendAdminTestEmailRequest,
-  streamAdminServiceLogsRequest,
   updateAdminSettingsRequest,
 } from "./operation-bindings.generated";
 import type {
-  CheckAdminServices200,
-  CheckAdminServices400,
-  CheckAdminServices401,
-  CheckAdminServices403,
-  CheckAdminServices413,
-  CheckAdminServices415,
-  CheckAdminServices429,
-  CheckAdminServices500,
-  CheckAdminServicesBody,
-  CheckAdminSystemUpdates200,
-  CheckAdminSystemUpdates400,
-  CheckAdminSystemUpdates401,
-  CheckAdminSystemUpdates403,
-  CheckAdminSystemUpdates409,
-  CheckAdminSystemUpdates413,
-  CheckAdminSystemUpdates415,
-  CheckAdminSystemUpdates429,
-  CheckAdminSystemUpdates500,
-  CheckAdminSystemUpdatesBody,
   ClearAdminCache200,
   ClearAdminCache400,
   ClearAdminCache401,
@@ -231,16 +207,6 @@ import type {
   GetAdminServiceSelection429,
   GetAdminServiceSelection500,
   GetAdminServiceSelection503,
-  GetAdminServiceStats200,
-  GetAdminServiceStats400,
-  GetAdminServiceStats401,
-  GetAdminServiceStats403,
-  GetAdminServiceStats404,
-  GetAdminServiceStats413,
-  GetAdminServiceStats415,
-  GetAdminServiceStats429,
-  GetAdminServiceStats500,
-  GetAdminServiceStats503,
   GetAdminSettings200,
   GetAdminSettings400,
   GetAdminSettings401,
@@ -391,18 +357,6 @@ import type {
   SendAdminTestEmail415,
   SendAdminTestEmail429,
   SendAdminTestEmail500,
-  StreamAdminServiceLogs400,
-  StreamAdminServiceLogs401,
-  StreamAdminServiceLogs403,
-  StreamAdminServiceLogs404,
-  StreamAdminServiceLogs409,
-  StreamAdminServiceLogs413,
-  StreamAdminServiceLogs415,
-  StreamAdminServiceLogs429,
-  StreamAdminServiceLogs500,
-  StreamAdminServiceLogs503,
-  StreamAdminServiceLogsHeaders,
-  StreamAdminServiceLogsParams,
   UpdateAdminSettings200,
   UpdateAdminSettings400,
   UpdateAdminSettings401,
@@ -2377,100 +2331,6 @@ export const getDownloadAdminServiceBackupTarget = (
     options,
   );
 
-export type checkAdminServicesResponse200 = {
-  data: CheckAdminServices200;
-  status: 200;
-};
-
-export type checkAdminServicesResponse400 = {
-  data: CheckAdminServices400;
-  status: 400;
-};
-
-export type checkAdminServicesResponse401 = {
-  data: CheckAdminServices401;
-  status: 401;
-};
-
-export type checkAdminServicesResponse403 = {
-  data: CheckAdminServices403;
-  status: 403;
-};
-
-export type checkAdminServicesResponse413 = {
-  data: CheckAdminServices413;
-  status: 413;
-};
-
-export type checkAdminServicesResponse415 = {
-  data: CheckAdminServices415;
-  status: 415;
-};
-
-export type checkAdminServicesResponse429 = {
-  data: CheckAdminServices429;
-  status: 429;
-};
-
-export type checkAdminServicesResponse500 = {
-  data: CheckAdminServices500;
-  status: 500;
-};
-
-export type checkAdminServicesResponseSuccess = checkAdminServicesResponse200 & {
-  headers: Headers;
-};
-export type checkAdminServicesResponseError = (
-  | checkAdminServicesResponse400
-  | checkAdminServicesResponse401
-  | checkAdminServicesResponse403
-  | checkAdminServicesResponse413
-  | checkAdminServicesResponse415
-  | checkAdminServicesResponse429
-  | checkAdminServicesResponse500
-) & {
-  headers: Headers;
-};
-
-export type checkAdminServicesResponse =
-  | checkAdminServicesResponseSuccess
-  | checkAdminServicesResponseError;
-
-export const getCheckAdminServicesUrl = () => {
-  return `/api/admin/services/check`;
-};
-
-export const checkAdminServices = async (
-  checkAdminServicesBody?: CheckAdminServicesBody,
-  options?: Parameters<typeof checkAdminServicesRequest>[1],
-): Promise<checkAdminServicesResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return checkAdminServicesRequest<checkAdminServicesResponse>(getCheckAdminServicesUrl(), {
-    ...options,
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-    body: JSON.stringify(checkAdminServicesBody),
-  });
-};
-
 export type getAdminServiceDataResponse200 = {
   data: GetAdminServiceData200;
   status: 200;
@@ -2885,235 +2745,6 @@ export const getAdminServiceCredentials = async (
       method: "GET",
     },
   );
-};
-
-export type streamAdminServiceLogsResponse200 = {
-  data: undefined;
-  status: 200;
-};
-
-export type streamAdminServiceLogsResponse400 = {
-  data: StreamAdminServiceLogs400;
-  status: 400;
-};
-
-export type streamAdminServiceLogsResponse401 = {
-  data: StreamAdminServiceLogs401;
-  status: 401;
-};
-
-export type streamAdminServiceLogsResponse403 = {
-  data: StreamAdminServiceLogs403;
-  status: 403;
-};
-
-export type streamAdminServiceLogsResponse404 = {
-  data: StreamAdminServiceLogs404;
-  status: 404;
-};
-
-export type streamAdminServiceLogsResponse409 = {
-  data: StreamAdminServiceLogs409;
-  status: 409;
-};
-
-export type streamAdminServiceLogsResponse413 = {
-  data: StreamAdminServiceLogs413;
-  status: 413;
-};
-
-export type streamAdminServiceLogsResponse415 = {
-  data: StreamAdminServiceLogs415;
-  status: 415;
-};
-
-export type streamAdminServiceLogsResponse429 = {
-  data: StreamAdminServiceLogs429;
-  status: 429;
-};
-
-export type streamAdminServiceLogsResponse500 = {
-  data: StreamAdminServiceLogs500;
-  status: 500;
-};
-
-export type streamAdminServiceLogsResponse503 = {
-  data: StreamAdminServiceLogs503;
-  status: 503;
-};
-
-export type streamAdminServiceLogsResponseSuccess = streamAdminServiceLogsResponse200 & {
-  headers: Headers;
-};
-export type streamAdminServiceLogsResponseError = (
-  | streamAdminServiceLogsResponse400
-  | streamAdminServiceLogsResponse401
-  | streamAdminServiceLogsResponse403
-  | streamAdminServiceLogsResponse404
-  | streamAdminServiceLogsResponse409
-  | streamAdminServiceLogsResponse413
-  | streamAdminServiceLogsResponse415
-  | streamAdminServiceLogsResponse429
-  | streamAdminServiceLogsResponse500
-  | streamAdminServiceLogsResponse503
-) & {
-  headers: Headers;
-};
-
-export type streamAdminServiceLogsResponse =
-  | streamAdminServiceLogsResponseSuccess
-  | streamAdminServiceLogsResponseError;
-
-const streamAdminServiceLogsClient = (() => {
-  const getStreamAdminServiceLogsUrl = (id: string, params?: StreamAdminServiceLogsParams) => {
-    const normalizedParams = new URLSearchParams();
-
-    Object.entries(params || {}).forEach(([key, value]) => {
-      if (value !== undefined) {
-        normalizedParams.append(key, value === null ? "null" : String(value));
-      }
-    });
-
-    const stringifiedParams = normalizedParams.toString();
-
-    return stringifiedParams.length > 0
-      ? `/api/admin/services/${encodeURIComponent(String(id))}/logs?${stringifiedParams}`
-      : `/api/admin/services/${encodeURIComponent(String(id))}/logs`;
-  };
-
-  const streamAdminServiceLogs = async (
-    id: string,
-    headers: StreamAdminServiceLogsHeaders,
-    params?: StreamAdminServiceLogsParams,
-    options?: Parameters<typeof streamAdminServiceLogsRequest>[1],
-  ): Promise<streamAdminServiceLogsResponse> => {
-    const getHeaders = (
-      h?: NonNullable<RequestInit["headers"]>,
-    ): Record<string, string | readonly string[]> => {
-      if (!h) return {};
-      if (h instanceof Headers) return Object.fromEntries(h.entries());
-      if (Symbol.iterator in h) {
-        return Object.fromEntries(
-          Array.from(
-            h as Iterable<Iterable<string>>,
-            (entry) => Array.from(entry) as [string, string],
-          ),
-        );
-      }
-      const headers: Record<string, string | readonly string[]> = {};
-      for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-        if (value !== undefined) headers[name] = value;
-      }
-      return headers;
-    };
-    return streamAdminServiceLogsRequest<streamAdminServiceLogsResponse>(
-      getStreamAdminServiceLogsUrl(id, params),
-      {
-        ...options,
-        method: "GET",
-        headers: { ...headers, ...getHeaders(options?.headers) },
-      },
-    );
-  };
-
-  return { streamAdminServiceLogs, getStreamAdminServiceLogsUrl };
-})();
-export const getStreamAdminServiceLogsUrl =
-  streamAdminServiceLogsClient.getStreamAdminServiceLogsUrl;
-type streamAdminServiceLogsArguments = Parameters<
-  typeof streamAdminServiceLogsClient.streamAdminServiceLogs
->;
-export const streamAdminServiceLogs: (
-  id: streamAdminServiceLogsArguments[0],
-  headers: streamAdminServiceLogsArguments[1],
-  params: streamAdminServiceLogsArguments[2],
-  options: AdminTextStreamRequestOptions,
-) => ReturnType<typeof streamAdminServiceLogsClient.streamAdminServiceLogs> =
-  streamAdminServiceLogsClient.streamAdminServiceLogs;
-
-export type getAdminServiceStatsResponse200 = {
-  data: GetAdminServiceStats200;
-  status: 200;
-};
-
-export type getAdminServiceStatsResponse400 = {
-  data: GetAdminServiceStats400;
-  status: 400;
-};
-
-export type getAdminServiceStatsResponse401 = {
-  data: GetAdminServiceStats401;
-  status: 401;
-};
-
-export type getAdminServiceStatsResponse403 = {
-  data: GetAdminServiceStats403;
-  status: 403;
-};
-
-export type getAdminServiceStatsResponse404 = {
-  data: GetAdminServiceStats404;
-  status: 404;
-};
-
-export type getAdminServiceStatsResponse413 = {
-  data: GetAdminServiceStats413;
-  status: 413;
-};
-
-export type getAdminServiceStatsResponse415 = {
-  data: GetAdminServiceStats415;
-  status: 415;
-};
-
-export type getAdminServiceStatsResponse429 = {
-  data: GetAdminServiceStats429;
-  status: 429;
-};
-
-export type getAdminServiceStatsResponse500 = {
-  data: GetAdminServiceStats500;
-  status: 500;
-};
-
-export type getAdminServiceStatsResponse503 = {
-  data: GetAdminServiceStats503;
-  status: 503;
-};
-
-export type getAdminServiceStatsResponseSuccess = getAdminServiceStatsResponse200 & {
-  headers: Headers;
-};
-export type getAdminServiceStatsResponseError = (
-  | getAdminServiceStatsResponse400
-  | getAdminServiceStatsResponse401
-  | getAdminServiceStatsResponse403
-  | getAdminServiceStatsResponse404
-  | getAdminServiceStatsResponse413
-  | getAdminServiceStatsResponse415
-  | getAdminServiceStatsResponse429
-  | getAdminServiceStatsResponse500
-  | getAdminServiceStatsResponse503
-) & {
-  headers: Headers;
-};
-
-export type getAdminServiceStatsResponse =
-  | getAdminServiceStatsResponseSuccess
-  | getAdminServiceStatsResponseError;
-
-export const getGetAdminServiceStatsUrl = (id: string) => {
-  return `/api/admin/services/${encodeURIComponent(String(id))}/stats`;
-};
-
-export const getAdminServiceStats = async (
-  id: string,
-  options?: Parameters<typeof getAdminServiceStatsRequest>[1],
-): Promise<getAdminServiceStatsResponse> => {
-  return getAdminServiceStatsRequest<getAdminServiceStatsResponse>(getGetAdminServiceStatsUrl(id), {
-    ...options,
-    method: "GET",
-  });
 };
 
 export type getAdminSettingsResponse200 = {
@@ -3571,7 +3202,7 @@ export const getRunAdminSystemDiagnosticsUrl = () => {
 };
 
 export const runAdminSystemDiagnostics = async (
-  runAdminSystemDiagnosticsBody?: RunAdminSystemDiagnosticsBody,
+  runAdminSystemDiagnosticsBody: RunAdminSystemDiagnosticsBody,
   options?: Parameters<typeof runAdminSystemDiagnosticsRequest>[1],
 ): Promise<runAdminSystemDiagnosticsResponse> => {
   const getHeaders = (
@@ -3786,109 +3417,6 @@ export const getAdminSystemStorage = async (
     {
       ...options,
       method: "GET",
-    },
-  );
-};
-
-export type checkAdminSystemUpdatesResponse200 = {
-  data: CheckAdminSystemUpdates200;
-  status: 200;
-};
-
-export type checkAdminSystemUpdatesResponse400 = {
-  data: CheckAdminSystemUpdates400;
-  status: 400;
-};
-
-export type checkAdminSystemUpdatesResponse401 = {
-  data: CheckAdminSystemUpdates401;
-  status: 401;
-};
-
-export type checkAdminSystemUpdatesResponse403 = {
-  data: CheckAdminSystemUpdates403;
-  status: 403;
-};
-
-export type checkAdminSystemUpdatesResponse409 = {
-  data: CheckAdminSystemUpdates409;
-  status: 409;
-};
-
-export type checkAdminSystemUpdatesResponse413 = {
-  data: CheckAdminSystemUpdates413;
-  status: 413;
-};
-
-export type checkAdminSystemUpdatesResponse415 = {
-  data: CheckAdminSystemUpdates415;
-  status: 415;
-};
-
-export type checkAdminSystemUpdatesResponse429 = {
-  data: CheckAdminSystemUpdates429;
-  status: 429;
-};
-
-export type checkAdminSystemUpdatesResponse500 = {
-  data: CheckAdminSystemUpdates500;
-  status: 500;
-};
-
-export type checkAdminSystemUpdatesResponseSuccess = checkAdminSystemUpdatesResponse200 & {
-  headers: Headers;
-};
-export type checkAdminSystemUpdatesResponseError = (
-  | checkAdminSystemUpdatesResponse400
-  | checkAdminSystemUpdatesResponse401
-  | checkAdminSystemUpdatesResponse403
-  | checkAdminSystemUpdatesResponse409
-  | checkAdminSystemUpdatesResponse413
-  | checkAdminSystemUpdatesResponse415
-  | checkAdminSystemUpdatesResponse429
-  | checkAdminSystemUpdatesResponse500
-) & {
-  headers: Headers;
-};
-
-export type checkAdminSystemUpdatesResponse =
-  | checkAdminSystemUpdatesResponseSuccess
-  | checkAdminSystemUpdatesResponseError;
-
-export const getCheckAdminSystemUpdatesUrl = () => {
-  return `/api/admin/system/updates/check`;
-};
-
-export const checkAdminSystemUpdates = async (
-  checkAdminSystemUpdatesBody?: CheckAdminSystemUpdatesBody,
-  options?: Parameters<typeof checkAdminSystemUpdatesRequest>[1],
-): Promise<checkAdminSystemUpdatesResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return checkAdminSystemUpdatesRequest<checkAdminSystemUpdatesResponse>(
-    getCheckAdminSystemUpdatesUrl(),
-    {
-      ...options,
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-      body: JSON.stringify(checkAdminSystemUpdatesBody),
     },
   );
 };

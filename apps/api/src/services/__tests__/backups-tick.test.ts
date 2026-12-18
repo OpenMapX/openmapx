@@ -115,7 +115,7 @@ function inventoryOf(backups: Entry[]): BackupInventory {
     lastPrune: { at: "2026-12-10T03:00:00.000Z", ok: true },
     retentionDays: 30,
     verifying: false,
-    instanceId: null,
+    instanceId: "11111111-1111-4111-8111-111111111111",
   };
 }
 
@@ -573,14 +573,17 @@ describe("runBackupsTick, copy step", () => {
     expect(enqueueCalls("backup.copy.run")).toEqual([]);
   });
 
-  it("enqueues nothing without a target, an instance id or a readable listing", async () => {
+  it("enqueues nothing without a target, ownership evidence or a readable listing", async () => {
     state.targetId = null;
     await runBackupsTick(deps, signal);
     state.targetId = TARGET;
     state.sidecarObjects = null;
     await runBackupsTick(deps, signal);
     state.sidecarObjects = new Map();
-    state.inventory = { ...(state.inventory as BackupInventory), instanceId: null };
+    const inventory = state.inventory as BackupInventory;
+    state.inventory = { ...inventory, missingKeys: true };
+    await runBackupsTick(deps, signal);
+    state.inventory = { ...inventory, instanceId: null };
     await runBackupsTick(deps, signal);
     expect(enqueueCalls("backup.copy.run")).toEqual([]);
   });

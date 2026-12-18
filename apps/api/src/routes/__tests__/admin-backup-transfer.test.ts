@@ -4,9 +4,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vite
 import {
   BACKUP_RECIPIENT,
   encryptedBytes,
-  installBackupAgent,
-} from "../../__tests__/support/fake-backup-agent";
-import { ApiOpsError } from "../../services/ops-client";
+  installBackupStream,
+} from "../../__tests__/support/fake-backup-stream";
 import { createAdminTestApp, installAdminRouteMocks } from "./admin-test-helpers";
 
 const auth = installAdminRouteMocks();
@@ -34,7 +33,7 @@ const mocks = vi.hoisted(() => ({
   ),
 }));
 vi.mock("../../privacy/session-assurance", () => ({ hasFreshAssurance: mocks.fresh }));
-installBackupAgent(mocks.open);
+installBackupStream(mocks.open);
 vi.mock("../../services/backup-status", () => ({ readBackupInventory: mocks.inventory }));
 
 const BYTES = new Uint8Array(encryptedBytes);
@@ -177,25 +176,6 @@ it("refuses an impersonated session", async () => {
   expect(agentCalls()).toEqual([]);
 });
 
-it.each([
-  { encrypted: false, recipients: [BACKUP_RECIPIENT] },
-  { encrypted: true, recipients: [] },
-  { encrypted: true, recipients: ["unsupported"] },
-])(
-  "rejects an unsafe agent descriptor before audit or download ($encrypted, case %#)",
-  async (descriptor) => {
-    asAnotherAdmin();
-    const reads: ReadRecord[] = [];
-    mocks.open.mockResolvedValue({ ...opened({ reads }), ...descriptor });
-    const response = await app.inject({ method: "GET", url });
-    expect(response.statusCode).toBe(503);
-    expect(response.headers["content-disposition"]).toBeUndefined();
-    expect(response.body).not.toContain(BACKUP_RECIPIENT);
-    expect(auditActions()).toEqual([]);
-    expect(reads).toEqual([]);
-  },
-);
-
 /** Requests from another admin, so they do not use up the main admin's rate limit. */
 function asAnotherAdmin() {
   auth.getAdminSession.mockReturnValue({
@@ -256,17 +236,16 @@ it("refuses a malformed name before any agent call", async () => {
   expect(agentCalls()).toEqual([]);
 });
 
-it.each([
-  { errorClass: "authorization" as const, status: 404 },
-  { errorClass: "busy" as const, status: 409 },
-  { errorClass: "runtime" as const, status: 503 },
-])("answers $status when the agent refuses with $errorClass", async ({ errorClass, status }) => {
-  mocks.open.mockRejectedValue(new ApiOpsError(errorClass));
-  const response = await app.inject({ method: "GET", url });
-  expect(response.statusCode).toBe(status);
-  expect(response.json()).toEqual({ error: expect.any(String) });
-  expect(auditActions()).toEqual([]);
-});
+it.each([{ errorClass: "runtime" as const, status: 503 }])(
+  "answers $status when the backup store refuses with $errorClass",
+  async ({ errorClass, status }) => {
+    mocks.open.mockRejectedValue(Object.assign(Error(errorClass), { code: "EIO" }));
+    const response = await app.inject({ method: "GET", url });
+    expect(response.statusCode).toBe(status);
+    expect(response.json()).toEqual({ error: expect.any(String) });
+    expect(auditActions()).toEqual([]);
+  },
+);
 
 it.each(["insert", "commit"] as const)(
   "discards the stream when the audit %s fails",

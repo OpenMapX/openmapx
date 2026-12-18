@@ -1,11 +1,6 @@
-/**
- * The scheduled update check's row, the active jobs it waits for and the
- * setup time its attention items read.
- */
-import { ACTIVE_JOB_STATUSES, type AdminJobType } from "@openmapx/core/jobs";
-import { and, eq, inArray, sql } from "drizzle-orm";
+/** The scheduled check and setup time used by update attention items. */
+import { eq, sql } from "drizzle-orm";
 import { db } from "../db";
-import { adminJob, adminJobStatusIn } from "../db/admin-job-schema";
 import { user } from "../db/auth-schema";
 import { platformUpdateCheck } from "../db/platform-update-check-schema";
 
@@ -48,19 +43,4 @@ export async function readInstalledAt(): Promise<Date | null> {
     .select({ at: sql<Date | null>`min(${user.createdAt})`.mapWith(user.createdAt) })
     .from(user);
   return row?.at ?? null;
-}
-
-/** Whether a job of one of the types is queued or running. */
-export async function activeJobOfTypes(types: readonly AdminJobType[]): Promise<boolean> {
-  const rows = await db
-    .select({ id: adminJob.id })
-    .from(adminJob)
-    .where(
-      and(
-        inArray(adminJob.type, [...types]),
-        adminJobStatusIn(adminJob.status, ACTIVE_JOB_STATUSES),
-      ),
-    )
-    .limit(1);
-  return rows.length > 0;
 }

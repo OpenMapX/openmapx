@@ -72,33 +72,28 @@
     {
       "id": "agent.services-stats",
       "callSiteIds": [],
-      "semanticSources": [
-        "apps/ops-agent/src/services-stats.ts#installServicesStatsRuntime",
-        "apps/api/src/services/agent-read-cache.ts#readCachedServicesStats"
-      ],
+      "semanticSources": ["apps/ops-agent/src/services-stats.ts#installServicesStatsRuntime"],
       "typedKinds": ["services.stats"]
     },
     {
-      "id": "api.admin-cli.backup",
+      "id": "agent.admin-cli.backup",
       "callSiteIds": [],
-      "semanticSources": ["apps/api/src/services/backup-inventory.ts#readBackupInventoryPages"],
+      "semanticSources": [
+        "apps/ops-agent/src/administrative-runtime.ts#createAdministrativeRuntime"
+      ],
       "typedKinds": ["backup.list"]
     },
     {
-      "id": "api.compose-runtime",
+      "id": "agent.compose-runtime",
       "callSiteIds": [],
-      "semanticSources": [
-        "apps/api/src/utils/docker-compose.ts#dockerComposeLogs",
-        "apps/api/src/utils/docker-compose.ts#dockerStatus"
-      ],
+      "semanticSources": ["apps/ops-agent/src/docker-runtime.ts#createDockerRuntime"],
       "typedKinds": ["docker.status", "stack.status", "service.logs", "service.logs.follow"]
     },
     {
-      "id": "api.release-system-maintenance",
+      "id": "agent.release-system-maintenance",
       "callSiteIds": [],
       "semanticSources": [
-        "apps/api/src/services/system-maintenance.ts",
-        "apps/api/src/services/update-check.ts#runUpdateCheck",
+        "apps/ops-agent/src/administrative-runtime.ts#createAdministrativeRuntime",
         "packages/cli/src/release-helper/plan.ts#runPlanMode",
         "packages/cli/src/release-helper/render.ts#candidateEngineHolds",
         "packages/core/src/services/postgres-major-guard.ts#engineHolds",
@@ -107,41 +102,38 @@
       "typedKinds": ["release.resolve", "release.inspect", "system.diagnostics", "system.inspect"]
     },
     {
-      "id": "api.configuration-sources",
+      "id": "agent.configuration-sources",
       "callSiteIds": [],
       "semanticSources": [
-        "apps/api/src/services/configuration-ownership-view.ts#serviceOwnershipSnapshot",
         "packages/core/src/build-artifacts/configuration-source-witness.ts#observeConfigurationSources"
       ],
       "typedKinds": ["configuration.sources.inspect"]
     },
     {
-      "id": "data-manager.fixed-docker-effects",
+      "id": "agent.fixed-docker-effects",
       "callSiteIds": [],
-      "semanticSources": [],
+      "semanticSources": ["apps/ops-agent/src/docker-runtime.ts#createDockerRuntime"],
       "typedKinds": ["postgis.capacity.inspect"]
     },
     {
-      "id": "api.backup-export",
+      "id": "agent.backup-export",
       "callSiteIds": [],
       "semanticSources": [
-        "apps/api/src/services/backup-streams.ts#openBackupStream",
         "apps/ops-agent/src/administrative-runtime.ts#createAdministrativeRuntime",
         "apps/ops-agent/src/backup-streams/store.ts#BackupStreams"
       ],
       "typedKinds": ["backup.export.open"]
     },
     {
-      "id": "api.storage-status",
+      "id": "agent.storage-status",
       "callSiteIds": [],
-      "semanticSources": ["apps/api/src/services/storage-status.ts#readStorageStatus"],
+      "semanticSources": ["apps/ops-agent/src/host-storage-runtime.ts#installHostStorageRuntime"],
       "typedKinds": ["host.storage.inspect"]
     },
     {
-      "id": "api.release-status",
+      "id": "agent.release-status",
       "callSiteIds": [],
       "semanticSources": [
-        "apps/api/src/services/release-status.ts#readReleaseStatus",
         "apps/ops-agent/src/release-status-runtime.ts#installReleaseStatusRuntime"
       ],
       "typedKinds": ["release.status"]

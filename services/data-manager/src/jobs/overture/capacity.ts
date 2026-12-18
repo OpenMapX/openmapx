@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, statfsSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { readHostStatus } from "@openmapx/core/build-artifacts";
 import type postgres from "postgres";
-import { runOpsOperation } from "../../ops-client.js";
 import { assertValidOvertureSchema } from "./schema.js";
 
 const GIB = 1024 ** 3;
@@ -40,13 +40,14 @@ export function assertOvertureDiskCapacity(input: {
   }
 }
 
-/**
- * Capacity is reported by the operations agent, which owns the container and
- * the data path. Data-manager holds no Docker socket and names no path.
- */
+/** Never budget an ingestion against a missing or stale capacity measurement. */
 export async function freeBytesInPostgresContainer(): Promise<number> {
-  const result = await runOpsOperation({ kind: "postgis.capacity.inspect" });
-  return result.availableBytes;
+  const capacity = readHostStatus("/app/infra/docker")?.postgres;
+  if (!capacity)
+    throw Error(
+      "PostGIS capacity unavailable. Check the host timer for openmapx services recover-due.",
+    );
+  return capacity.availableBytes;
 }
 
 export async function postgresOvertureSchemaBytes(

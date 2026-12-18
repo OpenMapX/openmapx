@@ -1,6 +1,6 @@
 /**
  * The backups' attention items, derived on every run of the backup tick from
- * the agent's inventory and the backup jobs. {@link evaluateBackupAttention}
+ * the local inventory and the backup jobs. {@link evaluateBackupAttention}
  * decides from that state alone; the tick writes the result. Every item has
  * `source: "backups"` and clears only when its condition is gone. Titles and
  * details are stored English server text naming job ids and backup names, never
@@ -52,7 +52,10 @@ const LISTED_PRUNE_PROBLEMS = 12;
 export interface BackupAttentionInput {
   now: Date;
   scheduleEnabled: boolean;
-  inventory: Pick<BackupInventory, "backups" | "lastPrune" | "retentionDays">;
+  inventory: Pick<
+    BackupInventory,
+    "backups" | "instanceId" | "missingKeys" | "lastPrune" | "retentionDays"
+  >;
   /** Newest first, finished or parked. A parked run has no `finishedAt` and counts from `createdAt`. */
   scheduledRuns: Array<{
     status: JobStatus;
@@ -79,7 +82,7 @@ export interface BackupAttentionInput {
    * copied, so neither a copy failure nor a recipient warning is reported.
    */
   targetNotSetUp?: boolean;
-  /** The agent's applied recipients; null when the agent could not state them. */
+  /** The host's recipients, or null without a fresh reading. */
   recipients?: string[] | null;
   /**
    * Every target with a stored retention run or a raised copy item; their copy
@@ -88,7 +91,7 @@ export interface BackupAttentionInput {
   knownTargetIds?: string[];
   /**
    * The recorded restore tests, newest first, whichever backup each tested.
-   * Absent (an agent that runs no restore test) decides nothing about them.
+   * Absent restore-test history decides nothing about them.
    */
   restoreTests?: RestoreTestRecord[];
   /** Whether the weekly restore test is on. */
@@ -166,13 +169,14 @@ function days(ms: number): number {
  */
 export function readBackupStaleness(
   input: Pick<BackupAttentionInput, "now" | "scheduleEnabled" | "scheduledRuns"> & {
-    inventory: Pick<BackupAttentionInput["inventory"], "backups">;
+    inventory: Pick<BackupAttentionInput["inventory"], "backups" | "instanceId" | "missingKeys">;
     staleFallbackSince?: string | null;
   },
 ):
   | { stale: false }
   | { stale: true; severity: "warning" | "critical"; since: string; newestBackupId: string | null }
   | null {
+  if (input.inventory.instanceId === null || input.inventory.missingKeys) return null;
   if (!input.scheduleEnabled) return { stale: false };
   const now = input.now.getTime();
   const newest = newestRestorableInstance(input.inventory.backups);
@@ -231,7 +235,8 @@ export function evaluateBackupAttention(input: BackupAttentionInput): {
     resolve.push(K.scheduledFailed);
   }
 
-  const newest = newestRestorableInstance(input.inventory.backups);
+  const ownershipKnown = input.inventory.instanceId !== null && !input.inventory.missingKeys;
+  const newest = ownershipKnown ? newestRestorableInstance(input.inventory.backups) : null;
   const newestAgeMs = newest ? now - Date.parse(newest.createdAt) : null;
 
   const staleness = readBackupStaleness(input);
@@ -274,7 +279,7 @@ export function evaluateBackupAttention(input: BackupAttentionInput): {
         { date },
       ),
     );
-  } else {
+  } else if (ownershipKnown) {
     resolve.push(K.expiring);
   }
 

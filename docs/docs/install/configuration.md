@@ -68,7 +68,7 @@ If a command loses contact with the host, check `openmapx control status` before
 
 Set `OPENMAPX_RELEASE` in `infra/docker/.env` on the host. It accepts `stable` (default), `preview` for named prereleases, `main` for development builds, an exact version including `v`, a release manifest digest (`sha256:` and 64 hex digits) or `local` for local builds. An empty channel fails without switching tracks. The trusted manifest repository is `OPENMAPX_RELEASE_MANIFEST_REPOSITORY`, normally `ghcr.io/openmapx/release-manifest`.
 
-Run `openmapx compose release --status` to see the applied pins and `openmapx update check` to check the new selection. The operations agent reads its environment when its container starts. Recreate it with `openmapx compose up` for Admin and scheduled checks to use the new selection. Changing the selector leaves those images in place until you [apply an update](./upgrading.md). Selecting a channel behind your version waits for a newer release. Set `UPDATES_AUTOMATIC_CHECK` to `false` to disable the daily registry request. **Check now** still works.
+Run `openmapx compose release --status` to see the applied pins and `openmapx update check` to check the new selection. The [host timer](../administration/monitoring.md#set-up-the-watchdog-timer) publishes the result to Admin. Changing the selector leaves the current images in place until you [apply an update](./upgrading.md). Selecting a channel behind your version waits for a newer release. Set `UPDATES_AUTOMATIC_CHECK` to `false` to disable the daily registry request. You can still run the check manually.
 
 #### Clear the release pin
 

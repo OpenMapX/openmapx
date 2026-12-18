@@ -439,6 +439,7 @@ step() { :; }
 edit_old_env() { "$@"; }
 set_env() { echo "$1=$2"; }
 logged() {
+  if [[ "$2 $3 $4" == "openmapx services recover-due" ]]; then echo published;return;fi
   [[ "$2 $3 $4" == "openmapx compose up" ]] || exit 21
   echo compose-up
 }
@@ -461,11 +462,17 @@ apply_backup_policy
       "BACKUP_RECIPIENTS=age1pq1test",
       "compose-up",
       "healthy",
+      "published",
     ]);
     expect(script).toContain("  apply_backup_policy\n  rehearsal_configure_target");
     expect(script.match(/^ {2}assert_backup_policy$/gm)).toHaveLength(2);
-    expect(script).toContain('grep -Fxq "RETENTION_BACKUP_DAYS=$retention_days"');
-    expect(script).toContain('grep -Fxq "BACKUP_RECIPIENTS=$age_recipient"');
+    const restored = script.slice(script.indexOf("rehearsal_assert_restored()"));
+    const listing = restored.indexOf('copies="$(wait_for_target_listing)"');
+    expect(listing).toBeGreaterThan(0);
+    const beforeListing = restored.slice(0, listing);
+    expect(beforeListing).toContain('grep -Fxq "RETENTION_BACKUP_DAYS=$retention_days"');
+    expect(beforeListing).toContain('grep -Fxq "BACKUP_RECIPIENTS=$age_recipient"');
+    expect(beforeListing).toContain("  assert_backup_policy\n");
     expect(script.slice(script.indexOf("rehearsal_main()"))).toMatch(
       /rehearsal_restore_instance\s+rehearsal_assert_restored\s+rehearsal_export_restored_backup\n/,
     );
@@ -625,6 +632,32 @@ cat "$work/invocations"
     expect(script).toMatch(
       /openmapx backup list --json >"\$work\/response\.json"[\s\S]*checks\?\.restoreTest \?\? \{\}\)\.ok === true/,
     );
+  });
+
+  it("keeps host status fresh while waiting for the automatic copy", () => {
+    const result = runFixture(
+      `
+SECONDS=0
+sleep() { SECONDS=$((SECONDS + 30)); }
+openmapx() {
+  [[ "$*" == "services recover-due" ]] || exit 20
+  echo published >>"$work/ticks"
+  echo "launcher output"
+}
+api() {
+  if ((SECONDS >= 300)); then
+    echo '{"jobs":[{"type":"backup.copy.run","payload":{"name":"saved"},"id":"copy-id"}]}' >"$work/response.json"
+    echo 200
+  else
+    echo 503
+  fi
+}
+wait_for_new_job backup.copy.run saved 900
+cat "$work/ticks"`,
+      "copy",
+    );
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout.trim().split("\n")).toEqual(["copy-id", ...Array(6).fill("published")]);
   });
 
   it("takes the manual backup with the host command and waits for the instance's copy", () => {

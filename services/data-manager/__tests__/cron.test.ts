@@ -9,9 +9,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // real `postgres-js` pool there is no server in the unit env, so the query
 // never resolves and the test hangs to the 15s timeout. Mock the db module to
 // a chainable thenable that resolves immediately — no query ever executes.
-vi.mock("../src/ops-client.js", () => ({
-  runOpsOperation: vi.fn(async () => ({ changed: true })),
-}));
 
 vi.mock("../src/db/index.js", () => {
   const makeChain = (result: unknown[] = []) => {
@@ -606,11 +603,8 @@ describe("setupCron", () => {
         catalogReview: { resolveCatalogProposal },
       });
       try {
-        const { runOpsOperation } = await import("../src/ops-client.js");
-        vi.mocked(runOpsOperation).mockClear();
         await handles.runAutoBumpNow();
         expect(resolveCatalogProposal).toHaveBeenCalledOnce();
-        expect(runOpsOperation).not.toHaveBeenCalled();
       } finally {
         handles.stop();
       }

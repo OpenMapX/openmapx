@@ -814,15 +814,7 @@
         "health": "healthy",
         "restartCount": 0,
         "startedAt": "2026-11-25T08:00:00.000Z",
-        "drift": "current",
-        "actions": {
-          "logs": {
-            "available": true,
-            "execution": "direct",
-            "reason": null,
-            "workflow": null
-          }
-        }
+        "drift": "current"
       },
       {
         "id": "valhalla",
@@ -844,15 +836,7 @@
         "health": "healthy",
         "restartCount": 0,
         "startedAt": "2026-11-25T08:00:00.000Z",
-        "drift": "image",
-        "actions": {
-          "logs": {
-            "available": true,
-            "execution": "direct",
-            "reason": null,
-            "workflow": null
-          }
-        }
+        "drift": "image"
       },
       {
         "id": "pelias",
@@ -868,15 +852,7 @@
         "health": "unhealthy",
         "restartCount": 3,
         "startedAt": "2026-11-25T09:30:00.000Z",
-        "drift": null,
-        "actions": {
-          "logs": {
-            "available": true,
-            "execution": "direct",
-            "reason": null,
-            "workflow": null
-          }
-        }
+        "drift": null
       },
       {
         "id": "motis",
@@ -898,15 +874,7 @@
         "health": "none",
         "restartCount": 0,
         "startedAt": "2026-11-25T08:00:00.000Z",
-        "drift": null,
-        "actions": {
-          "logs": {
-            "available": true,
-            "execution": "direct",
-            "reason": null,
-            "workflow": null
-          }
-        }
+        "drift": null
       },
       {
         "id": "osrm",
@@ -922,15 +890,7 @@
         "health": "unknown",
         "restartCount": 7,
         "startedAt": "2026-11-25T09:30:00.000Z",
-        "drift": "current",
-        "actions": {
-          "logs": {
-            "available": true,
-            "execution": "direct",
-            "reason": null,
-            "workflow": null
-          }
-        }
+        "drift": "current"
       },
       {
         "id": "otp",
@@ -946,15 +906,7 @@
         "health": "unknown",
         "restartCount": 0,
         "startedAt": "2026-11-25T08:00:00.000Z",
-        "drift": null,
-        "actions": {
-          "logs": {
-            "available": true,
-            "execution": "direct",
-            "reason": null,
-            "workflow": null
-          }
-        }
+        "drift": null
       },
       {
         "id": "overpass",
@@ -970,15 +922,7 @@
         "health": "unknown",
         "restartCount": null,
         "startedAt": null,
-        "drift": null,
-        "actions": {
-          "logs": {
-            "available": true,
-            "execution": "direct",
-            "reason": null,
-            "workflow": null
-          }
-        }
+        "drift": null
       }
     ],
     "capabilityInventory": {
@@ -1026,21 +970,7 @@
     "health": "healthy",
     "restartCount": 0,
     "startedAt": "2026-11-25T08:00:00.000Z",
-    "drift": "current",
-    "actions": {
-      "logs": {
-        "available": true,
-        "execution": "direct",
-        "reason": null,
-        "workflow": null
-      }
-    }
-  },
-  "/api/admin/services/api/stats": {
-    "cpuPercent": 12.5,
-    "memoryBytes": 536870912,
-    "memoryLimitBytes": 2147483648,
-    "at": "2026-11-25T10:00:00.000Z"
+    "drift": "current"
   },
   "/api/admin/services/valhalla": {
     "acquisition": {
@@ -1067,21 +997,7 @@
     "health": "healthy",
     "restartCount": 0,
     "startedAt": "2026-11-25T08:00:00.000Z",
-    "drift": "image",
-    "actions": {
-      "logs": {
-        "available": true,
-        "execution": "direct",
-        "reason": null,
-        "workflow": null
-      }
-    }
-  },
-  "/api/admin/services/valhalla/stats": {
-    "cpuPercent": 3.2,
-    "memoryBytes": 1288490188,
-    "memoryLimitBytes": null,
-    "at": "2026-11-25T10:00:00.000Z"
+    "drift": "image"
   },
   "/api/admin/services/pelias": {
     "acquisition": {
@@ -1108,15 +1024,7 @@
     "health": "unhealthy",
     "restartCount": 3,
     "startedAt": "2026-11-25T09:30:00.000Z",
-    "drift": null,
-    "actions": {
-      "logs": {
-        "available": true,
-        "execution": "direct",
-        "reason": null,
-        "workflow": null
-      }
-    }
+    "drift": null
   },
   "/api/admin/services/motis": {
     "acquisition": {
@@ -1143,15 +1051,7 @@
     "health": "none",
     "restartCount": 0,
     "startedAt": "2026-11-25T08:00:00.000Z",
-    "drift": null,
-    "actions": {
-      "logs": {
-        "available": true,
-        "execution": "direct",
-        "reason": null,
-        "workflow": null
-      }
-    }
+    "drift": null
   },
   "/api/admin/services/osrm": {
     "acquisition": {
@@ -1178,15 +1078,7 @@
     "health": "unknown",
     "restartCount": 7,
     "startedAt": "2026-11-25T09:30:00.000Z",
-    "drift": "current",
-    "actions": {
-      "logs": {
-        "available": true,
-        "execution": "direct",
-        "reason": null,
-        "workflow": null
-      }
-    }
+    "drift": "current"
   },
   "/api/admin/services/otp": {
     "acquisition": {
@@ -1213,15 +1105,7 @@
     "health": "unknown",
     "restartCount": 0,
     "startedAt": "2026-11-25T08:00:00.000Z",
-    "drift": null,
-    "actions": {
-      "logs": {
-        "available": true,
-        "execution": "direct",
-        "reason": null,
-        "workflow": null
-      }
-    }
+    "drift": null
   },
   "/api/admin/services/selection": {
     "source": "file",
@@ -2213,7 +2097,7 @@
     ],
     "warnings": ["1 backup entry could not be validated"],
     "invalidEntryCount": 1,
-    "root": "ops-agent-managed",
+    "root": "host-managed",
     "importLeftovers": [],
     "retentionDays": 30,
     "target": null

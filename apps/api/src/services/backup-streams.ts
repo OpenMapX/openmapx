@@ -1,16 +1,10 @@
-/**
- * A backup's portable file, served by the operations agent. The API has no
- * access to the backup directory: `backup.export.open` checks the backup,
- * claims it for reading and returns a stream id and capability; the bytes are
- * then read once from the agent's stream route.
- */
-import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import { isAbsolute } from "node:path";
-import { type BackupExportManifest, withBackupStream } from "@openmapx/core/ops";
+import { lstatSync } from "node:fs";
+import { join } from "node:path";
+import { assertBackupId } from "@openmapx/core/build-artifacts";
+import type { BackupExportManifest } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
-import { BACKUP_RECIPIENT_GUIDANCE, backupExportEncryption } from "./backup-export";
-import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "./ops-client";
+import { hostStatus, INFRA_DIR } from "./admin-ops";
+import { BACKUP_RECIPIENT_GUIDANCE } from "./backup-export";
 
 export interface OpenedBackupStream {
   contentLength: number;
@@ -18,63 +12,63 @@ export interface OpenedBackupStream {
   recipients: string[];
   manifestSha256: string;
   manifest: BackupExportManifest;
-  /**
-   * Reads the stream once. The agent's claim ends when `use` settles or the
-   * signal aborts; a stream that is never read ends after the agent's unread
-   * lifetime.
-   */
   read<T>(use: (body: ReadableStream<Uint8Array>) => Promise<T>, signal: AbortSignal): Promise<T>;
 }
 
-const UNAVAILABLE = "Ops agent configuration is unavailable";
-
-/** The agent's address and token, read before anything is opened so a failure claims nothing. */
-async function agentEndpoint(): Promise<{ baseUrl: string; apiToken: string }> {
-  const baseUrl = process.env.OPS_AGENT_URL?.trim();
-  const tokenFile = process.env.OPS_AGENT_TOKEN_FILE?.trim();
-  if (!baseUrl || !tokenFile || !isAbsolute(tokenFile)) throw new Error(UNAVAILABLE);
-  let apiToken: string;
-  try {
-    apiToken = (await readFile(tokenFile, "utf8")).trim();
-  } catch {
-    throw new Error(UNAVAILABLE);
-  }
-  if (!apiToken || apiToken.length > 4096 || /[\r\n]/u.test(apiToken)) throw new Error(UNAVAILABLE);
-  return { baseUrl, apiToken };
-}
-
-/**
- * Opens one backup's stream. Agent refusals arrive as `ApiOpsError`; the
- * capability stays in this closure and is never part of the returned value.
- */
+/** Download and off-host copy share this encrypted, single-use stream. */
 export async function openBackupStream(
   name: string,
   signal: AbortSignal,
 ): Promise<OpenedBackupStream> {
-  const endpoint = await agentEndpoint();
-  const opened = await executeAndWait(
-    createApiOpsClient(),
-    { kind: "backup.export.open", backupId: name },
-    createDurableOpsKey("backup.export.open", randomUUID()),
-    { signal },
-  );
-  // Reject older or inconsistent descriptors before a caller can audit or consume them.
-  if (
-    opened.encrypted !== true ||
-    opened.contentLength < services.minimumEncryptedPortableLength(opened.manifest.scope) ||
-    backupExportEncryption(opened.recipients) !== "on"
-  )
-    throw new Error(
-      `The agent did not provide an encrypted backup with usable recipients. ${BACKUP_RECIPIENT_GUIDANCE}`,
-    );
-  const { streamId, capability } = opened;
+  signal.throwIfAborted();
+  assertBackupId(name);
+  const recipients = hostStatus()?.backup?.recipients;
+  if (!recipients?.length) throw Error(BACKUP_RECIPIENT_GUIDANCE);
+
+  const directory = join(INFRA_DIR, "backups", name);
+  if (!lstatSync(directory).isDirectory()) throw Error("Invalid backup directory");
+  const source = services.openPortableSource(directory);
+  const { manifest } = source;
+  if (manifest.name !== name) throw Error("Unexpected backup name");
+  for (const member of source.members) {
+    const file = lstatSync(join(directory, member.file));
+    if (!file.isFile() || file.size !== member.sizeBytes) throw Error("Invalid backup file");
+  }
+  const abort = new AbortController();
+  const plain = services.portableStream(source, AbortSignal.any([signal, abort.signal]));
+  const body = await services.encryptStream(plain, recipients);
+  let used = false;
   return {
-    contentLength: opened.contentLength,
-    encrypted: opened.encrypted,
-    recipients: [...opened.recipients],
-    manifestSha256: opened.manifestSha256,
-    manifest: opened.manifest,
-    read: (use, readSignal) =>
-      withBackupStream({ ...endpoint, streamId, capability, signal: readSignal }, use),
+    encrypted: true,
+    recipients,
+    contentLength: body.size(services.portableLength(source)),
+    manifestSha256: source.manifestSha256,
+    manifest: {
+      name,
+      createdAt: manifest.createdAt,
+      expiresAt: manifest.expiresAt,
+      scope: manifest.scope,
+      labels: { ...manifest.labels },
+      release: manifest.release && {
+        release: manifest.release.release,
+        manifestDigest: manifest.release.manifestDigest,
+        ociDigest: manifest.release.ociDigest,
+      },
+    },
+    async read(use, readSignal) {
+      if (used) throw Error("Backup stream already read");
+      used = true;
+      const cancel = () => abort.abort(readSignal.reason);
+      readSignal.addEventListener("abort", cancel, { once: true });
+      try {
+        readSignal.throwIfAborted();
+        signal.throwIfAborted();
+        return await use(body);
+      } finally {
+        readSignal.removeEventListener("abort", cancel);
+        abort.abort();
+        await body.cancel().catch(() => {});
+      }
+    },
   };
 }

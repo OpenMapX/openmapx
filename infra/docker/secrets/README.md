@@ -87,15 +87,11 @@ render fails closed if the two files contain the same value. Their protected
 directory, ownership, single-link, and `0444` file requirements are the same as
 for the generated Redis credential below.
 
-The API credential is mounted only into `api` and `ops-agent`; the
-data-manager credential is mounted only into `data-manager` and `ops-agent`.
-Callers receive only a token **file path** in their environment. Raw bearer
-values must not be copied into Compose environment entries, URLs, labels,
-commands, logs, or images.
+Only `api` and `ops-agent` mount the API credential. Only `ops-agent` mounts the Data Manager credential for verification. Data Manager reads host status directly. Keep raw bearer values out of Compose environment entries, URLs, labels, commands, logs and images.
 
 There is not yet a live or single-caller rotation protocol. Rotation must stop
-all three credential holders, replace both files as one coordinated maintenance
-event, and recreate `ops-agent`, `api`, and `data-manager` before any caller
+both credential holders, replace both files as one coordinated maintenance
+event, and recreate `ops-agent` and `api` before any caller
 resumes. Ordinary compose rendering does not perform that rotation. Until the
 coordinated rotation command lands, do not delete, edit, or move either token
 while any of those containers is running.

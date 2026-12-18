@@ -23,7 +23,6 @@ import { AdminPageHeader } from "./shared/AdminPageHeader";
 import { AdminThemeProvider } from "./shared/AdminThemeProvider";
 import { AdminToastProvider } from "./shared/AdminToast";
 import { CatalogFilterProvider } from "./shared/CatalogFilterState";
-import { SystemMaintenanceProvider } from "./system/SystemMaintenance";
 
 interface AdminUser {
   id: string;
@@ -40,11 +39,7 @@ interface AdminLayoutProps {
 }
 
 export function AdminLayout(props: AdminLayoutProps) {
-  return (
-    <SystemMaintenanceProvider>
-      <AdminLayoutContent {...props} />
-    </SystemMaintenanceProvider>
-  );
+  return <AdminLayoutContent {...props} />;
 }
 function AdminLayoutContent({ children, user, selfHosted = false }: AdminLayoutProps) {
   const ta = useTranslations("adminShared");

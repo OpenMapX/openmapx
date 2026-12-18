@@ -24,7 +24,6 @@ import {
 import { services } from "@openmapx/core/server";
 import { afterAll, describe, expect, it } from "vitest";
 import { parse as parseYaml } from "yaml";
-import { waitForOpsResult } from "../apps/api/src/services/ops-client";
 import { inspectAgentContainer } from "../apps/ops-agent/src/agent-container";
 
 /**
@@ -260,10 +259,7 @@ describe.skipIf(process.platform !== "linux" || !IMAGE)(
     ): Promise<ReceivedOpsResultFor<K>> {
       const submitted = await agent.client.execute<K>(operation, { ...identity, payload });
       if (submitted.execution === "sync") return submitted.value;
-      return waitForOpsResult<K>(agent.client, operation.kind, submitted, {
-        execution: identity.execution,
-        observerDeadlineAt: identity.execution.requestedDeadlineAt,
-      });
+      throw Error("Expected synchronous inspection");
     }
 
     it("creates an instance directory with the CLI's init and the .env.example it embeds", async () => {

@@ -24,7 +24,7 @@ describe("trusted configuration deployment handoff", () => {
     expect(api.manifest.container.user).toBe(user);
     expect(agent.manifest.container.user).toBe(user);
     // The API can read installed files and verify them against their records.
-    // Only the non-secret selection and verified stores may be mounted.
+    // Limit state mounts to the verified stores, public status and selection.
     const apiState = (api.manifest.bindMounts ?? [])
       .filter(({ source }) => source.startsWith("@infra:state"))
       .map(({ source, readOnly }) => ({ source, readOnly }));
@@ -33,6 +33,9 @@ describe("trusted configuration deployment handoff", () => {
       { source: "@infra:state/ops-agent/integrations", readOnly: true },
       { source: "@infra:state/ops-agent/community", readOnly: true },
       { source: "@infra:state/ops-agent/extensions", readOnly: true },
+      { source: "@infra:state/host-status", readOnly: true },
+      { source: "@infra:state/ops-agent/release-updates", readOnly: true },
+      { source: "@infra:state/ops-agent/backup-status", readOnly: true },
       { source: "@infra:state/api/selection", readOnly: true },
     ]);
     expect(

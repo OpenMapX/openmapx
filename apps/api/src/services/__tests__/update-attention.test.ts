@@ -423,9 +423,21 @@ describe("planUpdateAttention", () => {
   });
 
   it("raises check-failing only when the latest attempt failed", () => {
-    expect(
-      keys(planUpdateAttention(input({ check: { lastSuccessAt: daysAgo(8), lastError: null } }))),
-    ).not.toContain("platform-update-check-failing");
+    const claim = { lastSuccessAt: daysAgo(8), lastError: null };
+    const pending = planUpdateAttention(
+      input({ check: { ...claim, lastAttemptAt: new Date(now.getTime() - 1000) } }),
+    );
+    expect(keys(pending)).not.toContain("platform-update-check-failing");
+    expect(pending.resolve).not.toContain("platform-update-check-failing");
+    const expired = planUpdateAttention(
+      input({ check: { ...claim, lastAttemptAt: new Date(now.getTime() - 60_000) } }),
+    );
+    expect(expired.raise).toContainEqual(
+      expect.objectContaining({
+        key: "platform-update-check-failing",
+        detail: expect.stringContaining("did not record a result"),
+      }),
+    );
     expect(
       keys(
         planUpdateAttention(
@@ -456,7 +468,10 @@ describe("planUpdateAttention", () => {
       }),
     );
     expect(plan.resolvePrefix).toContain("engine-data-format:");
-    expect(planUpdateAttention(input()).resolvePrefix).toContain("engine-data-format:");
+    expect(planUpdateAttention(input()).resolvePrefix).not.toContain("engine-data-format:");
+    expect(planUpdateAttention(input({ status: withHolds([]) })).resolvePrefix).toContain(
+      "engine-data-format:",
+    );
   });
 
   it("raises an engine hold again when its found major changes", () => {
@@ -532,7 +547,7 @@ describe("planUpdateAttention", () => {
         key: "platform-update-unreadable",
         severity: "critical",
         detail:
-          "The operations agent cannot read the update's state (its files, or whether an update helper runs). Until it can, service and configuration changes are refused. Run `openmapx update status` on the host.",
+          "The API cannot read the host update records. Until it can, service and configuration changes are refused. Run `openmapx update status` on the host.",
       }),
     ]);
     expect(planUpdateAttention(input()).resolve).toContain("platform-update-unreadable");

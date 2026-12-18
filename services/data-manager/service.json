@@ -30,8 +30,6 @@
       "DATA_MANAGER_HOST_CLI_TOKEN_FILE": "/run/secrets/data-manager-host-cli-token",
       "DATABASE_URL": "postgresql://openmapx_data_manager@openmapx-postgis:5432/openmapx",
       "DATABASE_PASSWORD_FILE": "/run/secrets/postgres-data-manager-password",
-      "OPS_AGENT_URL": "${OPS_AGENT_URL:-http://openmapx-ops-agent:4300}",
-      "OPS_AGENT_TOKEN_FILE": "/run/secrets/ops-agent-data-manager-token",
       "TRANSITOUS_RUNNER_URL": "${TRANSITOUS_RUNNER_URL:-http://openmapx-transitous-runner:4400}",
       "TRANSITOUS_RUNNER_CAPABILITY_KEY_FILE": "/run/secrets/transitous-runner-capability",
       "INTERNAL_API_URL": "${INTERNAL_API_URL:-http://openmapx-api:3001}",
@@ -177,11 +175,6 @@
   ],
   "bindMounts": [
     {
-      "source": "@infra:secrets/ops-agent-data-manager-token",
-      "target": "/run/secrets/ops-agent-data-manager-token",
-      "readOnly": true
-    },
-    {
       "source": "@infra:secrets/data-manager-api-token",
       "target": "/run/secrets/data-manager-api-token",
       "readOnly": true
@@ -222,6 +215,11 @@
       "target": "/secrets/transitous-feed-proxy.age",
       "readOnly": true,
       "optional": true
+    },
+    {
+      "source": "@infra:state/host-status",
+      "target": "/app/infra/docker/state/host-status",
+      "readOnly": true
     },
     {
       "source": "@infra:state/data-manager/applied",

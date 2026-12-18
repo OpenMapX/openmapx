@@ -813,7 +813,7 @@ describe("admin audit catalogue", () => {
         "extension.purge",
         "setting.test_email.send",
         "data.operation.run",
-        "service.log.read",
+        "system.diagnostics.collect",
         "ambient_places.rollback",
         "timeline.switch",
         "user.ban",

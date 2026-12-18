@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { releaseProvenance } from "../../core/src/services/__fixtures__/release-provenance";
 import { registerComposeCommands } from "../src/commands/compose";
 import { registerUpdateCommands } from "../src/commands/update";
+import { withLocalDeadline } from "../src/lib/execution-deadline";
 import * as release from "../src/lib/release";
 import { runUpdateCheck } from "../src/lib/system-update";
 import { candidateOf, releaseWith } from "./helpers/release-helper-instance";
@@ -81,6 +82,23 @@ afterEach(() => {
   vi.unstubAllEnvs();
   commandDocker = undefined;
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+it("still removes the manifest container when the check deadline expires during copy", async () => {
+  const f = await fixture();
+  const now = Date.now();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+  commandDocker = async (args) => {
+    if (args[0] === "cp") {
+      clock.mockReturnValue(now + 20_000);
+      throw Error("copy timed out");
+    }
+    return f.docker(args);
+  };
+  await expect(
+    withLocalDeadline(20_000, () => release.checkRelease({ infraDir: f.infraDir })),
+  ).rejects.toThrow("copy timed out");
+  expect(f.docker).toHaveBeenLastCalledWith(["rm", "-f", "f".repeat(64)]);
 });
 
 /** The pins stay those of the applied generation, which a check never replaces. */

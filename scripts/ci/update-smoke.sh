@@ -1438,6 +1438,7 @@ case_definition_change() {
     fail "well-known does not run the image $release pins"
 
   step "Check that no service drifted"
+  logged drift-status launcher_cli services recover-due || fail "could not publish updated service status"
   local deadline=$((SECONDS + 120)) body
   until body="$(admin_api GET /api/admin/system)" &&
     BODY="$body" node -e 'process.exit(JSON.parse(process.env.BODY).drift?.count === 0 ? 0 : 1)'; do

@@ -84,7 +84,7 @@ import {
 } from "./support/sandbox";
 
 export type Role = "api" | "agent" | "dm";
-export type Link = "api->agent" | "agent->dm" | "dm->agent" | "api->dm";
+export type Link = "api->agent" | "agent->dm" | "api->dm";
 /** Who sent a Docker invocation: a role, a helper container the agent
  * started, the CLI on the host (the checkout's, or the launcher script
  * itself), the CLI in a launcher container, or another container. */
@@ -540,7 +540,6 @@ export class CrashHost {
     this.proxies = {
       "api->agent": new FaultProxy(`http://127.0.0.1:${ports.agent}`),
       "agent->dm": new FaultProxy(`http://127.0.0.1:${ports.dm}`),
-      "dm->agent": new FaultProxy(`http://127.0.0.1:${ports.agent}`),
       "api->dm": new FaultProxy(`http://127.0.0.1:${ports.dm}`),
     };
   }
@@ -1081,7 +1080,6 @@ export class CrashHost {
       env.OPS_AGENT_URL = this.proxies["api->agent"].url;
       env.DATA_MANAGER_URL = this.proxies["api->dm"].url;
     } else if (role === "dm") {
-      env.OPS_AGENT_URL = this.proxies["dm->agent"].url;
       env.INTERNAL_API_URL = `http://127.0.0.1:${this.ports.api}`;
     } else {
       env.DATA_MANAGER_URL = this.proxies["agent->dm"].url;

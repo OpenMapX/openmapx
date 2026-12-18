@@ -2,14 +2,26 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   assertOvertureDiskCapacity,
   estimateOvertureIngestBytes,
   estimateOverturePullBytes,
+  freeBytesInPostgresContainer,
 } from "../../src/jobs/overture/capacity.js";
 
+const status = vi.hoisted(() => vi.fn());
+vi.mock("@openmapx/core/build-artifacts", () => ({ readHostStatus: status }));
 describe("Overture capacity preflight", () => {
+  it("uses only fresh PostGIS capacity and refuses missing or stale status", async () => {
+    status
+      .mockReturnValueOnce({ postgres: { availableBytes: 123 } })
+      .mockReturnValueOnce(null)
+      .mockReturnValueOnce({ postgres: null });
+    await expect(freeBytesInPostgresContainer()).resolves.toBe(123);
+    for (let i = 0; i < 2; i++)
+      await expect(freeBytesInPostgresContainer()).rejects.toThrow("openmapx services recover-due");
+  });
   const previousReserve = process.env.OVERTURE_DISK_RESERVE_BYTES;
   const previousBytesPerRow = process.env.OVERTURE_INGEST_BYTES_PER_ROW;
 

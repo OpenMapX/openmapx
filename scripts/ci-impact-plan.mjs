@@ -73,11 +73,10 @@ const clientSource = (path) =>
   path === "apps/mobile/compliance/data-practices.json" ||
   /^packages\/i18n\/locales\/[^/]+\.json$/.test(path);
 const supportingProse = (path) => docsProse(path) || /^release-notes\/[^/]+\.md$/.test(path);
-// Both host suites import ops-client. The image embeds the transit registry,
+// The image embeds the transit registry,
 // manifests and migration journal. Keep these and shared packages on full CI.
 const applicationSource = (path) =>
-  (/^apps\/api\/src\/(?:routes|services)\/.*\.ts$/.test(path) &&
-    !path.startsWith("apps/api/src/services/ops-client")) ||
+  /^apps\/api\/src\/(?:routes|services)\/.*\.ts$/.test(path) ||
   (/^integrations\/[a-z0-9-]+\/.*\.tsx?$/.test(path) &&
     !path.startsWith("integrations/transit-dynamic-registry/"));
 function jobsForScope(scope) {

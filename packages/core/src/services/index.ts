@@ -25,6 +25,7 @@ export {
   type BackupPruneRecord,
   checksFor,
   componentDigests,
+  migrateBackupChecks,
   type RestoreTestResult,
   readBackupChecks,
   updateBackupChecks,

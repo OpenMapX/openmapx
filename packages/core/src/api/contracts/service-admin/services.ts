@@ -1,7 +1,6 @@
 import { credentialSetupSchema } from "@openmapx/extension-contracts/integration";
 import { serviceManifestSchema } from "@openmapx/extension-contracts/service";
 import z from "zod/v4";
-import { serviceActionsSchema } from "../../../ops/service-results";
 import { adminCountSchema, adminJsonValueSchema, adminTimestampSchema } from "../admin";
 import { configurationOwnershipSchema } from "../configuration-ownership";
 import { adminJsonWire, preserveManifestJson } from "../manifest-json";
@@ -85,7 +84,6 @@ export const adminServiceSummarySchema = z.strictObject({
   restartCount: adminCountSchema.nullable(),
   startedAt: adminTimestampSchema.nullable(),
   drift: adminServiceDriftSchema.nullable(),
-  actions: serviceActionsSchema,
 });
 export const adminServiceCapabilityInventorySchema = z.strictObject({
   recognized: z.array(z.string().max(256)).max(256),
@@ -121,17 +119,6 @@ export const adminServiceDetailSchema = z.strictObject({
   restartCount: adminCountSchema.nullable(),
   startedAt: adminTimestampSchema.nullable(),
   drift: adminServiceDriftSchema.nullable(),
-  actions: serviceActionsSchema,
-});
-/**
- * One statistics sample of a service's running container, at most 30 seconds
- * old. `memoryLimitBytes` is null when the container has no memory limit.
- */
-export const adminServiceStatsSchema = z.strictObject({
-  cpuPercent: z.number().nonnegative(),
-  memoryBytes: adminCountSchema,
-  memoryLimitBytes: z.number().int().positive().safe().nullable(),
-  at: adminTimestampSchema,
 });
 export const adminServiceConfigSourceSchema = z.enum([
   "default",
@@ -165,28 +152,10 @@ export const adminServiceCredentialsSchema = z.strictObject({
   serviceId: z.string(),
   credentials: z.array(adminServiceCredentialSchema),
 });
-export const adminServicesCheckedSchema = z.strictObject({
-  acquisition: adminServiceAcquisitionSchema,
-  statuses: z.array(z.strictObject({ service: z.string(), state: adminServiceStatusSchema })),
-  checkedAt: adminTimestampSchema,
-});
-export const adminServiceLogsQuerySchema = z.strictObject({
-  lines: z
-    .union([z.number().int().min(1).max(1000), z.string().regex(/^(?:[1-9]\d{0,2}|1000)$/)])
-    .optional(),
-  follow: z.union([z.boolean(), z.enum(["true", "false"])]).optional(),
-  maxDurationSeconds: z
-    .union([z.number().int().min(1).max(900), z.string().regex(/^(?:[1-9]\d?|[1-8]\d{2}|900)$/)])
-    .optional(),
-  /** Answers the snapshot as an attachment; needs `follow=false`. */
-  download: z.union([z.boolean(), z.enum(["true", "false"])]).default(false),
-});
-
 export type AdminServiceManifest = z.infer<typeof adminServiceManifestSchema>;
 export type AdminServiceStatus = z.infer<typeof adminServiceStatusSchema>;
 export type AdminServiceDrift = z.infer<typeof adminServiceDriftSchema>;
 export type AdminServiceHealth = z.infer<typeof adminServiceHealthSchema>;
-export type AdminServiceStats = z.infer<typeof adminServiceStatsSchema>;
 export type AdminServiceSummary = z.infer<typeof adminServiceSummarySchema>;
 export type AdminServices = z.infer<typeof adminServicesSchema>;
 export type AdminServiceDetail = z.infer<typeof adminServiceDetailSchema>;
@@ -196,7 +165,5 @@ export type AdminServiceConfig = z.infer<typeof adminServiceConfigSchema>;
 export type AdminServiceCredentialSetup = z.infer<typeof adminServiceCredentialSetupSchema>;
 export type AdminServiceCredential = z.infer<typeof adminServiceCredentialSchema>;
 export type AdminServiceCredentials = z.infer<typeof adminServiceCredentialsSchema>;
-export type AdminServicesChecked = z.infer<typeof adminServicesCheckedSchema>;
-export type AdminServiceLogsQuery = z.infer<typeof adminServiceLogsQuerySchema>;
 
 export { getProvidedCapabilityNames } from "@openmapx/extension-contracts/service";

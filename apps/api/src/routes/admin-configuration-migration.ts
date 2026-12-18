@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { configurationMigrationOperations } from "../../../../packages/core/src/api/contracts/integration-admin/configuration-migration";
 import { configurationMigrationInventory } from "../services/configuration-migration/inventory";
 import { jobRunner } from "../services/job-runner";
-import { createDurableOpsKey } from "../services/ops-client";
+import { createDurableOpsKey } from "../services/operation-key";
 import { RateLimiter } from "../utils/rate-limit";
 import { getAdminSession, requireAdmin } from "../utils/require-admin";
 import { declareRouteAuth } from "../utils/route-auth";

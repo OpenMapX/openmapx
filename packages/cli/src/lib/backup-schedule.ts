@@ -426,6 +426,7 @@ export async function runDueBackup(
       async () => {
         const busy = { status: "busy" as const };
         if (await hostBusy(infraDir, host.discover)) return busy;
+        await services.migrateBackupChecks(infraDir);
         const policy = schedule(infraDir);
         const ctx = ctxFromRepo(rootDir);
         if (!(await listRunningServices(ctx)).has(services.CORE_SERVICE_ID.postgis)) return busy;

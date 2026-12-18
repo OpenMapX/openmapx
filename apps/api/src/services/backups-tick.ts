@@ -56,7 +56,7 @@ export interface BackupsTickDeps {
     verifyWeekly: boolean;
   }>;
   observeSchedule(enabled: boolean, now: Date): Promise<void>;
-  /** `readBackupInventory()`; throws when the agent does not answer. */
+  /** `readBackupInventory()`; throws when the local store is unreadable. */
   readBackupInventory(): Promise<BackupInventory>;
   readReleaseStatus(): Promise<ReleaseStatus | ReleaseStatusUnavailable>;
   /** Jobs with status `queued`, `running` or `cancel_pending`. */
@@ -174,6 +174,7 @@ async function enqueueCopy(
   const newest = newestCopyable(inventory.backups);
   if (
     instanceId === null ||
+    inventory.missingKeys ||
     newest === null ||
     backupExportEncryption(inventory.recipients) !== "on"
   )

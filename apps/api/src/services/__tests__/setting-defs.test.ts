@@ -56,7 +56,7 @@ describe("setting keys", () => {
       env: true,
       default: true,
     });
-    expect(def?.description).toContain("Check now still works");
+    expect(def?.description).toContain("openmapx update check still works");
     expect(settingEnvName("updates.automaticCheck")).toBe("UPDATES_AUTOMATIC_CHECK");
     expect(STORED_SETTING_KEYS).toContain("updates.automaticCheck");
   });

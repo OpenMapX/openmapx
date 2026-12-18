@@ -8,7 +8,7 @@ import type { AdminOperation } from "./admin";
 import * as contracts from "./index";
 
 const acquisition = { state: "available", reason: null };
-const actions = {
+const _actions = {
   logs: { available: false, execution: "direct", reason: "unavailable", workflow: null },
 };
 const at = "2026-10-21T10:00:00.000Z";
@@ -27,18 +27,14 @@ const inventory = [
   ["exportAdminAuditLog", "GET", "/audit/export"],
   ["getAdminSystemStatus", "GET", "/system"],
   ["getAdminSystemStorage", "GET", "/system/storage"],
-  ["checkAdminSystemUpdates", "POST", "/system/updates/check"],
   ["runAdminSystemDiagnostics", "POST", "/system/diagnostics"],
   ["listAdminCoverageRegions", "GET", "/coverage/regions"],
   ["getAdminCoverageReport", "GET", "/coverage"],
   ["getAdminCoverageSource", "GET", "/coverage/source"],
   ["listAdminServices", "GET", "/services"],
   ["getAdminService", "GET", "/services/:id"],
-  ["getAdminServiceStats", "GET", "/services/:id/stats"],
   ["getAdminServiceConfig", "GET", "/services/:id/config"],
   ["getAdminServiceCredentials", "GET", "/services/:id/credentials"],
-  ["streamAdminServiceLogs", "GET", "/services/:id/logs"],
-  ["checkAdminServices", "POST", "/services/check"],
   ["getAdminServiceData", "GET", "/services/data"],
   ["getAdminServiceSelection", "GET", "/services/selection"],
   ["listAdminServiceBackups", "GET", "/services/backups"],
@@ -235,7 +231,6 @@ describe("canonical complete service administration contracts", () => {
     expect(contracts.adminServiceManifestSchema.parse(raw)).toEqual(raw);
     const detail = {
       acquisition,
-      actions,
       manifest: raw,
       directory: "/synthetic/service",
       isBuiltIn: false,
@@ -306,7 +301,6 @@ describe("canonical complete service administration contracts", () => {
   });
   it("keeps list normalized names and config JSON/source fields complete", () => {
     const summary = {
-      actions,
       id: raw.id,
       name: raw.name,
       version: raw.version,
@@ -374,7 +368,6 @@ describe("canonical complete service administration contracts", () => {
   });
   it("carries runtime facts and the unverified state on a service summary", () => {
     const summary = {
-      actions,
       id: raw.id,
       name: raw.name,
       version: raw.version,
@@ -408,23 +401,6 @@ describe("canonical complete service administration contracts", () => {
     expect(
       contracts.adminServiceSummarySchema.safeParse({ ...summary, restartCount: -1 }).success,
     ).toBe(false);
-  });
-  it("answers one service's statistics sample with a nullable memory limit", () => {
-    const sample = {
-      cpuPercent: 12.5,
-      memoryBytes: 536_870_912,
-      memoryLimitBytes: null,
-      at: "2026-12-11T10:00:00.000Z",
-    };
-    expect(response("getAdminServiceStats", 200, sample)).toEqual(sample);
-    expect(
-      response("getAdminServiceStats", 200, { ...sample, memoryLimitBytes: 2_147_483_648 }),
-    ).toMatchObject({ memoryLimitBytes: 2_147_483_648 });
-    for (const wrong of [{ memoryLimitBytes: 0 }, { cpuPercent: -1 }, { at: "now" }, { pids: 3 }])
-      expect(() => response("getAdminServiceStats", 200, { ...sample, ...wrong })).toThrow();
-    expect(response("getAdminServiceStats", 503, { error: "unavailable" })).toEqual({
-      error: "unavailable",
-    });
   });
   it("declares the held roots and engine holds the agent's release.status reports", () => {
     const statusFields = contracts.adminSystemStatusSchema.shape;
@@ -513,7 +489,7 @@ describe("canonical complete service administration contracts", () => {
       ],
       warnings: ["1 backup entry could not be validated"],
       invalidEntryCount: 1,
-      root: "ops-agent-managed",
+      root: "host-managed",
       importLeftovers: [],
       retentionDays: 30,
       target: {
@@ -579,7 +555,7 @@ describe("canonical complete service administration contracts", () => {
     ])
       expect(ops).not.toHaveProperty(removed);
     expect(response("getAdminServiceSelection", 200, selection)).toEqual(selection);
-    for (const id of ["copyAdminServiceBackup", "checkAdminServices"] as const) {
+    for (const id of ["copyAdminServiceBackup"] as const) {
       expect(ops[id].request.body.safeParse(undefined).success).toBe(true);
       expect(ops[id].request.body.safeParse(null).success).toBe(false);
       expect(ops[id].request.body.safeParse({ unexpected: true }).success).toBe(false);
@@ -619,19 +595,6 @@ describe("canonical complete service administration contracts", () => {
     };
     const result = { serviceId: "sample", credentials: [credential] };
     expect(response("getAdminServiceCredentials", 200, result)).toEqual(result);
-  });
-  it("requires an idempotency key for the log stream", () => {
-    const ops = contracts.serviceAdminOperations;
-    for (const id of ["streamAdminServiceLogs"] as const) {
-      const schema = ops[id].request.headers;
-      expect(schema.safeParse({ "idempotency-key": "synthetic-intent-0001" }).success).toBe(true);
-      for (const key of [undefined, "short", " synthetic-intent-0001", ["synthetic-intent-0001"]])
-        expect(schema.safeParse({ "idempotency-key": key }).success).toBe(false);
-    }
-    expect(ops.streamAdminServiceLogs.responses[200]).toEqual({
-      kind: "stream",
-      mediaType: "text/plain",
-    });
   });
   it("keeps catalogue presentation, transformed preview JSON, issues and shared-mobility decisions", () => {
     const operation = {
@@ -683,13 +646,6 @@ describe("canonical complete service administration contracts", () => {
       ],
     };
     expect(response("getAdminSharedMobility", 200, sharedMobility)).toEqual(sharedMobility);
-    expect(
-      response("checkAdminServices", 200, {
-        acquisition,
-        statuses: [{ service: "sample", state: "paused" }],
-        checkedAt: at,
-      }),
-    ).toEqual({ acquisition, statuses: [{ service: "sample", state: "paused" }], checkedAt: at });
     const deployment = {
       selfHosted: true,
       dockerAvailable: false,

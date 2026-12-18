@@ -5,9 +5,6 @@ import { act, cleanup, createTestQueryClient, nth, renderHookWithQuery, waitFor 
 import { invalidateServiceAdministration, serviceAdminQueries } from "./serviceAdmin";
 
 let apiUrl = "http://admin.test";
-const availableActions = {
-  logs: { available: true, execution: "direct", reason: null, workflow: null },
-};
 const acquisition = { state: "available", reason: null };
 
 vi.mock("@/integration-api/runtime/EnvProvider", () => ({ useEnv: () => ({ apiUrl }) }));
@@ -304,7 +301,7 @@ describe("service administration query acquisition", () => {
         manifest: { ...manifest, name: marker },
         directory: "/synthetic",
         isBuiltIn: true,
-        actions: availableActions,
+
         enabled: true,
         status: "running",
         // What the API sends for a container whose health it could not read.

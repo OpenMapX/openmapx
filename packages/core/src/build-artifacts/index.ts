@@ -1,3 +1,4 @@
+export * from "./backup-inventory";
 export { CONTROL_PRUNE_AFTER_MS, pruneControlRecords, startControlPrune } from "./control-prune";
 export { DataExecutionPartialResult } from "./data-execution-outcome";
 // Server-only surface: intentionally absent from core's browser barrels.
@@ -120,6 +121,7 @@ export {
   linkGeneration,
   readGenerationHardlinkPlan,
 } from "./generation-link";
+export * from "./host-status";
 export * from "./lease-store";
 export {
   type ControlChildPhase,

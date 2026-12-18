@@ -490,30 +490,6 @@ const attentionFixture = createAttentionFixture(
   process.env.FIXTURE_ATTENTION_STATE,
   notificationsOverview(notificationsState, adminFixtures["/api/admin/overview"]),
 );
-/**
- * `FIXTURE_SERVICE_STATS=unavailable` answers every service's statistics with
- * 503, as the API does when the operations agent is busy or refuses the read.
- * Unset, a service with a statistics fixture answers it, measured 12 seconds
- * ago, and any other service has no reading (404).
- */
-const serviceStatsState = process.env.FIXTURE_SERVICE_STATS ?? "";
-if (serviceStatsState && serviceStatsState !== "unavailable")
-  throw new Error(
-    `FIXTURE_SERVICE_STATS must be unset or "unavailable", not ${JSON.stringify(serviceStatsState)}.`,
-  );
-const SERVICE_STATS_PATH = /^\/api\/admin\/services\/[a-z0-9-]+\/stats$/;
-const SERVICE_STATS_AGE_MS = 12_000;
-
-function serviceStats(pathname: string): Answer | undefined {
-  if (!SERVICE_STATS_PATH.test(pathname)) return undefined;
-  if (serviceStatsState === "unavailable")
-    return json({ error: "Service statistics are unavailable" }, 503);
-  const reading = adminFixtures[pathname];
-  if (reading === undefined || typeof reading !== "object" || reading === null)
-    return json({ error: "No statistics for this service" }, 404);
-  return json({ ...reading, at: new Date(Date.now() - SERVICE_STATS_AGE_MS).toISOString() });
-}
-
 /** The stored warnings and errors the Application logs tab lists in its stored mode. */
 const STORED_APP_LOGS = {
   entries: [
@@ -543,15 +519,6 @@ const STORED_APP_LOGS = {
   total: 3,
   sources: ["data-manager", "jobs", "mail"],
 };
-/** A service's Logs tab reads these lines, as the agent's redacted snapshot or stream. */
-const SERVICE_LOGS_PATH = /^\/api\/admin\/services\/([a-z0-9-]+)\/logs$/;
-const SERVICE_LOG_LINES = [
-  "2026-12-11T10:00:00.000Z INFO  listening on :8080",
-  "2026-12-11T10:00:02.418Z INFO  loaded 3 datasets",
-  "2026-12-11T10:05:41.007Z WARN  slow request took 2.3 s token=[REDACTED]",
-  "",
-].join("\n");
-
 const ADMIN_COOKIE = "openmapx-fixture-admin=1";
 const SESSION_ROUTES = new Set(["/api/me", "/api/auth/get-session"]);
 
@@ -593,19 +560,8 @@ function resolve(url: URL, request: IncomingMessage): Answer | undefined {
     };
   if (url.pathname === "/api/admin/logs" && url.searchParams.get("store") === "stored")
     return json(STORED_APP_LOGS);
-  const serviceLogs = SERVICE_LOGS_PATH.exec(url.pathname);
-  if (serviceLogs?.[1])
-    return {
-      body: SERVICE_LOG_LINES,
-      contentType: "text/plain; charset=utf-8",
-      ...(url.searchParams.get("download") === "true"
-        ? { downloadName: `${serviceLogs[1]}-20261211T101530Z.log` }
-        : {}),
-    };
   if (BACKUP_LIST_UNAVAILABLE && url.pathname === "/api/admin/services/backups")
-    return json({ error: "The operations agent cannot list the backup store" }, 503);
-  const stats = serviceStats(url.pathname);
-  if (stats) return stats;
+    return json({ error: "The API cannot list the backup store" }, 503);
   const adminFixture = adminFixtures[url.pathname];
   if (
     adminFixture !== undefined &&

@@ -335,9 +335,7 @@ it
     mkdirSync(join(root, "data"), { mode: 0o700 });
     await control.provisionControlDirectories(root);
     const token = "b".repeat(43),
-      tokenFile = join(root, "token"),
       keyFile = join(root, "runner-key");
-    writeFileSync(tokenFile, token, { mode: 0o600 });
     writeFileSync(keyFile, "7".repeat(32), { mode: 0o600 });
     let dm: ReturnType<typeof processPeer> | undefined;
     let runner: ReturnType<typeof buildTransitousRunnerServer> | undefined;
@@ -385,8 +383,6 @@ it
       const env = {
         ...process.env,
         DATABASE_URL: url,
-        OPS_AGENT_URL: endpoint,
-        OPS_AGENT_TOKEN_FILE: tokenFile,
         TRANSITOUS_RUNNER_URL: endpoint,
         TRANSITOUS_RUNNER_CAPABILITY_KEY_FILE: keyFile,
       };

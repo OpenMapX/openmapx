@@ -4,6 +4,11 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMigratedPostgresContainer } from "../../../apps/api/src/test/postgres-fixture";
 import { dockerCompose } from "../src/lib/backup-common";
+import { checkForUpdates } from "../src/lib/host-status";
+import { checkRelease } from "../src/lib/release";
+
+vi.mock("../src/lib/release", () => ({ checkRelease: vi.fn() }));
+
 import { databaseReceipts, recoverDueServices } from "../src/lib/service-recovery";
 
 vi.mock("../src/lib/backup-common", async (original) => ({
@@ -31,7 +36,8 @@ describe.runIf(process.env.OPENMAPX_RUN_DATABASE_TESTS === "1")(
       await db.sql.unsafe(`
       CREATE ROLE openmapx_api LOGIN;
       GRANT USAGE ON SCHEMA public TO openmapx_api;
-      GRANT SELECT, INSERT, UPDATE ON public.admin_job TO openmapx_api;`);
+      GRANT SELECT ON public.system_setting TO openmapx_api;
+      GRANT SELECT, INSERT, UPDATE ON public.admin_job, public.platform_update_check TO openmapx_api;`);
       vi.mocked(dockerCompose).mockImplementation(async (_ctx, args) => {
         const match = args.indexOf("psql");
         expect(args[match - 1]).toBe("postgis");
@@ -57,6 +63,36 @@ describe.runIf(process.env.OPENMAPX_RUN_DATABASE_TESTS === "1")(
       vi.unstubAllEnvs();
     });
 
+    it("claims a daily release check only when enabled and charges a failed attempt", async () => {
+      vi.stubEnv("OPENMAPX_RELEASE", "main");
+      await db.sql`INSERT INTO system_setting (key,value) VALUES ('updates.automaticCheck','false'::jsonb)`;
+      await checkForUpdates(root);
+      expect(checkRelease).not.toHaveBeenCalled();
+      await db.sql`DELETE FROM system_setting WHERE key='updates.automaticCheck'`;
+      vi.mocked(checkRelease).mockRejectedValueOnce(Error("Registry unavailable"));
+      await checkForUpdates(root);
+      await checkForUpdates(root);
+      expect(checkRelease).toHaveBeenCalledTimes(1);
+      expect(
+        (await db.sql`SELECT last_error FROM platform_update_check`)[0]?.last_error,
+      ).toBeTruthy();
+      await db.sql`UPDATE platform_update_check SET last_attempt_at=now()-interval '25 hours'`;
+      writeFileSync(join(root, "infra/docker/.env"), "UPDATES_AUTOMATIC_CHECK=false", {
+        mode: 0o600,
+      });
+      await checkForUpdates(root);
+      expect(checkRelease).toHaveBeenCalledTimes(1);
+      writeFileSync(join(root, "infra/docker/.env"), "UPDATES_AUTOMATIC_CHECK=true", {
+        mode: 0o600,
+      });
+      await Promise.all([checkForUpdates(root), checkForUpdates(root)]);
+      expect(checkRelease).toHaveBeenCalledTimes(2);
+      expect(
+        (
+          await db.sql`SELECT last_error,last_success_at IS NOT NULL AS succeeded FROM platform_update_check`
+        )[0],
+      ).toMatchObject({ last_error: null, succeeded: true });
+    });
     it("records each attempt as a watchdog restart before the effect and settles it after", async () => {
       const container = { state: "running", health: "healthy" };
       const order: string[] = [];

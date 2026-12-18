@@ -5,7 +5,6 @@ import { hasFreshAssurance } from "../privacy/session-assurance";
 import { BACKUP_RECIPIENT_GUIDANCE, backupExportRefusal } from "../services/backup-export";
 import { readBackupInventory } from "../services/backup-status";
 import { type OpenedBackupStream, openBackupStream } from "../services/backup-streams";
-import { ApiOpsError } from "../services/ops-client";
 import { writeAuditLog } from "../utils/audit-log";
 import { RateLimiter } from "../utils/rate-limit";
 import { getAdminSession, requireAdmin } from "../utils/require-admin";
@@ -13,21 +12,16 @@ import { declareRouteAuth } from "../utils/route-auth";
 import { sendAdminByteResponse } from "./admin-byte-response";
 import { registerServiceAdminRoute } from "./admin-service-contract";
 
-/** The agent's refusal as an answer that names no host detail. */
 function openRefusal(error: unknown, name: string): { status: number; error: string } {
-  if (error instanceof ApiOpsError) {
-    if (error.errorClass === "authorization" || error.errorClass === "not_found")
-      return { status: 404, error: `Backup not found: ${name}` };
-    if (error.errorClass === "busy")
-      return { status: 409, error: "The backup is in use; try again when it has finished" };
-  }
+  if ((error as NodeJS.ErrnoException)?.code === "ENOENT")
+    return { status: 404, error: `Backup not found: ${name}` };
   return {
     status: 503,
     error: `The encrypted backup download is unavailable. ${BACKUP_RECIPIENT_GUIDANCE}`,
   };
 }
 
-/** Reads nothing and closes the stream, so the agent's claim ends now rather than after its unread lifetime. */
+/** Cancel an export that cannot be sent, even when no bytes have been requested. */
 async function discard(stream: OpenedBackupStream): Promise<void> {
   const signal = new AbortController().signal;
   await stream.read((body) => body.cancel(), signal).catch(() => undefined);
@@ -68,11 +62,12 @@ export async function adminBackupTransferRoute(app: FastifyInstance) {
       const inventory = await readBackupInventory({ maxAgeMs: 0 }).catch(() => null);
       if (!inventory)
         return reply.code(503).send({
-          error: "Cannot check backup recipients. Check the operations agent on the host.",
+          error:
+            "Cannot check backup recipients. Check the host backup directory and the timer for openmapx services recover-due.",
         });
       const unusable = backupExportRefusal(inventory.recipients, "nothing was downloaded");
       if (unusable !== null) return reply.code(409).send({ error: unusable });
-      // A browser that leaves ends the agent's request, and with it the claim.
+      // A browser that leaves ends the encrypted stream.
       const controller = new AbortController();
       const aborted = () => {
         if (!reply.raw.writableFinished) controller.abort();
@@ -117,9 +112,7 @@ export async function adminBackupTransferRoute(app: FastifyInstance) {
             controller.signal,
           );
         } catch {
-          // A browser that left before or during the read never reaches the
-          // agent's stream; closing it now ends the claim instead of the
-          // unread lifetime.
+          // Cancel the local encryption stream when the browser leaves.
           if (controller.signal.aborted) await discard(stream);
           // Before the headers went out the browser gets an answer; after
           // that only a cut connection tells it the file is incomplete.

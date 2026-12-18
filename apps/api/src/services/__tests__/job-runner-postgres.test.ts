@@ -2,33 +2,22 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { OpsJobStatus, OpsOperation } from "@openmapx/core/ops";
+import type { ApiJobChildAttempt } from "@openmapx/core/ops";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import * as schema from "../../db/schema";
 import { processLogger } from "../../process-logger";
-import type { ApiJobChildAttempt } from "../admin-job-parent";
+import { readProjection } from "../admin-job-projection";
 import type { JobContext } from "../job-runner";
-import type { ApiOpsClient } from "../ops-client";
 
 const state = vi.hoisted(() => ({
   db: null as unknown as ReturnType<typeof drizzle<typeof schema>>,
-  client: null as unknown as ApiOpsClient,
-  /** How many agent clients the code under test asked for. */
-  opsClients: 0,
 }));
 vi.mock("../../db", () => ({
   get db() {
     return state.db;
-  },
-}));
-vi.mock("../ops-client", async (original) => ({
-  ...(await original<typeof import("../ops-client")>()),
-  createApiOpsClient: () => {
-    state.opsClients += 1;
-    return state.client;
   },
 }));
 const { jobRunner } = await import("../job-runner");
@@ -40,11 +29,7 @@ const {
   readJobExecution,
   JobOwnershipLost,
 } = await import("../admin-job-state");
-const { executeAdminJobOperation, prepareAdminJobOperationRoot, readProjection } = await import(
-  "../admin-job-ops"
-);
 const { jobEventBus } = await import("../job-events");
-const { OpsClientError } = await import("@openmapx/core/ops");
 const { adminJob, adminJobLog } = schema;
 const runner = jobRunner as unknown as {
   executeJob(...args: unknown[]): Promise<void>;
@@ -188,133 +173,16 @@ describe.skipIf(
   };
   // An update check's payload is exactly this and carries no marker, so a case
   // finds the checks it made as the ones that were not there before it.
-  const CHECK = { operation: "check" } as const;
-  const updateChecks = async () =>
-    new Set(
-      (
-        await state.db
-          .select({ id: adminJob.id })
-          .from(adminJob)
-          .where(eq(adminJob.type, "system.update"))
-      ).map((job) => job.id),
-    );
-  const checksAfter = async (before: ReadonlySet<string>) => {
-    const found = [...(await updateChecks())].filter((id) => !before.has(id));
-    ids.push(...found);
-    return found;
-  };
-  /** An agent client that fails every request, as an unreachable agent does. */
-  const unreachableAgent = () =>
-    new Proxy({} as ApiOpsClient, {
-      get(_target, member) {
-        if (member === "then") return undefined;
-        throw Error("Agent unreachable in this fixture");
-      },
-    });
-  const forgedUpdatePayloads = [
-    [
-      "a guarded release apply",
-      {
-        operation: "apply",
-        workflow: "guarded-release",
-        createBackup: false,
-        releaseId: "forged-release",
-        expectedDigest: "a".repeat(64),
-      },
-    ],
-    ["an update finish", { operation: "finish" }],
-    ["an update revert", { operation: "revert", updateId: "00000000-0000-4000-8000-000000000000" }],
-    [
-      "a check carrying a release",
-      { operation: "check", releaseId: "forged-release", expectedDigest: "a".repeat(64) },
-    ],
-    ["a check carrying a request key", { operation: "check", idempotencyKey: "forged-key" }],
-    ["no operation", {}],
-  ] as const;
-
-  it("admits a new update check once the previous one ends, with no retained request to replay", async () => {
-    const before = await updateChecks();
-    const first = await jobRunner.enqueue("system.update", { ...CHECK }, null);
-    const { ActiveMaintenanceConflict } = await import("../active-maintenance-conflict");
-    await expect(jobRunner.enqueue("system.update", { ...CHECK }, null)).rejects.toBeInstanceOf(
-      ActiveMaintenanceConflict,
-    );
-    await state.db.update(adminJob).set({ status: "succeeded" }).where(eq(adminJob.id, first));
-    const second = await jobRunner.enqueue("system.update", { ...CHECK }, null);
-    expect(second).not.toBe(first);
-    expect((await checksAfter(before)).sort()).toEqual([first, second].sort());
-    expect((await row(second)).payload).toEqual(CHECK);
-  });
-
-  it.each(forgedUpdatePayloads)(
-    "refuses %s before asking the agent or writing a job",
-    async (_name, payload) => {
-      const { UnsupportedSystemUpdateOperation } = await import("../system-update-request");
-      const { UpdateOpenUnknown } = await import("../open-update-guard");
-      const actor = randomUUID();
-      state.client = unreachableAgent();
-      const before = await updateChecks(),
-        clients = state.opsClients;
-      // Control: the same actor's plain check does reach the agent's open-update probe.
-      await expect(jobRunner.enqueue("system.update", { ...CHECK }, actor)).rejects.toBeInstanceOf(
-        UpdateOpenUnknown,
-      );
-      expect(state.opsClients).toBe(clients + 1);
-      await expect(
-        jobRunner.enqueue("system.update", structuredClone(payload), actor),
-      ).rejects.toBeInstanceOf(UnsupportedSystemUpdateOperation);
-      // A caller's transaction receives no insert either.
-      const insert = vi.fn();
-      await expect(
-        jobRunner.enqueue("system.update", structuredClone(payload), actor, {
-          insert,
-        } as unknown as Parameters<typeof jobRunner.enqueue>[3]),
-      ).rejects.toBeInstanceOf(UnsupportedSystemUpdateOperation);
-      expect(insert).not.toHaveBeenCalled();
-      expect(state.opsClients).toBe(clients + 1);
-      expect(await checksAfter(before)).toEqual([]);
-    },
-  );
-
-  it("fails an interrupted update check on restart, which frees the slot for the next check", async () => {
-    state.client = unreachableAgent();
-    const before = await updateChecks();
-    const interrupted = await jobRunner.enqueue("system.update", { ...CHECK }, null);
-    await state.db
-      .update(adminJob)
-      .set({ status: "running", protocol: { execution: { owner: randomUUID(), version: 1 } } })
-      .where(eq(adminJob.id, interrupted));
-    const { ActiveMaintenanceConflict } = await import("../active-maintenance-conflict");
-    await expect(jobRunner.enqueue("system.update", { ...CHECK }, null)).rejects.toBeInstanceOf(
-      ActiveMaintenanceConflict,
-    );
-    await jobRunner.initialize();
-    const failed = await row(interrupted);
-    expect(failed).toMatchObject({
-      status: "failed",
-      error: "interrupted by restart",
-      finishedAt: expect.any(Date),
-    });
-    expect(failed.result).not.toHaveProperty("observation");
-    const next = await jobRunner.enqueue("system.update", { ...CHECK }, null);
-    expect((await row(next)).status).toBe("queued");
-    expect((await checksAfter(before)).sort()).toEqual([interrupted, next].sort());
-  });
-
-  it.each(["system.update", "system.diagnostics.collect"] as const)(
+  it.each(["system.diagnostics.collect"] as const)(
     "two concurrent %s requests create exactly one job",
     async (type) => {
       const admissionMarker = randomUUID();
-      const before = await updateChecks();
-      const payload = () => (type === "system.update" ? { ...CHECK } : { admissionMarker });
+      const payload = () => ({ admissionMarker });
       const outcomes = await Promise.allSettled([
         jobRunner.enqueue(type, payload(), null),
         jobRunner.enqueue(type, payload(), null),
       ]);
-      const created =
-        type === "system.update"
-          ? await checksAfter(before)
-          : (await jobsMarked(admissionMarker)).map((job) => job.id);
+      const created = (await jobsMarked(admissionMarker)).map((job) => job.id);
       expect(created).toHaveLength(1);
       expect(outcomes.filter((outcome) => outcome.status === "fulfilled")).toHaveLength(1);
       const rejected = outcomes.find((outcome) => outcome.status === "rejected");
@@ -347,7 +215,6 @@ describe.skipIf(
       const { handleDataOperationJob } = await import("../admin-job-handlers");
       jobRunner.register(job.type, handleDataOperationJob);
       const payload = { operation: "download-fonts", version: 1, input: {} };
-      const before = state.opsClients;
       const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(Error("Lost admission reply"));
       await runner.executeJob(
         job.id,
@@ -437,7 +304,6 @@ describe.skipIf(
         result: { operation: "download-fonts" },
       });
       expect((await row(job.id)).result).not.toHaveProperty("_dataExecutions");
-      expect(state.opsClients).toBe(before);
     },
   );
 
@@ -483,42 +349,6 @@ describe.skipIf(
       await state.db.update(adminJob).set({ status: terminal }).where(eq(adminJob.id, next));
     }
     expect((await jobsMarked(admissionMarker)).length).toBe(4);
-  });
-
-  it("admits an update check beside queued, running and cancelling diagnostics", async () => {
-    const admissionMarker = randomUUID();
-    const before = await updateChecks();
-    try {
-      const diagnostics = await jobRunner.enqueue(
-        "system.diagnostics.collect",
-        { admissionMarker },
-        null,
-      );
-      for (const status of ["queued", "running", "cancel_pending"] as const) {
-        await state.db.update(adminJob).set({ status }).where(eq(adminJob.id, diagnostics));
-        const check = await jobRunner.enqueue("system.update", { ...CHECK }, null);
-        await state.db.update(adminJob).set({ status: "succeeded" }).where(eq(adminJob.id, check));
-      }
-    } finally {
-      await jobsMarked(admissionMarker);
-      await checksAfter(before);
-    }
-    expect(await jobsMarked(admissionMarker)).toHaveLength(1);
-    expect(await checksAfter(before)).toHaveLength(3);
-  });
-
-  it("does not serialize other job types behind an active update", async () => {
-    const admissionMarker = randomUUID();
-    const before = await updateChecks();
-    await jobRunner.enqueue("system.update", { ...CHECK }, null);
-    const others = await Promise.all([
-      jobRunner.enqueue("integration.reload", { admissionMarker }, null),
-      jobRunner.enqueue("integration.reload", { admissionMarker }, null),
-      jobRunner.enqueue("data.operation.run", { admissionMarker }, null),
-    ]);
-    expect(new Set(others).size).toBe(3);
-    expect(await jobsMarked(admissionMarker)).toHaveLength(3);
-    expect(await checksAfter(before)).toHaveLength(1);
   });
 
   const hostRun = (admissionMarker: string) =>
@@ -576,33 +406,14 @@ describe.skipIf(
     }
   });
 
-  it("refuses update writes as unsupported, not busy, while a scheduled backup holds the slot", async () => {
-    const admissionMarker = randomUUID();
-    const before = await updateChecks();
-    await hostRun(admissionMarker);
-    const { UnsupportedSystemUpdateOperation } = await import("../system-update-request");
-    for (const operation of ["apply", "finish"])
-      await expect(jobRunner.enqueue("system.update", { operation }, null)).rejects.toBeInstanceOf(
-        UnsupportedSystemUpdateOperation,
-      );
-    expect(await hostRun(admissionMarker)).toHaveLength(0);
-    expect(await jobsMarked(admissionMarker)).toHaveLength(1);
-    expect(await checksAfter(before)).toEqual([]);
-  });
-
   it.each([
     ["diagnostics", "after"],
     ["diagnostics", "before"],
-    ["an update check", "after"],
-    ["an update check", "before"],
   ] as const)("admits %s beside a scheduled backup, enqueued %s it", async (reader, order) => {
     const admissionMarker = randomUUID();
-    const before = await updateChecks();
     const enqueueBackup = () => hostRun(admissionMarker);
     const enqueueReader = () =>
-      reader === "diagnostics"
-        ? jobRunner.enqueue("system.diagnostics.collect", { admissionMarker }, null)
-        : jobRunner.enqueue("system.update", { ...CHECK }, null);
+      jobRunner.enqueue("system.diagnostics.collect", { admissionMarker }, null);
     try {
       if (order === "after") {
         await enqueueBackup();
@@ -614,9 +425,8 @@ describe.skipIf(
     } finally {
       // Registers every job this case made for removal, whatever happened.
       await jobsMarked(admissionMarker);
-      await checksAfter(before);
     }
-    expect((await jobsMarked(admissionMarker)).length + (await checksAfter(before)).length).toBe(2);
+    expect((await jobsMarked(admissionMarker)).length).toBe(2);
   });
 
   it("admits one copy at a time, beside a scheduled backup", async () => {
@@ -812,128 +622,6 @@ describe.skipIf(
     }
   });
 
-  it.each([
-    ["pending", false],
-    ["finalization", false],
-    ["pending", true],
-    ["finalization", true],
-  ] as const)(
-    "recovers a %s write outage without restart or another POST (backendFailed=%s)",
-    async (failure, backendFailed) => {
-      const job = await seed();
-      const claimed = await claimAdminJob(job);
-      let offline = false;
-      const update = state.db.update.bind(state.db);
-      vi.spyOn(state.db, "update").mockImplementation((...args) => {
-        if (offline) throw new Error("synthetic database unavailable");
-        return update(...args);
-      });
-      const key = "opk1_fixround1recover12";
-      const opId = "job1_fixround1recover12";
-      const terminal: OpsJobStatus = {
-        version: 1,
-        admittedAt: Date.now(),
-        deadlineAt: Date.now() + 300000,
-        fingerprint: "a".repeat(64),
-        operationId: opId,
-        operationKey: key,
-        kind: "service.logs.follow",
-        resourceId: "nightly",
-        ...(backendFailed
-          ? {
-              state: "failed",
-              errorClass: "runtime",
-              failureResult: {
-                diagnostics: {
-                  truncated: false,
-                  tail: [{ stream: "stderr", message: "retained failure" }],
-                },
-              },
-            }
-          : { state: "succeeded", result: { lines: "nightly".length, truncated: false } }),
-        submittedAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
-      const execute = vi.fn(
-        async (
-          _operation: OpsOperation,
-          options: NonNullable<Parameters<ApiOpsClient["execute"]>[1]>,
-        ) => {
-          if (!options.operationKey || !options.execution)
-            throw Error("Missing durable fixture root");
-          terminal.operationKey = options.operationKey;
-          terminal.deadlineAt = options.execution.requestedDeadlineAt;
-          return {
-            execution: "async",
-            kind: "service.logs.follow",
-            operationId: opId,
-            operationKey: terminal.operationKey,
-            fingerprint: terminal.fingerprint,
-            deadlineAt: terminal.deadlineAt,
-            state: "queued",
-          };
-        },
-      );
-      const status = vi.fn(async () => {
-        offline = true;
-        if (failure === "pending") throw new OpsClientError("authorization");
-        return terminal;
-      });
-      state.client = {
-        execute,
-        status,
-        events: vi.fn().mockResolvedValue({
-          version: 1,
-          operationId: opId,
-          events: [],
-          nextCursor: 0,
-          terminal: true,
-          truncated: false,
-        }),
-        cancel: vi.fn(),
-        lookup: vi.fn().mockResolvedValue(terminal),
-      } as unknown as ApiOpsClient;
-      jobRunner.register(job.type, async (ctx) => {
-        await executeAdminJobOperation(
-          ctx,
-          { kind: "service.logs.follow", tail: 1, maxDurationSeconds: 30, serviceId: "nightly" },
-          "admin-job.networks.remove",
-          { client: state.client, operationKey: key },
-        );
-        return { lines: "nightly".length, truncated: false };
-      });
-      const outcomes: string[] = [];
-      const stop = jobEventBus.subscribe(job.id, ({ event }) => {
-        if (event.type === "status") outcomes.push(event.status);
-      });
-      const errors = vi.spyOn(processLogger, "error").mockImplementation(() => undefined);
-      await runner.launchJob(claimed);
-      offline = false;
-      expect((await row(job.id)).status).toBe("running");
-      expect(outcomes).not.toContain("failed");
-      expect(outcomes).not.toContain("cancelled");
-      status.mockResolvedValue(terminal);
-      // The abandoned claim must become due without initialize() or an unknown write.
-      vi.useFakeTimers({ toFake: ["Date"] });
-      vi.setSystemTime(Date.now() + 65_000);
-      await jobRunner.reconcile();
-      expect((await row(job.id)).status).toBe(backendFailed ? "failed" : "succeeded");
-      if (backendFailed)
-        expect((await row(job.id)).result).toHaveProperty(
-          "diagnostics.tail.0.message",
-          "retained failure",
-        );
-      expect(
-        execute.mock.calls.filter(([operation]) => operation.kind === "service.logs.follow"),
-      ).toHaveLength(1);
-      expect(state.client.cancel).not.toHaveBeenCalled();
-      if (!backendFailed) expect(outcomes).not.toContain("failed");
-      expect(outcomes).not.toContain("cancelled");
-      stop();
-      errors.mockRestore();
-    },
-  );
-
   it("never converts repeated success-finalization outages into a handler failure", async () => {
     const job = await seed();
     const claimed = await claimAdminJob(job);
@@ -952,190 +640,6 @@ describe.skipIf(
     expect((await row(job.id)).status).toBe("running");
   });
 
-  describe.each(["system.diagnostics", "service.logs.follow"] as const)(
-    "cancellation of a running %s operation",
-    (kind) => {
-      const key = "opk1_readcancelsettle1234";
-      const operationId = "job1_readcancelsettle1234";
-      const diagnostics = { truncated: false, tail: [{ stream: "stderr", message: "retained" }] };
-      async function seedObserved(status: "running" | "cancel_pending") {
-        const job = await seed(
-          "configuration.apply",
-          {
-            observation: {
-              state: "unknown",
-              reason: "transport",
-              nextCheckAt: new Date(0).toISOString(),
-            },
-            operations: {
-              version: 1,
-              steps: {},
-              eventTotal: 0,
-              byteTotal: 0,
-              truncated: false,
-              operations: {
-                [key]: {
-                  kind,
-                  operationKey: key,
-                  operationId,
-                  phase: "observing",
-                  cursor: 0,
-                  events: 0,
-                  bytes: 0,
-                  truncated: false,
-                  terminal: false,
-                },
-              },
-            },
-          },
-          status,
-        );
-        jobRunner.register(job.type, async () => {
-          throw Error("A canceled job must not run its handler");
-        });
-        return job;
-      }
-      const agentStatus = (state: string) => ({
-        version: 1,
-        kind,
-        operationKey: key,
-        operationId,
-        state,
-        ...(state === "failed"
-          ? {
-              errorClass: "runtime",
-              terminationRequestedAt: new Date().toISOString(),
-              diagnostics,
-            }
-          : {}),
-      });
-
-      it.each([false, true])(
-        "settles canceled once the agent reports it stopped (reconcile=%s)",
-        async (reconcile) => {
-          const job = await seedObserved(reconcile ? "cancel_pending" : "running");
-          state.client = {
-            status: vi.fn().mockResolvedValue(agentStatus("failed")),
-            cancel: vi.fn(),
-            lookup: vi.fn(),
-          } as unknown as ApiOpsClient;
-          const events: unknown[] = [];
-          const stop = jobEventBus.subscribe(job.id, ({ event }) => {
-            if (event.type === "status" && event.status === "cancelled") events.push(event.result);
-          });
-          if (reconcile) await jobRunner.reconcile();
-          else expect(await jobRunner.cancel(job.id)).toBe(true);
-          stop();
-          const finished = await row(job.id);
-          expect(finished.status).toBe("cancelled");
-          expect(finished.finishedAt).not.toBeNull();
-          expect(finished.result).not.toHaveProperty("observation");
-          expect(finished.result).toHaveProperty("diagnostics", diagnostics);
-          expect(checkedCheckpoint(finished).operations.operations[key]).toMatchObject({
-            terminal: true,
-            phase: "terminal",
-            errorClass: "runtime",
-          });
-          expect(events).toEqual([expect.objectContaining({ diagnostics })]);
-          expect(state.client.cancel).not.toHaveBeenCalled();
-        },
-      );
-
-      it("stays cancel_pending while the agent may still run it", async () => {
-        const job = await seedObserved("running");
-        state.client = {
-          status: vi.fn().mockResolvedValue(agentStatus("termination_pending")),
-          cancel: vi.fn().mockResolvedValue(agentStatus("termination_pending")),
-          lookup: vi.fn(),
-        } as unknown as ApiOpsClient;
-        expect(await jobRunner.cancel(job.id)).toBe(false);
-        const pending = await row(job.id);
-        expect(pending.status).toBe("cancel_pending");
-        expect(pending.finishedAt).toBeNull();
-        expect(checkedCheckpoint(pending).operations.operations[key]).toMatchObject({
-          terminal: false,
-          phase: "observing",
-        });
-        expect(state.client.cancel).toHaveBeenCalledTimes(1);
-      });
-    },
-  );
-
-  async function checkpointContexts(job: typeof adminJob.$inferSelect, n = 2) {
-    const found: JobContext[] = [],
-      ready = Promise.withResolvers<void>(),
-      release = Promise.withResolvers<void>();
-    jobRunner.register(job.type, async (ctx) => {
-      found.push(ctx);
-      if (found.length === n) ready.resolve();
-      await release.promise;
-      throw new (await import("../admin-job-failure")).JobObservationPending("transport");
-    });
-    const runs = Array.from({ length: n }, () => run(job));
-    await ready.promise;
-    return {
-      contexts: found,
-      finish: async () => {
-        release.resolve();
-        await Promise.all(runs);
-      },
-    };
-  }
-  function successfulClient() {
-    const statuses = new Map<string, OpsJobStatus>();
-    let mutations = 0;
-    const execute = vi.fn(
-      async (
-        operation: OpsOperation,
-        options: NonNullable<Parameters<ApiOpsClient["execute"]>[1]>,
-      ) => {
-        if (operation.kind !== "service.logs.follow" || !options.operationKey || !options.execution)
-          throw Error("Unsupported fixture operation");
-        mutations++;
-        const id = `job1_${randomUUID().replaceAll("-", "")}`,
-          at = Date.now();
-        const status: OpsJobStatus = {
-          version: 1,
-          kind: operation.kind,
-          operationId: id,
-          operationKey: options.operationKey,
-          resourceId: operation.serviceId,
-          state: "succeeded",
-          admittedAt: at,
-          deadlineAt: options.execution.requestedDeadlineAt,
-          fingerprint: "a".repeat(64),
-          result: { lines: operation.serviceId.length, truncated: false },
-          submittedAt: new Date(at).toISOString(),
-          updatedAt: new Date(at).toISOString(),
-        };
-        statuses.set(id, status);
-        return { execution: "async", ...status, state: "queued" };
-      },
-    );
-    const client = {
-      execute,
-      status: vi.fn(async (_kind: string, id: string) => {
-        const value = statuses.get(id);
-        if (!value) throw new OpsClientError("runtime");
-        return value;
-      }),
-      lookup: vi.fn(async (_op: OpsOperation, key: string) => {
-        const value = [...statuses.values()].find((s) => s.operationKey === key);
-        if (!value) throw new OpsClientError("runtime");
-        return value;
-      }),
-      events: vi.fn(async (id: string) => ({
-        version: 2,
-        operationId: id,
-        terminal: true,
-        events: [],
-        nextCursor: 0,
-        truncated: false,
-      })),
-      cancel: vi.fn(),
-    } as unknown as ApiOpsClient;
-    return { client, counts: () => ({ mutations }), statuses };
-  }
   function retainedParent(id: string) {
     return {
       operationKey: `opk1_parent${id.replaceAll("-", "")}`,
@@ -1253,70 +757,6 @@ describe.skipIf(
       .where(eq(adminJob.id, job.id));
     return { ...job, result, protocol: stored };
   }
-  it("renewal: same-owner same-address different deadlines has one CAS winner and at most one mutation POST", async () => {
-    const job = await seed("integration.reload"),
-      holders = await checkpointContexts(job),
-      remote = successfulClient();
-    const lockReady = Promise.withResolvers<void>(),
-      unlock = Promise.withResolvers<void>();
-    const locked = state.db.transaction(async (tx) => {
-      await tx.select().from(adminJob).where(eq(adminJob.id, job.id)).for("update");
-      lockReady.resolve();
-      await unlock.promise;
-    });
-    await lockReady.promise;
-    // Distinct budgets make the keys different even in one clock tick.
-    // Either transaction may acquire the row first.
-    const operationKey = "opk1_sameaddress12345";
-    const candidates = holders.contexts.map((ctx, index) => ({
-      ctx,
-      extensionId: `candidate-${index}`,
-      preparedRoot: prepareAdminJobOperationRoot(ctx, "service.logs.follow", operationKey, {
-        budgetMs: (index + 1) * 60_000,
-      }),
-    }));
-    const attempts = candidates.map(({ ctx, extensionId, preparedRoot }) =>
-      executeAdminJobOperation(
-        ctx,
-        { kind: "service.logs.follow", serviceId: extensionId, tail: 1, maxDurationSeconds: 30 },
-        "test",
-        {
-          operationKey,
-          preparedRoot,
-          client: remote.client,
-          pollIntervalMs: 1,
-        },
-      ),
-    );
-    unlock.resolve();
-    await locked;
-    await Promise.allSettled(attempts);
-    expect(new Set(candidates.map((c) => c.preparedRoot.operationKey)).size).toBe(2);
-    const saved = checkedCheckpoint(await row(job.id));
-    expect(Object.keys(saved.operations.steps)).toHaveLength(1);
-    expect(Object.keys(saved.operations.operations)).toHaveLength(1);
-    expect(remote.counts().mutations).toBe(1);
-    const winner = required(saved.operations.steps.opk1_sameaddress12345);
-    const selected = required(
-      candidates.find((candidate) => candidate.preparedRoot.operationKey === winner.operationKey),
-    );
-    const operation = {
-      kind: "service.logs.follow",
-      tail: 1,
-      maxDurationSeconds: 30,
-      serviceId: selected.extensionId,
-    };
-    expect(required(saved.operations.operations[winner.operationKey]).operation).toEqual(operation);
-    expect(remote.client.execute).toHaveBeenCalledWith(
-      operation,
-      expect.objectContaining({ operationKey: winner.operationKey }),
-    );
-    for (const { ctx } of candidates)
-      expect(ctx.protocol).toMatchObject({
-        operations: { steps: { opk1_sameaddress12345: winner } },
-      });
-    await holders.finish();
-  });
   it("renewal: current-row log capacity admits one last event and a checkpoint keeps its charge", async () => {
     const job = await seedCapacity(0),
       execution = required(readJobExecution(job.protocol));
@@ -1459,132 +899,6 @@ describe.skipIf(
       }),
     ).toEqual({ seq: 2000 });
   });
-  it("renewal: ambiguous committed allocation sends no POST and recovery remains lookup-only", async () => {
-    const job = await seed("integration.reload"),
-      holders = await checkpointContexts(job),
-      remote = successfulClient();
-    const transaction = state.db.transaction.bind(state.db);
-    vi.spyOn(state.db, "transaction").mockImplementationOnce(async (fn) => {
-      await transaction(fn);
-      throw Error("lost commit response");
-    });
-    await expect(
-      executeAdminJobOperation(
-        required(holders.contexts[0]),
-        { kind: "service.logs.follow", tail: 1, maxDurationSeconds: 30, serviceId: "original" },
-        "test",
-        { operationKey: "opk1_ambiguousaddress", client: remote.client },
-      ),
-    ).rejects.toThrow();
-    expect(Object.keys(checkedCheckpoint(await row(job.id)).operations.steps)).toHaveLength(1);
-    const fresh = await row(job.id);
-    required(holders.contexts[1]).checkpointResult = fresh?.result as Record<string, unknown>;
-    required(holders.contexts[1]).protocol = fresh?.protocol;
-    await expect(
-      executeAdminJobOperation(
-        required(holders.contexts[1]),
-        { kind: "service.logs.follow", tail: 1, maxDurationSeconds: 30, serviceId: "changed" },
-        "test",
-        { operationKey: "opk1_ambiguousaddress", client: remote.client, pollIntervalMs: 1 },
-      ),
-    ).rejects.toThrow();
-    expect(remote.counts().mutations).toBe(0);
-    await holders.finish();
-  });
-  it("renewal: distinct stable addresses merge into the current row without erasing sibling receipts", async () => {
-    const job = await seedCapacity(1),
-      holders = await checkpointContexts(job),
-      remote = successfulClient();
-    await Promise.allSettled(
-      holders.contexts.map((ctx, n) =>
-        executeAdminJobOperation(
-          ctx,
-          { kind: "service.logs.follow", tail: 1, maxDurationSeconds: 30, serviceId: `new-${n}` },
-          "test",
-          {
-            operationKey: `opk1_distinctaddress${n}`,
-            client: remote.client,
-            pollIntervalMs: 1,
-          },
-        ),
-      ),
-    );
-    const saved = checkedCheckpoint(await row(job.id));
-    expect(Object.keys(saved.operations.steps)).toHaveLength(3);
-    expect(Object.keys(saved.operations.operations)).toHaveLength(3);
-    expect(saved.untouched).toEqual({ receipt: "preserve" });
-    expect(saved.operations.eventTotal).toBe(7);
-    expect(remote.counts().mutations).toBe(2);
-    await holders.finish();
-  });
-  it("renewal: two distinct allocators at63 share one last slot, never persist65, and preserve all receipts", async () => {
-    const job = await seedCapacity(63),
-      holders = await checkpointContexts(job),
-      remote = successfulClient();
-    const results = await Promise.allSettled(
-      holders.contexts.map((ctx, n) =>
-        executeAdminJobOperation(
-          ctx,
-          { kind: "service.logs.follow", tail: 1, maxDurationSeconds: 30, serviceId: `last-${n}` },
-          "test",
-          {
-            operationKey: `opk1_lastslotaddress${n}`,
-            client: remote.client,
-            pollIntervalMs: 1,
-          },
-        ),
-      ),
-    );
-    expect(
-      results.filter(
-        (r) =>
-          r.status === "rejected" &&
-          (r.reason as Error).constructor.name === "JobStepCapacityExceeded",
-      ),
-    ).toHaveLength(1);
-    const saved = checkedCheckpoint(await row(job.id));
-    expect(Object.keys(saved.operations.steps)).toHaveLength(64);
-    expect(Object.keys(saved.operations.operations)).toHaveLength(64);
-    expect(remote.counts().mutations).toBe(1);
-    for (const [key, value] of Object.entries(checkedCheckpoint(job).operations.operations))
-      expect(saved.operations.operations[key]).toEqual(value);
-    await holders.finish();
-  });
-  it("renewal: full mixed legacy/v3 rows refuse a missing address but observe an existing winner at capacity", async () => {
-    const job = await seedCapacity(64, true),
-      holders = await checkpointContexts(job, 1),
-      remote = successfulClient(),
-      ctx = required(holders.contexts[0]);
-    const before = structuredClone(await row(job.id));
-    await expect(
-      executeAdminJobOperation(
-        ctx,
-        { kind: "service.logs.follow", tail: 1, maxDurationSeconds: 30, serviceId: "refused" },
-        "test",
-        {
-          operationKey: "opk1_missingfulladdress",
-          client: remote.client,
-        },
-      ),
-    ).rejects.toBeInstanceOf((await import("../admin-job-state")).JobStepCapacityExceeded);
-    const address = required(Object.keys(checkedCheckpoint(job).operations.steps)[0]);
-    await expect(
-      executeAdminJobOperation(
-        ctx,
-        { kind: "service.logs.follow", tail: 1, maxDurationSeconds: 30, serviceId: "changed" },
-        "test",
-        {
-          operationKey: address,
-          client: remote.client,
-        },
-      ),
-    ).resolves.toMatchObject({ lines: expect.any(Number), truncated: false });
-    expect((await row(job.id)).result).toEqual(before?.result);
-    expect((await row(job.id)).protocol).toEqual(before?.protocol);
-    expect(remote.counts().mutations).toBe(0);
-    await holders.finish();
-  });
-
   it("fails an interrupted diagnostics job and resumes an interrupted integration binding by observation", async () => {
     const operationKey = "opk1_diagnosticsrestart01";
     const operationId = "job1_diagnosticsrestart01";

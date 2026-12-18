@@ -29,14 +29,6 @@ vi.mock("@openmapx/core/server", async (original) => ({
   ...(await original<typeof import("@openmapx/core/server")>()),
   findRepoRoot: () => state.root,
 }));
-vi.mock("../db", () => ({
-  get db() {
-    return state.fixture?.db;
-  },
-  get sql() {
-    return state.fixture?.sql;
-  },
-}));
 vi.mock("./release-status", () => ({
   readReleaseStatus: async () =>
     state.open
@@ -73,11 +65,16 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       vi.stubEnv("OPENMAPX_SECRETS_KEY_FILE", "");
       vi.stubEnv("OPENMAPX_SECRETS_KEY", Buffer.alloc(32, 7).toString("base64url"));
       state.fixture = await createMigratedPostgresFixture();
-      db = state.fixture.db;
+      vi.stubEnv("DATABASE_URL", state.fixture.connectionUri);
+      db = (await import("../db")).db;
       api = await import("./extension-host-reconcile");
       gate = await import("./extension-host-decision");
     }, 120_000);
     afterAll(async () => {
+      if (state.fixture) {
+        const { sql, integrationSql, extensionSql } = await import("../db");
+        await Promise.all([sql.end(), integrationSql.end(), extensionSql.end()]);
+      }
       vi.unstubAllEnvs();
       await state.fixture?.stop();
       if (state.root) rmSync(state.root, { recursive: true, force: true });

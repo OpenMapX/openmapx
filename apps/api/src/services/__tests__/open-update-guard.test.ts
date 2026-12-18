@@ -89,7 +89,7 @@ describe("refuseWhileUpdateOpen", () => {
     await expect(refuseWhileUpdateOpen("system.update", "admin")).rejects.toMatchObject({
       statusCode: 409,
       code: "update_open_unknown",
-      message: "The operations agent did not report whether an update is open; try again.",
+      message: "Cannot read the host update records. Run openmapx update status on the host.",
     });
     await expect(refuseWhileUpdateOpen("system.update", "admin")).rejects.toBeInstanceOf(
       UpdateOpenUnknown,

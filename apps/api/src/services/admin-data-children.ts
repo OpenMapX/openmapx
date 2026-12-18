@@ -22,7 +22,12 @@ import {
 } from "@openmapx/core/ops";
 import z from "zod/v4";
 import { AdminJobFailure, JobObservationPending } from "./admin-job-failure";
-import type { AdminJobCancellationOutcome, CancelAdminJobOperationsOptions } from "./admin-job-ops";
+export type AdminJobCancellationOutcome = "canceled" | "completed" | "already_terminal" | "pending";
+interface CancelAdminJobOperationsOptions {
+  signal?: AbortSignal;
+  onEvidence?: (evidence: Record<string, unknown>) => Promise<void>;
+}
+
 import type { DataOperation } from "./admin-operation-catalog";
 import { dataManagerOptions } from "./data-manager-options";
 import type { JobContext } from "./job-runner";

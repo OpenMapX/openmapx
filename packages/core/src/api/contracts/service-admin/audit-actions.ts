@@ -136,6 +136,9 @@ export const HISTORICAL_AUDIT_ACTIONS = [
   "release.clear",
   "service.credential.delete",
   "service.credential.set",
+  "service.health.check",
+  "service.log.read",
+  "system.update.check",
   "transit.credential.update",
 ] as const satisfies readonly AuditAction[];
 export type WritableAuditAction = Exclude<AuditAction, (typeof HISTORICAL_AUDIT_ACTIONS)[number]>;

@@ -2,7 +2,13 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { closeControlInstallation, openControlInstallation } from "@openmapx/core/build-artifacts";
+import { parseEnv } from "node:util";
+import {
+  configurationHostFields,
+  HOST_STATUS_FILE,
+  hostStatusSchema,
+  readHostStatus,
+} from "@openmapx/core/build-artifacts";
 import { itemAt } from "@openmapx/core/item-at";
 import { services } from "@openmapx/core/server";
 import Fastify from "fastify";
@@ -18,8 +24,6 @@ import {
   vi,
 } from "vitest";
 import { ownedServiceHost } from "../../../ops-agent/src/__fixtures__/owned-service-host";
-import { openOpsJobJournal } from "../../../ops-agent/src/journal";
-import { buildOpsAgentServer } from "../../../ops-agent/src/server";
 import { TEST_ADMIN_COOKIE } from "../test/admin-session";
 import { mockAdminSession } from "../test/auth";
 import { createConfigurationPostgresFixture } from "../test/configuration-postgres-fixture";
@@ -46,7 +50,7 @@ vi.mock("@openmapx/core/server", async (original) => ({
   findRepoRoot: () => state.root,
 }));
 // Infrastructure-only ports. The routes, job runner, SQL writer, integration
-// host staging and swap, service registry and, where used, the agent are actual.
+// host staging and swap, service registry and snapshot reader are actual.
 vi.mock("../redis", () => ({ redis: null }));
 vi.mock("../utils/require-admin", async (actual) =>
   (await import("../test/admin-session")).testAdminSessionModule(await actual()),
@@ -189,10 +193,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       // No operations agent is configured, and any attempt to reach one fails the test.
       vi.stubEnv("OPS_AGENT_URL", "");
       vi.stubEnv("OPS_AGENT_TOKEN_FILE", "");
-      const ops = await import("./ops-client");
-      vi.spyOn(ops, "createApiOpsClient").mockImplementation(() => {
-        throw Error("The host agent must not take part in binding changes");
-      });
       state.fixture = await createConfigurationPostgresFixture();
       state.root = mkdtempSync(join(tmpdir(), "omx-binding-"));
       for (const id of PROVIDERS) writeService(state.root, id);
@@ -293,8 +293,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
     });
 
     test("saves and activates a binding, replays it, refuses a stale revision, survives a restart and unbinds to automatic selection", async () => {
-      const ops = await import("./ops-client"),
-        host = await import("../integration-host"),
+      const host = await import("../integration-host"),
         reload = vi.spyOn(host, "reloadIntegrations");
       expect(await bound()).toBe("motis");
       const before = await desired(),
@@ -374,7 +373,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         "integration.binding.set",
         "integration.binding.remove",
       ]);
-      expect(ops.createApiOpsClient).not.toHaveBeenCalled();
     }, 90000);
 
     test("refuses a binding the integration does not start with, saving nothing and keeping the previous provider", async () => {
@@ -559,7 +557,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       expect(await state.fixture.sql`SELECT status FROM admin_job`).toEqual([
         { status: "cancelled" },
       ]);
-      expect((await import("./ops-client")).createApiOpsClient).not.toHaveBeenCalled();
       expect(await rows()).toEqual({
         bindings: [{ service_id: "motis" }],
         receipts: [],
@@ -817,13 +814,11 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
 /** `withDataManager`: the host also installs Data Manager. */
 const it = base.extend<{ withDataManager: boolean }>({ withDataManager: false });
 describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
-  "service configuration ownership / API / actual agent / PostgreSQL",
+  "service configuration ownership / API / host snapshot / PostgreSQL",
   () => {
     let migrated: Awaited<ReturnType<typeof createMigratedPostgresFixture>>,
       host: Awaited<ReturnType<typeof ownedServiceHost>>,
-      api: ReturnType<typeof Fastify>,
-      agent: ReturnType<typeof buildOpsAgentServer>,
-      installation: ReturnType<typeof openControlInstallation>;
+      api: ReturnType<typeof Fastify>;
     const headers = { cookie: TEST_ADMIN_COOKIE };
     beforeAll(async () => {
       migrated = await createMigratedPostgresFixture();
@@ -858,27 +853,10 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         expect(checked.valid, JSON.stringify(checked.errors)).toBe(true);
       }
       state.root = host.root;
-      installation = openControlInstallation({
-        infraDir: host.infraDir,
-        role: "ops-agent",
-        serviceIds: host.loaded.map((s) => s.manifest.id),
-      });
-      agent = buildOpsAgentServer({
-        tokens: {
-          api: host.token,
-          "data-manager": Buffer.alloc(32, 23).toString("base64url"),
-        },
-        runtime: host.runtime,
-        resourceClaimer: host.claimer,
-        journal: await openOpsJobJournal(join(host.infraDir, "state/ops-agent/jobs.json")),
-        controlInstallation: installation,
-      });
-      const baseUrl = await agent.listen({ host: "127.0.0.1", port: 0 }),
-        tokenFile = join(host.root, "api-token");
-      writeFileSync(tokenFile, host.token, { mode: 0o600 });
+      vi.spyOn(await import("./admin-ops"), "hostStatus").mockImplementation(() =>
+        readHostStatus(host.infraDir),
+      );
       for (const [key, value] of Object.entries({
-        OPS_AGENT_URL: baseUrl,
-        OPS_AGENT_TOKEN_FILE: tokenFile,
         OPENMAPX_SECRETS_KEY: Buffer.alloc(32, 0x71).toString("base64url"),
         BETTER_AUTH_SECRET: "binding-owned-synthetic-auth-secret-only",
         BETTER_AUTH_URL: "http://localhost:3001",
@@ -905,18 +883,34 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       vi.restoreAllMocks();
       await (await import("../integration-host")).shutdownIntegrations();
       await api?.close();
-      await agent?.close();
-      if (installation) closeControlInstallation(installation);
       await state.fixture?.stop();
       if (host) rmSync(host.root, { recursive: true, force: true });
       vi.unstubAllEnvs();
     });
     it("reports real service host fields and resource knobs as host-owned and locks host credentials", async () => {
-      vi.stubEnv("SERVICE_MOTIS_REGION", "host-region");
-      vi.stubEnv("SERVICE_MOTIS_TOKEN", "host-private");
-      const envPath = join(host.infraDir, ".env"),
-        deploymentEnv = readFileSync(envPath, "utf8");
-      writeFileSync(envPath, `${deploymentEnv}MOTIS_SLOT_MEMORY=8g\n`);
+      const env = parseEnv(readFileSync(join(host.infraDir, ".env"), "utf8"));
+      const status = hostStatusSchema.parse({
+        at: Date.now(),
+        services: null,
+        system: null,
+        storage: null,
+        postgres: null,
+        release: {},
+        backup: null,
+        sources: {
+          revisionId: services.currentConfigurationGeneration(host.infraDir),
+          sourceRevision: randomUUID(),
+          services: configurationHostFields(host.loaded, {
+            ...env,
+            SERVICE_MOTIS_REGION: "host-region",
+            SERVICE_MOTIS_TOKEN: "host-private",
+            MOTIS_SLOT_MEMORY: "8g",
+          }),
+        },
+      });
+      expect(JSON.stringify(status)).not.toContain("host-private");
+      mkdirSync(join(host.infraDir, "state/host-status"), { recursive: true, mode: 0o700 });
+      writeFileSync(join(host.infraDir, HOST_STATUS_FILE), JSON.stringify(status), { mode: 0o600 });
       const view = await api.inject({ url: "/api/admin/services/motis/config", headers });
       expect(view.statusCode, view.body).toBe(200);
       expect(view.json().ownership.REGION).toMatchObject({ source: "env", writable: false });
@@ -939,9 +933,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       }
       expect(await state.fixture.sql`SELECT * FROM service_config`).toHaveLength(0);
       expect(await state.fixture.sql`SELECT * FROM service_secret`).toHaveLength(0);
-      vi.stubEnv("SERVICE_MOTIS_REGION", "");
-      vi.stubEnv("SERVICE_MOTIS_TOKEN", "");
-      writeFileSync(envPath, deploymentEnv);
     }, 90000);
     describe("with the data manager installed", () => {
       it.override("withDataManager", true);

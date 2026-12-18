@@ -19,6 +19,7 @@ import {
   describeOpenUpdate,
   HELPER_OVERRUN_WAIT_MS,
   type HostReleaseAttemptDeps,
+  inspectHostAttempt,
   runHostReleaseAttempt,
   runHostUpdateCommand,
 } from "../src/lib/host-release-attempt";
@@ -1648,6 +1649,7 @@ describe("recovering a killed host attempt that holds the agent", () => {
   it("says nothing more in update status once the host apply's lease is gone", async () => {
     const lease = await killedHostApply(F);
     await releaseLease(lease.leaseId);
+    expect(await inspectHostAttempt(infraDir, U)).toMatchObject({ state: null });
     const lines = await statusOf(async () => false);
     expect(lines[3]).not.toContain("launcher");
   });

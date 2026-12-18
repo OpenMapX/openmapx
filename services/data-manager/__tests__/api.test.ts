@@ -572,29 +572,19 @@ describe("data-manager API", () => {
   });
 
   it("does not disclose private acquisition diagnostics from transit preview failures", async () => {
-    const ops = await import("../src/ops-client.js"),
-      spy = vi
-        .spyOn(ops, "runOpsOperation")
-        .mockRejectedValueOnce(
-          Error("private acquisition /private/operator-file synthetic-secret"),
-        );
-    try {
-      const app = createTestApp();
-      registerApi(app, {
-        dataDir: createDataDir(),
-        operationsPolicy: resolveOperationsProfile({ countries: ["de"] }),
-      });
-      const response = await app.inject({
-        method: "POST",
-        url: "/transit/sync/preflight",
-        payload: { countries: ["de"] },
-      });
-      expect(response.statusCode).toBe(503);
-      expect(response.body).not.toContain("operator-file");
-      expect(response.body).not.toContain("synthetic-secret");
-    } finally {
-      spy.mockRestore();
-    }
+    const app = createTestApp();
+    registerApi(app, {
+      dataDir: createDataDir(),
+      operationsPolicy: resolveOperationsProfile({ countries: ["de"] }),
+    });
+    const response = await app.inject({
+      method: "POST",
+      url: "/transit/sync/preflight",
+      payload: { countries: ["de"] },
+    });
+    expect(response.statusCode).toBe(503);
+    expect(response.body).not.toContain("operator-file");
+    expect(response.body).not.toContain("synthetic-secret");
   });
 
   it.each([

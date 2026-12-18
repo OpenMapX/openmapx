@@ -15,6 +15,7 @@ import { sanitizeLogString } from "../utils/safe-log-fields";
 import { listAttentionKeys, raiseAttention, resolveAttention } from "./attention";
 import type { ReleaseStatus, ReleaseStatusUnavailable } from "./release-status";
 import { releaseOutcomeBanner } from "./update-banners";
+import { checkOutcome } from "./update-summary";
 
 const SOURCE = "updates";
 const UPDATES_ACTION: AttentionAction = { label: "Open Updates", href: "/admin/system/updates" };
@@ -48,9 +49,7 @@ const K = UPDATE_ATTENTION_KEYS;
 
 export interface UpdateAttentionInput {
   /**
-   * The agent's `release.status`. `unreadable` when the agent refused it with
-   * `recovery_required` because it cannot read the update's state (its files,
-   * or whether an update helper runs); without it, the agent could not be asked.
+   * Status from the mounted update records.
    */
   status: ReleaseStatus | ReleaseStatusUnavailable;
   /** Null when this run did not check. */
@@ -59,7 +58,7 @@ export interface UpdateAttentionInput {
     /** When the check last asked the registry; overwritten by every attempt. */
     lastAttemptAt: Date | null;
     lastSuccessAt: Date | null;
-    /** The last attempt's recorded error, bounded and sanitized; null after a success. */
+    /** The last attempt's recorded error, bounded and sanitized; null after a success or while awaiting a result. */
     lastError: string | null;
     /** When the instance was set up, as its first account's creation; null before one exists. */
     installedAt: Date | null;
@@ -134,11 +133,13 @@ function availableItem(inspection: ReceivedOpsResultFor<"release.inspect">): Att
 function checkItems(input: UpdateAttentionInput, plan: UpdateAttentionPlan): void {
   const { lastAttemptAt, lastSuccessAt, lastError, installedAt, automaticCheck } = input.check;
   const now = input.now.getTime();
+  const outcome = lastAttemptAt && checkOutcome(input.check, lastAttemptAt, now);
+  if (automaticCheck && outcome === "checking") return;
   const since = lastSuccessAt ?? installedAt;
   const failing =
     automaticCheck &&
     lastAttemptAt !== null &&
-    lastError !== null &&
+    outcome === "failed" &&
     since !== null &&
     now - since.getTime() > CHECK_FAILING_AFTER_MS;
   if (!failing) {
@@ -153,7 +154,7 @@ function checkItems(input: UpdateAttentionInput, plan: UpdateAttentionPlan): voi
       K.checkFailing,
       "info",
       "The update check has not succeeded for 7 days",
-      `The last attempt failed: ${lastError} New releases are not found until a check succeeds; **Check now** on the Updates page tries again.`,
+      `The last attempt failed: ${lastError ?? "The host did not record a result."} New releases are not found until a check succeeds; run openmapx update check on the host to try again.`,
     ),
   );
 }
@@ -167,7 +168,7 @@ export function planUpdateAttention(input: UpdateAttentionInput): UpdateAttentio
     reportedUpdateId: input.check.lastReportedUpdateId,
   };
   const { status } = input;
-  // The check's own items need nothing from the agent's update state.
+  // The check's own items need nothing from the mounted update records.
   if (input.inspection) {
     const available = availableItem(input.inspection);
     if (available) plan.raise.push(available);
@@ -183,7 +184,7 @@ export function planUpdateAttention(input: UpdateAttentionInput): UpdateAttentio
           K.unreadable,
           "critical",
           "The update's state cannot be read",
-          "The operations agent cannot read the update's state (its files, or whether an update helper runs). Until it can, service and configuration changes are refused. Run `openmapx update status` on the host.",
+          "The API cannot read the host update records. Until it can, service and configuration changes are refused. Run `openmapx update status` on the host.",
         ),
       );
     return plan;
@@ -311,7 +312,7 @@ export function planUpdateAttention(input: UpdateAttentionInput): UpdateAttentio
       ),
     );
   }
-  plan.resolvePrefix.push(K.engineHoldPrefix);
+  if (status.engineHolds !== undefined) plan.resolvePrefix.push(K.engineHoldPrefix);
   return plan;
 }
 

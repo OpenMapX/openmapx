@@ -14,7 +14,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 describe("administration registry binding", () => {
-  it("preserves an absent optional body on an update check", async () => {
+  it("preserves an absent optional body on a backup copy", async () => {
     const acquire = vi.fn(async (_url: string, init: RequestInit) => {
       expect(init.body).toBeUndefined();
       expect(new Headers(init.headers).has("content-type")).toBe(false);
@@ -22,10 +22,10 @@ describe("administration registry binding", () => {
     });
     vi.stubGlobal("fetch", acquire);
     await expect(
-      bindAdminOperation("checkAdminSystemUpdates")("/api/admin/system/updates/check", {
+      bindAdminOperation("copyAdminServiceBackup")("/api/admin/services/backups/example/copy", {
         client,
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", "idempotency-key": "synthetic-intent-0001" },
       }),
     ).resolves.toMatchObject({ status: 200, data: { ok: true, jobId: "check-job" } });
     expect(acquire).toHaveBeenCalledTimes(1);

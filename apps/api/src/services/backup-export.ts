@@ -13,7 +13,7 @@ export function backupExportEncryption(
   return services.isWritableRecipientList(recipients) ? "on" : "unsupported";
 }
 
-/** Inventory is a preflight only. The agent reads and validates the host keys again at open. */
+/** Inventory is a preflight only. Opening the stream checks the latest host snapshot again. */
 export function backupExportRefusal(
   recipients: readonly string[] | null | undefined,
   outcome: string,

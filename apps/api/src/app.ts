@@ -143,7 +143,7 @@ import { retentionDays } from "./services/retention-settings";
 import { startPeriodicTasks, stopPeriodicTasks } from "./services/scheduler";
 import { initServiceRegistryAtBoot } from "./services/service-registry";
 import { assertSettingsEnvironment, invalidStoredSettings } from "./services/settings";
-import { handleSystemDiagnosticsJob, handleSystemUpdateJob } from "./services/system-maintenance";
+import { handleSystemDiagnosticsJob } from "./services/system-maintenance";
 import { registerUpdateCheck } from "./services/update-check";
 import { readJournalKey } from "./services/user-erasure.js";
 import { applyRequiredMigrations } from "./startup-migrations";
@@ -570,7 +570,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   validateAdminOperationCatalog();
   jobRunner.register("data.operation.run", handleDataOperationJob);
   jobRunner.register("backup.copy.run", handleBackupCopyJob);
-  jobRunner.register("system.update", handleSystemUpdateJob);
+
   jobRunner.register("system.diagnostics.collect", handleSystemDiagnosticsJob);
 
   jobRunner.register("integration.reload", async (ctx) => {

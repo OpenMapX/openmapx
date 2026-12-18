@@ -16,7 +16,7 @@ export async function activeBackupInterruption(): Promise<"update" | null> {
 
 /**
  * What cut a stream of `name` short, read afresh: a prune ends the reads of
- * the backups it deletes, so `name` missing from the agent's inventory names
+ * the backups it deletes, so `name` missing from the local inventory names
  * the deletion. Null when it is still listed, or the inventory cannot be
  * read, so the cut counts as the reader's own failure.
  */

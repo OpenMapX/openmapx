@@ -165,7 +165,6 @@ describe("CI applicability and required result enforcement", () => {
       "packages/integration-sdk/src/index.ts",
       "packages/web-sdk/src/index.ts",
       "pnpm-lock.yaml",
-      "apps/api/src/services/ops-client.ts",
       "apps/api/src/db/migrations/001.sql",
       "integrations/transit-dynamic-registry/catalog.ts",
       "integrations/geocoding-photon/manifest.json",

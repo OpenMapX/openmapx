@@ -29,9 +29,6 @@ export async function purgeExtensionRows(
   extensionId: string,
   integrations: string[],
 ) {
-  // DROP SCHEMA IF EXISTS ... CASCADE can emit notices for both absent and
-  // populated schemas. postgres.js prints them to the host command's JSON stdout.
-  await client.unsafe("SET LOCAL client_min_messages = ERROR");
   const afterCommit: Array<() => Promise<void>> = [];
   for (const integrationId of integrations) {
     const result = await removeIntegrationData(client, integrationId);

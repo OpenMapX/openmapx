@@ -3,7 +3,7 @@ import {
   type AttentionInput,
   attentionInputSchema,
 } from "@openmapx/core/api-contracts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   BACKUP_ATTENTION_SOURCE,
   BACKUPS_ACTION,
@@ -12,6 +12,9 @@ import {
   newestRestorableInstance,
   readBackupStaleness,
 } from "../backup-attention";
+import { readBackupInventoryPages } from "../backup-inventory";
+
+vi.mock("../admin-ops", () => ({ INFRA_DIR: "/no-backup-inventory/infra/docker" }));
 
 const NOW = new Date("2026-12-10T12:00:00.000Z");
 const HOUR = 3_600_000;
@@ -93,6 +96,34 @@ interface Overrides {
   verify?: Partial<Pick<BackupAttentionInput, "restoreTests" | "verifyWeekly" | "monitoredSince">>;
 }
 
+it.each([
+  { instanceId: null, keys: { secretsKey: "a", erasureJournalKey: "b" }, foreign: true },
+  { instanceId: "local", keys: null, foreign: false },
+])(
+  "does not raise or clear ownership-based alerts with incomplete evidence ($instanceId, $keys)",
+  async ({ instanceId, keys, foreign }) => {
+    const inventory = await readBackupInventoryPages({
+      instanceId,
+      keys,
+      retentionDays: 30,
+      verifying: false,
+    });
+    const result = evaluateBackupAttention({
+      now: NOW,
+      scheduleEnabled: true,
+      inventory: {
+        ...inventory,
+        backups: [{ ...instance({ ageHours: 1 }), foreign, incompatibleKeys: !keys }],
+      },
+      scheduledRuns: [succeeded(hoursAgo(300))],
+    });
+    for (const key of ["backup-stale", "backup-expiring"]) {
+      expect(result.raise.map((item) => item.key)).not.toContain(key);
+      expect(result.resolve).not.toContain(key);
+    }
+  },
+);
+
 function evaluate(overrides: Overrides = {}) {
   const backups =
     overrides.backups ??
@@ -110,6 +141,7 @@ function evaluate(overrides: Overrides = {}) {
     now: NOW,
     scheduleEnabled: overrides.scheduleEnabled ?? true,
     inventory: {
+      instanceId: "local",
       backups,
       lastPrune:
         overrides.lastPrune === undefined ? { at: hoursAgo(1), ok: true } : overrides.lastPrune,
@@ -566,7 +598,7 @@ describe("evaluateBackupAttention", () => {
       evaluateBackupAttention({
         now: NOW,
         scheduleEnabled: true,
-        inventory: { backups: [], lastPrune: null, retentionDays: 30 },
+        inventory: { instanceId: "local", backups: [], lastPrune: null, retentionDays: 30 },
         scheduledRuns: [],
         staleFallbackSince: since,
       });
@@ -579,7 +611,7 @@ describe("evaluateBackupAttention", () => {
     const result = evaluateBackupAttention({
       now: NOW,
       scheduleEnabled: true,
-      inventory: { backups: [], lastPrune: null, retentionDays: 30 },
+      inventory: { instanceId: "local", backups: [], lastPrune: null, retentionDays: 30 },
       scheduledRuns: [failed(hoursAgo(1))],
       staleFallbackSince: hoursAgo(30 * 24),
     });
@@ -632,7 +664,7 @@ describe("evaluateBackupAttention", () => {
         now: NOW,
         scheduleEnabled: true,
         scheduledRuns: [],
-        inventory: { backups },
+        inventory: { instanceId: "local", backups },
       }),
     ).toEqual({
       stale: true,

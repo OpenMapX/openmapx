@@ -5,7 +5,6 @@ import {
   openLeaseStore,
 } from "@openmapx/core/build-artifacts";
 import {
-  type EngineHold,
   type OpsOperation,
   type OpsResultFor,
   type ReleaseAttemptRecord,
@@ -17,6 +16,11 @@ import {
   reportedReleaseUpdate,
 } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
+import {
+  currentEngineHolds,
+  environmentChanged,
+  revertEnvironmentChanged,
+} from "../../../packages/cli/src/lib/release-inspection";
 import { releaseRootHeld } from "./host-release-admission";
 import { readMaintenance } from "./maintenance";
 import { runningReleaseHelperAttempts, type Source } from "./maintenance-source";
@@ -169,60 +173,6 @@ export async function releaseStatus(
     ...environmentChanged(deps.infraDir),
     ...(open ? revertEnvironmentChanged(deps.infraDir, update.from.revisionId) : {}),
   };
-}
-
-/**
- * Whether `.env` differs from what the generation a revert returns to
- * recorded of it; nothing when that record cannot be read.
- */
-function revertEnvironmentChanged(
-  infraDir: string,
-  revisionId: string,
-): {
-  revertEnvironmentChanged?: boolean;
-  revertVariableNames?: { added: string[]; removed: string[] };
-} {
-  try {
-    const { changed, added, removed } = services.environmentDifference(infraDir, revisionId);
-    // Keep the optional list well within the release.status response budget.
-    // If the record contains anything but names, omit the entire list.
-    const names = { added, removed };
-    const showNames =
-      changed &&
-      Buffer.byteLength(JSON.stringify(names)) <= 32 * 1024 &&
-      [...added, ...removed].every((name) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name));
-    return {
-      revertEnvironmentChanged: changed,
-      ...(showNames ? { revertVariableNames: names } : {}),
-    };
-  } catch {
-    return {};
-  }
-}
-
-/**
- * Whether `.env` differs from what the current generation recorded of it;
- * nothing when no generation is current or either side cannot be read.
- */
-function environmentChanged(infraDir: string): { environmentChanged?: boolean } {
-  try {
-    const revisionId = services.currentConfigurationGeneration(infraDir);
-    if (revisionId === null) return {};
-    return { environmentChanged: services.environmentDifference(infraDir, revisionId).changed };
-  } catch {
-    return {};
-  }
-}
-
-/** The services the current generation holds at an earlier image; nothing when there are none or they cannot be read. */
-function currentEngineHolds(infraDir: string): { engineHolds?: EngineHold[] } {
-  let engineHolds: EngineHold[];
-  try {
-    engineHolds = services.readEngineHolds(infraDir);
-  } catch {
-    return {};
-  }
-  return engineHolds.length ? { engineHolds } : {};
 }
 
 /** The data-link result of the maintenance's release; undefined when its record cannot be read. */

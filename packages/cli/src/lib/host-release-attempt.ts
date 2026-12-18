@@ -1059,21 +1059,42 @@ function describeLease(lease: StoredLeaseRecord): string {
   return `${lease.ownerKind} ${lease.owner.operationKey} holds ${lease.targets.join(", ")}: openmapx control resolve --op ${lease.owner.operationKey} --as committed|failed`;
 }
 
-/**
- * The newest attempt of the update when a host command ran it and the lease
- * it took is still held, with that lease.
- */
-function heldHostAttempt(
+/** Only a successful lookup can establish that a host attempt lost its lease. */
+function hostAttemptLease(
   infraDir: string,
   updateId: string,
-): { attempt: ReleaseAttemptRecord; lease: StoredLeaseRecord } | null {
+): { attempt: ReleaseAttemptRecord; lease: StoredLeaseRecord | null } | null {
   const attempt = services.newestReleaseAttempt(infraDir, updateId);
   if (attempt?.launchedBy !== "host-cli") return null;
   const lease = openLeaseStore({
     directory: leaseStoreDirectory(infraDir),
     purpose: "host-cli",
   }).get(attempt.leaseId);
-  return lease && hostLeaseMatches(lease, attemptLease(attempt)) ? { attempt, lease } : null;
+  if (!lease) return { attempt, lease: null };
+  return hostLeaseMatches(lease, attemptLease(attempt)) ? { attempt, lease } : null;
+}
+
+/** The launcher observation only belongs to the attempt whose lease we inspected. */
+export async function inspectHostAttempt(
+  infraDir: string,
+  updateId: string,
+  containerRunning = launcherContainerRunning,
+) {
+  const held = hostAttemptLease(infraDir, updateId);
+  if (!held) return null;
+  if (!held.lease) return { attempt: held.attempt, lease: null, state: null };
+  const container = held.attempt.launcherContainerId;
+  let state: "running" | "stopped" | "outside" | "unknown" = "outside";
+  if (container !== null) {
+    try {
+      state = (await containerRunning(container)) ? "running" : "stopped";
+    } catch {
+      state = "unknown";
+    }
+    const latest = hostAttemptLease(infraDir, updateId);
+    if (!latest?.lease || latest.attempt.attemptId !== held.attempt.attemptId) return null;
+  }
+  return { attempt: held.attempt, lease: held.lease, state };
 }
 
 /** Show the newest host attempt's lease and defer recovery while its launcher may still be running. */
@@ -1082,21 +1103,11 @@ async function hostAttemptLines(
   update: ReleaseUpdateRecord,
   deps: HostReleaseAttemptDeps,
 ): Promise<{ lines: string[]; deferRecovery: boolean }> {
-  const held = heldHostAttempt(infraDir, update.updateId);
-  if (!held) return { lines: [], deferRecovery: false };
-  const { attempt, lease } = held;
+  const held = await inspectHostAttempt(infraDir, update.updateId, deps.containerRunning);
+  if (!held?.lease) return { lines: [], deferRecovery: false };
+  const { attempt, lease, state } = held;
   const key = lease.owner.operationKey;
   const container = attempt.launcherContainerId;
-  let state: "running" | "stopped" | "outside" | "unknown" = "outside";
-  if (container !== null) {
-    try {
-      state = (await (deps.containerRunning ?? launcherContainerRunning)(container))
-        ? "running"
-        : "stopped";
-    } catch {
-      state = "unknown";
-    }
-  }
   const recorded = newestOutcome(infraDir, update.updateId);
   const resolve = resolveCommand(key, update, recorded);
   const deferRecovery = state === "running" || state === "unknown";
