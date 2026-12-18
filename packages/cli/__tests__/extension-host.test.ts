@@ -112,6 +112,40 @@ beforeEach(() => {
   mocks.run.mockResolvedValue({ stdout: accepted, exitCode: 0 });
 });
 describe("operator admission through the installed API", () => {
+  it("distinguishes a missing reply, an API refusal and a local inspection failure", async () => {
+    mocks.run
+      .mockRejectedValueOnce(Error(token))
+      .mockResolvedValueOnce({
+        exitCode: 0,
+        stdout: JSON.stringify({ outcome: "refused", reason: "unavailable" }),
+      })
+      .mockResolvedValueOnce({
+        exitCode: 0,
+        stdout: JSON.stringify({
+          outcome: "resolved",
+          installedVersion: null,
+          sourceTrust: "community",
+          manifest: {
+            ...preview.extension,
+            platform: "1.0",
+            services: [{ repo: "https://github.com/example/demo.git", service: "demo" }],
+          },
+        }),
+      });
+    mocks.repository.mockRejectedValueOnce(Error(token));
+    for (const message of [
+      /No valid reply from the installed API for extension\.resolve/,
+      /installed API could not verify extension\.resolve/,
+      /host could not inspect the extension/,
+    ]) {
+      const error = await previewHostExtension({ id }).catch((failure: unknown) => failure);
+      expect(error).toBeInstanceOf(HostExtensionError);
+      expect(String(error)).toMatch(message);
+      expect(String(error)).not.toContain(token);
+    }
+    expect(mocks.run).toHaveBeenCalledTimes(3);
+  });
+
   it("refuses a retained generated secret redirected to another service before inspection", async () => {
     const build = (service: string) => ({
       ...preview.extension,

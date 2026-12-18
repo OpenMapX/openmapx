@@ -34,7 +34,7 @@ describe("integration HTTP private-host policy", () => {
     ).toEqual(["own-engine"]);
   });
 
-  it.each(["ops-agent", "data-manager", "api", "redis", "postgis", "other-engine"])(
+  it.each(["traefik", "data-manager", "api", "redis", "postgis", "other-engine"])(
     "refuses a community requirement on %s even when its owner lookup claims the same package",
     (serviceId) => {
       expect(
