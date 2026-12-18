@@ -1,9 +1,9 @@
 import { create } from "zustand";
 
 interface SavedPlacesState {
-  activeTab: "lists" | "labeled";
+  activeTab: "lists" | "labeled" | "trips";
   selectedListId: string | null;
-  setActiveTab: (tab: "lists" | "labeled") => void;
+  setActiveTab: (tab: "lists" | "labeled" | "trips") => void;
   selectList: (listId: string) => void;
   clearSelectedList: () => void;
 }

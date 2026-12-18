@@ -86,6 +86,7 @@ const REQUIRED_COVERAGE: { subject: string; practiceId: string }[] = [
   { subject: "POST /api/mobile-auth/exchange", practiceId: "system-auth-handoff" },
   { subject: "/api/auth/*", practiceId: "account-and-contact" },
   { subject: "/api/integrations/reviews-mangrove/signer/*", practiceId: "review-shared-signer" },
+  { subject: "POST /api/saved/journeys", practiceId: "saved-journeys" },
   { subject: "/api/saved/*", practiceId: "saved-places-and-settings" },
   { subject: "local SQLite navigation session", practiceId: "precise-location-active-navigation" },
   { subject: "local diagnostics buffer", practiceId: "diagnostics-export" },

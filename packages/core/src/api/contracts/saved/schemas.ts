@@ -1,5 +1,9 @@
 import { licensingSchema } from "@openmapx/extension-contracts/licensing-schema";
 import z from "zod/v4";
+import { journeyIntentSchema } from "../../../routing/journeyIntent";
+
+export type { JourneyIntent } from "../../../routing/journeyIntent";
+
 import { parseSavedPlaceContributors } from "../../../saved-place-contributors";
 import { SAVED_EXPORT_FORMATS } from "../../../saved-place-export";
 
@@ -39,6 +43,17 @@ export const savedFieldContributorsSchema = z
   })
   .refine((value) => parseSavedPlaceContributors(value) !== undefined, "Invalid fieldContributors");
 const captured = savedFieldContributorsSchema.nullable().optional();
+export const savedJourneyNameSchema = z.strictObject({ name: z.string().trim().min(1).max(200) });
+export const savedCreateJourneySchema = savedJourneyNameSchema.extend({
+  intent: journeyIntentSchema.refine(
+    (value) => new TextEncoder().encode(JSON.stringify(value)).length <= 12 * 1024,
+  ),
+});
+export const savedJourneysResponseSchema = z.strictObject({
+  journeys: z.array(
+    savedCreateJourneySchema.extend({ id, createdAt: timestamp, updatedAt: timestamp }),
+  ),
+});
 export const savedListSchema = z.strictObject({
   id,
   name: z.string(),

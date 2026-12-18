@@ -73,6 +73,7 @@ const REQUIRED_PRACTICES = [
   "local-alerts",
   "account-and-contact",
   "saved-places-and-settings",
+  "saved-journeys",
   "review-keypair",
   "review-shared-signer",
   "published-reviews",
@@ -198,7 +199,7 @@ describe("the location story specifically", () => {
     }
   });
 
-  it("sends coordinates only for a route the user asked for", () => {
+  it("lists location disclosures for map requests, routing and explicitly saved trips", () => {
     const sending = practices.filter(
       (practice) => practice.leavesDevice && practice.appleLabel.category.includes("Location"),
     );
@@ -208,11 +209,21 @@ describe("the location story specifically", () => {
       "map-and-media-providers",
       "reroute-coordinates",
       "route-request-coordinates",
+      "saved-journeys",
       "transit-plan-and-refresh",
     ]);
   });
 
-  it("treats every transmitted coordinate as ephemeral", () => {
+  it("discloses retained trip coordinates linked to the account", () => {
+    expect(byId.get("saved-journeys")).toMatchObject({
+      linkedToAccount: true,
+      retention: { kind: "account-lifetime" },
+      appleLabel: { collected: true, linkedToIdentity: true },
+      googleDataSafety: { collected: true, optional: true },
+    });
+  });
+
+  it("classifies route calculation coordinates as ephemeral", () => {
     for (const id of [
       "route-request-coordinates",
       "reroute-coordinates",

@@ -63,6 +63,7 @@ vi.mock("@/components/panels/directions/TransitDetailsView", async (original) =>
     },
   };
 });
+const session = vi.hoisted(() => ({ signedIn: false }));
 const useDirectionsMock = vi.fn();
 const useScheduledDirectionsMock = vi.fn();
 const useTransitPlanMock = vi.fn();
@@ -82,6 +83,11 @@ vi.mock("@openmapx/core", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@openmapx/core")>();
   return {
     ...actual,
+    useSession: () => ({
+      data: session.signedIn ? { user: { id: "owner" } } : null,
+      isPending: false,
+      error: null,
+    }),
     useDirections: (...a: unknown[]) => useDirectionsMock(...a),
     useScheduledDirections: (...a: unknown[]) => useScheduledDirectionsMock(...a),
     useTransitPlan: (...a: unknown[]) => useTransitPlanMock(...a),
@@ -203,6 +209,7 @@ interface TransitCallArgs {
 }
 
 beforeEach(() => {
+  session.signedIn = false;
   capabilityServices = {};
   transitCollection.journey = undefined;
   transitCollection.alerts = [];
@@ -405,6 +412,20 @@ describe("DirectionsPanelContent", () => {
     expect(arg.mode).toBe("driving");
     expect(arg.lang).toBe("de");
     expect(useScheduledDirectionsMock).toHaveBeenCalledWith(null);
+  });
+
+  it("disables Save trip while the destination differs from the selected stop", () => {
+    session.signedIn = true;
+    seedOriginDestination();
+    renderPanel();
+    const save = screen.getByRole("button", { name: "saved.saveTrip" });
+    expect(save).toBeEnabled();
+    const destination = screen.getByDisplayValue("Munich");
+    fireEvent.change(destination, { target: { value: "Hamburg" } });
+    fireEvent.blur(destination);
+    expect(save).toBeDisabled();
+    fireEvent.change(destination, { target: { value: "Munich" } });
+    expect(save).toBeEnabled();
   });
 
   it("add stop: adds an empty waypoint (suppressing the re-plan) then fills it via autocomplete selection", async () => {

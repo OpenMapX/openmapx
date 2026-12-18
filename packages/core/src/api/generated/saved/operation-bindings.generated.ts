@@ -9,6 +9,13 @@ export async function checkSavedPlaceRequest<T>(
 ): Promise<T> {
   return checkSavedPlaceBound<T>(url, options);
 }
+const createSavedJourneyBound = bindSavedOperation("createSavedJourney");
+export async function createSavedJourneyRequest<T>(
+  url: string,
+  options?: OperationRequestOptions,
+): Promise<T> {
+  return createSavedJourneyBound<T>(url, options);
+}
 const createSavedListBound = bindSavedOperation("createSavedList");
 export async function createSavedListRequest<T>(
   url: string,
@@ -22,6 +29,13 @@ export async function createSavedPlaceRequest<T>(
   options?: OperationRequestOptions,
 ): Promise<T> {
   return createSavedPlaceBound<T>(url, options);
+}
+const deleteSavedJourneyBound = bindSavedOperation("deleteSavedJourney");
+export async function deleteSavedJourneyRequest<T>(
+  url: string,
+  options?: OperationRequestOptions,
+): Promise<T> {
+  return deleteSavedJourneyBound<T>(url, options);
 }
 const deleteSavedLabelBound = bindSavedOperation("deleteSavedLabel");
 export async function deleteSavedLabelRequest<T>(
@@ -58,6 +72,13 @@ export async function importSavedPlacesRequest<T>(
 ): Promise<T> {
   return importSavedPlacesBound<T>(url, options);
 }
+const listSavedJourneysBound = bindSavedOperation("listSavedJourneys");
+export async function listSavedJourneysRequest<T>(
+  url: string,
+  options?: OperationRequestOptions,
+): Promise<T> {
+  return listSavedJourneysBound<T>(url, options);
+}
 const listSavedLabelsBound = bindSavedOperation("listSavedLabels");
 export async function listSavedLabelsRequest<T>(
   url: string,
@@ -78,6 +99,13 @@ export async function listSavedListsRequest<T>(
   options?: OperationRequestOptions,
 ): Promise<T> {
   return listSavedListsBound<T>(url, options);
+}
+const renameSavedJourneyBound = bindSavedOperation("renameSavedJourney");
+export async function renameSavedJourneyRequest<T>(
+  url: string,
+  options?: OperationRequestOptions,
+): Promise<T> {
+  return renameSavedJourneyBound<T>(url, options);
 }
 const updateSavedListBound = bindSavedOperation("updateSavedList");
 export async function updateSavedListRequest<T>(

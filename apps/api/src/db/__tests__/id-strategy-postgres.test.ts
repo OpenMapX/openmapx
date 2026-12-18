@@ -23,6 +23,7 @@ const RANDOM_PRIMARY_KEYS = [
   ["public", "parked_location"],
   ["public", "personal_timeline_connection"],
   ["public", "personal_vehicle"],
+  ["public", "saved_journey"],
   ["public", "saved_list"],
   ["public", "saved_place"],
   ["public", "share_link"],

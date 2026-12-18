@@ -60,7 +60,7 @@ export default function PrivacyContentDe({
           mb: 4,
         }}
       >
-        Zuletzt aktualisiert: 17. Dezember 2026
+        Zuletzt aktualisiert: 18. Dezember 2026
       </Typography>
       <Section title={T.controller}>
         <Typography>
@@ -246,9 +246,10 @@ export default function PrivacyContentDe({
           </li>
           <li>
             <Typography>
-              <strong>Koordinaten verlassen das Gerät nur, wenn du eine Route anforderst</strong> –
-              bei der Routenanfrage selbst und jeweils einmal, wenn eine Neuberechnung oder eine
-              Umplanung nötig wird. Sie werden zur Beantwortung genutzt und nicht gespeichert.
+              <strong>Die App sendet Koordinaten</strong>, wenn du eine Route anforderst oder wenn
+              sie nach einer Abweichung oder einem verpassten Anschluss neu planen muss. Mit{" "}
+              <strong>Reise speichern</strong> speicherst du deine Eingaben einschließlich der
+              Koordinaten der Haltepunkte in deinem Konto, bis du die Reise oder dein Konto löschst.
             </Typography>
           </li>
           <li>
@@ -326,7 +327,9 @@ export default function PrivacyContentDe({
             <Typography>
               <strong>Gespeicherte Orte</strong> &mdash; wenn Sie Orte speichern, während Sie
               angemeldet sind, werden Ortsname, Koordinaten und zugehörige Metadaten in unserer
-              Datenbank gespeichert, damit sie geräteübergreifend synchronisiert werden können
+              Datenbank gespeichert, damit sie geräteübergreifend synchronisiert werden können. Mit
+              „Reise speichern“ speichern Sie auch den Namen der Reise, Halte, Bezeichnungen,
+              Verkehrsmittel, Zeiten und Routenoptionen in Ihrem Konto.
             </Typography>
           </li>
           <li>
@@ -1246,8 +1249,8 @@ export default function PrivacyContentDe({
           </li>
           <li>
             <Typography>
-              <strong>Gespeicherte Orte</strong> &mdash; werden aufbewahrt, bis Sie sie entfernen
-              oder Ihr Konto löschen.
+              <strong>Gespeicherte Orte und Reisen</strong> &mdash; werden aufbewahrt, bis Sie sie
+              entfernen oder Ihr Konto löschen.
             </Typography>
           </li>
           <li>

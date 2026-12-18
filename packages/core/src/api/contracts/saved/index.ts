@@ -27,6 +27,36 @@ const ok = { ...common, 200: json(s.savedOkSchema) };
 /** Writes that can be refused because of the account's stored lists and places. */
 const conflict = { 409: json(s.savedConflictSchema) };
 export const savedOperations = {
+  listSavedJourneys: {
+    method: "GET",
+    path: "/api/saved/journeys",
+    auth: "session",
+    responses: { ...common, 200: json(s.savedJourneysResponseSchema) },
+  },
+  createSavedJourney: {
+    method: "POST",
+    path: "/api/saved/journeys",
+    auth: "session",
+    request: { body: s.savedCreateJourneySchema },
+    responses: {
+      ...ok,
+      409: json(z.strictObject({ error: z.string(), code: z.literal("SAVED_JOURNEY_LIMIT") })),
+    },
+  },
+  renameSavedJourney: {
+    method: "PATCH",
+    path: "/api/saved/journeys/:id",
+    auth: "session",
+    request: { params: s.savedIdParamsSchema, body: s.savedJourneyNameSchema },
+    responses: ok,
+  },
+  deleteSavedJourney: {
+    method: "DELETE",
+    path: "/api/saved/journeys/:id",
+    auth: "session",
+    request: { params: s.savedIdParamsSchema },
+    responses: ok,
+  },
   listSavedLists: {
     method: "GET",
     path: "/api/saved/lists",

@@ -129,6 +129,7 @@ export { restoreReplayPending } from "./restore-replay-schema";
 export {
   labeledPlace,
   labeledPlaceRelations,
+  savedJourney,
   savedList,
   savedListRelations,
   savedPlace,

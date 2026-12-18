@@ -167,7 +167,7 @@ describe("canonical saved wire shapes", () => {
     expect(schema.additionalProperties).toBe(false);
     expect(JSON.stringify(schema)).toContain("compactText");
     expect(JSON.stringify(schema)).toContain('"maxItems":32');
-    expect(Object.values(savedOperations)).toHaveLength(14);
+    expect(Object.values(savedOperations)).toHaveLength(18);
   });
 });
 

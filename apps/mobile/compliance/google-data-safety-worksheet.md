@@ -29,6 +29,7 @@ also be reviewed; their absence does not establish that data is not collected.
 | Location | Transit origin, destination, departure time, and a rotating refresh token | Collected only | Processed ephemerally | Required | App functionality |
 | Personal info | Email address, display name, and authentication credentials | Collected only | Retained | Optional | Account management, App functionality |
 | App activity | Saved places, labels, and app preferences | Collected only | Retained | Optional | App functionality |
+| Location | Trip names, stop coordinates, labels, place IDs, entrances, travel modes, times and route preferences | Collected only | Retained | Optional | App functionality |
 | App activity | Encrypted local review signing key material and public unlock metadata | Collected only | Retained | Optional | App functionality |
 | App activity | Signer session token, provider login information, review content and public signing identity | Shared | Retained | Optional | App functionality |
 | App activity | Review text, rating, nickname, photos and public signing identity the user chooses to publish | Shared | Retained | Optional | App functionality |

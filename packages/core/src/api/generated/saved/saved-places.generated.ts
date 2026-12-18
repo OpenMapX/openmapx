@@ -11,6 +11,17 @@ import type {
   CheckSavedPlace429,
   CheckSavedPlace500,
   CheckSavedPlaceParams,
+  CreateSavedJourney200,
+  CreateSavedJourney400,
+  CreateSavedJourney401,
+  CreateSavedJourney403,
+  CreateSavedJourney404,
+  CreateSavedJourney409,
+  CreateSavedJourney413,
+  CreateSavedJourney415,
+  CreateSavedJourney429,
+  CreateSavedJourney500,
+  CreateSavedJourneyBody,
   CreateSavedList200,
   CreateSavedList400,
   CreateSavedList401,
@@ -33,6 +44,15 @@ import type {
   CreateSavedPlace429,
   CreateSavedPlace500,
   CreateSavedPlaceBody,
+  DeleteSavedJourney200,
+  DeleteSavedJourney400,
+  DeleteSavedJourney401,
+  DeleteSavedJourney403,
+  DeleteSavedJourney404,
+  DeleteSavedJourney413,
+  DeleteSavedJourney415,
+  DeleteSavedJourney429,
+  DeleteSavedJourney500,
   DeleteSavedLabel200,
   DeleteSavedLabel400,
   DeleteSavedLabel401,
@@ -80,6 +100,15 @@ import type {
   ImportSavedPlaces429,
   ImportSavedPlaces500,
   ImportSavedPlacesBody,
+  ListSavedJourneys200,
+  ListSavedJourneys400,
+  ListSavedJourneys401,
+  ListSavedJourneys403,
+  ListSavedJourneys404,
+  ListSavedJourneys413,
+  ListSavedJourneys415,
+  ListSavedJourneys429,
+  ListSavedJourneys500,
   ListSavedLabels200,
   ListSavedLabels400,
   ListSavedLabels401,
@@ -107,6 +136,16 @@ import type {
   ListSavedLists415,
   ListSavedLists429,
   ListSavedLists500,
+  RenameSavedJourney200,
+  RenameSavedJourney400,
+  RenameSavedJourney401,
+  RenameSavedJourney403,
+  RenameSavedJourney404,
+  RenameSavedJourney413,
+  RenameSavedJourney415,
+  RenameSavedJourney429,
+  RenameSavedJourney500,
+  RenameSavedJourneyBody,
   UpdateSavedList200,
   UpdateSavedList400,
   UpdateSavedList401,
@@ -141,16 +180,20 @@ import type {
 } from "./models";
 import {
   checkSavedPlaceRequest,
+  createSavedJourneyRequest,
   createSavedListRequest,
   createSavedPlaceRequest,
+  deleteSavedJourneyRequest,
   deleteSavedLabelRequest,
   deleteSavedListRequest,
   deleteSavedPlaceRequest,
   exportSavedListRequest,
   importSavedPlacesRequest,
+  listSavedJourneysRequest,
   listSavedLabelsRequest,
   listSavedListPlacesRequest,
   listSavedListsRequest,
+  renameSavedJourneyRequest,
   updateSavedListRequest,
   updateSavedPlaceRequest,
   writeSavedLabelRequest,
@@ -262,6 +305,370 @@ export const checkSavedPlace = async (
   return checkSavedPlaceRequest<checkSavedPlaceResponse>(getCheckSavedPlaceUrl(params), {
     ...options,
     method: "GET",
+  });
+};
+
+export type listSavedJourneysResponse200 = {
+  data: ListSavedJourneys200;
+  status: 200;
+};
+
+export type listSavedJourneysResponse400 = {
+  data: ListSavedJourneys400;
+  status: 400;
+};
+
+export type listSavedJourneysResponse401 = {
+  data: ListSavedJourneys401;
+  status: 401;
+};
+
+export type listSavedJourneysResponse403 = {
+  data: ListSavedJourneys403;
+  status: 403;
+};
+
+export type listSavedJourneysResponse404 = {
+  data: ListSavedJourneys404;
+  status: 404;
+};
+
+export type listSavedJourneysResponse413 = {
+  data: ListSavedJourneys413;
+  status: 413;
+};
+
+export type listSavedJourneysResponse415 = {
+  data: ListSavedJourneys415;
+  status: 415;
+};
+
+export type listSavedJourneysResponse429 = {
+  data: ListSavedJourneys429;
+  status: 429;
+};
+
+export type listSavedJourneysResponse500 = {
+  data: ListSavedJourneys500;
+  status: 500;
+};
+
+export type listSavedJourneysResponseSuccess = listSavedJourneysResponse200 & {
+  headers: Headers;
+};
+export type listSavedJourneysResponseError = (
+  | listSavedJourneysResponse400
+  | listSavedJourneysResponse401
+  | listSavedJourneysResponse403
+  | listSavedJourneysResponse404
+  | listSavedJourneysResponse413
+  | listSavedJourneysResponse415
+  | listSavedJourneysResponse429
+  | listSavedJourneysResponse500
+) & {
+  headers: Headers;
+};
+
+export type listSavedJourneysResponse =
+  | listSavedJourneysResponseSuccess
+  | listSavedJourneysResponseError;
+
+export const getListSavedJourneysUrl = () => {
+  return `/api/saved/journeys`;
+};
+
+export const listSavedJourneys = async (
+  options?: Parameters<typeof listSavedJourneysRequest>[1],
+): Promise<listSavedJourneysResponse> => {
+  return listSavedJourneysRequest<listSavedJourneysResponse>(getListSavedJourneysUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export type createSavedJourneyResponse200 = {
+  data: CreateSavedJourney200;
+  status: 200;
+};
+
+export type createSavedJourneyResponse400 = {
+  data: CreateSavedJourney400;
+  status: 400;
+};
+
+export type createSavedJourneyResponse401 = {
+  data: CreateSavedJourney401;
+  status: 401;
+};
+
+export type createSavedJourneyResponse403 = {
+  data: CreateSavedJourney403;
+  status: 403;
+};
+
+export type createSavedJourneyResponse404 = {
+  data: CreateSavedJourney404;
+  status: 404;
+};
+
+export type createSavedJourneyResponse409 = {
+  data: CreateSavedJourney409;
+  status: 409;
+};
+
+export type createSavedJourneyResponse413 = {
+  data: CreateSavedJourney413;
+  status: 413;
+};
+
+export type createSavedJourneyResponse415 = {
+  data: CreateSavedJourney415;
+  status: 415;
+};
+
+export type createSavedJourneyResponse429 = {
+  data: CreateSavedJourney429;
+  status: 429;
+};
+
+export type createSavedJourneyResponse500 = {
+  data: CreateSavedJourney500;
+  status: 500;
+};
+
+export type createSavedJourneyResponseSuccess = createSavedJourneyResponse200 & {
+  headers: Headers;
+};
+export type createSavedJourneyResponseError = (
+  | createSavedJourneyResponse400
+  | createSavedJourneyResponse401
+  | createSavedJourneyResponse403
+  | createSavedJourneyResponse404
+  | createSavedJourneyResponse409
+  | createSavedJourneyResponse413
+  | createSavedJourneyResponse415
+  | createSavedJourneyResponse429
+  | createSavedJourneyResponse500
+) & {
+  headers: Headers;
+};
+
+export type createSavedJourneyResponse =
+  | createSavedJourneyResponseSuccess
+  | createSavedJourneyResponseError;
+
+export const getCreateSavedJourneyUrl = () => {
+  return `/api/saved/journeys`;
+};
+
+export const createSavedJourney = async (
+  createSavedJourneyBody: CreateSavedJourneyBody,
+  options?: Parameters<typeof createSavedJourneyRequest>[1],
+): Promise<createSavedJourneyResponse> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return createSavedJourneyRequest<createSavedJourneyResponse>(getCreateSavedJourneyUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
+    body: JSON.stringify(createSavedJourneyBody),
+  });
+};
+
+export type deleteSavedJourneyResponse200 = {
+  data: DeleteSavedJourney200;
+  status: 200;
+};
+
+export type deleteSavedJourneyResponse400 = {
+  data: DeleteSavedJourney400;
+  status: 400;
+};
+
+export type deleteSavedJourneyResponse401 = {
+  data: DeleteSavedJourney401;
+  status: 401;
+};
+
+export type deleteSavedJourneyResponse403 = {
+  data: DeleteSavedJourney403;
+  status: 403;
+};
+
+export type deleteSavedJourneyResponse404 = {
+  data: DeleteSavedJourney404;
+  status: 404;
+};
+
+export type deleteSavedJourneyResponse413 = {
+  data: DeleteSavedJourney413;
+  status: 413;
+};
+
+export type deleteSavedJourneyResponse415 = {
+  data: DeleteSavedJourney415;
+  status: 415;
+};
+
+export type deleteSavedJourneyResponse429 = {
+  data: DeleteSavedJourney429;
+  status: 429;
+};
+
+export type deleteSavedJourneyResponse500 = {
+  data: DeleteSavedJourney500;
+  status: 500;
+};
+
+export type deleteSavedJourneyResponseSuccess = deleteSavedJourneyResponse200 & {
+  headers: Headers;
+};
+export type deleteSavedJourneyResponseError = (
+  | deleteSavedJourneyResponse400
+  | deleteSavedJourneyResponse401
+  | deleteSavedJourneyResponse403
+  | deleteSavedJourneyResponse404
+  | deleteSavedJourneyResponse413
+  | deleteSavedJourneyResponse415
+  | deleteSavedJourneyResponse429
+  | deleteSavedJourneyResponse500
+) & {
+  headers: Headers;
+};
+
+export type deleteSavedJourneyResponse =
+  | deleteSavedJourneyResponseSuccess
+  | deleteSavedJourneyResponseError;
+
+export const getDeleteSavedJourneyUrl = (id: string) => {
+  return `/api/saved/journeys/${encodeURIComponent(String(id))}`;
+};
+
+export const deleteSavedJourney = async (
+  id: string,
+  options?: Parameters<typeof deleteSavedJourneyRequest>[1],
+): Promise<deleteSavedJourneyResponse> => {
+  return deleteSavedJourneyRequest<deleteSavedJourneyResponse>(getDeleteSavedJourneyUrl(id), {
+    ...options,
+    method: "DELETE",
+  });
+};
+
+export type renameSavedJourneyResponse200 = {
+  data: RenameSavedJourney200;
+  status: 200;
+};
+
+export type renameSavedJourneyResponse400 = {
+  data: RenameSavedJourney400;
+  status: 400;
+};
+
+export type renameSavedJourneyResponse401 = {
+  data: RenameSavedJourney401;
+  status: 401;
+};
+
+export type renameSavedJourneyResponse403 = {
+  data: RenameSavedJourney403;
+  status: 403;
+};
+
+export type renameSavedJourneyResponse404 = {
+  data: RenameSavedJourney404;
+  status: 404;
+};
+
+export type renameSavedJourneyResponse413 = {
+  data: RenameSavedJourney413;
+  status: 413;
+};
+
+export type renameSavedJourneyResponse415 = {
+  data: RenameSavedJourney415;
+  status: 415;
+};
+
+export type renameSavedJourneyResponse429 = {
+  data: RenameSavedJourney429;
+  status: 429;
+};
+
+export type renameSavedJourneyResponse500 = {
+  data: RenameSavedJourney500;
+  status: 500;
+};
+
+export type renameSavedJourneyResponseSuccess = renameSavedJourneyResponse200 & {
+  headers: Headers;
+};
+export type renameSavedJourneyResponseError = (
+  | renameSavedJourneyResponse400
+  | renameSavedJourneyResponse401
+  | renameSavedJourneyResponse403
+  | renameSavedJourneyResponse404
+  | renameSavedJourneyResponse413
+  | renameSavedJourneyResponse415
+  | renameSavedJourneyResponse429
+  | renameSavedJourneyResponse500
+) & {
+  headers: Headers;
+};
+
+export type renameSavedJourneyResponse =
+  | renameSavedJourneyResponseSuccess
+  | renameSavedJourneyResponseError;
+
+export const getRenameSavedJourneyUrl = (id: string) => {
+  return `/api/saved/journeys/${encodeURIComponent(String(id))}`;
+};
+
+export const renameSavedJourney = async (
+  id: string,
+  renameSavedJourneyBody: RenameSavedJourneyBody,
+  options?: Parameters<typeof renameSavedJourneyRequest>[1],
+): Promise<renameSavedJourneyResponse> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return renameSavedJourneyRequest<renameSavedJourneyResponse>(getRenameSavedJourneyUrl(id), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
+    body: JSON.stringify(renameSavedJourneyBody),
   });
 };
 

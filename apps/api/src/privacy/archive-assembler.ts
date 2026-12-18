@@ -289,6 +289,7 @@ const CATEGORY_TARGETS: Record<string, ArticleTarget> = {
   "auth-oauth-resources": "authentication",
   "auth-oauth-tokens": "authentication",
   "mobile-auth-handoffs": "authentication",
+  "saved-journeys": "saved-content",
   "saved-lists": "saved-content",
   "saved-places": "saved-content",
   "labeled-places": "saved-content",
@@ -306,6 +307,7 @@ const CATEGORY_TARGETS: Record<string, ArticleTarget> = {
 const PORTABLE_TARGETS: Record<
   string,
   | "profile"
+  | "portable-journeys"
   | "portable-lists"
   | "portable-places"
   | "portable-vehicles"
@@ -313,6 +315,7 @@ const PORTABLE_TARGETS: Record<
   | "preferences"
 > = {
   "account-profile": "profile",
+  "saved-journeys": "portable-journeys",
   "saved-lists": "portable-lists",
   "saved-places": "portable-places",
   "labeled-places": "portable-places",

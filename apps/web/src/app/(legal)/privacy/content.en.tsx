@@ -60,7 +60,7 @@ export default function PrivacyContent({
           mb: 4,
         }}
       >
-        Last updated: December 17, 2026
+        Last updated: December 18, 2026
       </Typography>
       <Section title={T.controller}>
         <Typography>
@@ -239,10 +239,10 @@ export default function PrivacyContent({
           </li>
           <li>
             <Typography>
-              <strong>Coordinates leave the device only when you ask for a route</strong> — when you
-              request directions, and once more each time a reroute or a transit replan is needed
-              because you left the route or missed a connection. They are used to answer that
-              request and are not retained.
+              <strong>Route requests send coordinates</strong> when you ask for directions, leave
+              the route and need a reroute, or miss a connection and need a new transit plan. If you
+              choose <strong>Save trip</strong>, we keep the trip inputs, including stop
+              coordinates, in your account until you delete the trip or your account.
             </Typography>
           </li>
           <li>
@@ -315,7 +315,8 @@ export default function PrivacyContent({
             <Typography>
               <strong>Saved places</strong> — if you save places while signed in, the place name,
               coordinates, and associated metadata are stored in our database so they can be
-              synchronized across devices
+              synchronized across devices. When you choose Save trip, we also store the trip name,
+              stops, labels, travel mode, times and route preferences in your account.
             </Typography>
           </li>
           <li>
@@ -1160,7 +1161,8 @@ export default function PrivacyContent({
           </li>
           <li>
             <Typography>
-              <strong>Saved places</strong> — retained until you remove them or delete your account.
+              <strong>Saved places and trips</strong> — retained until you remove them or delete
+              your account.
             </Typography>
           </li>
           <li>

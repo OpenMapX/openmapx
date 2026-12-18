@@ -84,26 +84,67 @@ describe("saved serialized wire contracts", () => {
     expect(response.statusCode).toBe(500);
     expect(response.body).not.toContain("not-a-count");
   });
-  it("registers the complete fourteen-operation session family", () => {
+  it("keeps readable trips in a list with malformed, newer and oversized intents", async () => {
+    const intent = {
+      version: 2,
+      mode: "cycling",
+      waypoints: [
+        { lat: 50, lng: 6 },
+        { lat: 51, lng: 7 },
+      ],
+    };
+    const trip = {
+      id: list.id,
+      name: "Hill",
+      intent,
+      createdAt: new Date(timestamp),
+      updatedAt: new Date(timestamp),
+    };
+    database.queueSelect([
+      { ...trip, intent: null },
+      trip,
+      { ...trip, intent: { ...intent, version: 3 } },
+      {
+        ...trip,
+        intent: {
+          ...intent,
+          waypoints: Array(10).fill({
+            lat: 50,
+            lng: 6,
+            label: "駅".repeat(200),
+            place: { placeId: `custom:${"駅".repeat(193)}` },
+          }),
+        },
+      },
+    ]);
+    expect(sdk.unwrapSavedResponse(await sdk.listSavedJourneys({ client }))).toEqual({
+      journeys: [{ ...trip, createdAt: timestamp, updatedAt: timestamp }],
+    });
+  });
+  it("registers the complete saved session family", () => {
     expect(registered.map((route) => route.id).sort()).toEqual([
       "checkSavedPlace",
+      "createSavedJourney",
       "createSavedList",
       "createSavedPlace",
+      "deleteSavedJourney",
       "deleteSavedLabel",
       "deleteSavedList",
       "deleteSavedPlace",
       "exportSavedList",
       "importSavedPlaces",
+      "listSavedJourneys",
       "listSavedLabels",
       "listSavedListPlaces",
       "listSavedLists",
+      "renameSavedJourney",
       "updateSavedList",
       "updateSavedPlace",
       "writeSavedLabel",
     ]);
     expect(registered.every((route) => route.auth === "session")).toBe(true);
   });
-  it("round-trips all fourteen real producers through the generated SDK and actual ApiClient", async () => {
+  it("round-trips place and list producers through the generated SDK and actual ApiClient", async () => {
     database.queueSelect([
       { ...list, createdAt: new Date(timestamp), updatedAt: new Date(timestamp) },
     ]);

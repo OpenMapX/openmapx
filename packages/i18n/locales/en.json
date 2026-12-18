@@ -3281,6 +3281,15 @@
     }
   },
   "saved": {
+    "trips": "Trips",
+    "saveTrip": "Save trip",
+    "tripName": "Trip name",
+    "tripSaved": "Trip saved",
+    "renameTrip": "Rename trip",
+    "deleteTrip": "Delete trip",
+    "deleteTripConfirm": "Delete “{name}” from your trips?",
+    "emptyTrips": "In Directions, choose Save trip to keep a trip here.",
+    "tripLimit": "You can save up to 500 trips. Delete a trip and try again.",
     "title": "Saved",
     "lists": "Lists",
     "labeled": "Labeled",
@@ -4046,6 +4055,15 @@
         },
         "offline-package-ownership": {
           "retention": "Until the package is removed or your account is deleted; records of a deleted account that a backup restore brings back are deleted 30 days after they were recorded"
+        },
+        "saved-journeys": {
+          "category": "Saved trips",
+          "purpose": "Replan trips on your devices",
+          "source": "You saved these trips in Directions",
+          "retention": "Until deletion or account closure",
+          "safeRepresentation": "Trip names, stops, times and preferences are included",
+          "portabilityExclusion": "Included as JSON",
+          "rightsOfOthers": "Shared content may require review"
         },
         "saved-lists": {
           "category": "Saved lists",
