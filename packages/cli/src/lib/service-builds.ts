@@ -195,16 +195,20 @@ const BUILT_IN_SERVICE_BUILD_HANDLERS: Record<string, ServiceBuildHandler> = {
     };
   },
   async tileserver({ rootDir, region, service }) {
-    const image = coreServices.serviceBuildImageReference(service.manifest, "planetiler");
-    log.info(`Building TileServer MBTiles with ${image}`);
-    const result = await buildTileMbtiles({ rootDir, region, image });
-    log.dim(`Planetiler heap ${result.javaToolOptions}, work dir ${result.workDir}`);
+    const result = await buildTileMbtiles({
+      rootDir,
+      region,
+      images: {
+        java: coreServices.serviceBuildImageReference(service.manifest, "planetiler"),
+        rust: coreServices.serviceBuildImageReference(service.manifest, "planetiler-rust"),
+      },
+    });
     return {
       summary: `Built TileServer MBTiles → ${result.files.join(", ")}`,
       artifact: {
         sourcePbf: result.sourcePbf,
         runtimeImages: { tileserver: serviceImage(service) },
-        toolImages: { planetiler: image },
+        toolImages: { planetiler: result.image },
       },
     };
   },

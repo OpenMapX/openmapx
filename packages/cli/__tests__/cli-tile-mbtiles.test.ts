@@ -27,7 +27,9 @@ import {
   tileserverBasemapMode,
 } from "../src/lib/tile-mbtiles";
 
-const IMAGE = "ghcr.io/onthegomap/planetiler:0.10.2@sha256:abc";
+const IMAGE = "ghcr.io/onthegomap/planetiler:0.11.2@sha256:abc";
+const RUST = "ghcr.io/iandees/planetiler-rust:edge@sha256:def";
+const IMAGES = { java: IMAGE, rust: RUST };
 
 let tmp: string;
 let dataDir: string;
@@ -36,6 +38,7 @@ beforeEach(() => {
   delete process.env[PLANETILER_JAVA_TOOL_OPTIONS_ENV];
   delete process.env[PLANETILER_WORK_DIR_ENV];
   delete process.env[TILESERVER_BASEMAP_ENV];
+  delete process.env.PLANETILER_ENGINE;
   tmp = mkdtempSync(join(tmpdir(), "openmapx-tile-mbtiles-"));
   dataDir = join(tmp, "infra", "docker", "data");
   writeFileSync(join(tmp, "pnpm-workspace.yaml"), "packages: []\n");
@@ -47,6 +50,7 @@ afterEach(() => {
   delete process.env[PLANETILER_JAVA_TOOL_OPTIONS_ENV];
   delete process.env[PLANETILER_WORK_DIR_ENV];
   delete process.env[TILESERVER_BASEMAP_ENV];
+  delete process.env.PLANETILER_ENGINE;
   rmSync(tmp, { recursive: true, force: true });
 });
 
@@ -114,7 +118,7 @@ describe("buildTileMbtiles", () => {
     const result = await buildTileMbtiles({
       rootDir: tmp,
       region: "europe/germany",
-      image: IMAGE,
+      images: IMAGES,
       runner: writingRunner(calls, images),
     });
 
@@ -140,10 +144,11 @@ describe("buildTileMbtiles", () => {
         `${workDir}:/work`,
         IMAGE,
         "--download",
+        "--transliterate=true",
         "--download-dir=/work/sources",
-        "--tmpdir=/work/tmp",
         "--osm-path=/osm/europe-germany.osm.pbf",
         `--output=/output/${TILE_MBTILES_FILENAME}`,
+        "--tmpdir=/work/tmp",
         "--force",
       ],
     ]);
@@ -166,7 +171,7 @@ describe("buildTileMbtiles", () => {
     await buildTileMbtiles({
       rootDir: tmp,
       region: "planet",
-      image: IMAGE,
+      images: IMAGES,
       runner: writingRunner(calls),
     });
     expect(calls[0]).toContain("--nodemap-type=array");
@@ -187,7 +192,7 @@ describe("buildTileMbtiles", () => {
     process.env[PLANETILER_JAVA_TOOL_OPTIONS_ENV] = "-Xmx9g";
     process.env[PLANETILER_WORK_DIR_ENV] = scratch;
     const calls: string[][] = [];
-    await buildTileMbtiles({ rootDir: tmp, image: IMAGE, runner: writingRunner(calls) });
+    await buildTileMbtiles({ rootDir: tmp, images: IMAGES, runner: writingRunner(calls) });
     expect(calls[0]).toContain("JAVA_TOOL_OPTIONS=-Xmx9g");
     expect(calls[0]).toContain(`${scratch}:/work`);
     expect(existsSync(scratch)).toBe(true);
@@ -210,7 +215,7 @@ describe("buildTileMbtiles", () => {
     await expect(
       buildTileMbtiles({
         rootDir: tmp,
-        image: IMAGE,
+        images: IMAGES,
         runner: async (_command, args) => {
           if (args[0] === "run") throw new Error("planetiler exited 137");
         },
@@ -229,7 +234,7 @@ describe("buildTileMbtiles", () => {
     await expect(
       buildTileMbtiles({
         rootDir: tmp,
-        image: IMAGE,
+        images: IMAGES,
         runner: async (_command, args) => {
           calls.push(args);
           if (args[0] === "image")
@@ -257,7 +262,7 @@ describe("buildTileMbtiles", () => {
     const write = writingRunner(calls);
     await buildTileMbtiles({
       rootDir: tmp,
-      image: IMAGE,
+      images: IMAGES,
       runner: async (command, args, opts) => {
         if (args.includes("generate-custom"))
           seen.push({
@@ -281,26 +286,61 @@ describe("buildTileMbtiles", () => {
       const calls: string[][] = [];
       const result = await buildTileMbtiles({
         rootDir: tmp,
-        image: IMAGE,
+        images: IMAGES,
         runner: writingRunner(calls),
       });
-      expect(calls).toEqual([
-        streetDetailArgs(outputDir, join(dataDir, PLANETILER_WORK_DIR), "europe-germany.osm.pbf"),
-      ]);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toContain(RUST);
+      expect(calls[0]).toContain("generate-custom");
       expect(readdirSync(outputDir)).toEqual([STREET_DETAIL_MBTILES_FILENAME]);
       expect(result.files).toEqual([join(outputDir, STREET_DETAIL_MBTILES_FILENAME)]);
     },
   );
 
-  it("builds the basemap first with an explicit build mode", async () => {
-    writeFileSync(join(dataDir, "osm", "europe-germany.osm.pbf"), "PBF");
-    process.env[TILESERVER_BASEMAP_ENV] = "build";
+  it.each([
+    ["openfreemap", "auto", "region", RUST],
+    ["hosted", "", "planet", IMAGE],
+    ["hosted", "java", "region", IMAGE],
+    ["build", " Rust ", "region", RUST],
+    ["build", "rust", "planet", RUST],
+  ])("selects one image for %s / %s / %s", async (mode, engine, input, image) => {
+    writeFileSync(join(dataDir, "osm", `${input}.osm.pbf`), "PBF");
+    process.env.TILESERVER_BASEMAP = mode;
+    process.env.PLANETILER_ENGINE = engine;
+    process.env.PLANETILER_JAVA_TOOL_OPTIONS = "-Xmx8g";
     const calls: string[][] = [];
-    await buildTileMbtiles({ rootDir: tmp, image: IMAGE, runner: writingRunner(calls) });
-    expect(calls.map((args) => args[4])).toEqual([
-      "openmapx-build-tileserver",
-      "openmapx-build-street-detail",
-    ]);
+    const images: string[][] = [];
+    const result = await buildTileMbtiles({
+      rootDir: tmp,
+      images: IMAGES,
+      runner: writingRunner(calls, images),
+    });
+    expect(images).toEqual([["image", "inspect", image]]);
+    expect(result.image).toBe(image);
+    expect(calls).toHaveLength(mode === "build" ? 2 : 1);
+    for (const call of calls) {
+      expect(call).toContain(image);
+      expect(call.filter((arg) => arg.startsWith("JAVA_TOOL_OPTIONS="))).toEqual(
+        image === IMAGE ? ["JAVA_TOOL_OPTIONS=-Xmx8g"] : [],
+      );
+      expect(call.includes("--nodemap-type=array")).toBe(input === "planet");
+      expect(call.includes("--transliterate=true")).toBe(!call.includes("generate-custom"));
+    }
+  });
+
+  it("rejects an unknown engine before image acquisition or scratch cleanup", async () => {
+    process.env.PLANETILER_ENGINE = "rusty";
+    writeFileSync(join(dataDir, "osm", "region.osm.pbf"), "PBF");
+    const calls: string[][] = [];
+    await expect(
+      buildTileMbtiles({
+        rootDir: tmp,
+        images: IMAGES,
+        runner: writingRunner(calls, calls),
+      }),
+    ).rejects.toThrow(/PLANETILER_ENGINE/);
+    expect(calls).toEqual([]);
+    expect(existsSync(join(dataDir, PLANETILER_WORK_DIR))).toBe(false);
   });
 
   it("protects the existing regional archive when adding world detail", async () => {
@@ -308,7 +348,7 @@ describe("buildTileMbtiles", () => {
     mkdirSync(join(dataDir, TILE_MBTILES_DIR), { recursive: true });
     writeFileSync(join(dataDir, TILE_MBTILES_DIR, TILE_MBTILES_FILENAME), "OLD");
     await expect(
-      buildTileMbtiles({ rootDir: tmp, image: IMAGE, region: "de", runner: writingRunner([]) }),
+      buildTileMbtiles({ rootDir: tmp, images: IMAGES, region: "de", runner: writingRunner([]) }),
     ).rejects.toThrow(/regional basemap/);
   });
   it("refuses an unknown basemap mode before starting any container", async () => {
@@ -316,7 +356,7 @@ describe("buildTileMbtiles", () => {
     process.env[TILESERVER_BASEMAP_ENV] = "maybe";
     const calls: string[][] = [];
     await expect(
-      buildTileMbtiles({ rootDir: tmp, image: IMAGE, runner: writingRunner(calls) }),
+      buildTileMbtiles({ rootDir: tmp, images: IMAGES, runner: writingRunner(calls) }),
     ).rejects.toThrow(/TILESERVER_BASEMAP.*"build".*"hosted"/);
     expect(calls).toEqual([]);
   });
@@ -339,7 +379,7 @@ describe("buildTileMbtiles", () => {
     await expect(
       buildTileMbtiles({
         rootDir: tmp,
-        image: IMAGE,
+        images: IMAGES,
         runner: async (command, args, opts) => {
           if (args.includes("generate-custom")) throw new Error("street detail exited 1");
           await write(command, args, opts);
@@ -356,7 +396,7 @@ describe("buildTileMbtiles", () => {
     writeFileSync(join(dataDir, "osm", "planet.osm.pbf"), "PBF");
 
     await expect(
-      buildTileMbtiles({ rootDir: tmp, image: IMAGE, runner: async () => {} }),
+      buildTileMbtiles({ rootDir: tmp, images: IMAGES, runner: async () => {} }),
     ).rejects.toThrow(/Multiple OSM PBF files/);
   });
 });
