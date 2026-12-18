@@ -41,7 +41,7 @@ const inventory = {
     getIntegrationsByDomain: "Discover data sources",
     metricsRecorder: "Measure shared mobility calls",
   },
-  geocoding: { ...ordered, ...cache, providerHealth: measured.providerHealth },
+  geocoding: { ...ordered, ...cache, ...gated, providerHealth: measured.providerHealth },
   "geocoding-db-ris": { attributionIndex: "Credit DB RIS station results" },
   "geocoding-entur": policy,
   "knowledge-ourairports": { attributionIndex: "Credit airport details" },
@@ -64,6 +64,7 @@ const inventory = {
   routing: { ...ordered, ...cache, ...measured, ...policy, ...traffic },
   "search-nlp": { ...ordered, registerDisclosure: "Disclose the configured NLP backend" },
   "search-suggestions": {
+    ...cache,
     ...gated,
     getIntegrationsByDomain: "Merge suggestion providers",
     ...measured,
