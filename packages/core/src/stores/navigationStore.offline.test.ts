@@ -57,6 +57,7 @@ const progress: NavProgress = {
 function snapshot() {
   const primary = route();
   return createNavigationSessionSnapshot({
+    ownerId: null,
     route: primary,
     routes: [primary, route(300)],
     activeRouteIndex: 0,

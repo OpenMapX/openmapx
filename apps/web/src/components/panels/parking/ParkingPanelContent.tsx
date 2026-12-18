@@ -20,7 +20,6 @@ import {
   useDirectionsStore,
   useParkedLocations,
   useParkingStore,
-  useReverseGeocoding,
   useSidebarStore,
   useUpdateParkedLocation,
   useVehicles,
@@ -30,9 +29,8 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { DateTimeField } from "@/components/ui/DateTimeField";
 import { buildLocationShareUrl, shareUrl } from "@/lib/deepLink";
 import { LocationCardAction } from "../locationCard";
-import { useParkingAddressBackfill } from "./useSaveParking";
 
-/** Quiet period before a typed note reaches the server. */
+/** Quiet period before a typed note is stored. */
 const NOTE_COMMIT_DEBOUNCE_MS = 600;
 /** How often the countdown re-renders. A parking meter does not need seconds. */
 const COUNTDOWN_TICK_MS = 30_000;
@@ -90,7 +88,7 @@ export function ParkingPanelContent() {
   const [toast, setToast] = useState<string | null>(null);
   const [tick, setTick] = useState(() => Date.now());
   const noteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // A typed note the server has not been sent yet, with the record it belongs to.
+  // A typed note waiting to be stored, with the record it belongs to.
   const pendingNote = useRef<{ id: string; note: string | null } | null>(null);
   const updateRef = useRef(update.mutate);
   updateRef.current = update.mutate;
@@ -100,16 +98,14 @@ export function ParkingPanelContent() {
   // the draft. A different record always replaces it.
   const noteFocused = useRef(false);
   const syncedRecordId = useRef(recordId);
-  const serverNote = record?.note ?? "";
+  const storedNote = record?.note ?? "";
 
   const cancelPendingNote = useCallback(() => {
     if (noteTimer.current !== null) clearTimeout(noteTimer.current);
     noteTimer.current = null;
     pendingNote.current = null;
   }, []);
-  // Sends the waiting note now. Clearing it first means the debounce timer and
-  // the unmount flush can never both send it, and a note already saved is not
-  // sent again.
+  // Clear the pending note first so the timer and unmount cannot both save it.
   const flushPendingNote = useCallback(() => {
     const pending = pendingNote.current;
     cancelPendingNote();
@@ -121,8 +117,8 @@ export function ParkingPanelContent() {
     syncedRecordId.current = recordId;
     const editing = noteFocused.current || pendingNote.current?.id === recordId;
     if (!switched && editing) return;
-    setNoteDraft(serverNote);
-  }, [recordId, serverNote]);
+    setNoteDraft(storedNote);
+  }, [recordId, storedNote]);
 
   // Closing the panel inside the debounce window must not drop the note.
   useEffect(() => flushPendingNote, [flushPendingNote]);
@@ -132,32 +128,23 @@ export function ParkingPanelContent() {
     return () => clearInterval(id);
   }, []);
 
-  // The record can vanish under an open panel — cleared in another tab, or on
-  // another device. Land the user back on the map instead of an empty surface.
+  // A pin cleared in another tab can disappear while the panel is open.
   useEffect(() => {
     if (parked !== undefined && parked.length === 0) useSidebarStore.getState().closeAll();
   }, [parked]);
 
   const updateMutate = update.mutate;
-  const backfillAddress = useParkingAddressBackfill();
   useEffect(() => {
     if (!pickedCoords || !recordId) return;
     const [lng, lat] = pickedCoords;
     // The stored address described the old position, so it is dropped rather
     // than left pointing somewhere the car no longer is.
     updateMutate({ id: recordId, lat, lng, address: null });
-    void backfillAddress(recordId, [lng, lat]);
     useParkingStore.getState().setPickedCoords(null);
-  }, [pickedCoords, recordId, updateMutate, backfillAddress]);
-
-  // Shown from the record; a spot whose save-time lookup failed is looked up here.
-  const { data: reverse } = useReverseGeocoding(
-    record && !record.address ? [record.lng, record.lat] : null,
-    locale,
-  );
+  }, [pickedCoords, recordId, updateMutate]);
 
   if (!record) return null;
-  const address = record.address ?? reverse?.address ?? null;
+  const address = record.address;
 
   const vehicle = vehicles?.find((v) => v.id === record.vehicleId) ?? null;
   const expiresMs = record.expiresAt ? Date.parse(record.expiresAt) : null;

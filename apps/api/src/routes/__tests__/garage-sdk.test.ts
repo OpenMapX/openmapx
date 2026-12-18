@@ -44,19 +44,6 @@ const vehicle = {
   createdAt: at,
   updatedAt: at,
 };
-const parked = {
-  id: "0193e4a0-0000-7000-8000-000000000601",
-  vehicleId: null,
-  lat: 52,
-  lng: 13,
-  address: null,
-  note: null,
-  expiresAt: null,
-  source: "manual" as const,
-  accuracyMeters: null,
-  savedAt: at,
-  updatedAt: at,
-};
 const client = createApiClient({ baseUrl: "https://garage.example", credentials: "include" });
 
 beforeEach(async () => {
@@ -86,12 +73,12 @@ afterEach(async () => {
   await app?.close();
 });
 
-it("registers exactly the complete eight-operation session family", () => {
+it("registers exactly the complete four-operation session family", () => {
   expect(registered.map((r) => r.id).sort()).toEqual(Object.keys(sdk.garageOperations).sort());
-  expect(registered).toHaveLength(8);
+  expect(registered).toHaveLength(4);
   expect(registered.every((r) => r.auth === "session")).toBe(true);
 });
-it("round-trips all eight serialized producers through the generated SDK", async () => {
+it("round-trips all four serialized producers through the generated SDK", async () => {
   database.queueSelect([{ ...vehicle, createdAt: new Date(at), updatedAt: new Date(at) }]);
   const listed = await sdk.listGarageVehicles({ client });
   expect(listed.headers.get("cache-control")).toBe("no-store");
@@ -126,34 +113,6 @@ it("round-trips all eight serialized producers through the generated SDK", async
   ).toEqual({
     ok: true,
   });
-
-  database.queueSelect([{ ...parked, savedAt: new Date(at), updatedAt: new Date(at) }]);
-  expect(sdk.unwrapGarageResponse(await sdk.listGarageParking({ client }))).toEqual({
-    parked: [parked],
-  });
-  database.queueInsert([{ ...parked, savedAt: new Date(at), updatedAt: new Date(at) }]);
-  const { id: _id, savedAt: _savedAt, updatedAt: _updatedAt, ...parkingDraft } = parked;
-  expect(sdk.unwrapGarageResponse(await sdk.saveGarageParking(parkingDraft, { client }))).toEqual(
-    parked,
-  );
-  database.queueSelect([parked]);
-  expect(
-    sdk.unwrapGarageResponse(
-      await sdk.updateGarageParking(
-        "0193e4a0-0000-7000-8000-000000000601",
-        { note: "Updated" },
-        { client },
-      ),
-    ),
-  ).toEqual({ ok: true });
-  database.queueDelete([{ id: "0193e4a0-0000-7000-8000-000000000601" }]);
-  expect(
-    sdk.unwrapGarageResponse(
-      await sdk.deleteGarageParking("0193e4a0-0000-7000-8000-000000000601", { client }),
-    ),
-  ).toEqual({
-    ok: true,
-  });
 });
 it("authenticates before malformed body validation without any database work", async () => {
   session.mockResolvedValue(null);
@@ -171,26 +130,17 @@ it("redacts malformed successful records and validates no-store on reads", async
   expect(JSON.stringify(response.data)).not.toContain("private malformed kind");
   expect(() => sdk.unwrapGarageResponse(response)).toThrow("status 500");
 });
-it("preserves cap conflict and refuses malformed or ownership-changing intent", async () => {
+it("preserves cap conflict and refuses malformed intent", async () => {
   database.queueSelect([{ id: "garage-user" }]);
   database.queueSelect([{ count: 12 }]);
   expect((await sdk.createGarageVehicle(draft, { client })).status).toBe(409);
   expect(
     (await sdk.createGarageVehicle({ ...draft, isDefault: "yes" } as never, { client })).status,
   ).toBe(400);
-  expect(
-    (
-      await sdk.updateGarageParking(
-        "0193e4a0-0000-7000-8000-000000000601",
-        { vehicleId: "0193e4a0-0000-7000-8000-000000000f05" } as never,
-        { client },
-      )
-    ).status,
-  ).toBe(400);
   expect(database.db.insert).not.toHaveBeenCalled();
   expect(database.db.update).not.toHaveBeenCalled();
 });
-it("keeps foreign vehicle and parking IDs absent without mutation", async () => {
+it("keeps foreign vehicle IDs absent without mutation", async () => {
   database.queueSelect([{ id: "garage-user" }]);
   database.queueSelect([]);
   expect(
@@ -198,23 +148,6 @@ it("keeps foreign vehicle and parking IDs absent without mutation", async () => 
       await sdk.updateGarageVehicle(
         "0193e4a0-0000-7000-8000-000000000f05",
         { name: "Other" },
-        { client },
-      )
-    ).status,
-  ).toBe(404);
-  expect(
-    (
-      await sdk.updateGarageParking(
-        "0193e4a0-0000-7000-8000-000000000f05",
-        { note: "Other" },
-        { client },
-      )
-    ).status,
-  ).toBe(404);
-  expect(
-    (
-      await sdk.saveGarageParking(
-        { vehicleId: "0193e4a0-0000-7000-8000-000000000f05", lat: 52, lng: 13, source: "manual" },
         { client },
       )
     ).status,

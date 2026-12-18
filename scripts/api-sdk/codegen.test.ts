@@ -254,7 +254,7 @@ function generatedConsumerDiagnostics(files: { filename: string; content: string
     virtual.set(
       resolve(base, "src/api/generated/garage/garage-consumer.typecheck.ts"),
       `
-      import { createGarageVehicle, listGarageVehicles, updateGarageVehicle, updateGarageParking, saveGarageParking } from "./garage.generated";
+      import { createGarageVehicle, listGarageVehicles, updateGarageVehicle } from "./garage.generated";
       async function garageConsumer() {
         const created = await createGarageVehicle({ name: "Car", kind: "car", powertrain: "petrol" });
         if (created.status === 200) {
@@ -267,12 +267,6 @@ function generatedConsumerDiagnostics(files: { filename: string; content: string
         const read = await listGarageVehicles();
         if (read.status === 200) { for (const vehicle of read.data.vehicles) { const at: string = vehicle.createdAt; } }
         await updateGarageVehicle("car / café", { isDefault: false });
-        await saveGarageParking({ lat: 52, lng: 13, source: "manual" });
-        await updateGarageParking("parked", { expiresAt: null });
-        // @ts-expect-error Coordinates are numeric JSON fields.
-        saveGarageParking({ lat: "52", lng: 13, source: "manual" });
-        // @ts-expect-error PATCH cannot silently reassign a parked position.
-        updateGarageParking("parked", { vehicleId: "other" });
       }
     `,
     );

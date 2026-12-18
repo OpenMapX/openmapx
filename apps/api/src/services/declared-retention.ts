@@ -12,7 +12,6 @@ import {
   oauthAccessToken,
   oauthClientAssertion,
   oauthRefreshToken,
-  parkedLocation,
   session,
   shareLink,
   user,
@@ -26,7 +25,7 @@ import { offlinePackagePrincipalKey } from "./user-erasure.js";
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
-/** Days after expiry for sessions, tokens, assertions, share links and parked locations. */
+/** Days after expiry for sessions, tokens, assertions, share links. */
 const AFTER_EXPIRY_DAYS = 30;
 const DISCLOSURE_EVENT_DAYS = 1095;
 const ADMINISTRATIVE_RECEIPT_DAYS = 365;
@@ -213,7 +212,7 @@ const RULES: readonly RetentionRule[] = [
         }),
       ),
   },
-  // A share link or parked location without an expiry stays until its owner
+  // A share link without an expiry stays until its owner
   // removes it or deletes the account.
   {
     name: "share_link",
@@ -229,23 +228,6 @@ const RULES: readonly RetentionRule[] = [
           registrationId: "share-links",
           candidateTimestamp: shareLink.createdAt,
           subjectIds: [shareLink.userId],
-        }),
-      ),
-  },
-  {
-    name: "parked_location",
-    table: parkedLocation,
-    key: parkedLocation.id,
-    registrationId: "parked-locations",
-    days: AFTER_EXPIRY_DAYS,
-    due: (cutoff) =>
-      and(
-        isNotNull(parkedLocation.expiresAt),
-        lt(parkedLocation.expiresAt, cutoff),
-        preservationAllowsDeletion({
-          registrationId: "parked-locations",
-          candidateTimestamp: parkedLocation.savedAt,
-          subjectIds: [parkedLocation.userId],
         }),
       ),
   },
@@ -418,7 +400,7 @@ async function deleteOrphanedOfflinePackages(
 /**
  * Enforce the retention periods the privacy catalogue declares for sessions,
  * OAuth tokens, administrator confirmations, disclosure records,
- * administrative receipts, expired share links and parked locations, and the
+ * administrative receipts, expired share links, and the
  * offline-package rows of accounts that no longer exist. Rows a privacy case
  * holds stay. Every table is pruned even when another fails; the failures are
  * thrown together afterwards. Returns the deleted rows per table.

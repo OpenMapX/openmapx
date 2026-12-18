@@ -152,10 +152,8 @@ export {
   type PersonalTimelineConnectionRow,
   personalTimelineConnection,
 } from "./timeline-connection-schema";
-// Personal vehicle garage and parked-location state
+// Personal vehicle garage
 export {
-  type ParkedLocationRow,
   type PersonalVehicleRow,
-  parkedLocation,
   personalVehicle,
 } from "./vehicle-schema";

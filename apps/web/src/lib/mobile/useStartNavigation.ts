@@ -11,10 +11,12 @@ import {
   type NavigationRouteOptions,
   type RoadConditionRouteImpact,
   type Route,
+  sessionOwner,
   type TransitReplanOptions,
   type TravelMode,
   useDirectionsStore,
   useNavigationStore,
+  useSession,
   useSettingsStore,
 } from "@openmapx/core";
 import type { ApiClient } from "@openmapx/core/navigation/api";
@@ -107,6 +109,7 @@ function referencesFor(route: Route): {
 
 export function useStartNavigation() {
   const runtime = useMobileRuntimeContext();
+  const ownerId = sessionOwner(useSession());
 
   const startGround = useCallback(
     async (input: StartGroundInput): Promise<StartResult> => {
@@ -120,6 +123,7 @@ export function useStartNavigation() {
           [...(input.alternatives ?? [])],
           input.routeProvider,
           {
+            ownerId,
             journey: input.journey,
             parkingLeg: input.parkingLeg,
             routeIntent: input.routeSelectionIntent,
@@ -178,7 +182,7 @@ export function useStartNavigation() {
         return { ok: false, code: code ?? "rejected" };
       }
     },
-    [runtime],
+    [runtime, ownerId],
   );
 
   const startTransit = useCallback(

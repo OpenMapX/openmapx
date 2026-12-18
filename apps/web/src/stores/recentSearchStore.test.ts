@@ -137,3 +137,19 @@ it("waits for the owner before hydrating and ignores another tab's history", () 
     unsubscribe();
   }
 });
+
+it.each([
+  ["a", null],
+  [null, "a"],
+  ["a", "b"],
+])("drops both histories when %s changes to %s", (owner, next) => {
+  scopeRecentHistory(owner);
+  const history = useRecentSearchStore.getState();
+  history.add("Studio");
+  history.addDestination({ id: "studio", label: "Studio", coordinates: [6, 51] });
+  expect(useRecentSearchStore.getState().destinations).toHaveLength(1);
+  scopeRecentHistory(next);
+  expect(useRecentSearchStore.getState()).toMatchObject({ entries: [], destinations: [] });
+  expect(storage.getString("openmapx:search:recent-searches")).toBeNull();
+  expect(storage.getString("openmapx:search:recent-destinations")).toBeNull();
+});

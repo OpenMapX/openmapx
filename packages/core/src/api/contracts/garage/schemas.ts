@@ -1,12 +1,10 @@
 import z from "zod/v4";
 import { CONNECTOR_STANDARDS, type EvVehicleSpec } from "../../../types/ev";
-import { PARKED_SOURCES, VEHICLE_KINDS, VEHICLE_POWERTRAINS } from "../../../vehicles/types";
+import { VEHICLE_KINDS, VEHICLE_POWERTRAINS } from "../../../vehicles/types";
 import { MAX_VEHICLE_FUEL_L_PER_100KM, MAX_VEHICLE_NAME_LENGTH } from "../../../vehicles/validate";
 
 const id = z.uuid();
 const timestamp = z.iso.datetime({ offset: true });
-const latitude = z.number().min(-90).max(90);
-const longitude = z.number().min(-180).max(180);
 const evFields = {
   batteryKwh: z.number().positive(),
   baseWhPerKm: z.number().positive(),
@@ -31,23 +29,6 @@ export const garageVehicleSchema = garageVehicleCreatedSchema.extend({
   createdAt: timestamp,
   updatedAt: timestamp,
 });
-const parkedFields = {
-  vehicleId: id.nullable(),
-  lat: latitude,
-  lng: longitude,
-  address: z.string().nullable(),
-  note: z.string().nullable(),
-  expiresAt: timestamp.nullable(),
-  source: z.enum(PARKED_SOURCES),
-  accuracyMeters: z.number().nonnegative().nullable(),
-};
-export const garageParkedSchema = z.strictObject({
-  id,
-  ...parkedFields,
-  savedAt: timestamp,
-  updatedAt: timestamp,
-});
-
 // Structural request validation precedes the existing domain normalizers. Optional
 // fields have no schema defaults: PATCH must preserve omitted intent when merged.
 export const garageCreateVehicleSchema = z.strictObject({
@@ -68,26 +49,6 @@ export const garageCreateVehicleSchema = z.strictObject({
   fuelConsumptionLPer100Km: vehicleFields.fuelConsumptionLPer100Km.optional(),
 });
 export const garageUpdateVehicleSchema = garageCreateVehicleSchema.partial();
-export const garageSaveParkedSchema = z.strictObject({
-  vehicleId: id.nullable().optional(),
-  lat: latitude,
-  lng: longitude,
-  address: z.string().nullable().optional(),
-  note: z.string().nullable().optional(),
-  // The domain normalizer owns date parsing and the write-only future horizon.
-  expiresAt: z.string().nullable().optional(),
-  source: parkedFields.source,
-  accuracyMeters: parkedFields.accuracyMeters.optional(),
-});
-export const garageUpdateParkedSchema = garageSaveParkedSchema
-  .pick({
-    lat: true,
-    lng: true,
-    address: true,
-    note: true,
-    expiresAt: true,
-  })
-  .partial();
 export const garageIdParamsSchema = z.object({ id });
 export const garageOkSchema = z.strictObject({ ok: z.literal(true) });
 /** Machine-readable reasons a vehicle write conflicts with the stored garage. */
@@ -98,13 +59,9 @@ export const garageConflictSchema = z.strictObject({
   code: z.enum(GARAGE_CONFLICT_CODES),
 });
 export const garageVehiclesSchema = z.strictObject({ vehicles: z.array(garageVehicleSchema) });
-export const garageParkingSchema = z.strictObject({ parked: z.array(garageParkedSchema) });
 export const garageNoStoreHeadersSchema = z.object({ "cache-control": z.literal("no-store") });
 
 export type PersonalVehicle = z.infer<typeof garageVehicleSchema>;
-export type ParkedLocation = z.infer<typeof garageParkedSchema>;
 export type VehicleCreated = z.infer<typeof garageVehicleCreatedSchema>;
 export type CreateVehicleInput = z.infer<typeof garageCreateVehicleSchema>;
 export type UpdateVehicleInput = z.infer<typeof garageUpdateVehicleSchema>;
-export type SaveParkedInput = z.infer<typeof garageSaveParkedSchema>;
-export type UpdateParkedInput = z.infer<typeof garageUpdateParkedSchema>;

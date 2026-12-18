@@ -179,6 +179,7 @@ describe("concatenateRoutes", () => {
       }),
     ]);
     const snapshot = createNavigationSessionSnapshot({
+      ownerId: null,
       route: merged,
       routes: [merged],
       activeRouteIndex: 0,
@@ -440,6 +441,7 @@ it("retains uniform field ownership beside a partial route and preserves spatial
     { startIndex: 1, endIndex: 2, contributors: [] },
   ]);
   const snapshot = createNavigationSessionSnapshot({
+    ownerId: null,
     route: joined,
     routes: [joined],
     activeRouteIndex: 0,

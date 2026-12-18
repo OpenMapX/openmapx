@@ -8,6 +8,11 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@/test";
 
+vi.mock("@openmapx/core", async (original) => ({
+  ...(await original<typeof import("@openmapx/core")>()),
+  useSession: () => ({ data: { user: { id: "owner" } } }),
+}));
+
 const runtime = vi.hoisted(() => ({
   browserAuthority: false,
   state: "native-compatible",
@@ -33,6 +38,33 @@ const route = {
   legs: [],
   mode: "driving",
 } as unknown as Route;
+
+it("captures the account at browser guidance start", async () => {
+  runtime.browserAuthority = true;
+  try {
+    const { result } = renderHook(() => useStartNavigation());
+    await act(() =>
+      result.current.startGround({
+        route,
+        mode: "driving",
+        destinationWaypoints: [[8.7, 50.13]],
+        routeSelectionIntent: "automatic",
+        routeOptions: {
+          avoidTolls: false,
+          avoidHighways: false,
+          avoidFerries: false,
+          avoidClosures: false,
+        },
+        locale: "en",
+        units: "metric",
+      }),
+    );
+    expect(useNavigationStore.getState().navigationOwnerId).toBe("owner");
+  } finally {
+    useNavigationStore.getState().stopNavigation();
+    runtime.browserAuthority = false;
+  }
+});
 
 describe("useStartNavigation.startGround under native authority", () => {
   const initialTiming = useSettingsStore.getState().voiceGuidanceTiming;

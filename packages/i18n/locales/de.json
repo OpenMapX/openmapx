@@ -2271,7 +2271,7 @@
     "failedRemovePasskey": "Passkey konnte nicht entfernt werden",
     "dangerZone": "Gefahrenbereich",
     "deleteAccount": "Konto löschen",
-    "deleteAccountWarning": "Das lässt sich nicht rückgängig machen. OpenMapX löscht dein Konto, Anmeldedaten, gespeicherte Orte, Freigaben, Fahrzeuge, Parkstatus, Timeline-Verbindung, Einstellungen und den Signaturschlüssel für Bewertungen. Lösche Mangrove-Bewertungen vorher, solange du den Schlüssel noch kontrollierst. Ein verbundenes Dawarich-Konto und dessen Standortverlauf müssen separat gelöscht werden.",
+    "deleteAccountWarning": "Das lässt sich nicht rückgängig machen. OpenMapX löscht dein Konto, Anmeldedaten, gespeicherte Orte, Freigaben, Fahrzeuge, Timeline-Verbindung, Einstellungen und den Signaturschlüssel für Bewertungen. Lösche Mangrove-Bewertungen vorher, solange du den Schlüssel noch kontrollierst. Ein verbundenes Dawarich-Konto und dessen Standortverlauf müssen separat gelöscht werden.",
     "confirmDeletion": "Löschung bestätigen",
     "failedDeleteAccount": "Konto konnte nicht gelöscht werden",
     "deletionBlockedByExtension": "Eine auf dieser OpenMapX-Instanz installierte Erweiterung verhindert, dass dein Konto gelöscht wird. Die Administration wurde informiert; versuche es später erneut.",
@@ -2521,7 +2521,7 @@
     "deleteAccountSignedOut": "Melde dich unten an und wähle dann „Konto löschen“. Du wirst um eine Bestätigung gebeten, weil sich das nicht rückgängig machen lässt.",
     "deleteAccountInApp": "In der App geht das ebenfalls: Einstellungen → Konto → Konto löschen.",
     "deleteAccountWhatHeading": "Was gelöscht wird",
-    "deleteAccountWhatBody": "Dein Konto und deine Anmeldedaten; gespeicherte Orte, Labels und Freigaben; Fahrzeuge und Parkstatus; deine Timeline-Verbindung; App-Einstellungen und dein Signaturschlüssel für Bewertungen. Nach der Bestätigung durch den Server löscht dieser Browser außerdem OpenMapX-Abfragedaten, Offline-Pakete, Caches und lokalen Speicher.",
+    "deleteAccountWhatBody": "Dein Konto und deine Anmeldedaten; gespeicherte Orte, Labels und Freigaben; Fahrzeuge; deine Timeline-Verbindung; App-Einstellungen und dein Signaturschlüssel für Bewertungen. Nach der Bestätigung durch den Server löscht dieser Browser außerdem OpenMapX-Abfragedaten, Offline-Pakete, Caches und lokalen Speicher.",
     "deleteAccountKeptHeading": "Was nicht gelöscht wird",
     "deleteAccountKeptBody": "Öffentliche Bewertungen bleiben bei Mangrove.reviews, sofern du sie dort nicht vor dem Löschen deines Signaturschlüssels entfernst. Ein verbundenes Dawarich-Konto und sein Standortverlauf bleiben in Dawarich und müssen separat gelöscht werden. Minimierte Sicherheits- und Audit-Ereignisse können für die vom Betreiber angegebene Dauer ohne deine Kontokennung aufbewahrt werden.",
     "deleteAccountTimingHeading": "Wie lange es dauert",
@@ -3219,7 +3219,7 @@
     "terms": "Nutzungsbedingungen",
     "imprint": "Impressum",
     "parking": "Parken",
-    "signInHint": "Melden Sie sich an, um Orte zu speichern, Ihren Parkplatz zu merken und Ihre Zeitleiste zu sehen."
+    "signInHint": "Melden Sie sich an, um Orte zu speichern, Fahrzeuge zu synchronisieren und Ihre Zeitleiste zu sehen."
   },
   "timeline": {
     "onboardingTitle": "Ihre Zeitleiste",
@@ -3787,7 +3787,7 @@
     "add": "Fahrzeug hinzufügen",
     "edit": "Bearbeiten",
     "delete": "Löschen",
-    "deleteWarning": "Beim Löschen dieses Fahrzeugs wird auch seine Parkposition entfernt.",
+    "deleteWarning": "Beim Löschen dieses Fahrzeugs wird auch seine Parkposition auf diesem Gerät entfernt.",
     "save": "Speichern",
     "saveFailed": "Das Fahrzeug konnte nicht gespeichert werden. Deine Änderungen sind noch da. Versuche es erneut.",
     "cancel": "Abbrechen",
@@ -3915,7 +3915,6 @@
         "link-expiry": "Widerruf oder Löschung des veröffentlichten Links; ein Link mit Ablaufdatum wird 30 Tage nach seinem Ablauf gelöscht",
         "log-retention": "Erstellung des Betriebsprotokolls",
         "offline-package-retention": "Entfernen des Pakets oder Kontoschließung; Datensätze eines gelöschten Kontos, die eine Wiederherstellung aus einer Sicherung zurückbringt, werden 30 Tage nach ihrer Erfassung gelöscht",
-        "parking-expiry": "Entfernen der Parkposition; eine Parkposition mit Parkzeitbegrenzung wird 30 Tage nach deren Ablauf gelöscht",
         "processor-retention": "Beendigung des verbundenen Auftragsverarbeiterdienstes",
         "public-dataset": "Veröffentlichung der Version des öffentlichen Datensatzes",
         "recipient-accountability": "Erfassung des Empfängerereignisses",
@@ -4046,9 +4045,6 @@
         },
         "share-links": {
           "retention": "Bis Sie den Link widerrufen oder Ihr Konto löschen; ein Link mit Ablaufdatum wird 30 Tage nach seinem Ablauf gelöscht"
-        },
-        "parked-locations": {
-          "retention": "Bis Sie die Parkposition entfernen oder Ihr Konto löschen; eine Parkposition mit Parkzeitbegrenzung wird 30 Tage nach deren Ablauf gelöscht"
         },
         "disclosure-events": {
           "retention": "Drei Jahre nach der Offenlegung gelöscht"

@@ -5,7 +5,9 @@ description: Manage sign-in, request a copy of your data, and understand account
 
 # Accounts and your data
 
-An OpenMapX account belongs to the instance where you create it. It lets you synchronize saved places, vehicles, and parking, connect a personal timeline, and manage a review signing key. You can browse the map without an account.
+An OpenMapX account belongs to the instance where you create it. It lets you synchronize saved places and vehicles, connect a personal timeline, and manage a review signing key. You can browse the map without an account.
+
+[Parking pins](./vehicles-and-parking.md#how-the-data-is-protected) stay in the browser where you save them. Clear them before sharing the device. Signing out or changing accounts leaves running guidance in place. After a reload, the browser discards a [saved navigation session](./offline-maps.md#offline-navigation) if the account or sign-in state has changed.
 
 ## Who can read synchronized data
 
@@ -52,7 +54,7 @@ If the privacy team supplies a case reference for an assisted request, use **Lin
 
 Choose **Account settings → Danger zone → Delete account** and confirm. If your last sign-in was over ten minutes ago, sign in again and repeat the deletion.
 
-OpenMapX immediately removes the account, sign-in data, saved content, shares, vehicles, parking, timeline connection, settings and review key. If an extension blocks deletion, the app reports the problem and leaves the account unchanged. Otherwise, each extension erases its data immediately or when it next runs. The operator receives notice of any pending erasures.
+OpenMapX immediately removes the account, sign-in data, saved content, shares, vehicles, timeline connection, settings and review key. If an extension blocks deletion, the app reports the problem and leaves the account unchanged. Otherwise, each extension erases its data immediately or when it next runs. The operator receives notice of any pending erasures.
 
 The instance may keep privacy-case records and existing backups until their retention periods expire. Contact the operator about any open requests. [Operator instructions for data requests and erasure](../administration/data-subject-requests.md) explain what happens during recovery.
 

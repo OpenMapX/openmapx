@@ -18,6 +18,7 @@ const auth = vi.hoisted(() => ({ getSession: vi.fn() }));
 vi.mock("../auth/client", () => ({ authClient: { getSession: auth.getSession } }));
 
 import {
+  useClearParkedLocation,
   useDefaultVehicle,
   useParkedLocations,
   useSaveParkedLocation,
@@ -183,13 +184,9 @@ describe("useSaveParkedLocation", () => {
     );
     try {
       act(() => result.current.save.mutate(DRAFT));
-      await waitFor(() =>
-        expect(result.current.save.status).toBe(identity === "local" ? "success" : "error"),
-      );
-      if (identity === "local") {
-        await waitFor(() => expect(result.current.parked.data?.[0]?.lat).toBe(DRAFT.lat));
-        expect(result.current.vehicles.data?.[0]?.name).toBe("Local Car");
-      } else expect(storage.map.get("openmapx:garage:parked")).toBeUndefined();
+      await waitFor(() => expect(result.current.save.status).toBe("success"));
+      await waitFor(() => expect(result.current.parked.data?.[0]?.lat).toBe(DRAFT.lat));
+      if (identity === "local") expect(result.current.vehicles.data?.[0]?.name).toBe("Local Car");
       expect(auth.getSession).not.toHaveBeenCalled();
       expect(fetch).not.toHaveBeenCalled();
     } finally {
@@ -197,6 +194,30 @@ describe("useSaveParkedLocation", () => {
       queryClient.clear();
       onlineManager.setOnline(true);
     }
+  });
+
+  it("keeps the pin on this device across sign-out and account changes without requests", async () => {
+    session.value = { user: { id: "a" } };
+    const { result, rerender } = renderHook(
+      () => ({
+        parked: useParkedLocations(),
+        save: useSaveParkedLocation(),
+        edit: useUpdateParkedLocation(),
+        clear: useClearParkedLocation(),
+      }),
+      { wrapper: wrapper(client()) },
+    );
+    const saved = await result.current.save.mutateAsync(DRAFT);
+    await result.current.edit.mutateAsync({ id: saved.id, note: "Level 2" });
+    session.value = null;
+    rerender();
+    await waitFor(() => expect(result.current.parked.data?.[0]?.note).toBe("Level 2"));
+    session.value = { user: { id: "b" } };
+    rerender();
+    await result.current.clear.mutateAsync(saved.id);
+    await waitFor(() => expect(result.current.parked.data).toEqual([]));
+    expect(auth.getSession).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("writes to local storage when signed out", async () => {
@@ -208,100 +229,14 @@ describe("useSaveParkedLocation", () => {
     expect(stored).toHaveLength(1);
     expect(stored[0].lat).toBe(51.55);
   });
-
-  it("PUTs to the API when signed in", async () => {
-    session.value = { user: { id: "user-1" } };
-    const put = vi.mocked(fetch).mockImplementation(async () =>
-      json({
-        ...DRAFT,
-        id: "0193e4a0-0000-7000-8002-000000000002",
-        savedAt: LOCAL_ROW.createdAt,
-        updatedAt: LOCAL_ROW.updatedAt,
-      }),
-    );
-
-    const { result } = renderHook(() => useSaveParkedLocation(), { wrapper: wrapper(client()) });
-    await result.current.mutateAsync(DRAFT);
-
-    expect(put).toHaveBeenCalledWith(
-      "http://garage.test/api/parking",
-      expect.objectContaining({ method: "PUT", body: JSON.stringify(DRAFT) }),
-    );
-    expect(storage.map.get("openmapx:garage:parked")).toBeUndefined();
-  });
 });
 
 describe("an unknown session", () => {
-  const DRAFT = {
-    vehicleId: null,
-    lat: 51.55,
-    lng: 6.6,
-    address: null,
-    note: null,
-    expiresAt: null,
-    source: "manual" as const,
-    accuracyMeters: null,
-  };
-
-  it("asks the server whose parking it is while the session loads", async () => {
-    storage.map.set("openmapx:garage:owner", "user-1");
-    session.isPending = true;
-    auth.getSession.mockResolvedValue({ data: { user: { id: "user-1" } }, error: null });
-    const put = vi.mocked(fetch).mockImplementation(async () =>
-      json({
-        ...DRAFT,
-        id: "0193e4a0-0000-7000-8002-000000000002",
-        savedAt: LOCAL_ROW.createdAt,
-        updatedAt: LOCAL_ROW.updatedAt,
-      }),
-    );
-    const { result } = renderHook(() => useSaveParkedLocation(), { wrapper: wrapper(client()) });
-    await result.current.mutateAsync(DRAFT);
-    expect(new Headers(put.mock.calls[0]?.[1]?.headers).get("x-openmapx-expected-user")).toBe(
-      "user-1",
-    );
-    expect(put).toHaveBeenCalledWith(
-      "http://garage.test/api/parking",
-      expect.objectContaining({ method: "PUT" }),
-    );
-    expect(storage.map.get("openmapx:garage:parked")).toBeUndefined();
-  });
-
   it("does not read a remembered account's garage before the server names the account", async () => {
     storage.map.set("openmapx:garage:owner", "user-1");
     session.isPending = true;
     const { result } = renderHook(() => useVehicles(), { wrapper: wrapper(client()) });
     expect(result.current.fetchStatus).toBe("idle");
-    expect(fetch).not.toHaveBeenCalled();
-  });
-
-  it("writes nothing locally for a remembered account whose session cannot be confirmed", async () => {
-    storage.map.set("openmapx:garage:owner", "user-1");
-    session.error = new TypeError("Failed to fetch");
-    const { result } = renderHook(() => useSaveParkedLocation(), { wrapper: wrapper(client()) });
-    await expect(result.current.mutateAsync(DRAFT)).rejects.toThrow(/session/);
-    expect(storage.map.get("openmapx:garage:parked")).toBeUndefined();
-  });
-
-  it("keeps a signed-out garage local while the session cannot be read", async () => {
-    storage.map.set("openmapx:garage:owner", "local");
-    session.error = new TypeError("Failed to fetch");
-    const { result } = renderHook(() => useSaveParkedLocation(), { wrapper: wrapper(client()) });
-    await result.current.mutateAsync(DRAFT);
-    expect(JSON.parse(storage.map.get("openmapx:garage:parked") ?? "[]")).toHaveLength(1);
-    expect(fetch).not.toHaveBeenCalled();
-    expect(auth.getSession).not.toHaveBeenCalled();
-  });
-
-  it("refuses a write, and reads nothing, before any owner is known", async () => {
-    session.isPending = true;
-    const { result } = renderHook(
-      () => ({ save: useSaveParkedLocation(), vehicles: useVehicles() }),
-      { wrapper: wrapper(client()) },
-    );
-    await expect(result.current.save.mutateAsync(DRAFT)).rejects.toThrow(/session/);
-    expect(result.current.vehicles.fetchStatus).toBe("idle");
-    expect(storage.map.get("openmapx:garage:parked")).toBeUndefined();
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -316,7 +251,7 @@ describe("an unknown session", () => {
 });
 
 describe("local validation", () => {
-  it("refuses a local parking change the server would refuse and keeps the record", async () => {
+  it("refuses an invalid parking expiry and keeps the record", async () => {
     const record = {
       id: "0193e4a0-0000-7000-8002-000000000003",
       vehicleId: null,

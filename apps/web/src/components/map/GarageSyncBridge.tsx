@@ -1,12 +1,12 @@
 "use client";
 
 import {
-  clearLocalGarage,
+  clearImportedVehicles,
   expectedOwner,
   GARAGE_QUERY_KEY,
   hasImportedGarageFor,
   markGarageImported,
-  takeLocalGarage,
+  readLocalVehicles,
   useSession,
 } from "@openmapx/core";
 import * as sdk from "@openmapx/core/garage-sdk";
@@ -14,7 +14,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
 /**
- * Moves a signed-out user's garage onto their account the first time they sign
+ * Moves a signed-out user's vehicles onto their account the first time they sign
  * in, then gets out of the way.
  *
  * Server rows always win: a name collision keeps the account's vehicle and
@@ -32,8 +32,8 @@ export function GarageSyncBridge() {
     if (!userId) return;
     if (hasImportedGarageFor(userId)) return;
 
-    const local = takeLocalGarage();
-    if (local.vehicles.length === 0 && local.parked.length === 0) {
+    const local = readLocalVehicles();
+    if (local.length === 0) {
       try {
         markGarageImported(userId);
       } catch {
@@ -50,16 +50,13 @@ export function GarageSyncBridge() {
       try {
         const remote = sdk.unwrapGarageResponse(await sdk.listGarageVehicles(options));
         if (cancelled) return;
-        const parking = sdk.unwrapGarageResponse(await sdk.listGarageParking(options));
-        if (cancelled) return;
         const byName = new Map(remote.vehicles.map((v) => [v.name.trim().toLowerCase(), v.id]));
         const vehicleIds = new Map<string, string>();
-        const parkedIds = new Set(parking.parked.map((p) => p.vehicleId));
         // The account's default car stays its default: a car brought from this
         // browser only becomes the default of an account that has none.
         let accountHasDefault = remote.vehicles.some((v) => v.isDefault);
 
-        for (const vehicle of local.vehicles) {
+        for (const vehicle of local) {
           if (cancelled) return;
           const name = vehicle.name.trim().toLowerCase();
           const existingId = byName.get(name);
@@ -77,19 +74,8 @@ export function GarageSyncBridge() {
           vehicleIds.set(vehicle.id, created.id);
         }
 
-        for (const record of local.parked) {
-          const { id: _id, savedAt: _savedAt, updatedAt: _updatedAt, ...draft } = record;
-          if (cancelled) return;
-          const vehicleId = record.vehicleId === null ? null : vehicleIds.get(record.vehicleId);
-          if (vehicleId === undefined) throw new Error("Parking vehicle was not imported");
-          // Account pins also win on retries after a partially completed import.
-          if (parkedIds.has(vehicleId)) continue;
-          sdk.unwrapGarageResponse(await sdk.saveGarageParking({ ...draft, vehicleId }, options));
-          parkedIds.add(vehicleId);
-        }
-
-        if (cancelled || JSON.stringify(takeLocalGarage()) !== JSON.stringify(local)) return;
-        clearLocalGarage();
+        if (cancelled || JSON.stringify(readLocalVehicles()) !== JSON.stringify(local)) return;
+        clearImportedVehicles(vehicleIds);
         markGarageImported(userId);
         await queryClient.invalidateQueries({ queryKey: [GARAGE_QUERY_KEY] });
       } catch {

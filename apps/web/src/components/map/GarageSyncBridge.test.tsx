@@ -50,12 +50,9 @@ const LOCAL_PARKED = {
 };
 
 const boundary = {
-  get: async (_path: string): Promise<unknown> => ({ vehicles: [], parked: [] }),
+  get: async (_path: string): Promise<unknown> => ({ vehicles: [] }),
   post: async (_path: string, _body: unknown): Promise<unknown> => ({
     id: "0193e4a0-0000-7000-8002-000000000003",
-  }),
-  put: async (_path: string, _body: unknown): Promise<unknown> => ({
-    id: "0193e4a0-0000-7000-8002-000000000004",
   }),
 };
 
@@ -94,13 +91,8 @@ beforeEach(() => {
               ...reply,
             }
           : reply;
-      } else if (init?.method === "PUT") {
-        const reply = (await boundary.put(path, body)) as { id?: string };
-        result = reply.id ? { ...LOCAL_PARKED, ...body, ...reply } : reply;
       } else {
-        const snapshot = (await boundary.get(path)) as { vehicles: unknown[]; parked: unknown[] };
-        result =
-          path === "/api/vehicles" ? { vehicles: snapshot.vehicles } : { parked: snapshot.parked };
+        result = await boundary.get(path);
       }
       return new Response(JSON.stringify(result), {
         headers: { "content-type": "application/json", "cache-control": "no-store" },
@@ -124,24 +116,23 @@ describe("GarageSyncBridge", () => {
     expect(storage.map.get("openmapx:garage:vehicles")).toBeTruthy();
   });
 
-  it("uploads local rows once, then clears them and records the user", async () => {
+  it("imports vehicles once and keeps unassigned pins local", async () => {
     session.value = { user: { id: "user-1" } };
     const post = vi
       .spyOn(boundary, "post")
       .mockResolvedValue({ id: "0193e4a0-0000-7000-8002-000000000001" } as never);
-    const put = vi
-      .spyOn(boundary, "put")
-      .mockResolvedValue({ id: "0193e4a0-0000-7000-8002-000000000002" } as never);
-    vi.spyOn(boundary, "get").mockResolvedValue({ vehicles: [], parked: [] } as never);
+    vi.spyOn(boundary, "get").mockResolvedValue({ vehicles: [] } as never);
 
     const view = render(<GarageSyncBridge />, { wrapper });
 
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
-    expect(put).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(storage.map.get("openmapx:garage:vehicles")).toBeUndefined());
     expect(storage.map.get("openmapx:garage:imported-for")).toContain("user-1");
 
-    for (const [, init] of vi.mocked(fetch).mock.calls) {
+    expect(storage.map.get("openmapx:garage:parked")).toBe(JSON.stringify([LOCAL_PARKED]));
+    for (const [url, init] of vi.mocked(fetch).mock.calls) {
+      expect(url).toBe("http://garage.test/api/vehicles");
+      expect(init?.body ?? "").not.toContain("51.55");
       expect(new Headers(init?.headers).get("x-openmapx-expected-user")).toBe("user-1");
     }
     view.rerender(<GarageSyncBridge />);
@@ -154,10 +145,7 @@ describe("GarageSyncBridge", () => {
       .spyOn(boundary, "post")
       .mockRejectedValueOnce(new Error("offline"))
       .mockResolvedValue({ id: "0193e4a0-0000-7000-8002-000000000001" });
-    const put = vi
-      .spyOn(boundary, "put")
-      .mockResolvedValue({ id: "0193e4a0-0000-7000-8002-000000000002" });
-    vi.spyOn(boundary, "get").mockResolvedValue({ vehicles: [], parked: [] });
+    vi.spyOn(boundary, "get").mockResolvedValue({ vehicles: [] });
     const view = render(<GarageSyncBridge />, { wrapper });
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
     await act(async () => {});
@@ -170,9 +158,8 @@ describe("GarageSyncBridge", () => {
       expect(storage.map.get("openmapx:garage:imported-for")).toContain("user-1"),
     );
     expect(post).toHaveBeenCalledTimes(2);
-    expect(put).toHaveBeenCalledTimes(1);
     expect(storage.map.get("openmapx:garage:vehicles")).toBeUndefined();
-    expect(storage.map.get("openmapx:garage:parked")).toBeUndefined();
+    expect(storage.map.get("openmapx:garage:parked")).toBeTruthy();
   });
 
   it("does not overwrite a server vehicle with the same name", async () => {
@@ -180,19 +167,15 @@ describe("GarageSyncBridge", () => {
     const post = vi
       .spyOn(boundary, "post")
       .mockResolvedValue({ id: "0193e4a0-0000-7000-8002-000000000006" } as never);
-    const put = vi
-      .spyOn(boundary, "put")
-      .mockResolvedValue({ id: "0193e4a0-0000-7000-8002-000000000007" } as never);
     vi.spyOn(boundary, "get").mockResolvedValue({
       vehicles: [
         { ...LOCAL_VEHICLE, id: "0193e4a0-0000-7000-8002-000000000001", name: "local car" },
       ],
-      parked: [],
     } as never);
 
     render(<GarageSyncBridge />, { wrapper });
 
-    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(storage.map.get("openmapx:garage:vehicles")).toBeUndefined());
     expect(post).not.toHaveBeenCalled();
   });
 });
@@ -206,9 +189,6 @@ describe("the account's default car", () => {
     const post = vi
       .spyOn(boundary, "post")
       .mockResolvedValue({ id: "0193e4a0-0000-7000-8002-000000000011" } as never);
-    vi.spyOn(boundary, "put").mockResolvedValue({
-      id: "0193e4a0-0000-7000-8002-000000000012",
-    } as never);
     vi.spyOn(boundary, "get").mockResolvedValue({
       vehicles: [
         {
@@ -218,7 +198,6 @@ describe("the account's default car", () => {
           isDefault: accountHasDefault,
         },
       ],
-      parked: [],
     } as never);
 
     render(<GarageSyncBridge />, { wrapper });
@@ -248,52 +227,29 @@ describe("garage import parking ownership", () => {
         { ...LOCAL_PARKED, id: "p-other", vehicleId: "v-other", lat: 50 },
       ]),
     );
-    vi.spyOn(boundary, "get").mockResolvedValue({ vehicles: [], parked: [] });
+    vi.spyOn(boundary, "get").mockResolvedValue({ vehicles: [] });
     let created = 0;
     vi.spyOn(boundary, "post").mockImplementation(async () => ({
       id: `0193e4a0-0000-7000-8002-00000000010${++created}`,
     }));
-    const put = vi
-      .spyOn(boundary, "put")
-      .mockResolvedValue({ id: "0193e4a0-0000-7000-8002-000000000004" });
     render(<GarageSyncBridge />, { wrapper });
     await waitFor(() =>
       expect(storage.map.get("openmapx:garage:imported-for")).toContain("user-1"),
     );
     expect(
-      put.mock.calls.map((call) => (call[1] as { vehicleId: string | null }).vehicleId),
+      JSON.parse(storage.map.get("openmapx:garage:parked") ?? "[]").map(
+        (pin: { vehicleId: string }) => pin.vehicleId,
+      ),
     ).toEqual(["0193e4a0-0000-7000-8002-000000000101", "0193e4a0-0000-7000-8002-000000000102"]);
   });
 
-  it("maps a retry to the existing vehicle and keeps the account parking pin", async () => {
+  it("makes no requests when the browser only has parking", async () => {
     session.value = { user: { id: "user-1" } };
-    storage.map.set(
-      "openmapx:garage:parked",
-      JSON.stringify([{ ...LOCAL_PARKED, vehicleId: "v-local" }]),
-    );
-    vi.spyOn(boundary, "get").mockResolvedValue({
-      vehicles: [
-        { ...LOCAL_VEHICLE, id: "0193e4a0-0000-7000-8002-000000000003", name: "local car" },
-      ],
-      parked: [
-        {
-          ...LOCAL_PARKED,
-          id: "0193e4a0-0000-7000-8002-000000000005",
-          vehicleId: "0193e4a0-0000-7000-8002-000000000003",
-          lat: 49,
-        },
-      ],
-    });
-    const post = vi.spyOn(boundary, "post");
-    const put = vi
-      .spyOn(boundary, "put")
-      .mockResolvedValue({ id: "0193e4a0-0000-7000-8002-000000000004" });
+    storage.map.delete("openmapx:garage:vehicles");
     render(<GarageSyncBridge />, { wrapper });
-    await waitFor(() =>
-      expect(storage.map.get("openmapx:garage:imported-for")).toContain("user-1"),
-    );
-    expect(post).not.toHaveBeenCalled();
-    expect(put).not.toHaveBeenCalled();
+    await act(async () => {});
+    expect(fetch).not.toHaveBeenCalled();
+    expect(storage.map.get("openmapx:garage:parked")).toBe(JSON.stringify([LOCAL_PARKED]));
   });
 
   it("does not continue writes after an account switch during the read", async () => {
@@ -308,41 +264,21 @@ describe("garage import parking ownership", () => {
     const post = vi
       .spyOn(boundary, "post")
       .mockResolvedValue({ id: "0193e4a0-0000-7000-8002-000000000003" });
-    const put = vi
-      .spyOn(boundary, "put")
-      .mockResolvedValue({ id: "0193e4a0-0000-7000-8002-000000000004" });
     const view = render(<GarageSyncBridge />, { wrapper });
     session.value = null;
     view.rerender(<GarageSyncBridge />);
-    await act(async () => resolveRead({ vehicles: [], parked: [] }));
+    await act(async () => resolveRead({ vehicles: [] }));
     expect(post).not.toHaveBeenCalled();
-    expect(put).not.toHaveBeenCalled();
     expect(storage.map.get("openmapx:garage:vehicles")).toBeTruthy();
   });
 });
 
-it("preserves local rows when parking success does not match the server contract", async () => {
-  session.value = { user: { id: "user-1" } };
-  vi.spyOn(boundary, "get").mockResolvedValue({ vehicles: [], parked: [] } as never);
-  vi.spyOn(boundary, "post").mockResolvedValue({
-    id: "0193e4a0-0000-7000-8002-000000000001",
-  } as never);
-  const put = vi.spyOn(boundary, "put").mockResolvedValue({} as never);
-  render(<GarageSyncBridge />, { wrapper });
-  await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
-  expect(storage.map.get("openmapx:garage:vehicles")).toBeTruthy();
-  expect(storage.map.get("openmapx:garage:parked")).toBeTruthy();
-  expect(storage.map.get("openmapx:garage:imported-for")).toBeUndefined();
-});
-
 it("stops sync on a malformed creation receipt without clearing local data", async () => {
   session.value = { user: { id: "user-1" } };
-  vi.spyOn(boundary, "get").mockResolvedValue({ vehicles: [], parked: [] });
+  vi.spyOn(boundary, "get").mockResolvedValue({ vehicles: [] });
   const post = vi.spyOn(boundary, "post").mockResolvedValue({ id: "" });
-  const put = vi.spyOn(boundary, "put");
   render(<GarageSyncBridge />, { wrapper });
   await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
-  expect(put).not.toHaveBeenCalled();
   expect(storage.map.get("openmapx:garage:vehicles")).toBeTruthy();
   expect(storage.map.get("openmapx:garage:imported-for")).toBeUndefined();
 });

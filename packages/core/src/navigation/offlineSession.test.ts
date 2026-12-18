@@ -92,6 +92,7 @@ const progress: NavProgress = {
 function input(overrides: Partial<Parameters<typeof createNavigationSessionSnapshot>[0]> = {}) {
   const primary = route();
   return {
+    ownerId: null,
     route: primary,
     routes: [primary, route(100)],
     activeRouteIndex: 0,
@@ -297,11 +298,21 @@ describe("navigation session snapshot", () => {
     const parsed = parseNavigationSessionSnapshot(JSON.parse(JSON.stringify(original)));
     expect(parsed).toEqual(original);
     expect(parsed).toMatchObject({
-      schemaVersion: 2,
+      schemaVersion: 3,
+      ownerId: null,
       kind: "ground",
       route: { steps: [expect.objectContaining({ instruction: "Turn right" }), expect.anything()] },
     });
     expect(parsed?.routes).toHaveLength(2);
+  });
+
+  it("rejects older sessions and missing or malformed owners", () => {
+    const saved = createNavigationSessionSnapshot(input({ ownerId: "a" }));
+    expect(parseNavigationSessionSnapshot(saved)?.ownerId).toBe("a");
+    expect(parseNavigationSessionSnapshot({ ...saved, schemaVersion: 2 })).toBeNull();
+    for (const ownerId of [undefined, "", " ", 42]) {
+      expect(parseNavigationSessionSnapshot({ ...saved, ownerId })).toBeNull();
+    }
   });
 
   it("round-trips junction bearings and the motorway flag", () => {

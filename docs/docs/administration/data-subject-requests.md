@@ -54,7 +54,7 @@ FROM subject_erasure_pending WHERE subject_user_id = $1;
 
 Check overdue cases, notification health and `privacy_export_failures`. An open case can preserve matching records beyond normal expiry. Completion or refusal releases those holds. A closed case can stay longer if a staff member involved in it has an open request. Case cleanup runs hourly.
 
-The API checks other retention periods daily. Allow for backlogs and investigate `Declared retention prune failed`. Expired sessions, tokens, client assertions and expiring share links normally clear 30 days after expiry, as do parked locations after their time limit. Unmatched offline-package records expire 30 days after creation. Normal retention is 365 days for administrative receipts and 1,095 days for disclosure records. The latest receipt per account and integration remains available.
+The API checks other retention periods daily. Allow for backlogs and investigate `Declared retention prune failed`. Expired sessions, tokens, client assertions and expiring share links normally clear 30 days after expiry. Unmatched offline-package records expire 30 days after creation. Normal retention is 365 days for administrative receipts and 1,095 days for disclosure records. The latest receipt per account and integration remains available.
 
 ## User erasure
 

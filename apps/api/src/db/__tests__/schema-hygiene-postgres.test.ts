@@ -233,11 +233,6 @@ const CLOSED_VALUE_SETS: Record<string, { table: string; column: string; values:
     column: "status",
     values: ["imported", "links_pending"],
   },
-  parked_location_source_check: {
-    table: "parked_location",
-    column: "source",
-    values: ["device", "manual", "arrival"],
-  },
   personal_timeline_connection_mode_check: {
     table: "personal_timeline_connection",
     column: "mode",
@@ -607,7 +602,6 @@ integration("schema hygiene", () => {
         'integration_application_receipt_created_at_idx',
         'auth_policy_application_created_at_idx',
         'share_link_expires_at_idx',
-        'parked_location_expires_at_idx',
         'health_history_checked_at_idx',
         'mangrove_keypair_wrap_user_id_idx',
         'admin_audit_log_target_type_target_id_idx',
@@ -623,9 +617,6 @@ integration("schema hygiene", () => {
       oauth_access_token_expires_at_idx: expect.stringContaining("(expires_at)"),
       oauth_client_assertion_expires_at_idx: expect.stringContaining("(expires_at)"),
       oauth_refresh_token_expires_at_idx: expect.stringContaining("(expires_at)"),
-      parked_location_expires_at_idx: expect.stringMatching(
-        /\(expires_at\) WHERE \(expires_at IS NOT NULL\)$/,
-      ),
       session_expires_at_idx: expect.stringContaining("(expires_at)"),
       share_link_expires_at_idx: expect.stringMatching(
         /\(expires_at\) WHERE \(expires_at IS NOT NULL\)$/,
@@ -941,14 +932,6 @@ integration("schema hygiene", () => {
       fixture.sql`INSERT INTO personal_vehicle (user_id, name, kind, powertrain, ev)
         VALUES ('garage-owner', 'Electric', 'car', 'electric', '{}'::jsonb)`,
     ).rejects.toMatchObject({ constraint_name: "personal_vehicle_ev_version_check" });
-    for (const [lat, lng, constraint] of [
-      [91, 0, "parked_location_lat_check"],
-      [0, -181, "parked_location_lng_check"],
-    ] as const)
-      await expect(
-        fixture.sql`INSERT INTO parked_location (user_id, lat, lng, source)
-          VALUES ('garage-owner', ${lat}, ${lng}, 'manual')`,
-      ).rejects.toMatchObject({ constraint_name: constraint });
     for (const [lat, lng, constraint] of [
       [-90.5, 0, "labeled_place_lat_check"],
       [0, 180.5, "labeled_place_lng_check"],

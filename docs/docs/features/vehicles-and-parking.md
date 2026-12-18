@@ -11,7 +11,7 @@ Press and hold a spot on a phone and choose **Save parking**, or right-click and
 
 Select the pin or open **Parked vehicle** in the main menu. You can walk back to the pin, add a note, move it, share the coordinates or set an expiry countdown. The countdown appears in the app. It sends no push notification.
 
-Saving again replaces the previous spot for that vehicle. Clear the pin when you leave. Deleting a vehicle also removes its pin.
+Saving again replaces the previous spot for that vehicle. Clear the pin when you leave. Deleting a vehicle also removes its pin in this browser.
 
 ## Parking near your destination
 
@@ -25,6 +25,8 @@ Open **Settings → Vehicles** to add up to 12 vehicles with distinct names. You
 
 ## Storage and sharing {/* #how-the-data-is-protected */}
 
-While signed out, your vehicles and pins stay in this browser. On first sign-in for an account here, local data merges into the account. Existing names and parking pins in the account take priority. A failed import leaves the local copy for another attempt.
+Parking pins, notes and timers stay in this browser, even when you sign in or switch accounts. Anyone using the same browser profile can see them. Clear the pin before handing over a shared device. Clearing site data removes local pins. Moving a pin clears its previous address.
+
+Vehicles synchronize when you sign in. On first sign-in for an account here, the browser adds local vehicles to the account. If a name matches, the account vehicle takes priority. A failed import leaves the local copy for another attempt.
 
 The instance operator can read synchronized records. Backups can retain deleted records. **Share** creates a link containing the parking coordinates. Anyone who receives that link can read the location.

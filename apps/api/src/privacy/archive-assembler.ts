@@ -294,7 +294,6 @@ const CATEGORY_TARGETS: Record<string, ArticleTarget> = {
   "saved-places": "saved-content",
   "labeled-places": "saved-content",
   "personal-vehicles": "vehicles",
-  "parked-locations": "vehicles",
   "share-links": "sharing",
   "timeline-connections": "timeline-connections",
   "admin-audit-attribution": "activity",
@@ -311,7 +310,6 @@ const PORTABLE_TARGETS: Record<
   | "portable-lists"
   | "portable-places"
   | "portable-vehicles"
-  | "portable-parking"
   | "preferences"
 > = {
   "account-profile": "profile",
@@ -320,7 +318,6 @@ const PORTABLE_TARGETS: Record<
   "saved-places": "portable-places",
   "labeled-places": "portable-places",
   "personal-vehicles": "portable-vehicles",
-  "parked-locations": "portable-parking",
 };
 
 function geoJson(records: readonly SubjectExportRecord[]): Record<string, unknown> {
@@ -478,16 +475,12 @@ export function buildSubjectArchiveEntries(
   for (const [target, records] of portableParts) {
     if (!records.length) continue;
     let bytes: Buffer;
-    if (target === "portable-places" || target === "portable-parking")
-      bytes = json(geoJson(records));
+    if (target === "portable-places") bytes = json(geoJson(records));
     else bytes = json(records.map((record) => ({ id: record.id, ...record.data })));
     entries.push({
       logicalId: target,
       source: bytes,
-      mediaType:
-        target.includes("places") || target.includes("parking")
-          ? "application/geo+json"
-          : "application/json",
+      mediaType: target.includes("places") ? "application/geo+json" : "application/json",
       recordCount: records.length,
       schemaId: portableSchemaId(target),
     });

@@ -20,7 +20,6 @@ const RANDOM_PRIMARY_KEYS = [
   ["public", "integration_task_run"],
   ["public", "labeled_place"],
   ["public", "mangrove_keypair_wrap"],
-  ["public", "parked_location"],
   ["public", "personal_timeline_connection"],
   ["public", "personal_vehicle"],
   ["public", "saved_journey"],

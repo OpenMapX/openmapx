@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { configureStorage, type StorageAdapter } from "../platform/storage";
 import {
-  clearLocalGarage,
+  clearImportedVehicles,
   hasImportedGarageFor,
   LOCAL_VEHICLES_KEY,
   markGarageImported,
@@ -105,11 +105,11 @@ describe("localGarage", () => {
     expect(rows[0]?.id).toBe("p2");
   });
 
-  it("takes and clears the whole garage", () => {
+  it("clears the imported vehicles", () => {
     writeLocalVehicles([VEHICLE]);
     const taken = takeLocalGarage();
     expect(taken.vehicles).toHaveLength(1);
-    clearLocalGarage();
+    clearImportedVehicles(new Map());
     expect(storage.map.get(LOCAL_VEHICLES_KEY)).toBeFalsy();
     expect(readLocalVehicles()).toEqual([]);
     expect(readLocalParked()).toEqual([]);

@@ -54,9 +54,9 @@ A local archive is compatible when it uses the OpenMapTiles tile schema the bund
 
 ## Offline navigation
 
-OpenMapX can continue a ground route that was planned online. It stores one bounded, schema-versioned snapshot containing route geometry, maneuvers, alternatives, waypoints, options, progress, and intersecting offline package IDs. Route-to-package matching checks complete line segments, including a segment that crosses a package even when neither endpoint lies inside it.
+OpenMapX can continue a ground route that was planned online. It stores one bounded, schema-versioned snapshot containing the starting account ID (or `null` for signed out), route geometry, maneuvers, alternatives, waypoints, options, progress, and intersecting offline package IDs. Route-to-package matching checks complete line segments, including a segment that crosses a package even when neither endpoint lies inside it.
 
-After reload, restoring the route always requires confirmation. Coverage is recomputed from currently ready packages, so an area downloaded after the last route checkpoint is recognized and a deleted area is not reported as present. While offline:
+After reload, wait for the session lookup before offering to resume. Discard a snapshot with a missing or mismatched owner. Restoring the route always requires confirmation. Coverage is recomputed from currently ready packages, so an area downloaded after the last route checkpoint is recognized and a deleted area is not reported as present. While offline:
 
 - existing geometry, maneuvers, progress, voice guidance, and the last known route remain available;
 - reroute, faster-route, incident, traffic-signal, and alert requests are suppressed; and

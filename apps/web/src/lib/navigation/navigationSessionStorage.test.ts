@@ -51,6 +51,7 @@ const route: Route = {
 
 function makeSnapshot(updatedAtMs = 1_000) {
   return createNavigationSessionSnapshot({
+    ownerId: null,
     route,
     routes: [route],
     activeRouteIndex: 0,
