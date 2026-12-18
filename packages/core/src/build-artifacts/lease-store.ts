@@ -715,7 +715,9 @@ export function dataManagerLeaseBackend(
   return {
     hostHoldsTarget(targets) {
       const registered = new Set(registeredTargets());
-      if (targets.some((target) => !registered.has(target))) throw new LeaseRefused();
+      // This hint must not preempt the configuration fence. Leave requests
+      // outside the registered set to normal admission and lease acquisition.
+      if (targets.some((target) => !registered.has(target))) return false;
       return store
         .list()
         .some(

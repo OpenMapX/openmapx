@@ -86,7 +86,8 @@ describe("data-manager's leases on the shared store", () => {
       manager.acquire({ owner: owner("data-manager"), ownerKind: "clean-data", targets: ["osrm"] }),
     ).rejects.toBeInstanceOf(TargetBusyError);
     expect(manager.hostHoldsTarget?.(["osrm"])).toBe(true);
-    expect(() => manager.hostHoldsTarget?.(["unknown"])).toThrow(LeaseRefused);
+    await foreign(owner("host-cli"), "extension.remove", ["unknown"]);
+    expect(manager.hostHoldsTarget?.(["unknown"])).toBe(false);
   });
 
   it("refuses a held target and names the holder, readable or not", async () => {

@@ -20,7 +20,7 @@ afterEach(() => {
 async function hostChange(target: string) {
   const root = mkdtempSync(join(tmpdir(), "omx-scheduled-"));
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
-  mkdirSync(join(root, "data"));
+  mkdirSync(join(root, "data"), { mode: 0o700 });
   control.provisionControlDirectories(root);
   const installation = control.openControlInstallation({
     infraDir: root,
