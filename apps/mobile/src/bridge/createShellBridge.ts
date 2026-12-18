@@ -1,7 +1,7 @@
 import type { WebToNativeMessage } from "@openmapx/core/navigation";
 import { nativeApplicationVersion, nativeBuildVersion } from "expo-application";
 import { Platform } from "react-native";
-import { ChannelRegistry } from "./channel";
+import { ChannelRegistry, replyTo } from "./channel";
 import { NativeBridge, type ShellDescription } from "./nativeBridge";
 import { receiveCarDestinations } from "./receiveCarDestinations";
 
@@ -89,11 +89,7 @@ export function createShellBridge(options: ShellBridgeOptions): ShellBridge {
       if (message.type === "destinations.update") {
         const { preserveSaved, ...payload } = message.payload;
         await receiveCarDestinations(options.webOrigin, payload, preserveSaved);
-        bridge.send(
-          "destinations.updated",
-          {},
-          { forMessageId: message.messageId, channelNonce: message.channelNonce },
-        );
+        bridge.send("destinations.updated", {}, replyTo(message));
         return;
       }
       if (options.dispatch) {
@@ -103,11 +99,7 @@ export function createShellBridge(options: ShellBridgeOptions): ShellBridge {
       // A command from a stale or unexpected page must get an explicit answer.
       // Silently accepting it leaves the caller waiting for a timeout and makes
       // an uncomposed capability look like a broken implementation.
-      bridge.send(
-        "native.error",
-        { code: "unsupported-capability" },
-        { forMessageId: message.messageId, channelNonce: message.channelNonce },
-      );
+      bridge.send("native.error", { code: "unsupported-capability" }, replyTo(message));
     },
     describeShell: () => describeShell(options),
     ...(options.reportInvalidSend ? { reportInvalid: options.reportInvalidSend } : {}),

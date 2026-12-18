@@ -12,6 +12,7 @@ import {
   recordRerouteSuccess,
   type WebToNativeMessage,
 } from "@openmapx/core/navigation";
+import { type ReplyTarget, replyTo } from "../bridge/channel";
 import type { SendOutcome } from "../bridge/nativeBridge";
 import type { ConnectivityState } from "../connectivity/ConnectivityDriver";
 import { type RawLocation, sanitiseFixes } from "../location/sanitiseFixes";
@@ -58,6 +59,7 @@ export interface SendStamp {
   forMessageId?: string;
   /** The document a reply answers; the bridge drops it once that document is gone. */
   channelNonce?: string;
+  channelGeneration?: number;
 }
 
 export interface BridgePort {
@@ -299,7 +301,7 @@ export class NavigationCoordinator {
         context(),
         valid,
       );
-      this.reply(response, base.messageId, base.channelNonce);
+      this.reply(response, base);
       return response;
     });
   }
@@ -320,7 +322,7 @@ export class NavigationCoordinator {
           // Retry only cleanup, never the command or its other effects.
           await this.recoverTerminalAck(response.sessionId).catch(() => undefined);
         }
-        this.reply(response, command.messageId, command.channelNonce);
+        this.reply(response, command);
         return response;
       }
     }
@@ -341,18 +343,19 @@ export class NavigationCoordinator {
         now,
       );
     }
-    if (response) this.reply(response, command.messageId, command.channelNonce);
+    if (response) this.reply(response, command);
     return response;
   }
 
   /**
-   * Answers a command. `channelNonce` names the document that sent it, so an
-   * answer, cached or fresh, that completes after a reload is dropped rather
-   * than delivered to the next page. A command native issued itself is
-   * answered to whichever page is open.
+   * Bind cached and fresh replies to the requesting document. Only commands
+   * issued by native itself are answered to whichever page is open.
    */
-  private reply(response: CommandResponse, forMessageId: string, channelNonce: string): void {
-    const stamp = { forMessageId, ...(channelNonce === NATIVE_CHANNEL ? {} : { channelNonce }) };
+  private reply(response: CommandResponse, command: ReplyTarget): void {
+    const stamp =
+      command.channelNonce === NATIVE_CHANNEL
+        ? { forMessageId: command.messageId }
+        : replyTo(command);
     const outcome = sendResponse(
       (type, payload, options) => this.deps.bridge.send(type, payload, options),
       response,
@@ -914,7 +917,9 @@ export class NavigationCoordinator {
     const { accepted, rejectedCount } = sanitiseFixes(
       batch.locations ?? [],
       now,
-      current.lastAcceptedFix?.timestampMs ?? null,
+      // OS batches can outlive a trip. Recompute the floor on every retry,
+      // including after a route replacement has reset the last fix.
+      Math.max(current.startedAtMs - 1, current.lastAcceptedFix?.timestampMs ?? 0),
     );
     diagnostics.record("location.batch", {
       accepted: accepted.length,

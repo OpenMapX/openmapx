@@ -12,7 +12,7 @@ import {
   type WebToNativeMessage,
 } from "@openmapx/core/navigation";
 import { classifyNavigation } from "../shell/originPolicy";
-import type { ChannelRegistry } from "./channel";
+import { type ChannelRegistry, replyTo } from "./channel";
 import { buildOutboundScript } from "./outboundScript";
 
 /**
@@ -88,6 +88,7 @@ interface OutboundDraft {
   sessionId?: string;
   revision?: number;
   channelNonce?: string;
+  channelGeneration?: number;
 }
 
 interface SendOptions {
@@ -95,15 +96,11 @@ interface SendOptions {
   revision?: number;
   forMessageId?: string;
   /**
-   * The document a reply answers: the `channelNonce` of its command.
-   *
-   * A reply can finish after a reload or navigation (a sign-in in the system
-   * browser, a location prompt), and it belongs to the page that asked, not to
-   * whichever page is loaded by then. With a nonce, a reply whose document is no
-   * longer current is dropped. Without one, the message is addressed to the
-   * current document, which is right only for events native starts itself.
+   * Use replyTo(command) for the nonce and native generation of the document
+   * that asked. Only events initiated by native may target the current page.
    */
   channelNonce?: string;
+  channelGeneration?: number;
 }
 
 export class NativeBridge {
@@ -138,12 +135,13 @@ export class NativeBridge {
     if (!WEB_TO_NATIVE.has(parsed.message.type)) {
       return { status: "rejected", code: "not-a-command" };
     }
-    const command = parsed.message as WebToNativeMessage;
-
-    if (!registry.rememberMessage(channel.nonce, command.messageId)) {
+    if (!registry.rememberMessage(channel.nonce, parsed.message.messageId)) {
       return { status: "rejected", code: "duplicate-message" };
     }
 
+    const message = parsed.message as WebToNativeMessage;
+    if (message.type === "web.hello") registry.beginHandshake();
+    const command = { ...message, channelGeneration: registry.currentGeneration() };
     if (command.type === "web.hello") {
       try {
         if (!(await this.handleHello(command))) {
@@ -178,7 +176,7 @@ export class NativeBridge {
         {
           type: "native.error",
           payload: { code: "internal-error" },
-          channelNonce: command.channelNonce,
+          ...replyTo(command),
         },
         immediate ? { immediate: true, protocolVersion: command.protocolVersion } : {},
         command.messageId,
@@ -200,7 +198,7 @@ export class NativeBridge {
    * own navigation engine alongside a native session.
    */
   private async handleHello(
-    command: Extract<WebToNativeMessage, { type: "web.hello" }>,
+    command: Extract<WebToNativeMessage, { type: "web.hello" }> & { channelGeneration: number },
   ): Promise<boolean> {
     const { registry } = this.deps;
     const channel = registry.current();
@@ -211,7 +209,7 @@ export class NativeBridge {
       { min: MOBILE_PROTOCOL_MIN, max: MOBILE_PROTOCOL_MAX },
     );
     const shell = await this.deps.describeShell();
-    if (!registry.isCurrent(channel.nonce)) return false;
+    if (!registry.isCurrent(channel.nonce, command.channelGeneration)) return false;
     if (selected !== null) {
       registry.completeHandshake(channel.nonce, {
         webBuildId: command.payload.webBuildId,
@@ -258,7 +256,11 @@ export class NativeBridge {
     const { registry } = this.deps;
     const channel = registry.current();
     if (!channel) return "dropped";
-    if (draft.channelNonce !== undefined && draft.channelNonce !== channel.nonce) return "dropped";
+    if (
+      draft.channelNonce !== undefined &&
+      !registry.isCurrent(draft.channelNonce, draft.channelGeneration)
+    )
+      return "dropped";
 
     const handshake = registry.handshake();
     const protocolVersion =
@@ -299,6 +301,9 @@ export class NativeBridge {
         ...(draft.sessionId === undefined ? {} : { sessionId: draft.sessionId }),
         ...(draft.revision === undefined ? {} : { revision: draft.revision }),
         ...(draft.channelNonce === undefined ? {} : { channelNonce: draft.channelNonce }),
+        ...(draft.channelGeneration === undefined
+          ? {}
+          : { channelGeneration: draft.channelGeneration }),
       });
 
     this.deps.inject(buildOutboundScript(validated.data));

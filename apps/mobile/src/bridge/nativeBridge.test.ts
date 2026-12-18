@@ -283,6 +283,23 @@ describe("NativeBridge.receive", () => {
       expect(context.injected).toEqual([]);
     });
 
+    it("ignores an older hello that resolves after another handshake on the same nonce", async () => {
+      let finish!: (value: ShellDescription) => void;
+      const slow = new Promise<ShellDescription>((resolve) => {
+        finish = resolve;
+      });
+      const c = harness({
+        describeShell: jest.fn().mockReturnValueOnce(slow).mockReturnValue(SHELL),
+      });
+      const { nonce } = c.registry.beginDocumentLoad(NOW);
+      const first = c.bridge.receive({ url: WEB_ORIGIN, data: hello(nonce) });
+      await c.bridge.receive({ url: WEB_ORIGIN, data: hello(nonce).replace("hello-1", "hello-2") });
+      finish(SHELL);
+      await expect(first).resolves.toEqual({ status: "rejected", code: "wrong-channel" });
+      expect(c.injected).toHaveLength(1);
+      expect(decodePayload(c.injected[0])).toMatchObject({ payload: { forMessageId: "hello-2" } });
+    });
+
     it("rejects a command sent before the handshake", async () => {
       const { bridge, registry, dispatched } = harness();
       const channel = registry.beginDocumentLoad(NOW);
@@ -739,7 +756,7 @@ describe("intake over the current protocol", () => {
         complete: jest.fn(),
         listen: () => () => undefined,
       } as NativeIntakePort,
-      currentNonce: () => context.registry.current()?.nonce,
+      isCurrent: (nonce, generation) => context.registry.isCurrent(nonce, generation),
       send: (type, payload, options) => context.bridge.send(type, payload, options),
       canApply: async () => true,
       scheme: "openmapx",

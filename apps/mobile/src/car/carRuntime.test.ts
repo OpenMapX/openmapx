@@ -1,6 +1,6 @@
 jest.mock("react-native", () => ({ AppRegistry: { registerHeadlessTask: jest.fn() } }));
 jest.mock("../instances/instances", () => ({
-  navigationConfig: jest.fn(async () => ({
+  selectedConfig: jest.fn(async () => ({
     webOrigin: "https://example.com",
     apiOrigin: "https://example.com",
   })),
@@ -28,7 +28,7 @@ jest.mock("./testDrive", () => ({
 }));
 jest.mock("./nativeCar", () => ({ nativeCar: jest.fn() }));
 
-import { navigationConfig } from "../instances/instances";
+import { selectedConfig } from "../instances/instances";
 import { createInvisibleNavigation } from "../navigation/createForegroundNavigation";
 import { registerForegroundCoordinator } from "../navigation/foregroundCoordinator";
 import type { NavigationCoordinator } from "../navigation/NavigationCoordinator";
@@ -179,7 +179,7 @@ it("reconfigures a connected car and its planner when the phone selects another 
   const task = startCarRuntime();
   await ready;
   const origin = "https://other.example";
-  (navigationConfig as jest.Mock).mockResolvedValueOnce({ webOrigin: origin, apiOrigin: origin });
+  (selectedConfig as jest.Mock).mockResolvedValueOnce({ webOrigin: origin, apiOrigin: origin });
   // The phone's old coordinator is still registered. It cannot drive the new car session.
   (createInvisibleNavigation as jest.Mock).mockResolvedValueOnce({
     coordinator: { instance: origin },

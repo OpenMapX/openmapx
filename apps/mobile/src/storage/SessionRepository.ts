@@ -19,7 +19,6 @@ import {
   INSERT_PROCESSED_COMMAND,
   INSERT_QUARANTINE,
   INSERT_SCHEDULED_ALERT,
-  NAVIGATION_INSTANCE,
   SELECT_ACTIVE,
   SELECT_DIAGNOSTICS,
   SELECT_PROCESSED_COMMAND,
@@ -133,7 +132,7 @@ export class SessionRepository {
 
   /** An empty scoped read does not authorize stopping another server's device work. */
   async ownsDeviceWork(): Promise<boolean> {
-    const row = await this.database.getFirstAsync<{ origin: string }>(NAVIGATION_INSTANCE);
+    const row = await this.database.getFirstAsync<{ origin: string }>(CURRENT_INSTANCE);
     return row?.origin === this.instance;
   }
 

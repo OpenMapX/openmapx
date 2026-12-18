@@ -3,15 +3,16 @@ import type {
   NativeToWebType,
   WebToNativeMessage,
 } from "@openmapx/core/navigation";
+import { replyTo } from "../bridge/channel";
 import { NativeIntakeError, type NativeIntakePort } from "./nativeIntakeModule";
 
 interface Dependencies {
   port: NativeIntakePort;
-  currentNonce(): string | undefined;
+  isCurrent(nonce: string, generation?: number): boolean;
   send<T extends NativeToWebType>(
     type: T,
     payload: NativeToWebPayload<T>,
-    options: { forMessageId: string; channelNonce: string },
+    options: ReturnType<typeof replyTo>,
   ): unknown;
   canApply(): Promise<boolean>;
   scheme: string;
@@ -24,13 +25,11 @@ interface Dependencies {
 export class IntakeController {
   constructor(private readonly deps: Dependencies) {}
   async dispatch(message: WebToNativeMessage): Promise<void> {
-    const current = () => this.deps.currentNonce() === message.channelNonce;
+    const target = replyTo(message);
+    const current = () => this.deps.isCurrent(target.channelNonce, target.channelGeneration);
     if (!current()) return;
     const reply = <T extends NativeToWebType>(type: T, payload: NativeToWebPayload<T>) => {
-      this.deps.send(type, payload, {
-        forMessageId: message.messageId,
-        channelNonce: message.channelNonce,
-      });
+      this.deps.send(type, payload, target);
     };
     try {
       switch (message.type) {

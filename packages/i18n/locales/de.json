@@ -3706,6 +3706,7 @@
     "endTripTitle": "Fahrt beenden und Server wechseln?",
     "endTripDisclosure": "Beim Wechsel werden die Navigation und die Fahrtbenachrichtigungen beendet. Wähle „Abbrechen“, um auf dem aktuellen Server weiterzunavigieren.",
     "endAndSwitch": "Fahrt beenden und wechseln",
+    "cleanupFailed": "Es ist unklar, ob die Standorterfassung und die Fahrtbenachrichtigungen beendet wurden. Bleib auf diesem Server und versuche es erneut.",
     "activeTrip": "Beende die Navigation, bevor du den Server wechselst.",
     "serverStorageError": "Zugriff auf gespeicherte Server fehlgeschlagen. Versuche es erneut.",
     "cancelServer": "Abbrechen",

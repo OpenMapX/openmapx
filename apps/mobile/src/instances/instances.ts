@@ -1,11 +1,11 @@
 import { getRuntimeConfig, type MobileRuntimeConfig } from "../config/runtimeConfig";
+import { navigationExecutor } from "../navigation/serialExecutor";
 import { type Database, getDatabase } from "../storage/database";
 import {
-  CURRENT_INSTANCE,
   HAS_TRIP,
   LIST_INSTANCES,
-  NAVIGATION_INSTANCE,
   SELECT_INSTANCE,
+  STARTUP_INSTANCE,
   USE_INSTANCE,
 } from "../storage/sql";
 
@@ -49,21 +49,22 @@ export function instanceConfig(defaults: MobileRuntimeConfig, origin: string): M
   });
 }
 
-export function selectedConfig(): Promise<MobileRuntimeConfig> {
-  return readConfig(CURRENT_INSTANCE);
-}
-
-/** The car and location task belong to the trip, or to the selection when idle. */
-export function navigationConfig(): Promise<MobileRuntimeConfig> {
-  return readConfig(NAVIGATION_INSTANCE);
-}
-
-async function readConfig(query: string): Promise<MobileRuntimeConfig> {
-  const defaults = getRuntimeConfig();
-  const db = await getDatabase();
-  const selection = await db.getFirstAsync<{ origin: string }>(query);
-  if (!selection) throw new Error("No saved server");
-  return instanceConfig(defaults, selection.origin);
+/** Repair stale selection before any phone, car or headless composition starts. */
+export async function selectedConfig(
+  open = getDatabase,
+  defaults = getRuntimeConfig(),
+): Promise<MobileRuntimeConfig> {
+  return navigationExecutor.run(async () => {
+    const db = await open();
+    const selection = await db.getFirstAsync<{ origin: string; selected: string | null }>(
+      STARTUP_INSTANCE,
+    );
+    if (!selection) throw new Error("No saved server");
+    const config = instanceConfig(defaults, selection.origin);
+    if (selection.selected !== selection.origin)
+      await db.runAsync(SELECT_INSTANCE, [selection.origin]);
+    return config;
+  });
 }
 
 export async function listInstances(db: Database): Promise<Instance[]> {

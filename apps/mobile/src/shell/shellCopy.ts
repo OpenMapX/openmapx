@@ -35,6 +35,7 @@ export type ShellCopyKey =
   | "endTripTitle"
   | "endTripDisclosure"
   | "endAndSwitch"
+  | "cleanupFailed"
   | "activeTrip"
   | "serverStorageError"
   | "cancelServer"

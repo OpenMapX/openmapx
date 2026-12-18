@@ -16,6 +16,7 @@ import {
 } from "../../background/createHeadlessCoordinator";
 import type { AuxiliaryCommandHandler } from "../../bridge/answerCommand";
 import type { ConnectivityDriver, ConnectivityState } from "../../connectivity/ConnectivityDriver";
+import { selectedConfig } from "../../instances/instances";
 import type { RecoveryEvent } from "../../lifecycle/NavigationRecoveryController";
 import { type AppActivity, withBackgroundSafeProfiles } from "../../location/backgroundSafeDriver";
 import type {
@@ -713,17 +714,19 @@ export async function startHeadlessHarness(options: HarnessOptions = {}): Promis
     writable: true,
     value: phone.network.fetch,
   });
-  const coordinator = await getHeadlessCoordinator({
-    config: {
-      webOrigin: options.webOrigin ?? "https://openmapx.com",
-      apiOrigin: options.apiOrigin ?? "https://api.openmapx.test",
-    },
-    device: phoneDevice(phone),
+  // Only the build defaults and SQLite connection are fake. Resolve the
+  // selected server from the persistent file just as the location task does.
+  const config = await selectedConfig(() => phone.storage.open(), {
+    webOrigin: "https://openmapx.com",
+    webHost: "openmapx.com",
+    apiOrigin: "https://api.openmapx.test",
+    release: true,
+    feasibilityMode: false,
+    scheme: "openmapx",
+    appId: "org.openmapx.app",
   });
-  const repository = new SessionRepository(
-    phone.storage.file,
-    options.webOrigin ?? "https://openmapx.com",
-  );
+  const coordinator = await getHeadlessCoordinator({ config, device: phoneDevice(phone) });
+  const repository = new SessionRepository(phone.storage.file, config.webOrigin);
   const settle = async () => {
     await coordinator.settle();
     await coordinator.settleRemoteWork();

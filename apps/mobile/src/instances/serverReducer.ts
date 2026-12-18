@@ -5,6 +5,7 @@ export type ServerError =
   | "updateRequired"
   | "intakeUnavailable"
   | "pendingIntake"
+  | "cleanupFailed"
   | "activeTrip"
   | "serverStorageError";
 export type ServerState =

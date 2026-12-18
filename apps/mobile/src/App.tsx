@@ -22,6 +22,7 @@ import { buildChannelBootstrapScript } from "./bridge/outboundScript";
 import { carInstanceChanged } from "./car/carRuntime";
 import { getRuntimeConfig, type MobileRuntimeConfig } from "./config/runtimeConfig";
 import { useConnectivity } from "./connectivity/useConnectivity";
+import { checkTripCleanup } from "./instances/checkTripCleanup";
 import { instanceConfig, selectedConfig, selectInstance } from "./instances/instances";
 import { ServerPicker } from "./instances/ServerPicker";
 import { useAppVisibility } from "./lifecycle/useAppLifecycle";
@@ -42,6 +43,7 @@ import { INITIAL_SHELL, shellReducer } from "./shell/shellReducer";
 import { useHardwareBack } from "./shell/useHardwareBack";
 import { useShellRuntime } from "./shell/useShellRuntime";
 import { getDatabase } from "./storage/database";
+import { HAS_TRIP } from "./storage/sql";
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
@@ -103,9 +105,12 @@ function ProductShell({
       // A new phone/car start or incoming share can arrive during confirmation.
       // Recheck before committing. Never stop a successor on the old consent.
       return await executor.run(async () => {
+        const db = await getDatabase();
+        if (await db.getFirstAsync(HAS_TRIP)) return "activeTrip" as const;
+        if (!(await checkTripCleanup(!session).catch(() => false))) return "cleanupFailed" as const;
         const blocked = await checkInbox();
         if (blocked) return blocked;
-        const result = await selectInstance(await getDatabase(), origin, Date.now());
+        const result = await selectInstance(db, origin, Date.now());
         if (result === "selected") {
           committed = true;
           shell.registry.invalidate();

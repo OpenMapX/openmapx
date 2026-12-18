@@ -1,4 +1,4 @@
-import { navigationConfig } from "../instances/instances";
+import { selectedConfig } from "../instances/instances";
 import {
   createInvisibleNavigation,
   type ForegroundDevice,
@@ -41,7 +41,7 @@ export interface HeadlessOverrides {
 export async function getHeadlessCoordinator(
   overrides: HeadlessOverrides = {},
 ): Promise<NavigationCoordinator> {
-  const config = overrides.config ?? (await navigationConfig());
+  const config = overrides.config ?? (await selectedConfig());
   if (headless && owner !== config.webOrigin) releaseHeadlessComposition();
   if (!headless) {
     owner = config.webOrigin;

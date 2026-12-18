@@ -1,6 +1,6 @@
 import { AppRegistry } from "react-native";
 import { forgetCarDestinations, readCarDestinations } from "../bridge/receiveCarDestinations";
-import { navigationConfig } from "../instances/instances";
+import { selectedConfig } from "../instances/instances";
 import { getSharedCoordinatorCore } from "../navigation/createCoordinator";
 import {
   createInvisibleNavigation,
@@ -54,7 +54,7 @@ export async function startCarRuntime(): Promise<void> {
 async function runCarRuntime(current: number): Promise<void> {
   const native = nativeCar();
   if (!native) return;
-  const config = await navigationConfig();
+  const config = await selectedConfig();
   const { repository } = await getSharedCoordinatorCore(config.webOrigin);
   if (!(await native.isConnected()) || generation !== current) return;
   const preferences = readCarDestinations(config.webOrigin);

@@ -217,11 +217,13 @@ export const BIND_TERMINAL_ACK = `
   INSERT INTO terminal_ack SELECT origin, unbound_terminal_ack.*
     FROM instances CROSS JOIN unbound_terminal_ack WHERE (SELECT COUNT(*) FROM instances) = 1;
   DROP TABLE unbound_terminal_ack;
+  DELETE FROM processed_commands WHERE (SELECT COUNT(*) FROM instances) <> 1
+    AND CASE WHEN json_valid(response_json) THEN json_extract(response_json, '$.type') = 'session.stopped' ELSE 1 END;
 `;
 
-// Background work follows the single trip even if the selection is stale.
-// An invalid or unknown trip origin must never fall back to another server.
-export const NAVIGATION_INSTANCE = `SELECT origin FROM instances WHERE origin = CASE
+// Do not silently fall back to another server for an unknown trip owner.
+export const STARTUP_INSTANCE = `SELECT origin, (SELECT origin FROM selected_instance) AS selected
+  FROM instances WHERE origin = CASE
   WHEN EXISTS (SELECT 1 FROM active_navigation) THEN (SELECT instance FROM active_navigation)
   ELSE (SELECT origin FROM selected_instance) END`;
 export const HAS_FOREIGN_TRIP = "SELECT 1 FROM active_navigation WHERE instance IS NOT ?";

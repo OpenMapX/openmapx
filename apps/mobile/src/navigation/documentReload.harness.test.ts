@@ -10,7 +10,9 @@ import { SessionRepository } from "../storage/SessionRepository";
 import {
   type ForegroundHarness,
   groundStartPackage,
+  rawFix,
   startForegroundHarness,
+  straightRoutePoint,
 } from "./testing/foregroundHarness";
 
 /**
@@ -276,6 +278,28 @@ describe("a reload while a location fix is pending", () => {
       }),
     ]);
   });
+});
+
+it("rejects a buffered fix from the previous server before this trip's first fix", async () => {
+  const a = await composeBehindBridge();
+  await a.load();
+  const trip = await harness.start(groundStartPackage());
+  const { phone } = harness;
+  const old = rawFix(phone.clock, [13.4, 52.5]);
+  await harness.navigation.coordinator.stopNatively(trip.sessionId);
+  harness.navigation.dispose();
+  phone.clock.advance(1000);
+  const other = "https://second.test";
+  await selectInstance(phone.storage.file, other, phone.clock.now());
+  const b = await composeBehindBridge(undefined, other, phone);
+  const nonce = await b.load();
+  await harness.start(groundStartPackage());
+  await harness.deliver([old]);
+  expect((await harness.session())?.lastAcceptedFix).toBeFalsy();
+  await b.post(nonce, "snapshot.request", "snapshot-1", {});
+  expect(JSON.stringify(b.receivedBy(nonce))).not.toContain("[13.4,52.5]");
+  await harness.deliver([rawFix(phone.clock, straightRoutePoint(1))]);
+  expect((await harness.session())?.lastAcceptedFix?.timestampMs).toBe(phone.clock.now());
 });
 
 describe("a remembered answer", () => {

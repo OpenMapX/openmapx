@@ -12,7 +12,6 @@ import {
   hostConflict,
   instanceConfig,
   listInstances,
-  navigationConfig,
   normalizeOrigin,
   selectedConfig,
   selectInstance,
@@ -78,7 +77,7 @@ it("requires a successful current probe before showing confirmation", () => {
   expect(serverReducer(serverReducer(checking, { type: "back" }), done)).toEqual({ step: "list" });
 });
 
-it("resolves the trip owner for background and car work even if selection differs", async () => {
+it("repairs selection on startup and keeps the trip owner selected when guidance ends", async () => {
   const db = openTestDatabase();
   const other = "https://other.example";
   jest.spyOn(runtime, "getRuntimeConfig").mockReturnValue(defaults);
@@ -88,12 +87,12 @@ it("resolves the trip owner for background and car work even if selection differ
     await selectInstance(db, other, 200);
     await db.runAsync(UPSERT_ACTIVE, ["s", 1, "ground", "active", 1, 1, 1000, "{}", other]);
     await db.runAsync(SELECT_INSTANCE, [origin]);
-    expect(await selectedConfig()).toBe(defaults);
-    expect(await navigationConfig()).toMatchObject({ webOrigin: other, apiOrigin: other });
+    expect(await selectedConfig()).toMatchObject({ webOrigin: other, apiOrigin: other });
+    expect(await db.getFirstAsync(CURRENT_INSTANCE)).toEqual({ origin: other });
     await db.execAsync("UPDATE active_navigation SET instance = 'https://unknown.example'");
-    await expect(navigationConfig()).rejects.toThrow("No saved server");
+    await expect(selectedConfig()).rejects.toThrow("No saved server");
     await db.execAsync("DELETE FROM active_navigation");
-    expect(await navigationConfig()).toBe(defaults);
+    expect((await selectedConfig()).webOrigin).toBe(other);
   } finally {
     jest.restoreAllMocks();
     await db.closeAsync();

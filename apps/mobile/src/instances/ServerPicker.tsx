@@ -31,6 +31,7 @@ interface Props {
     | "selected"
     | "intakeUnavailable"
     | "pendingIntake"
+    | "cleanupFailed"
     | "activeTrip"
     | "hostConflict"
   >;

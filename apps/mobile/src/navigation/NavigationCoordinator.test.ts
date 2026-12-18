@@ -675,15 +675,27 @@ describe("NavigationCoordinator serialization", () => {
 
   it("keeps revisions monotonic when a command and a batch race", async () => {
     const context = await harness();
-    const { sessionId } = await running(context);
+    await running(context);
 
     await Promise.all([
-      context.coordinator.handleLocationBatch({ locations: [fix(NOW - 2_000)] }),
+      context.coordinator.handleLocationBatch({ locations: [fix(NOW)] }),
       context.coordinator.dispatch(cmd("session.replace", { startPackage: START_PACKAGE })),
-      context.coordinator.handleLocationBatch({ locations: [fix(NOW - 1_000)] }),
+      context.coordinator.handleLocationBatch({ locations: [fix(NOW + 1_000)] }),
     ]);
 
     expect((await context.repository.loadActive(NOW))?.revision).toBe(5);
+    await context.close();
+  });
+
+  it("keeps the session start cutoff after a route replacement", async () => {
+    const context = await harness();
+    await running(context);
+    const replaced = await context.coordinator.dispatch(
+      cmd("session.replace", { startPackage: START_PACKAGE }),
+    );
+    expect(replaced?.type).toBe("session.replaced");
+    await context.coordinator.handleLocationBatch({ locations: [fix(NOW - 1)] });
+    expect((await context.repository.loadActive(NOW))?.lastAcceptedFix).toBeFalsy();
     await context.close();
   });
 

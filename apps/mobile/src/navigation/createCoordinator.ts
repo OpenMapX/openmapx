@@ -11,7 +11,7 @@ import {
   type PermissionPort,
 } from "./NavigationCoordinator";
 import { type AnyNavigationProcessor, ProcessorRegistry } from "./processor";
-import { SerialExecutor } from "./serialExecutor";
+import { navigationExecutor, type SerialExecutor } from "./serialExecutor";
 import { TransitNavigationProcessor } from "./transit/TransitNavigationProcessor";
 
 /**
@@ -77,7 +77,7 @@ export async function getSharedCoordinatorCore(
       const factory = PROCESSOR_FACTORIES[mode];
       if (factory) processors.register(factory());
     }
-    return { database, repository, processors, executor: new SerialExecutor() };
+    return { database, repository, processors, executor: navigationExecutor };
   })().catch((error) => {
     sharedCore = null;
     throw error;

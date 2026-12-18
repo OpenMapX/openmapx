@@ -3706,6 +3706,7 @@
     "endTripTitle": "End your trip and switch servers?",
     "endTripDisclosure": "Switching stops guidance and cancels trip alerts. Cancel to keep navigating on the current server.",
     "endAndSwitch": "End trip and switch",
+    "cleanupFailed": "Could not confirm that location tracking and trip alerts stopped. Stay on this server and try again.",
     "activeTrip": "End your trip before switching servers.",
     "serverStorageError": "Could not access saved servers. Try again.",
     "cancelServer": "Cancel",

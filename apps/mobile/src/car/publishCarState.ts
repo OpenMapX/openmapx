@@ -53,6 +53,7 @@ async function publish(
     const ack = previous ? await repository.readTerminalAck(previous.id) : null;
     await native.publish(
       JSON.stringify({
+        origin: repository.instance,
         projection: null,
         message: previous
           ? {
@@ -101,6 +102,7 @@ async function publish(
   };
   await native.publish(
     JSON.stringify({
+      origin: repository.instance,
       projection: buildCarTripProjection(
         {
           ...snapshot,

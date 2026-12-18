@@ -47,6 +47,18 @@ object CarState {
     origin = next
   }
 
+  fun publish(value: JSONObject) {
+    // Drop a queued snapshot or stop after the renderer changes servers.
+    if (value.optString("origin") != origin) return
+    projection = CarProjection.parse(value.optJSONObject("projection"))
+    snapshot = value.optJSONObject("message")
+    projection?.let {
+      locale = it.optString("locale", locale)
+      units = it.optString("units", units)
+    }
+    changed()
+  }
+
   fun command(command: String) {
     if (pending.add(command)) listener?.invoke(command)
   }

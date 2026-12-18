@@ -1,18 +1,18 @@
-import { navigationConfig } from "../instances/instances";
+import { selectedConfig } from "../instances/instances";
 import { createInvisibleNavigation } from "../navigation/createForegroundNavigation";
 import { getHeadlessCoordinator, releaseHeadlessComposition } from "./createHeadlessCoordinator";
 
-jest.mock("../instances/instances", () => ({ navigationConfig: jest.fn() }));
+jest.mock("../instances/instances", () => ({ selectedConfig: jest.fn() }));
 jest.mock("../navigation/createForegroundNavigation", () => ({
   createInvisibleNavigation: jest.fn(),
 }));
 
 it("waits for the saved origin on a cold background launch and never guesses after a read failure", async () => {
-  (navigationConfig as jest.Mock).mockRejectedValueOnce(new Error("locked"));
+  (selectedConfig as jest.Mock).mockRejectedValueOnce(new Error("locked"));
   await expect(getHeadlessCoordinator()).rejects.toThrow("locked");
   expect(createInvisibleNavigation).not.toHaveBeenCalled();
   const origin = "https://other.example";
-  (navigationConfig as jest.Mock).mockResolvedValueOnce({ webOrigin: origin, apiOrigin: origin });
+  (selectedConfig as jest.Mock).mockResolvedValueOnce({ webOrigin: origin, apiOrigin: origin });
   (createInvisibleNavigation as jest.Mock).mockResolvedValueOnce({
     coordinator: {},
     dispose: jest.fn(),
@@ -20,7 +20,7 @@ it("waits for the saved origin on a cold background launch and never guesses aft
   try {
     const first = await getHeadlessCoordinator();
     const next = "https://next.example";
-    (navigationConfig as jest.Mock).mockResolvedValueOnce({ webOrigin: next, apiOrigin: next });
+    (selectedConfig as jest.Mock).mockResolvedValueOnce({ webOrigin: next, apiOrigin: next });
     (createInvisibleNavigation as jest.Mock).mockResolvedValueOnce({
       coordinator: {},
       dispose: jest.fn(),

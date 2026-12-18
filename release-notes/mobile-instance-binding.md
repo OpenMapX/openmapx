@@ -12,4 +12,4 @@ People using the installed iOS or Android app with multiple servers.
 
 ## Required action
 
-The local database upgrades automatically. If several servers are already saved, the app discards old stop acknowledgements whose server cannot be determined. On added servers, sign in with email, password and TOTP in the web view.
+The local database upgrades automatically. If several servers are already saved, the app discards old stop acknowledgements and cached stop replies whose server cannot be determined. On added servers, sign in with email, password and TOTP in the web view.

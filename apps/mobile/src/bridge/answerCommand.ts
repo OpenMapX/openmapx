@@ -4,6 +4,7 @@ import {
   type CommandResponse,
   sendResponse,
 } from "../navigation/NavigationCoordinator";
+import { replyTo } from "./channel";
 
 /**
  * The page's one-shot requests: a location fix, opening OS settings and a
@@ -40,7 +41,7 @@ export async function answerCommand(
   const response = await handle(message);
   // A sign-in or a location prompt can outlast the document that asked, so the
   // reply is addressed to that document and dropped if it is gone.
-  const stamp = { forMessageId: message.messageId, channelNonce: message.channelNonce };
+  const stamp = replyTo(message);
   if (!response) {
     send("native.error", { code: "unsupported-capability" }, stamp);
     return;

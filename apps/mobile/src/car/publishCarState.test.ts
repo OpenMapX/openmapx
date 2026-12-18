@@ -25,11 +25,13 @@ it("publishes without a phone, drops stale revisions, coalesces and clears on te
     units: "metric",
   };
   const repository = {
+    instance: "https://a.example",
     ownsDeviceWork: async () => true,
     loadActive: async () => session,
     readTerminalAck: async () => ({ finalRevision: 4, finalStatus: "arrived" }),
   } as unknown as SessionRepository;
   await publishCarState(repository, 1000, true);
+  expect(published(0).origin).toBe(repository.instance);
   expect(published(0).message.payload.snapshot.revision).toBe(3);
   session = { ...session, revision: 2 };
   await publishCarState(repository, 1100, true);
@@ -43,6 +45,7 @@ it("publishes without a phone, drops stale revisions, coalesces and clears on te
   session = null;
   await publishCarState(repository, 3000, true);
   expect(published(2)).toMatchObject({
+    origin: repository.instance,
     projection: null,
     message: { type: "session.stopped", payload: { finalStatus: "arrived", revision: 4 } },
   });

@@ -198,9 +198,13 @@ it("rolls back v3 on failure and discards acknowledgements with ambiguous owners
       expect.objectContaining({ session_id: "past" }),
     ]);
     await db.execAsync(`DROP TRIGGER fail_v3;
-      INSERT INTO instances VALUES ('https://second.example','second.example',16,16);`);
+      INSERT INTO instances VALUES ('https://second.example','second.example',16,16);
+      INSERT INTO processed_commands VALUES ('https://second.example','stop','past','{"type":"session.stopped"}',10,20);`);
     expect(await migrateSessionSchema(db, 17)).toEqual([3]);
     expect(await db.getAllAsync("SELECT * FROM terminal_ack")).toEqual([]);
+    expect(await db.getAllAsync("SELECT message_id FROM processed_commands")).toEqual([
+      { message_id: "m" },
+    ]);
   } finally {
     await db.closeAsync();
   }

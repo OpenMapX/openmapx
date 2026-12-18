@@ -2,6 +2,7 @@ import type { GroundMobileSession } from "@openmapx/core/navigation";
 import { buildDiagnosticExport } from "../diagnostics/exportDiagnostics";
 import { selectInstance } from "../instances/instances";
 import { SessionRepository } from "../storage/SessionRepository";
+import { CURRENT_INSTANCE, SELECT_INSTANCE } from "../storage/sql";
 import { nth } from "../testing/nth";
 import {
   createFakePhone,
@@ -106,8 +107,10 @@ describe("a process the system started for a location batch", () => {
     });
     await foreground.start(groundStartPackage());
     await driveStraightRoute(foreground, 0, 10);
-
+    await device.storage.file.runAsync(SELECT_INSTANCE, ["https://openmapx.com"]);
+    device.network.requests.length = 0;
     headless = await foreground.relaunchHeadless();
+    expect(await device.storage.file.getFirstAsync(CURRENT_INSTANCE)).toEqual({ origin });
     const { phone } = headless;
     phone.clock.timersPaused = os === "android";
     phone.network.respond = async (url) =>

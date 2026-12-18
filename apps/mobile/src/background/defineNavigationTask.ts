@@ -2,7 +2,7 @@ import type { LocationObject } from "expo-location";
 import * as TaskManager from "expo-task-manager";
 import { carCoordinator } from "../car/carRuntime";
 import { getRuntimeConfig } from "../config/runtimeConfig";
-import { navigationConfig } from "../instances/instances";
+import { selectedConfig } from "../instances/instances";
 import { foregroundCoordinator } from "../navigation/foregroundCoordinator";
 import { settleSurfaces } from "../navigation/surfaces/createSurfacePort";
 import { getHeadlessCoordinator } from "./createHeadlessCoordinator";
@@ -48,7 +48,7 @@ TaskManager.defineTask<LocationTaskPayload>(NAVIGATION_LOCATION_TASK, async ({ d
       return;
     }
 
-    const config = await navigationConfig();
+    const config = await selectedConfig();
     const coordinator =
       foregroundCoordinator(config.webOrigin) ??
       (await carCoordinator(config.webOrigin)) ??

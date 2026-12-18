@@ -6,12 +6,11 @@ import { encodeBase64Url } from "./base64";
  * `onMessage` tells the shell that *something* in the WebView called
  * `postMessage`; it does not say which document, which frame, or whether the
  * page has reloaded since the last command. The channel supplies what the
- * transport cannot: a nonce minted for exactly one top-level document load, and
- * the handshake and dedupe state scoped to that same load.
+ * transport cannot: a bootstrap nonce and a native generation, with handshake
+ * and dedupe state scoped to the current document.
  *
- * A reload therefore mints a new nonce and drops everything the previous
- * document accumulated, so a message captured from the old document — or
- * replayed by a frame that outlived it — no longer matches.
+ * A reload normally gets a new nonce. A replacement before load-end can
+ * reuse it, so native also tracks the generation that received each command.
  */
 
 /** 256 bits, so a nonce cannot be guessed within the lifetime of a page load. */
@@ -77,6 +76,18 @@ export function createBridgeChannel(
  */
 export class ChannelRegistry {
   private channel: BridgeChannel | null = null;
+  private generation = 0;
+
+  // A second document can receive the same bootstrap nonce before load-end.
+  // This native-only counter also separates overlapping hello requests.
+  currentGeneration(): number {
+    return this.generation;
+  }
+
+  beginHandshake(): void {
+    this.generation++;
+    if (this.channel) this.channel.handshake = null;
+  }
 
   constructor(private readonly random: RandomSource = defaultRandomSource) {}
 
@@ -102,6 +113,7 @@ export class ChannelRegistry {
    * history changes, so a same-origin `pushState` keeps its channel.
    */
   adoptDocument(nonce: string, nowMs: number): BridgeChannel {
+    this.generation++;
     this.channel = { nonce, createdAtMs: nowMs, handshake: null, seenMessageIds: new Set() };
     return this.channel;
   }
@@ -116,8 +128,8 @@ export class ChannelRegistry {
     this.channel = null;
   }
 
-  isCurrent(nonce: string): boolean {
-    return this.channel !== null && this.channel.nonce === nonce;
+  isCurrent(nonce: string, generation = this.generation): boolean {
+    return this.channel !== null && this.channel.nonce === nonce && this.generation === generation;
   }
 
   handshake(): ChannelHandshake | null {
@@ -150,4 +162,19 @@ export class ChannelRegistry {
     seen.add(messageId);
     return true;
   }
+}
+
+/** Captured by native after validating the wire message. Never read from the page. */
+export interface ReplyTarget {
+  messageId: string;
+  channelNonce: string;
+  channelGeneration?: number;
+}
+
+export function replyTo({ messageId, channelNonce, channelGeneration }: ReplyTarget) {
+  return {
+    forMessageId: messageId,
+    channelNonce,
+    ...(channelGeneration === undefined ? {} : { channelGeneration }),
+  };
 }

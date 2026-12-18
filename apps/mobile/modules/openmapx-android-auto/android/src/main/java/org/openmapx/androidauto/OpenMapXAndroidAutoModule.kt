@@ -70,14 +70,7 @@ class OpenMapXAndroidAutoModule : Module() {
       .runOnQueue(Queues.MAIN)
     AsyncFunction("publish") { json: String ->
         require(json.toByteArray().size <= 8 * 1024 * 1024)
-        val value = JSONObject(json)
-        CarState.projection = CarProjection.parse(value.optJSONObject("projection"))
-        CarState.snapshot = value.optJSONObject("message")
-        CarState.projection?.let {
-          CarState.locale = it.optString("locale", CarState.locale)
-          CarState.units = it.optString("units", CarState.units)
-        }
-        CarState.changed()
+        CarState.publish(JSONObject(json))
       }
       .runOnQueue(Queues.MAIN)
     AsyncFunction("preview") { json: String ->
