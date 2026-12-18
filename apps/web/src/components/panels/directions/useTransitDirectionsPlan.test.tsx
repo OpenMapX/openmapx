@@ -381,8 +381,11 @@ describe("transit planning controller", () => {
     },
   );
   it("owns next/previous page actions, publication, attribution and endpoint reset", () => {
+    const first = { fetchedAt: "2026-10-22T11:00:00Z", hasRealtimeData: false, isStale: false };
+    const next = { ...first, fetchedAt: "2026-10-22T11:05:00Z" };
     const credited = { ...a, contributors: [{ sourceId: "supplier", name: "Synthetic supplier" }] };
     mocks.plan.mockReturnValue({
+      freshness: first,
       data: response([credited], { nextPageToken: "next", previousPageToken: "previous" }),
       isLoading: false,
       isError: false,
@@ -395,6 +398,7 @@ describe("transit planning controller", () => {
     act(() => view.result.current.paging.loadNext());
     expect(lastPlan().pageToken).toBe("next");
     mocks.plan.mockReturnValue({
+      freshness: next,
       data: response([a, b], { previousPageToken: "back" }),
       isLoading: false,
       isError: false,
@@ -402,6 +406,8 @@ describe("transit planning controller", () => {
     view.rerender(snapshot());
     expect(view.result.current.itineraries).toEqual([credited, b]);
     expect(view.result.current.itineraries[0]).toBe(credited);
+    expect(view.result.current.freshnessByItinerary.get(credited)).toEqual(first);
+    expect(view.result.current.freshnessByItinerary.get(b)).toEqual(next);
     act(() => view.result.current.paging.loadPrevious());
     expect(lastPlan().pageToken).toBe("back");
     mocks.plan.mockReturnValue({ data: undefined, isLoading: true, isError: false });

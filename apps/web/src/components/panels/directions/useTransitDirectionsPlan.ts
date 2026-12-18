@@ -12,6 +12,7 @@ import {
   useTransitPlan,
 } from "@openmapx/core";
 import { contributorsForRecords } from "@openmapx/mobility-core/contributors";
+import type { Freshness } from "@openmapx/mobility-core/freshness";
 import type { TripItinerary } from "@openmapx/mobility-core/transit";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -184,7 +185,10 @@ export function useTransitDirectionsPlan(snapshot: TransitDirectionsSnapshot) {
     ...planArgs,
     pageToken: transitPageToken,
   });
-  const { data: transitPlanData } = transitPlanQuery;
+  const { data: transitPlanData, freshness } = transitPlanQuery;
+  // Earlier and later pages share a list. Retain the envelope that supplied
+  // each record without passing UI metadata into navigation or saved trips.
+  const [freshnessByItinerary] = useState(() => new WeakMap<TripItinerary, Freshness>());
   const attributions = contributorsForRecords(itineraries);
   const queryOwner = useRef(pagingIdentity);
   queryOwner.current = pagingIdentity;
@@ -234,6 +238,9 @@ export function useTransitDirectionsPlan(snapshot: TransitDirectionsSnapshot) {
     const active = store.transitItineraries[store.activeItineraryIndex];
     const sameSearch = publishedOwner.current === pagingIdentity;
     publishedOwner.current = pagingIdentity;
+    if (freshness) {
+      for (const item of transitPlanData.itineraries) freshnessByItinerary.set(item, freshness);
+    }
     const items = mergeTransitItineraryPage({
       existing: transitPageToken ? store.transitItineraries : [],
       incoming: transitPlanData.itineraries,
@@ -290,6 +297,8 @@ export function useTransitDirectionsPlan(snapshot: TransitDirectionsSnapshot) {
     planningActive,
     reference,
     transitPlanData,
+    freshness,
+    freshnessByItinerary,
     pending,
     rawKey,
     currentKey,
@@ -311,6 +320,7 @@ export function useTransitDirectionsPlan(snapshot: TransitDirectionsSnapshot) {
     selectionToOpen,
     chainQuery: transitChainQuery,
     itineraries,
+    freshnessByItinerary,
     replanOptions: request.replanOptions,
     attributions,
     paging: {

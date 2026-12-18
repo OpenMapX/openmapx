@@ -1074,6 +1074,8 @@
     "kilometres": "Kilometres",
     "miles": "Miles",
     "transfers": "{count} transfer{count, plural, one {} other {s}}",
+    "timetableAsOf": "Timetable data from {when}",
+    "timetableFetched": "Timetable retrieved {when}",
     "walkDistance": "{distance} walk",
     "walkDuration": "Walk {duration}",
     "bikeDuration": "Bike {duration}",
