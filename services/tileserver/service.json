@@ -29,8 +29,13 @@
   "buildImages": {
     "planetiler": {
       "image": "ghcr.io/onthegomap/planetiler",
-      "tag": "0.10.2",
-      "digest": "sha256:cf32202dbc001a9ab4bc11534b642b13de3798179817da8558e567a3d13dd403"
+      "tag": "0.11.2",
+      "digest": "sha256:8700aa6806247a3272fca820f99559ff3ec8b313bb54192edad9565c9880b3cc"
+    },
+    "planetiler-rust": {
+      "image": "ghcr.io/iandees/planetiler-rust",
+      "tag": "edge",
+      "digest": "sha256:d3905087ead804ecfd5256488211b6d1db7da52f338b9d91c5107c2adfe24487"
     }
   },
   "provides": ["tile-server"],

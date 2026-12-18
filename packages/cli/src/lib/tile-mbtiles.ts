@@ -6,13 +6,14 @@ import { withStagedBuildDir } from "./build-staging";
 import { cliProcessOptions } from "./execution-deadline";
 import { ensureBuildImages } from "./image-acquisition";
 import { resolveOsmPbf } from "./osm-pbf";
+import { log } from "./output";
 import { repoPaths, resolveInvocationPath } from "./paths";
 import { STREET_DETAIL_SCHEMA } from "./street-detail-schema";
 
 export const TILE_MBTILES_DIR = "tile-mbtiles";
 export const TILE_MBTILES_FILENAME = "tiles.mbtiles";
 export const STREET_DETAIL_MBTILES_FILENAME = "street_detail.mbtiles";
-/** `hosted` builds only street detail, for installs that keep a hosted basemap. */
+/** Only build mode generates a basemap. */
 export const TILESERVER_BASEMAP_ENV = "TILESERVER_BASEMAP";
 const STREET_DETAIL_SCHEMA_FILENAME = "street-detail.yml";
 const STREET_DETAIL_TMP_DIR = "tmp-street-detail";
@@ -29,10 +30,12 @@ export type CommandRunner = (
   opts: { cwd?: string; stdio?: "inherit" | "pipe" },
 ) => Promise<void>;
 
+type Engine = "java" | "rust";
+
 export interface BuildTileMbtilesOptions {
   rootDir?: string;
   region?: string;
-  image: string;
+  images: Record<Engine, string>;
   javaToolOptions?: string;
   /** Host dir for Planetiler's source downloads and temp files. */
   workDir?: string;
@@ -45,7 +48,7 @@ export interface BuildTileMbtilesResult {
   /** Absolute paths of the archives the build produced. */
   files: string[];
   image: string;
-  javaToolOptions: string;
+  javaToolOptions: string | undefined;
   workDir: string;
 }
 
@@ -91,62 +94,34 @@ function dockerUserArgs(): string[] {
   return ["--user", `${process.getuid()}:${process.getgid()}`];
 }
 
-function dockerPlanetilerArgs(opts: {
-  osmDir: string;
-  outputDir: string;
-  workDir: string;
-  image: string;
-  pbfName: string;
-  javaToolOptions: string;
-  planet: boolean;
-}): string[] {
-  return [
-    "run",
-    coreServices.NO_PULL_FLAG,
-    "--rm",
-    "--name",
-    "openmapx-build-tileserver",
-    ...dockerUserArgs(),
-    "-e",
-    `JAVA_TOOL_OPTIONS=${opts.javaToolOptions}`,
-    "-v",
-    `${opts.osmDir}:/osm:ro`,
-    "-v",
-    `${opts.outputDir}:/output`,
-    "-v",
-    `${opts.workDir}:/work`,
-    opts.image,
-    "--download",
-    "--download-dir=/work/sources",
-    "--tmpdir=/work/tmp",
-    `--osm-path=/osm/${opts.pbfName}`,
-    `--output=/output/${TILE_MBTILES_FILENAME}`,
-    // `array` sizes the node map by the highest OSM node id, which only pays
-    // off for the planet; extracts use Planetiler's default `sparsearray`.
-    ...(opts.planet ? ["--nodemap-type=array"] : []),
-    "--force",
-  ];
+function planetilerEngine(buildBasemap: boolean, planet: boolean): Engine {
+  const value = process.env.PLANETILER_ENGINE?.trim().toLowerCase();
+  if (!value || value === "auto") return buildBasemap || planet ? "java" : "rust";
+  if (value === "java" || value === "rust") return value;
+  throw new Error('PLANETILER_ENGINE must be "auto", "java" or "rust"');
 }
 
-/** The second Planetiler run: the `street_detail` custom-map schema, no downloads. */
-export function streetDetailDockerArgs(opts: {
-  osmDir: string;
-  outputDir: string;
-  workDir: string;
-  image: string;
-  pbfName: string;
-  javaToolOptions: string;
-  planet: boolean;
-}): string[] {
+function dockerPlanetilerArgs(
+  opts: {
+    osmDir: string;
+    outputDir: string;
+    workDir: string;
+    image: string;
+    pbfName: string;
+    javaToolOptions: string | undefined;
+    planet: boolean;
+  },
+  file: string,
+): string[] {
+  const base = file === TILE_MBTILES_FILENAME;
   return [
     "run",
     coreServices.NO_PULL_FLAG,
     "--rm",
     "--name",
-    "openmapx-build-street-detail",
+    base ? "openmapx-build-tileserver" : "openmapx-build-street-detail",
     ...dockerUserArgs(),
-    "-e",
-    `JAVA_TOOL_OPTIONS=${opts.javaToolOptions}`,
+    ...(opts.javaToolOptions ? ["-e", `JAVA_TOOL_OPTIONS=${opts.javaToolOptions}`] : []),
     "-v",
     `${opts.osmDir}:/osm:ro`,
     "-v",
@@ -154,11 +129,13 @@ export function streetDetailDockerArgs(opts: {
     "-v",
     `${opts.workDir}:/work`,
     opts.image,
-    "generate-custom",
-    `--schema=/work/${STREET_DETAIL_SCHEMA_FILENAME}`,
+    ...(base
+      ? ["--download", "--transliterate=true", "--download-dir=/work/sources"]
+      : ["generate-custom", `--schema=/work/${STREET_DETAIL_SCHEMA_FILENAME}`]),
     `--osm-path=/osm/${opts.pbfName}`,
-    `--output=/output/${STREET_DETAIL_MBTILES_FILENAME}`,
-    `--tmpdir=/work/${STREET_DETAIL_TMP_DIR}`,
+    `--output=/output/${file}`,
+    `--tmpdir=/work/${base ? "tmp" : STREET_DETAIL_TMP_DIR}`,
+    // The array node map sizes by highest OSM node id and only pays off for the planet.
     ...(opts.planet ? ["--nodemap-type=array"] : []),
     "--force",
   ];
@@ -175,16 +152,23 @@ export async function buildTileMbtiles(
   if (basemap === "openfreemap" && existsSync(join(outputDir, TILE_MBTILES_FILENAME)))
     throw Error("Archive or remove the regional basemap before building street detail");
   const sourcePbf = resolveOsmPbf(dataDir, opts.region, "TileServer MBTiles");
+  const planet = isPlanet(sourcePbf);
+  const engine = planetilerEngine(basemap === "build", planet);
+  const image = opts.images[engine];
   const javaToolOptions =
-    opts.javaToolOptions ||
-    process.env[PLANETILER_JAVA_TOOL_OPTIONS_ENV]?.trim() ||
-    defaultPlanetilerJavaToolOptions(sourcePbf);
+    engine === "java"
+      ? opts.javaToolOptions ||
+        process.env[PLANETILER_JAVA_TOOL_OPTIONS_ENV]?.trim() ||
+        defaultPlanetilerJavaToolOptions(sourcePbf)
+      : undefined;
   const workDirEnv = process.env[PLANETILER_WORK_DIR_ENV]?.trim();
   const workDir = resolve(
     opts.workDir ||
       (workDirEnv ? resolveInvocationPath(workDirEnv) : join(dataDir, PLANETILER_WORK_DIR)),
   );
   const runner = opts.runner ?? defaultRunner;
+  log.info(`Building TileServer MBTiles with ${engine} (${image})`);
+  log.dim(`Planetiler work dir ${workDir}`);
   // Sources are reused across builds; temp files from a killed run are not.
   rmSync(join(workDir, "tmp"), { recursive: true, force: true });
   rmSync(join(workDir, STREET_DETAIL_TMP_DIR), { recursive: true, force: true });
@@ -196,7 +180,7 @@ export async function buildTileMbtiles(
     STREET_DETAIL_MBTILES_FILENAME,
   ];
   // Present before the first run; the runs never pull.
-  await ensureBuildImages([opts.image], runner, { cwd: paths.infraDir, infraDir: paths.infraDir });
+  await ensureBuildImages([image], runner, { cwd: paths.infraDir, infraDir: paths.infraDir });
   // Both archives are staged together: a failed run keeps the previous pair,
   // and hosted mode drops an earlier basemap file on promotion.
   await withStagedBuildDir(outputDir, async (nextDir) => {
@@ -204,14 +188,17 @@ export async function buildTileMbtiles(
       osmDir,
       outputDir: nextDir,
       workDir,
-      image: opts.image,
+      image,
       pbfName: basename(sourcePbf),
       javaToolOptions,
-      planet: isPlanet(sourcePbf),
+      planet,
     };
-    if (basemap === "build")
-      await runner("docker", dockerPlanetilerArgs(run), { cwd: paths.infraDir, stdio: "inherit" });
-    await runner("docker", streetDetailDockerArgs(run), { cwd: paths.infraDir, stdio: "inherit" });
+    for (const file of files) {
+      await runner("docker", dockerPlanetilerArgs(run, file), {
+        cwd: paths.infraDir,
+        stdio: "inherit",
+      });
+    }
     for (const file of files) {
       if (!existsSync(join(nextDir, file)))
         throw new Error(`Tile build finished but did not create ${file}`);
@@ -222,7 +209,7 @@ export async function buildTileMbtiles(
     sourcePbf,
     outputDir,
     files: files.map((file) => join(outputDir, file)),
-    image: opts.image,
+    image,
     javaToolOptions,
     workDir,
   };
