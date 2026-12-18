@@ -109,7 +109,7 @@ async function harness(
 ): Promise<Harness> {
   const database = openTestDatabase();
   await migrateSessionSchema(database, 1_000);
-  const repository = new SessionRepository(database);
+  const repository = new SessionRepository(database, "https://openmapx.com");
 
   const processors = new ProcessorRegistry();
   const processor = overrides.processor === undefined ? fakeGroundProcessor() : overrides.processor;
@@ -127,7 +127,6 @@ async function harness(
 
   let sessionCounter = 0;
   const deps: CoordinatorDeps = {
-    instance: "https://openmapx.test",
     repository,
     processors,
     effects: new EffectRunner({
@@ -814,9 +813,7 @@ describe("NavigationCoordinator storage cleanup", () => {
       cmd("session.stop", {}, { sessionId, messageId: "stop-final" }),
     );
 
-    const cached = JSON.stringify(
-      await context.repository.lookupCommand("https://openmapx.test", "stop-final", NOW),
-    );
+    const cached = JSON.stringify(await context.repository.lookupCommand("stop-final", NOW));
     expect(cached).toContain("session.stopped");
     for (const forbidden of [
       "50.11",

@@ -117,7 +117,6 @@ export interface ConnectivityPort {
 }
 
 export interface CoordinatorDeps {
-  instance: string;
   repository: SessionRepository;
   processors: ProcessorRegistry;
   effects: EffectRunner;
@@ -185,6 +184,10 @@ export class NavigationCoordinator {
   }
 
   private cancelLocationRelease: (() => void) | null = null;
+
+  get instance(): string {
+    return this.deps.repository.instance;
+  }
 
   constructor(
     private readonly deps: CoordinatorDeps,
@@ -309,7 +312,7 @@ export class NavigationCoordinator {
       // A page that retried after a timeout must get the same answer, not a
       // second execution. The durable table is what makes that survive a
       // restart; the channel's in-memory set only covers one document.
-      const cached = await repository.lookupCommand(this.deps.instance, command.messageId, now);
+      const cached = await repository.lookupCommand(command.messageId, now);
       if (cached) {
         const response = cached as CommandResponse;
         if (response.type === "session.stopped" && response.sessionId) {
@@ -332,7 +335,6 @@ export class NavigationCoordinator {
 
     if (response && MUTATING.has(command.type)) {
       await repository.rememberCommand(
-        this.deps.instance,
         command.messageId,
         response.sessionId ?? null,
         response,
@@ -738,19 +740,18 @@ export class NavigationCoordinator {
     const { repository } = this.deps;
     const current = await repository.loadActive(now);
     if (!current) {
-      // Stopping a named trip that already ended is success, not an error: a
-      // retry after the process died must not surface as a failure the user has
-      // to act on. With no trip named there is nothing to acknowledge, and the
-      // page treats `no-session` as already stopped.
+      // A retry can recover only this server's durable acknowledgement.
+      // Unknown and foreign trips both return no-session.
       const sessionId = command.sessionId;
       if (!sessionId) return errorResponse("no-session");
       const ack = await this.recoverTerminalAck(sessionId);
+      if (!ack) return errorResponse("no-session");
       return {
         type: "session.stopped",
         payload: {
           sessionId,
-          finalStatus: ack?.finalStatus ?? finalStatus,
-          revision: ack?.finalRevision ?? 0,
+          finalStatus: ack.finalStatus,
+          revision: ack.finalRevision,
         },
         sessionId,
       };
@@ -883,6 +884,7 @@ export class NavigationCoordinator {
     const now = clock();
     const session = await repository.loadActive(now);
     if (!session) {
+      if (!(await repository.ownsDeviceWork())) return;
       // A stream still delivering with no session has no owner: its trip ended
       // without the stop reaching the driver, or its record was lost. A start
       // commits its session before starting the stream, on this same queue, so

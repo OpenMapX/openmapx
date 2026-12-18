@@ -201,13 +201,37 @@ export const ADD_INSTANCE_COLUMNS = `
   ALTER TABLE instance_commands RENAME TO processed_commands;
 `;
 
+// Before v3 an acknowledgement had no owner. Only a single saved instance
+// identifies its origin unambiguously. Never guess from the current selection.
+export const BIND_TERMINAL_ACK = `
+  ALTER TABLE terminal_ack RENAME TO unbound_terminal_ack;
+  CREATE TABLE terminal_ack (
+    instance TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('ground','transit')),
+    final_status TEXT NOT NULL CHECK (final_status IN ('arrived','stopped','expired','error')),
+    final_revision INTEGER NOT NULL CHECK (final_revision >= 0),
+    completed_at_ms INTEGER NOT NULL,
+    PRIMARY KEY (instance, session_id)
+  );
+  INSERT INTO terminal_ack SELECT origin, unbound_terminal_ack.*
+    FROM instances CROSS JOIN unbound_terminal_ack WHERE (SELECT COUNT(*) FROM instances) = 1;
+  DROP TABLE unbound_terminal_ack;
+`;
+
+// Background work follows the single trip even if the selection is stale.
+// An invalid or unknown trip origin must never fall back to another server.
+export const NAVIGATION_INSTANCE = `SELECT origin FROM instances WHERE origin = CASE
+  WHEN EXISTS (SELECT 1 FROM active_navigation) THEN (SELECT instance FROM active_navigation)
+  ELSE (SELECT origin FROM selected_instance) END`;
+export const HAS_FOREIGN_TRIP = "SELECT 1 FROM active_navigation WHERE instance IS NOT ?";
 export const HAS_TRIP = "SELECT 1 FROM active_navigation WHERE id = 1";
 export const SELECT_ACTIVE =
-  "SELECT session_id, revision, session_json FROM active_navigation WHERE id = 1";
+  "SELECT session_id, revision, session_json FROM active_navigation WHERE id = 1 AND instance = ?";
 
 export const UPSERT_ACTIVE = `INSERT INTO active_navigation (
   id, session_id, revision, kind, status, started_at_ms, updated_at_ms, expires_at_ms, session_json, instance
-) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT origin FROM selected_instance))
+) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
   session_id = excluded.session_id,
   revision = excluded.revision,
@@ -216,19 +240,20 @@ ON CONFLICT(id) DO UPDATE SET
   started_at_ms = excluded.started_at_ms,
   updated_at_ms = excluded.updated_at_ms,
   expires_at_ms = excluded.expires_at_ms,
-  session_json = excluded.session_json`;
+  session_json = excluded.session_json WHERE active_navigation.instance = excluded.instance`;
 
-export const DELETE_ACTIVE = "DELETE FROM active_navigation WHERE id = 1";
+export const DELETE_ACTIVE = "DELETE FROM active_navigation WHERE id = 1 AND instance = ?";
 
 export const UPSERT_TERMINAL_ACK = `INSERT INTO terminal_ack (
-  session_id, kind, final_status, final_revision, completed_at_ms
-) VALUES (?, ?, ?, ?, ?)
-ON CONFLICT(session_id) DO UPDATE SET
+  instance, session_id, kind, final_status, final_revision, completed_at_ms
+) VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT(instance, session_id) DO UPDATE SET
   final_status = excluded.final_status,
   final_revision = excluded.final_revision,
   completed_at_ms = excluded.completed_at_ms`;
 
-export const SELECT_TERMINAL_ACK = "SELECT * FROM terminal_ack WHERE session_id = ?";
+export const SELECT_TERMINAL_ACK =
+  "SELECT * FROM terminal_ack WHERE instance = ? AND session_id = ?";
 
 export const INSERT_PROCESSED_COMMAND = `INSERT INTO processed_commands (
   instance, message_id, session_id, response_json, created_at_ms, expires_at_ms
@@ -241,15 +266,17 @@ export const DELETE_EXPIRED_COMMANDS = "DELETE FROM processed_commands WHERE exp
 export const TRIM_PROCESSED_COMMANDS = `DELETE FROM processed_commands WHERE rowid IN (
   SELECT rowid FROM processed_commands ORDER BY created_at_ms DESC, message_id DESC, instance LIMIT -1 OFFSET ?
 )`;
-export const DELETE_SESSION_COMMANDS = "DELETE FROM processed_commands WHERE session_id = ?";
+export const DELETE_SESSION_COMMANDS =
+  "DELETE FROM processed_commands WHERE instance = ? AND session_id = ?";
 
 export const INSERT_SCHEDULED_ALERT = `INSERT INTO scheduled_alerts (
   alert_id, session_id, leg_index, trigger_at_ms, state, updated_at_ms, instance
-) VALUES (?, ?, ?, ?, 'scheduled', ?, (SELECT origin FROM selected_instance))`;
+) VALUES (?, ?, ?, ?, 'scheduled', ?, ?)`;
 
 export const SELECT_SCHEDULED_ALERTS =
-  "SELECT * FROM scheduled_alerts WHERE session_id = ? ORDER BY trigger_at_ms ASC, alert_id ASC";
-export const DELETE_SESSION_ALERTS = "DELETE FROM scheduled_alerts WHERE session_id = ?";
+  "SELECT * FROM scheduled_alerts WHERE instance = ? AND session_id = ? ORDER BY trigger_at_ms ASC, alert_id ASC";
+export const DELETE_SESSION_ALERTS =
+  "DELETE FROM scheduled_alerts WHERE instance = ? AND session_id = ?";
 
 export const INSERT_DIAGNOSTIC =
   "INSERT INTO diagnostic_events (created_at_ms, type, fields_json) VALUES (?, ?, ?)";

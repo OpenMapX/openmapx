@@ -71,39 +71,51 @@ function ProductShell({
   onSelected(config: MobileRuntimeConfig): void;
 }): ReactElement {
   const switching = useRef(false);
-  async function select(origin: string) {
+  async function checkInbox() {
+    // Fail closed on a listing error, even if the inbox is temporarily unavailable.
+    const items = await intakePort.list().catch(() => null);
+    if (!items) return "intakeUnavailable" as const;
+    return items.length ? ("pendingIntake" as const) : null;
+  }
+
+  async function select(origin: string, confirmedTrip?: string) {
     if (switching.current) throw new Error("Selection in progress");
     const next = instanceConfig(getRuntimeConfig(), origin);
     switching.current = true;
+    let committed = false;
     try {
-      // Wait behind already accepted phone and car commands. Check the durable
-      // row and commit selection together, before another start can run.
-      // A start may be waiting for a permission screen below this modal.
-      // Refuse immediately in that case, then recheck in the transaction.
-      if (await (await navigation)?.activeSession()) {
-        switching.current = false;
-        return "activeTrip" as const;
+      const { executor, repository } = await getSharedCoordinatorCore(config.webOrigin);
+      const session = await repository.loadActive(Date.now());
+      if (session) {
+        const blocked = await checkInbox();
+        if (blocked) return blocked;
+        const composed = await navigation;
+        // A start may be waiting for a permission screen below this modal.
+        if (!composed || session.status === "preparing") return "activeTrip" as const;
+        if (!confirmedTrip) return { sessionId: session.sessionId };
+        // Stop through the normal terminal path, outside its own executor.
+        if (
+          session.sessionId !== confirmedTrip ||
+          !(await composed.coordinator.stopNatively(confirmedTrip))
+        )
+          return "activeTrip" as const;
       }
-      const { executor } = await getSharedCoordinatorCore();
+      // A new phone/car start or incoming share can arrive during confirmation.
+      // Recheck before committing. Never stop a successor on the old consent.
       return await executor.run(async () => {
-        // A postponed share is still readable through the next page's bridge.
-        // Fail closed on a listing error, even if the inbox is temporarily unavailable.
-        const items = await intakePort.list().catch(() => null);
-        if (!items || items.length > 0) {
-          switching.current = false;
-          return items ? ("pendingIntake" as const) : ("intakeUnavailable" as const);
-        }
+        const blocked = await checkInbox();
+        if (blocked) return blocked;
         const result = await selectInstance(await getDatabase(), origin, Date.now());
         if (result === "selected") {
+          committed = true;
           shell.registry.invalidate();
           carInstanceChanged(origin);
           onSelected(next);
-        } else switching.current = false;
+        }
         return result;
       });
-    } catch (error) {
-      switching.current = false;
-      throw error;
+    } finally {
+      if (!committed) switching.current = false;
     }
   }
   const locale = useMemo(() => deviceMobileLocale(), []);

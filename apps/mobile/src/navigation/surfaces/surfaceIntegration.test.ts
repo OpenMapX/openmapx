@@ -24,7 +24,7 @@ it("preserves a schema-valid durable session after an iOS fractional-millisecond
   const mutation = new GroundNavigationProcessor().processFixes(session, accepted, now);
   const db = openTestDatabase();
   await migrateSessionSchema(db, now);
-  const repository = new SessionRepository(db);
+  const repository = new SessionRepository(db, "https://openmapx.com");
   try {
     await repository.createPreparing(session);
     expect(
@@ -43,7 +43,7 @@ it("preserves a schema-valid durable session after an iOS fractional-millisecond
 it("publishes and clears surfaces from owned SQLite without a WebView", async () => {
   const db = openTestDatabase();
   await migrateSessionSchema(db, 1000);
-  const repository = new SessionRepository(db);
+  const repository = new SessionRepository(db, "https://openmapx.com");
   const now = 1_700_000_100_000;
   const update = jest.fn(async () => {});
   const clear = jest.fn(async () => {});

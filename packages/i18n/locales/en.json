@@ -3703,6 +3703,9 @@
     "unreachable": "Could not verify this server. Check the address, certificate and connection.",
     "intakeUnavailable": "Could not check pending shares. Try again before switching servers.",
     "pendingIntake": "Open or discard pending shares before switching servers.",
+    "endTripTitle": "End your trip and switch servers?",
+    "endTripDisclosure": "Switching stops guidance and cancels trip alerts. Cancel to keep navigating on the current server.",
+    "endAndSwitch": "End trip and switch",
     "activeTrip": "End your trip before switching servers.",
     "serverStorageError": "Could not access saved servers. Try again.",
     "cancelServer": "Cancel",
@@ -3779,7 +3782,7 @@
     "openInBrowserBody": "This version of the app cannot carry the sign-in back automatically. You can sign in on the website, but you will need to sign in again in the app after updating.",
     "systemAuthCancelled": "Sign-in was cancelled.",
     "systemAuthFailed": "Sign-in could not be completed. Please try again.",
-    "systemAuthUnsupported": "Signing in with a provider or a passkey isn't available in the app on this device: it needs iOS 17.4 or later. Sign in with your email and password instead."
+    "systemAuthUnsupported": "Provider and passkey sign-in require the app’s default server. On iOS, they also require iOS 17.4 or later. Sign in here with your email and password."
   },
   "parking": {
     "title": "Parking location",

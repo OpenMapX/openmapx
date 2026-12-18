@@ -25,6 +25,7 @@ it("publishes without a phone, drops stale revisions, coalesces and clears on te
     units: "metric",
   };
   const repository = {
+    ownsDeviceWork: async () => true,
     loadActive: async () => session,
     readTerminalAck: async () => ({ finalRevision: 4, finalStatus: "arrived" }),
   } as unknown as SessionRepository;

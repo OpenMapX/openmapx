@@ -569,7 +569,7 @@ async function openForegroundHarness(options: HarnessOptions): Promise<Foregroun
   const device = phoneDevice(phone);
 
   const navigation = await createForegroundNavigation({
-    webOrigin: options.webOrigin ?? "https://openmapx.test",
+    webOrigin: options.webOrigin ?? "https://openmapx.com",
     apiOrigin: options.apiOrigin ?? "https://api.openmapx.test",
     locale: options.locale ?? "en",
     send: (type, payload, stamp) => {
@@ -583,7 +583,10 @@ async function openForegroundHarness(options: HarnessOptions): Promise<Foregroun
     onSessionEnded: (ended) => sessionEnds.push(ended),
     device,
   });
-  const repository = new SessionRepository(phone.storage.file);
+  const repository = new SessionRepository(
+    phone.storage.file,
+    options.webOrigin ?? "https://openmapx.com",
+  );
 
   const settle = async () => {
     await navigation.coordinator.settle();
@@ -630,7 +633,7 @@ async function openForegroundHarness(options: HarnessOptions): Promise<Foregroun
     },
     async deliver(locations) {
       if (!phone.location.running) return false;
-      const coordinator = foregroundCoordinator();
+      const coordinator = foregroundCoordinator(repository.instance);
       if (!coordinator) throw new Error("no foreground coordinator is registered");
       await coordinator.handleLocationBatch({ locations });
       await settle();
@@ -711,10 +714,16 @@ export async function startHeadlessHarness(options: HarnessOptions = {}): Promis
     value: phone.network.fetch,
   });
   const coordinator = await getHeadlessCoordinator({
-    apiOrigin: options.apiOrigin ?? "https://api.openmapx.test",
+    config: {
+      webOrigin: options.webOrigin ?? "https://openmapx.com",
+      apiOrigin: options.apiOrigin ?? "https://api.openmapx.test",
+    },
     device: phoneDevice(phone),
   });
-  const repository = new SessionRepository(phone.storage.file);
+  const repository = new SessionRepository(
+    phone.storage.file,
+    options.webOrigin ?? "https://openmapx.com",
+  );
   const settle = async () => {
     await coordinator.settle();
     await coordinator.settleRemoteWork();
@@ -729,7 +738,7 @@ export async function startHeadlessHarness(options: HarnessOptions = {}): Promis
     },
     async deliver(locations) {
       if (!phone.location.running) return false;
-      const owner = foregroundCoordinator() ?? coordinator;
+      const owner = foregroundCoordinator(repository.instance) ?? coordinator;
       await owner.handleLocationBatch({ locations });
       await settle();
       return true;

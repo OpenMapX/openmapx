@@ -10,12 +10,14 @@ export type ServerError =
 export type ServerState =
   | { step: "list"; error?: ServerError }
   | { step: "edit"; input: string; error?: ServerError }
+  | { step: "endTrip"; origin: string; sessionId: string }
   | { step: "checking" | "confirm" | "saving"; origin: string };
 
 type Action =
   | { type: "edit"; input: string }
   | { type: "check" | "select"; origin: string }
   | { type: "checked"; origin: string; result: "ok" | "unreachable" | "updateRequired" }
+  | { type: "endTrip"; origin: string; sessionId: string }
   | { type: "failed"; error: ServerError }
   | { type: "back" };
 
@@ -32,6 +34,8 @@ export function serverReducer(state: ServerState, action: Action): ServerState {
       return action.result === "ok"
         ? { step: "confirm", origin: state.origin }
         : { step: "edit", input: state.origin, error: action.result };
+    case "endTrip":
+      return { step: "endTrip", origin: action.origin, sessionId: action.sessionId };
     case "select":
       return { step: "saving", origin: action.origin };
     case "failed":

@@ -1,4 +1,4 @@
-import { selectedConfig } from "../instances/instances";
+import { navigationConfig } from "../instances/instances";
 import {
   createInvisibleNavigation,
   type ForegroundDevice,
@@ -24,40 +24,39 @@ import { deviceMobileLocale } from "../shell/shellCopy";
  *
  * It is the same coordinator class and the same database, which is what makes
  * a session started in the foreground and advanced in the background one
- * session rather than two. It is composed once per process and given up when
- * the visible app's composition takes over.
+ * session rather than two. The task reuses the composition until the trip owner changes
+ * or the visible app takes over for that server.
  */
 
+let owner: string | undefined;
 let headless: Promise<ForegroundNavigation> | null = null;
 let stopWatchingForeground: () => void = () => {};
 
 export interface HeadlessOverrides {
-  apiOrigin?: string;
+  config?: { webOrigin: string; apiOrigin: string };
   /** Replaces device services, as for the visible app's composition. */
   device?: Partial<ForegroundDevice>;
 }
 
-export function getHeadlessCoordinator(
+export async function getHeadlessCoordinator(
   overrides: HeadlessOverrides = {},
 ): Promise<NavigationCoordinator> {
+  const config = overrides.config ?? (await navigationConfig());
+  if (headless && owner !== config.webOrigin) releaseHeadlessComposition();
   if (!headless) {
-    const composing = (async () => {
-      const config = overrides.apiOrigin
-        ? { webOrigin: overrides.apiOrigin, apiOrigin: overrides.apiOrigin }
-        : await selectedConfig();
-      return createInvisibleNavigation({
-        webOrigin: config.webOrigin,
-        apiOrigin: config.apiOrigin,
-        locale: deviceMobileLocale(),
-        ...(overrides.device ? { device: overrides.device } : {}),
-      });
-    })();
+    owner = config.webOrigin;
+    const composing = createInvisibleNavigation({
+      webOrigin: config.webOrigin,
+      apiOrigin: config.apiOrigin,
+      locale: deviceMobileLocale(),
+      ...(overrides.device ? { device: overrides.device } : {}),
+    });
     headless = composing;
     composing.catch(() => {
       if (headless === composing) releaseHeadlessComposition();
     });
     stopWatchingForeground = onForegroundCoordinatorChanged(() => {
-      if (foregroundCoordinator()) releaseHeadlessComposition();
+      if (foregroundCoordinator(config.webOrigin)) releaseHeadlessComposition();
     });
   }
   return headless.then((composed) => composed.coordinator);
@@ -70,6 +69,7 @@ export function getHeadlessCoordinator(
 export function releaseHeadlessComposition(): void {
   const released = headless;
   headless = null;
+  owner = undefined;
   stopWatchingForeground();
   stopWatchingForeground = () => {};
   void released?.then((composed) => composed.dispose()).catch(() => undefined);

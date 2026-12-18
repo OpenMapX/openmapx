@@ -16,6 +16,7 @@ import {
 } from "react-native";
 import { createOnShouldStartLoadWithRequest } from "react-native-webview/lib/WebViewShared";
 import { App } from "./App";
+import { type SystemAuthResult, SystemAuthSession } from "./auth/SystemAuthSession";
 import { resetRuntimeConfigCache } from "./config/runtimeConfig";
 import { IntakeController } from "./intake/IntakeController";
 import * as intakeModule from "./intake/nativeIntakeModule";
@@ -651,6 +652,45 @@ describe("App bridge channel", () => {
     shellView = await renderApp();
     return handshake(maxProtocolVersion);
   };
+
+  it("drops a pending default-server handoff and refuses a new one on the added server", async () => {
+    jest.replaceProperty(Platform, "OS", "android");
+    jest.spyOn(intakeModule, "createNativeIntakePort").mockReturnValue(emptyInbox());
+    await appDb.execAsync(
+      "INSERT INTO instances VALUES ('https://other.example','other.example',1,1)",
+    );
+    let finish!: (result: SystemAuthResult) => void;
+    const pending = new Promise<SystemAuthResult>((resolve) => {
+      finish = resolve;
+    });
+    const open = jest.spyOn(SystemAuthSession.prototype, "open").mockReturnValueOnce(pending);
+    const request = {
+      type: "auth.open",
+      messageId: "auth-1",
+      payload: { requestId: "auth-attempt", purpose: "sign-in" },
+    };
+    const view = await renderApp();
+    await post(await handshake(), request);
+    expect(open).toHaveBeenCalledTimes(1);
+    await fireEvent.press(view.getByTestId("open-servers"));
+    await fireEvent.press(view.getByText("https://other.example"));
+    expect(mockWebViewProps.source).toEqual({ uri: "https://other.example/" });
+    const next = await handshake();
+    await act(async () =>
+      finish({
+        status: "ok",
+        callbackCode: "c".repeat(43),
+        state: "s".repeat(22),
+        codeVerifier: "v".repeat(43),
+      }),
+    );
+    const results = () => decodedMessages().filter((m) => m.type === "auth.result");
+    expect(results()).toEqual([]);
+    await post(next, request);
+    expect(results().map((m) => m.payload)).toEqual([
+      { requestId: "auth-attempt", forMessageId: "auth-1", status: "unsupported" },
+    ]);
+  });
 
   it("checks before confirmation, remounts on the selected origin and consumes the launch URL once", async () => {
     const fetch = jest
@@ -1334,7 +1374,7 @@ describe("native diagnostic sharing", () => {
       const db = openTestDatabase();
       try {
         await migrateSessionSchema(db, 1_000);
-        const repository = new SessionRepository(db);
+        const repository = new SessionRepository(db, "https://openmapx.com");
         await repository.recordDiagnostic(
           "typed.error",
           { scope: "location-batch", type: "private token" },
@@ -1452,10 +1492,54 @@ describe("server selection", () => {
     expect(view.getByText(/Could not check pending shares/)).toBeTruthy();
   });
 
+  it.each(["confirm", "replacement"] as const)(
+    "asks before ending guidance and binds consent to that trip (%s)",
+    async (choice) => {
+      const { repository } = await getSharedCoordinatorCore(RELEASE_MANIFEST.webOrigin);
+      const now = Date.now();
+      const trip = groundSessionFixture({
+        status: "active",
+        startedAtMs: now,
+        updatedAtMs: now,
+        expiresAtMs: now + 3600000,
+      });
+      await repository.createPreparing(trip);
+      mockCreateForegroundNavigation.mockResolvedValue(mockNavigation);
+      const stop = mockNavigation.coordinator.stopNatively;
+      stop.mockImplementation(
+        async (id: string) => !!(await repository.terminate(id, "stopped", now)).ack,
+      );
+      const view = await renderApp();
+      await fireEvent.press(view.getByTestId("open-servers"));
+      const choose = () => fireEvent.press(view.getByText("https://other.example"));
+      await choose();
+      expect(view.getByText("End your trip and switch servers?")).toBeTruthy();
+      await fireEvent.press(view.getByText("Cancel"));
+      expect(stop).not.toHaveBeenCalled();
+      expect((await repository.loadActive(now))?.sessionId).toBe(trip.sessionId);
+      await choose();
+      if (choice === "replacement") {
+        await repository.terminate(trip.sessionId, "stopped", now);
+        await repository.createPreparing({ ...trip, sessionId: "next-trip" });
+      }
+      await fireEvent.press(view.getByText("End trip and switch"));
+      if (choice === "replacement") {
+        expect(stop).not.toHaveBeenCalled();
+        expect((await repository.loadActive(now))?.sessionId).toBe("next-trip");
+        expect(mockWebViewProps.source).toEqual({ uri: "https://openmapx.com/" });
+      } else {
+        expect(stop).toHaveBeenCalledTimes(1);
+        expect(stop).toHaveBeenCalledWith(trip.sessionId);
+        expect(await repository.loadActive(now)).toBeNull();
+        expect(mockWebViewProps.source).toEqual({ uri: "https://other.example/" });
+      }
+    },
+  );
+
   it.each(["active", "queued"] as const)(
     "refuses a switch when a phone or car start is %s",
     async (phase) => {
-      const { executor, repository } = await getSharedCoordinatorCore();
+      const { executor, repository } = await getSharedCoordinatorCore(RELEASE_MANIFEST.webOrigin);
       const now = Date.now();
       const session = groundSessionFixture({
         status: "active",

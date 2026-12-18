@@ -2,6 +2,7 @@ import { OFFICIAL_ORIGIN } from "../../config/mobileConfig";
 import type { Database } from "./database";
 import {
   ADD_INSTANCE_COLUMNS,
+  BIND_TERMINAL_ACK,
   CREATE_ACTIVE_NAVIGATION,
   CREATE_ACTIVE_NAVIGATION_INDEX,
   CREATE_CAR_DESTINATIONS,
@@ -53,6 +54,7 @@ export const SESSION_MIGRATIONS: readonly Migration[] = [
     ],
   },
   { version: 2, statements: [CREATE_INSTANCES, CREATE_SELECTION] },
+  { version: 3, statements: [BIND_TERMINAL_ACK] },
 ];
 
 export const LATEST_SCHEMA_VERSION = Math.max(

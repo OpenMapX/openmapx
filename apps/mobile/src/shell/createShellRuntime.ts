@@ -200,6 +200,8 @@ export function createShellRuntime(options: ShellRuntimeOptions): ShellRuntime {
     dispose() {
       if (disposed) return;
       disposed = true;
+      shell.registry.invalidate();
+      shell.bridge.discardQueue();
       screenReader.remove();
       voice.cancel();
       void navigation.then((composed) => composed?.dispose());

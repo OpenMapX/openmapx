@@ -54,6 +54,7 @@ export interface NavigationRecoveryDeps {
   sessions: RecoverySessions;
   driver: RecoveryDriver;
   stopAudio(): Promise<void>;
+  ownsDeviceWork?(): Promise<boolean>;
   clearAlerts(): Promise<void>;
   recoverAlerts?(sessionId: string, running: boolean): Promise<void>;
   clearSurface?(): Promise<void>;
@@ -166,6 +167,7 @@ export class NavigationRecoveryController {
   }
 
   private async cleanupDeviceWork(): Promise<void> {
+    if (this.deps.ownsDeviceWork && !(await this.deps.ownsDeviceWork())) return;
     // Every cleanup is idempotent and independently attempted. A broken audio
     // module must never prevent location from stopping, and vice versa.
     await Promise.allSettled([

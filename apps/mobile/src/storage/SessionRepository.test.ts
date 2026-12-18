@@ -1,4 +1,5 @@
 import { type MobileNavigationSession, parseMobileSession } from "@openmapx/core/navigation";
+import { selectInstance } from "../instances/instances";
 import type { Database } from "./database";
 import { migrateSessionSchema } from "./migrations";
 import {
@@ -18,7 +19,7 @@ jest.mock("@openmapx/core/navigation", () => {
 });
 const parseSpy = jest.mocked(parseMobileSession);
 
-const INSTANCE = "https://openmapx.test";
+const INSTANCE = "https://openmapx.com";
 const NOW = 1_700_000_100_000;
 const databases: Database[] = [];
 afterEach(async () => {
@@ -29,7 +30,7 @@ async function freshRepository(): Promise<{ database: Database; repository: Sess
   const database = openTestDatabase();
   databases.push(database);
   await migrateSessionSchema(database, 1_000);
-  return { database, repository: new SessionRepository(database) };
+  return { database, repository: new SessionRepository(database, INSTANCE) };
 }
 
 /** Bumps the revision and marks the session active, the common committed shape. */
@@ -39,6 +40,26 @@ const activate = (current: MobileNavigationSession): RepositoryMutation => ({
 });
 
 describe("SessionRepository", () => {
+  it("isolates trip mutations and acknowledgements even if two servers use the same session ID", async () => {
+    const { database, repository: a } = await freshRepository();
+    const b = new SessionRepository(database, "https://b.example");
+    const trip = groundSessionFixture({ status: "active" });
+    const id = trip.sessionId;
+    await a.createPreparing(trip);
+    expect(await b.loadActive(NOW)).toBeNull();
+    expect((await b.compareAndSwap(id, trip.revision, activate)).ok).toBe(false);
+    expect((await b.terminate(id, "arrived", NOW)).ack).toBeNull();
+    expect(await a.loadActive(NOW)).toEqual(trip);
+    await a.terminate(id, "stopped", NOW);
+    expect(await b.readTerminalAck(id)).toBeNull();
+    expect(await selectInstance(database, b.instance, NOW)).toBe("selected");
+    expect((await a.createPreparing(trip)).ok).toBe(false);
+    expect((await b.createPreparing(trip)).ok).toBe(true);
+    await b.terminate(id, "arrived", NOW);
+    expect((await a.readTerminalAck(id))?.finalStatus).toBe("stopped");
+    expect((await b.readTerminalAck(id))?.finalStatus).toBe("arrived");
+  });
+
   describe("createPreparing", () => {
     it("refuses to displace a live session", async () => {
       const { repository, database } = await freshRepository();
@@ -181,7 +202,7 @@ describe("SessionRepository", () => {
 
       // Nothing runs the effects: this models the process dying between commit
       // and side effect. A restart must still see the complete new state.
-      const restarted = new SessionRepository(database);
+      const restarted = new SessionRepository(database, INSTANCE);
       expect((await restarted.loadActive(NOW))?.status).toBe("active");
       expect(await restarted.listScheduledAlerts("session-1")).toEqual([]);
     });
@@ -212,7 +233,17 @@ describe("SessionRepository", () => {
   describe("corruption", () => {
     async function withCorruptRow(json: string) {
       const { database, repository } = await freshRepository();
-      await database.runAsync(UPSERT_ACTIVE, ["session-1", 3, "ground", "active", 1, 1, 2, json]);
+      await database.runAsync(UPSERT_ACTIVE, [
+        "session-1",
+        3,
+        "ground",
+        "active",
+        1,
+        1,
+        2,
+        json,
+        INSTANCE,
+      ]);
       return { database, repository };
     }
 
@@ -288,37 +319,29 @@ describe("SessionRepository", () => {
     it("does not overwrite a remembered response on replay", async () => {
       const { database, repository } = await freshRepository();
       const response = { type: "native.ack", status: "accepted", revision: 2 };
-      await repository.rememberCommand(INSTANCE, "m1", "session-1", response, NOW);
-      expect(await repository.lookupCommand(INSTANCE, "m1", NOW + 1000)).toEqual(response);
-      await repository.rememberCommand(INSTANCE, "m1", "session-1", { first: false }, NOW + 10);
+      await repository.rememberCommand("m1", "session-1", response, NOW);
+      expect(await repository.lookupCommand("m1", NOW + 1000)).toEqual(response);
+      await repository.rememberCommand("m1", "session-1", { first: false }, NOW + 10);
 
-      expect(await repository.lookupCommand(INSTANCE, "m1", NOW + 20)).toEqual(response);
-      expect(await repository.lookupCommand(INSTANCE, "m1", NOW + 86_400_000)).toBeNull();
+      expect(await repository.lookupCommand("m1", NOW + 20)).toEqual(response);
+      expect(await repository.lookupCommand("m1", NOW + 86_400_000)).toBeNull();
     });
 
     it("evicts expired rows and caps the table by count", async () => {
       const { database, repository } = await freshRepository();
-      await repository.rememberCommand(INSTANCE, "old", "session-1", {}, NOW - 86_400_000 * 2);
+      await repository.rememberCommand("old", "session-1", {}, NOW - 86_400_000 * 2);
       for (let index = 0; index < MAX_PROCESSED_COMMANDS + 5; index += 1) {
-        await repository.rememberCommand(
-          INSTANCE,
-          `m${index}`,
-          "session-1",
-          { index },
-          NOW + index,
-        );
+        await repository.rememberCommand(`m${index}`, "session-1", { index }, NOW + index);
       }
 
       const count = await database.getFirstAsync<{ n: number }>(
         "SELECT COUNT(*) AS n FROM processed_commands",
       );
       expect(count?.n).toBe(MAX_PROCESSED_COMMANDS);
-      expect(await repository.lookupCommand(INSTANCE, "old", NOW)).toBeNull();
+      expect(await repository.lookupCommand("old", NOW)).toBeNull();
       // The oldest survivors are evicted before the newest.
-      expect(await repository.lookupCommand(INSTANCE, "m0", NOW + 10_000)).toBeNull();
-      expect(
-        await repository.lookupCommand(INSTANCE, `m${MAX_PROCESSED_COMMANDS + 4}`, NOW),
-      ).toEqual({
+      expect(await repository.lookupCommand("m0", NOW + 10_000)).toBeNull();
+      expect(await repository.lookupCommand(`m${MAX_PROCESSED_COMMANDS + 4}`, NOW)).toEqual({
         index: MAX_PROCESSED_COMMANDS + 4,
       });
     });
@@ -368,7 +391,14 @@ describe("SessionRepository", () => {
       const first = { alertId: "a1", legIndex: 0, triggerAtMs: NOW };
       const successor = groundSessionFixture({ sessionId: "session-2" });
       await repository.createPreparing(successor);
-      await database.runAsync(INSERT_SCHEDULED_ALERT, [first.alertId, "session-1", 0, NOW, NOW]);
+      await database.runAsync(INSERT_SCHEDULED_ALERT, [
+        first.alertId,
+        "session-1",
+        0,
+        NOW,
+        NOW,
+        INSTANCE,
+      ]);
 
       await expect(
         repository.replaceScheduledAlerts(successor, [{ ...first, legIndex: 1 }], NOW),
@@ -389,7 +419,7 @@ describe("SessionRepository", () => {
         [{ alertId: "a1", legIndex: 0, triggerAtMs: NOW }],
         NOW,
       );
-      await repository.rememberCommand(INSTANCE, "m1", "session-1", { ok: true }, NOW);
+      await repository.rememberCommand("m1", "session-1", { ok: true }, NOW);
 
       const { ack, effects } = await repository.terminate("session-1", "arrived", NOW);
 
@@ -409,7 +439,7 @@ describe("SessionRepository", () => {
       ]);
       expect(await repository.loadActive(NOW)).toBeNull();
       expect(await repository.listScheduledAlerts("session-1")).toEqual([]);
-      expect(await repository.lookupCommand(INSTANCE, "m1", NOW)).toBeNull();
+      expect(await repository.lookupCommand("m1", NOW)).toBeNull();
     });
 
     it("is idempotent and ignores an unknown session", async () => {
@@ -536,6 +566,7 @@ describe("SessionRepository", () => {
         elsewhere.updatedAtMs,
         elsewhere.expiresAtMs,
         JSON.stringify(elsewhere),
+        INSTANCE,
       ]);
       expect(await repository.loadActive(NOW)).toMatchObject({
         sessionId: "session-9",
@@ -546,12 +577,32 @@ describe("SessionRepository", () => {
 
     it("never remembers a corrupt row and still quarantines it", async () => {
       const { database, repository } = await freshRepository();
-      await database.runAsync(UPSERT_ACTIVE, ["session-1", 3, "ground", "active", 1, 1, 2, "{bad"]);
+      await database.runAsync(UPSERT_ACTIVE, [
+        "session-1",
+        3,
+        "ground",
+        "active",
+        1,
+        1,
+        2,
+        "{bad",
+        INSTANCE,
+      ]);
 
       expect(await repository.loadActive(NOW)).toBeNull();
       expect(await repository.listQuarantined()).toHaveLength(1);
 
-      await database.runAsync(UPSERT_ACTIVE, ["session-1", 3, "ground", "active", 1, 1, 2, "{bad"]);
+      await database.runAsync(UPSERT_ACTIVE, [
+        "session-1",
+        3,
+        "ground",
+        "active",
+        1,
+        1,
+        2,
+        "{bad",
+        INSTANCE,
+      ]);
       expect(await repository.loadActive(NOW)).toBeNull();
       expect(await repository.listQuarantined()).toHaveLength(2);
       expect(parseSpy).toHaveBeenCalledTimes(2);
@@ -562,7 +613,7 @@ describe("SessionRepository", () => {
       await repository.createPreparing(groundSessionFixture({ status: "active" }));
       expect(await repository.loadActive(NOW)).not.toBeNull();
 
-      await database.runAsync(DELETE_ACTIVE);
+      await database.runAsync(DELETE_ACTIVE, [INSTANCE]);
       expect(await repository.loadActive(NOW)).toBeNull();
 
       await repository.createPreparing(groundSessionFixture({ status: "active" }));

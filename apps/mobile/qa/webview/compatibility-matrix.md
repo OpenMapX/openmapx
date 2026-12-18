@@ -37,7 +37,10 @@ Run these when the protocol changes. Use **Servers** to add a second HTTPS serve
 
 - [ ] Check that a 426 response from `GET /health` shows the update notice and leaves the current server selected. For the handshake cases below, use a server whose health check succeeds.
 - [ ] Check the host and data disclosure before confirming. Switch and relaunch. Verify the new origin and a fresh handshake on both platforms, including iOS without App-Bound Domains.
-- [ ] Try a different port on the first host. Expect refusal. Try switching during guidance. Expect a request to end the trip first and uninterrupted guidance on the same server.
+- [ ] Try a different port on the first host. Expect refusal. Postpone an incoming GPX file and try switching. Expect the request to open or discard it first.
+- [ ] During guidance, choose another server. Check the target origin, then tap **Cancel**. Expect guidance and alerts to continue on the original server.
+- [ ] Repeat and tap **End trip and switch**. Check that guidance stops and its alerts are cancelled. The new page should receive `native.hello` with `activeSession: null` and an empty snapshot on request. Check that Android Auto clears the route and uses the new server. Switching back must not resume the ended trip.
+- [ ] Reload during a one-shot location prompt. Grant access. The replacement document must receive no result from the previous request.
 
 - [ ] Point the app at a web build advertising a range below `MOBILE_PROTOCOL_MIN`
       (today v1). Confirm the update-required copy appears and that Start is disabled.

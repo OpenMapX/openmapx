@@ -1,6 +1,6 @@
 import { requireOptionalNativeModule } from "expo";
 import { AppState } from "react-native";
-import { selectedConfig } from "../../instances/instances";
+import { navigationConfig } from "../../instances/instances";
 import type { SessionRepository } from "../../storage/SessionRepository";
 import { SurfaceController } from "./SurfaceController";
 import { SURFACE_BYTES } from "./surfaceModel";
@@ -17,7 +17,7 @@ function getController(): SurfaceController {
       if (new TextEncoder().encode(payload).byteLength > SURFACE_BYTES) return false;
       const native = requireOptionalNativeModule<NativeSurfaces>("OpenMapXNavigationSurfaces");
       return native
-        ? native.updateAsync(payload, (await selectedConfig()).scheme.toLowerCase(), foreground)
+        ? native.updateAsync(payload, (await navigationConfig()).scheme.toLowerCase(), foreground)
         : false;
     },
     clear: async (owner) => {
@@ -33,7 +33,9 @@ export async function reconcileNavigationSurface(
   repository: SessionRepository,
   visible = AppState.currentState === "active",
 ): Promise<void> {
-  await getController().reconcile(await repository.loadActive(Date.now()), visible);
+  const session = await repository.loadActive(Date.now());
+  if (!session && !(await repository.ownsDeviceWork())) return;
+  await getController().reconcile(session, visible);
 }
 export function clearNavigationSurface(): Promise<void> {
   return getController().reconcile(null, false);
