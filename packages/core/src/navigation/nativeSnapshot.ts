@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { journeyIntentSchema } from "../routing/journeyIntent";
 
 /**
  * What the native session tells the page about itself: a full snapshot that a
@@ -83,6 +84,8 @@ export const groundFullSnapshotSchema = z
     route: recordSchema,
     alternatives: z.array(recordSchema),
     routeProvider: shortText.optional(),
+    parkingLeg: z.boolean().optional(),
+    journey: journeyIntentSchema.optional(),
     routeSelectionIntent: z.enum(["automatic", "userSelected"]),
     settings: z
       .object({
@@ -128,6 +131,7 @@ export const transitFullSnapshotSchema = z
     ...transitProgressFields,
     type: z.literal("full"),
     kind: z.literal("transit"),
+    journey: journeyIntentSchema.optional(),
     itinerary: recordSchema,
     captures: z.array(recordSchema),
     transitReplanOptions: recordSchema.nullable(),
@@ -201,6 +205,8 @@ export const groundSnapshotWireSchema = z
     route: recordSchema.optional(),
     alternatives: z.array(recordSchema).optional(),
     routeProvider: openText.optional(),
+    parkingLeg: z.boolean().optional(),
+    journey: journeyIntentSchema.optional(),
     routeSelectionIntent: openText.optional(),
     progress: recordSchema.nullable().optional(),
     weakGps: z.boolean().optional(),
@@ -216,6 +222,7 @@ export const transitSnapshotWireSchema = z
     ...wireCommon,
     kind: z.literal("transit").optional(),
     itineraryFingerprint: boundedId,
+    journey: journeyIntentSchema.optional(),
     itinerary: recordSchema.optional(),
     captures: z.array(recordSchema).optional(),
     transitReplanOptions: recordSchema.nullable().optional(),

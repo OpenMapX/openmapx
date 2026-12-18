@@ -22,6 +22,25 @@ function session(overrides: Partial<GroundMobileSession> = {}): GroundMobileSess
 }
 
 describe("groundFullSnapshot", () => {
+  it("returns an independent copy of the planned destination on full snapshots only", () => {
+    const s = session();
+    const journey = {
+      version: 2 as const,
+      mode: "driving" as const,
+      waypoints: [
+        { lng: 7, lat: 50 },
+        { lng: 8, lat: 51, label: "Museum", place: { placeId: "osm:node/9" } },
+      ],
+    };
+    s.payload.startPackage.journey = journey;
+    s.payload.startPackage.parkingLeg = true;
+    const snapshot = groundFullSnapshot(s);
+    expect(groundFullSnapshotSchema.parse(snapshot).journey).toEqual(journey);
+    expect(snapshot.journey?.waypoints).not.toBe(journey.waypoints);
+    expect(snapshot.parkingLeg).toBe(true);
+    expect(groundProgressSnapshot(s)).not.toHaveProperty("journey");
+  });
+
   it("carries the identity and route a page needs to start rendering", () => {
     const snapshot = groundFullSnapshot(session());
 

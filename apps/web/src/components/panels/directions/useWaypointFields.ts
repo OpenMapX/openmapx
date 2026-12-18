@@ -1,5 +1,11 @@
 import type { AutocompleteResult, LngLat } from "@openmapx/core";
-import { useAutocomplete, useDebounce, useDirectionsStore, useMapStore } from "@openmapx/core";
+import {
+  useAutocomplete,
+  useDebounce,
+  useDirectionsStore,
+  useMapStore,
+  waypointPlace,
+} from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
@@ -47,7 +53,7 @@ export function useWaypointFields() {
   const withheldFix = useRef<{ originId: string; location: LngLat } | null>(null);
   useEffect(() => {
     withheldFix.current = null;
-    if (!isOpen) return;
+    if (!isOpen || useDirectionsStore.getState().transitSelection) return;
     const requestedOrigin = useDirectionsStore.getState().waypoints[0];
     if (!requestedOrigin || requestedOrigin.coords !== null) return;
 
@@ -58,7 +64,13 @@ export function useWaypointFields() {
       if (!active || result.status !== "ok") return;
       const directions = useDirectionsStore.getState();
       const origin = directions.waypoints[0];
-      if (!directions.isOpen || origin?.id !== requestedOrigin.id || origin.coords !== null) return;
+      if (
+        !directions.isOpen ||
+        directions.transitSelection ||
+        origin?.id !== requestedOrigin.id ||
+        origin.coords !== null
+      )
+        return;
       const location: LngLat = [result.fix.lng, result.fix.lat];
       useMapStore.getState().setUserLocation(location);
       // Text being typed into the origin is the person's own choice of start.
@@ -143,7 +155,7 @@ export function useWaypointFields() {
     const { label, coordinates } = result;
     const waypoint = waypoints[focusedField];
     if (waypoint) clearDraft(waypoint.id);
-    setWaypoint(focusedField, coordinates, label);
+    setWaypoint(focusedField, coordinates, label, waypointPlace(result));
     cancelBlur();
     setFocusedField(null);
   };
@@ -169,9 +181,9 @@ export function useWaypointFields() {
     useStopSearchStore.getState().open({
       initialQuery: inputValues[index] ?? "",
       placeholder: waypointPlaceholder(t, index, waypoints.length),
-      onPick: ({ coordinates, label }) => {
+      onPick: ({ coordinates, label, place }) => {
         clearDraft(waypoint.id);
-        setWaypoint(index, coordinates, label);
+        setWaypoint(index, coordinates, label, place);
       },
     });
   };

@@ -41,7 +41,11 @@ export function applySearchAction(action: SearchAction, effects: SearchActionEff
     case "none":
       return;
     case "pick-stop":
-      effects.stopSearch?.onPick({ coordinates: action.coordinates, label: action.label });
+      effects.stopSearch?.onPick({
+        coordinates: action.coordinates,
+        label: action.label,
+        place: action.place,
+      });
       effects.finishStopSearch();
       return;
     case "run-recent":

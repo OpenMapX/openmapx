@@ -143,6 +143,7 @@ export interface Place extends Identified, ContributingRecord {
   /** ISO 3166-1 alpha-2 country code (e.g. "de", "us"). */
   countryCode?: string;
   coordinates: LngLat;
+  routingEntrance?: LngLat;
   category?: string;
   /** Raw category string from the geocoding provider (e.g. "railway/station", "highway/bus_stop"). */
   rawCategory?: string;

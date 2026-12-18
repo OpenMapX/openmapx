@@ -120,14 +120,19 @@ describe("GroundNavigationChrome arrival metadata", () => {
     useDirectionsStore.getState().close();
   });
 
-  it("keeps the destination label when its waypoint matches the active session", () => {
-    useDirectionsStore.setState({
-      waypoints: [
-        { id: "a", coords: [8, 50], label: "Start", type: "origin" },
-        { id: "b", coords: [8.1, 50.1], label: "Museum", type: "destination" },
-      ],
+  it("keeps the destination after the planner closes and guidance moves to parking", () => {
+    useNavigationStore.setState({
+      journey: {
+        version: 2,
+        mode: "driving",
+        waypoints: [
+          { lng: 8, lat: 50 },
+          { lng: 9, lat: 51, label: "Museum" },
+        ],
+      },
+      parkingLeg: true,
     });
-
+    useDirectionsStore.getState().close();
     mount();
 
     expect(arrivalProps.destinationName).toBe("Museum");

@@ -25,10 +25,8 @@ const ALLOWED: Record<string, string[]> = {
   "app/(legal)/terms/content.en.tsx": ["row.url", "row.licenseUrl"],
   "app/(legal)/terms/content.de.tsx": ["row.url", "row.licenseUrl"],
   "app/(legal)/licenses/page.tsx": ["notice.licenseUrl", "notice.projectUrl"],
-  // Both are relative in-app deep links built from validated numeric
-  // coordinates and enum modes; no third-party value reaches the binding.
-  // The place link appends the share token, percent-encoded, as a fragment.
-  "app/s/[token]/SharedViewClient.tsx": ["placeAppUrl(place, token)", "openUrl"],
+  // A relative place link with the percent-encoded share token in the fragment.
+  "app/s/[token]/SharedViewClient.tsx": ["placeAppUrl(place, token)"],
   "components/admin/AdminSidebar.tsx": ["entry.href"],
   "components/admin/AdminTopBar.tsx": ["crumb.href"],
   // The sign-in page path with a return target that safeReturnPath reduces to a same-site path.

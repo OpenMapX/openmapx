@@ -700,7 +700,11 @@ describe("SearchBar", () => {
       fireEvent.change(input, { target: { value: "Central Cafe" } });
 
       fireEvent.click(await screen.findByRole("option", { name: /Central Cafe/ }));
-      expect(onPick).toHaveBeenCalledWith({ coordinates: [6.084, 50.775], label: "Central Cafe" });
+      expect(onPick).toHaveBeenCalledWith({
+        coordinates: [6.084, 50.775],
+        label: "Central Cafe",
+        place: { placeId: "osm:node/123", ids: { osm: "node/123" } },
+      });
       expect(useStopSearchStore.getState().request).toBeNull();
       expect(usePlaceStore.getState().selectedPlace).toBeNull();
     } finally {

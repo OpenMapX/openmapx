@@ -2,7 +2,6 @@ import type { CategoryPlace, Route } from "@openmapx/core";
 import { useNavigationStore } from "@openmapx/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { nth, render, screen, userEvent, waitFor } from "@/test";
-import { setPendingArrivalHandoff } from "./arrivalHandoffState";
 
 const state = vi.hoisted(() => ({ saveHere: vi.fn(async () => "saved" as const) }));
 
@@ -70,7 +69,7 @@ const sampleParkingPlaces: CategoryPlace[] = [
 ];
 
 beforeEach(() => {
-  setPendingArrivalHandoff(null);
+  useNavigationStore.setState({ journey: null, parkingLeg: false });
   state.saveHere.mockClear();
   mockFetchDirections.mockReset();
   // No router answers unless a test gives one: parking stays unmeasured, in distance order.
@@ -134,10 +133,16 @@ describe("ArrivalCard", () => {
   it("starts walking navigation when clicking Start walking", async () => {
     const startGroundNav = vi.fn();
     useNavigationStore.setState({ startGroundNavigation: startGroundNav });
-    setPendingArrivalHandoff({
-      parkingCoords: [10.01, 50.01],
-      destinationCoords: [10.012, 50.012],
-      destinationName: "City Museum",
+    useNavigationStore.setState({
+      parkingLeg: true,
+      journey: {
+        version: 2,
+        mode: "driving",
+        waypoints: [
+          { lng: 10, lat: 50 },
+          { lng: 10.012, lat: 50.012, label: "City Museum" },
+        ],
+      },
     });
     mockFetchDirections.mockResolvedValue({ routes: [mockWalkingRoute] });
 

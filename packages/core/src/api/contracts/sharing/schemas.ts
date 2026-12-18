@@ -1,5 +1,9 @@
 import z from "zod/v4";
-import { BIKE_HILL_PREFERENCES, BIKE_PROFILES } from "../../../routing/bicycleOptions";
+import {
+  type journeyScheduleSchema,
+  type journeyWaypointSchema,
+  sharingRouteSchema,
+} from "../../../routing/journeyIntent";
 import {
   savedCreateListSchema,
   savedCreatePlaceSchema,
@@ -10,52 +14,14 @@ export const SHARE_TOKEN_PATTERN = "^[A-Za-z0-9_-]{20,64}$";
 export const MAX_SHARES_PER_USER = 100;
 export const MAX_SNAPSHOT_PLACES = 1000;
 export const MAX_EXPIRES_IN_DAYS = 365;
-export const MAX_SHARE_WAYPOINTS = 10;
-export const MAX_SHARE_LABEL_LENGTH = 200;
 /** 1000 places can each retain 64KiB of captured attribution plus bounded text. */
 export const MAX_PUBLIC_SHARE_JSON_BYTES = 128 * 1024 * 1024;
 const id = z.uuid();
 const token = z.string().regex(new RegExp(SHARE_TOKEN_PATTERN));
 const timestamp = z.iso.datetime({ offset: true });
-export const sharingWaypointSchema = z.strictObject({
-  lat: z.number().min(-90).max(90),
-  lng: z.number().min(-180).max(180),
-  label: z.string().max(MAX_SHARE_LABEL_LENGTH).optional(),
-});
-export const sharingScheduleSchema = z.strictObject({
-  departAfter: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/)
-    .optional(),
-  arriveBy: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/)
-    .optional(),
-  fixedAt: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/)
-    .optional(),
-  dwellSeconds: z.number().int().min(0).max(86400).optional(),
-  timeZone: z.string().max(256).optional(),
-});
-export const sharingRouteSchema = z
-  .strictObject({
-    waypoints: z.array(sharingWaypointSchema).min(2).max(MAX_SHARE_WAYPOINTS),
-    mode: z.enum(["driving", "walking", "cycling", "motorcycle"]),
-    avoidHighways: z.boolean().optional(),
-    avoidTolls: z.boolean().optional(),
-    avoidFerries: z.boolean().optional(),
-    bikeProfile: z.enum(BIKE_PROFILES).optional(),
-    bikeHillPreference: z.enum(BIKE_HILL_PREFERENCES).optional(),
-    bikePreferQuietRoads: z.boolean().optional(),
-    bikePreferSmoothSurfaces: z.boolean().optional(),
-    bikeSpeedKmh: z.number().min(5).max(60).optional(),
-    schedules: z.array(sharingScheduleSchema.nullable()).min(2).max(MAX_SHARE_WAYPOINTS).optional(),
-  })
-  .refine(
-    (value) => value.schedules === undefined || value.schedules.length === value.waypoints.length,
-    "Schedules must align with waypoints",
-  );
+
+export { storedRouteSchema } from "../../../routing/journeyIntent";
+export { sharingRouteSchema };
 export const sharingPlaceSchema = z.strictObject({
   ...savedCreatePlaceSchema.shape,
   name: savedUpdatePlaceSchema.shape.name.unwrap(),
@@ -119,8 +85,8 @@ export const sharingOwnerHeadersSchema = z.object({
   vary: z.string().regex(/(?:^|,\s*)Cookie(?:\s*,|$)/i),
 });
 export type OwnerShare = z.infer<typeof sharingOwnerSchema>;
-export type RouteShareWaypoint = z.infer<typeof sharingWaypointSchema>;
-export type ShareWaypointSchedule = z.infer<typeof sharingScheduleSchema>;
+export type RouteShareWaypoint = z.infer<typeof journeyWaypointSchema>;
+export type ShareWaypointSchedule = z.infer<typeof journeyScheduleSchema>;
 export type RouteSharePayload = z.infer<typeof sharingRouteSchema>;
 export type StoredListSnapshot = z.infer<typeof sharingListSnapshotSchema>;
 export type PublicSharePlace = z.infer<typeof sharingPlaceSchema>;

@@ -33,6 +33,22 @@ const input = (overrides: Record<string, unknown> = {}) => ({
 });
 
 describe("buildGroundNavigationPackage", () => {
+  it("carries the original intent separately from the active leg, and rejects private extras", () => {
+    const journey = {
+      version: 2,
+      mode: "driving",
+      waypoints: [
+        { lng: 8, lat: 50 },
+        { lng: 9, lat: 51, label: "Museum", place: { placeId: "osm:node/9" } },
+      ],
+    };
+    const built = buildGroundNavigationPackage(input({ journey, parkingLeg: true }));
+    expect(built).toMatchObject({ ok: true, startPackage: { journey, parkingLeg: true } });
+    expect(
+      buildGroundNavigationPackage(input({ journey: { ...journey, token: "private" } })).ok,
+    ).toBe(false);
+  });
+
   it("preserves the provider, options, alternatives and waypoints", () => {
     const result = buildGroundNavigationPackage(
       input({

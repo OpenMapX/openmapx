@@ -569,6 +569,7 @@ export function categoryPlaceToPlace(place: CategoryPlace, categoryId?: string):
     name: place.name,
     address: place.address ?? "",
     coordinates: place.coordinates,
+    routingEntrance: place.routingEntrance,
     category: place.category,
     rawCategory: categoryId,
     phone: place.phone,

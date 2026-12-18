@@ -7,6 +7,12 @@ import { mockRequireAuth } from "../../test/auth.js";
 import { createDbMock, orderByArgs } from "../../test/db.js";
 import { callArg } from "../../test/mock-calls";
 
+vi.mock("../../integration-host", () => ({
+  getAllIntegrations: () => [
+    { manifest: { dataSources: [{ sourceId: "limited", dataUseClass: "restricted" }] } },
+  ],
+}));
+
 const USER_ID = "user-1";
 const authMock = mockRequireAuth(USER_ID);
 vi.mock("../../utils/require-auth.js", () => authMock);
@@ -48,6 +54,25 @@ const ROUTE_PAYLOAD = {
   mode: "driving",
 };
 
+const timedDrive = {
+  ...ROUTE_PAYLOAD,
+  version: 2,
+  timeMode: "depart",
+  tripTime: "2026-12-19T09:00",
+};
+const transitRoute = {
+  version: 2,
+  mode: "transit",
+  timeMode: "arrive",
+  tripTime: "2026-12-19T13:00:00.000Z",
+  waypoints: [
+    ROUTE_PAYLOAD.waypoints[0],
+    {
+      ...ROUTE_PAYLOAD.waypoints[1],
+      place: { placeId: "osm:node/9", ids: { osm: "node/9" }, routingEntrance: [10, 53] },
+    },
+  ],
+};
 let app: FastifyInstance;
 
 beforeAll(async () => {
@@ -148,6 +173,43 @@ describe("POST /api/shares", () => {
     expect(row.expiresAt).toBeInstanceOf(Date);
   });
 
+  it.each([timedDrive, transitRoute])("freezes v2 $mode intent with timing", async (route) => {
+    dbMock.queueSelect([{ id: USER_ID }]);
+    dbMock.queueSelect([{ count: 0 }]);
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/shares",
+      payload: { targetType: "route", route },
+    });
+    expect(res.statusCode).toBe(201);
+    expect(insertedRow().snapshot).toEqual(route);
+  });
+  it("applies the saved-place restrictions before freezing public route labels and aliases", async () => {
+    dbMock.queueSelect([{ id: USER_ID }]);
+    dbMock.queueSelect([{ count: 0 }]);
+    const route = {
+      ...transitRoute,
+      waypoints: [
+        ROUTE_PAYLOAD.waypoints[0],
+        {
+          lat: 53,
+          lng: 10,
+          label: "Restricted name",
+          place: { placeId: "limited:9", ids: { wikidata: "Q42" } },
+        },
+      ],
+    };
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/shares",
+      payload: { targetType: "route", route },
+    });
+    expect(res.statusCode).toBe(201);
+    expect(JSON.stringify(insertedRow())).not.toMatch(/Restricted name|Q42/);
+    expect(insertedRow().snapshot).toMatchObject({
+      waypoints: [expect.anything(), { place: { placeId: "limited:9" } }],
+    });
+  });
   it("mints a route share with a derived label", async () => {
     dbMock.queueSelect([{ id: USER_ID }]); // account lock
     dbMock.queueSelect([{ count: 0 }]);
@@ -381,22 +443,25 @@ describe("GET /api/shares/:token (public)", () => {
     });
   });
 
-  it("resolves a route share", async () => {
-    dbMock.queueSelect([
-      {
-        ...baseRow,
-        targetType: "route",
-        targetId: null,
-        mode: "snapshot",
-        snapshot: ROUTE_PAYLOAD,
-        snapshotVersion: 1,
-      },
-    ]);
-    const res = await app.inject({ method: "GET", url: `/api/shares/${VALID_TOKEN}` });
-    expect(res.statusCode).toBe(200);
-    expect(res.json().type).toBe("route");
-    expect(res.json().route.waypoints).toHaveLength(2);
-  });
+  it.each([ROUTE_PAYLOAD, timedDrive, transitRoute])(
+    "resolves a $mode route share",
+    async (route) => {
+      dbMock.queueSelect([
+        {
+          ...baseRow,
+          targetType: "route",
+          targetId: null,
+          mode: "snapshot",
+          snapshot: route,
+          snapshotVersion: 1,
+        },
+      ]);
+      const res = await app.inject({ method: "GET", url: `/api/shares/${VALID_TOKEN}` });
+      expect(res.statusCode).toBe(200);
+      expect(res.json().type).toBe("route");
+      expect(res.json().route).toEqual(route);
+    },
+  );
 
   it("uniform 404: unknown token, expired share, deleted live list, corrupt snapshot", async () => {
     const cases: Array<() => void> = [

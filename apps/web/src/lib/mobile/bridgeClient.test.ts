@@ -559,10 +559,10 @@ it("accepts a null selection using the incompatible native's declared envelope v
   const sent = JSON.parse(nth(context.sent, 0));
   const reply = helloReply(sent.messageId, {
     selectedProtocolVersion: null,
-    minProtocolVersion: 2,
-    maxProtocolVersion: 2,
+    minProtocolVersion: 1,
+    maxProtocolVersion: 1,
   });
-  reply.protocolVersion = 2;
+  reply.protocolVersion = 1;
   context.deliver(reply);
   await expect(pending).resolves.toMatchObject({ selectedProtocolVersion: null });
   context.client.close();

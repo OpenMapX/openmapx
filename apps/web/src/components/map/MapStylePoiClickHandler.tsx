@@ -13,6 +13,7 @@ import {
   usePlaceStore,
   useSession,
   useSidebarStore,
+  waypointPlace,
 } from "@openmapx/core";
 import type { MapMouseEvent } from "maplibre-gl";
 import { useLocale } from "next-intl";
@@ -353,8 +354,9 @@ export function MapStylePoiClickHandler() {
           const directions = useDirectionsStore.getState();
           directions.setWaypoint(
             directions.waypoints.length - 1,
-            hoveredPlace.coordinates,
+            fullPlace.routingEntrance ?? hoveredPlace.coordinates,
             hoveredPlace.name,
+            waypointPlace(fullPlace),
           );
           directions.open();
           useSidebarStore.getState().openSidebar(PANEL.DIRECTIONS);

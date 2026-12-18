@@ -6,6 +6,7 @@ import {
   useDirectionsStore,
   usePlaceStore,
   useSidebarStore,
+  waypointPlace,
 } from "@openmapx/core";
 import { buildLocationShareUrl, type ShareCurrentUrlResult, shareUrl } from "@/lib/deepLink";
 
@@ -19,10 +20,16 @@ export function routeFromOrTo(
   endpoint: "origin" | "destination",
   coordinates: [number, number],
   label: string,
+  place?: Place | null,
 ): void {
   const directions = useDirectionsStore.getState();
   const index = endpoint === "origin" ? 0 : directions.waypoints.length - 1;
-  directions.setWaypoint(index, coordinates, label);
+  directions.setWaypoint(
+    index,
+    place?.routingEntrance ?? coordinates,
+    label,
+    place ? waypointPlace(place) : undefined,
+  );
   directions.open();
   useSidebarStore.getState().closeDetail();
   useSidebarStore.getState().openSidebar(PANEL.DIRECTIONS);

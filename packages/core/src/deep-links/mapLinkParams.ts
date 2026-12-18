@@ -1,3 +1,5 @@
+import type { LngLat } from "../types/geometry";
+
 /**
  * Query parameters of a shareable map URL (`/?…`), the format people bookmark
  * and paste. Every name is a full lowerCamel word; every boolean is written
@@ -43,6 +45,8 @@ export const MAP_LINK_PARAMS = {
   waypoint: "waypoint",
   /** Versioned per-waypoint time constraints. */
   schedule: "schedule",
+  /** Optional timing, transit preferences and place references for the waypoint slots. */
+  journey: "journey",
 
   /** The id of a category search (the results list a category chip opens). */
   category: "category",
@@ -86,6 +90,9 @@ export const MAP_LINK_PARAMS = {
   liveTransitVehicle: "liveTransitVehicle",
 } as const;
 
+/** Encoded query, including the leading question mark, accepted by the installed shell. */
+export const MAX_MAP_QUERY_LENGTH = 2_048;
+
 export type MapLinkParam = (typeof MAP_LINK_PARAMS)[keyof typeof MAP_LINK_PARAMS];
 
 /**
@@ -111,4 +118,55 @@ export function parseLinkBoolean(value: string | null): boolean | undefined {
   if (value === "1") return true;
   if (value === "0") return false;
   return undefined;
+}
+
+export function parseFinite(value: string | null): number | null {
+  if (!value) return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+function normalizeZero(value: number): number {
+  return Object.is(value, -0) ? 0 : value;
+}
+
+export function formatNumber(value: number, precision: number): string {
+  return normalizeZero(Number(value.toFixed(precision))).toString();
+}
+
+export function validLngLat(lng: number, lat: number): boolean {
+  return lng >= -180 && lng <= 180 && lat >= -90 && lat <= 90;
+}
+
+export function formatLngLat(coords: LngLat): string {
+  const [lng, lat] = coords;
+  return `${formatNumber(lat, 6)},${formatNumber(lng, 6)}`;
+}
+
+export function parseLngLatParam(value: string | null): LngLat | null {
+  if (!value) return null;
+  const [latRaw, lngRaw] = value.split(",");
+  const lat = parseFinite(latRaw ?? null);
+  const lng = parseFinite(lngRaw ?? null);
+  if (lat === null || lng === null || !validLngLat(lng, lat)) return null;
+  return [lng, lat];
+}
+
+export function splitCsv(value: string | null): string[] {
+  if (!value) return [];
+  return value
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+export function setCsvParam(
+  params: URLSearchParams,
+  name: string,
+  values: readonly string[],
+): void {
+  const normalized = [...new Set(values.map((v) => v.trim()).filter(Boolean))].sort((a, b) =>
+    a.localeCompare(b),
+  );
+  if (normalized.length > 0) params.set(name, normalized.join(","));
 }

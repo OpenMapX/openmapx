@@ -1,6 +1,8 @@
 import type { AutocompleteResult, BrandSummary, LabeledPlace, SearchResult } from "@openmapx/core";
+import { encodeJourneyIntent, writeJourneyParams } from "@openmapx/core";
 import type { TransitStop } from "@openmapx/mobility-core/transit";
 import { describe, expect, it } from "vitest";
+import { savedSuggestion } from "./localSuggestions";
 import {
   resolveGeocodeAction,
   resolveLabeledPlaceAction,
@@ -234,6 +236,52 @@ describe("resolveLabeledPlaceAction", () => {
     lng: HAMBURG[0],
   } as LabeledPlace;
 
+  it.each(["Flat", ""])("does not copy a private search label to a stop (%s)", (name) => {
+    const [row] = savedSuggestion(
+      { ...home, name, placeId: "osm:node/42" },
+      "Private office",
+      "private",
+    );
+    if (!row) throw new Error("Missing saved suggestion");
+    const action = resolveSearchAction(row, { ...context, stopSearch: true });
+    expect(action).toMatchObject({
+      kind: "pick-stop",
+      label: name || "53.552600,10.006700",
+      place: { placeId: "osm:node/42" },
+    });
+    expect(JSON.stringify(action)).not.toContain("Private office");
+  });
+  it.each(["Flat", " "])("shares the public name of a recent saved suggestion (%s)", (name) => {
+    const [row] = savedSuggestion(
+      { ...home, name, placeId: "osm:node/42" },
+      "Private office",
+      "private",
+    );
+    if (!row) throw new Error("Missing saved suggestion");
+    const opened = resolveSearchAction(row, context);
+    if (opened.kind !== "select" || !opened.history) throw new Error("Missing recent destination");
+    const picked = resolveSearchAction(
+      { ...opened.history.destination, type: "recent_search" },
+      { ...context, stopSearch: true },
+    );
+    if (picked.kind !== "pick-stop") throw new Error("Missing stop");
+    const draft = {
+      mode: "driving" as const,
+      waypoints: [
+        { coords: HAMBURG, label: "Start" },
+        { coords: picked.coordinates, label: picked.label, place: picked.place },
+      ],
+    };
+    expect(encodeJourneyIntent(draft)?.waypoints.at(-1)).toMatchObject({
+      label: name.trim() || "53.552600,10.006700",
+      place: { placeId: "osm:node/42" },
+    });
+    const params = new URLSearchParams();
+    writeJourneyParams(params, draft);
+    expect(params.getAll("waypoint").at(-1)).toBe(
+      `53.5526,10.0067,${name.trim() || "53.552600,10.006700"}`,
+    );
+  });
   it("opens the saved place, or picks it as a directions stop", () => {
     expect(summary(resolveLabeledPlaceAction(home, false))).toEqual({
       kind: "select",
@@ -289,6 +337,7 @@ it("opens a recent destination at its stored coordinates or picks it as a stop",
   });
   expect(resolveSearchAction(row, { ...context, stopSearch: true })).toEqual({
     kind: "pick-stop",
+    place: { placeId: row.id, ids: { osm: "node/42" } },
     label: row.label,
     coordinates: HAMBURG,
   });

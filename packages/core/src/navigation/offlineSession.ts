@@ -7,19 +7,22 @@ import {
 } from "@openmapx/mobility-core/contributors";
 import { parseGeometryContributors } from "@openmapx/mobility-core/geometry-contributors";
 import { validBikeRoutingOptions } from "../routing/bicycleOptions";
+import { type JourneyIntent, journeyIntentSchema } from "../routing/journeyIntent";
 import type { NavigationRouteOptions, RouteSelectionIntent } from "../stores/navigationStore";
 import type { LngLat } from "../types/geometry";
 import type { ManeuverLane, ManeuverSign, Route, RouteLeg, RouteStep } from "../types/routing";
 import type { NavProgress } from "./types";
 
 /** Hard compatibility gate for route sessions stored by the browser. */
-export const NAVIGATION_SESSION_SCHEMA_VERSION = 1 as const;
+export const NAVIGATION_SESSION_SCHEMA_VERSION = 2 as const;
 export const NAVIGATION_SESSION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 const GROUND_MODES = new Set<Route["mode"]>(["driving", "walking", "cycling", "motorcycle"]);
 
 export interface NavigationSessionSnapshot {
-  schemaVersion: 1;
+  schemaVersion: typeof NAVIGATION_SESSION_SCHEMA_VERSION;
+  journey: JourneyIntent | null;
+  parkingLeg: boolean;
   kind: "ground";
   route: Route;
   routes: Route[];
@@ -391,6 +394,8 @@ function validateSnapshot(value: unknown): value is NavigationSessionSnapshot {
   if (
     snapshot.schemaVersion !== NAVIGATION_SESSION_SCHEMA_VERSION ||
     snapshot.kind !== "ground" ||
+    (snapshot.journey !== null && !journeyIntentSchema.safeParse(snapshot.journey).success) ||
+    typeof snapshot.parkingLeg !== "boolean" ||
     !GROUND_MODES.has(snapshot.mode) ||
     !validateRoute(snapshot.route) ||
     !Array.isArray(snapshot.routes) ||
@@ -459,6 +464,8 @@ export function navigationSessionFingerprint(
 }
 
 export function createNavigationSessionSnapshot(input: {
+  journey?: JourneyIntent | null;
+  parkingLeg?: boolean;
   route: Route;
   routes: Route[];
   activeRouteIndex: number;
@@ -496,6 +503,8 @@ function copySnapshotFields(input: Parameters<typeof createNavigationSessionSnap
   return {
     schemaVersion: NAVIGATION_SESSION_SCHEMA_VERSION,
     kind: "ground" as const,
+    journey: input.journey ? journeyIntentSchema.parse(input.journey) : null,
+    parkingLeg: input.parkingLeg ?? false,
     route: copyRoute(input.route),
     routes: input.routes.map(copyRoute),
     activeRouteIndex: input.activeRouteIndex,
@@ -544,6 +553,7 @@ function parseValidatedSnapshot(value: unknown): NavigationSessionSnapshot | nul
     ...value,
     route,
     routes,
+    journey: value.journey && journeyIntentSchema.parse(value.journey),
     routeOptions: { ...value.routeOptions },
     destinationWaypoints: value.destinationWaypoints.map(copyLngLat),
     progress: value.progress

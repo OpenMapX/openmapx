@@ -2,6 +2,7 @@ import {
   buildGroundNavigationPackage,
   type CarDestinations,
   carDestinationSchema,
+  encodeJourneyIntent,
   type GroundNavigationStartPackage,
 } from "@openmapx/core/navigation";
 import { fetchDirections } from "@openmapx/core/navigation/api";
@@ -87,9 +88,21 @@ export class CarRoutePlanner {
       { signal: controller.signal, timeoutMs: 15000 },
     );
     if (generation !== this.generation) return null;
+    const journey = encodeJourneyIntent({
+      mode: "driving",
+      waypoints: [
+        { coords: start, label: "" },
+        { coords: target.coordinates, label: target.label },
+      ],
+      avoidHighways: preferences.avoidHighways,
+      avoidTolls: preferences.avoidTolls,
+      avoidFerries: preferences.avoidFerries,
+    });
+    if (!journey) throw new Error("no-route");
     this.candidates = result.routes.slice(0, 8).flatMap((route) => {
       const built = buildGroundNavigationPackage({
         route,
+        journey,
         alternatives: [],
         mode: "driving",
         destinationWaypoints: waypoints,

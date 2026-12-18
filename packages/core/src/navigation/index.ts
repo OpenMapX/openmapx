@@ -5,6 +5,7 @@
 // `headlessBoundary.test.ts` bundles this barrel and fails on any of those, and
 // `pnpm mobile:bundle:check` repeats the check against the real Metro graph.
 
+export { encodeJourneyIntent } from "../routing/journeyIntent";
 export type { Route } from "../types/routing";
 // Guidance distance rounding, here so the mobile shell needn't load the core root.
 export {

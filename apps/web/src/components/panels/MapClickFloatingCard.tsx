@@ -123,7 +123,7 @@ export function MapClickFloatingCard() {
   };
 
   const handleRoute = (endpoint: "origin" | "destination") => {
-    routeFromOrTo(endpoint, clickedLngLat, text.routeLabel);
+    routeFromOrTo(endpoint, clickedLngLat, text.routeLabel, place);
     setClickedLngLat(null);
   };
 

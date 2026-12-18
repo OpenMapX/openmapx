@@ -11,10 +11,9 @@
  * checked" is the assumption that turns one bug into two.
  */
 
-export type NativeDeepLinkIntent = { kind: "map"; query: string } | { kind: "active-navigation" };
+import { MAX_MAP_QUERY_LENGTH } from "@openmapx/core/map-link-params";
 
-/** Matches the shell's own bound, so neither side can be the loose one. */
-const MAX_QUERY_LENGTH = 2_048;
+export type NativeDeepLinkIntent = { kind: "map"; query: string } | { kind: "active-navigation" };
 
 /**
  * Reads a `deep-link.open` payload, or refuses it.
@@ -32,7 +31,7 @@ export function readNativeDeepLink(payload: unknown): NativeDeepLinkIntent | nul
 
   const query = raw.query;
   if (typeof query !== "string") return null;
-  if (query.length > MAX_QUERY_LENGTH) return null;
+  if (query.length > MAX_MAP_QUERY_LENGTH) return null;
   if (query === "") return { kind: "map", query: "" };
   if (!query.startsWith("?")) return null;
   // `#` would smuggle a fragment past a check that only looked at the query;

@@ -1,3 +1,4 @@
+import type { JourneyIntent } from "@openmapx/core";
 import pMap from "p-map";
 /**
  * Capturing a transit trip before it starts.
@@ -43,6 +44,7 @@ export interface PrepareTransitStartInput {
   locale: "en" | "de";
   units: "metric" | "imperial";
   settings: { voiceEnabled: boolean; keepScreenOn: boolean; alightAlertsEnabled: boolean };
+  journey?: JourneyIntent;
   replanOptions?: Record<string, unknown>;
   capturedAtMs: number;
   signal?: AbortSignal;
@@ -187,6 +189,7 @@ export async function prepareTransitStart(
   });
 
   const built = buildTransitNavigationPackage({
+    journey: input.journey,
     itinerary: input.itinerary,
     journeys,
     stopAreas,

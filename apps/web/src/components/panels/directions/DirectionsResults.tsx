@@ -62,7 +62,7 @@ export function DirectionsResults({
     );
   }
 
-  if (!ground.allWaypointsFilled) {
+  if (!ground.allWaypointsFilled && !(mode === "transit" && transit.isImported)) {
     return (
       <Box sx={{ px: 2, py: 3, textAlign: "center" }}>
         <Typography variant="body2" sx={{ color: "text.secondary" }}>

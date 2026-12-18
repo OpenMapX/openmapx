@@ -45,7 +45,7 @@ import { registerSavedImportRoute, registerSavedRoute } from "./saved-contract";
 
 /** Consult the server's declarations, including runtime data sources. A client
  * cannot loosen a source's restrictions by changing the licence on a receipt. */
-async function restrictedSources() {
+export async function restrictedSources() {
   const { getAllIntegrations } = await import("../integration-host");
   return new Set(
     getAllIntegrations().flatMap(({ manifest }) =>
@@ -59,7 +59,7 @@ async function restrictedSources() {
   );
 }
 
-function capturePlace(
+export function capturePlace(
   place: Pick<CreateSavedPlaceInput, "name" | "address" | "placeId" | "ids" | "fieldContributors">,
   restricted: ReadonlySet<string>,
 ) {

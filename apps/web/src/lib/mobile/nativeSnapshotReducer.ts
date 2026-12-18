@@ -193,6 +193,7 @@ export function projectionOf(
     if (value !== undefined) projection[key] = value;
   };
 
+  assign("journey", snapshot.journey);
   assign("connectivity", connectivityOf(snapshot.connectivity));
   assign("permissionMode", permissionModeOf(snapshot.permissionMode));
 
@@ -200,6 +201,7 @@ export function projectionOf(
   // checks that each is an object; their bodies are typed as the engine's.
   if (model.kind === "ground") {
     const ground = model.snapshot;
+    assign("parkingLeg", ground.parkingLeg);
     assign("mode", travelModeOf(ground.mode));
     assign("route", ground.route as Route | undefined);
     assign("routeProvider", ground.routeProvider);

@@ -1,9 +1,16 @@
 import type { Place } from "@openmapx/core";
-import { useDirectionsStore, useSidebarStore } from "@openmapx/core";
+import {
+  encodeJourneyIntent,
+  journeyDraft,
+  useDirectionsStore,
+  useSidebarStore,
+  writeJourneyParams,
+} from "@openmapx/core";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { shareCurrentUrl } from "@/lib/deepLink";
+import { savedPlaceToPlace } from "@/lib/openSavedPlace";
 import { createQueryWrapper } from "@/test/query";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
@@ -50,6 +57,30 @@ describe("PlaceActionButtons keyboard actions", () => {
     save.focus();
     await user.keyboard(" ");
     expect(screen.getByTestId("auth-dialog")).toBeDefined();
+  });
+
+  it("keeps a private label out of both links when a saved card has no public name", async () => {
+    const saved = savedPlaceToPlace({
+      id: "row",
+      placeId: "osm:node/42",
+      label: "Private office",
+      name: "",
+      address: null,
+      icon: null,
+      lat: 50,
+      lng: 6,
+    });
+    useDirectionsStore.getState().setWaypoint(0, [5, 50], "Start");
+    render(<PlaceActionButtons place={saved} />, { wrapper: createQueryWrapper() });
+    await userEvent.setup().click(screen.getByRole("button", { name: "place.directions" }));
+    const draft = journeyDraft(useDirectionsStore.getState());
+    expect(encodeJourneyIntent(draft)?.waypoints.at(-1)).toMatchObject({
+      label: "50.000000,6.000000",
+      place: { placeId: "osm:node/42" },
+    });
+    const params = new URLSearchParams();
+    writeJourneyParams(params, draft);
+    expect(params.getAll("waypoint").at(-1)).toBe("50,6,50.000000,6.000000");
   });
 
   it("activates Directions and Share from the keyboard", async () => {

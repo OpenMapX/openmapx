@@ -1,6 +1,6 @@
 import type { TripItinerary } from "@openmapx/mobility-core/transit";
 import { create } from "zustand";
-import { type TransitReferenceParams, transitPlanQueryKey } from "../api/transit";
+import { type TransitPlanQuery, transitPlanQueryKey } from "../api/transit";
 import {
   rankItineraries,
   TRANSIT_PREFER_MOTIS_MODES,
@@ -18,6 +18,7 @@ import {
   isBikeProfile,
   isBikeSpeedKmh,
 } from "../routing/bicycleOptions";
+import { type JourneyDraft, MAX_DIRECTIONS_WAYPOINTS } from "../routing/journeyIntent";
 import type { ResolvedTravelPlan } from "../travel-plans/resolve";
 import type { LngLat } from "../types/geometry";
 import type { TravelMode, Waypoint, WaypointSchedule } from "../types/routing";
@@ -71,7 +72,7 @@ function makeEmptyWaypoint(): Waypoint {
 }
 
 /** Origin, destination and stops together; routing requests are bounded by this. */
-export const MAX_DIRECTIONS_WAYPOINTS = 10;
+export { MAX_DIRECTIONS_WAYPOINTS };
 
 /**
  * The selected alternative within an answer of `routeCount` routes: a refreshed
@@ -156,7 +157,7 @@ export interface DirectionsState {
   /** Chosen legs across all segments, for map display only. */
   transitChainPreview: Pick<TripItinerary, "legs"> | null;
   transitTimeMode: "now" | "depart" | "arrive";
-  transitReference: TransitReferenceParams | null;
+  transitSelection: TransitPlanQuery | null;
   pendingTransitSelection: PendingTransitSelection | null;
   openTransitSelection: (result: ResolvedTravelPlan) => boolean;
   completeTransitSelection: (expected: PendingTransitSelection) => boolean;
@@ -184,16 +185,27 @@ export interface DirectionsState {
   deutschlandticketOnly: boolean;
 
   // Actions
+  openJourney: (journey: JourneyDraft) => void;
   open: () => void;
   close: () => void;
-  setWaypoint: (index: number, coords: LngLat | null, label: string) => void;
+  setWaypoint: (
+    index: number,
+    coords: LngLat | null,
+    label: string,
+    place?: Waypoint["place"],
+  ) => void;
   addWaypoint: (afterIndex: number) => void;
   /**
    * Insert a filled stop before `index` (between the origin and destination).
    * False, with nothing changed, at the waypoint cap or for an index outside
    * the itinerary's interior.
    */
-  insertWaypoint: (index: number, coords: LngLat, label: string) => boolean;
+  insertWaypoint: (
+    index: number,
+    coords: LngLat,
+    label: string,
+    place?: Waypoint["place"],
+  ) => boolean;
   removeWaypoint: (index: number) => void;
   reorderWaypoints: (fromIndex: number, toIndex: number) => void;
   reverseWaypoints: () => void;
@@ -223,8 +235,6 @@ export interface DirectionsState {
   hydrateRoutePrefs: () => void;
   /** Saved defaults while a link temporarily overrides the active route. */
   linkedRouteDefaults: ReturnType<typeof readRoutePrefs> | null;
-  /** A shared route can override defaults until it is closed. */
-  applyLinkedRoutePrefs: (prefs: Partial<ReturnType<typeof readRoutePrefs>>) => void;
   setTransitItineraries: (items: TripItinerary[], requestKey?: string) => void;
   setActiveItineraryIndex: (i: number) => void;
   setTransitDepartureTime: (t: "now" | Date) => void;
@@ -312,7 +322,7 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
   const update = (patch: Partial<DirectionsState>) => {
     const current = get();
     const release =
-      (current.pendingTransitSelection || current.transitReference) &&
+      (current.pendingTransitSelection || current.transitSelection) &&
       Object.keys(patch).some((key) => routingKeys.has(key));
     const unpin =
       current.routingProvider !== null &&
@@ -328,7 +338,7 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
       ...patch,
       ...(release && {
         pendingTransitSelection: null,
-        transitReference: null,
+        transitSelection: null,
         transitItineraries: [],
         activeItineraryIndex: 0,
       }),
@@ -357,7 +367,7 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
     transitChainPreview: null,
     transitItineraries: [],
     transitTimeMode: "now",
-    transitReference: null,
+    transitSelection: null,
     pendingTransitSelection: null,
     activeItineraryIndex: 0,
     transitDepartureTime: "now" as const,
@@ -411,14 +421,6 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
       const first = transit[0]?.from,
         last = transit.at(-1)?.to;
       if (!first || !last) return false;
-      const origin =
-        result.query.kind === "search"
-          ? result.query.params.origin
-          : ([result.plan.data.from.lng, result.plan.data.from.lat] as LngLat);
-      const destination =
-        result.query.kind === "search"
-          ? result.query.params.destination
-          : ([result.plan.data.to.lng, result.plan.data.to.lat] as LngLat);
       const anchor =
         result.query.kind === "search"
           ? result.query.params.time
@@ -434,10 +436,6 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
         transitTimeMode: "depart",
         transitDepartureTime: time,
         transitArrivalTime: null,
-        waypoints: deriveTypes([
-          { id: newWaypointId(), coords: origin, label: first.name, type: "origin" },
-          { id: newWaypointId(), coords: destination, label: last.name, type: "destination" },
-        ]),
         transitChainPreview: null,
         transitItineraries: itineraries,
         activeItineraryIndex: index,
@@ -451,7 +449,7 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
             ? (result.query.params.transferBuffer ?? "standard")
             : "standard",
         deutschlandticketOnly: false,
-        transitReference: result.query.kind === "reference" ? result.query.params : null,
+        transitSelection: result.query,
         pendingTransitSelection: {
           requestKey: JSON.stringify(transitPlanQueryKey(result.query)),
           itineraryKey: result.selectedItineraryKey,
@@ -468,13 +466,50 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
       if (get().pendingTransitSelection !== expected) return false;
       set({
         pendingTransitSelection: null,
-        transitReference: null,
+        transitSelection: null,
         transitItineraries: [],
         activeItineraryIndex: 0,
       });
       return true;
     },
     setTransitTimeMode: (mode) => update({ transitTimeMode: mode }),
+    openJourney: (journey) => {
+      get().close();
+      const { mode, transit, timeMode = "now", tripTime, waypoints } = journey;
+      const time = tripTime ? new Date(tripTime) : null;
+      const slots = Math.max(2, Math.min(waypoints.length, MAX_DIRECTIONS_WAYPOINTS));
+      update({
+        isOpen: true,
+        mode,
+        isEvMode: journey.isEvMode ?? false,
+        waypoints: deriveTypes(
+          Array.from({ length: slots }, (_, i) => ({
+            ...makeEmptyWaypoint(),
+            ...waypoints[i],
+          })),
+        ),
+        linkedRouteDefaults: readRoutePrefs(),
+        avoidHighways: journey.avoidHighways ?? false,
+        avoidTolls: journey.avoidTolls ?? false,
+        avoidFerries: journey.avoidFerries ?? false,
+        ...(mode === "cycling" && {
+          bikeProfile: journey.bikeProfile ?? "trekking",
+          bikeHillPreference: journey.bikeHillPreference ?? "default",
+          bikePreferQuietRoads: journey.bikePreferQuietRoads ?? false,
+          bikePreferSmoothSurfaces: journey.bikePreferSmoothSurfaces ?? false,
+          bikeSpeedKmh: journey.bikeSpeedKmh,
+        }),
+        ...(mode === "transit"
+          ? {
+              ...transit,
+              ...(journey.bikeHillPreference && { bikeHillPreference: journey.bikeHillPreference }),
+              transitTimeMode: timeMode,
+              transitDepartureTime: timeMode === "depart" && time ? time : "now",
+              transitArrivalTime: timeMode === "arrive" ? time : null,
+            }
+          : { timeMode, tripTime: time }),
+      });
+    },
     open: () => update({ isOpen: true }),
     close: () => {
       const wps = initialWaypoints();
@@ -494,7 +529,7 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
         transitItineraries: [],
         activeItineraryIndex: 0,
         transitTimeMode: "now" as const,
-        transitReference: null,
+        transitSelection: null,
         pendingTransitSelection: null,
         transitDepartureTime: "now" as const,
         transitArrivalTime: null,
@@ -510,11 +545,11 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
       });
     },
 
-    setWaypoint: (index, coords, label) => {
+    setWaypoint: (index, coords, label, place) => {
       const wps = [...get().waypoints];
       const current = wps[index];
       if (!current) return;
-      wps[index] = { ...current, coords, label };
+      wps[index] = { ...current, coords, label, place: coords ? place : undefined };
       update({ waypoints: wps, activeRouteIndex: 0 });
     },
 
@@ -527,11 +562,11 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
       update({ waypoints: typed, activeRouteIndex: 0 });
     },
 
-    insertWaypoint: (index, coords, label) => {
+    insertWaypoint: (index, coords, label, place) => {
       const wps = [...get().waypoints];
       if (wps.length >= MAX_DIRECTIONS_WAYPOINTS) return false;
       if (!Number.isInteger(index) || index < 1 || index > wps.length - 1) return false;
-      wps.splice(index, 0, { ...makeEmptyWaypoint(), coords, label });
+      wps.splice(index, 0, { ...makeEmptyWaypoint(), coords, label, place });
       update({ waypoints: deriveTypes(wps), activeRouteIndex: 0 });
       return true;
     },
@@ -631,7 +666,6 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
       if (get().linkedRouteDefaults) set({ linkedRouteDefaults: defaults });
       else update(defaults);
     },
-    applyLinkedRoutePrefs: (prefs) => update({ linkedRouteDefaults: readRoutePrefs(), ...prefs }),
     setTransitItineraries: (transitItineraries, requestKey) => {
       if (get().pendingTransitSelection && get().pendingTransitSelection?.requestKey !== requestKey)
         return;

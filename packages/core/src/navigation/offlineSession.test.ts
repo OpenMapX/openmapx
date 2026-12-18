@@ -297,7 +297,7 @@ describe("navigation session snapshot", () => {
     const parsed = parseNavigationSessionSnapshot(JSON.parse(JSON.stringify(original)));
     expect(parsed).toEqual(original);
     expect(parsed).toMatchObject({
-      schemaVersion: 1,
+      schemaVersion: 2,
       kind: "ground",
       route: { steps: [expect.objectContaining({ instruction: "Turn right" }), expect.anything()] },
     });

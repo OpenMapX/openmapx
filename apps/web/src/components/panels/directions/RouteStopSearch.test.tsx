@@ -279,7 +279,10 @@ describe("RouteStopSearch", () => {
     fireEvent.click(screen.getByText("Station a"));
     expect(screen.getByText("Routing to known entrance")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Add stop" }));
-    expect(nth(useDirectionsStore.getState().waypoints, 1).coords).toEqual(entrance);
+    expect(nth(useDirectionsStore.getState().waypoints, 1)).toMatchObject({
+      coords: entrance,
+      place: { routingEntrance: entrance },
+    });
   });
 
   it("shows the road detour of the selected stop and disables an unreachable one", () => {

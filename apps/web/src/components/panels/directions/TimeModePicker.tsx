@@ -2,18 +2,13 @@
 
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
+import { toDateTimeLocalString } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { ClickableRow } from "@/components/ui/ClickableRow";
 import { DateTimeField } from "@/components/ui/DateTimeField";
 import { BRAND } from "@/integration-api/runtime/theme";
 
 export type TimeMode = "now" | "depart" | "arrive";
-
-/** Format a Date as a `datetime-local` input value (`YYYY-MM-DDTHH:mm`, local wall-clock). */
-export function toDateTimeLocalString(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
 
 /**
  * The "Depart now / Depart at / Arrive by" tab row + date and time fields, shared by

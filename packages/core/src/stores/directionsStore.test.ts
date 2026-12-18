@@ -268,13 +268,16 @@ describe("normal provider trip selection handoff", () => {
       state.setBikeHillPreference(state.bikeHillPreference);
     }
   });
-  it("publishes provider endpoints and the normal trip without DB metadata", () => {
+  it("publishes the trip without substituting provider stations for user stops", () => {
     const result = selection();
+    useDirectionsStore.getState().setWaypoint(1, [6, 50], "Museum", { placeId: "osm:node/9" });
+    const stops = useDirectionsStore.getState().waypoints;
     expect(useDirectionsStore.getState().openTransitSelection(result)).toBe(true);
     const s = useDirectionsStore.getState();
     expect(s.mode).toBe("transit");
     expect(s.transitTimeMode).toBe("depart");
-    expect(s.waypoints.map((w) => w.label)).toEqual(["Provider Aachen", "Provider Koeln"]);
+    expect(s.waypoints).toBe(stops);
+    expect(s.transitSelection).toBe(result.query);
     expect(s.transitDepartureTime).toEqual(new Date("2026-11-06T20:16:00.000Z"));
     expect(s.transitItineraries[0]).toBe(result.plan.data.itineraries[0]);
     expect(s.pendingTransitSelection).toEqual({
@@ -329,14 +332,14 @@ describe("normal provider trip selection handoff", () => {
         },
       };
       useDirectionsStore.getState().openTransitSelection(result);
-      expect(useDirectionsStore.getState().transitReference).not.toBeNull();
+      expect(useDirectionsStore.getState().transitSelection).not.toBeNull();
       const s = useDirectionsStore.getState();
       if (action === "waypoint") s.setWaypoint(0, [8, 52], "Edited");
       if (action === "mode") s.setMode("walking");
       if (action === "time") s.setTransitTimeMode("arrive");
       if (action === "options") s.setMaxTransfers(2);
       if (action === "close") s.close();
-      expect(useDirectionsStore.getState().transitReference).toBeNull();
+      expect(useDirectionsStore.getState().transitSelection).toBeNull();
       expect(useDirectionsStore.getState().pendingTransitSelection).toBeNull();
     },
   );

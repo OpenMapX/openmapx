@@ -40,12 +40,21 @@ export function openTransitItinerary(
 }
 
 /** The trip's ends and the zones their times render in. */
-function useTripEnds() {
+function useTripEnds(imported?: TransitItinerary) {
   const waypoints = useDirectionsStore((s) => s.waypoints);
   const origin = waypoints[0];
   const destination = waypoints.at(-1);
-  const zones = useTripTimeZones(origin?.coords ?? null, destination?.coords ?? null);
-  return { originLabel: origin?.label ?? "", destinationLabel: destination?.label ?? "", zones };
+  const first = imported?.legs[0]?.from;
+  const last = imported?.legs.at(-1)?.to;
+  const zones = useTripTimeZones(
+    first ? [first.lng, first.lat] : (origin?.coords ?? null),
+    last ? [last.lng, last.lat] : (destination?.coords ?? null),
+  );
+  return {
+    originLabel: first?.name ?? origin?.label ?? "",
+    destinationLabel: last?.name ?? destination?.label ?? "",
+    zones,
+  };
 }
 
 interface TransitItineraryResultsProps {
@@ -66,7 +75,9 @@ export function TransitItineraryResults({
   const tc = useTranslations("common");
   const { snapTo } = useMobileSheet();
   const activeItineraryIndex = useDirectionsStore((s) => s.activeItineraryIndex);
-  const { zones } = useTripEnds();
+  const { zones } = useTripEnds(
+    transit.isImported ? transit.itineraries[activeItineraryIndex] : undefined,
+  );
   const { itineraries, paging } = transit;
   const loading = transit.planQuery.isLoading;
   const plan = planState(
@@ -166,7 +177,9 @@ export function TransitItineraryDetails({
   details,
 }: TransitItineraryDetailsProps) {
   const tc = useTranslations("common");
-  const { originLabel, destinationLabel, zones } = useTripEnds();
+  const { originLabel, destinationLabel, zones } = useTripEnds(
+    transit.isImported ? itinerary : undefined,
+  );
   const lowestCo2 = lowestCo2Grams(transit.itineraries);
   return (
     <AttributionDetailsGroup placement="footer" label={tc("dataSources")}>

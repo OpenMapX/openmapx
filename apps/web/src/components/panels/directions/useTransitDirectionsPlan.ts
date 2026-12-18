@@ -56,7 +56,11 @@ export type TransitDirectionsPlan = ReturnType<typeof useTransitDirectionsPlan>;
 export function useTransitDirectionsPlan(snapshot: TransitDirectionsSnapshot) {
   const { enabled, timeMode, transitDepartureTime, transitArrivalTime, transitRoutePreference } =
     snapshot;
-  const reference = useDirectionsStore((s) => s.transitReference);
+  // An imported provider result owns its query until the next edit. Its stations
+  // are not replacements for the user's stops or appointment windows.
+  const selection = useDirectionsStore((s) => s.transitSelection);
+  const reference = selection?.kind === "reference" ? selection.params : null;
+  const search = selection?.kind === "search" ? selection.params : null;
   const pending = useDirectionsStore((s) => s.pendingTransitSelection);
   const [selectionToOpen, setSelectionToOpen] = useState<{
     index: number;
@@ -67,11 +71,14 @@ export function useTransitDirectionsPlan(snapshot: TransitDirectionsSnapshot) {
   const lastPublication = useRef<{ data: unknown; identity: string } | null>(null);
   const itineraries = useDirectionsStore((s) => s.transitItineraries);
   const request = useTransitPlanRequest(snapshot);
-  const { origin, destination, planArgs } = request;
+  const { planArgs } = request;
+  const origin = search?.origin ?? request.origin;
+  const destination = search?.destination ?? request.destination;
   const transitDepartAtStr = request.departAt;
   const transitArriveByStr = request.arriveBy;
-  const transitIsChained = request.isChained;
-  const planningActive = enabled && request.allWaypointsFilled && !transitIsChained;
+  const transitIsChained = !selection && request.isChained;
+  const planningActive =
+    enabled && (Boolean(search) || request.allWaypointsFilled) && !transitIsChained;
 
   // Page tokens are signed against the query that issued them, so paging belongs
   // to that query's canonical request. The serializer collapses equivalent
@@ -155,7 +162,7 @@ export function useTransitDirectionsPlan(snapshot: TransitDirectionsSnapshot) {
 
   // While the picker settles, the previous time no longer owns the preview.
   const transitChainQuery = useTransitChainPlan(
-    currentKey === rawKey ? request.chainRequest : null,
+    !selection && currentKey === rawKey ? request.chainRequest : null,
   );
   const chainData =
     transitIsChained && !transitChainQuery.isError ? transitChainQuery.data : undefined;
@@ -297,6 +304,7 @@ export function useTransitDirectionsPlan(snapshot: TransitDirectionsSnapshot) {
     queryIdentity: pagingIdentity,
     selectAlternative,
     isChained: transitIsChained,
+    isImported: Boolean(selection),
     planQuery: waitingForSelection
       ? { ...transitPlanQuery, data: undefined, isLoading: true, isFetching: true }
       : transitPlanQuery,

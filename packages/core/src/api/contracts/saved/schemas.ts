@@ -5,20 +5,13 @@ import { SAVED_EXPORT_FORMATS } from "../../../saved-place-export";
 
 import {
   isPersistablePlaceId,
-  isSavedReference,
   MAX_PERSISTED_PLACE_ID_LENGTH,
   MAX_SAVED_PLACE_IDS,
 } from "../../../types/placeIds";
 
-export const savedIdsSchema = z
-  .record(z.string(), z.string().min(1).max(198))
-  .refine(
-    (ids) =>
-      Object.keys(ids).length <= MAX_SAVED_PLACE_IDS &&
-      Object.entries(ids).every(([scheme, value]) => isSavedReference(scheme, value)),
-    "Invalid saved place ids",
-  )
-  .meta({ maxProperties: MAX_SAVED_PLACE_IDS });
+import { persistedPlaceIdSchema, savedIdsSchema } from "./identity";
+
+export { persistedPlaceIdSchema, savedIdsSchema };
 
 const id = z.uuid();
 const timestamp = z.iso.datetime({ offset: true });
@@ -143,16 +136,6 @@ export const savedCreateListSchema = z.object({
 export const savedUpdateListSchema = savedCreateListSchema
   .partial()
   .extend({ icon: z.string().max(50).nullable().optional(), sortOrder: integer.optional() });
-/**
- * A stored place id: `scheme:value` naming a durable record. The session-local
- * schemes (`style-poi`, `saved`, `label`, `coordinate`) are refused; the
- * client sends `null` for them.
- */
-export const persistedPlaceIdSchema = z
-  .string()
-  .max(200)
-  .regex(/^(?!(?:style-poi|saved|label|coordinate):)[a-z][a-z0-9-]*:.+$/, "Invalid placeId")
-  .refine(isPersistablePlaceId);
 const placeInput = {
   name: z.string().max(500),
   address: z.string().max(500).nullable().optional(),

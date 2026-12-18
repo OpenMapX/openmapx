@@ -6,11 +6,12 @@ import {
   brandToFilter,
   type CategoryId,
   type CategoryPlace,
+  categoryPlaceToPlace,
   cumulativeDistances,
   evaluateRouteStopDetours,
   fetchDirections,
   filterRoutePois,
-  insertRouteStop,
+  MAX_DIRECTIONS_WAYPOINTS,
   type OverpassFilter,
   paddedRouteAheadBounds,
   positionAt,
@@ -22,10 +23,12 @@ import {
   type RouteStopCandidate,
   type RouteStopDetour,
   remainingRouteStopWaypoints,
+  routeStopInsertIndex,
   routeStopWaypointPositions,
   useCategorySearch,
   useFilterSearch,
   useNavigationStore,
+  waypointPlace,
 } from "@openmapx/core";
 import { useLocale } from "next-intl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -379,13 +382,15 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
         ? intermediate
         : routeStopWaypointPositions(r.geometry, destinationWaypoints);
     const tail = remainingRouteStopWaypoints(positions, from, progress?.alongMeters ?? 0);
-    const nextWaypoints = insertRouteStop(
+    if (store.journey && store.journey.waypoints.length >= MAX_DIRECTIONS_WAYPOINTS) return false;
+    const index = routeStopInsertIndex(
       matcher?.geometry === r.geometry ? matcher : r.geometry,
       tail,
       target,
       progress?.alongMeters ?? 0,
     );
-    if (nextWaypoints.length < 3) return false;
+    if (index < 1) return false;
+    const nextWaypoints = [...tail.slice(0, index), target, ...tail.slice(index)];
 
     store.beginReroute();
     const ownsRoute = () => {
@@ -426,7 +431,15 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
         useNavigationStore.getState().signalRerouteFailed();
         return false;
       }
-      useNavigationStore.getState().addStop(next, nextWaypoints, res.provider);
+      useNavigationStore.getState().addStop(next, nextWaypoints, res.provider, {
+        index,
+        waypoint: {
+          lng: target[0],
+          lat: target[1],
+          label: candidate.place.name.slice(0, 200),
+          place: waypointPlace(categoryPlaceToPlace(candidate.place)),
+        },
+      });
       return true;
     } catch {
       if (stillNavigating()) {
