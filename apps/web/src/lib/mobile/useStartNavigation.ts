@@ -45,6 +45,8 @@ export type StartFailure =
 export interface StartGroundInput {
   journey?: JourneyIntent;
   parkingLeg?: boolean;
+  /** Keep the original browser owner across legs, including anonymous or unknown. */
+  continuationOwnerId?: string | null | undefined;
   route: Route;
   alternatives?: readonly Route[];
   mode: TravelMode;
@@ -123,7 +125,7 @@ export function useStartNavigation() {
           [...(input.alternatives ?? [])],
           input.routeProvider,
           {
-            ownerId,
+            ownerId: "continuationOwnerId" in input ? input.continuationOwnerId : ownerId,
             journey: input.journey,
             parkingLeg: input.parkingLeg,
             routeIntent: input.routeSelectionIntent,

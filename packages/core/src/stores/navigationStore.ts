@@ -946,6 +946,7 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
       mode: snapshot.mode,
       journey: snapshot.journey,
       parkingLeg: snapshot.parkingLeg,
+      arrivedAtParking: snapshot.arrivedAtParking,
       routeOptions: snapshot.routeOptions,
       routeProvider: snapshot.routeProvider,
       destinationWaypoints: snapshot.destinationWaypoints,
@@ -956,7 +957,7 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
       lastKnownPosition: snapshot.lastKnownPosition,
     });
     resetSession(set, (current) => ({
-      status: "navigating",
+      status: restored.arrivedAtParking ? "arrived" : "navigating",
       kind: "ground",
       mode: restored.mode,
       route: restored.route,

@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
 
 import type { NavigationSessionSnapshot, NavProgress, Route } from "@openmapx/core";
-import { createNavigationSessionSnapshot, useNavigationStore } from "@openmapx/core";
+import {
+  createNavigationSessionSnapshot,
+  parseNavigationSessionSnapshot,
+  useNavigationStore,
+} from "@openmapx/core";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nth } from "@/test";
@@ -313,6 +317,64 @@ describe("useNavigationSessionPersistence", () => {
     act(() => result.current.accept());
     expect(useNavigationStore.getState().status).toBe("navigating");
     expect(result.current.pending).toBeNull();
+  });
+
+  it("checkpoints a parking arrival immediately and resumes the handoff until Done", async () => {
+    const storage = memoryStorage();
+    shared.owner = "driver";
+    const first = renderHook(() => useNavigationSessionPersistence(storage));
+    const journey = {
+      version: 2 as const,
+      mode: "driving" as const,
+      waypoints: [
+        { lng: 0, lat: 0 },
+        { lng: 0.023, lat: 0, label: "Museum", place: { placeId: "osm:node/9" } },
+      ],
+    };
+    const nav = useNavigationStore.getState();
+    act(() => {
+      nav.startGroundNavigation(route, "driving", waypoints, [], undefined, {
+        ownerId: shared.owner,
+        journey,
+        parkingLeg: true,
+      });
+      nav.applyProgress(progressAt(1990, Date.now()));
+      nav.completeArrival();
+    });
+    await waitFor(() => expect(storage.writes.at(-1)).toMatchObject({ arrivedAtParking: true }));
+    first.unmount();
+    nav.stopNavigation();
+    const saved = parseNavigationSessionSnapshot(JSON.parse(JSON.stringify(await storage.read())));
+    expect(saved).toMatchObject({
+      ownerId: "driver",
+      journey,
+      parkingLeg: true,
+      arrivedAtParking: true,
+    });
+    expect(parseNavigationSessionSnapshot({ ...saved, parkingLeg: false })).toBeNull();
+    expect(parseNavigationSessionSnapshot({ ...saved, journey: null })).toBeNull();
+    const reopened = memoryStorage(saved ?? undefined);
+    const { result } = renderHook(() => useNavigationSessionPersistence(reopened));
+    await waitFor(() => expect(result.current.pending).toEqual(saved));
+    act(() => result.current.accept());
+    expect(useNavigationStore.getState()).toMatchObject({
+      status: "arrived",
+      parkingLeg: true,
+      journey,
+      navigationOwnerId: "driver",
+      progress: { alongMeters: 1990 },
+      destinationWaypoints: waypoints,
+    });
+    act(() => nav.stopNavigation());
+    await waitFor(() => expect(reopened.cleared).toBe(1));
+  });
+
+  it("still clears an ordinary arrival", async () => {
+    const storage = memoryStorage();
+    renderHook(() => useNavigationSessionPersistence(storage));
+    act(start);
+    act(() => useNavigationStore.getState().completeArrival());
+    await waitFor(() => expect(storage.cleared).toBe(1));
   });
 
   it("writes a new active route and clears it on stop", async () => {

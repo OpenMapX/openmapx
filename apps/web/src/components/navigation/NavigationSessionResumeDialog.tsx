@@ -38,15 +38,27 @@ export function NavigationSessionResumeDialog({ snapshot, coverage, onResume, on
     <Dialog open maxWidth="xs" fullWidth data-testid="navigation-session-resume-dialog">
       <DialogTitle>{t("offlineResumeTitle")}</DialogTitle>
       <DialogContent dividers>
-        <Typography variant="body1" sx={{ mb: 1 }}>
-          {snapshot.route.summary ??
-            t(offline ? "offlineRouteContinuation" : "resumeRouteContinuation")}
-        </Typography>
-        <Typography variant="body2" sx={{ color: "text.secondary", mb: 2 }}>
-          {formatMeasurementDistance(snapshot.route.distance, "metric")}
-          {coverageText && ` · ${coverageText}`}
-        </Typography>
-        {offline && <Alert severity="info">{t("offlineResumeBody")}</Alert>}
+        {snapshot.arrivedAtParking ? (
+          <>
+            <Typography>{t("walkToDestination")}</Typography>
+            <Typography sx={{ overflowWrap: "anywhere" }}>
+              {snapshot.journey?.waypoints.at(-1)?.label}
+            </Typography>
+            {offline && <Alert severity="info">{t("offlineRoutingNotSupported")}</Alert>}
+          </>
+        ) : (
+          <>
+            <Typography variant="body1" sx={{ mb: 1 }}>
+              {snapshot.route.summary ??
+                t(offline ? "offlineRouteContinuation" : "resumeRouteContinuation")}
+            </Typography>
+            <Typography variant="body2" sx={{ color: "text.secondary", mb: 2 }}>
+              {formatMeasurementDistance(snapshot.route.distance, "metric")}
+              {coverageText && ` · ${coverageText}`}
+            </Typography>
+            {offline && <Alert severity="info">{t("offlineResumeBody")}</Alert>}
+          </>
+        )}
       </DialogContent>
       <DialogActions>
         <Button onClick={onDiscard} data-testid="navigation-session-discard">

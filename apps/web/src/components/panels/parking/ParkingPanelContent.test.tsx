@@ -1,4 +1,4 @@
-import { useParkingStore, useSidebarStore } from "@openmapx/core";
+import { useDirectionsStore, useParkingStore, useSidebarStore } from "@openmapx/core";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, userEvent, waitFor, within } from "@/test";
@@ -71,6 +71,54 @@ beforeEach(() => {
 });
 
 describe("ParkingPanelContent", () => {
+  it("opens a fresh walk from the current location to the selected device pin", async () => {
+    state.parked = [RECORD, { ...RECORD, id: "p2", lng: 6.7, note: "Private bay", address: null }];
+    useParkingStore.setState({ selectedParkedId: "p2" });
+    const directions = useDirectionsStore.getState();
+    directions.openJourney({
+      mode: "driving",
+      avoidTolls: true,
+      waypoints: [
+        { coords: [8, 50], label: "Old start" },
+        { coords: [9, 50], label: "Old stop" },
+        { coords: [10, 50], label: "Old destination" },
+      ],
+    });
+    render(<ParkingPanelContent />);
+    await userEvent.click(screen.getByRole("button", { name: /parking.returnToVehicle/ }));
+    expect(useSidebarStore.getState().activeSidebarId).toBe("directions");
+    expect(useDirectionsStore.getState()).toMatchObject({
+      isOpen: true,
+      mode: "walking",
+      avoidTolls: false,
+      waypoints: [
+        { coords: null, label: "" },
+        { coords: [6.7, 51.55], label: "parking.title" },
+      ],
+    });
+    directions.close();
+  });
+
+  it("closes instead of offering a different vehicle when the selected pin disappears", async () => {
+    function Sidebar() {
+      const active = useSidebarStore((s) => s.activeSidebarId);
+      return active === "parking" ? <ParkingPanelContent /> : null;
+    }
+    state.parked = [RECORD, { ...RECORD, id: "p2", address: "Second garage" }];
+    useParkingStore.getState().select("p2");
+    const { rerender } = render(<Sidebar />);
+    expect(screen.getByText("Second garage")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /parking.returnToVehicle/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /parking.changeLocation/ }));
+
+    state.parked = [RECORD];
+    rerender(<Sidebar />);
+    expect(screen.queryByRole("button", { name: /parking.returnToVehicle/ })).toBeNull();
+    expect(screen.queryByText("Am Kuhteich 42")).toBeNull();
+    expect(useSidebarStore.getState().activeSidebarId).toBeNull();
+    expect(useParkingStore.getState().picking).toBe(false);
+  });
+
   it("shows the captured address and when it was saved", () => {
     render(<ParkingPanelContent />);
     expect(screen.getByText("Am Kuhteich 42")).toBeInTheDocument();

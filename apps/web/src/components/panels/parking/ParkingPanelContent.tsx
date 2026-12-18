@@ -1,7 +1,7 @@
 "use client";
 
 import ClearIcon from "@mui/icons-material/Clear";
-import DirectionsIcon from "@mui/icons-material/Directions";
+import DirectionsWalkIcon from "@mui/icons-material/DirectionsWalk";
 import EditNoteOutlinedIcon from "@mui/icons-material/EditNoteOutlined";
 import LocationOnOutlinedIcon from "@mui/icons-material/LocationOnOutlined";
 import ScheduleIcon from "@mui/icons-material/Schedule";
@@ -80,7 +80,7 @@ export function ParkingPanelContent() {
   const clear = useClearParkedLocation();
 
   const record = useMemo(
-    () => parked?.find((p) => p.id === selectedId) ?? parked?.[0] ?? null,
+    () => (selectedId === null ? parked?.[0] : parked?.find((p) => p.id === selectedId)),
     [parked, selectedId],
   );
 
@@ -130,8 +130,8 @@ export function ParkingPanelContent() {
 
   // A pin cleared in another tab can disappear while the panel is open.
   useEffect(() => {
-    if (parked !== undefined && parked.length === 0) useSidebarStore.getState().closeAll();
-  }, [parked]);
+    if (parked !== undefined && recordId === null) useSidebarStore.getState().closeAll();
+  }, [parked, recordId]);
 
   const updateMutate = update.mutate;
   useEffect(() => {
@@ -158,14 +158,15 @@ export function ParkingPanelContent() {
     noteTimer.current = setTimeout(flushPendingNote, NOTE_COMMIT_DEBOUNCE_MS);
   };
 
-  const handleDirections = () => {
-    const directions = useDirectionsStore.getState();
-    directions.setWaypoint(
-      directions.waypoints.length - 1,
-      [record.lng, record.lat],
-      address ?? t("title"),
-    );
-    directions.open();
+  const handleReturnToVehicle = () => {
+    // An empty origin asks the planner for a fresh fix when it opens.
+    useDirectionsStore.getState().openJourney({
+      mode: "walking",
+      waypoints: [
+        { coords: null, label: "" },
+        { coords: [record.lng, record.lat], label: address ?? t("title") },
+      ],
+    });
     useSidebarStore.getState().openSidebar(PANEL.DIRECTIONS);
   };
 
@@ -204,9 +205,9 @@ export function ParkingPanelContent() {
       <Box sx={{ display: "flex", gap: 1, overflowX: "auto", scrollbarWidth: "none" }}>
         <LocationCardAction
           primary
-          icon={<DirectionsIcon />}
-          label={t("directions")}
-          onClick={handleDirections}
+          icon={<DirectionsWalkIcon />}
+          label={t("returnToVehicle")}
+          onClick={handleReturnToVehicle}
         />
         <LocationCardAction
           icon={<ShareIcon />}

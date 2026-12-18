@@ -62,10 +62,12 @@ export interface NavigationSessionResumeState {
   discard: () => Promise<void>;
 }
 
-function isGroundActive(state: NavigationState): boolean {
+function isResumableGroundSession(state: NavigationState): boolean {
   return (
     state.kind === "ground" &&
-    (state.status === "navigating" || state.status === "rerouting") &&
+    (state.status === "navigating" ||
+      state.status === "rerouting" ||
+      (state.status === "arrived" && state.parkingLeg && !!state.journey)) &&
     !!state.route &&
     state.routes.length > 0 &&
     ["driving", "walking", "cycling", "motorcycle"].includes(state.mode)
@@ -95,7 +97,8 @@ function createSnapshotForState(
   packageIds: readonly string[],
   nowMs: number,
 ): NavigationSessionSnapshot | null {
-  if (!isGroundActive(state) || !state.route || state.navigationOwnerId === undefined) return null;
+  if (!isResumableGroundSession(state) || !state.route || state.navigationOwnerId === undefined)
+    return null;
   const routeList = routeListForState(state);
   try {
     return createNavigationSessionSnapshot({
@@ -107,6 +110,7 @@ function createSnapshotForState(
       mode: state.mode as "driving" | "walking" | "cycling" | "motorcycle",
       journey: state.journey,
       parkingLeg: state.parkingLeg,
+      arrivedAtParking: state.status === "arrived",
       routeOptions: state.routeOptions,
       routeProvider: state.routeProvider,
       destinationWaypoints: state.destinationWaypoints,
@@ -212,7 +216,7 @@ export function useNavigationSessionPersistence(
         return;
       }
       const state = useNavigationStore.getState();
-      if (!isGroundActive(state) || !state.route) return;
+      if (!isResumableGroundSession(state) || !state.route) return;
       publishCoverage(coverageForRoute(state.route, state.progress, activeResolver));
     },
     [coverageForRoute, pending, publishCoverage],
@@ -259,7 +263,7 @@ export function useNavigationSessionPersistence(
       // The active session was persisted without package IDs; the resolver now
       // supplies them, which is worth exactly one replacement snapshot. Rerunning
       // discovery for the same resolver must not schedule another.
-      if (isNew && isGroundActive(state)) scheduleWrite(state, now(), next);
+      if (isNew && isResumableGroundSession(state)) scheduleWrite(state, now(), next);
       refreshCoverage(next);
     },
     [now, refreshCoverage, scheduleWrite],
@@ -312,8 +316,8 @@ export function useNavigationSessionPersistence(
     if (!persistenceAllowed) return;
     let previous = useNavigationStore.getState();
     return useNavigationStore.subscribe((next) => {
-      const wasActive = isGroundActive(previous);
-      const isActive = isGroundActive(next);
+      const wasActive = isResumableGroundSession(previous);
+      const isActive = isResumableGroundSession(next);
 
       if (!isActive) {
         if (
@@ -336,6 +340,8 @@ export function useNavigationSessionPersistence(
       // identity is an exact change test here — no serialization needed.
       const routeChanged =
         !wasActive ||
+        // Arrival often follows the last position update within one checkpoint.
+        (next.status === "arrived" && previous.status !== "arrived") ||
         next.route !== previous.route ||
         next.routes !== previous.routes ||
         next.activeRouteIndex !== previous.activeRouteIndex ||
