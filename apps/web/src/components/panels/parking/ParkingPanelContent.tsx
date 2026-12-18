@@ -80,7 +80,7 @@ export function ParkingPanelContent() {
   const clear = useClearParkedLocation();
 
   const record = useMemo(
-    () => parked?.find((p) => p.id === selectedId) ?? parked?.[0] ?? null,
+    () => (selectedId === null ? parked?.[0] : parked?.find((p) => p.id === selectedId)),
     [parked, selectedId],
   );
 
@@ -130,8 +130,8 @@ export function ParkingPanelContent() {
 
   // A pin cleared in another tab can disappear while the panel is open.
   useEffect(() => {
-    if (parked !== undefined && parked.length === 0) useSidebarStore.getState().closeAll();
-  }, [parked]);
+    if (parked !== undefined && recordId === null) useSidebarStore.getState().closeAll();
+  }, [parked, recordId]);
 
   const updateMutate = update.mutate;
   useEffect(() => {

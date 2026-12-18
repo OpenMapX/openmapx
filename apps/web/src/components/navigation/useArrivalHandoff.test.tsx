@@ -512,6 +512,47 @@ describe("useArrivalHandoff", () => {
     expect(state.startGround).toHaveBeenCalledTimes(1);
   });
 
+  it("uses journey preferences and current closure settings for parking after a native snapshot", async ({
+    onTestFinished,
+  }) => {
+    const previous = useNavigationStore.getState();
+    const { avoidIncidents } = useSettingsStore.getState();
+    onTestFinished(() => {
+      useNavigationStore.setState(previous);
+      useSettingsStore.setState({ avoidIncidents });
+    });
+    const preferences = { avoidHighways: true, avoidTolls: true, avoidFerries: true };
+    const journey = { ...museumJourney, ...preferences };
+    previous.applyNativeFullSnapshot({
+      sessionId: "native-arrival",
+      revision: 1,
+      fingerprint: "drive",
+      kind: "ground",
+      status: "arrived",
+      mode: "driving",
+      route: drivingRoute,
+      progress: previous.progress,
+      journey,
+    });
+    useSettingsStore.setState({ avoidIncidents: true });
+    offerParkingSource({ data: [site("garage", 1)] });
+    fetchDirections.mockResolvedValue({ routes: [drivingRoute] });
+    const { result } = renderHook(() => useArrivalHandoff({ onClose: vi.fn() }));
+    await act(() => result.current.handleDriveToParking(nth(result.current.nearbyParking, 0)));
+
+    const routeOptions = { ...preferences, avoidClosures: true };
+    const drive = expect.objectContaining({ mode: "driving", ...routeOptions });
+    expect(fetchDirections).toHaveBeenCalledWith(
+      drive,
+      undefined,
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+    expect(fetchDirections).toHaveBeenCalledWith(drive);
+    expect(state.startGround).toHaveBeenCalledWith(
+      expect.objectContaining({ journey, parkingLeg: true, routeOptions }),
+    );
+  });
+
   it("keeps the original endpoint of a coordinate-only route on a parking handoff", async () => {
     fetchDirections.mockResolvedValue({ routes: [drivingRoute] });
     const { result } = renderHook(() => useArrivalHandoff({ onClose: vi.fn() }));

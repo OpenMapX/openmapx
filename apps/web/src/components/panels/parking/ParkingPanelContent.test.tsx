@@ -99,6 +99,26 @@ describe("ParkingPanelContent", () => {
     directions.close();
   });
 
+  it("closes instead of offering a different vehicle when the selected pin disappears", async () => {
+    function Sidebar() {
+      const active = useSidebarStore((s) => s.activeSidebarId);
+      return active === "parking" ? <ParkingPanelContent /> : null;
+    }
+    state.parked = [RECORD, { ...RECORD, id: "p2", address: "Second garage" }];
+    useParkingStore.getState().select("p2");
+    const { rerender } = render(<Sidebar />);
+    expect(screen.getByText("Second garage")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /parking.returnToVehicle/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /parking.changeLocation/ }));
+
+    state.parked = [RECORD];
+    rerender(<Sidebar />);
+    expect(screen.queryByRole("button", { name: /parking.returnToVehicle/ })).toBeNull();
+    expect(screen.queryByText("Am Kuhteich 42")).toBeNull();
+    expect(useSidebarStore.getState().activeSidebarId).toBeNull();
+    expect(useParkingStore.getState().picking).toBe(false);
+  });
+
   it("shows the captured address and when it was saved", () => {
     render(<ParkingPanelContent />);
     expect(screen.getByText("Am Kuhteich 42")).toBeInTheDocument();

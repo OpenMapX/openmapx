@@ -6,6 +6,7 @@ import {
   encodeJourneyIntent,
   fetchDirections,
   haversineDistance,
+  honoursRoadAvoidance,
   type LngLat,
   type Route,
   type TravelMode,
@@ -93,13 +94,15 @@ export function useArrivalHandoff({
   const route = useNavigationStore((state) => state.route);
   const waypoints = useNavigationStore((state) => state.destinationWaypoints);
   const progress = useNavigationStore((state) => state.progress);
-  const routeOptions = useNavigationStore((state) => state.routeOptions);
+  const storedOptions = useNavigationStore((state) => state.routeOptions);
   const routeProvider = useNavigationStore((state) => state.routeProvider);
   const journey = useNavigationStore((s) => s.journey);
   const parkingLeg = useNavigationStore((s) => s.parkingLeg);
   const continuationOwnerId = useNavigationStore((s) => s.navigationOwnerId);
   const avoidClosures = useSettingsStore((s) => s.avoidIncidents);
-  const avoidFerries = journey?.avoidFerries ?? routeOptions.avoidFerries;
+  // Native snapshots carry the journey but omit the active route options.
+  const preferences = journey ?? storedOptions;
+  const avoidFerries = !!preferences.avoidFerries;
   const walkingOptions = useMemo(
     () => ({
       avoidHighways: false,
@@ -108,6 +111,14 @@ export function useArrivalHandoff({
       avoidClosures,
     }),
     [avoidFerries, avoidClosures],
+  );
+  const routeOptions = useMemo(
+    () => ({
+      ...walkingOptions,
+      avoidHighways: honoursRoadAvoidance(mode) && !!preferences.avoidHighways,
+      avoidTolls: honoursRoadAvoidance(mode) && !!preferences.avoidTolls,
+    }),
+    [walkingOptions, mode, preferences.avoidHighways, preferences.avoidTolls],
   );
   const { completeArrival } = useNavigationMutations();
   const { startGround } = useStartNavigation();
@@ -213,7 +224,7 @@ export function useArrivalHandoff({
           roundedPoint(currentCoords),
           roundedPoint(destinationCoords),
           mode,
-          walkingOptions,
+          routeOptions,
           measuredParking.map((place) => place.id),
         ])
       : null;

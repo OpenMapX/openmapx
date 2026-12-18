@@ -365,7 +365,7 @@ describe("ground navigation route index reuse across durable reloads", () => {
 });
 
 describe("ground navigation end to end", () => {
-  it("restores the original destination and parking arrival on a fresh page after a restart", async () => {
+  it("reports the original journey and parking arrival after recreating the coordinator", async () => {
     const context = await harness();
     const journey = {
       version: 2,
@@ -382,10 +382,10 @@ describe("ground navigation end to end", () => {
     );
     await drive(context, 298, 300);
 
-    const reopened = context.restart();
-    reopened.sent.length = 0;
-    await reopened.coordinator.dispatch(cmd("snapshot.request", {}));
-    expect(reopened.sent).toContainEqual({
+    const restarted = context.restart();
+    restarted.sent.length = 0;
+    await restarted.coordinator.dispatch(cmd("snapshot.request", {}));
+    expect(restarted.sent).toContainEqual({
       type: "snapshot.update",
       payload: {
         snapshot: expect.objectContaining({
