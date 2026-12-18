@@ -54,9 +54,11 @@ describe("createShellRuntime", () => {
     const runtime = compose();
     await runtime.navigation;
     expect(runtime.isDisposed()).toBe(false);
+    runtime.shell.registry.beginDocumentLoad(Date.now());
 
     runtime.dispose();
     expect(runtime.isDisposed()).toBe(true);
+    expect(runtime.shell.registry.current()).toBeNull();
     runtime.dispose();
     await runtime.navigation;
 

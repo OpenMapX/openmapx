@@ -1,6 +1,10 @@
 # WebView authentication qualification
 
-Run the verified callback checks with the build’s default server selected. Adding a server does not extend the app’s link associations. On an added HTTPS server, test email, password and TOTP inside the web view. Return to the default and verify that the added server’s session is not reused.
+Run the verified callback checks with the build’s default server selected. Adding a server does not extend the app’s link associations. Use a second HTTPS server on a different host for the isolation checks.
+
+- [ ] On the added server, test email, password and TOTP inside the web view. Request provider sign-in, provider linking and passkey creation. Expect `auth.result` with `unsupported` and no system browser or custom-scheme fallback.
+- [ ] Return to the default and verify that the added server’s session is not reused. Start a verified sign-in there. Reload the requesting page before the browser returns. Expect no result or code exchange on the replacement page.
+- [ ] With the added server selected, open a verified callback link for the default host. Check that the added page receives neither a deep link nor a sign-in result. Keep codes, verifiers and state out of logs.
 
 Virtual runs can exercise URL construction, state matching, code consumption,
 expiry and failures through a composed test build. Real authenticators, provider

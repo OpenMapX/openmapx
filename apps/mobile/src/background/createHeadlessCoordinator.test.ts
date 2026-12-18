@@ -18,7 +18,17 @@ it("waits for the saved origin on a cold background launch and never guesses aft
     dispose: jest.fn(),
   });
   try {
-    await getHeadlessCoordinator();
+    const first = await getHeadlessCoordinator();
+    const next = "https://next.example";
+    (selectedConfig as jest.Mock).mockResolvedValueOnce({ webOrigin: next, apiOrigin: next });
+    (createInvisibleNavigation as jest.Mock).mockResolvedValueOnce({
+      coordinator: {},
+      dispose: jest.fn(),
+    });
+    expect(await getHeadlessCoordinator()).not.toBe(first);
+    expect(createInvisibleNavigation).toHaveBeenLastCalledWith(
+      expect.objectContaining({ webOrigin: next, apiOrigin: next }),
+    );
     expect(createInvisibleNavigation).toHaveBeenCalledWith(
       expect.objectContaining({ webOrigin: origin, apiOrigin: origin }),
     );

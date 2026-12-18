@@ -16,14 +16,21 @@ import {
 } from "react-native";
 import { createOnShouldStartLoadWithRequest } from "react-native-webview/lib/WebViewShared";
 import { App } from "./App";
+import { type SystemAuthResult, SystemAuthSession } from "./auth/SystemAuthSession";
 import { resetRuntimeConfigCache } from "./config/runtimeConfig";
 import { IntakeController } from "./intake/IntakeController";
 import * as intakeModule from "./intake/nativeIntakeModule";
 import { resetLaunchClaimForTests } from "./links/useIncomingLinks";
+import { createLocationDriver } from "./location/createLocationDriver";
+import { ForegroundLocationService } from "./location/ForegroundLocationService";
 import { getSharedCoordinatorCore, resetCoordinatorCache } from "./navigation/createCoordinator";
+import { transitSessionFixture } from "./navigation/transit/testing/transitFixture";
+import { ExpoNotificationScheduler } from "./notifications/ExpoNotificationScheduler";
+import { notificationIdFor } from "./notifications/notificationIds";
 import * as storage from "./storage/database";
 import { migrateSessionSchema } from "./storage/migrations";
 import { SessionRepository } from "./storage/SessionRepository";
+import { CURRENT_INSTANCE, SELECT_INSTANCE } from "./storage/sql";
 import { openTestDatabase } from "./storage/testing/nodeSqliteDatabase";
 import { groundSessionFixture } from "./storage/testing/sessionFixture";
 import { VoiceInputController } from "./voice/VoiceInputController";
@@ -122,6 +129,8 @@ beforeEach(async () => {
   appDb = openTestDatabase();
   await migrateSessionSchema(appDb);
   jest.spyOn(storage, "getDatabase").mockResolvedValue(appDb);
+  jest.spyOn(createLocationDriver(), "isRunning").mockResolvedValue(false);
+  jest.spyOn(ExpoNotificationScheduler.prototype, "pending").mockResolvedValue([]);
   mockManifest = RELEASE_MANIFEST;
   mockWebViewProps = {};
   mockInjectedScripts = [];
@@ -462,6 +471,54 @@ describe("App bridge channel", () => {
     },
   );
 
+  it.each(["auth.open", "location.request"] as const)(
+    "drops %s after an unfinished load reuses the published nonce",
+    async (type) => {
+      jest.replaceProperty(Platform, "OS", "android");
+      let finish!: () => void;
+      const pending = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      const auth = jest.spyOn(SystemAuthSession.prototype, "open").mockImplementation(async () => {
+        await pending;
+        return {
+          status: "ok",
+          callbackCode: "c".repeat(43),
+          state: "s".repeat(22),
+          codeVerifier: "v".repeat(43),
+        };
+      });
+      const locate = jest
+        .spyOn(ForegroundLocationService.prototype, "getFix")
+        .mockImplementation(async () => {
+          await pending;
+          return {
+            status: "ok",
+            fix: { coords: [13.4, 52.5], accuracy: 5, timestampMs: Date.now() },
+          };
+        });
+      const nonce = await hello();
+      const payload =
+        type === "auth.open"
+          ? { requestId: "login", purpose: "sign-in" }
+          : { requestId: "fix", accuracy: "precise", timeoutMs: 30000, maxAgeMs: 0 };
+      await post(nonce, { type, messageId: "pending", payload });
+      expect(type === "auth.open" ? auth : locate).toHaveBeenCalledTimes(1);
+      await emitAsync(mockWebViewProps.onShouldStartLoadWithRequest, {
+        url: "https://openmapx.com/settings",
+        isTopFrame: true,
+      });
+      expect(await handshake()).toBe(nonce);
+      expect(decodedMessages().filter((m) => m.type === "native.hello")).toHaveLength(2);
+      await act(async () => finish());
+      expect(decodedMessages().filter((m) => m.payload?.forMessageId === "pending")).toEqual([]);
+      await post(nonce, { type, messageId: "pending", payload });
+      expect(decodedMessages().filter((m) => m.payload?.forMessageId === "pending")).toHaveLength(
+        1,
+      );
+    },
+  );
+
   it("does not suppress iOS document starts even without an Android navigation flag", async () => {
     jest.replaceProperty(Platform, "OS", "ios");
     const cancel = jest
@@ -651,6 +708,45 @@ describe("App bridge channel", () => {
     shellView = await renderApp();
     return handshake(maxProtocolVersion);
   };
+
+  it("drops a pending default-server handoff and refuses a new one on the added server", async () => {
+    jest.replaceProperty(Platform, "OS", "android");
+    jest.spyOn(intakeModule, "createNativeIntakePort").mockReturnValue(emptyInbox());
+    await appDb.execAsync(
+      "INSERT INTO instances VALUES ('https://other.example','other.example',1,1)",
+    );
+    let finish!: (result: SystemAuthResult) => void;
+    const pending = new Promise<SystemAuthResult>((resolve) => {
+      finish = resolve;
+    });
+    const open = jest.spyOn(SystemAuthSession.prototype, "open").mockReturnValueOnce(pending);
+    const request = {
+      type: "auth.open",
+      messageId: "auth-1",
+      payload: { requestId: "auth-attempt", purpose: "sign-in" },
+    };
+    const view = await renderApp();
+    await post(await handshake(), request);
+    expect(open).toHaveBeenCalledTimes(1);
+    await fireEvent.press(view.getByTestId("open-servers"));
+    await fireEvent.press(view.getByText("https://other.example"));
+    expect(mockWebViewProps.source).toEqual({ uri: "https://other.example/" });
+    const next = await handshake();
+    await act(async () =>
+      finish({
+        status: "ok",
+        callbackCode: "c".repeat(43),
+        state: "s".repeat(22),
+        codeVerifier: "v".repeat(43),
+      }),
+    );
+    const results = () => decodedMessages().filter((m) => m.type === "auth.result");
+    expect(results()).toEqual([]);
+    await post(next, request);
+    expect(results().map((m) => m.payload)).toEqual([
+      { requestId: "auth-attempt", forMessageId: "auth-1", status: "unsupported" },
+    ]);
+  });
 
   it("checks before confirmation, remounts on the selected origin and consumes the launch URL once", async () => {
     const fetch = jest
@@ -1334,7 +1430,7 @@ describe("native diagnostic sharing", () => {
       const db = openTestDatabase();
       try {
         await migrateSessionSchema(db, 1_000);
-        const repository = new SessionRepository(db);
+        const repository = new SessionRepository(db, "https://openmapx.com");
         await repository.recordDiagnostic(
           "typed.error",
           { scope: "location-batch", type: "private token" },
@@ -1417,6 +1513,22 @@ describe("server selection", () => {
     jest.spyOn(intakeModule, "createNativeIntakePort").mockReturnValue(emptyInbox());
   });
 
+  it("opens the trip owner and repairs stale selection before rendering the phone map", async () => {
+    const { repository, executor } = await getSharedCoordinatorCore(RELEASE_MANIFEST.webOrigin);
+    const trip = groundSessionFixture({ status: "active" });
+    await repository.createPreparing(trip);
+    const stale = executor.run(() => appDb.runAsync(SELECT_INSTANCE, ["https://other.example"]));
+    await renderApp();
+    await stale;
+    expect(mockWebViewProps.source).toEqual({ uri: "https://openmapx.com/" });
+    expect(await appDb.getFirstAsync(CURRENT_INSTANCE)).toEqual({
+      origin: RELEASE_MANIFEST.webOrigin,
+    });
+    expect(mockCreateForegroundNavigation).toHaveBeenCalledWith(
+      expect.objectContaining({ webOrigin: RELEASE_MANIFEST.webOrigin }),
+    );
+  });
+
   it("refuses to switch while a postponed GPX file remains in the inbox", async () => {
     const inbox = emptyInbox();
     inbox.list = async () => [
@@ -1452,10 +1564,84 @@ describe("server selection", () => {
     expect(view.getByText(/Could not check pending shares/)).toBeTruthy();
   });
 
+  it.each(["confirm", "replacement", "alarm failure", "location failure"] as const)(
+    "asks before ending guidance and binds consent to that trip (%s)",
+    async (choice) => {
+      const { repository } = await getSharedCoordinatorCore(RELEASE_MANIFEST.webOrigin);
+      const now = Date.now();
+      const trip = {
+        ...transitSessionFixture(),
+        status: "active" as const,
+        startedAtMs: now,
+        updatedAtMs: now,
+        expiresAtMs: now + 3600000,
+      };
+      await repository.createPreparing(trip);
+      let running = true;
+      let armed = true;
+      let failing = true;
+      const driver = createLocationDriver();
+      jest.spyOn(driver, "isRunning").mockImplementation(async () => running);
+      const stop = jest.spyOn(driver, "stop").mockImplementation(async () => {
+        if (failing && choice === "location failure") throw new Error("busy");
+        running = false;
+      });
+      const alertId = notificationIdFor(trip.sessionId, "alight", "leg-1");
+      jest
+        .spyOn(ExpoNotificationScheduler.prototype, "pending")
+        .mockImplementation(async () => (armed ? [{ alertId, title: "", body: "" }] : []));
+      const cancel = jest
+        .spyOn(ExpoNotificationScheduler.prototype, "cancel")
+        .mockImplementation(async () => {
+          if (failing && choice === "alarm failure") throw new Error("busy");
+          armed = false;
+        });
+      const { createForegroundNavigation } = jest.requireActual<
+        typeof import("./navigation/createForegroundNavigation")
+      >("./navigation/createForegroundNavigation");
+      mockCreateForegroundNavigation.mockImplementationOnce(async (options) => {
+        const composed = await createForegroundNavigation(options);
+        return { ...composed, recovery: mockRecoveryController };
+      });
+      const view = await renderApp();
+      await fireEvent.press(view.getByTestId("open-servers"));
+      const choose = () => fireEvent.press(view.getByText("https://other.example"));
+      await choose();
+      expect(view.getByText("End your trip and switch servers?")).toBeTruthy();
+      await fireEvent.press(view.getByText("Cancel"));
+      expect(stop).not.toHaveBeenCalled();
+      expect((await repository.loadActive(now))?.sessionId).toBe(trip.sessionId);
+      await choose();
+      if (choice === "replacement") {
+        await repository.terminate(trip.sessionId, "stopped", now);
+        await repository.createPreparing({ ...trip, sessionId: "next-trip" });
+      }
+      await fireEvent.press(view.getByText("End trip and switch"));
+      if (choice === "replacement") {
+        expect(stop).not.toHaveBeenCalled();
+        expect((await repository.loadActive(now))?.sessionId).toBe("next-trip");
+        expect(mockWebViewProps.source).toEqual({ uri: "https://openmapx.com/" });
+      } else {
+        expect(stop).toHaveBeenCalledTimes(1);
+        expect(cancel).toHaveBeenCalledTimes(choice === "alarm failure" ? 2 : 1);
+        expect(await repository.loadActive(now)).toBeNull();
+        if (choice !== "confirm") {
+          expect(view.getByText(/Could not confirm that location tracking/)).toBeTruthy();
+          expect(mockWebViewProps.source).toEqual({ uri: "https://openmapx.com/" });
+          expect(armed || running).toBe(true);
+          failing = false;
+          await choose();
+        }
+        expect(armed || running).toBe(false);
+        expect(mockWebViewProps.source).toEqual({ uri: "https://other.example/" });
+      }
+    },
+  );
+
   it.each(["active", "queued"] as const)(
     "refuses a switch when a phone or car start is %s",
     async (phase) => {
-      const { executor, repository } = await getSharedCoordinatorCore();
+      const { executor, repository } = await getSharedCoordinatorCore(RELEASE_MANIFEST.webOrigin);
       const now = Date.now();
       const session = groundSessionFixture({
         status: "active",

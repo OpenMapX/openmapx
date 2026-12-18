@@ -68,6 +68,24 @@ class CarProofTest {
   }
 
   @Test
+  fun rendererRejectsSnapshotsAndStopsFromAnotherServer() {
+    val original = CarState.origin
+    val current = JSONObject().put("type", "snapshot.update")
+    try {
+      CarState.changeOrigin("https://a.example")
+      val other = JSONObject().put("origin", "https://b.example")
+      CarState.publish(other.put("message", JSONObject()))
+      assertNull(CarState.snapshot)
+      CarState.publish(JSONObject().put("origin", CarState.origin).put("message", current))
+      CarState.publish(other.put("message", JSONObject.NULL))
+      assertEquals(current, CarState.snapshot)
+    } finally {
+      CarState.origin = original
+      CarState.snapshot = null
+    }
+  }
+
+  @Test
   fun cssInsetsAreEdgeDistances() {
     val value = CarViewport.insets(Rect(20, 10, 760, 440), 800, 480, 2f)
     assertEquals(10.0, value.getDouble("left"), 0.0)

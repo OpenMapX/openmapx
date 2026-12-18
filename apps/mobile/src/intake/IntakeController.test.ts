@@ -17,7 +17,7 @@ function fixture() {
   const canApply = jest.fn(async () => true);
   const controller = new IntakeController({
     port,
-    currentNonce: () => nonce,
+    isCurrent: (value) => nonce === value,
     send,
     canApply,
     scheme: "openmapx",

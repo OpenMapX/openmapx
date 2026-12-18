@@ -12,6 +12,7 @@ import {
   recordRerouteSuccess,
   type WebToNativeMessage,
 } from "@openmapx/core/navigation";
+import { type ReplyTarget, replyTo } from "../bridge/channel";
 import type { SendOutcome } from "../bridge/nativeBridge";
 import type { ConnectivityState } from "../connectivity/ConnectivityDriver";
 import { type RawLocation, sanitiseFixes } from "../location/sanitiseFixes";
@@ -58,6 +59,7 @@ export interface SendStamp {
   forMessageId?: string;
   /** The document a reply answers; the bridge drops it once that document is gone. */
   channelNonce?: string;
+  channelGeneration?: number;
 }
 
 export interface BridgePort {
@@ -117,7 +119,6 @@ export interface ConnectivityPort {
 }
 
 export interface CoordinatorDeps {
-  instance: string;
   repository: SessionRepository;
   processors: ProcessorRegistry;
   effects: EffectRunner;
@@ -185,6 +186,10 @@ export class NavigationCoordinator {
   }
 
   private cancelLocationRelease: (() => void) | null = null;
+
+  get instance(): string {
+    return this.deps.repository.instance;
+  }
 
   constructor(
     private readonly deps: CoordinatorDeps,
@@ -296,7 +301,7 @@ export class NavigationCoordinator {
         context(),
         valid,
       );
-      this.reply(response, base.messageId, base.channelNonce);
+      this.reply(response, base);
       return response;
     });
   }
@@ -309,7 +314,7 @@ export class NavigationCoordinator {
       // A page that retried after a timeout must get the same answer, not a
       // second execution. The durable table is what makes that survive a
       // restart; the channel's in-memory set only covers one document.
-      const cached = await repository.lookupCommand(this.deps.instance, command.messageId, now);
+      const cached = await repository.lookupCommand(command.messageId, now);
       if (cached) {
         const response = cached as CommandResponse;
         if (response.type === "session.stopped" && response.sessionId) {
@@ -317,7 +322,7 @@ export class NavigationCoordinator {
           // Retry only cleanup, never the command or its other effects.
           await this.recoverTerminalAck(response.sessionId).catch(() => undefined);
         }
-        this.reply(response, command.messageId, command.channelNonce);
+        this.reply(response, command);
         return response;
       }
     }
@@ -332,25 +337,25 @@ export class NavigationCoordinator {
 
     if (response && MUTATING.has(command.type)) {
       await repository.rememberCommand(
-        this.deps.instance,
         command.messageId,
         response.sessionId ?? null,
         response,
         now,
       );
     }
-    if (response) this.reply(response, command.messageId, command.channelNonce);
+    if (response) this.reply(response, command);
     return response;
   }
 
   /**
-   * Answers a command. `channelNonce` names the document that sent it, so an
-   * answer, cached or fresh, that completes after a reload is dropped rather
-   * than delivered to the next page. A command native issued itself is
-   * answered to whichever page is open.
+   * Bind cached and fresh replies to the requesting document. Only commands
+   * issued by native itself are answered to whichever page is open.
    */
-  private reply(response: CommandResponse, forMessageId: string, channelNonce: string): void {
-    const stamp = { forMessageId, ...(channelNonce === NATIVE_CHANNEL ? {} : { channelNonce }) };
+  private reply(response: CommandResponse, command: ReplyTarget): void {
+    const stamp =
+      command.channelNonce === NATIVE_CHANNEL
+        ? { forMessageId: command.messageId }
+        : replyTo(command);
     const outcome = sendResponse(
       (type, payload, options) => this.deps.bridge.send(type, payload, options),
       response,
@@ -738,19 +743,18 @@ export class NavigationCoordinator {
     const { repository } = this.deps;
     const current = await repository.loadActive(now);
     if (!current) {
-      // Stopping a named trip that already ended is success, not an error: a
-      // retry after the process died must not surface as a failure the user has
-      // to act on. With no trip named there is nothing to acknowledge, and the
-      // page treats `no-session` as already stopped.
+      // A retry can recover only this server's durable acknowledgement.
+      // Unknown and foreign trips both return no-session.
       const sessionId = command.sessionId;
       if (!sessionId) return errorResponse("no-session");
       const ack = await this.recoverTerminalAck(sessionId);
+      if (!ack) return errorResponse("no-session");
       return {
         type: "session.stopped",
         payload: {
           sessionId,
-          finalStatus: ack?.finalStatus ?? finalStatus,
-          revision: ack?.finalRevision ?? 0,
+          finalStatus: ack.finalStatus,
+          revision: ack.finalRevision,
         },
         sessionId,
       };
@@ -883,6 +887,7 @@ export class NavigationCoordinator {
     const now = clock();
     const session = await repository.loadActive(now);
     if (!session) {
+      if (!(await repository.ownsDeviceWork())) return;
       // A stream still delivering with no session has no owner: its trip ended
       // without the stop reaching the driver, or its record was lost. A start
       // commits its session before starting the stream, on this same queue, so
@@ -912,7 +917,9 @@ export class NavigationCoordinator {
     const { accepted, rejectedCount } = sanitiseFixes(
       batch.locations ?? [],
       now,
-      current.lastAcceptedFix?.timestampMs ?? null,
+      // OS batches can outlive a trip. Recompute the floor on every retry,
+      // including after a route replacement has reset the last fix.
+      Math.max(current.startedAtMs - 1, current.lastAcceptedFix?.timestampMs ?? 0),
     );
     diagnostics.record("location.batch", {
       accepted: accepted.length,

@@ -6,6 +6,7 @@ import {
 import type { Database } from "./database";
 import { SessionParseMemo } from "./sessionParseMemo";
 import {
+  CURRENT_INSTANCE,
   DELETE_ACTIVE,
   DELETE_ALL_DIAGNOSTICS,
   DELETE_EXPIRED_COMMANDS,
@@ -13,6 +14,7 @@ import {
   DELETE_SESSION_ALERTS,
   DELETE_SESSION_COMMANDS,
   DIAGNOSTIC_USAGE,
+  HAS_FOREIGN_TRIP,
   INSERT_DIAGNOSTIC,
   INSERT_PROCESSED_COMMAND,
   INSERT_QUARANTINE,
@@ -123,7 +125,16 @@ export class SessionRepository {
   /** Skips re-validating the active row while its stored text is unchanged. */
   private readonly parseMemo = new SessionParseMemo();
 
-  constructor(private readonly database: Database) {}
+  constructor(
+    private readonly database: Database,
+    readonly instance: string,
+  ) {}
+
+  /** An empty scoped read does not authorize stopping another server's device work. */
+  async ownsDeviceWork(): Promise<boolean> {
+    const row = await this.database.getFirstAsync<{ origin: string }>(CURRENT_INSTANCE);
+    return row?.origin === this.instance;
+  }
 
   /* ------------------------------------------------------------- reading --- */
 
@@ -145,7 +156,7 @@ export class SessionRepository {
    * explain why tracking stopped without replaying old quarantine history.
    */
   async inspectActive(nowMs: number): Promise<ActiveSessionInspection> {
-    const row = await this.database.getFirstAsync<ActiveRow>(SELECT_ACTIVE);
+    const row = await this.database.getFirstAsync<ActiveRow>(SELECT_ACTIVE, [this.instance]);
     if (!row) {
       this.parseMemo.clear();
       return { kind: "none" };
@@ -165,7 +176,7 @@ export class SessionRepository {
       final_status: MobileTerminalAck["finalStatus"];
       final_revision: number;
       completed_at_ms: number;
-    }>(SELECT_TERMINAL_ACK, [sessionId]);
+    }>(SELECT_TERMINAL_ACK, [this.instance, sessionId]);
     if (!row) return null;
     return {
       sessionId: row.session_id,
@@ -188,17 +199,25 @@ export class SessionRepository {
   async createPreparing(session: MobileNavigationSession): Promise<CommitResult> {
     let result: CommitResult = { ok: false, code: "session-active" };
     await this.database.withExclusiveTransactionAsync(async (tx) => {
-      const existing = await tx.getFirstAsync<ActiveRow>(SELECT_ACTIVE);
+      // A delayed prepare (including a car start) cannot claim the singleton
+      // after selection changed, or overwrite another instance's hidden row.
+      const selected = await tx.getFirstAsync<{ origin: string }>(CURRENT_INSTANCE);
+      if (
+        selected?.origin !== this.instance ||
+        (await tx.getFirstAsync(HAS_FOREIGN_TRIP, [this.instance]))
+      )
+        return;
+      const existing = await tx.getFirstAsync<ActiveRow>(SELECT_ACTIVE, [this.instance]);
       if (existing) {
         const parsed = parseMobileSession(existing.session_json);
         if (parsed.ok && !TERMINAL_STATUSES.has(parsed.session.status)) {
           result = { ok: false, code: "session-active" };
           return;
         }
-        await deleteSessionRows(tx, existing.session_id);
+        await deleteSessionRows(tx, this.instance, existing.session_id);
         this.parseMemo.clear();
       }
-      await writeActive(tx, session);
+      await writeActive(tx, this.instance, session);
       result = { ok: true, session, effects: [] };
     });
     return result;
@@ -218,7 +237,7 @@ export class SessionRepository {
   ): Promise<CommitResult> {
     let result: CommitResult = { ok: false, code: "no-active-session" };
     await this.database.withExclusiveTransactionAsync(async (tx) => {
-      const row = await tx.getFirstAsync<ActiveRow>(SELECT_ACTIVE);
+      const row = await tx.getFirstAsync<ActiveRow>(SELECT_ACTIVE, [this.instance]);
       if (!row) {
         result = { ok: false, code: "no-active-session" };
         return;
@@ -242,7 +261,7 @@ export class SessionRepository {
         throw new Error("a committed mutation must advance the revision by exactly one");
       }
 
-      await writeActive(tx, mutation.session);
+      await writeActive(tx, this.instance, mutation.session);
       result = { ok: true, session: mutation.session, effects: mutation.effects ?? [] };
     });
     return result;
@@ -262,7 +281,7 @@ export class SessionRepository {
   ): Promise<{ ack: MobileTerminalAck | null; effects: SessionEffect[] }> {
     let ack: MobileTerminalAck | null = null;
     await this.database.withExclusiveTransactionAsync(async (tx) => {
-      const row = await tx.getFirstAsync<ActiveRow>(SELECT_ACTIVE);
+      const row = await tx.getFirstAsync<ActiveRow>(SELECT_ACTIVE, [this.instance]);
       if (!row || row.session_id !== sessionId) return;
 
       const parsed = parseMobileSession(row.session_json);
@@ -277,13 +296,14 @@ export class SessionRepository {
         completedAtMs: nowMs,
       };
       await tx.runAsync(UPSERT_TERMINAL_ACK, [
+        this.instance,
         next.sessionId,
         next.kind,
         next.finalStatus,
         next.finalRevision,
         next.completedAtMs,
       ]);
-      await deleteSessionRows(tx, sessionId);
+      await deleteSessionRows(tx, this.instance, sessionId);
       this.parseMemo.clear();
       ack = next;
     });
@@ -309,7 +329,6 @@ export class SessionRepository {
    * same answer instead of running the mutation twice.
    */
   async rememberCommand(
-    instance: string,
     messageId: string,
     sessionId: string | null,
     response: unknown,
@@ -317,7 +336,7 @@ export class SessionRepository {
   ): Promise<void> {
     await this.database.withExclusiveTransactionAsync(async (tx) => {
       await tx.runAsync(INSERT_PROCESSED_COMMAND, [
-        instance,
+        this.instance,
         messageId,
         sessionId,
         JSON.stringify(response),
@@ -329,11 +348,11 @@ export class SessionRepository {
     });
   }
 
-  async lookupCommand(instance: string, messageId: string, nowMs: number): Promise<unknown | null> {
+  async lookupCommand(messageId: string, nowMs: number): Promise<unknown | null> {
     const row = await this.database.getFirstAsync<{
       response_json: string;
       expires_at_ms: number;
-    }>(SELECT_PROCESSED_COMMAND, [instance, messageId]);
+    }>(SELECT_PROCESSED_COMMAND, [this.instance, messageId]);
     if (!row || row.expires_at_ms <= nowMs) return null;
     return JSON.parse(row.response_json);
   }
@@ -348,9 +367,9 @@ export class SessionRepository {
   ): Promise<boolean> {
     let committed = false;
     await this.database.withExclusiveTransactionAsync(async (tx) => {
-      const current = await tx.getFirstAsync<ActiveRow>(SELECT_ACTIVE);
+      const current = await tx.getFirstAsync<ActiveRow>(SELECT_ACTIVE, [this.instance]);
       if (current?.session_id !== sessionId || current.revision !== revision) return;
-      await tx.runAsync(DELETE_SESSION_ALERTS, [sessionId]);
+      await tx.runAsync(DELETE_SESSION_ALERTS, [this.instance, sessionId]);
       for (const alert of alerts) {
         await tx.runAsync(INSERT_SCHEDULED_ALERT, [
           alert.alertId,
@@ -358,6 +377,7 @@ export class SessionRepository {
           alert.legIndex,
           alert.triggerAtMs,
           nowMs,
+          this.instance,
         ]);
       }
       committed = true;
@@ -367,7 +387,7 @@ export class SessionRepository {
 
   /** A contended native write leaves this trip's receipts untrustworthy. */
   async invalidateScheduledAlerts(sessionId: string) {
-    await this.database.runAsync(DELETE_SESSION_ALERTS, [sessionId]);
+    await this.database.runAsync(DELETE_SESSION_ALERTS, [this.instance, sessionId]);
   }
 
   async listScheduledAlerts(sessionId: string) {
@@ -376,7 +396,7 @@ export class SessionRepository {
       leg_index: number;
       trigger_at_ms: number;
       state: "scheduled" | "fired" | "cancelled";
-    }>(SELECT_SCHEDULED_ALERTS, [sessionId]);
+    }>(SELECT_SCHEDULED_ALERTS, [this.instance, sessionId]);
     return rows.map((row) => ({
       alertId: row.alert_id,
       legIndex: row.leg_index,
@@ -468,10 +488,10 @@ export class SessionRepository {
         sessionId,
         null,
       ]);
-      await tx.runAsync(DELETE_ACTIVE);
+      await tx.runAsync(DELETE_ACTIVE, [this.instance]);
       if (sessionId) {
-        await tx.runAsync(DELETE_SESSION_ALERTS, [sessionId]);
-        await tx.runAsync(DELETE_SESSION_COMMANDS, [sessionId]);
+        await tx.runAsync(DELETE_SESSION_ALERTS, [this.instance, sessionId]);
+        await tx.runAsync(DELETE_SESSION_COMMANDS, [this.instance, sessionId]);
       }
       await tx.runAsync(TRIM_QUARANTINE, [MAX_QUARANTINE_RECORDS]);
     });
@@ -516,7 +536,11 @@ export class SessionRepository {
 
 /* ------------------------------------------------------------- internals --- */
 
-async function writeActive(tx: Database, session: MobileNavigationSession): Promise<void> {
+async function writeActive(
+  tx: Database,
+  instance: string,
+  session: MobileNavigationSession,
+): Promise<void> {
   await tx.runAsync(UPSERT_ACTIVE, [
     session.sessionId,
     session.revision,
@@ -526,14 +550,15 @@ async function writeActive(tx: Database, session: MobileNavigationSession): Prom
     session.updatedAtMs,
     session.expiresAtMs,
     JSON.stringify(session),
+    instance,
   ]);
 }
 
 /** Removes every location-bearing row belonging to a session. */
-async function deleteSessionRows(tx: Database, sessionId: string): Promise<void> {
-  await tx.runAsync(DELETE_ACTIVE);
-  await tx.runAsync(DELETE_SESSION_ALERTS, [sessionId]);
-  await tx.runAsync(DELETE_SESSION_COMMANDS, [sessionId]);
+async function deleteSessionRows(tx: Database, instance: string, sessionId: string): Promise<void> {
+  await tx.runAsync(DELETE_ACTIVE, [instance]);
+  await tx.runAsync(DELETE_SESSION_ALERTS, [instance, sessionId]);
+  await tx.runAsync(DELETE_SESSION_COMMANDS, [instance, sessionId]);
 }
 
 async function readDiagnosticUsage(tx: Database): Promise<{ rows: number; bytes: number }> {

@@ -3703,6 +3703,10 @@
     "unreachable": "Der Server konnte nicht überprüft werden. Prüfe Adresse, Zertifikat und Verbindung.",
     "intakeUnavailable": "Ausstehende Freigaben konnten nicht geprüft werden. Versuche den Serverwechsel erneut.",
     "pendingIntake": "Öffne oder verwirf ausstehende Freigaben, bevor du den Server wechselst.",
+    "endTripTitle": "Fahrt beenden und Server wechseln?",
+    "endTripDisclosure": "Beim Wechsel werden die Navigation und die Fahrtbenachrichtigungen beendet. Wähle „Abbrechen“, um auf dem aktuellen Server weiterzunavigieren.",
+    "endAndSwitch": "Fahrt beenden und wechseln",
+    "cleanupFailed": "Es ist unklar, ob die Standorterfassung und die Fahrtbenachrichtigungen beendet wurden. Bleib auf diesem Server und versuche es erneut.",
     "activeTrip": "Beende die Navigation, bevor du den Server wechselst.",
     "serverStorageError": "Zugriff auf gespeicherte Server fehlgeschlagen. Versuche es erneut.",
     "cancelServer": "Abbrechen",
@@ -3779,7 +3783,7 @@
     "openInBrowserBody": "Diese App-Version kann die Anmeldung nicht automatisch übernehmen. Du kannst dich auf der Website anmelden, musst dich nach dem Update aber erneut in der App anmelden.",
     "systemAuthCancelled": "Die Anmeldung wurde abgebrochen.",
     "systemAuthFailed": "Die Anmeldung konnte nicht abgeschlossen werden. Bitte versuche es erneut.",
-    "systemAuthUnsupported": "Die Anmeldung über einen Anbieter oder einen Passkey ist in der App auf diesem Gerät nicht verfügbar: Sie erfordert iOS 17.4 oder neuer. Melde dich stattdessen mit E-Mail und Passwort an."
+    "systemAuthUnsupported": "Die Anmeldung über einen Anbieter oder mit einem Passkey erfordert den Standardserver der App. Unter iOS brauchst du außerdem iOS 17.4 oder neuer. Melde dich hier mit E-Mail und Passwort an."
   },
   "parking": {
     "title": "Parkposition",

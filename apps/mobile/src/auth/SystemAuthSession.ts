@@ -25,7 +25,7 @@
 export type AuthPurpose = "sign-in" | "link-provider" | "add-passkey";
 
 /**
- * `unsupported` means this device cannot receive a verified callback at all, so
+ * `unsupported` means the selected server or device cannot use a verified callback, so
  * a retry would fail the same way; nothing was opened.
  */
 export type SystemAuthStatus = "ok" | "cancelled" | "failed" | "unsupported";
@@ -35,7 +35,7 @@ export type SystemAuthResult =
   | { status: Exclude<SystemAuthStatus, "ok"> };
 
 export interface SystemAuthConfig {
-  /** The compiled web origin. Never taken from a message. */
+  /** The shell's web origin. Never taken from a message. */
   webOrigin: string;
 }
 

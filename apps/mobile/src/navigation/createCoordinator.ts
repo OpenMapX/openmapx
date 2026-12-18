@@ -11,7 +11,7 @@ import {
   type PermissionPort,
 } from "./NavigationCoordinator";
 import { type AnyNavigationProcessor, ProcessorRegistry } from "./processor";
-import { SerialExecutor } from "./serialExecutor";
+import { navigationExecutor, type SerialExecutor } from "./serialExecutor";
 import { TransitNavigationProcessor } from "./transit/TransitNavigationProcessor";
 
 /**
@@ -21,7 +21,7 @@ import { TransitNavigationProcessor } from "./transit/TransitNavigationProcessor
  * as available only the modes that are actually registered.
  *
  * The foreground app and the headless task both come through here, and both get
- * the same repository over the same single connection — that shared connection
+ * the same origin-scoped repository over a single connection — that shared connection
  * is what makes the compare-and-swap between them meaningful.
  */
 
@@ -63,24 +63,31 @@ export interface SharedCoordinatorCore {
   executor: SerialExecutor;
 }
 
-let sharedCore: Promise<SharedCoordinatorCore> | null = null;
+let sharedCore: Promise<SharedCoordinatorCore & { database: Database }> | null = null;
 
-export function getSharedCoordinatorCore(
+export async function getSharedCoordinatorCore(
+  instance: string,
   openStorage: () => Promise<Database> = getDatabase,
 ): Promise<SharedCoordinatorCore> {
   sharedCore ??= (async () => {
-    const repository = new SessionRepository(await openStorage());
+    const database = await openStorage();
+    const repository = new SessionRepository(database, instance);
     const processors = new ProcessorRegistry();
     for (const mode of registeredModes()) {
       const factory = PROCESSOR_FACTORIES[mode];
       if (factory) processors.register(factory());
     }
-    return { repository, processors, executor: new SerialExecutor() };
+    return { database, repository, processors, executor: navigationExecutor };
   })().catch((error) => {
     sharedCore = null;
     throw error;
   });
-  return sharedCore;
+  const core = await sharedCore;
+  // Keep the connection and executor across switches. Never rebind a repository
+  // already held by a previous shell or in-flight work.
+  if (core.repository.instance !== instance)
+    core.repository = new SessionRepository(core.database, instance);
+  return { repository: core.repository, processors: core.processors, executor: core.executor };
 }
 
 /**
@@ -95,10 +102,10 @@ export async function createCoordinator(
   overrides: CoordinatorOverrides,
 ): Promise<CoordinatorComposition> {
   const { repository, processors, executor } = await getSharedCoordinatorCore(
+    overrides.instance,
     overrides.openStorage,
   );
   const deps: CoordinatorDeps = {
-    instance: overrides.instance,
     repository,
     processors,
     effects: new EffectRunner(overrides.ports),

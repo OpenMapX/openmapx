@@ -51,7 +51,7 @@ describe("native diagnostic summary", () => {
     const database = openTestDatabase();
     try {
       await migrateSessionSchema(database, 1_000);
-      const repository = new SessionRepository(database);
+      const repository = new SessionRepository(database, "https://openmapx.com");
       const diagnostics = new DiagnosticRepository(repository);
       await diagnostics.record("audio.result", { result: "spoken" });
       for (const raw of ["null", "[]", "42", '"secret"', '{"result":"failed"']) {

@@ -109,7 +109,7 @@ async function harness(
 ): Promise<Harness> {
   const database = openTestDatabase();
   await migrateSessionSchema(database, 1_000);
-  const repository = new SessionRepository(database);
+  const repository = new SessionRepository(database, "https://openmapx.com");
 
   const processors = new ProcessorRegistry();
   const processor = overrides.processor === undefined ? fakeGroundProcessor() : overrides.processor;
@@ -127,7 +127,6 @@ async function harness(
 
   let sessionCounter = 0;
   const deps: CoordinatorDeps = {
-    instance: "https://openmapx.test",
     repository,
     processors,
     effects: new EffectRunner({
@@ -676,15 +675,27 @@ describe("NavigationCoordinator serialization", () => {
 
   it("keeps revisions monotonic when a command and a batch race", async () => {
     const context = await harness();
-    const { sessionId } = await running(context);
+    await running(context);
 
     await Promise.all([
-      context.coordinator.handleLocationBatch({ locations: [fix(NOW - 2_000)] }),
+      context.coordinator.handleLocationBatch({ locations: [fix(NOW)] }),
       context.coordinator.dispatch(cmd("session.replace", { startPackage: START_PACKAGE })),
-      context.coordinator.handleLocationBatch({ locations: [fix(NOW - 1_000)] }),
+      context.coordinator.handleLocationBatch({ locations: [fix(NOW + 1_000)] }),
     ]);
 
     expect((await context.repository.loadActive(NOW))?.revision).toBe(5);
+    await context.close();
+  });
+
+  it("keeps the session start cutoff after a route replacement", async () => {
+    const context = await harness();
+    await running(context);
+    const replaced = await context.coordinator.dispatch(
+      cmd("session.replace", { startPackage: START_PACKAGE }),
+    );
+    expect(replaced?.type).toBe("session.replaced");
+    await context.coordinator.handleLocationBatch({ locations: [fix(NOW - 1)] });
+    expect((await context.repository.loadActive(NOW))?.lastAcceptedFix).toBeFalsy();
     await context.close();
   });
 
@@ -814,9 +825,7 @@ describe("NavigationCoordinator storage cleanup", () => {
       cmd("session.stop", {}, { sessionId, messageId: "stop-final" }),
     );
 
-    const cached = JSON.stringify(
-      await context.repository.lookupCommand("https://openmapx.test", "stop-final", NOW),
-    );
+    const cached = JSON.stringify(await context.repository.lookupCommand("stop-final", NOW));
     expect(cached).toContain("session.stopped");
     for (const forbidden of [
       "50.11",

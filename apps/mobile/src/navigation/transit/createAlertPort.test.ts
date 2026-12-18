@@ -62,7 +62,7 @@ async function harness() {
   const database = openTestDatabase();
   databases.push(database);
   await migrateSessionSchema(database, 1_000);
-  const repository = new SessionRepository(database);
+  const repository = new SessionRepository(database, "https://openmapx.com");
   const held = new Map<string, Notifications.NotificationRequestInput>();
   const clock = { value: NOW };
   const now = () => clock.value;
@@ -99,9 +99,9 @@ async function harness() {
   cancel.mockImplementation(async (id) => {
     held.delete(id);
   });
-  const create = () =>
+  const create = (owner = repository) =>
     createAlertPort({
-      repository,
+      repository: owner,
       scheduler: new ExpoNotificationScheduler(now),
       now,
       isAvailable: () => grant.available,
@@ -125,10 +125,41 @@ async function harness() {
         at,
       ).toISOString();
     });
-  return { repository, port, held, create, reconcile, rows, shift, grant, clock, update, snapshot };
+  return {
+    database,
+    repository,
+    port,
+    held,
+    create,
+    reconcile,
+    rows,
+    shift,
+    grant,
+    clock,
+    update,
+    snapshot,
+  };
 }
 
 describe("alighting alerts through the Expo scheduler", () => {
+  it("hides another server's alarm and leaves it armed until its owner ends guidance", async () => {
+    const c = await harness();
+    const other = new SessionRepository(c.database, "https://other.example");
+    await c.repository.createPreparing(riding());
+    await c.reconcile();
+    const row = nth(await c.rows(), 0);
+    expect(await other.listScheduledAlerts("session-t1")).toEqual([]);
+    await other.invalidateScheduledAlerts("session-t1");
+    await c.create(other).cancelSession("session-t1");
+    await c.create(other).clear();
+    expect(c.held.has(row.alertId)).toBe(true);
+    expect(await c.rows()).toEqual([row]);
+    await c.repository.terminate("session-t1", "stopped", NOW);
+    await c.port.cancelSession("session-t1");
+    expect(c.held.size).toBe(0);
+    expect(await c.rows()).toEqual([]);
+  });
+
   it("repairs a late cancellation after another runtime re-enabled the alarm", async () => {
     const c = await harness();
     await c.repository.createPreparing(riding());
@@ -526,7 +557,7 @@ it("recovers a lost platform request and reports the confirmed state through the
   phone.clock.advance(NOW - phone.clock.now());
   let shell = await startForegroundHarness({ phone });
   try {
-    const repository = new SessionRepository(phone.storage.file);
+    const repository = new SessionRepository(phone.storage.file, "https://openmapx.com");
     const session = riding();
     session.payload.refresh = {
       status: "in-flight",
@@ -608,7 +639,7 @@ async function shellWithAlert(mode: TransitMobileSession["permissionMode"] = "ba
   const phone = createFakePhone();
   phone.clock.advance(NOW - phone.clock.now());
   const shell = await startForegroundHarness({ phone });
-  const repository = new SessionRepository(phone.storage.file);
+  const repository = new SessionRepository(phone.storage.file, "https://openmapx.com");
   const session = { ...riding(), permissionMode: mode };
   await repository.createPreparing(session);
   phone.location.running = true;

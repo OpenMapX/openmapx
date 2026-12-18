@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import type { MobileLocale } from "../../config/nativeCopy";
 import { buildDiagnosticExport } from "../diagnostics/exportDiagnostics";
+import { selectedConfig } from "../instances/instances";
 import { getDatabase } from "../storage/database";
 import { SessionRepository } from "../storage/SessionRepository";
 import { BUTTON_SHAPE, useNativePalette } from "./nativeTheme";
@@ -219,7 +220,10 @@ function DiagnosticReview({
     try {
       // The app may have failed before navigation was ready. The shared
       // connection can still read diagnostics without loading a trip.
-      const repository = new SessionRepository(await getDatabase());
+      const repository = new SessionRepository(
+        await getDatabase(),
+        (await selectedConfig()).webOrigin,
+      );
       const report = buildDiagnosticExport(await repository.listDiagnostics(), {
         screen,
         platform: Platform.OS,

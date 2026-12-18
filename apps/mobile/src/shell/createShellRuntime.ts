@@ -3,6 +3,7 @@ import { AccessibilityInfo, Platform } from "react-native";
 import type { MobileLocale } from "../../config/nativeCopy";
 import { getNavigationAudio } from "../audio/navigationAudioModule";
 import { answerCommand } from "../bridge/answerCommand";
+import { replyTo } from "../bridge/channel";
 import { createShellBridge, type ShellBridge } from "../bridge/createShellBridge";
 import type { MobileRuntimeConfig } from "../config/runtimeConfig";
 import { IntakeController } from "../intake/IntakeController";
@@ -98,7 +99,7 @@ export function createShellRuntime(options: ShellRuntimeOptions): ShellRuntime {
     api: Number(Platform.Version),
     audio: getNavigationAudio(),
     active: options.isAppActive,
-    channel: () => (shell.registry.handshake() ? (shell.registry.current()?.nonce ?? null) : null),
+    channel: () => (shell.registry.handshake() ? String(shell.registry.currentGeneration()) : null),
     emit: (event) => shell.bridge.send("voice.event", event),
   });
   const shell: ShellBridge = createShellBridge({
@@ -113,7 +114,7 @@ export function createShellRuntime(options: ShellRuntimeOptions): ShellRuntime {
         shell.bridge.send(
           "voice.availability",
           { available: voice.isAvailable() },
-          { forMessageId: message.messageId, channelNonce: message.channelNonce },
+          replyTo(message),
         );
         return;
       }
@@ -174,7 +175,7 @@ export function createShellRuntime(options: ShellRuntimeOptions): ShellRuntime {
   const intake = new IntakeController({
     port: intakePort,
     scheme: config.scheme,
-    currentNonce: () => shell.registry.current()?.nonce,
+    isCurrent: (nonce, generation) => shell.registry.isCurrent(nonce, generation),
     send: (type, payload, sendOptions) => shell.bridge.send(type, payload, sendOptions),
     canApply: async () => {
       const runtime = await navigation;
@@ -200,6 +201,8 @@ export function createShellRuntime(options: ShellRuntimeOptions): ShellRuntime {
     dispose() {
       if (disposed) return;
       disposed = true;
+      shell.registry.invalidate();
+      shell.bridge.discardQueue();
       screenReader.remove();
       voice.cancel();
       void navigation.then((composed) => composed?.dispose());

@@ -51,7 +51,7 @@ async function installReplay(
       return;
     }
     drivenSessionId = active.sessionId;
-    await (foregroundCoordinator() ?? coordinator).handleLocationBatch({
+    await (foregroundCoordinator(repository.instance) ?? coordinator).handleLocationBatch({
       locations: [
         {
           timestamp: fix.timestampMs,

@@ -14,7 +14,7 @@ const NOW = 1_700_000_100_000;
 async function harness() {
   const database = openTestDatabase();
   await migrateSessionSchema(database, 1_000);
-  const repository = new SessionRepository(database);
+  const repository = new SessionRepository(database, "https://openmapx.com");
   return {
     diagnostics: new DiagnosticRepository(repository, () => NOW),
     repository,

@@ -1,11 +1,19 @@
+import * as runtime from "../config/runtimeConfig";
+import * as storage from "../storage/database";
 import { migrateSessionSchema } from "../storage/migrations";
-import { CURRENT_INSTANCE, INSERT_SCHEDULED_ALERT, UPSERT_ACTIVE } from "../storage/sql";
+import {
+  CURRENT_INSTANCE,
+  INSERT_SCHEDULED_ALERT,
+  SELECT_INSTANCE,
+  UPSERT_ACTIVE,
+} from "../storage/sql";
 import { openTestDatabase } from "../storage/testing/nodeSqliteDatabase";
 import {
   hostConflict,
   instanceConfig,
   listInstances,
   normalizeOrigin,
+  selectedConfig,
   selectInstance,
 } from "./instances";
 import { serverReducer } from "./serverReducer";
@@ -69,6 +77,28 @@ it("requires a successful current probe before showing confirmation", () => {
   expect(serverReducer(serverReducer(checking, { type: "back" }), done)).toEqual({ step: "list" });
 });
 
+it("repairs selection on startup and keeps the trip owner selected when guidance ends", async () => {
+  const db = openTestDatabase();
+  const other = "https://other.example";
+  jest.spyOn(runtime, "getRuntimeConfig").mockReturnValue(defaults);
+  jest.spyOn(storage, "getDatabase").mockResolvedValue(db);
+  try {
+    await migrateSessionSchema(db, 100, origin);
+    await selectInstance(db, other, 200);
+    await db.runAsync(UPSERT_ACTIVE, ["s", 1, "ground", "active", 1, 1, 1000, "{}", other]);
+    await db.runAsync(SELECT_INSTANCE, [origin]);
+    expect(await selectedConfig()).toMatchObject({ webOrigin: other, apiOrigin: other });
+    expect(await db.getFirstAsync(CURRENT_INSTANCE)).toEqual({ origin: other });
+    await db.execAsync("UPDATE active_navigation SET instance = 'https://unknown.example'");
+    await expect(selectedConfig()).rejects.toThrow("No saved server");
+    await db.execAsync("DELETE FROM active_navigation");
+    expect((await selectedConfig()).webOrigin).toBe(other);
+  } finally {
+    jest.restoreAllMocks();
+    await db.closeAsync();
+  }
+});
+
 it("persists selection, refuses port aliases and blocks switching until the trip ends", async () => {
   const db = openTestDatabase();
   try {
@@ -79,8 +109,8 @@ it("persists selection, refuses port aliases and blocks switching until the trip
     await migrateSessionSchema(db, 400, origin);
     expect(await db.getFirstAsync(CURRENT_INSTANCE)).toEqual({ origin: other });
     expect(await listInstances(db)).toHaveLength(2);
-    await db.runAsync(UPSERT_ACTIVE, ["s", 1, "ground", "active", 1, 1, 1000, "{}"]);
-    await db.runAsync(INSERT_SCHEDULED_ALERT, ["a", "s", 1, 2, 1]);
+    await db.runAsync(UPSERT_ACTIVE, ["s", 1, "ground", "active", 1, 1, 1000, "{}", other]);
+    await db.runAsync(INSERT_SCHEDULED_ALERT, ["a", "s", 1, 2, 1, other]);
     expect(await db.getFirstAsync("SELECT instance FROM active_navigation")).toEqual({
       instance: other,
     });

@@ -58,7 +58,7 @@ function build(
   },
   clock: { value: number },
 ): Harness {
-  const repository = new SessionRepository(database);
+  const repository = new SessionRepository(database, "https://openmapx.com");
   const processors = new ProcessorRegistry();
   processors.register(new TransitNavigationProcessor());
 
@@ -72,7 +72,6 @@ function build(
   });
 
   const deps: CoordinatorDeps = {
-    instance: "https://openmapx.test",
     repository,
     processors,
     effects: new EffectRunner({

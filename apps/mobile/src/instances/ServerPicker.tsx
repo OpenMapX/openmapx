@@ -25,7 +25,16 @@ interface Props {
   locale: MobileLocale;
   select(
     origin: string,
-  ): Promise<"selected" | "intakeUnavailable" | "pendingIntake" | "activeTrip" | "hostConflict">;
+    confirmedTrip?: string,
+  ): Promise<
+    | { sessionId: string }
+    | "selected"
+    | "intakeUnavailable"
+    | "pendingIntake"
+    | "cleanupFailed"
+    | "activeTrip"
+    | "hostConflict"
+  >;
 }
 
 export function ServerPicker(props: Props) {
@@ -92,11 +101,13 @@ function ServerList({ config, locale, select, close }: Props & { close(): void }
       return dispatch({ type: "failed", error: "hostConflict" });
     dispatch({ type: "check", origin });
   }
-  async function choose(origin: string) {
+  async function choose(origin: string, confirmedTrip?: string) {
     if (origin === config.webOrigin) return close();
     dispatch({ type: "select", origin });
     try {
-      const result = await select(origin);
+      const result = await select(origin, confirmedTrip);
+      if (typeof result === "object")
+        return dispatch({ type: "endTrip", origin, sessionId: result.sessionId });
       if (result !== "selected") dispatch({ type: "failed", error: result });
     } catch {
       dispatch({ type: "failed", error: "serverStorageError" });
@@ -115,7 +126,13 @@ function ServerList({ config, locale, select, close }: Props & { close(): void }
     </Pressable>
   );
   const title =
-    state.step === "list" ? "servers" : state.step === "confirm" ? "trustServer" : "addServer";
+    state.step === "endTrip"
+      ? "endTripTitle"
+      : state.step === "list"
+        ? "servers"
+        : state.step === "confirm"
+          ? "trustServer"
+          : "addServer";
   return (
     <Modal presentationStyle="pageSheet" onRequestClose={back}>
       <ScrollView
@@ -193,6 +210,15 @@ function ServerList({ config, locale, select, close }: Props & { close(): void }
         )}
         {(state.step === "checking" || state.step === "saving") && (
           <ActivityIndicator color={palette.accent} />
+        )}
+        {state.step === "endTrip" && (
+          <>
+            <Text selectable style={[styles.host, { color: palette.title }]}>
+              {state.origin}
+            </Text>
+            <Text style={[styles.body, { color: palette.body }]}>{copy("endTripDisclosure")}</Text>
+            {button("endAndSwitch", () => void choose(state.origin, state.sessionId))}
+          </>
         )}
         {state.step === "confirm" && (
           <>

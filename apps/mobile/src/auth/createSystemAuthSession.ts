@@ -7,6 +7,7 @@ import {
 import { openAuthSessionAsync } from "expo-web-browser";
 import { Platform } from "react-native";
 import { encodeBase64Url } from "../bridge/base64";
+import { getRuntimeConfig } from "../config/runtimeConfig";
 import { SystemAuthSession } from "./SystemAuthSession";
 import { supportsVerifiedAuthCallback } from "./verifiedCallbackSupport";
 
@@ -35,7 +36,9 @@ export function createSystemAuthSession(config: { webOrigin: string }): SystemAu
         },
       },
       randomBytes: (length) => encodeBase64Url(getRandomValues(new Uint8Array(length))),
-      supportsVerifiedCallback: () => supportsVerifiedAuthCallback(Platform.OS, Platform.Version),
+      supportsVerifiedCallback: () =>
+        config.webOrigin === getRuntimeConfig().webOrigin &&
+        supportsVerifiedAuthCallback(Platform.OS, Platform.Version),
     },
     async (input) =>
       base64ToBase64Url(

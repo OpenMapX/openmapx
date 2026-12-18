@@ -107,7 +107,7 @@ function buildHarness(
   clock: { value: number },
   apiClient: ApiClient,
 ): Harness {
-  const repository = new SessionRepository(database);
+  const repository = new SessionRepository(database, "https://openmapx.com");
   const processors = new ProcessorRegistry();
   processors.register(new GroundNavigationProcessor());
 
@@ -128,7 +128,6 @@ function buildHarness(
 
   let remote: RemoteWork;
   const deps: CoordinatorDeps = {
-    instance: "https://openmapx.test",
     repository,
     processors,
     effects: new EffectRunner({

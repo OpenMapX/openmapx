@@ -18,8 +18,9 @@ import { publishCarState } from "./publishCarState";
 import { prepareAutoDrive, simulatedSessionId, startTestDrive, stopTestDrive } from "./testDrive";
 
 let runtime: Promise<ForegroundNavigation> | null = null;
-export function carCoordinator() {
-  return foregroundCoordinator() ?? runtime?.then((value) => value.coordinator);
+export async function carCoordinator(instance: string) {
+  const car = await runtime;
+  return car?.coordinator.instance === instance ? car.coordinator : null;
 }
 // A connected car task outlives the phone WebView. Retire its planner and
 // listener before composing the selected server, even during cold startup.
@@ -54,7 +55,7 @@ async function runCarRuntime(current: number): Promise<void> {
   const native = nativeCar();
   if (!native) return;
   const config = await selectedConfig();
-  const { repository } = await getSharedCoordinatorCore();
+  const { repository } = await getSharedCoordinatorCore(config.webOrigin);
   if (!(await native.isConnected()) || generation !== current) return;
   const preferences = readCarDestinations(config.webOrigin);
   const session = await repository.loadActive(Date.now());
@@ -77,11 +78,11 @@ async function runCarRuntime(current: number): Promise<void> {
     import("../navigation/NavigationCoordinator").NavigationCoordinator
   > => {
     if (!connected) throw new Error("car-disconnected");
-    if (foregroundCoordinator()) {
+    if (foregroundCoordinator(config.webOrigin)) {
       const previous = runtime;
       runtime = null;
       (await previous)?.dispose();
-      const foreground = foregroundCoordinator();
+      const foreground = foregroundCoordinator(config.webOrigin);
       if (foreground) return foreground;
       return ensureOwner();
     }
@@ -157,7 +158,7 @@ async function runCarRuntime(current: number): Promise<void> {
     commands.disconnect();
     // A simulated trip has no real position to continue on once the car is gone.
     const simulated = simulatedSessionId();
-    const owner = foregroundCoordinator() ?? (await runtime)?.coordinator;
+    const owner = foregroundCoordinator(config.webOrigin) ?? (await runtime)?.coordinator;
     if (owner && simulated && (await repository.loadActive(Date.now()))?.sessionId === simulated)
       await new CarSessionAdapter(owner, repository).stop().catch(() => {});
     await stopTestDrive(repository);

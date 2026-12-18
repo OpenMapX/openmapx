@@ -25,14 +25,14 @@ describe("migrateSessionSchema", () => {
   });
 
   it("appends instance support to the original baseline", () => {
-    expect(SESSION_MIGRATIONS.map((migration) => migration.version)).toEqual([1, 2]);
+    expect(SESSION_MIGRATIONS.map((migration) => migration.version)).toEqual([1, 2, 3]);
   });
 
   it("creates exactly the tables the release uses from an empty database", async () => {
     const database = openTestDatabase();
     const applied = await migrateSessionSchema(database, 1_000);
 
-    expect(applied).toEqual([1, 2]);
+    expect(applied).toEqual([1, 2, 3]);
     expect(
       await database.getAllAsync(
         "SELECT version, applied_at_ms FROM schema_migrations ORDER BY version",
@@ -40,6 +40,7 @@ describe("migrateSessionSchema", () => {
     ).toEqual([
       { version: 1, applied_at_ms: 1_000 },
       { version: 2, applied_at_ms: 1_000 },
+      { version: 3, applied_at_ms: 1_000 },
     ]);
     const tables = await database.getAllAsync<{ name: string }>(
       "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
@@ -137,6 +138,7 @@ describe("migrateSessionSchema", () => {
     const names = columns.map((column) => column.name.toLowerCase());
 
     expect(names).toEqual([
+      "instance",
       "session_id",
       "kind",
       "final_status",
@@ -154,6 +156,7 @@ async function seedVersionOne(db: Database) {
   await db.execAsync(`
       CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, applied_at_ms INTEGER NOT NULL);
       INSERT INTO schema_migrations VALUES(1,10);
+      INSERT INTO terminal_ack VALUES('past','ground','stopped',2,5);
       INSERT INTO processed_commands VALUES('m','s','{}',10,20);
       INSERT INTO active_navigation VALUES(1,'s',1,'ground','active',1,1,20,'{}');
       INSERT INTO scheduled_alerts VALUES('a','s',0,10,'scheduled',10);
@@ -178,7 +181,30 @@ it("rolls back the v2 command table replacement if recording the migration fails
     expect(await schemaSnapshot(db)).toBe(before);
     expect(await rows()).toEqual(original);
     await db.execAsync("DROP TRIGGER fail_v2");
-    expect(await migrateSessionSchema(db, 16)).toEqual([2]);
+    expect(await migrateSessionSchema(db, 16)).toEqual([2, 3]);
+  } finally {
+    await db.closeAsync();
+  }
+});
+
+it("rolls back v3 on failure and discards acknowledgements with ambiguous ownership on retry", async () => {
+  const db = openTestDatabase();
+  try {
+    await seedVersionOne(db);
+    await db.execAsync(`CREATE TRIGGER fail_v3 BEFORE INSERT ON schema_migrations
+        WHEN NEW.version = 3 BEGIN SELECT RAISE(ABORT, 'ledger full'); END;`);
+    await expect(migrateSessionSchema(db, 15)).rejects.toThrow("ledger full");
+    expect(await db.getAllAsync("SELECT * FROM terminal_ack")).toEqual([
+      expect.objectContaining({ session_id: "past" }),
+    ]);
+    await db.execAsync(`DROP TRIGGER fail_v3;
+      INSERT INTO instances VALUES ('https://second.example','second.example',16,16);
+      INSERT INTO processed_commands VALUES ('https://second.example','stop','past','{"type":"session.stopped"}',10,20);`);
+    expect(await migrateSessionSchema(db, 17)).toEqual([3]);
+    expect(await db.getAllAsync("SELECT * FROM terminal_ack")).toEqual([]);
+    expect(await db.getAllAsync("SELECT message_id FROM processed_commands")).toEqual([
+      { message_id: "m" },
+    ]);
   } finally {
     await db.closeAsync();
   }
@@ -189,11 +215,12 @@ it("upgrades v1 in place and assigns existing commands, trips and alerts to the 
   try {
     await seedVersionOne(db);
     const instance = "https://custom.example";
-    expect(await migrateSessionSchema(db, 15, instance)).toEqual([2]);
+    expect(await migrateSessionSchema(db, 15, instance)).toEqual([2, 3]);
     expect(await db.getFirstAsync("SELECT instance, message_id FROM processed_commands")).toEqual({
       instance,
       message_id: "m",
     });
+    expect(await db.getFirstAsync("SELECT instance FROM terminal_ack")).toEqual({ instance });
     expect(await db.getFirstAsync("SELECT instance FROM active_navigation")).toEqual({ instance });
     expect(await db.getFirstAsync("SELECT instance FROM scheduled_alerts")).toEqual({ instance });
     expect(await db.getFirstAsync("SELECT origin FROM selected_instance")).toEqual({

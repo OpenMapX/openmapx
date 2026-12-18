@@ -32,6 +32,6 @@ export function registerForegroundCoordinator(coordinator: NavigationCoordinator
   };
 }
 
-export function foregroundCoordinator(): NavigationCoordinator | null {
-  return current;
+export function foregroundCoordinator(instance: string): NavigationCoordinator | null {
+  return current?.instance === instance ? current : null;
 }

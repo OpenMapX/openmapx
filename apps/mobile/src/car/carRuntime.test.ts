@@ -37,7 +37,9 @@ import { carInstanceChanged, startCarRuntime } from "./carRuntime";
 import { nativeCar } from "./nativeCar";
 
 it("uses the phone composition without constructing another chain and resolves on detach", async () => {
-  const unregister = registerForegroundCoordinator({} as NavigationCoordinator);
+  const unregister = registerForegroundCoordinator({
+    instance: "https://example.com",
+  } as NavigationCoordinator);
   let listener: ((event: { command: string }) => void) | undefined;
   const remove = jest.fn();
   let connected = true;
@@ -99,7 +101,9 @@ it("composes once without an Activity and disposes the car chain when the phone 
   await attached;
   const duplicate = startCarRuntime();
   expect(createInvisibleNavigation).toHaveBeenCalledTimes(1);
-  const unregister = registerForegroundCoordinator({} as NavigationCoordinator);
+  const unregister = registerForegroundCoordinator({
+    instance: "https://example.com",
+  } as NavigationCoordinator);
   await disposed;
   expect(dispose).toHaveBeenCalledTimes(1);
   connected = false;
@@ -109,7 +113,9 @@ it("composes once without an Activity and disposes the car chain when the phone 
   unregister();
 });
 it("ignores a detach from an ended session once the next car session is connected", async () => {
-  const unregister = registerForegroundCoordinator({} as NavigationCoordinator);
+  const unregister = registerForegroundCoordinator({
+    instance: "https://example.com",
+  } as NavigationCoordinator);
   let listener: ((event: { command: string }) => void) | undefined;
   let connected = true;
   const native = {
@@ -141,7 +147,9 @@ it("ignores a detach from an ended session once the next car session is connecte
 });
 
 it("reconfigures a connected car and its planner when the phone selects another server", async () => {
-  const unregister = registerForegroundCoordinator({} as NavigationCoordinator);
+  const unregister = registerForegroundCoordinator({
+    instance: "https://example.com",
+  } as NavigationCoordinator);
   let listener: ((event: { command: string }) => void) | undefined;
   let connected = true;
   let attached!: () => void;
@@ -172,8 +180,18 @@ it("reconfigures a connected car and its planner when the phone selects another 
   await ready;
   const origin = "https://other.example";
   (selectedConfig as jest.Mock).mockResolvedValueOnce({ webOrigin: origin, apiOrigin: origin });
+  // The phone's old coordinator is still registered. It cannot drive the new car session.
+  (createInvisibleNavigation as jest.Mock).mockResolvedValueOnce({
+    coordinator: { instance: origin },
+    dispose: jest.fn(),
+  });
   carInstanceChanged(origin);
   await task;
+  expect(createInvisibleNavigation).toHaveBeenLastCalledWith({
+    webOrigin: origin,
+    apiOrigin: origin,
+    locale: "de",
+  });
   expect(native.configure).toHaveBeenLastCalledWith(origin, "de", "metric");
   expect((CarCommands as jest.Mock).mock.calls.at(-1)?.slice(1, 3)).toEqual([origin, origin]);
   expect(native.attach).toHaveBeenCalledTimes(2);

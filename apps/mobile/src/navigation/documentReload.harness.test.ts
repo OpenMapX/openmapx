@@ -10,7 +10,9 @@ import { SessionRepository } from "../storage/SessionRepository";
 import {
   type ForegroundHarness,
   groundStartPackage,
+  rawFix,
   startForegroundHarness,
+  straightRoutePoint,
 } from "./testing/foregroundHarness";
 
 /**
@@ -23,7 +25,7 @@ import {
  * a document receives is what the bridge actually injects into it.
  */
 
-const WEB_ORIGIN = "https://openmapx.test";
+const WEB_ORIGIN = "https://openmapx.com";
 
 const SHELL: ShellDescription = {
   shellVersion: "1.0.0",
@@ -110,7 +112,7 @@ async function composeBehindBridge(
     },
     inject: (script) => delivered.push(decode(script)),
     dispatch: (message) => navigation.dispatch(message),
-    describeShell: () => SHELL,
+    describeShell: async () => ({ ...SHELL, activeSession: await navigation.activeSession() }),
   });
   bridge = live;
 
@@ -144,7 +146,7 @@ async function composeBehindBridge(
   const receivedBy = (nonce: string) =>
     delivered.filter((m) => m.channelNonce === nonce && m.type !== "native.hello");
 
-  return { post, load, receivedBy };
+  return { post, load, receivedBy, delivered };
 }
 
 /** Lets the work a command started reach its first real wait. */
@@ -278,6 +280,28 @@ describe("a reload while a location fix is pending", () => {
   });
 });
 
+it("rejects a buffered fix from the previous server before this trip's first fix", async () => {
+  const a = await composeBehindBridge();
+  await a.load();
+  const trip = await harness.start(groundStartPackage());
+  const { phone } = harness;
+  const old = rawFix(phone.clock, [13.4, 52.5]);
+  await harness.navigation.coordinator.stopNatively(trip.sessionId);
+  harness.navigation.dispose();
+  phone.clock.advance(1000);
+  const other = "https://second.test";
+  await selectInstance(phone.storage.file, other, phone.clock.now());
+  const b = await composeBehindBridge(undefined, other, phone);
+  const nonce = await b.load();
+  await harness.start(groundStartPackage());
+  await harness.deliver([old]);
+  expect((await harness.session())?.lastAcceptedFix).toBeFalsy();
+  await b.post(nonce, "snapshot.request", "snapshot-1", {});
+  expect(JSON.stringify(b.receivedBy(nonce))).not.toContain("[13.4,52.5]");
+  await harness.deliver([rawFix(phone.clock, straightRoutePoint(1))]);
+  expect((await harness.session())?.lastAcceptedFix?.timestampMs).toBe(phone.clock.now());
+});
+
 describe("a remembered answer", () => {
   it("executes a stop even when another server already used its message ID", async () => {
     const a = await composeBehindBridge();
@@ -297,6 +321,13 @@ describe("a remembered answer", () => {
     const b = await composeBehindBridge(undefined, other, harness.phone);
     const second = await b.load();
     expect(second).not.toBe(first);
+    await b.post(second, "session.stop", "foreign-stop", {}, tripA);
+    expect(b.receivedBy(second)).toContainEqual(
+      expect.objectContaining({
+        type: "native.error",
+        payload: expect.objectContaining({ code: "no-session", forMessageId: "foreign-stop" }),
+      }),
+    );
     const tripB = await harness.start(groundStartPackage());
     expect(tripB.sessionId).not.toBe(tripA.sessionId);
     await b.post(second, "session.stop", "stop-1", {}, tripB);
@@ -353,6 +384,33 @@ describe("a remembered answer", () => {
   });
 });
 
+it("keeps a foreign trip out of hello, snapshots, recovery and session commands", async () => {
+  const a = await composeBehindBridge();
+  await a.load();
+  const trip = await harness.start(groundStartPackage());
+  const { phone } = harness;
+  harness.navigation.dispose();
+  const b = await composeBehindBridge(undefined, "https://second.test", phone);
+  const nonce = await b.load();
+  expect(b.delivered[0]).toMatchObject({ type: "native.hello", payload: { activeSession: null } });
+  await harness.navigation.recovery.reconcile("active");
+  await b.post(nonce, "snapshot.request", "snapshot-1", {});
+  await b.post(nonce, "session.stop", "stop-1", {}, trip);
+  await b.post(nonce, "session.prepare", "prepare-1", { startPackage: groundStartPackage() });
+  await harness.settle();
+  const reply = (id: string) => b.receivedBy(nonce).find((m) => m.payload.forMessageId === id);
+  expect(reply("snapshot-1")).toMatchObject({ type: "snapshot.update", payload: { snapshot: {} } });
+  expect(reply("snapshot-1")?.payload.snapshot).toEqual({});
+  expect(reply("stop-1")).toMatchObject({ type: "native.error", payload: { code: "no-session" } });
+  expect(reply("prepare-1")).toMatchObject({
+    type: "native.error",
+    payload: { code: "session-active" },
+  });
+  expect(phone.location.running).toBe(true);
+  const owner = new SessionRepository(phone.storage.file, WEB_ORIGIN);
+  expect((await owner.loadActive(phone.clock.now()))?.sessionId).toBe(trip.sessionId);
+});
+
 describe("a command native issues itself", () => {
   it("tells whichever page is open when the car ends the trip", async () => {
     const page = await composeBehindBridge();
@@ -365,7 +423,7 @@ describe("a command native issues itself", () => {
 
     await new CarSessionAdapter(
       harness.navigation.coordinator,
-      new SessionRepository(harness.phone.storage.file),
+      new SessionRepository(harness.phone.storage.file, "https://openmapx.com"),
       harness.phone.clock.now,
     ).stop();
     await harness.settle();

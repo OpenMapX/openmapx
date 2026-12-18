@@ -7,7 +7,13 @@ import { nativeCar } from "./nativeCar";
 let sequence = 0;
 let pending: ReturnType<typeof setTimeout> | null = null;
 let queue = Promise.resolve();
-let last: { id: string; revision: number; at: number; fingerprint?: string } | null = null;
+let last: {
+  instance: string;
+  id: string;
+  revision: number;
+  at: number;
+  fingerprint?: string;
+} | null = null;
 /** Read committed state independently of whether the phone document accepted its message. */
 export function publishCarState(
   repository: SessionRepository,
@@ -28,6 +34,8 @@ async function publish(
   const native = nativeCar();
   if (!native) return;
   const session = await repository.loadActive(now);
+  if (!session && !(await repository.ownsDeviceWork())) return;
+  if (last && last.instance !== repository.instance) last = null;
   if (session?.kind !== "ground" || session.status !== "active") {
     if (pending) clearTimeout(pending);
     pending = null;
@@ -45,6 +53,7 @@ async function publish(
     const ack = previous ? await repository.readTerminalAck(previous.id) : null;
     await native.publish(
       JSON.stringify({
+        origin: repository.instance,
         projection: null,
         message: previous
           ? {
@@ -84,9 +93,16 @@ async function publish(
   const fullNeeded =
     forceFull || immediate || last?.id !== session.sessionId || last.fingerprint !== fingerprint;
   const snapshot = fullNeeded ? groundFullSnapshot(session) : groundProgressSnapshot(session);
-  const next = { id: session.sessionId, revision: session.revision, at: now, fingerprint };
+  const next = {
+    instance: repository.instance,
+    id: session.sessionId,
+    revision: session.revision,
+    at: now,
+    fingerprint,
+  };
   await native.publish(
     JSON.stringify({
+      origin: repository.instance,
       projection: buildCarTripProjection(
         {
           ...snapshot,

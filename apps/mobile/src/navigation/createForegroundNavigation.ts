@@ -466,7 +466,7 @@ export async function createForegroundNavigation(
     // Only the answer carries the replacement token. Hand it to the current
     // owner on the shared queue, or still commit it if no live ports remain.
     applyTransitRefresh: (outcome) =>
-      (foregroundCoordinator() ?? coordinator).applyTransitRefresh(outcome),
+      (foregroundCoordinator(options.webOrigin) ?? coordinator).applyTransitRefresh(outcome),
     applyReroute: (outcome) => coordinatorRef?.applyReroute(outcome) ?? Promise.resolve(),
     references: referenceService,
     applyReferences: (outcome) => coordinatorRef?.applyReferences(outcome) ?? Promise.resolve(),
@@ -490,6 +490,7 @@ export async function createForegroundNavigation(
     stopAudio: () => audio.stop(),
     clearSurface: clearNavigationSurface,
     reconcileSurface: () => reconcileNavigationSurface(repository, options.isAppActive()),
+    ownsDeviceWork: () => repository.ownsDeviceWork(),
     clearAlerts: () => {
       // Set the hold on the executor, before a queued refresh can run.
       heldByRecovery = true;

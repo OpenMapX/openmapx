@@ -1,6 +1,8 @@
 import type { GroundMobileSession } from "@openmapx/core/navigation";
 import { buildDiagnosticExport } from "../diagnostics/exportDiagnostics";
+import { selectInstance } from "../instances/instances";
 import { SessionRepository } from "../storage/SessionRepository";
+import { CURRENT_INSTANCE, SELECT_INSTANCE } from "../storage/sql";
 import { nth } from "../testing/nth";
 import {
   createFakePhone,
@@ -81,7 +83,10 @@ describe("a process the system started for a location batch", () => {
     });
     await headless.settle();
 
-    const rows = await new SessionRepository(headless.phone.storage.file).listDiagnostics();
+    const rows = await new SessionRepository(
+      headless.phone.storage.file,
+      "https://openmapx.com",
+    ).listDiagnostics();
     expect(JSON.stringify(rows)).not.toMatch(/50\.11|8\.68|private token/);
     const report = buildDiagnosticExport(rows, {
       appVersion: "1.0.0",
@@ -92,11 +97,20 @@ describe("a process the system started for a location batch", () => {
   });
 
   it.each(["ios", "android"] as const)("reroutes an off-route driver (%s)", async (os) => {
-    foreground = await startForegroundHarness({ phone: createFakePhone({ os }) });
+    const device = createFakePhone({ os });
+    const origin = "https://trip.example";
+    await selectInstance(await device.storage.open(), origin, device.clock.now());
+    foreground = await startForegroundHarness({
+      phone: device,
+      webOrigin: origin,
+      apiOrigin: origin,
+    });
     await foreground.start(groundStartPackage());
     await driveStraightRoute(foreground, 0, 10);
-
+    await device.storage.file.runAsync(SELECT_INSTANCE, ["https://openmapx.com"]);
+    device.network.requests.length = 0;
     headless = await foreground.relaunchHeadless();
+    expect(await device.storage.file.getFirstAsync(CURRENT_INSTANCE)).toEqual({ origin });
     const { phone } = headless;
     phone.clock.timersPaused = os === "android";
     phone.network.respond = async (url) =>
@@ -110,7 +124,10 @@ describe("a process the system started for a location batch", () => {
     }
 
     const session = await groundSession(headless);
-    expect(phone.network.requests.some((url) => url.includes(DIRECTIONS_PATH))).toBe(true);
+    expect(phone.network.requests.some((url) => url.startsWith(origin + DIRECTIONS_PATH))).toBe(
+      true,
+    );
+    expect(phone.network.requests.every((url) => new URL(url).origin === origin)).toBe(true);
     expect(session.payload.startPackage.route.geometry[0]).toEqual([...OFF_ROUTE]);
     expect(session.payload.reroute.status).not.toBe("pending");
     expect(phone.location.running).toBe(true);

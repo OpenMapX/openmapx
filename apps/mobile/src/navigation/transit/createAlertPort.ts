@@ -48,6 +48,8 @@ export function createAlertPort(deps: AlertPortDeps): AlertPort & {
           if (writtenId) await scheduler.cancel(writtenId);
           return;
         }
+        // A filtered-out successor still owns its OS requests.
+        if (!current && !(await repository.ownsDeviceWork())) return;
         // A cancellation for a prior revision (e.g. arrival followed by undo)
         // must yield to the new desired state. Recovery clear has no trip ID.
         if (current?.revision !== session?.revision) {
