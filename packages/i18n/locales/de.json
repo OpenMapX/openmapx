@@ -1074,6 +1074,8 @@
     "kilometres": "Kilometer",
     "miles": "Meilen",
     "transfers": "{count} Umstieg{count, plural, one {} other {e}}",
+    "timetableAsOf": "Fahrplandaten von {when}",
+    "timetableFetched": "Fahrplan {when} abgerufen",
     "walkDistance": "{distance} Fußweg",
     "walkDuration": "Fußweg {duration}",
     "bikeDuration": "Fahrrad {duration}",

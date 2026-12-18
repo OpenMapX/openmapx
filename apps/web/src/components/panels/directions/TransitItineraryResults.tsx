@@ -115,6 +115,7 @@ export function TransitItineraryResults({
         <Box key={i}>
           <TransitItineraryCard
             itinerary={itin}
+            freshness={transit.freshnessByItinerary.get(itin)}
             active={i === activeItineraryIndex}
             isLowestCo2={lowestCo2 !== null && itin.co2Grams === lowestCo2}
             replanOptions={transit.replanOptions}
@@ -185,6 +186,7 @@ export function TransitItineraryDetails({
     <AttributionDetailsGroup placement="footer" label={tc("dataSources")}>
       <TransitDetailsView
         itinerary={itinerary}
+        freshness={transit.freshnessByItinerary.get(itinerary)}
         isLowestCo2={lowestCo2 !== null && itinerary.co2Grams === lowestCo2}
         originLabel={originLabel}
         destinationLabel={destinationLabel}

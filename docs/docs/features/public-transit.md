@@ -12,6 +12,8 @@ description: Plan a journey, read a departure board and change connections durin
 3. Compare walking distances, transfers, platforms and alerts. Select a journey to see its legs and check the destination shown on the vehicle.
 4. To follow the journey, start navigation and allow location access.
 
+When timetable data is at least two minutes old, look for its age on the journey card or in **Details**. For plans with live predictions or no timetable timestamp, **Timetable retrieved** tells you how long ago OpenMapX fetched the result. **Live updates unavailable** during navigation means the selected journey is still available but its times may have changed.
+
 A timetable can be available without live departures, prices or accessible routes. Your instance may send the trip to a [hosted planner](../guides/transit-engines.md). Confirm important connections with the transport operator.
 
 ### Route options

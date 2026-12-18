@@ -20,6 +20,7 @@ import {
 import { changedFromPlatform, itineraryTransferRisk } from "@openmapx/core/navigation";
 import { apiClient } from "@openmapx/core/navigation/api";
 import { contributorsForRecords } from "@openmapx/mobility-core/contributors";
+import type { Freshness } from "@openmapx/mobility-core/freshness";
 import type { OccupancyLevel, TripItinerary, TripLeg } from "@openmapx/mobility-core/transit";
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
@@ -43,6 +44,7 @@ import {
 } from "@/lib/transitTime";
 import { formatCo2Emission } from "../../../lib/formatCo2";
 import { RouteCardActions, routeCardFrameSx } from "./routeCardChrome";
+import { TimetableAge } from "./TimetableAge";
 import { TransitAccessibilityIndicator } from "./TransitAccessibilityIndicator";
 import { TransitLegChain } from "./TransitLegChain";
 
@@ -250,6 +252,7 @@ function TransitEmissionsBadge({
 
 export function TransitItineraryCard({
   itinerary,
+  freshness,
   active,
   isLowestCo2 = false,
   replanOptions,
@@ -260,6 +263,7 @@ export function TransitItineraryCard({
   onRefreshed,
 }: {
   itinerary: TripItinerary;
+  freshness?: Freshness;
   active: boolean;
   isLowestCo2?: boolean;
   replanOptions?: TransitReplanOptions;
@@ -446,17 +450,22 @@ export function TransitItineraryCard({
         </Typography>
       )}
       {firstBoardingLeg && <BoardingSummary leg={firstBoardingLeg} />}
-      {(metaBits.length > 0 ||
-        itinerary.legs.some((leg) => leg.wheelchairAccessible === false)) && (
-        <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, mt: 0.5 }}>
-          {metaBits.length > 0 && (
-            <Typography variant="caption" sx={{ color: "text.secondary" }}>
-              {metaBits.join(" · ")}
-            </Typography>
-          )}
-          <TransitAccessibilityIndicator itinerary={itinerary} />
-        </Box>
-      )}
+      <Box
+        sx={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", columnGap: 1 }}
+      >
+        {(metaBits.length > 0 ||
+          itinerary.legs.some((leg) => leg.wheelchairAccessible === false)) && (
+          <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, mt: 0.5 }}>
+            {metaBits.length > 0 && (
+              <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                {metaBits.join(" · ")}
+              </Typography>
+            )}
+            <TransitAccessibilityIndicator itinerary={itinerary} />
+          </Box>
+        )}
+        {freshness && <TimetableAge freshness={freshness} />}
+      </Box>
       {cancelledLegs > 0 && (
         <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75, mt: 0.75 }}>
           <Typography

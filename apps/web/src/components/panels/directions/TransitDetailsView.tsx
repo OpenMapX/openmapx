@@ -19,6 +19,7 @@ import {
   useSidebarStore,
 } from "@openmapx/core";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
+import type { Freshness } from "@openmapx/mobility-core/freshness";
 import type {
   MergedDeparture,
   TransitStop,
@@ -41,9 +42,11 @@ import { useMap } from "@/integration-api/map/MapContext";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { extractFareSummary, formatFare } from "@/lib/fareUtils";
 import { legToMergedDeparture } from "./legDeparture";
+import { TimetableAge } from "./TimetableAge";
 
 export function TransitDetailsView({
   itinerary,
+  freshness,
   isLowestCo2 = false,
   originLabel,
   destinationLabel,
@@ -55,6 +58,7 @@ export function TransitDetailsView({
   onSelectItinerary,
 }: {
   itinerary: TripItinerary;
+  freshness?: Freshness;
   isLowestCo2?: boolean;
   originLabel: string;
   destinationLabel: string;
@@ -206,6 +210,7 @@ export function TransitDetailsView({
             {t("arrivalInDestinationTime")}
           </Typography>
         )}
+        {freshness && <TimetableAge freshness={freshness} />}
         {/* Leg badges summary */}
         <TransitLegChain legs={itinerary.legs} sx={{ mt: 0.75 }} />
         {summaryBits.length > 0 && (
