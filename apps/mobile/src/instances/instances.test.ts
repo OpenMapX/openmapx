@@ -12,6 +12,7 @@ import {
 } from "../storage/sql";
 import { openTestDatabase } from "../storage/testing/nodeSqliteDatabase";
 import {
+  deleteInstanceArchives,
   hostConflict,
   instanceConfig,
   listInstances,
@@ -202,4 +203,22 @@ it("protects the default and trip owner while allowing removal of an idle server
   } finally {
     await db.closeAsync();
   }
+});
+
+it("deletes a removed server's native archive directory when the module is available", async () => {
+  const deleteInstance = jest.fn().mockResolvedValue(undefined);
+  await deleteInstanceArchives(
+    "https://second.example.org",
+    { available: async () => true, deleteInstance },
+    async () => "f".repeat(64),
+  );
+  expect(deleteInstance).toHaveBeenCalledWith("f".repeat(64));
+
+  const skipped = jest.fn().mockResolvedValue(undefined);
+  await deleteInstanceArchives(
+    "https://second.example.org",
+    { available: async () => false, deleteInstance: skipped },
+    async () => "f".repeat(64),
+  );
+  expect(skipped).not.toHaveBeenCalled();
 });

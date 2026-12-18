@@ -58,6 +58,7 @@ export interface ShellDescription {
     localNotifications: boolean;
     speech: boolean;
     nativeIntake?: boolean;
+    nativeArchiveStore?: boolean;
     carDestinations?: boolean;
   };
   permission: "not-determined" | "foreground" | "background" | "denied" | "limited";

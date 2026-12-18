@@ -651,3 +651,151 @@ describe("ground route child receipt validation", () => {
     );
   });
 });
+
+describe("archive contract", () => {
+  const packageId = `omp2-${"a".repeat(64)}`;
+  const sha256 = "b".repeat(64);
+  const assetKey = "c".repeat(64);
+  const sampleRecord = {
+    id: packageId,
+    name: "Berlin",
+    manifest: {
+      schemaVersion: 2 as const,
+      packageId,
+      requestKey: "req-1",
+      dataset: {
+        id: "openmapx" as const,
+        version: "2026-01",
+        generatedAt: "2026-01-01T00:00:00.000Z",
+        sourceMaxZoom: 14,
+        tileSchema: "openmaptiles" as const,
+      },
+      coverage: {
+        bbox: { west: 13.2, south: 52.4, east: 13.6, north: 52.6 },
+        minZoom: 10,
+        maxZoom: 14,
+      },
+      archive: {
+        url: `/api/offline/packages/${packageId}/archive`,
+        contentType: "application/vnd.pmtiles" as const,
+        byteLength: 1024,
+        sha256,
+        etag: `sha256-${sha256}`,
+      },
+      glyphs: {
+        version: "glyphs-v1",
+        urlTemplate: "/api/offline/packages/glyphs/glyphs-v1/{fontstack}/{range}.pbf",
+      },
+      attribution: ["© OpenStreetMap contributors"],
+    },
+    status: "downloading" as const,
+    bytesReceived: 512,
+    bytesTotal: 1024,
+    verifiedPrefixBytes: 512,
+    createdAt: NOW,
+    updatedAt: NOW,
+  };
+
+  it("round-trips archive commands and replies", () => {
+    const pairs: Array<[string, Record<string, unknown>]> = [
+      ["archive.list", {}],
+      ["archive.get", { packageId }],
+      ["archive.put", { record: sampleRecord }],
+      ["archive.delete", { packageId }],
+      ["archive.stat", { packageId, stage: "partial" }],
+      ["archive.read", { packageId, stage: "ready", offset: 0, length: 127 }],
+      ["archive.append", { packageId, data: "AQID", byteLength: 3 }],
+      ["archive.truncate", { packageId, size: 0 }],
+      ["archive.finalize", { packageId }],
+      ["archive.verify", { packageId }],
+      ["archive.estimate", {}],
+      ["archive.glyph-read", { version: "glyphs-v1", assetKey, offset: 0 }],
+      [
+        "archive.glyph-write",
+        { version: "glyphs-v1", assetKey, offset: 0, data: "AQID", byteLength: 3, eof: true },
+      ],
+      ["archive.glyph-delete", { version: "glyphs-v1" }],
+      ["archive.glyph-delete", { version: "glyphs-v1", assetKey }],
+      [
+        "archive.listed",
+        {
+          records: [{ record: sampleRecord, readyBytes: null, partialBytes: 512 }],
+          forMessageId: "w1",
+        },
+      ],
+      [
+        "archive.record",
+        { record: sampleRecord, readyBytes: null, partialBytes: 512, forMessageId: "w1" },
+      ],
+      ["archive.status", { exists: true, byteLength: 512, forMessageId: "w1" }],
+      ["archive.chunk", { offset: 0, data: "AQID", byteLength: 3, eof: true, forMessageId: "w1" }],
+      ["archive.written", { byteLength: 515, forMessageId: "w1" }],
+      ["archive.finalized", { byteLength: 1024, sha256, forMessageId: "w1" }],
+      ["archive.verified", { ok: true, byteLength: 1024, forMessageId: "w1" }],
+      ["archive.estimated", { usage: 1024, available: 10_000, forMessageId: "w1" }],
+      [
+        "archive.glyph-chunk",
+        {
+          exists: true,
+          offset: 0,
+          data: "AQID",
+          byteLength: 3,
+          totalBytes: 3,
+          eof: true,
+          forMessageId: "w1",
+        },
+      ],
+      ["archive.ok", { forMessageId: "w1" }],
+    ];
+    for (const [type, payload] of pairs) {
+      expect(parse(message({ type, payload })).ok, type).toBe(true);
+      expect(parse(message({ type, payload: { ...payload, extra: true } })).ok, type).toBe(false);
+    }
+  });
+
+  it("refuses path traversal, instance overrides, oversized chunks and mismatched base64 lengths", () => {
+    for (const badId of ["../etc/passwd", "omp2-abc", `omp2-${"A".repeat(64)}`, "omp2-../foo"]) {
+      expect(parse(message({ type: "archive.get", payload: { packageId: badId } })).ok).toBe(false);
+    }
+    expect(
+      parse(
+        message({
+          type: "archive.list",
+          payload: { instanceKey: "a".repeat(64) },
+        }),
+      ).ok,
+    ).toBe(false);
+    expect(
+      parse(
+        message({
+          type: "archive.glyph-read",
+          payload: { version: "../other", assetKey, offset: 0 },
+        }),
+      ).ok,
+    ).toBe(false);
+    expect(
+      parse(
+        message({
+          type: "archive.glyph-read",
+          payload: { version: "glyphs-v1", assetKey: "../secret", offset: 0 },
+        }),
+      ).ok,
+    ).toBe(false);
+    expect(
+      parse(
+        message({
+          type: "archive.append",
+          payload: { packageId, data: "AQID", byteLength: 4 },
+        }),
+      ).ok,
+    ).toBe(false);
+    expect(
+      parse(
+        message({
+          type: "archive.read",
+          payload: { packageId, stage: "ready", offset: 0, length: 24_577 },
+        }),
+      ).ok,
+    ).toBe(false);
+  });
+});

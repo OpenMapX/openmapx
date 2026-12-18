@@ -3,6 +3,23 @@ import { parseGeometryContributors } from "@openmapx/mobility-core/geometry-cont
 import { z } from "zod";
 import { journeyIntentSchema } from "../routing/journeyIntent";
 import {
+  ARCHIVE_CHUNK_BYTES,
+  archiveBase64Schema,
+  archiveChunkSchema,
+  archiveGlyphChunkSchema,
+  archiveGlyphVersionSchema,
+  archivePackageIdSchema,
+  archivePackageRecordSchema,
+  archiveRecordEntrySchema,
+  archiveSha256Schema,
+  archiveStageSchema,
+  archiveVerifyReasonSchema,
+  decodedBase64ByteLength,
+  MAX_ARCHIVE_BYTES,
+  MAX_ARCHIVE_RECORDS,
+  MAX_GLYPH_ASSET_BYTES,
+} from "./nativeArchive";
+import {
   INTAKE_CHUNK_BYTES,
   intakeChunkSchema,
   intakeIdSchema,
@@ -61,8 +78,8 @@ const MAX_TEXT_LENGTH = 512;
  * installed app calls without a WebView (`nativeClientOperations` in the API
  * contracts). Raise both bounds when a schema there changes, too.
  */
-export const MOBILE_PROTOCOL_MIN = 2;
-export const MOBILE_PROTOCOL_MAX = 2;
+export const MOBILE_PROTOCOL_MIN = 3;
+export const MOBILE_PROTOCOL_MAX = 3;
 
 /**
  * The SHA-256 of the native client contract each protocol version speaks.
@@ -75,6 +92,8 @@ export const NATIVE_CLIENT_CONTRACT_DIGESTS: Readonly<Record<number, string>> = 
   1: "e335c56bf02b66c2a4bc86669e05932d63dd2d4ebb78d7c093a42d2bd8a1de96",
   // Only the bridge start packages and snapshots changed in v2.
   2: "e335c56bf02b66c2a4bc86669e05932d63dd2d4ebb78d7c093a42d2bd8a1de96",
+  // Only the bridge offline archive store messages changed in v3.
+  3: "e335c56bf02b66c2a4bc86669e05932d63dd2d4ebb78d7c093a42d2bd8a1de96",
 });
 
 /**
@@ -116,6 +135,20 @@ export const WEB_TO_NATIVE_TYPES = [
   "intake.list",
   "intake.read",
   "intake.complete",
+  "archive.list",
+  "archive.get",
+  "archive.put",
+  "archive.delete",
+  "archive.stat",
+  "archive.read",
+  "archive.append",
+  "archive.truncate",
+  "archive.finalize",
+  "archive.verify",
+  "archive.estimate",
+  "archive.glyph-read",
+  "archive.glyph-write",
+  "archive.glyph-delete",
   "destinations.update",
   "session.prepare",
   "session.start",
@@ -140,6 +173,16 @@ export const NATIVE_TO_WEB_TYPES = [
   "intake.items",
   "intake.chunk",
   "intake.completed",
+  "archive.listed",
+  "archive.record",
+  "archive.status",
+  "archive.chunk",
+  "archive.written",
+  "archive.finalized",
+  "archive.verified",
+  "archive.estimated",
+  "archive.glyph-chunk",
+  "archive.ok",
   "destinations.updated",
   "intake.changed",
   "permission.state",
@@ -442,6 +485,7 @@ export const nativeCapabilitiesSchema = z
     localNotifications: z.boolean(),
     speech: z.boolean(),
     nativeIntake: z.boolean().optional(),
+    nativeArchiveStore: z.boolean().optional(),
     carDestinations: z.boolean().optional(),
   })
   .strict();
@@ -521,6 +565,88 @@ export const webToNativeSchema = z.discriminatedUnion("type", [
   envelope(
     "intake.complete",
     z.object({ id: intakeIdSchema, disposition: z.enum(["opened", "discarded"]) }).strict(),
+  ),
+  envelope("archive.list", z.object({}).strict()),
+  envelope("archive.get", z.object({ packageId: archivePackageIdSchema }).strict()),
+  envelope("archive.put", z.object({ record: archivePackageRecordSchema }).strict()),
+  envelope("archive.delete", z.object({ packageId: archivePackageIdSchema }).strict()),
+  envelope(
+    "archive.stat",
+    z.object({ packageId: archivePackageIdSchema, stage: archiveStageSchema }).strict(),
+  ),
+  envelope(
+    "archive.read",
+    z
+      .object({
+        packageId: archivePackageIdSchema,
+        stage: archiveStageSchema,
+        offset: safeInteger.max(MAX_ARCHIVE_BYTES),
+        length: z.number().int().min(1).max(ARCHIVE_CHUNK_BYTES),
+      })
+      .strict(),
+  ),
+  envelope(
+    "archive.append",
+    z
+      .object({
+        packageId: archivePackageIdSchema,
+        data: archiveBase64Schema,
+        byteLength: z.number().int().min(1).max(ARCHIVE_CHUNK_BYTES),
+      })
+      .strict()
+      .refine((payload) => decodedBase64ByteLength(payload.data) === payload.byteLength, {
+        message: "base64 byteLength mismatch",
+      }),
+  ),
+  envelope(
+    "archive.truncate",
+    z
+      .object({
+        packageId: archivePackageIdSchema,
+        size: safeInteger.max(MAX_ARCHIVE_BYTES),
+      })
+      .strict(),
+  ),
+  envelope("archive.finalize", z.object({ packageId: archivePackageIdSchema }).strict()),
+  envelope("archive.verify", z.object({ packageId: archivePackageIdSchema }).strict()),
+  envelope("archive.estimate", z.object({}).strict()),
+  envelope(
+    "archive.glyph-read",
+    z
+      .object({
+        version: archiveGlyphVersionSchema,
+        assetKey: archiveSha256Schema,
+        offset: safeInteger.max(MAX_GLYPH_ASSET_BYTES),
+      })
+      .strict(),
+  ),
+  envelope(
+    "archive.glyph-write",
+    z
+      .object({
+        version: archiveGlyphVersionSchema,
+        assetKey: archiveSha256Schema,
+        offset: safeInteger.max(MAX_GLYPH_ASSET_BYTES),
+        data: archiveBase64Schema,
+        byteLength: z.number().int().min(0).max(ARCHIVE_CHUNK_BYTES),
+        eof: z.boolean(),
+      })
+      .strict()
+      .refine((payload) => decodedBase64ByteLength(payload.data) === payload.byteLength, {
+        message: "base64 byteLength mismatch",
+      })
+      .refine((payload) => payload.offset + payload.byteLength <= MAX_GLYPH_ASSET_BYTES, {
+        message: "glyph asset exceeds size limit",
+      }),
+  ),
+  envelope(
+    "archive.glyph-delete",
+    z
+      .object({
+        version: archiveGlyphVersionSchema,
+        assetKey: archiveSha256Schema.optional(),
+      })
+      .strict(),
   ),
   envelope("destinations.update", carDestinationsSchema.extend({ preserveSaved: z.boolean() })),
   envelope("voice.probe", z.object({}).strict()),
@@ -679,6 +805,74 @@ export const nativeToWebSchema = z.discriminatedUnion("type", [
   ),
   envelope("intake.chunk", intakeChunkSchema.extend({ forMessageId: boundedId })),
   envelope("intake.completed", z.object({ id: intakeIdSchema, forMessageId: boundedId }).strict()),
+  envelope(
+    "archive.listed",
+    z
+      .object({
+        records: z.array(archiveRecordEntrySchema).max(MAX_ARCHIVE_RECORDS),
+        forMessageId: boundedId,
+      })
+      .strict(),
+  ),
+  envelope(
+    "archive.record",
+    z
+      .object({
+        record: archivePackageRecordSchema.nullable(),
+        readyBytes: safeInteger.max(MAX_ARCHIVE_BYTES).nullable(),
+        partialBytes: safeInteger.max(MAX_ARCHIVE_BYTES).nullable(),
+        forMessageId: boundedId,
+      })
+      .strict(),
+  ),
+  envelope(
+    "archive.status",
+    z
+      .object({
+        exists: z.boolean(),
+        byteLength: safeInteger.max(MAX_ARCHIVE_BYTES),
+        forMessageId: boundedId,
+      })
+      .strict(),
+  ),
+  envelope("archive.chunk", archiveChunkSchema.extend({ forMessageId: boundedId })),
+  envelope(
+    "archive.written",
+    z.object({ byteLength: safeInteger.max(MAX_ARCHIVE_BYTES), forMessageId: boundedId }).strict(),
+  ),
+  envelope(
+    "archive.finalized",
+    z
+      .object({
+        byteLength: safeInteger.max(MAX_ARCHIVE_BYTES),
+        sha256: archiveSha256Schema,
+        forMessageId: boundedId,
+      })
+      .strict(),
+  ),
+  envelope(
+    "archive.verified",
+    z
+      .object({
+        ok: z.boolean(),
+        byteLength: safeInteger.max(MAX_ARCHIVE_BYTES),
+        reason: archiveVerifyReasonSchema.optional(),
+        forMessageId: boundedId,
+      })
+      .strict(),
+  ),
+  envelope(
+    "archive.estimated",
+    z
+      .object({
+        usage: safeInteger.max(MAX_ARCHIVE_BYTES),
+        available: safeInteger.optional(),
+        forMessageId: boundedId,
+      })
+      .strict(),
+  ),
+  envelope("archive.glyph-chunk", archiveGlyphChunkSchema.extend({ forMessageId: boundedId })),
+  envelope("archive.ok", z.object({ forMessageId: boundedId }).strict()),
   envelope("destinations.updated", z.object({ forMessageId: boundedId }).strict()),
   envelope("intake.changed", z.object({ pendingCount: z.number().int().min(0).max(10) }).strict()),
   envelope(

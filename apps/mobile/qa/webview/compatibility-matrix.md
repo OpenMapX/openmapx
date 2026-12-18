@@ -1,7 +1,8 @@
 # Web / native protocol matrix
 
-The shell and the web client each speak exactly one protocol version (6), and the
+The shell and the web client each speak exactly one protocol version (3), and the
 page negotiates it on every load. Intake additionally requires the `nativeIntake`
+capability, and native offline map storage requires the `nativeArchiveStore`
 capability. This source matrix does not establish deployed build history. A
 pairing built for different versions disables native navigation without allowing a
 second browser engine, and the page asks for an app update.
@@ -21,11 +22,11 @@ The composed shell reports actual navigation and optional module capabilities.
 
 ## The matrix
 
-| Native | Web        | Handshake | Behavior                                                     |
-| ------ | ---------- | --------- | ------------------------------------------------------------ |
-| 1      | 1          | 1         | Navigation plus bounded intake when the module is available. |
-| 1      | No overlap | Refused   | Update required; no browser navigation fallback.             |
-| 1      | Malformed  | Refused   | Channel stays unhandshaken.                                  |
+| Native | Web        | Handshake | Behavior                                                                       |
+| ------ | ---------- | --------- | ------------------------------------------------------------------------------ |
+| 3      | 3          | 3         | Navigation, bounded intake and per-server native archive store when available. |
+| 3      | No overlap | Refused   | Update required; no browser navigation fallback.                               |
+| 3      | Malformed  | Refused   | Channel stays unhandshaken.                                                    |
 
 Ship the web build and the rebuilt native app together. Until an installed app is
 replaced, the page shows the update prompt. Unopened inbox items expire after 24
@@ -44,8 +45,8 @@ Run these when the protocol changes. Use **Servers** to add a second HTTPS serve
 - [ ] Start another navigation before the first document finishes loading, while a one-shot location prompt or sign-in is pending. Finish the request after the new handshake. Even if the bootstrap nonce was reused, the replacement page must receive no previous result.
 
 - [ ] Point the app at a web build advertising a range below `MOBILE_PROTOCOL_MIN`
-      (today v1). Confirm the update-required copy appears and that Start is disabled.
-- [ ] Point it at the current web build (today v1). Confirm that version is selected and the advertised capabilities match actual
+      (today v3). Confirm the update-required copy appears and that Start is disabled.
+- [ ] Point it at the current web build (today v3). Confirm that version is selected and the advertised capabilities match actual
       composition. Capabilities must reflect the composed runtime.
 - [ ] Point it at a web build advertising a range above `MOBILE_PROTOCOL_MAX`. Confirm the
       update-required copy appears, that Start is disabled, and that browsing and

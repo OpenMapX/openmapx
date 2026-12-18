@@ -1,4 +1,6 @@
 import { INDEXED_DB_DATABASES, validateOfflineMapPackageManifest } from "@openmapx/core";
+import { isInstalledShell } from "../mobile/mobileShellEnvironment";
+import { NativeOfflinePackageStorage } from "./nativeArchiveStorage";
 import type {
   OfflineArchiveFile,
   OfflinePackageRecord,
@@ -638,7 +640,9 @@ let defaultStorage: OfflinePackageStorage | undefined;
 
 export function createOfflinePackageStorage(): OfflinePackageStorage {
   if (defaultStorage) return defaultStorage;
-  if (!idbAvailable()) {
+  if (isInstalledShell()) {
+    defaultStorage = new NativeOfflinePackageStorage();
+  } else if (!idbAvailable()) {
     defaultStorage = new MemoryOfflinePackageStorage();
   } else {
     defaultStorage = new IndexedDbOfflinePackageStorage();

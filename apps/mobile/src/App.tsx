@@ -24,6 +24,7 @@ import { getRuntimeConfig, type MobileRuntimeConfig } from "./config/runtimeConf
 import { useConnectivity } from "./connectivity/useConnectivity";
 import { checkTripCleanup } from "./instances/checkTripCleanup";
 import {
+  deleteInstanceArchives,
   instanceConfig,
   removeInstance,
   selectedConfig,
@@ -126,6 +127,7 @@ function ProductShell({
               await clearWebsiteData(origin);
               // A share may have arrived while WebKit was clearing records.
               if (replace && (await checkInbox())) throw new Error("Inbox changed");
+              await deleteInstanceArchives(origin, archivePort);
             },
           );
           if (result !== "removed") return result;
@@ -210,18 +212,19 @@ function ProductShell({
   // Shell states follow the composition, which reports each guidance change
   // once and every end once, whoever caused it. A recomposed runtime reloads
   // the page so that it handshakes with the fresh bridge.
-  const { shell, navigation, voice, voiceIntent, prompter, intakePort } = useShellRuntime(
-    {
-      config,
-      locale,
-      inject: (script) => webViewRef.current?.injectJavaScript(script),
-      isAppActive: () => visibilityRef.current === "active",
-      onNavigatingChanged: (navigating) =>
-        dispatchShell({ type: navigating ? "session-started" : "session-ended" }),
-      onSessionEnded: () => dispatchShell({ type: "session-ended" }),
-    },
-    () => setLoadAttempt((attempt) => attempt + 1),
-  );
+  const { shell, navigation, voice, voiceIntent, prompter, intakePort, archivePort } =
+    useShellRuntime(
+      {
+        config,
+        locale,
+        inject: (script) => webViewRef.current?.injectJavaScript(script),
+        isAppActive: () => visibilityRef.current === "active",
+        onNavigatingChanged: (navigating) =>
+          dispatchShell({ type: navigating ? "session-started" : "session-ended" }),
+        onSessionEnded: () => dispatchShell({ type: "session-ended" }),
+      },
+      () => setLoadAttempt((attempt) => attempt + 1),
+    );
   useEffect(() => {
     if (visibility !== "active") voice.suspend();
   }, [visibility, voice]);
