@@ -89,6 +89,10 @@ Use `openmapx data openfreemap status` before taking action:
 
 Start with a working [installation](../install/getting-started.md) and Data Manager. Reserve space for the OpenStreetMap extract, build workspace, active tiles and replacements. For a larger build host, see [Preparing data](../install/preparing-data.md). To keep a hosted base map and add only street detail, [choose that mode first](#street-detail).
 
+Choose the builder in `infra/docker/.env` before running the build. With `PLANETILER_ENGINE=auto` (the default), the CLI uses Rust to reduce memory use when building only regional street detail (`TILESERVER_BASEMAP=hosted` or `openfreemap`). It uses Java when building both archives or processing a planet PBF.
+
+Set `PLANETILER_ENGINE=rust` or `PLANETILER_ENGINE=java` to use that engine for the entire build. The CLI prints the selected image and only pulls it if needed. Java can download just the parts of the water and lake datasets needed for a regional basemap. [Planetiler Rust](https://github.com/iandees/planetiler-rust) downloads the full supporting archives for a basemap. Its image is pinned to a development build. Some merged shapes and transliterated names can differ. Use Java for planet builds until you have verified Rust at that scale.
+
 From the instance directory, download the glyphs and an extract for your region. Skip inputs you already have. For **rebuilds**, stop the running server with `openmapx services stop tileserver` before replacing archives.
 
 ```bash
@@ -99,7 +103,9 @@ openmapx services build tileserver --region europe/germany
 openmapx services start tileserver
 ```
 
-Planetiler builds `tiles.mbtiles` and `street_detail.mbtiles` under `infra/docker/data/tile-mbtiles/`. A failed build retains the previous archives. If you stopped the service, start it again to serve them. Use `PLANETILER_JAVA_TOOL_OPTIONS` for heap limits, `PLANETILER_WORK_DIR` for scratch space and `OPENMAPTILES_FONTS_URL` for a trusted font mirror.
+Planetiler writes `street_detail.mbtiles` and, when building a basemap, `tiles.mbtiles` under `infra/docker/data/tile-mbtiles/`. If Planetiler fails, restart the service to serve the previous archives or change the engine and retry while the service is stopped. If the CLI reports an error after replacing the archives, check the files and resolve the error before restarting.
+
+Use `PLANETILER_WORK_DIR` for scratch space and cached sources. When backing up Java’s sparse cache files, check that the copy preserves sparse files or allow for their full size. `PLANETILER_JAVA_TOOL_OPTIONS` controls the Java heap and has no effect on Rust. Keep secrets out of this setting because Java prints it at startup. Use `OPENMAPTILES_FONTS_URL` for a trusted font mirror.
 
 Check TileJSON, a vector tile and a font range on the Docker host. The last two commands return silently on success. Skip the `openmapx` checks in street-detail-only mode.
 
