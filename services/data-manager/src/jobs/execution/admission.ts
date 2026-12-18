@@ -2,6 +2,15 @@ import { DATA_ADVISORY_LOCKS } from "@openmapx/core/data-manager-sdk";
 import type postgres from "postgres";
 import type { DataConfigurationMaintenance } from "./configuration-maintenance.js";
 
+/** A scheduled tick can be skipped before there is a job to observe or settle. */
+export class ScheduledJobDeferred extends Error {
+  constructor(kind: string) {
+    super(
+      `${kind} deferred until the next scheduled run because a host change holds a required target`,
+    );
+  }
+}
+
 let maintenance: DataConfigurationMaintenance | undefined;
 /** Installed once by the assembled service before startup writers or cron. */
 export function installDataMutationAdmission(value: DataConfigurationMaintenance): void {

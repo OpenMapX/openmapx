@@ -36,6 +36,7 @@ import type postgres from "postgres";
 import { jobChildLogger } from "../../logger.js";
 import { trafficRequestState } from "../traffic/maintenance.js";
 import { cancelAndSettleRetainedTransitousScripts } from "../transitous/script-runner.js";
+import { ScheduledJobDeferred } from "./admission.js";
 import { dataExecutionDiagnostic } from "./diagnostics.js";
 import {
   type DataExecutionAdmissionOptions,
@@ -604,7 +605,15 @@ export function createDataExecutionRuntime(deps: {
           new DataExecutionRuntimeUnavailable("Data execution runtime is closed"),
           { code: "DATA_RECEIVER_UNAVAILABLE" },
         );
-      requireJournal();
+      const owner = requireJournal();
+      // Avoid recording an unfinished job behind the host change that needs
+      // the configuration fence. The worker still acquires its lease normally.
+      if (
+        options.trigger === "cron" &&
+        dataExecutionHoldsLease(input) &&
+        owner.hostHoldsTarget?.(dataExecutionTargetIds(input))
+      )
+        throw new ScheduledJobDeferred(input.kind);
       const { created, record } = await store.admit(input, options);
       if (created)
         try {

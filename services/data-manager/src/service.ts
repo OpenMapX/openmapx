@@ -323,11 +323,11 @@ async function start(): Promise<void> {
     sql,
     logger: app.log,
     ...notablePlaces,
-    runOwned: async () => {
+    runOwned: async (trigger) => {
       if (!executionReceiver) throw Error("Durable data receiver is unavailable");
       const admitted = await executionReceiver.admitLocal(
         { kind: "notable-places-build" },
-        { trigger: "bootstrap" },
+        { trigger },
       );
       for (;;) {
         const status = await executionReceiver.inspect(admitted.id);

@@ -402,6 +402,8 @@ export const controlChildReservationSchema: z.ZodType<ControlChildReservation> =
  * are limited to its own leases ({@link dataManagerLeaseBackend}).
  */
 export interface LeaseBackend {
+  /** Scheduling hint for Data Manager. This neither reserves targets nor exposes other owners. */
+  hostHoldsTarget?(targets: readonly string[]): boolean;
   acquire(input: {
     owner: ExecutionRef;
     ownerKind: string;
@@ -711,6 +713,17 @@ export function dataManagerLeaseBackend(
       return undefined;
     });
   return {
+    hostHoldsTarget(targets) {
+      const registered = new Set(registeredTargets());
+      if (targets.some((target) => !registered.has(target))) throw new LeaseRefused();
+      return store
+        .list()
+        .some(
+          (lease) =>
+            lease.owner.executor !== role &&
+            targets.some((target) => lease.targets.includes(target)),
+        );
+    },
     async acquire(input) {
       const registered = new Set(registeredTargets());
       if (

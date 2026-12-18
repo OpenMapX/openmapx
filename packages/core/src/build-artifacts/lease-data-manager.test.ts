@@ -74,6 +74,21 @@ describe("data-manager's leases on the shared store", () => {
     expect(store().list()).toHaveLength(1);
   });
 
+  it("only observes host contention and leaves the worker's later acquisition authoritative", async () => {
+    const shared = store();
+    const manager = dataManagerLeaseBackend(shared, () => ["osrm", "redis"]);
+    await acquire(owner("data-manager"), ["redis"]);
+    expect(manager.hostHoldsTarget?.(["redis"])).toBe(false);
+    expect(manager.hostHoldsTarget?.(["osrm"])).toBe(false);
+    // The host can still win after the scheduling check.
+    await foreign(owner("host-cli"), "extension.remove", ["osrm"]);
+    await expect(
+      manager.acquire({ owner: owner("data-manager"), ownerKind: "clean-data", targets: ["osrm"] }),
+    ).rejects.toBeInstanceOf(TargetBusyError);
+    expect(manager.hostHoldsTarget?.(["osrm"])).toBe(true);
+    expect(() => manager.hostHoldsTarget?.(["unknown"])).toThrow(LeaseRefused);
+  });
+
   it("refuses a held target and names the holder, readable or not", async () => {
     const holder = owner("host-cli");
     await foreign(holder, "backup.create", ["osrm"]);
