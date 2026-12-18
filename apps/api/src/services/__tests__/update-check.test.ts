@@ -159,6 +159,27 @@ describe("the update's attention items", () => {
     expect(attention.events).not.toContain("list platform-update-available:");
   });
 
+  it("raises a newly published engine hold even after the committed update was reported", async () => {
+    store.row = row({ lastReportedUpdateId: U1 });
+    host.status = {
+      ...contained,
+      progress: { ...contained.progress, outcome: "committed" },
+    };
+    await runUpdateCheck({ signal });
+    expect(attention.events).not.toContain("raise engine-data-format:postgis");
+
+    host.status.engineHolds = [
+      {
+        serviceId: "postgis",
+        imageMajor: 19,
+        foundMajors: [18],
+        heldImage: `ghcr.io/baosystems/postgis:18-3.6@${digest("d")}`,
+      },
+    ];
+    await runUpdateCheck({ signal });
+    expect(attention.events).toContain("raise engine-data-format:postgis");
+  });
+
   it("raises the candidate this run's check found and resolves the others", async () => {
     due();
     attention.stored = [`platform-update-available:${"b".repeat(64)}`];

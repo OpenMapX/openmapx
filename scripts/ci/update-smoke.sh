@@ -1403,9 +1403,15 @@ case_postgres_major() {
   done < <(project_containers)
 
   step "Wait for engine-data-format:postgis"
-  local deadline=$((SECONDS + 600))
+  # Stand in for the one-minute host timer. A single status snapshot expires
+  # after three minutes, before the API's next five-minute check can run.
+  local deadline=$((SECONDS + 600)) publish_at=0
   until attention_has "engine-data-format:postgis"; do
     ((SECONDS < deadline)) || fail "engine-data-format:postgis was not raised within ten minutes"
+    if ((SECONDS >= publish_at)); then
+      publish_at=$((SECONDS + 60))
+      logged postgres-major-status launcher_cli services recover-due || fail "could not publish updated service status"
+    fi
     sleep 10
   done
 }

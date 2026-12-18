@@ -49,9 +49,17 @@ it("reads the live update fence even without timer status and refuses unreadable
       join(dir, "progress.json"),
       fixture("progress-committed.json"),
     );
+    const hold = {
+      serviceId: "postgis",
+      imageMajor: 19,
+      foundMajors: [18],
+      heldImage: `ghcr.io/baosystems/postgis:18-3.6@sha256:${"d".repeat(64)}`,
+    };
+    snapshot.mockReturnValue({ release: { engineHolds: [hold] } });
     await expect(readReleaseStatus()).resolves.toMatchObject({
       open: false,
       progress: { outcome: "committed" },
+      engineHolds: [hold],
     });
     writeFileSync(join(dir, "progress.json"), "{");
     await expect(readReleaseStatus()).resolves.toMatchObject({
