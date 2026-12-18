@@ -84,6 +84,43 @@ describe("saved serialized wire contracts", () => {
     expect(response.statusCode).toBe(500);
     expect(response.body).not.toContain("not-a-count");
   });
+  it("keeps readable trips in a list with malformed, newer and oversized intents", async () => {
+    const intent = {
+      version: 2,
+      mode: "cycling",
+      waypoints: [
+        { lat: 50, lng: 6 },
+        { lat: 51, lng: 7 },
+      ],
+    };
+    const trip = {
+      id: list.id,
+      name: "Hill",
+      intent,
+      createdAt: new Date(timestamp),
+      updatedAt: new Date(timestamp),
+    };
+    database.queueSelect([
+      { ...trip, intent: null },
+      trip,
+      { ...trip, intent: { ...intent, version: 3 } },
+      {
+        ...trip,
+        intent: {
+          ...intent,
+          waypoints: Array(10).fill({
+            lat: 50,
+            lng: 6,
+            label: "駅".repeat(200),
+            place: { placeId: `custom:${"駅".repeat(193)}` },
+          }),
+        },
+      },
+    ]);
+    expect(sdk.unwrapSavedResponse(await sdk.listSavedJourneys({ client }))).toEqual({
+      journeys: [{ ...trip, createdAt: timestamp, updatedAt: timestamp }],
+    });
+  });
   it("registers the complete saved session family", () => {
     expect(registered.map((route) => route.id).sort()).toEqual([
       "checkSavedPlace",

@@ -30,6 +30,7 @@ interface DirectionsPanelHeaderProps {
   /** Route options and sharing describe driving the route yourself. */
   showRouteControls: boolean;
   canShare: boolean;
+  hasWaypointDraft: boolean;
   optionsOpen: boolean;
   onToggleOptions: () => void;
   onNotify: (message: string) => void;
@@ -39,6 +40,7 @@ interface DirectionsPanelHeaderProps {
 export function DirectionsPanelHeader({
   showRouteControls,
   canShare,
+  hasWaypointDraft,
   optionsOpen,
   onToggleOptions,
   onNotify,
@@ -102,17 +104,20 @@ export function DirectionsPanelHeader({
         )}
         {showRouteControls && canShare && session?.user?.id && (
           <Tooltip title={ts("saveTrip")}>
-            <IconButton
-              aria-label={ts("saveTrip")}
-              sx={{ width: 44, height: 44 }}
-              onClick={() => {
-                const intent = encodeJourneyIntent(journeyDraft(useDirectionsStore.getState()));
-                if (intent) setTrip({ owner: session.user.id, intent });
-                else onNotify(ts("saveFailed"));
-              }}
-            >
-              <BookmarkAddOutlinedIcon sx={{ fontSize: 22 }} />
-            </IconButton>
+            <span>
+              <IconButton
+                disabled={hasWaypointDraft}
+                aria-label={ts("saveTrip")}
+                sx={{ width: 44, height: 44 }}
+                onClick={() => {
+                  const intent = encodeJourneyIntent(journeyDraft(useDirectionsStore.getState()));
+                  if (intent) setTrip({ owner: session.user.id, intent });
+                  else onNotify(ts("saveFailed"));
+                }}
+              >
+                <BookmarkAddOutlinedIcon sx={{ fontSize: 22 }} />
+              </IconButton>
+            </span>
           </Tooltip>
         )}
         {trip && trip.owner === session?.user?.id && (

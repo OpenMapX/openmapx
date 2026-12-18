@@ -239,10 +239,10 @@ export default function PrivacyContent({
           </li>
           <li>
             <Typography>
-              <strong>Coordinates leave the device only when you ask for a route</strong> — when you
-              request directions, and once more each time a reroute or a transit replan is needed
-              because you left the route or missed a connection. They are used to answer that
-              request and are not retained.
+              <strong>Route requests send coordinates</strong> when you ask for directions, leave
+              the route and need a reroute, or miss a connection and need a new transit plan. If you
+              choose <strong>Save trip</strong>, we keep the trip inputs, including stop
+              coordinates, in your account until you delete the trip or your account.
             </Typography>
           </li>
           <li>

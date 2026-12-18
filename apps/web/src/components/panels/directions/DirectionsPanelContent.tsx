@@ -172,6 +172,7 @@ export function DirectionsPanelContent() {
       <DirectionsPanelHeader
         showRouteControls={!hidesRouteControls}
         canShare={ground.allWaypointsFilled}
+        hasWaypointDraft={waypoints.some((stop, index) => fields.inputValues[index] !== stop.label)}
         optionsOpen={showOptions}
         onToggleOptions={() => setShowOptions((v) => !v)}
         onNotify={setSnackbar}

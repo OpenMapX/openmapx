@@ -2,6 +2,7 @@ import {
   type CreateSavedPlaceInput,
   type SavedConflictCode,
   savedIdsSchema,
+  savedJourneysResponseSchema,
 } from "@openmapx/core/api-contracts";
 import {
   coordinateIdPosition,
@@ -260,11 +261,15 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
       .where(eq(savedJourney.userId, getUserId(req)))
       .orderBy(desc(savedJourney.updatedAt), desc(savedJourney.id));
     return {
-      journeys: rows.map((row) => ({
-        ...row,
-        createdAt: row.createdAt.toISOString(),
-        updatedAt: row.updatedAt.toISOString(),
-      })),
+      journeys: rows.flatMap((row) => {
+        // Leave unsupported versions intact for clients that can read them.
+        const journey = savedJourneysResponseSchema.shape.journeys.element.safeParse({
+          ...row,
+          createdAt: row.createdAt.toISOString(),
+          updatedAt: row.updatedAt.toISOString(),
+        });
+        return journey.success ? [journey.data] : [];
+      }),
     };
   });
 

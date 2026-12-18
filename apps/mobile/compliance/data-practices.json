@@ -268,6 +268,38 @@
       "legalSection": "account"
     },
     {
+      "id": "saved-journeys",
+      "dataType": "Trip names, stop coordinates, labels, place IDs, entrances, travel modes, times and route preferences",
+      "source": "user-entered",
+      "leavesDevice": true,
+      "recipient": "The OpenMapX API operated by this deployment",
+      "endpoint": "/api/saved/journeys",
+      "purpose": "Save a trip on request so the same account can reopen it and calculate a new route on another device. Operators with application or database access can read the inputs.",
+      "linkedToAccount": true,
+      "retention": {
+        "kind": "account-lifetime",
+        "note": "Saved inputs remain until the user deletes the trip or account, subject to erasure, preservation and backup rules."
+      },
+      "shared": "none",
+      "encryptedInTransit": true,
+      "userControl": "Choose Save trip in Directions. Delete the trip in Saved under Trips or delete the account.",
+      "appleLabel": {
+        "collected": true,
+        "category": "Precise Location",
+        "purposes": ["App Functionality"],
+        "linkedToIdentity": true,
+        "usedForTracking": false
+      },
+      "googleDataSafety": {
+        "collected": true,
+        "shared": false,
+        "category": "Location",
+        "optional": true,
+        "purposes": ["App functionality"]
+      },
+      "legalSection": "account"
+    },
+    {
       "id": "review-keypair",
       "dataType": "Encrypted local review signing key material and public unlock metadata",
       "source": "derived",

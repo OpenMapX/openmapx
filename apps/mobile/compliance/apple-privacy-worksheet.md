@@ -31,6 +31,7 @@ below remain pending review; omitted rows do not establish an exemption.
 | Precise Location | Transit origin, destination, departure time, and a rotating refresh token | App Functionality | No | No |
 | Contact Info | Email address, display name, and authentication credentials | App Functionality | Yes | No |
 | Other Data | Saved places, labels, and app preferences | App Functionality | Yes | No |
+| Precise Location | Trip names, stop coordinates, labels, place IDs, entrances, travel modes, times and route preferences | App Functionality | Yes | No |
 | Other Data | Encrypted local review signing key material and public unlock metadata | App Functionality | Yes | No |
 | Other Data | Signer session token, provider login information, review content and public signing identity | App Functionality | Yes | No |
 | User Content | Review text, rating, nickname, photos and public signing identity the user chooses to publish | App Functionality | No | No |

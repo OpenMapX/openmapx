@@ -246,9 +246,10 @@ export default function PrivacyContentDe({
           </li>
           <li>
             <Typography>
-              <strong>Koordinaten verlassen das Gerät nur, wenn du eine Route anforderst</strong> –
-              bei der Routenanfrage selbst und jeweils einmal, wenn eine Neuberechnung oder eine
-              Umplanung nötig wird. Sie werden zur Beantwortung genutzt und nicht gespeichert.
+              <strong>Die App sendet Koordinaten</strong>, wenn du eine Route anforderst oder wenn
+              sie nach einer Abweichung oder einem verpassten Anschluss neu planen muss. Mit{" "}
+              <strong>Reise speichern</strong> speicherst du deine Eingaben einschließlich der
+              Koordinaten der Haltepunkte in deinem Konto, bis du die Reise oder dein Konto löschst.
             </Typography>
           </li>
           <li>
