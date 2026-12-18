@@ -1,8 +1,6 @@
 import {
-  type DataConfigurationFencePrepare,
   type DataConfigurationFenceReceipt,
   type DataConfigurationFenceSettle,
-  dataConfigurationFencePrepareRequestSchema,
   dataConfigurationFenceReceiptSchema,
   dataConfigurationFenceSettleRequestSchema,
 } from "./contracts/configuration-maintenance";
@@ -19,21 +17,6 @@ function boundedBody<T>(value: T): T {
   if (new TextEncoder().encode(JSON.stringify(value)).length > 32 * 1024)
     throw Error("Configuration fence request exceeds budget");
   return value;
-}
-export async function prepareDataConfigurationFence(
-  input: DataConfigurationFencePrepare,
-  options: ControlOptions,
-): Promise<DataConfigurationFenceReceipt> {
-  const result = await sdk.prepareDataConfigurationFence(
-    boundedBody(
-      dataConfigurationFencePrepareRequestSchema.parse({
-        ...input,
-        delegation: options.delegation,
-      }),
-    ),
-    { transport: options.transport, signal: options.signal },
-  );
-  return dataConfigurationFenceReceiptSchema.parse(unwrapDataManagerResponse(result));
 }
 export async function inspectDataConfigurationFence(
   maintenanceId: string,

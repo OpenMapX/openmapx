@@ -263,8 +263,6 @@ export function createDataExecutionReceiver(deps: {
     inspect: runtime.inspect,
     lookup: runtime.lookup,
     requestCancel: runtime.requestCancel,
-    prepareFence: (input, transportPrincipal) =>
-      configurationFence.prepare(input, transportPrincipal),
     inspectFence: (id, expected, transportPrincipal) =>
       configurationFence.inspect(id, expected, transportPrincipal),
     settleFence: (input, transportPrincipal) =>

@@ -347,7 +347,6 @@ describe("per-caller route allowlist", () => {
 
   it("keeps the configuration fence and the hardlink receivers from the API's token", async () => {
     for (const operationId of [
-      "prepareDataConfigurationFence",
       "inspectDataConfigurationFence",
       "settleDataConfigurationFence",
       "link",
@@ -357,7 +356,7 @@ describe("per-caller route allowlist", () => {
     try {
       for (const [principal, status] of [
         ["api", 403],
-        ["host-cli", 400],
+        ["host-cli", 404],
       ] as const) {
         const response = await app.inject({
           method: "POST",

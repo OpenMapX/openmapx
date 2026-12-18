@@ -37,7 +37,7 @@ Admin submits data operations to Data Manager with the API service token. Keep t
 
 The host selects services and renders configuration. For an Admin sync or the last step of a refresh, Data Manager reads only the applied revision, region and hardlink plan from the read-only directory `state/data-manager/applied`. The host invalidates the plan before switching generations and replaces it atomically after the switch. A missing plan or changed revision prevents linking. Reapply the configuration on the host if the switch was interrupted. Link and cleanup jobs lease the affected data services before changing files. Cleanup accepts named datasets under the data root. See [Preparing data](../install/preparing-data.md) for the scope of each command.
 
-Fence preparation shares the advisory lock used to admit jobs. An outstanding or unknown publication blocks preparation. A prepared fence blocks new jobs. An exact repeated prepare or settle returns the recorded answer. A different body or settlement outcome must conflict.
+The host CLI prepares the release fence directly in PostgreSQL under the advisory lock used to admit jobs. An outstanding or unknown publication blocks preparation. A prepared fence blocks new jobs. An exact repeated prepare or settle returns the recorded answer. A different body or settlement outcome must conflict.
 
 A restarted data-manager can determine that its own old in-process worker is gone. A partially written publication can count as committed because data may have changed. Link plans must therefore be repeatable and confined to their intended data roots.
 

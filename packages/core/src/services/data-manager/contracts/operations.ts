@@ -80,19 +80,6 @@ export const dataManagerOperations = {
       503: json(httpErrorSchema),
     },
   },
-  prepareDataConfigurationFence: {
-    method: "POST",
-    path: "/executions/configuration-maintenance/prepare",
-    auth: service,
-    request: { body: cm.dataConfigurationFencePrepareRequestSchema },
-    responses: {
-      ...serviceErrors,
-      200: json(cm.dataConfigurationFenceReceiptSchema),
-      403: json(httpErrorSchema),
-      409: json(httpErrorSchema),
-      503: json(httpErrorSchema),
-    },
-  },
   inspectDataConfigurationFence: {
     method: "GET",
     path: "/executions/configuration-maintenance/:maintenanceId",

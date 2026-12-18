@@ -384,17 +384,6 @@ import type {
   PreflightTransit500,
   PreflightTransit503,
   PreflightTransitBody,
-  PrepareDataConfigurationFence200,
-  PrepareDataConfigurationFence400,
-  PrepareDataConfigurationFence401,
-  PrepareDataConfigurationFence403,
-  PrepareDataConfigurationFence409,
-  PrepareDataConfigurationFence413,
-  PrepareDataConfigurationFence415,
-  PrepareDataConfigurationFence429,
-  PrepareDataConfigurationFence500,
-  PrepareDataConfigurationFence503,
-  PrepareDataConfigurationFenceBody,
   PrepareOfflinePackage200,
   PrepareOfflinePackage202,
   PrepareOfflinePackage400,
@@ -563,7 +552,6 @@ import {
   linkRequest,
   lookupDataExecutionRequest,
   preflightTransitRequest,
-  prepareDataConfigurationFenceRequest,
   prepareOfflinePackageRequest,
   proposeTransitBumpRequest,
   reloadDatasetsRequest,
@@ -795,116 +783,6 @@ export const link = async (
     headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
     body: JSON.stringify(linkBody),
   });
-};
-
-export type prepareDataConfigurationFenceResponse200 = {
-  data: PrepareDataConfigurationFence200;
-  status: 200;
-};
-
-export type prepareDataConfigurationFenceResponse400 = {
-  data: PrepareDataConfigurationFence400;
-  status: 400;
-};
-
-export type prepareDataConfigurationFenceResponse401 = {
-  data: PrepareDataConfigurationFence401;
-  status: 401;
-};
-
-export type prepareDataConfigurationFenceResponse403 = {
-  data: PrepareDataConfigurationFence403;
-  status: 403;
-};
-
-export type prepareDataConfigurationFenceResponse409 = {
-  data: PrepareDataConfigurationFence409;
-  status: 409;
-};
-
-export type prepareDataConfigurationFenceResponse413 = {
-  data: PrepareDataConfigurationFence413;
-  status: 413;
-};
-
-export type prepareDataConfigurationFenceResponse415 = {
-  data: PrepareDataConfigurationFence415;
-  status: 415;
-};
-
-export type prepareDataConfigurationFenceResponse429 = {
-  data: PrepareDataConfigurationFence429;
-  status: 429;
-};
-
-export type prepareDataConfigurationFenceResponse500 = {
-  data: PrepareDataConfigurationFence500;
-  status: 500;
-};
-
-export type prepareDataConfigurationFenceResponse503 = {
-  data: PrepareDataConfigurationFence503;
-  status: 503;
-};
-
-export type prepareDataConfigurationFenceResponseSuccess =
-  prepareDataConfigurationFenceResponse200 & {
-    headers: Headers;
-  };
-export type prepareDataConfigurationFenceResponseError = (
-  | prepareDataConfigurationFenceResponse400
-  | prepareDataConfigurationFenceResponse401
-  | prepareDataConfigurationFenceResponse403
-  | prepareDataConfigurationFenceResponse409
-  | prepareDataConfigurationFenceResponse413
-  | prepareDataConfigurationFenceResponse415
-  | prepareDataConfigurationFenceResponse429
-  | prepareDataConfigurationFenceResponse500
-  | prepareDataConfigurationFenceResponse503
-) & {
-  headers: Headers;
-};
-
-export type prepareDataConfigurationFenceResponse =
-  | prepareDataConfigurationFenceResponseSuccess
-  | prepareDataConfigurationFenceResponseError;
-
-export const getPrepareDataConfigurationFenceUrl = () => {
-  return `/executions/configuration-maintenance/prepare`;
-};
-
-export const prepareDataConfigurationFence = async (
-  prepareDataConfigurationFenceBody: PrepareDataConfigurationFenceBody,
-  options?: Parameters<typeof prepareDataConfigurationFenceRequest>[1],
-): Promise<prepareDataConfigurationFenceResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return prepareDataConfigurationFenceRequest<prepareDataConfigurationFenceResponse>(
-    getPrepareDataConfigurationFenceUrl(),
-    {
-      ...options,
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-      body: JSON.stringify(prepareDataConfigurationFenceBody),
-    },
-  );
 };
 
 export type inspectDataConfigurationFenceResponse200 = {

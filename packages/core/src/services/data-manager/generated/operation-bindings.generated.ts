@@ -281,15 +281,6 @@ export async function preflightTransitRequest<T>(
 ): Promise<T> {
   return preflightTransitBound<T>(url, options);
 }
-const prepareDataConfigurationFenceBound = bindDataManagerOperation(
-  "prepareDataConfigurationFence",
-);
-export async function prepareDataConfigurationFenceRequest<T>(
-  url: string,
-  options?: DataManagerRequestOptions,
-): Promise<T> {
-  return prepareDataConfigurationFenceBound<T>(url, options);
-}
 const prepareOfflinePackageBound = bindDataManagerOperation("prepareOfflinePackage");
 export async function prepareOfflinePackageRequest<T>(
   url: string,

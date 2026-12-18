@@ -90,7 +90,6 @@ function receiverFixture(patch: Partial<DataExecutionReceiver> = {}): DataExecut
     inspect: async () => receipt(),
     lookup: unsupported,
     requestCancel: unsupported,
-    prepareFence: unsupported,
     inspectFence: unsupported,
     settleFence: unsupported,
     ...patch,

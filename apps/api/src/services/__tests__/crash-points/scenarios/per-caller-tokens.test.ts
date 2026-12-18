@@ -3,9 +3,7 @@ import { crashScenario } from "../scenario";
 
 const MAINTENANCE = "00000000-0000-4000-8000-000000000000";
 // Routes only the host CLI uses.
-const PREPARE_ROUTE = "/executions/configuration-maintenance/prepare";
 const CLI_ROUTES: [string, string][] = [
-  ["POST", PREPARE_ROUTE],
   ["POST", "/executions/configuration-maintenance/recovery"],
   ["GET", `/executions/configuration-maintenance/${MAINTENANCE}`],
   ["POST", `/executions/configuration-maintenance/${MAINTENANCE}/settle`],
@@ -14,7 +12,7 @@ const CLI_ROUTES: [string, string][] = [
 ];
 
 // The API, which faces the network, holds its own data-manager token, and it
-// reaches none of the routes the operations agent drives.
+// reaches none of the host-only routes.
 crashScenario({
   title: "data-manager routes called with the API's token",
   name: "are refused with 403 and change nothing",

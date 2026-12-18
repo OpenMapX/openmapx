@@ -1,33 +1,17 @@
-/** The data-manager's configuration fence: one row in
- * `data_manager.configuration_fence`. While a row is `prepared`, no data job
- * is admitted. The agent prepares and settles configuration changes over
- * authenticated calls. The operator CLI fences releases directly in Postgres
- * so a stopped API, data-manager or agent cannot prevent recovery.
- * The agent records the fence leaf in its lease store and settles it from the
- * receipt this returns. The row is data-manager's own record of that leaf: a
- * preparation either inserts the prepared row or, refused before any change,
- * a refused row, so a repeat of the same request gets the same answer. */
+/** The host prepares a release fence directly in PostgreSQL. Data Manager
+ * blocks new work while it is prepared and retains older rows for inspection
+ * and operator settlement. */
 import { z } from "zod";
-import { canonicalJson } from "../ops/canonical-json";
-import { executionFingerprint } from "../ops/execution-identity";
 import { DATA_ADVISORY_LOCKS } from "../services/data-manager/advisory-locks";
 import {
-  type DataConfigurationFencePrepare,
-  type DataConfigurationFencePrepareRequest,
   type DataConfigurationFenceReceipt,
   type DataConfigurationFenceSettleRequest,
   dataConfigurationFenceOutcomeSchema,
-  dataConfigurationFencePrepareRequestSchema,
   dataConfigurationFencePrepareSchema,
   dataConfigurationFenceSettleRequestSchema,
 } from "../services/data-manager/contracts/configuration-maintenance";
 import { type ControlInstallation, controlDigest } from "./control-records";
-import {
-  type ControlDelegation,
-  type ControlTransportPrincipal,
-  inspectRemoteDelegation,
-  retainedControlParent,
-} from "./execution-record";
+import { type ControlTransportPrincipal, inspectRemoteDelegation } from "./execution-record";
 import { rootLeaseId } from "./lease-store";
 import { installationState } from "./private-records";
 
@@ -50,8 +34,6 @@ const fenceRowSchema = z.object({
   outcome: dataConfigurationFenceOutcomeSchema.nullable(),
 });
 type FenceRow = z.infer<typeof fenceRowSchema>;
-const FENCE_COLUMNS = "maintenance_id,fence_id,operation_key,candidate_id,plan_digest,input";
-const FENCE_VALUES = "$1::uuid,$2::uuid,$3,$4::uuid,$5,$6::text::jsonb";
 /** Data jobs whose publication was not observed keep the data plane fenced. */
 const UNKNOWN_DATA_JOB =
   "SELECT id FROM data_manager.job WHERE execution_state->>'publication'='unknown' LIMIT 1";
@@ -146,39 +128,6 @@ export function createDataConfigurationFenceStore(
     );
     return rows[0] ? fenceRowSchema.parse(rows[0]) : null;
   }
-  function inspectDelegation(
-    body: DataConfigurationFencePrepare,
-    value: ControlDelegation,
-    transportPrincipal: ControlTransportPrincipal,
-  ) {
-    const kind = "configuration-maintenance.prepare";
-    try {
-      if (transportPrincipal !== "ops-agent") throw Error("Agent transport required");
-      const delegation = inspectRemoteDelegation(installation, value, transportPrincipal);
-      const operation = { kind, ...body };
-      if (
-        delegation.parent.executor !== "ops-agent" ||
-        delegation.kind !== kind ||
-        delegation.phase !== "configuration-fence" ||
-        controlDigest(delegation.parent) !== controlDigest(body.ownerPrepare) ||
-        controlDigest(delegation.owner) !== controlDigest(body.ownerPrepare) ||
-        delegation.execution.operationFingerprint !== controlDigest(operation) ||
-        delegation.execution.fingerprint !==
-          executionFingerprint({
-            kind,
-            operationFingerprint: controlDigest(operation),
-            deadlineAt: delegation.execution.deadlineAt,
-            parent: retainedControlParent(delegation.parent),
-          }) ||
-        canonicalJson(delegation.serviceIds) !== canonicalJson(body.serviceIds)
-      )
-        throw Error("Configuration fence delegation identity conflict");
-      return delegation.execution;
-    } catch {
-      // Classify verification failures before any fence SQL.
-      throw forbidden("Agent configuration fence delegation rejected");
-    }
-  }
   async function assertAdmission(tx: Tx) {
     if (!open) throw new DataFenceBusy();
     if (await row(tx, "status", "prepared")) throw new DataFenceBusy();
@@ -251,74 +200,6 @@ export function createDataConfigurationFenceStore(
         return run(tx);
       });
     },
-    /** Same body returns the recorded receipt, or busy again when it was
-     * refused; another body for the same maintenance is a conflict; unfinished
-     * or unknown data jobs refuse. */
-    async prepare(
-      value: DataConfigurationFencePrepareRequest,
-      transportPrincipal: ControlTransportPrincipal,
-    ) {
-      const { delegation, ...input } = dataConfigurationFencePrepareRequestSchema.parse(value),
-        execution = inspectDelegation(input, delegation, transportPrincipal),
-        recorded = (existing: FenceRow) => {
-          if (
-            canonicalJson(existing.input) !== canonicalJson(input) ||
-            existing.fence_id !== execution.executionId ||
-            existing.operation_key !== execution.operationKey
-          )
-            throw conflict("Configuration fence conflict");
-          return receiptOf(existing);
-        },
-        values = [
-          input.maintenanceId,
-          execution.executionId,
-          execution.operationKey,
-          input.candidateId,
-          input.planDigest,
-          canonicalJson(input),
-        ],
-        existing = await row(sql, "maintenance_id", input.maintenanceId);
-      if (existing) return recorded(existing);
-      if (Date.now() >= execution.deadlineAt) throw new DataFenceBusy();
-      try {
-        return await sql.transaction(async (tx) => {
-          await lock(tx);
-          const current = await row(tx, "maintenance_id", input.maintenanceId);
-          if (current) return recorded(current);
-          await assertAdmission(tx);
-          const active = await tx.unsafe(
-            "SELECT id FROM data_manager.job WHERE finished_at IS NULL OR execution_state->>'publication'='unknown' LIMIT 1",
-          );
-          const transfers = await tx.unsafe(
-            "SELECT id FROM data_manager.offline_package_job WHERE status='preparing' LIMIT 1",
-          );
-          if (active.length || transfers.length) throw new DataFenceBusy();
-          // Rows that ended more than 72 hours ago go with the next preparation.
-          await tx.unsafe(
-            "DELETE FROM data_manager.configuration_fence WHERE status<>'prepared' AND settled_at < now() - interval '72 hours'",
-          );
-          const inserted = await tx.unsafe(
-            `INSERT INTO data_manager.configuration_fence(${FENCE_COLUMNS},status) VALUES(${FENCE_VALUES},'prepared') RETURNING *`,
-            values,
-          );
-          return receiptOf(fenceRowSchema.parse(inserted[0]));
-        });
-      } catch (error) {
-        if (!(error instanceof DataFenceBusy)) throw error;
-        // The refusal changed nothing; recording it gives a repeat of this
-        // request the same answer. A row another copy of the request wrote
-        // first answers instead.
-        await sql.unsafe(
-          `INSERT INTO data_manager.configuration_fence(${FENCE_COLUMNS},status,settled_at) VALUES(${FENCE_VALUES},'refused',now()) ON CONFLICT DO NOTHING`,
-          values,
-        );
-        const after = await row(sql, "maintenance_id", input.maintenanceId);
-        if (!after) throw error;
-        return recorded(after);
-      }
-    },
-    /** The fence row of `maintenanceId`, for the agent and for the operator's
-     * `openmapx control resolve`. */
     async inspect(
       maintenanceId: string,
       expected: { candidateId: string },
