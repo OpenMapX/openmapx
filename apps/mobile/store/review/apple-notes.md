@@ -18,7 +18,7 @@ App Store Connect. Never put them in this file or a public report.
   build. Inspect actual signing, permissions, entitlements and version fields.
 - Verify map browsing, search and the qualified navigation flow while signed out.
   Account settings and saved account data can require sign-in.
-- Describe the WebView as the product UI at the compiled origin. List only native
+- Describe the WebView as the product UI at the selected origin. List only native
   capabilities that are composed and observed on the candidate.
 - Check the generated privacy worksheet against the current console questions
   and actual data flows, including route requests, accounts and saved places.
@@ -45,14 +45,14 @@ that iOS relaunches it automatically.
 
 ## Security and offline wording
 
-The source restricts WebView navigation to the compiled origin, denies WebView
+The source restricts WebView navigation to the selected origin, denies WebView
 camera and microphone capture, and exposes a bounded bridge vocabulary.
-The web UI is served by the server the app is bound to. Extensions that the
+The web UI is served by the server the user chooses. Extensions that the
 server's administrator installs can add JavaScript to that web UI. This code
 runs inside the WebView as part of the web UI. It can use the web APIs the
 WebView permits, including network requests, and the app's bridge functions. It
 cannot call native APIs outside the bridge's fixed vocabulary or navigate the
-WebView away from the server the app is bound to. There is no native OTA update
+WebView away from the server the user chooses. There is no native OTA update
 channel in the release design. The remotely
 served web UI still changes when that web build is deployed, so freeze it during
 review.

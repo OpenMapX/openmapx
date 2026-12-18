@@ -3,6 +3,8 @@ export type ServerError =
   | "hostConflict"
   | "unreachable"
   | "updateRequired"
+  | "intakeUnavailable"
+  | "pendingIntake"
   | "activeTrip"
   | "serverStorageError";
 export type ServerState =

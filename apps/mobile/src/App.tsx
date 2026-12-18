@@ -65,11 +65,9 @@ function ShellStatusBar({ palette }: { palette: NativePalette }): ReactElement {
 
 function ProductShell({
   config,
-  launch,
   onSelected,
 }: {
   config: MobileRuntimeConfig;
-  launch: boolean;
   onSelected(config: MobileRuntimeConfig): void;
 }): ReactElement {
   const switching = useRef(false);
@@ -88,6 +86,13 @@ function ProductShell({
       }
       const { executor } = await getSharedCoordinatorCore();
       return await executor.run(async () => {
+        // A postponed share is still readable through the next page's bridge.
+        // Fail closed on a listing error, even if the inbox is temporarily unavailable.
+        const items = await intakePort.list().catch(() => null);
+        if (!items || items.length > 0) {
+          switching.current = false;
+          return items ? ("pendingIntake" as const) : ("intakeUnavailable" as const);
+        }
         const result = await selectInstance(await getDatabase(), origin, Date.now());
         if (result === "selected") {
           shell.registry.invalidate();
@@ -170,7 +175,7 @@ function ProductShell({
     },
     [navigation, locale],
   );
-  const incomingLinks = useIncomingLinks(config, deliverLink, requestNativeEnd, launch);
+  const incomingLinks = useIncomingLinks(config, deliverLink, requestNativeEnd);
 
   /**
    * The nonce the document-start script currently publishes.
@@ -383,8 +388,9 @@ function ProductShell({
           ref={webViewRef}
           source={webSource}
           style={styles.webView}
-          // This document and bridge belong to just the selected origin.
-          originWhitelist={[config.webOrigin]}
+          // A wrapper whitelist miss launches Linking before our policy runs.
+          // Route every request to handleNavigationRequest, including custom schemes.
+          originWhitelist={["*"]}
           mixedContentMode="never"
           allowFileAccess={false}
           allowFileAccessFromFileURLs={false}
@@ -473,7 +479,7 @@ export function App(): ReactElement {
 }
 
 function SelectedShell(): ReactElement {
-  const [selected, setSelected] = useState<{ config: MobileRuntimeConfig; launch: boolean }>();
+  const [selected, setSelected] = useState<MobileRuntimeConfig>();
   const [failed, setFailed] = useState(false);
   const locale = deviceMobileLocale();
   const palette = useNativePalette();
@@ -482,7 +488,7 @@ function SelectedShell(): ReactElement {
     let disposed = false;
     void selectedConfig()
       .then((config) => {
-        if (!disposed) setSelected({ config, launch: true });
+        if (!disposed) setSelected(config);
       })
       .catch(() => {
         if (!disposed) setFailed(true);
@@ -514,11 +520,5 @@ function SelectedShell(): ReactElement {
       </View>
     );
   if (!selected) return <LoadingOverlay locale={locale} />;
-  return (
-    <ProductShell
-      key={selected.config.webOrigin}
-      {...selected}
-      onSelected={(config) => setSelected({ config, launch: false })}
-    />
-  );
+  return <ProductShell key={selected.webOrigin} config={selected} onSelected={setSelected} />;
 }

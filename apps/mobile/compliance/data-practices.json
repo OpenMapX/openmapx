@@ -86,6 +86,38 @@
       "legalSection": "navigation-location"
     },
     {
+      "id": "car-search-proximity",
+      "dataType": "Android Auto search query and approximate location when available (coordinates rounded to two decimal places)",
+      "source": "device-sensor",
+      "leavesDevice": true,
+      "recipient": "The OpenMapX API on the server you choose and its configured geocoding providers",
+      "endpoint": "GET /api/integrations/geocoding/geocode",
+      "purpose": "Rank nearby places when the driver searches on Android Auto.",
+      "linkedToAccount": false,
+      "retention": {
+        "kind": "ephemeral",
+        "note": "Proposed for request handling only. Check the chosen server’s access logs, cache and geocoding provider retention before submission."
+      },
+      "shared": "processor",
+      "encryptedInTransit": true,
+      "userControl": "Search only if willing to send the query and approximate position to this server and its providers.",
+      "appleLabel": {
+        "collected": false,
+        "category": "Coarse Location",
+        "usedForTracking": false,
+        "exemptionReason": "Android Auto search is unavailable on iOS. Review searches made in the web view separately."
+      },
+      "googleDataSafety": {
+        "collected": true,
+        "shared": false,
+        "category": "Approximate location",
+        "ephemeral": true,
+        "optional": true,
+        "purposes": ["App functionality"]
+      },
+      "legalSection": "geocoding"
+    },
+    {
       "id": "route-request-coordinates",
       "dataType": "Start, destination and waypoint coordinates",
       "source": "user-entered",

@@ -35,6 +35,7 @@ describe("createNativeApiClient", () => {
     const [url, init] = (fetchMock.mock.calls as unknown as [string, RequestInit][])[0] ?? [];
     expect(new URL(url ?? "").origin).toBe("https://openmapx.com");
     expect(init?.credentials).toBe("omit");
+    expect(init?.redirect).toBe("error");
     expect(new Headers(init?.headers).get("X-OpenMapX-Mobile-Protocol")).toBe(
       String(MOBILE_PROTOCOL_MAX),
     );

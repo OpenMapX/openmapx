@@ -23,7 +23,9 @@ import { serverReducer } from "./serverReducer";
 interface Props {
   config: MobileRuntimeConfig;
   locale: MobileLocale;
-  select(origin: string): Promise<"selected" | "activeTrip" | "hostConflict">;
+  select(
+    origin: string,
+  ): Promise<"selected" | "intakeUnavailable" | "pendingIntake" | "activeTrip" | "hostConflict">;
 }
 
 export function ServerPicker(props: Props) {

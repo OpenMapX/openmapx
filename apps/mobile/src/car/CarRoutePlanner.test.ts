@@ -67,6 +67,7 @@ it("fetches outside the authority, omits credentials, preserves preferences and 
   expect(createApiClient).toHaveBeenCalledWith({
     baseUrl: "https://example.com",
     credentials: "omit",
+    redirect: "error",
     headerInterceptor: expect.any(Function),
   });
   const { headerInterceptor } = (createApiClient as jest.Mock).mock.calls[0][0];

@@ -135,7 +135,6 @@ class CarSurfaceHost(private val context: CarContext, private val following: (Bo
     val origin = CarState.origin ?: return
     if (loadedOrigin != null && loadedOrigin != origin) {
       // A fresh view also discards the previous document's reply proxy and listener.
-      lastPosition = null
       container?.let { onSurfaceAvailable(it) }
       return
     }
@@ -263,6 +262,7 @@ class CarSurfaceHost(private val context: CarContext, private val following: (Bo
 
   fun release() {
     reply = null
+    lastPosition = null
     lastPreview = null
     lastSnapshot = null
     loadedOrigin = null

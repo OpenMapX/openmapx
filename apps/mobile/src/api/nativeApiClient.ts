@@ -18,6 +18,7 @@ export function createNativeApiClient(apiOrigin: string): ApiClient {
   return createApiClient({
     baseUrl: apiOrigin,
     credentials: "omit",
+    redirect: "error",
     headerInterceptor: () => PROTOCOL_HEADERS,
   });
 }

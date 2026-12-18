@@ -24,7 +24,7 @@ commands and qualification limits.
 - The optional phone bridge `carDestinations` capability supplies bounded recent
   selections, saved places and preferences. SQLite holds one current instance/account
   projection. No cookies or credentials cross the bridge. Search and route planning
-  use the compiled public API with omitted credentials.
+  use the selected server’s public API without credentials. Search can include the current position rounded to two decimal places.
 
 ## Start and lifecycle boundaries
 

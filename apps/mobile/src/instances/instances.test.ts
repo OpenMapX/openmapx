@@ -34,6 +34,14 @@ it("normalizes an exact web origin and preserves only the default's separate API
   expect(hostConflict(`${origin}:8443`, [{ origin, label: "maps" }])).toBe(true);
   expect(hostConflict(added, [{ origin, label: "maps" }])).toBe(false);
 });
+it("requires the ASCII spelling of an international host before comparing ports", () => {
+  expect(normalizeOrigin("bücher.example", true)).toBeNull();
+  expect(normalizeOrigin("b%C3%BCcher.example", true)).toBeNull();
+  const origin = "https://xn--bcher-kva.example";
+  expect(normalizeOrigin("XN--BCHER-KVA.example", true)).toBe(origin);
+  expect(hostConflict(`${origin}:8443`, [{ origin, label: "maps" }])).toBe(true);
+});
+
 it.each([
   "http://example.org",
   "https://user:pass@example.org",

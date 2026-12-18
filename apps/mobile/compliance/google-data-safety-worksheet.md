@@ -22,6 +22,7 @@ also be reviewed; their absence does not establish that data is not collected.
 
 | Category | What | Sharing | Handling | Required | Purposes |
 | --- | --- | --- | --- | --- | --- |
+| Approximate location | Android Auto search query and approximate location when available (coordinates rounded to two decimal places) | Collected only | Processed ephemerally | Optional | App functionality |
 | Location | Start, destination and waypoint coordinates | Collected only | Processed ephemerally | Required | App functionality |
 | Location | Current position submitted for a reroute or replan | Collected only | Processed ephemerally | Required | App functionality |
 | Location | Transit origin, destination, departure time, and a rotating refresh token | Collected only | Processed ephemerally | Required | App functionality |

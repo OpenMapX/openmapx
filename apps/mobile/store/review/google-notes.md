@@ -15,8 +15,8 @@ Before entering a declaration in Play Console, confirm the exact candidate:
 - Uses background location only for a navigation session the user starts.
 - Stops tracking on End and arrival.
 - Offers foreground-only use with its background limitation explained.
-- Processes progress on the device and transmits position only for the declared
-  route/reroute/replan flows.
+- Processes progress on the device. Route requests, reroutes and replanning can send position to the selected server.
+- Discloses that Android Auto search sends the query and, when available, approximate location rounded to two decimal places to the selected server for nearby results. Check its configured geocoding providers.
 - Keeps the disclosure, purpose strings, privacy policy, listing, video and
   console answers consistent with the actual behavior.
 

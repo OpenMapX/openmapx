@@ -103,8 +103,17 @@ if (app) {
   if (app.includes("limitsNavigationsToAppBoundDomains")) {
     findings.push({ file: APP, problem: "would disable the bridge on added servers" });
   }
-  if (!app.includes("originWhitelist={[config.webOrigin]}")) {
-    findings.push({ file: APP, problem: "does not allowlist exactly the selected origin" });
+  if (
+    !app.includes('originWhitelist={["*"]}') ||
+    !app.includes("onShouldStartLoadWithRequest={handleNavigationRequest}") ||
+    !app.includes("classifyNavigation(request.url, config)") ||
+    !app.includes('if (decision === "allow-in-webview") return true;') ||
+    !app.includes('if (decision === "open-system") openExternally(request.url);')
+  ) {
+    findings.push({
+      file: APP,
+      problem: "does not route every WebView request through the selected origin policy",
+    });
   }
   if (!app.includes('mediaCapturePermissionGrantType="deny"')) {
     findings.push({ file: APP, problem: "does not deny page camera and microphone" });

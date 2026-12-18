@@ -12,4 +12,4 @@ People using the installed iOS or Android app, including Android Auto users.
 
 ## Required action
 
-No manual migration is needed. To change servers, end your trip and open **Servers**. Use only a trusted HTTPS server on a distinct host. Open the map online before starting a trip on iOS.
+No manual migration is needed. To change servers, end your trip, open or discard pending shares and choose **Servers**. Use only a trusted HTTPS server on a distinct host. Enter international host names in Punycode. Open the map online before starting a trip on iOS.

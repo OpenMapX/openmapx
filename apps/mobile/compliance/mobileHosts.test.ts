@@ -95,6 +95,7 @@ describe("the installed app's reachable hosts", () => {
     ) as { practices: Array<{ id: string; recipient?: string; endpoint?: string }> };
     for (const id of [
       "server-check",
+      "car-search-proximity",
       "route-request-coordinates",
       "reroute-coordinates",
       "transit-plan-and-refresh",

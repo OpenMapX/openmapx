@@ -30,6 +30,8 @@ export type ShellCopyKey =
   | "hostConflict"
   | "updateRequired"
   | "unreachable"
+  | "intakeUnavailable"
+  | "pendingIntake"
   | "activeTrip"
   | "serverStorageError"
   | "cancelServer"

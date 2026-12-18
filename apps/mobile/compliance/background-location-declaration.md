@@ -9,7 +9,7 @@ submission-ready declaration, evidence of a store review or proof of compliance.
 Review the exact binary, served web/API builds, runtime data flows and privacy
 practices, then confirm the current console requirements before submission.
 
-The phone processes route progress locally. Requests for a replacement route can send a location to the server you choose. Verify locked-screen and foreground-only guidance with the default server and with an added server.
+The phone processes route progress locally. Requests for a replacement route can send a location to the server you choose. Separately, Android Auto search sends the query and, when available, approximate location to that server for nearby results. Verify locked-screen and foreground-only guidance with the default server and with an added server.
 
 Check consistent, accurate descriptions in the OS purpose strings, in-app
 disclosure, privacy policy, store description, console declaration and reviewer

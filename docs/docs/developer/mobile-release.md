@@ -18,7 +18,7 @@ The account holder needs an Apple Developer Program membership and App Store Con
 - Confirm `org.openmapx.app`, the `openmapx` scheme and `https://openmapx.com`.
 - Confirm enrollment, signing and beta-track access with the account holder.
 
-A self-hosted distribution uses its own identifier, scheme, signing material, associations, origin and trademark-compliant name. The origin is compiled in; there is no runtime server selector.
+A self-hosted distribution uses its own identifier, scheme, signing material, associations, origin and trademark-compliant name. The build sets the default server and verified link host. People can choose another server in **Servers**.
 
 ## The distribution boundary
 

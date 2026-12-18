@@ -14,10 +14,13 @@ import {
   Platform,
   Share,
 } from "react-native";
+import { createOnShouldStartLoadWithRequest } from "react-native-webview/lib/WebViewShared";
 import { App } from "./App";
 import { resetRuntimeConfigCache } from "./config/runtimeConfig";
 import { IntakeController } from "./intake/IntakeController";
 import * as intakeModule from "./intake/nativeIntakeModule";
+import { resetLaunchClaimForTests } from "./links/useIncomingLinks";
+import { getSharedCoordinatorCore, resetCoordinatorCache } from "./navigation/createCoordinator";
 import * as storage from "./storage/database";
 import { migrateSessionSchema } from "./storage/migrations";
 import { SessionRepository } from "./storage/SessionRepository";
@@ -114,6 +117,8 @@ afterEach(async () => {
   await appDb.closeAsync();
 });
 beforeEach(async () => {
+  resetLaunchClaimForTests();
+  resetCoordinatorCache();
   appDb = openTestDatabase();
   await migrateSessionSchema(appDb);
   jest.spyOn(storage, "getDatabase").mockResolvedValue(appDb);
@@ -191,7 +196,7 @@ describe("App WebView policy", () => {
     expect(mockWebViewProps.javaScriptCanOpenWindowsAutomatically).toBe(false);
     expect(mockWebViewProps.thirdPartyCookiesEnabled).toBe(false);
     expect(mockWebViewProps.sharedCookiesEnabled).toBe(true);
-    expect(mockWebViewProps.originWhitelist).toEqual(["https://openmapx.com"]);
+    expect(mockWebViewProps.originWhitelist).toEqual(["*"]);
     expect(mockWebViewProps.injectedJavaScriptObject).toBeUndefined();
     expect(mockWebViewProps.injectedJavaScript).toBeUndefined();
     expect(mockWebViewProps.mediaCapturePermissionGrantType).toBe("deny");
@@ -240,7 +245,7 @@ describe("App bridge channel", () => {
   const post = async (nonce: string, message: Record<string, unknown>) => {
     await emitAsync(mockWebViewProps.onMessage, {
       nativeEvent: {
-        url: "https://openmapx.com/",
+        url: (mockWebViewProps.source as { uri: string }).uri,
         data: JSON.stringify({
           protocolVersion: MOBILE_PROTOCOL_MAX,
           messageId: "message-1",
@@ -627,8 +632,7 @@ describe("App bridge channel", () => {
   });
 
   let shellView: Awaited<ReturnType<typeof renderApp>>;
-  const hello = async (maxProtocolVersion = MOBILE_PROTOCOL_MAX) => {
-    shellView = await renderApp();
+  const handshake = async (maxProtocolVersion = MOBILE_PROTOCOL_MAX) => {
     const nonce = nonceIn(bootstrap());
     await emitAsync(mockWebViewProps.onLoadStart, { nativeEvent: { openmapxDocumentStart: true } });
     await post(nonce, {
@@ -642,6 +646,70 @@ describe("App bridge channel", () => {
     });
     return nonce;
   };
+
+  const hello = async (maxProtocolVersion = MOBILE_PROTOCOL_MAX) => {
+    shellView = await renderApp();
+    return handshake(maxProtocolVersion);
+  };
+
+  it("checks before confirmation, remounts on the selected origin and consumes the launch URL once", async () => {
+    const fetch = jest
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response('{"status":"ok"}'));
+    jest.replaceProperty(Platform, "OS", "android");
+    jest.spyOn(Linking, "getInitialURL").mockResolvedValue("geo:48.137,11.575");
+    let receiveUrl!: (event: { url: string }) => void;
+    jest.spyOn(Linking, "addEventListener").mockImplementation((_type, handler) => {
+      receiveUrl = handler;
+      return { remove: jest.fn() } as unknown as ReturnType<typeof Linking.addEventListener>;
+    });
+    jest.spyOn(intakeModule, "createNativeIntakePort").mockReturnValue(emptyInbox());
+    const view = await renderApp();
+    const links = () => decodedMessages().filter((m) => m.type === "deep-link.open");
+    await handshake();
+    expect(links()).toHaveLength(1);
+    expect(deepLinkAt(links()[0])).toBe("48.137,11.575");
+    const previous = mockWebViewProps.injectedJavaScriptBeforeContentLoaded;
+    await fireEvent.press(view.getByTestId("open-servers"));
+    await fireEvent.press(view.getByText("Add server"));
+    await fireEvent.changeText(view.getByTestId("server-address"), "bücher.example");
+    await fireEvent.press(view.getByText("Check server"));
+    expect(view.getByText(/Use Punycode/)).toBeTruthy();
+    await fireEvent.changeText(view.getByTestId("server-address"), "openmapx.com:8443");
+    await fireEvent.press(view.getByText("Check server"));
+    expect(fetch).not.toHaveBeenCalled();
+    expect(view.getByText(/Different ports/)).toBeTruthy();
+    await fireEvent.changeText(view.getByTestId("server-address"), "Maps.Example.org/");
+    await fireEvent.press(view.getByText("Check server"));
+    expect(view.getByText("https://maps.example.org")).toBeTruthy();
+    expect(mockWebViewProps.source).toEqual({ uri: "https://openmapx.com/" });
+    await fireEvent.press(view.getByText("Use server"));
+    expect(mockWebViewProps.source).toEqual({ uri: "https://maps.example.org/" });
+    expect(mockWebViewProps.originWhitelist).toEqual(["*"]);
+    expect(mockWebViewProps.injectedJavaScriptBeforeContentLoaded).not.toBe(previous);
+    expect(mockCreateForegroundNavigation).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        webOrigin: "https://maps.example.org",
+        apiOrigin: "https://maps.example.org",
+      }),
+    );
+    await handshake();
+    expect(decodedMessages().filter((m) => m.type === "native.hello")).toHaveLength(2);
+    expect(links()).toHaveLength(1);
+    await view.unmount();
+    const restarted = await renderApp();
+    expect(mockWebViewProps.source).toEqual({ uri: "https://maps.example.org/" });
+    await handshake();
+    expect(decodedMessages().filter((m) => m.type === "native.hello")).toHaveLength(3);
+    expect(links()).toHaveLength(1);
+    expect(Linking.getInitialURL).toHaveBeenCalledTimes(1);
+    await act(async () => receiveUrl({ url: "geo:52.52,13.405" }));
+    expect(links()).toHaveLength(2);
+    expect(deepLinkAt(links()[1])).toBe("52.52,13.405");
+    await fireEvent.press(restarted.getByTestId("open-servers"));
+    await fireEvent.press(restarted.getByText("https://openmapx.com"));
+    expect(mockWebViewProps.source).toEqual({ uri: "https://openmapx.com/" });
+  });
 
   it("announces Android inbox content once the handshake completes", async () => {
     jest.replaceProperty(Platform, "OS", "android");
@@ -948,10 +1016,19 @@ describe("App bridge channel", () => {
 });
 
 describe("App navigation interception", () => {
-  const decide = (url: string) =>
-    (mockWebViewProps.onShouldStartLoadWithRequest as (request: { url: string }) => boolean)({
-      url,
-    });
+  // Both platform wrappers run this helper before the app's callback.
+  const decide = (url: string) => {
+    const load = jest.fn();
+    const canOpen = jest.spyOn(Linking, "canOpenURL").mockResolvedValue(true);
+    const handle = createOnShouldStartLoadWithRequest(
+      load,
+      mockWebViewProps.originWhitelist as string[],
+      mockWebViewProps.onShouldStartLoadWithRequest as (request: { url: string }) => boolean,
+    );
+    handle({ nativeEvent: { url } } as Parameters<typeof handle>[0]);
+    expect(canOpen).not.toHaveBeenCalled();
+    return load.mock.calls[0]?.[0];
+  };
 
   it("loads a product URL in the WebView without touching the system browser", async () => {
     await renderApp();
@@ -974,6 +1051,7 @@ describe("App navigation interception", () => {
   });
 
   it.each([
+    "external-app://launch",
     "file:///etc/passwd",
     "javascript:alert(1)",
     "data:text/html,owned",
@@ -1321,51 +1399,82 @@ describe("native diagnostic sharing", () => {
   });
 });
 
+function emptyInbox(): intakeModule.NativeIntakePort {
+  return {
+    available: async () => true,
+    list: async () => [],
+    read: jest.fn(),
+    complete: jest.fn(),
+    listen: () => () => undefined,
+  };
+}
+
 describe("server selection", () => {
-  it("checks before confirmation, remounts on the selected origin and consumes the launch URL once", async () => {
-    const fetch = jest
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(new Response('{"status":"ok"}'));
-    const view = await renderApp();
-    const previous = mockWebViewProps.injectedJavaScriptBeforeContentLoaded;
-    await fireEvent.press(view.getByTestId("open-servers"));
-    await fireEvent.press(view.getByText("Add server"));
-    await fireEvent.changeText(view.getByTestId("server-address"), "openmapx.com:8443");
-    await fireEvent.press(view.getByText("Check server"));
-    expect(fetch).not.toHaveBeenCalled();
-    expect(view.getByText(/Different ports/)).toBeTruthy();
-    await fireEvent.changeText(view.getByTestId("server-address"), "Maps.Example.org/");
-    await fireEvent.press(view.getByText("Check server"));
-    expect(view.getByText("https://maps.example.org")).toBeTruthy();
-    expect(mockWebViewProps.source).toEqual({ uri: "https://openmapx.com/" });
-    await fireEvent.press(view.getByText("Use server"));
-    expect(mockWebViewProps.source).toEqual({ uri: "https://maps.example.org/" });
-    expect(mockWebViewProps.originWhitelist).toEqual(["https://maps.example.org"]);
-    expect(mockWebViewProps.injectedJavaScriptBeforeContentLoaded).not.toBe(previous);
-    expect(mockCreateForegroundNavigation).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        webOrigin: "https://maps.example.org",
-        apiOrigin: "https://maps.example.org",
-      }),
+  beforeEach(async () => {
+    await appDb.execAsync(
+      "INSERT INTO instances VALUES ('https://other.example','other.example',1,1)",
     );
-    expect(Linking.getInitialURL).toHaveBeenCalledTimes(1);
-    await view.unmount();
-    const restarted = await renderApp();
-    expect(mockWebViewProps.source).toEqual({ uri: "https://maps.example.org/" });
-    await fireEvent.press(restarted.getByTestId("open-servers"));
-    await fireEvent.press(restarted.getByText("https://openmapx.com"));
-    expect(mockWebViewProps.source).toEqual({ uri: "https://openmapx.com/" });
+    jest.spyOn(intakeModule, "createNativeIntakePort").mockReturnValue(emptyInbox());
   });
 
-  it("keeps the previous shell when the durable trip has not ended", async () => {
-    await appDb.execAsync(`INSERT INTO instances VALUES ('https://other.example','other.example',1,1);
-      INSERT INTO active_navigation VALUES (1,'s',1,'ground','active',1,1,2,'{}','https://openmapx.com')`);
+  it("refuses to switch while a postponed GPX file remains in the inbox", async () => {
+    const inbox = emptyInbox();
+    inbox.list = async () => [
+      {
+        id: "f386e706-b728-40a3-9554-881d0ff0958a",
+        kind: "file",
+        format: "gpx",
+        name: "trip.gpx",
+        createdAtMs: Date.now(),
+        byteLength: 500,
+      },
+    ];
+    jest.spyOn(intakeModule, "createNativeIntakePort").mockReturnValue(inbox);
     const view = await renderApp();
     await fireEvent.press(view.getByTestId("open-servers"));
     await fireEvent.press(view.getByText("https://other.example"));
-    expect(view.getByText("End your trip before switching servers.")).toBeTruthy();
+    expect(view.getByText(/Open or discard pending shares/)).toBeTruthy();
     expect(mockWebViewProps.source).toEqual({ uri: "https://openmapx.com/" });
+    expect(inbox.complete).not.toHaveBeenCalled();
+    inbox.list = async () => [];
+    await fireEvent.press(view.getByText("https://other.example"));
+    expect(mockWebViewProps.source).toEqual({ uri: "https://other.example/" });
   });
+
+  it("does not switch if the inbox cannot be checked", async () => {
+    const inbox = emptyInbox();
+    inbox.list = jest.fn().mockRejectedValue(new Error("locked"));
+    jest.spyOn(intakeModule, "createNativeIntakePort").mockReturnValue(inbox);
+    const view = await renderApp();
+    await fireEvent.press(view.getByTestId("open-servers"));
+    await fireEvent.press(view.getByText("https://other.example"));
+    expect(mockWebViewProps.source).toEqual({ uri: "https://openmapx.com/" });
+    expect(view.getByText(/Could not check pending shares/)).toBeTruthy();
+  });
+
+  it.each(["active", "queued"] as const)(
+    "refuses a switch when a phone or car start is %s",
+    async (phase) => {
+      const { executor, repository } = await getSharedCoordinatorCore();
+      const now = Date.now();
+      const session = groundSessionFixture({
+        status: "active",
+        startedAtMs: now,
+        updatedAtMs: now,
+        expiresAtMs: now + 3600000,
+      });
+      const start = () => repository.createPreparing(session);
+      if (phase === "active") await start();
+      const view = await renderApp();
+      await fireEvent.press(view.getByTestId("open-servers"));
+      const pending = phase === "queued" ? executor.run(start) : undefined;
+      await fireEvent.press(view.getByText("https://other.example"));
+      await pending;
+      expect((await repository.loadActive(now))?.status).toBe("active");
+      expect(view.getByText("End your trip before switching servers.")).toBeTruthy();
+      expect(mockWebViewProps.source).toEqual({ uri: "https://openmapx.com/" });
+    },
+  );
 
   it("never contacts the default server when the saved choice cannot be read", async () => {
     jest.spyOn(storage, "getDatabase").mockRejectedValueOnce(new Error("locked"));

@@ -15,7 +15,8 @@ export interface Instance {
 
 export function normalizeOrigin(input: string, release: boolean): string | null {
   const value = input.trim();
-  if (!value || /[\s\\@?#]/.test(value)) return null;
+  // Expo does not canonicalize Unicode hosts. Reject encoded aliases too.
+  if (!/^[!-~]+$/.test(value) || /[\\@?#%]/.test(value)) return null;
   try {
     const address = value.includes("://") ? value : `https://${value}`;
     if (!/^https?:\/\/[^/]+\/?$/i.test(address)) return null;
