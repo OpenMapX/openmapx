@@ -39,7 +39,7 @@ Put deployment settings in `infra/docker/.env`. Compose interpolates that file. 
 | `OPENMAPX_ENABLED_SERVICES` | (unset)                 | overrides the persisted service selection                                                                       |
 | `OPENMAPX_ROOT_DIR`         | (nearest instance)      | the instance directory, read from the shell by the launcher (see above) and in a development checkout           |
 
-The `data` commands authenticate to Data Manager with the token in `infra/docker/secrets/data-manager-host-cli-token`. The operations agent uses a separate token.
+The `data` commands authenticate to Data Manager with the token in `infra/docker/secrets/data-manager-host-cli-token`.
 
 ### Administrator session
 
@@ -274,7 +274,7 @@ openmapx launcher print
 
 Print the launcher for this release. The command needs the image of the current launcher or an explicit `--image <reference@sha256:…>` for bootstrapping. `launcher install <path>` replaces a writable launcher in the instance or working directory in one rename. To install it system-wide, [replace the launcher from the host](../install/upgrading.md#replacing-the-openmapx-launcher).
 
-Run as the owner of `infra/docker/state` or, before it exists, the instance directory. The launcher refuses other accounts except root. An incompatible interface version prints replacement instructions. The launcher's `--release` option uses `openmapx release cli-image <selector>` to resolve and pull the operations agent image by digest.
+Run as the owner of `infra/docker/state` or, before it exists, the instance directory. The launcher refuses other accounts except root. An incompatible interface version prints replacement instructions. The launcher's `--release` option uses `openmapx release cli-image <selector>` to resolve and pull the CLI image by digest.
 
 ## `init`
 
@@ -284,7 +284,7 @@ openmapx init .
 
 Use an existing private directory owned by the non-root deployment account. Choose a [simple absolute path](../install/requirements.md#host-access) without whitespace or shell punctuation.
 
-`init` creates `state`, `data`, `secrets`, `backups`, `overrides` and `catalog-pins` under `infra/docker/`. It restricts `state` and `secrets` to mode `0700` and creates `.env` with mode `0600`. It sets `OPENMAPX_HOST_DIR`, `UID`, `GID` and `DOCKER_GID` from the directory and Docker socket. It refuses to overwrite an existing `.env`. [Configure the secrets](../install/getting-started.md#2-configure-the-instance) before rendering.
+`init` creates `state`, `data`, `secrets`, `backups`, `overrides` and `catalog-pins` under `infra/docker/`. It restricts `state` and `secrets` to mode `0700` and creates `.env` with mode `0600`. It sets `OPENMAPX_HOST_DIR`, `UID`, and `GID` from the directory. It refuses to overwrite an existing `.env`. [Configure the secrets](../install/getting-started.md#2-configure-the-instance) before rendering.
 
 For a [fresh-host recovery](../administration/backup-and-restore.md#rebuild-on-a-new-host), `init . --no-env` creates only the directories.
 

@@ -8,7 +8,7 @@ export const CONFIGURATION_RELEASE_IMAGE_NAMES = [
   "api",
   "web",
   "data-manager",
-  "ops-agent",
+  "cli",
   "transitous-runner",
 ] as const;
 export const CONFIGURATION_RELEASE_IMAGE_BYTES = 8 * 1024 ** 3;

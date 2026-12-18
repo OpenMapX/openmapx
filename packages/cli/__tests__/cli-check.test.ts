@@ -1,12 +1,4 @@
-import {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { services } from "@openmapx/core/server";
@@ -267,31 +259,6 @@ describe("deploymentUserProblems", () => {
     }
   });
 
-  it("in the operations agent points a missing UID/GID to the host render, which writes them", () => {
-    for (const [env, missing] of [
-      ["DOMAIN=x\n", "UID or GID"],
-      ["DOMAIN=x\nUID=4321\n", "GID"],
-    ] as const) {
-      const { root, infraDir, owner } = deployment(env);
-      try {
-        const problems = deploymentUserProblems({
-          infraDir,
-          processUid: owner.uid,
-          composeServices: null,
-          runningUsers: new Map(),
-          inAgent: true,
-        });
-        expect(problems).toEqual([
-          `infra/docker/.env sets no ${missing}, and the operations agent does not write .env: run \`openmapx compose render\` on the host, as the instance directory's owner, which writes UID and GID from that owner.`,
-        ]);
-        expect(problems.join("")).not.toContain("the next render writes");
-        expect(readFileSync(join(infraDir, ".env"), "utf8")).toBe(env);
-      } finally {
-        rmSync(root, { recursive: true, force: true });
-      }
-    }
-  });
-
   it("reports .env, the checkout, this process and containers that disagree", () => {
     const { root, infraDir, owner } = deployment("UID=4321\nGID=4321\n");
     try {
@@ -300,12 +267,12 @@ describe("deploymentUserProblems", () => {
         processUid: owner.uid,
         composeServices: {
           api: { user: "4321:4321" },
-          "ops-agent": { user: "4321:4321" },
+          "data-manager": { user: "4321:4321" },
           postgis: {},
         },
         runningUsers: new Map([
           ["api", ""],
-          ["ops-agent", "4321:4321"],
+          ["data-manager", "4321:4321"],
           ["postgis", ""],
         ]),
       });

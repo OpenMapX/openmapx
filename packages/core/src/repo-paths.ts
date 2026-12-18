@@ -64,7 +64,7 @@ export function repoPaths(start?: string): RepoPaths {
     root,
     servicesDir: join(root, "services"),
     integrationsDir: join(root, "integrations"),
-    // The operations agent's store, in its state directory.
+    // Installed integrations in the host state directory.
     customIntegrationsDir: join(
       root,
       "infra",
@@ -74,7 +74,7 @@ export function repoPaths(start?: string): RepoPaths {
       "custom-integrations",
     ),
     infraDir: join(root, "infra", "docker"),
-    // The operations agent's state: the applied generation.
+    // The applied generation in host state.
     composePath: join(
       root,
       "infra",

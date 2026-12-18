@@ -94,13 +94,11 @@ it("lets data-manager admit a deadline-only child only from the host CLI token",
     f.c.closeControlInstallation(f.agent);
   }
 });
-it("service manifests mount no control keys and data-manager mounts only its own private records", () => {
+it("data-manager mounts no control keys and only its own private records", () => {
   const repo = join(import.meta.dirname, "../../../..");
-  const agent = readFileSync(join(repo, "services/ops-agent/service.json"), "utf8");
-  const dm = JSON.parse(readFileSync(join(repo, "services/data-manager/service.json"), "utf8"));
-  for (const text of [agent, JSON.stringify(dm)])
-    expect(text).not.toMatch(/control-private|control-[a-z-]+\.key|control-verifiers/);
-  expect(dm.bindMounts).toContainEqual({
+  const manifest = readFileSync(join(repo, "services/data-manager/service.json"), "utf8");
+  expect(manifest).not.toMatch(/control-private|control-[a-z-]+\.key|control-verifiers/);
+  expect(JSON.parse(manifest).bindMounts).toContainEqual({
     source: "@infra:state/data-manager/control",
     target: "/var/lib/openmapx/control",
     readOnly: false,

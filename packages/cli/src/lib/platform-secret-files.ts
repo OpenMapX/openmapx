@@ -1,13 +1,11 @@
 import { randomBytes as cryptoRandomBytes } from "node:crypto";
 import {
-  chmodSync,
   closeSync,
   constants,
   fchmodSync,
   fstatSync,
   fsyncSync,
   linkSync,
-  lstatSync,
   mkdirSync,
   openSync,
   readSync,
@@ -122,25 +120,27 @@ export function assertPlatformSecretMetadata(
 function ensureSecureParent(path: string): Stats {
   const parent = dirname(path);
   mkdirSync(parent, { recursive: true, mode: 0o700 });
-  let stats = lstatSync(parent);
-  if (stats.isSymbolicLink() || !stats.isDirectory()) {
+  let fd: number;
+  try {
+    fd = openSync(parent, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+  } catch {
     throw new Error("Platform secret parent must be a regular directory");
   }
-  assertPlatformSecretParentOwner(stats, process.geteuid?.());
-  chmodSync(parent, 0o700);
-  stats = lstatSync(parent);
-  if (stats.isSymbolicLink() || !stats.isDirectory() || (stats.mode & 0o777) !== 0o700) {
-    throw new Error("Platform secret parent must be a protected 0700 directory");
+  try {
+    assertPlatformSecretParentOwner(fstatSync(fd), process.geteuid?.());
+    fchmodSync(fd, 0o700);
+    const stats = fstatSync(fd);
+    if ((stats.mode & 0o777) !== 0o700)
+      throw new Error("Platform secret parent must be a protected 0700 directory");
+    assertPlatformSecretParentOwner(stats, process.geteuid?.());
+    return stats;
+  } finally {
+    closeSync(fd);
   }
-  assertPlatformSecretParentOwner(stats, process.geteuid?.());
-  return stats;
 }
 
 /**
  * Prepares a confidential host-owned handoff directory before Compose starts.
- * Both the API (currently root) and ops-agent (`${UID}:${GID}`) use this exact
- * host uid/gid boundary, so startup never depends on a root-owned named volume
- * being initialized by either container.
  */
 export function ensurePlatformPrivateDirectory(path: string): PlatformPrivateDirectoryMetadata {
   const uid = process.geteuid?.();
@@ -150,23 +150,17 @@ export function ensurePlatformPrivateDirectory(path: string): PlatformPrivateDir
   }
   try {
     mkdirSync(path, { recursive: true, mode: 0o700 });
-    let stats = lstatSync(path);
-    if (stats.isSymbolicLink() || !stats.isDirectory() || stats.uid !== uid || stats.gid !== gid) {
-      throw new Error();
-    }
-    chmodSync(path, 0o700);
-    stats = lstatSync(path);
-    if (
-      stats.isSymbolicLink() ||
-      !stats.isDirectory() ||
-      stats.uid !== uid ||
-      stats.gid !== gid ||
-      (stats.mode & 0o777) !== 0o700
-    ) {
-      throw new Error();
-    }
-    const directoryFd = openSync(path, constants.O_RDONLY | constants.O_DIRECTORY);
+    const directoryFd = openSync(
+      path,
+      constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW,
+    );
     try {
+      const owner = fstatSync(directoryFd);
+      if (owner.uid !== uid || owner.gid !== gid) throw new Error();
+      fchmodSync(directoryFd, 0o700);
+      const stats = fstatSync(directoryFd);
+      if (stats.uid !== uid || stats.gid !== gid || (stats.mode & 0o777) !== 0o700)
+        throw new Error();
       fsyncSync(directoryFd);
     } finally {
       closeSync(directoryFd);

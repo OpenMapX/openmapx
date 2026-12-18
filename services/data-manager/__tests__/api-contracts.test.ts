@@ -28,7 +28,6 @@ describe("data-manager producer contracts", () => {
     const { app, dataDir } = fixture();
     registerAuth(app, {
       api: "fixture-service-token",
-      "ops-agent": "fixture-service-token-agent",
       "host-cli": "fixture-service-token-cli",
     });
     registerApi(app, {

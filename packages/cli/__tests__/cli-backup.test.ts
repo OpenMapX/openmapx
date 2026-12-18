@@ -39,7 +39,6 @@ import {
   writeBackupManifestAtomically,
 } from "../src/commands/backup";
 import { pgDumpToFile, tarVolumeToFile } from "../src/commands/backup-processes";
-import { runsInAgent } from "../src/lib/agent-integrations";
 import {
   assertValidBackupName,
   type BackupManifest,
@@ -70,10 +69,6 @@ vi.mock("../src/commands/backup-processes", async (original) => ({
 vi.mock("@openmapx/core/storage", async (original) => ({
   ...(await original<typeof import("@openmapx/core/storage")>()),
   measureStorage: (await import("./helpers/backup-storage")).roomyBackupsStorage,
-}));
-vi.mock("../src/lib/agent-integrations", async (original) => ({
-  ...(await original<typeof import("../src/lib/agent-integrations")>()),
-  runsInAgent: vi.fn(() => false),
 }));
 /**
  * Every store lock the CLI takes, and whether each effect a test observes ran
@@ -132,7 +127,7 @@ vi.mock("../src/lib/backup-restore", async (original) => {
 let tmp: string;
 const ERASURE_KEY = Buffer.from("0123456789abcdef0123456789abcdef");
 const SECRETS_KEY = Buffer.alloc(32, 5).toString("base64url");
-const HELPER_IMAGE = `ghcr.io/openmapx/ops-agent@sha256:${"a".repeat(64)}`;
+const HELPER_IMAGE = `ghcr.io/openmapx/cli@sha256:${"a".repeat(64)}`;
 
 /** The replay marker a restore set in the database it swapped in, as its read prints it. */
 function replayMarkerRead(command: string, args: string[], backup: string) {
@@ -241,7 +236,6 @@ afterEach(() => {
   delete process.env.OPENMAPX_LAUNCHER_IMAGE;
   delete process.env.OPENMAPX_CONTROL_EXECUTION;
   delete process.env.OPENMAPX_BACKUP_STORE_LOCK_HELD;
-  vi.mocked(runsInAgent).mockReturnValue(false);
   vi.mocked(execa).mockReset();
   vi.mocked(pgDumpToFile).mockReset();
   vi.mocked(tarVolumeToFile).mockReset();
@@ -2389,10 +2383,6 @@ describe("backup create command", () => {
     }
   }
 
-  function embeddedManifests(inAgent: boolean): void {
-    vi.mocked(runsInAgent).mockReturnValue(inAgent);
-  }
-
   async function runCli(args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
     const stdout: string[] = [];
     const stderr: string[] = [];
@@ -2437,14 +2427,6 @@ describe("backup create command", () => {
       exitSpy.mockRestore();
     }
   }
-
-  it("does not expose scheduled backup execution inside the agent", async () => {
-    embeddedManifests(true);
-    expect(await runCli(["backup", "run-due"])).toMatchObject({
-      code: 1,
-      stderr: expect.stringContaining("runs on the host only"),
-    });
-  });
 
   it("backs up only the services --services names", async () => {
     writeManifest("postgis", {
@@ -2589,33 +2571,6 @@ describe("backup create command", () => {
     }
   });
 
-  it("the agent-invoked backup restore command is refused before the store lock and the restore", async () => {
-    vi.stubEnv("OPENMAPX_ROOT_DIR", tmp);
-    embeddedManifests(true);
-    vi.stubEnv("OPENMAPX_CONTROL_EXECUTION", "{}");
-    vi.stubEnv("OPENMAPX_BACKUP_STORE_LOCK_HELD", "1");
-    const lock = spyOnStoreLock();
-    try {
-      const result = await runCli([
-        "backup",
-        "restore",
-        "pre-update-1",
-        "--services",
-        "postgis",
-        "--stop-running",
-        "--leave-stopped",
-      ]);
-      expect(result.code).toBe(1);
-      expect(result.stderr).toContain(
-        "openmapx backup restore runs on the host only, never in the operations agent.",
-      );
-      expect(restoreBackup).not.toHaveBeenCalled();
-      expect(lock.calls()).toBe(0);
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
-
   function spyOnStoreLock() {
     storeLock.calls = 0;
     storeLock.effects.length = 0;
@@ -2741,51 +2696,25 @@ describe("backup create command", () => {
     }
   });
 
-  it.each([false, true])(
-    "checks update records under the store lock before a dump (agent %s)",
-    async (agent) => {
-      const infraDir = join(tmp, "infra", "docker");
-      platformDatabaseOnly();
-      embeddedManifests(agent);
-      mkdirSync(join(infraDir, "backups"), { recursive: true, mode: 0o700 });
-      const seen: number[] = [];
-      const read = vi.spyOn(coreServices, "openReleaseUpdate").mockImplementation(() => {
-        seen.push(storeLock.depth);
-        throw new Error("unreadable update");
-      });
-      try {
-        const create = () =>
-          runCli(["backup", "create", "--name", "daily", "--services", "postgis"]);
-        if (agent) vi.stubEnv("OPENMAPX_BACKUP_STORE_LOCK_HELD", "1");
-        const result = await (agent
-          ? coreServices.withBackupStoreLock(infraDir, create)
-          : create());
-        expect(seen).toEqual([1]);
-        expect(result.code).toBe(1);
-        expect(result.stderr).toContain("the release update records cannot be read");
-        expect(vi.mocked(pgDumpToFile)).not.toHaveBeenCalled();
-        expect(existsSync(join(infraDir, "backups", "daily"))).toBe(false);
-      } finally {
-        read.mockRestore();
-        vi.unstubAllEnvs();
-      }
-    },
-  );
-
-  it("does not take the lock twice when the agent says it holds it", async () => {
-    intactBackup("b1");
-    vi.stubEnv("OPENMAPX_ROOT_DIR", tmp);
-    embeddedManifests(true);
-    process.env.OPENMAPX_BACKUP_STORE_LOCK_HELD = "1";
+  it("checks update records under the store lock before a dump", async () => {
+    const infraDir = join(tmp, "infra", "docker");
+    platformDatabaseOnly();
+    mkdirSync(join(infraDir, "backups"), { recursive: true, mode: 0o700 });
+    const seen: number[] = [];
+    const read = vi.spyOn(coreServices, "openReleaseUpdate").mockImplementation(() => {
+      seen.push(storeLock.depth);
+      throw new Error("unreadable update");
+    });
     try {
-      const lock = spyOnStoreLock();
-      expect((await runCli(["backup", "delete", "b1"])).code).toBe(0);
-      expect(lock.calls()).toBe(0);
-      expect(existsSync(join(tmp, "infra", "docker", "backups", "b1"))).toBe(false);
-      // No process the command starts inherits the flag.
-      expect(process.env.OPENMAPX_BACKUP_STORE_LOCK_HELD).toBeUndefined();
+      const create = () => runCli(["backup", "create", "--name", "daily", "--services", "postgis"]);
+      const result = await create();
+      expect(seen).toEqual([1]);
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain("the release update records cannot be read");
+      expect(vi.mocked(pgDumpToFile)).not.toHaveBeenCalled();
+      expect(existsSync(join(infraDir, "backups", "daily"))).toBe(false);
     } finally {
-      delete process.env.OPENMAPX_BACKUP_STORE_LOCK_HELD;
+      read.mockRestore();
       vi.unstubAllEnvs();
     }
   });
@@ -2793,29 +2722,13 @@ describe("backup create command", () => {
   it("takes the lock on the host even when the lock-held flag is inherited", async () => {
     intactBackup("b1");
     vi.stubEnv("OPENMAPX_ROOT_DIR", tmp);
-    embeddedManifests(false);
     process.env.OPENMAPX_BACKUP_STORE_LOCK_HELD = "1";
     try {
       const lock = spyOnStoreLock();
       expect((await runCli(["backup", "delete", "b1"])).code).toBe(0);
       expect(lock.calls()).toBe(1);
-      expect(process.env.OPENMAPX_BACKUP_STORE_LOCK_HELD).toBeUndefined();
     } finally {
       delete process.env.OPENMAPX_BACKUP_STORE_LOCK_HELD;
-      vi.unstubAllEnvs();
-    }
-  });
-
-  it("takes the lock inside the agent when the agent does not say it holds it", async () => {
-    intactBackup("b1");
-    vi.stubEnv("OPENMAPX_ROOT_DIR", tmp);
-    embeddedManifests(true);
-    vi.stubEnv("OPENMAPX_CONTROL_EXECUTION", "{}");
-    try {
-      const lock = spyOnStoreLock();
-      expect((await runCli(["backup", "verify", "b1"])).code).toBe(0);
-      expect(lock.calls()).toBe(1);
-    } finally {
       vi.unstubAllEnvs();
     }
   });

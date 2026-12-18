@@ -8,6 +8,9 @@ import { registerComposeCommands, renderComposeForRepo } from "../src/commands/c
 import { dockerComposeStream, engineDocker, pulledImageIds } from "../src/lib/docker";
 import { ensureComposeImages, pullComposeImages } from "../src/lib/image-acquisition";
 
+import { retireLegacyAgent } from "../src/release-helper/plan";
+
+vi.mock("../src/release-helper/plan", () => ({ retireLegacyAgent: vi.fn() }));
 vi.setConfig({ testTimeout: 60000 });
 
 const order: string[] = [];
@@ -92,6 +95,11 @@ it("compose up makes every enabled image and its dependencies' present before Co
   expect(vi.mocked(ensureComposeImages).mock.calls).toEqual([
     [["alpha", "beta"], { withDependencies: true }],
   ]);
+  expect(vi.mocked(retireLegacyAgent)).toHaveBeenCalledWith(
+    join(root, "infra/docker"),
+    expect.any(Function),
+  );
+  expect(vi.mocked(retireLegacyAgent)).toHaveBeenCalledBefore(vi.mocked(dockerComposeStream));
   expect(order).toEqual(["ensure alpha beta", "compose up -d alpha beta"]);
 });
 

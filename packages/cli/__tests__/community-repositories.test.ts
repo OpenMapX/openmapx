@@ -12,10 +12,8 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import type { services } from "@openmapx/core/server";
+import { services } from "@openmapx/core/server";
 import { afterEach, describe, expect, it } from "vitest";
-import { classify } from "../../../apps/ops-agent/src/admission";
-import { createTrustedConfigurationAuthorityLoader } from "../../../apps/ops-agent/src/trusted-configuration-authority";
 import {
   type CommunityRepositoryClone,
   CommunityRepositoryStore,
@@ -94,10 +92,16 @@ function fixture(
     }
     return { directory: targetDir, commit: snapshot.commit };
   };
-  const loadAuthority = createTrustedConfigurationAuthorityLoader({
-    rootDir: root,
-    builtInServices: [builtIn("postgis")],
-  });
+  const loadAuthority = async () => {
+    const recorded = services.loadRecordedCommunityState(root);
+    return {
+      revisionId: "fixture",
+      services: [builtIn("postgis"), ...recorded.services.map((entry) => entry.service)],
+      retiredServices: recorded.incompatible.flatMap(({ serviceIds, ...repo }) =>
+        serviceIds.map((serviceId) => ({ ...repo, serviceId })),
+      ),
+    };
+  };
   const store = new CommunityRepositoryStore({
     rootDir: root,
     uid: process.geteuid?.() ?? 0,
@@ -526,7 +530,7 @@ describe("community repository store", () => {
     });
     const published = readFileSync(installed);
     writeFileSync(installed, manifest("community-live", "9.9.9"));
-    await expect(loadAuthority()).rejects.toThrow("Trusted configuration authority rejected");
+    await expect(loadAuthority()).rejects.toThrow();
     writeFileSync(installed, published);
     // Settling the same transaction again changes nothing.
     await expect(
@@ -619,7 +623,7 @@ describe("community repository store", () => {
     const first = await publish(store, FIRST);
     const busy = publish(store, SECOND);
     await expect(busy).rejects.toThrow("Operations service is busy");
-    await expect(busy.catch(classify)).resolves.toEqual({ errorClass: "busy", statusCode: 409 });
+    await expect(busy).rejects.toMatchObject({ name: "ExtensionBusyError" });
     await expect(
       store.remove({
         repository: REPOSITORY,

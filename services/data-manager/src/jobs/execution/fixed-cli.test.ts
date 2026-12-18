@@ -131,7 +131,6 @@ it.skipIf(
     });
     registerAuth(app, {
       api: "synthetic-dm-token-api",
-      "ops-agent": "synthetic-dm-token",
       "host-cli": "synthetic-dm-token-cli",
     });
     registerApi(app, {

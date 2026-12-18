@@ -8,7 +8,6 @@ import { services as coreServices } from "@openmapx/core/server";
 import { instanceStorageRoots, measureStorage, type StorageStatus } from "@openmapx/core/storage";
 import { execa } from "execa";
 import { z } from "zod";
-import { runsInAgent } from "./agent-integrations";
 import type { CheckFacts } from "./check-results";
 import { assertCliDeploymentSecrets } from "./deployment-secret-policy";
 import { dockerCompose, dockerRun } from "./docker";
@@ -329,8 +328,6 @@ export function deploymentUserProblems(input: {
   composeServices: Record<string, ComposeConfigService> | null;
   /** The user each running container was created with, by Compose service. */
   runningUsers: Map<string, string>;
-  /** Whether this is the operations agent's fixed CLI, which never writes .env. */
-  inAgent?: boolean;
 }): string[] {
   const problems: string[] = [];
   let assigned: { uid?: number; gid?: number };
@@ -339,11 +336,6 @@ export function deploymentUserProblems(input: {
   } catch (error) {
     return [(error as Error).message];
   }
-  // Only a render on the host writes a missing UID or GID.
-  const missing = coreServices.missingDeploymentUserProblem(assigned);
-  if (missing && (input.inAgent ?? runsInAgent())) return [missing];
-  // An operations agent without the checkout has no owner to compare: what
-  // holds the checkout's place there is a directory Docker made.
   const owner = coreServices.checkoutMountedAt(input.infraDir)
     ? coreServices.checkoutOwner(input.infraDir)
     : null;

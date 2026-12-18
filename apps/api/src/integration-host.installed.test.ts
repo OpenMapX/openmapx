@@ -420,7 +420,7 @@ describe("installed integrations from the operations agent's records", () => {
   const UPLOAD = { kind: "upload", sha256: "c".repeat(64) };
   let infraDir: string;
   let recordsDir: string;
-  const previousUrl = process.env.OPS_AGENT_URL;
+  const previousUrl = process.env.OPENMAPX_APPLIED_SERVICES;
 
   function installation(files: Array<{ path: string; sha256: string }>) {
     return { extensionId: null, status: "ok", reason: null, source: UPLOAD, files };
@@ -446,7 +446,7 @@ describe("installed integrations from the operations agent's records", () => {
     mkdirSync(recordsDir, { recursive: true, mode: 0o700 });
     chmodSync(recordsDir, 0o700);
     // A cold start: no operations agent is configured or reachable.
-    delete process.env.OPS_AGENT_URL;
+    delete process.env.OPENMAPX_APPLIED_SERVICES;
     setInstalledIntegrationResolver(() =>
       readLoadableIntegrations({ kind: "records", directory: recordsDir }),
     );
@@ -454,8 +454,8 @@ describe("installed integrations from the operations agent's records", () => {
 
   afterEach(() => {
     rmSync(infraDir, { recursive: true, force: true });
-    if (previousUrl === undefined) delete process.env.OPS_AGENT_URL;
-    else process.env.OPS_AGENT_URL = previousUrl;
+    if (previousUrl === undefined) delete process.env.OPENMAPX_APPLIED_SERVICES;
+    else process.env.OPENMAPX_APPLIED_SERVICES = previousUrl;
   });
 
   it("loads a recorded integration on a cold start without an operations agent", async () => {

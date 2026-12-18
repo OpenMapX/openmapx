@@ -18,7 +18,7 @@ crashScenario({
     expect(refused.stderr).toContain("This release cannot be applied");
     // Release N's CLI read the helper label of N+1's operations-agent image
     // before it would have run itself again there.
-    const candidate = host.releaseImageReference("next", "ops-agent");
+    const candidate = host.releaseImageReference("next", "cli");
     const labelReads = host
       .dockerCalls({ caller: "launcher", contains: HELPER_VERSIONS_LABEL, since: start })
       .filter((call) => call.args[0] === "image" && call.args[1] === "inspect");
@@ -26,7 +26,7 @@ crashScenario({
     expect(host.operatorLaunches(start)).toEqual([
       expect.objectContaining({
         caller: "host-cli",
-        image: host.releaseImageReference("current", "ops-agent"),
+        image: host.releaseImageReference("current", "cli"),
       }),
     ]);
     expect(host.update()).toBeNull();

@@ -22,8 +22,8 @@ crashScenario({
     // Release N's launcher ran the CLI again in N+1's image, naming N+1's release.
     const launches = host.operatorLaunches(start);
     expect(launches.map(({ caller, image }) => ({ caller, image }))).toEqual([
-      { caller: "host-cli", image: host.releaseImageReference("current", "ops-agent") },
-      { caller: "launcher", image: host.releaseImageReference("next", "ops-agent") },
+      { caller: "host-cli", image: host.releaseImageReference("current", "cli") },
+      { caller: "launcher", image: host.releaseImageReference("next", "cli") },
     ]);
     expect(launches[1]?.release).toBe(`sha256:${checked.digest}`);
     // Both levels ran for this one command, each in its own container, as the
@@ -53,7 +53,7 @@ crashScenario({
       to: {
         releaseId: host.release.next,
         manifestDigest: `sha256:${checked.digest}`,
-        helperImageId: host.releaseImageId("next", "ops-agent"),
+        helperImageId: host.releaseImageId("next", "cli"),
       },
     });
     expect(host.backupNames()).toContain(`pre-update-${applied.updateId}`);
@@ -64,12 +64,10 @@ crashScenario({
       .dockerEffects({ command: "compose up", caller: "launcher", since: start })
       .map((call) => call.args.at(-1));
     expect(recreated).toContain("api");
-    expect(recreated.at(-1)).toBe("ops-agent");
     expect(new Set(recreated).size).toBe(recreated.length);
     const images = host.runningImages();
     expect(images.api).toBe(host.releaseImageId("next", "api"));
     expect(images["data-manager"]).toBe(host.releaseImageId("next", "data-manager"));
-    expect(images["ops-agent"]).toBe(host.releaseImageId("next", "ops-agent"));
 
     // The host lease is released and the operator's audit holds the start and the end.
     expect(host.hostReleaseLeases()).toEqual([]);

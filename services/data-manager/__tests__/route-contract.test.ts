@@ -24,7 +24,6 @@ describe("data-manager producer contract metadata", () => {
     apps.push(instance, baseline);
     registerAuth(instance, {
       api: "secret-api",
-      "ops-agent": "secret-agent",
       "host-cli": "secret",
     });
     let calls = 0;
@@ -181,7 +180,6 @@ describe("data-manager producer contract metadata", () => {
     const instance = app();
     registerAuth(instance, {
       api: "secret",
-      "ops-agent": "secret-agent",
       "host-cli": "secret-cli",
     });
     registerDataManagerRoute(instance, "headOfflinePackageArchive", () => {

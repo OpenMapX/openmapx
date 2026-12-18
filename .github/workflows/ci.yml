@@ -56,7 +56,7 @@ jobs:
       types: ${{ steps.select.outputs['types'] }}
       test-node: ${{ steps.select.outputs['test-node'] }}
       test-linux-user: ${{ steps.select.outputs['test-linux-user'] }}
-      test-agent-image: ${{ steps.select.outputs['test-agent-image'] }}
+      test-cli-image: ${{ steps.select.outputs['test-cli-image'] }}
       test-web: ${{ steps.select.outputs['test-web'] }}
       mobile: ${{ steps.select.outputs['mobile'] }}
       database: ${{ steps.select.outputs['database'] }}
@@ -230,24 +230,20 @@ jobs:
       # gate exercises the real crypto path.
       - run: pnpm test --project node --shard=${{ matrix.part }}/3
 
-  # The operations agent's own image with the mounts its manifest declares:
-  # only infra/docker (read-only) with its state, data, secrets, backups and
-  # catalog-pins directories, with the rest of the checkout gone from the host
-  # (scripts/ops-agent-image.test.ts, which only runs where
-  # OPENMAPX_TEST_AGENT_IMAGE names the image built here).
-  test-agent-image:
+  # Exercise the release CLI in its runtime image.
+  test-cli-image:
     needs: select
-    if: needs.select.outputs.code == 'true' && needs.select.outputs['test-agent-image'] == 'true'
-    name: test (ops-agent image)
+    if: needs.select.outputs.code == 'true' && needs.select.outputs['test-cli-image'] == 'true'
+    name: test (cli image)
     concurrency:
-      group: ci-validation-test-agent-image-${{ github.run_attempt == 1 && (github.event_name == 'push' || github.event_name == 'schedule') && github.ref || format('run-{0}-attempt-{1}', github.run_id, github.run_attempt) }}
+      group: ci-validation-test-cli-image-${{ github.run_attempt == 1 && (github.event_name == 'push' || github.event_name == 'schedule') && github.ref || format('run-{0}-attempt-{1}', github.run_id, github.run_attempt) }}
       cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
       contents: read
     env:
-      OPENMAPX_TEST_AGENT_IMAGE: openmapx-ci:ops-agent-image
+      OPENMAPX_TEST_CLI_IMAGE: openmapx-ci:cli-image
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -264,19 +260,19 @@ jobs:
         if: steps.buildx.outcome == 'failure'
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      # Reads the cache the ops-agent Docker build writes; writes none itself.
-      - name: Build the operations agent's image
+      # Reads the cache the CLI Docker build writes; writes none itself.
+      - name: Build the CLI image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: apps/ops-agent/Dockerfile
+          file: packages/cli/Dockerfile
           platforms: linux/amd64
           push: false
           load: true
-          tags: ${{ env.OPENMAPX_TEST_AGENT_IMAGE }}
-          cache-from: type=gha,scope=ops-agent
+          tags: ${{ env.OPENMAPX_TEST_CLI_IMAGE }}
+          cache-from: type=gha,scope=cli
 
-      - run: pnpm exec vitest run --project node scripts/ops-agent-image.test.ts
+      - run: pnpm exec vitest run --project node scripts/cli-image.test.ts
 
       - name: Validate the OSM query corpus on the pinned regol-server image
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
@@ -294,12 +290,7 @@ jobs:
             docker run --rm -v "$PWD/scripts/osm-query-corpus.json:/corpus.json:ro" "$IMAGE" corpus /corpus.json
           fi
 
-  # The agent, core and data-manager suites as a deployment whose operator is
-  # not uid 1000 sees them: a non-root uid 1001 in a Debian Node container,
-  # under the Debian and Ubuntu default umask 002, which leaves checkouts and
-  # files group-writable. It also runs both update orders of the deployment's
-  # user from an .env without UID/GID (scripts/ops-agent-deployment-user.test.ts),
-  # which only runs where OPENMAPX_TEST_DEPLOYMENT_USER names the uid.
+  # Test non-root deployment ownership under umask 002.
   test-linux-user:
     needs: select
     if: needs.select.outputs.code == 'true' && needs.select.outputs['test-linux-user'] == 'true'
@@ -316,7 +307,7 @@ jobs:
     container:
       image: node:24.22.2-bookworm@sha256:e7add2a490bb17d97b485b8641bd88455fff7839ade0f5eba493c3508124d413
       # The runner's own uid, which owns the checked-out workspace. --init
-      # reaps orphans as tini does in the agent's image: the job container's
+      # reaps orphans as tini does in the CLI image: the job container's
       # own PID 1 never would, and the contained-process tests wait for a
       # command's process group to empty.
       options: --user 1001:1001 --init
@@ -341,7 +332,7 @@ jobs:
 
       - run: umask 002 && corepack pnpm install --frozen-lockfile
 
-      - name: Run the agent, core and data-manager suites and the deployment-user test
+      - name: Run the core and data-manager suites
         # One file worker reduces I/O contention between filesystem-heavy lease fixtures.
         env:
           OPENMAPX_TEST_SHARD_RECEIPT: ${{ runner.temp }}/linux-user-${{ matrix.part }}.json
@@ -523,7 +514,7 @@ jobs:
           echo "::error::Could not pull $image after 5 attempts"
           exit 1
 
-      # Traefik watches its dynamic directory in the agent's state: a running
+      # Traefik watches its dynamic directory in host state: a running
       # Traefik must serve the routes a render replaced there, and never see
       # the file missing or half-written.
       - name: Verify Traefik's dynamic directory
@@ -718,7 +709,7 @@ jobs:
             api) echo "context=." >> "$GITHUB_OUTPUT"; echo "dockerfile=apps/api/Dockerfile" >> "$GITHUB_OUTPUT" ;;
             web) echo "context=." >> "$GITHUB_OUTPUT"; echo "dockerfile=apps/web/Dockerfile" >> "$GITHUB_OUTPUT" ;;
             data-manager) echo "context=." >> "$GITHUB_OUTPUT"; echo "dockerfile=services/data-manager/Dockerfile" >> "$GITHUB_OUTPUT" ;;
-            ops-agent) echo "context=." >> "$GITHUB_OUTPUT"; echo "dockerfile=apps/ops-agent/Dockerfile" >> "$GITHUB_OUTPUT" ;;
+            cli) echo "context=." >> "$GITHUB_OUTPUT"; echo "dockerfile=packages/cli/Dockerfile" >> "$GITHUB_OUTPUT" ;;
             transitous-runner) echo "context=." >> "$GITHUB_OUTPUT"; echo "dockerfile=apps/transitous-runner/Dockerfile" >> "$GITHUB_OUTPUT" ;;
             docs) echo "context=docs" >> "$GITHUB_OUTPUT"; echo "dockerfile=docs/Dockerfile" >> "$GITHUB_OUTPUT" ;;
             *) echo "Unknown Docker target: $APP" >&2; exit 1 ;;
@@ -790,7 +781,7 @@ jobs:
         types,
         test-node,
         test-linux-user,
-        test-agent-image,
+        test-cli-image,
         test-web,
         mobile,
         database,

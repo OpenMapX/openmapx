@@ -10,7 +10,6 @@ const services: LoadedService[] = [
   "web",
   "traefik",
   "tileserver",
-  "ops-agent",
   "data-manager",
   "redis",
 ].map((id) => ({

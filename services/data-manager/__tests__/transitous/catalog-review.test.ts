@@ -309,7 +309,6 @@ it.skipIf(!enabled)(
       serviceToken = "catalog-service-fixture-token";
     registerAuth(api, {
       api: serviceToken,
-      "ops-agent": `${serviceToken}-agent`,
       "host-cli": `${serviceToken}-cli`,
     });
     registerApi(api, {

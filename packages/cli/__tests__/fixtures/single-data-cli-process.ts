@@ -3,7 +3,6 @@
 
 import { Command } from "commander";
 import { registerDataCommands } from "../../src/commands/data";
-import { fixedCliCommandExitCode } from "../../src/lib/control-context";
 import {
   assertCliExecutionAvailable,
   withCliExecutionDeadline,
@@ -19,5 +18,5 @@ try {
 } catch (error) {
   if (!process.env.OPENMAPX_CONTROL_CHILD) throw error;
   process.stderr.write("Fixed CLI command failed; inspect the original operation status.\n");
-  process.exitCode = fixedCliCommandExitCode(error) ?? 1;
+  process.exitCode = 1;
 }

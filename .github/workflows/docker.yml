@@ -125,9 +125,9 @@ jobs:
           - app: data-manager
             context: .
             dockerfile: services/data-manager/Dockerfile
-          - app: ops-agent
+          - app: cli
             context: .
-            dockerfile: apps/ops-agent/Dockerfile
+            dockerfile: packages/cli/Dockerfile
           - app: transitous-runner
             context: .
             dockerfile: apps/transitous-runner/Dockerfile
@@ -339,7 +339,7 @@ jobs:
           mkdir -p release-manifest
           first=true
           image_lines=""
-          for app in api web data-manager ops-agent transitous-runner; do
+          for app in api web data-manager cli transitous-runner; do
             shopt -s nullglob
             digest_files=("digests/docker-digest-${app}-${GITHUB_RUN_ID}"/*)
             if [ "${#digest_files[@]}" -ne 1 ] || [ ! -f "${digest_files[0]}" ]; then
@@ -471,7 +471,7 @@ jobs:
         env:
           IMAGE_PREFIX: ${{ env.IMAGE_PREFIX }}
         run: |
-          for app in api web data-manager ops-agent transitous-runner; do
+          for app in api web data-manager cli transitous-runner; do
             shopt -s nullglob
             digest_files=("digests/docker-digest-${app}-${GITHUB_RUN_ID}"/*)
             if [ "${#digest_files[@]}" -ne 1 ] || [ ! -f "${digest_files[0]}" ]; then

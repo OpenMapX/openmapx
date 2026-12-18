@@ -32,7 +32,7 @@ describe.skipIf(
   !process.env.OPENMAPX_DATA_EXECUTION_TEST_DATABASE_URL &&
     process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1",
 )("configuration fence real PostgreSQL and retained grants", () => {
-  it("replays preparation and refusal, excludes racing admissions and expires only old receipts", async () => {
+  it("inspects and settles an existing operations service fence from the host", async () => {
     const { sql, stop } = await createConfigurationPostgresFixture();
     const root = mkdtempSync(join(tmpdir(), "openmapx-release-fence-"));
     mkdirSync(join(root, "data"));
@@ -72,64 +72,31 @@ describe.skipIf(
           serviceIds: ["data-manager"],
           coordinatorMode: "require-running" as const,
         };
-        const kind = "configuration-maintenance.prepare";
-        const operationFingerprint = control.controlDigest({ kind, ...input });
-        const delegation: control.ControlDelegation = {
-          kind,
-          phase: "configuration-fence",
-          leaseId: randomUUID(),
-          childKey: randomUUID(),
-          owner: ownerPrepare,
-          parent: ownerPrepare,
-          targets: input.serviceIds,
-          origin: { issuer: "ops-agent", version: 1, rootKey: operationKey, notAfter: deadlineAt },
-          execution: {
-            executor: "data-manager",
-            principal: "api",
-            executionId: randomUUID(),
-            operationKey: `opk1_${randomUUID()}`,
-            operationFingerprint,
-            deadlineAt,
-            fingerprint: executionFingerprint({
-              kind,
-              operationFingerprint,
-              deadlineAt,
-              parent: control.retainedControlParent(ownerPrepare),
-            }),
-          },
-        };
         ids.push(input.maintenanceId);
-        return { ...input, delegation };
+        return input;
       }
-      const refused = request(),
-        fresh = request();
-      await fence.withAdmission(async () => {
-        await expect(fence.prepare(refused, "ops-agent")).rejects.toThrow(
-          "configuration_maintenance_busy",
-        );
-      });
-      await expect(fence.prepare(refused, "ops-agent")).rejects.toThrow(
-        "configuration_maintenance_busy",
-      );
-      const old = request();
-      await fence.withAdmission(async () => {
-        await expect(fence.prepare(old, "ops-agent")).rejects.toThrow(
-          "configuration_maintenance_busy",
-        );
-      });
-      await sql`UPDATE data_manager.configuration_fence SET settled_at=now()-interval '96 hours' WHERE maintenance_id=${old.maintenanceId}`;
-      const receipt = await fence.prepare(fresh, "ops-agent");
-      expect(receipt).toMatchObject({
+      const input = request();
+      const fenceId = randomUUID();
+      await sql`INSERT INTO data_manager.configuration_fence
+        (maintenance_id,candidate_id,fence_id,operation_key,plan_digest,input,status)
+        VALUES (${input.maintenanceId},${input.candidateId},${fenceId},${input.ownerPrepare.operationKey},${input.planDigest},${JSON.stringify(input)}::text::jsonb,'prepared')`;
+      const { maintenanceId, candidateId, planDigest } = input;
+      await expect(
+        fence.inspect(maintenanceId, { candidateId }, "host-cli"),
+      ).resolves.toMatchObject({
         state: "prepared",
-        fenceId: fresh.delegation.execution.executionId,
+        fenceId,
       });
-      expect(await fence.prepare(fresh, "ops-agent")).toEqual(receipt);
       await expect(fence.withAdmission(async () => true)).rejects.toThrow(
         "configuration_maintenance_busy",
       );
-      expect(
-        await sql`SELECT maintenance_id FROM data_manager.configuration_fence WHERE status='refused'`,
-      ).toEqual([{ maintenance_id: refused.maintenanceId }]);
+      await expect(
+        fence.settle({ maintenanceId, candidateId, planDigest, outcome: "unused" }, "host-cli"),
+      ).resolves.toMatchObject({
+        state: "settled",
+        fenceId,
+      });
+      await expect(fence.withAdmission(async () => true)).resolves.toBe(true);
     } finally {
       for (const id of ids)
         await sql`DELETE FROM data_manager.configuration_fence WHERE maintenance_id=${id}`;
@@ -233,7 +200,6 @@ describe.skipIf(
       installLocalDataExecutions(receiver);
       registerAuth(app, {
         api: "guard-fixture-token-api",
-        "ops-agent": "guard-fixture-token",
         "host-cli": "guard-fixture-token-cli",
       });
       registerApi(app, {

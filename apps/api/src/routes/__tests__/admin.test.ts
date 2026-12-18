@@ -275,7 +275,7 @@ function storedItem(key: string, severity: AttentionItem["severity"]): Attention
 
 describe("GET /admin/overview", () => {
   it("returns stored items only and derives health from them", async () => {
-    vi.stubEnv("OPS_AGENT_URL", "http://ops-agent.invalid");
+    vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "api,data-manager");
     vi.mocked(listAttention).mockResolvedValueOnce([
       storedItem("service-unhealthy:api", "critical"),
       storedItem("job-failed:application:x", "warning"),
@@ -370,7 +370,7 @@ describe("GET /admin/overview", () => {
   });
 
   it("counts unhealthy services from the open service-unhealthy items, not the inventory", async () => {
-    vi.stubEnv("OPS_AGENT_URL", "http://ops-agent.invalid");
+    vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "api,data-manager");
     mockInventoryServices = [
       { id: "crashing", status: "restarting", health: "unknown" },
       { id: "failing", status: "running", health: "unhealthy" },
@@ -396,7 +396,7 @@ describe("GET /admin/overview", () => {
   });
 
   it("adds no item for an unavailable inventory or a failing health check", async () => {
-    vi.stubEnv("OPS_AGENT_URL", "http://ops-agent.invalid");
+    vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "api,data-manager");
     mockInventoryAcquisition = { state: "unavailable", reason: "ops_unavailable" };
     mockGetAllIntegrations.mockReturnValueOnce([
       { ...MOCK_INTEGRATION, manifest: { ...MOCK_INTEGRATION.manifest, healthCheck: {} } },

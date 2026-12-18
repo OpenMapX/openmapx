@@ -25,7 +25,6 @@ import {
   readFileSync,
   realpathSync,
   renameSync,
-  statSync,
   unlinkSync,
   writeSync,
 } from "node:fs";
@@ -89,7 +88,6 @@ import {
   takeOverDeadHostAttempt,
 } from "../lib/host-attempt-takeover";
 import { currentHostLease, HostTargetsBusyError, withHostTargets } from "../lib/host-effect";
-import { hostOnlyRefusal } from "../lib/host-only";
 import { ensureComposeImages } from "../lib/image-acquisition";
 import { loadInfraEnv } from "../lib/infra-env";
 import { type reexecInImage, reexecInRelease } from "../lib/launcher-reexec";
@@ -196,15 +194,12 @@ export interface RestoreInstanceDeps {
   docker(args: readonly string[]): Promise<{ exitCode: number; stdout: string; stderr: string }>;
   ownContainerId(): Promise<string | null>;
   euid(): number | undefined;
-  /** The group of the Docker socket; throws when it cannot be read. */
-  dockerSocketGroup(): number;
   /** Fills this process's environment from `infra/docker/.env`. */
   loadEnv(): void;
   print(line: string): void;
   error(line: string): void;
 }
 
-const DOCKER_SOCKET = "/var/run/docker.sock";
 const ENV_FILE = ".env";
 const JOURNAL_FILE = "data/erasure/journal.jsonl";
 const JOURNAL_QUESTION = "Is this the newest backup on any target? Erasures after it are lost.";
@@ -258,7 +253,6 @@ export function defaultDeps(rootDir: string): RestoreInstanceDeps {
     },
     ownContainerId: () => ownContainerId(),
     euid: () => process.geteuid?.(),
-    dockerSocketGroup: () => statSync(DOCKER_SOCKET).gid,
     loadEnv: () => loadInfraEnv(rootDir),
     print: (line) => log.info(line),
     error: (line) => log.err(line),
@@ -1003,7 +997,7 @@ async function serviceOverrideFiles(run: RestoreRun, complete: boolean): Promise
       )
         throw new Error("Conflicting override");
     }
-    // Preserve the review baseline, never the source agent's state directory.
+    // Preserve the review baseline, never the source installation's state directory.
     return [...files, coreServices.recoveredOverrideHistory(entries)];
   } catch {
     throw new Error(
@@ -1103,7 +1097,7 @@ function verifyRestoredTransit(run: RestoreRun): void {
  * Step 2: the recovery kit. Chooses the journal, refuses before writing
  * anything when a kit file exists that this run did not write, then writes
  * each file after listing it in the progress file. `.env` is the kit's with
- * this host's user, Docker group and instance directory.
+ * this host's user and instance directory.
  */
 async function writeRecoveryKitFiles(run: RestoreRun): Promise<boolean> {
   const { infraDir, kit, deps, state } = run;
@@ -1115,20 +1109,11 @@ async function writeRecoveryKitFiles(run: RestoreRun): Promise<boolean> {
   const paths = coreServices.RECOVERY_KIT_PATHS;
   const kitEnv = kitBytes(kit, paths.env).toString("utf8");
   const owner = coreServices.checkoutOwner(infraDir);
-  let dockerGid: number;
-  try {
-    dockerGid = deps.dockerSocketGroup();
-  } catch (error) {
-    throw new Error(
-      `The group of the Docker socket ${DOCKER_SOCKET} cannot be read (${(error as Error).message}), so DOCKER_GID cannot be set`,
-    );
-  }
   const env = rewriteEnvAssignments(
     kitEnv,
     {
       UID: String(owner.uid),
       GID: String(owner.gid),
-      DOCKER_GID: String(dockerGid),
       OPENMAPX_HOST_DIR: hostDir,
     },
     ["OPENMAPX_HOST_DIR"],
@@ -1872,11 +1857,6 @@ export function registerRestoreInstanceCommand(backup: Command): void {
           stopAfterSwap?: boolean;
         },
       ) => {
-        const refusal = hostOnlyRefusal("backup restore-instance");
-        if (refusal) {
-          log.err(refusal);
-          process.exit(1);
-        }
         const code = await restoreInstance({
           infraDir: repoPaths().infraDir,
           name,

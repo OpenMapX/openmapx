@@ -21,13 +21,13 @@ You should see a Docker server version, a Compose version and the socket's numer
 
 - Keep one stack per Docker daemon. Container names are fixed. Run one primary API process per database so that admin jobs, scheduled tasks and recovery of interrupted jobs have a single owner. An additional API process on the same database must set `OPENMAPX_API_SERVE_ONLY=1`. It then only serves requests, and the jobs its requests start run in the primary. Each process keeps its own rate limits, live job progress comes from the primary only, and an integration reload applies only to the process that runs it.
 - Choose a private, absolute directory with a simple path such as `/srv/openmapx`. Avoid whitespace and shell punctuation. The launcher mounts the instance at the same path inside its container, so avoid system directories, `/app` and `/home/node`.
-- Only the deployment account should be able to write the directory. `openmapx init` refuses root ownership and sets `UID`, `GID` and `DOCKER_GID` in `infra/docker/.env`. If you created the layout by hand, check ownership and run `chmod go-w . infra infra/docker infra/docker/secrets` from the instance directory before rendering. These directories protect the keys used to authorize host operations.
+- Only the deployment account should be able to write the directory. `openmapx init` refuses root ownership and sets `UID` and `GID` in `infra/docker/.env`. If you created the layout by hand, check ownership and run `chmod go-w . infra infra/docker infra/docker/secrets` from the instance directory before rendering. These directories protect the keys used to authorize host operations.
 
 ## Network
 
 Point a domain at this host. For a public installation, allow incoming TCP 80 for certificate validation and 443 for HTTPS, plus optional UDP 443 for HTTP/3. If you publish an IPv6 address, test routing, forwarding and firewall rules over IPv6 as well as IPv4. For an existing web server, [configure an external proxy](./managing-services.md#behind-an-existing-reverse-proxy).
 
-Allow outbound access to container registries and to the [data providers you choose](../guides/integration-directory.mdx). Providers may require accounts, attribution, API keys or a paid plan. Use publicly accessible OpenMapX images for the launcher. It does not inherit your Docker login. Registry credentials configured for the running operations agent apply to built-in services. Community images must be publicly pullable.
+Allow outbound access to container registries and to the [data providers you choose](../guides/integration-directory.mdx). Providers may require accounts, attribution, API keys or a paid plan. Use publicly accessible OpenMapX images for the launcher. It does not inherit your Docker login. Community images must be publicly pullable.
 
 ## Hardware
 

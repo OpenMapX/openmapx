@@ -5,7 +5,6 @@ import {
   leaseRules,
   leaseStoreDirectory,
   openLeaseStore,
-  releaseLeaseTree,
   rootLeaseId,
 } from "@openmapx/core/build-artifacts";
 import {
@@ -17,6 +16,7 @@ import {
 } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { releaseLeaseTree } from "../../core/src/build-artifacts/__fixtures__/release-lease-tree";
 import { commitRevisionId } from "../src/release-helper/attempt";
 import { ProgressWriter } from "../src/release-helper/progress";
 import { renderCandidate } from "../src/release-helper/render";
@@ -27,6 +27,7 @@ import {
   docker,
   type FakeContainer,
   generationContainers,
+  serviceContainer,
   testClock,
 } from "./helpers/release-helper-docker";
 import {
@@ -132,7 +133,7 @@ beforeEach(async () => {
       manifestDigest: `sha256:${coreServices.releaseManifestDigest(current)}`,
       ociDigest: null,
       revisionId: G0,
-      agentImageId: imageIdOf(current.images["ops-agent"]),
+      agentImageId: imageIdOf(current.images.cli),
     },
     to: candidate,
     backupId: null,
@@ -194,6 +195,7 @@ function createdByG1(serviceIds: readonly string[]): void {
 
 interface ProgressState {
   phase?: string;
+  outcome?: ReleaseProgress["outcome"];
   committedRevisionId?: string | null;
   services?: { id: string; phase: string }[];
 }
@@ -240,6 +242,7 @@ async function state(input: {
     }
     new ProgressWriter(infraDir, interrupted, testClock).record({
       phase: progress.phase ?? "verifying",
+      outcome: progress.outcome ?? null,
       fingerprintBefore: { ...before, extensionMigrations: { ...before.extensionMigrations } },
       committedRevisionId:
         progress.committedRevisionId === undefined ? G1 || null : progress.committedRevisionId,
@@ -437,11 +440,11 @@ it("replaces only the services not yet verified after a host reboot during repla
   createdByG1(["data-manager", "transitous-runner", "postgis"]);
   await expect(observe()).resolves.toEqual({
     from: "replace",
-    pending: ["web", "api", "ops-agent"],
+    pending: ["web", "api"],
   });
   await expect(resolve()).resolves.toBe("committed");
   expect(docker.recreated()).not.toContain("postgis");
-  expect(docker.recreated()).toEqual(["web", "api", "ops-agent"]);
+  expect(docker.recreated()).toEqual(["web", "api"]);
   const services = readProgress().services as { id: string; phase: string }[];
   expect(services.find((service) => service.id === "postgis")).toMatchObject({
     phase: "verified",
@@ -463,9 +466,53 @@ it("replaces a service recorded verified whose container the committed generatio
   createdByG1(["data-manager"]);
   await expect(observe()).resolves.toEqual({
     from: "replace",
-    pending: ["transitous-runner", "web", "api", "ops-agent"],
+    pending: ["transitous-runner", "web", "api"],
   });
 });
+
+it.each(["stopped", "removed"])("finishes retirement after the old agent was %s", async (phase) => {
+  await state({
+    pointer: "G1",
+    progress: { phase: "soaking", services: PINNED.map((id) => ({ id, phase: "verified" })) },
+  });
+  createdByG1(PINNED);
+  const prior = serviceContainer("ops-agent", composeFileOf(G0));
+  prior.running = false;
+  if (phase === "stopped") docker.containers.push(prior);
+  await expect(resolve()).resolves.toBe("committed");
+  expect(docker.containers).not.toContain(prior);
+  expect(docker.calls.filter((args) => args[0] === "rm" && args.includes(prior.id))).toHaveLength(
+    phase === "stopped" ? 1 : 0,
+  );
+});
+
+it.each([null, "partial"] as const)(
+  "only rolls back a failed resumed soak before agent retirement (outcome=%s)",
+  async (outcome) => {
+    await state({
+      pointer: "G1",
+      fingerprint: before,
+      progress: {
+        phase: "soaking",
+        outcome,
+        services: PINNED.map((id) => ({ id, phase: "verified" })),
+      },
+    });
+    createdByG1(PINNED);
+    const api = docker.containers.find((container) => container.serviceId === "api");
+    if (!api) throw Error("missing API container");
+    api.running = false;
+    if (outcome === null) {
+      await expect(resolve()).resolves.toBe("rolled_back");
+      expect(currentConfigurationGeneration(infraDir)).toBe(G0);
+      return;
+    }
+    await expect(resolve()).resolves.toBe("partial");
+    expect(currentConfigurationGeneration(infraDir)).toBe(G1);
+    expect(docker.recreates).toEqual([]);
+    expect(coreServices.openReleaseUpdate(infraDir)?.reason).toBe("partial");
+  },
+);
 
 it("soaks the replaced services again after a host reboot during the soak", async () => {
   await state({
@@ -584,7 +631,7 @@ it("never soaks into committed a verified service another generation replaced af
   createdByG1(["data-manager", "transitous-runner", "web"]);
   swapDuring("api", () => recreatedFromG0("data-manager"));
   await expect(resolve()).resolves.toBe("partial");
-  expect(docker.recreated()).toEqual(["api", "ops-agent"]);
+  expect(docker.recreated()).toEqual(["api"]);
   expect(readProgress()).toMatchObject({ failedService: "data-manager" });
   expect(readProgress().message).toMatch(/data-manager/);
   expect(currentConfigurationGeneration(infraDir)).toBe(G1);
@@ -744,7 +791,7 @@ it("continues an interrupted finish with the services it had not verified", asyn
   });
   createdByG1(["data-manager", "transitous-runner", "web"]);
   await expect(resolve()).resolves.toBe("committed");
-  expect(docker.recreated()).toEqual(["api", "ops-agent"]);
+  expect(docker.recreated()).toEqual(["api"]);
   expect(currentConfigurationGeneration(infraDir)).toBe(G1);
 });
 

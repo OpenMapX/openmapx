@@ -39,7 +39,6 @@ vi.mock("../../utils/require-admin.js", async (importOriginal) => ({
 
 const TOKENS = {
   api: "synthetic-actor-api-token-0123456789",
-  "ops-agent": "synthetic-actor-agent-token-0123456789",
   "host-cli": "synthetic-actor-cli-token-0123456789",
 };
 

@@ -1,11 +1,10 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { services } from "@openmapx/core/server";
 import { execa } from "execa";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { parse } from "yaml";
-import { pullGenerationImage, startAgentContainer } from "../src/lib/host-release-attempt";
+import { pullGenerationImage } from "../src/lib/host-release-attempt";
 
 vi.mock("execa", () => ({ execa: vi.fn() }));
 // The host lease is host-effect's own; here the effect runs as soon as it is admitted.
@@ -32,10 +31,7 @@ beforeEach(() => {
   // A render prepares the agent's state directory before any anonymous pull.
   mkdirSync(join(infraDir, "state", "ops-agent"), { recursive: true, mode: 0o700 });
   writeFileSync(join(root, "pnpm-workspace.yaml"), "packages: []\n");
-  for (const [id, image] of [
-    ["ops-agent", "ghcr.io/openmapx/ops-agent"],
-    ["api", "ghcr.io/openmapx/api"],
-  ] as const) {
+  for (const [id, image] of [["api", "ghcr.io/openmapx/api"]] as const) {
     mkdirSync(join(root, "services", id), { recursive: true });
     writeFileSync(join(root, "services", id, "service.json"), JSON.stringify(manifest(id, image)));
   }
@@ -99,40 +95,4 @@ it("pulls nothing for a generation image already present", async () => {
     infraDir,
   );
   expect(docker.some(({ args }) => args[1] === "pull")).toBe(false);
-});
-
-it("makes the agent's image present before Compose starts it", async () => {
-  await services.commitConfigurationGeneration({
-    infraDir,
-    services: [
-      {
-        manifest: manifest("ops-agent", "ghcr.io/openmapx/ops-agent"),
-        directory: join(root, "services", "ops-agent"),
-        isBuiltIn: true,
-        enabled: true,
-      } as services.LoadedService,
-    ],
-    input: {
-      domain: "maps.example.test",
-      selectedRoots: ["ops-agent"],
-      serviceConfigs: [],
-      serviceSecrets: [],
-    },
-    release: null,
-  });
-  const composeFile = services.configurationGenerationComposeFile(
-    infraDir,
-    services.currentConfigurationGeneration(infraDir) as string,
-  );
-  const image = (
-    parse(readFileSync(composeFile, "utf8")) as { services: Record<string, { image: string }> }
-  ).services["ops-agent"]?.image;
-  expect(image).toBe("ghcr.io/openmapx/ops-agent:1");
-  await expect(startAgentContainer(infraDir)).resolves.toBe(0);
-  const steps = docker.map(({ args }) => (args[0] === "compose" ? args.slice(-4) : args));
-  expect(steps).toEqual([
-    ["image", "inspect", image],
-    ["image", "pull", image],
-    ["up", "-d", "--no-deps", "ops-agent"],
-  ]);
 });

@@ -4,7 +4,7 @@
  * its row is prepared, data-manager admits no data job, traffic run or
  * offline package. The host CLI writes the row itself with fixed SQL through
  * `psql` in the database container, so an update can be fenced, checked and
- * released with the API, data-manager or operations agent stopped. Nothing
+ * released with the API or Data Manager stopped. Nothing
  * here depends on whether data-manager is enabled.
  *
  * The row is an ordinary fence row. The update id is its maintenance and

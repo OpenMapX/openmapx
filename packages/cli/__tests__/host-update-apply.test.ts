@@ -61,7 +61,7 @@ vi.mock("execa", async (original) => ({
   }),
 }));
 
-const SERVICES = ["api", "data-manager", "ops-agent", "postgis", "traefik", "web"];
+const SERVICES = ["api", "data-manager", "postgis", "traefik", "web"];
 const OCI = `sha256:${"d".repeat(64)}`;
 const LAUNCHER_CONTAINER = "c".repeat(64);
 const HEAD = releaseProvenance().databaseMigrationHead.when;
@@ -246,7 +246,7 @@ function deps(overrides: Partial<HostUpdateApplyDeps> = {}): Partial<HostUpdateA
       return 1_000_000;
     },
     // The default selection: the transitous runner is not selected.
-    appliedServiceIds: () => ["api", "data-manager", "ops-agent", "postgis", "traefik", "web"],
+    appliedServiceIds: () => ["api", "data-manager", "postgis", "traefik", "web"],
     imagePresent: async (reference) => present.has(reference),
     releasePlatform: async () => "linux/amd64",
     inspectImage: async (reference) =>
@@ -487,7 +487,7 @@ describe("update apply from the host", () => {
         releaseId: "running",
         manifestDigest: `sha256:${services.releaseManifestDigest(running)}`,
         revisionId: from,
-        agentImageId: imageId(running.images["ops-agent"]),
+        agentImageId: imageId(running.images.cli),
       },
       to: {
         releaseId: "candidate",
@@ -495,7 +495,7 @@ describe("update apply from the host", () => {
         ociDigest: OCI,
         imagePrefix: "ghcr.io/openmapx",
         manifest: services.canonicalReleaseManifest(candidate),
-        helperImageId: imageId(candidate.images["ops-agent"]),
+        helperImageId: imageId(candidate.images.cli),
       },
     });
     expect(attempt).toMatchObject({
@@ -811,7 +811,7 @@ describe("update apply from the host", () => {
     };
     expect(await apply({ imageBytes })).toBe(0);
     expect(measured).toEqual(
-      (["api", "web", "data-manager", "ops-agent"] as const).map((name) => running.images[name]),
+      (["api", "web", "data-manager"] as const).map((name) => running.images[name]),
     );
   });
 
@@ -1144,7 +1144,7 @@ describe("update apply under the launcher", () => {
   it("runs again in the candidate's release by its registry digest", async () => {
     const reexecInRelease = vi.fn(async () => 0);
     const code = await apply({
-      launcher: () => launcher(null, running.images["ops-agent"]),
+      launcher: () => launcher(null, running.images.cli),
       reexecInRelease,
     });
     expect(code).toBe(0);
@@ -1154,7 +1154,7 @@ describe("update apply under the launcher", () => {
       { manifestDigest: target, signal: expect.any(AbortSignal) },
     );
     // Only the candidate's agent, which the running release checks before it hands over.
-    expect(pulled).toEqual([candidate.images["ops-agent"]]);
+    expect(pulled).toEqual([candidate.images.cli]);
     expect(backups).toEqual([]);
     expectNothingChanged();
   });
@@ -1163,7 +1163,7 @@ describe("update apply under the launcher", () => {
     const pullReleaseImage = vi.fn(async () => {});
     const reexecInRelease = vi.fn(async () => 0);
     const code = await apply({
-      launcher: () => launcher(null, running.images["ops-agent"]),
+      launcher: () => launcher(null, running.images.cli),
       storage: async () => storage(1e9),
       pullReleaseImage,
       reexecInRelease,
@@ -1178,8 +1178,8 @@ describe("update apply under the launcher", () => {
   it("refuses a candidate whose helper speaks no interface the running release knows, before it runs", async () => {
     const reexecInRelease = vi.fn(async () => 0);
     const code = await apply({
-      launcher: () => launcher(null, running.images["ops-agent"]),
-      imageLabel: async (reference) => (reference === candidate.images["ops-agent"] ? "7" : "1"),
+      launcher: () => launcher(null, running.images.cli),
+      imageLabel: async (reference) => (reference === candidate.images.cli ? "7" : "1"),
       reexecInRelease,
     });
     expect(code).toBe(1);
@@ -1188,12 +1188,12 @@ describe("update apply under the launcher", () => {
   });
 
   it("refuses a cached candidate agent of another platform before it runs again in its release", async () => {
-    const agent = candidate.images["ops-agent"];
+    const agent = candidate.images.cli;
     present.add(agent);
     observed.set(agent, { architecture: "arm64" });
     const reexecInRelease = vi.fn(async () => 0);
     const code = await apply({
-      launcher: () => launcher(null, running.images["ops-agent"]),
+      launcher: () => launcher(null, running.images.cli),
       reexecInRelease,
     });
     expect(code).toBe(1);
@@ -1211,7 +1211,7 @@ describe("update apply under the launcher", () => {
     const reexecInRelease = vi.fn(async () => 0);
     const code = await apply(
       {
-        launcher: () => launcher(null, running.images["ops-agent"]),
+        launcher: () => launcher(null, running.images.cli),
         pullReleaseImage: async (reference, platform, signal) => {
           platforms.push(platform);
           signals.push(signal);
@@ -1237,7 +1237,7 @@ describe("update apply under the launcher", () => {
     const reexecInRelease = vi.fn<HostUpdateApplyDeps["reexecInRelease"]>(async () => 0);
     expect(
       await apply(
-        { launcher: () => launcher(null, running.images["ops-agent"]), reexecInRelease },
+        { launcher: () => launcher(null, running.images.cli), reexecInRelease },
         true,
         stop.signal,
       ),
@@ -1247,7 +1247,7 @@ describe("update apply under the launcher", () => {
 
   it("refuses a launcher that names another release", async () => {
     const code = await apply({
-      launcher: () => launcher(`sha256:${"1".repeat(64)}`, running.images["ops-agent"]),
+      launcher: () => launcher(`sha256:${"1".repeat(64)}`, running.images.cli),
     });
     expect(code).toBe(1);
     expect(errors.at(-1)).toContain("nothing was re-executed");
@@ -1255,19 +1255,19 @@ describe("update apply under the launcher", () => {
   });
 
   it("applies in the candidate's release and names its launcher container in the attempt", async () => {
-    present.add(candidate.images["ops-agent"]);
-    const code = await apply({ launcher: () => launcher(target, candidate.images["ops-agent"]) });
+    present.add(candidate.images.cli);
+    const code = await apply({ launcher: () => launcher(target, candidate.images.cli) });
     expect(code).toBe(0);
     expect(applied[0]?.attempt.launcherContainerId).toBe(LAUNCHER_CONTAINER);
   });
 
   it("refuses a launcher image that is not the candidate's helper", async () => {
-    present.add("ghcr.io/openmapx/ops-agent@sha256:".concat("5".repeat(64)));
+    present.add("ghcr.io/openmapx/cli@sha256:".concat("5".repeat(64)));
     const code = await apply({
-      launcher: () => launcher(target, `ghcr.io/openmapx/ops-agent@sha256:${"5".repeat(64)}`),
+      launcher: () => launcher(target, `ghcr.io/openmapx/cli@sha256:${"5".repeat(64)}`),
     });
     expect(code).toBe(1);
-    expect(errors.at(-1)).toContain("not the candidate's operations-agent image");
+    expect(errors.at(-1)).toContain("not the candidate's CLI image");
     expectNothingChanged();
   });
 });
@@ -1437,7 +1437,7 @@ describe("the first records of a host apply", () => {
         manifestDigest: `sha256:${services.releaseManifestDigest(running)}`,
         ociDigest: null,
         revisionId: services.currentConfigurationGeneration(infraDir) as string,
-        agentImageId: imageId(running.images["ops-agent"]),
+        agentImageId: imageId(running.images.cli),
       },
       to: {
         releaseId: "candidate",
@@ -1445,7 +1445,7 @@ describe("the first records of a host apply", () => {
         ociDigest: OCI,
         imagePrefix: "ghcr.io/openmapx",
         manifest: services.canonicalReleaseManifest(candidate),
-        helperImageId: imageId(candidate.images["ops-agent"]),
+        helperImageId: imageId(candidate.images.cli),
       },
       backupId: null,
       createdAt: new Date().toISOString(),
@@ -1531,11 +1531,11 @@ describe("the first records of a host apply", () => {
   it("leaves no update when the attempt record cannot be written, and releases its lease", async () => {
     // The attempt, recorded first under the lease, is refused (here by its
     // schema: a launcher container id no container has).
-    present.add(candidate.images["ops-agent"]);
+    present.add(candidate.images.cli);
     const code = await apply({
       launcher: () => ({
         version: 1,
-        image: candidate.images["ops-agent"],
+        image: candidate.images.cli,
         release: target,
         rootDir: root,
         cwd: root,
@@ -1628,7 +1628,7 @@ describe("an update apply stopped before it published its update", () => {
   const STOPPED = "f".repeat(64);
   const candidateLauncher = (): LauncherContext => ({
     version: 1,
-    image: candidate.images["ops-agent"],
+    image: candidate.images.cli,
     release: target,
     rootDir: root,
     cwd: root,
@@ -1664,7 +1664,7 @@ describe("an update apply stopped before it published its update", () => {
       reached.resolve();
       return new Promise<never>(() => {});
     };
-    if (!options.outside) present.add(candidate.images["ops-agent"]);
+    if (!options.outside) present.add(candidate.images.cli);
     void apply({
       ...(options.outside
         ? {}
@@ -1696,7 +1696,6 @@ describe("an update apply stopped before it published its update", () => {
   const status = (containerRunning: (id: string) => Promise<boolean>) =>
     describeOpenUpdate(infraDir, {
       runningHelperAttempts: async () => [],
-      agentContainerExists: async () => true,
       containerRunning,
     });
   const command = (mode: "finish" | "revert", containerRunning: (id: string) => Promise<boolean>) =>
@@ -1738,7 +1737,7 @@ describe("an update apply stopped before it published its update", () => {
   }
 
   it("records the lease it holds in its staging directory before it plans, and publishes that attempt", async () => {
-    present.add(candidate.images["ops-agent"]);
+    present.add(candidate.images.cli);
     type Seen = { staged: ReturnType<typeof staged>; leases: Lease[]; updates: string[] };
     let seen: Seen | undefined;
     const code = await apply({
@@ -1829,7 +1828,7 @@ describe("an update apply stopped before it published its update", () => {
   );
 
   it("keeps the lease if the apply publishes before the launcher stops during recovery", async () => {
-    present.add(candidate.images["ops-agent"]);
+    present.add(candidate.images.cli);
     const preparing = deferred();
     const publish = deferred();
     const published = deferred();
@@ -2086,9 +2085,6 @@ describe("finishing an update the host applied", () => {
       fence,
       launcher: () => null,
       runningHelperAttempts: async () => [],
-      agentContainerExists: async () => true,
-      agentContainerRunning: async () => true,
-      startAgent: vi.fn(async () => 0),
       serviceIds: async () => SERVICES,
       generationImages: async () => [],
       imagePresent: async () => true,

@@ -451,14 +451,6 @@ export function hostPortVariable(
   return containerPorts.size === 1 ? base : `${base}_${containerPort}`;
 }
 
-// Maps `@`-prefixed special bind sources (literals only) to concrete host
-// paths. Parameterized special sources like `@service:<slug>:<path>` are
-// handled separately in `resolveBindSource` because they need access to the
-// other service's directory.
-const SPECIAL_BIND_SOURCE_PATHS: Record<string, string> = {
-  "@docker-socket": "/var/run/docker.sock",
-};
-
 const SERVICE_BIND_PREFIX = "@service:";
 const INFRA_BIND_PREFIX = "@infra:";
 
@@ -492,6 +484,13 @@ function resolveBindSource(
   infraDir: string | undefined,
   serviceFileSource?: RenderContext["serviceFileSource"],
 ): ResolvedBindSource {
+  if (
+    [bm.source, bm.target].some(
+      (path) =>
+        path === "@docker-socket" || /docker\.sock|DOCKER_CONFIG|\/\.docker(?:\/|$)/.test(path),
+    )
+  )
+    throw new Error("Services cannot mount the Docker socket or Docker configuration");
   // A file the container rewrites is mounted from its writable copy, which
   // render seeds from the release's file.
   if (bm.writableCopy && service.isBuiltIn) {
@@ -515,12 +514,6 @@ function resolveBindSource(
   if (bm.source.startsWith("$")) {
     return { src: bm.source, absoluteHostPath: null };
   }
-  // Literal special sources (e.g. @docker-socket) — emit the concrete path.
-  const concrete = SPECIAL_BIND_SOURCE_PATHS[bm.source];
-  if (concrete) {
-    return { src: concrete, absoluteHostPath: concrete };
-  }
-
   // @infra:<rel-path> — mount from the compose-file directory (infra/docker/).
   // Used by data-manager so its /data is the same host directory that
   // consumer services bind via their `consumes` mounts.
@@ -1075,7 +1068,6 @@ export function renderServiceSnippet(
       resolved.absoluteHostPath &&
       !isAbsolute(bm.source) &&
       !bm.source.startsWith(INFRA_BIND_PREFIX) &&
-      !SPECIAL_BIND_SOURCE_PATHS[bm.source] &&
       !exists(resolved.absoluteHostPath)
     ) {
       ctx.warnings?.push(
@@ -1099,18 +1091,6 @@ export function renderServiceSnippet(
     }
   }
   if (volumes.length) snippet.volumes = volumes;
-
-  // A non-root container that mounts the docker socket needs the socket's group
-  // to use it (it's root:docker, mode 660). The gid is host-specific, so it
-  // comes from DOCKER_GID in the env — required, because docker access is the
-  // whole point of mounting the socket and a wrong/absent gid just yields a
-  // "permission denied" at runtime that's painful to diagnose.
-  if ((m.bindMounts ?? []).some((bm) => bm.source === "@docker-socket")) {
-    snippet.group_add = [
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: literal docker-compose variable interpolation, not a JS template
-      "${DOCKER_GID:?DOCKER_GID must be set to the host docker socket group id — find it with: stat -c %g /var/run/docker.sock}",
-    ];
-  }
 
   if (m.exposure?.proxy?.enabled) {
     snippet.labels = renderTraefikLabels(m, ctx);

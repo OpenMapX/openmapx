@@ -41,13 +41,13 @@ describe("the update status mount", () => {
   it("allows the read-only state/web mount on web and refuses a writable one", () => {
     expect(violationsFor(webWithMount({ readOnly: true }))).toEqual([]);
     expect(violationsFor(webWithMount({ readOnly: false }))).toEqual([
-      `service "web" mounts the operations agent's state (${UPDATE_STATUS})`,
+      `service "web" mounts protected host state (${UPDATE_STATUS})`,
     ]);
   });
 
   it("refuses the update status directory to every other service", () => {
     expect(violationsFor(checkout({ api: [{ source: UPDATE_STATUS, readOnly: true }] }))).toEqual([
-      `service "api" mounts the operations agent's state (${UPDATE_STATUS})`,
+      `service "api" mounts protected host state (${UPDATE_STATUS})`,
     ]);
   });
 
@@ -66,9 +66,9 @@ describe("the update status mount", () => {
         }),
       ),
     ).toEqual([
-      `service "web" mounts the operations agent's state (${wider})`,
-      `service "web" mounts the operations agent's state (${beside})`,
-      `service "web" mounts the operations agent's state (${below})`,
+      `service "web" mounts protected host state (${wider})`,
+      `service "web" mounts protected host state (${beside})`,
+      `service "web" mounts protected host state (${below})`,
     ]);
   });
 

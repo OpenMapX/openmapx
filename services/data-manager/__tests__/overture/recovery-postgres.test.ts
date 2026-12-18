@@ -32,7 +32,6 @@ it.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       );
       registerAuth(app, {
         api: "synthetic-recovery-token",
-        "ops-agent": "synthetic-recovery-token-agent",
         "host-cli": "synthetic-recovery-token-cli",
       });
       registerApi(app, { dataDir: root });

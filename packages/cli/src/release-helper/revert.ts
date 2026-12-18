@@ -13,11 +13,11 @@
  *
  * 1. `reverting`: the original generation becomes current.
  * 2. `revert-engines`: services outside the release that the update replaced
- *    are recreated from it, the agent's order reversed.
+ *    are recreated from it in reverse order.
  * 3. `revert-restore`: the database is restored from the backup, its clients
  *    left stopped; `revert-restored` records that it is done.
  * 4. `revert-release-services`: the release-pinned services are recreated
- *    from it, the agent first.
+ *    from it.
  * 5. `revert-start`: every service it enables that has no running container
  *    is started.
  * 6. `soaking`: the services are watched; success is `reverted`.

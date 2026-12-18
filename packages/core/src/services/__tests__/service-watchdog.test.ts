@@ -40,7 +40,6 @@ describe("watchdogRefusal", () => {
   it.each([
     ["policy-off", {}, {}, false],
     ["not-selected", { selected: false }, {}, true],
-    ["excluded", { serviceId: "ops-agent" }, {}, true],
     ["excluded", { serviceId: "api" }, {}, true],
     ["excluded", { serviceId: "traefik" }, {}, true],
     ["excluded", { serviceId: "data-manager" }, {}, true],
@@ -94,7 +93,7 @@ describe("watchdogRefusal", () => {
 
   it("excludes the control plane and the services the instance cannot run without", () => {
     expect([...WATCHDOG_EXCLUDED_SERVICE_IDS].sort()).toEqual(
-      ["api", "data-manager", "ops-agent", "postgis", "redis", "traefik"].sort(),
+      ["api", "data-manager", "postgis", "redis", "traefik"].sort(),
     );
   });
 });

@@ -55,7 +55,7 @@ vi.mock("@openmapx/core/storage", async (original) => ({
 }));
 
 const GiB = 2 ** 30;
-const HELPER = `ghcr.io/openmapx/ops-agent@sha256:${"a".repeat(64)}`;
+const HELPER = `ghcr.io/openmapx/cli@sha256:${"a".repeat(64)}`;
 
 /** Writes an archive as the helper's writer would and returns what it reports. */
 function syntheticArchive(directory: string, name: string) {

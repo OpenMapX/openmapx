@@ -21,11 +21,7 @@ import { findAuthorityViolations, findUnknownNamedServices } from "./check-ops-a
 /**
  * Gate C — host authority.
  *
- * Track 4 is complete only when a policy test AND a rendered stack jointly show
- * that the Docker socket, host repository write access, and Docker credentials
- * exist only in the operations agent. Searching source is not sufficient, so
- * this renders the full built-in stack and inspects the produced Compose
- * mounts, networks, and users rather than the manifests alone.
+ * Check the generated Compose mounts as well as the source manifests.
  */
 
 const ROOT = join(import.meta.dirname, "..");
@@ -95,30 +91,50 @@ describe("Gate C — host authority", () => {
       .map((directory) => JSON.parse(readFileSync(join(directory, "service.json"), "utf8")).id)
       .sort();
     expect(Object.keys(services).sort()).toEqual(expectedIds);
-    expect(services[AUTHORITY_SERVICE]).toBeDefined();
+    expect(services[AUTHORITY_SERVICE]).toBeUndefined();
   });
 
-  it("grants the Docker socket to the operations agent alone in the rendered stack", () => {
+  it("rejects privileged mounts and listeners even on a newly named service", () => {
+    withManifests(
+      {
+        worker: {
+          container: { expose: [4300] },
+          bindMounts: [
+            { source: "@docker-socket", target: "/run/engine" },
+            { source: "${DOCKER_CONFIG}", target: "/run/config", readOnly: true },
+          ],
+        },
+      },
+      (details) =>
+        expect(details).toEqual(
+          expect.arrayContaining([
+            'service "worker" mounts the Docker socket',
+            'service "worker" mounts Docker credentials',
+            "declares a host control listener or Docker configuration",
+          ]),
+        ),
+    );
+  });
+
+  it("grants the Docker socket to no service in the rendered stack", () => {
     const holders = Object.entries(services)
       .filter(([, service]) =>
         (service.volumes ?? []).some((volume) => volume.includes("docker.sock")),
       )
       .map(([id]) => id);
-    expect(holders).toEqual([AUTHORITY_SERVICE]);
+    expect(holders).toEqual([]);
   });
 
-  it("grants Docker credentials to the operations agent alone in the rendered stack", () => {
+  it("grants Docker credentials to no service in the rendered stack", () => {
     const holders = Object.entries(services)
       .filter(([, service]) =>
         (service.volumes ?? []).some((volume) => volume.includes("/.docker")),
       )
       .map(([id]) => id);
-    expect(holders).toEqual([AUTHORITY_SERVICE]);
+    expect(holders).toEqual([]);
   });
 
   it("grants the host repository root to no service at all in the rendered stack", () => {
-    // Host repository WRITE access was the third leg of Gate C. Every caller now
-    // reaches `infra/docker/` through typed agent operations instead.
     const holders = Object.entries(services)
       .filter(([, service]) =>
         (service.volumes ?? []).some((volume) => {
@@ -132,7 +148,7 @@ describe("Gate C — host authority", () => {
     expect(holders).toEqual([]);
   });
 
-  it("keeps the operations agent's state out of every other service's reach in the rendered stack", () => {
+  it("keeps protected host state out of every other service's reach in the rendered stack", () => {
     // The journal, configuration candidates and privacy scratch
     // live in infra/docker/state/ops-agent. data-manager, which mounts the
     // data directory read-write as the same uid, must not reach any of it.
@@ -150,7 +166,7 @@ describe("Gate C — host authority", () => {
         )
         .map((source) => `${id} ${source}`),
     );
-    expect(reaching.filter((entry) => !entry.startsWith(`${AUTHORITY_SERVICE} `))).toEqual([
+    expect(reaching).toEqual([
       "api ./state/ops-agent/custom-integrations",
       "api ./state/ops-agent/integrations",
       "api ./state/ops-agent/community",
@@ -164,13 +180,13 @@ describe("Gate C — host authority", () => {
     for (const volume of services.traefik?.volumes ?? []) {
       if (volume.startsWith("./state/")) expect(volume).toMatch(/:ro$/);
     }
-    // The API reads the integrations the agent installed; it never writes them.
+    // The API reads the integrations the operator installed; it never writes them.
     const store = (services.api?.volumes ?? []).filter((volume) =>
       volume.startsWith("./state/ops-agent/custom-integrations:"),
     );
     expect(store).toHaveLength(1);
     expect(store[0]).toMatch(/\/app\/custom_integrations\}:ro$/);
-    // And the agent's records of them, at a fixed path, to verify every file.
+    // And the installation records of them, at a fixed path, to verify every file.
     expect(
       (services.api?.volumes ?? []).filter((volume) =>
         volume.startsWith("./state/ops-agent/integrations:"),
@@ -260,7 +276,7 @@ describe("Gate C — host authority", () => {
     ).toEqual(["../../../../data/valhalla/config/valhalla.json:/custom_files/valhalla.json"]);
   });
 
-  it("lets Traefik mount its own files from the agent's state read-only, and no one else", () => {
+  it("lets Traefik mount its own files from host state read-only, and no one else", () => {
     const root = mkdtempSync(join(tmpdir(), "openmapx-authority-"));
     try {
       const manifest = (id: string, mounts: Array<{ source: string; readOnly?: boolean }>) => {
@@ -279,12 +295,12 @@ describe("Gate C — host authority", () => {
       manifest("traefik", [{ source: dynamic }, { source: staticFile }, { source: generation }]);
       manifest("web", [{ source: dynamic }]);
       expect(findAuthorityViolations(root).map((violation) => violation.detail)).toEqual([
-        `service "traefik" mounts the operations agent's state (${generation})`,
-        `service "web" mounts the operations agent's state (${dynamic})`,
+        `service "traefik" mounts protected host state (${generation})`,
+        `service "web" mounts protected host state (${dynamic})`,
       ]);
       manifest("traefik", [{ source: dynamic, readOnly: false }]);
       expect(findAuthorityViolations(root).map((violation) => violation.detail)).toContain(
-        `service "traefik" mounts the operations agent's state (${dynamic})`,
+        `service "traefik" mounts protected host state (${dynamic})`,
       );
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -314,12 +330,12 @@ describe("Gate C — host authority", () => {
       manifest("web", [{ source: store, readOnly: true }]);
       manifest("data-manager", [{ source: store, readOnly: false }]);
       expect(findAuthorityViolations(root).map((violation) => violation.detail)).toEqual([
-        `service "data-manager" mounts the operations agent's state (${store})`,
-        `service "web" mounts the operations agent's state (${store})`,
+        `service "data-manager" mounts protected host state (${store})`,
+        `service "web" mounts protected host state (${store})`,
       ]);
       manifest("api", [{ source: store, readOnly: false }]);
       expect(findAuthorityViolations(root).map((violation) => violation.detail)).toContain(
-        `service "api" mounts the operations agent's state (${store})`,
+        `service "api" mounts protected host state (${store})`,
       );
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -344,7 +360,7 @@ describe("Gate C — host authority", () => {
         }),
       );
       expect(findAuthorityViolations(root).map((v) => v.detail)).toContain(
-        `service "data-manager" mounts the operations agent's state (${source})`,
+        `service "data-manager" mounts protected host state (${source})`,
       );
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -376,7 +392,7 @@ describe("Gate C — host authority", () => {
     }
   });
 
-  it("rejects a manifest that mounts the operations agent's state", () => {
+  it("rejects a manifest that mounts protected host state", () => {
     const root = mkdtempSync(join(tmpdir(), "openmapx-authority-"));
     try {
       const manifest = (id: string, sources: string[]) => {
@@ -394,12 +410,11 @@ describe("Gate C — host authority", () => {
         "@infra:state/ops-agent",
       ]);
       manifest("data-manager", ["@infra:data", "@infra:state", "@infra:."]);
-      manifest("ops-agent", ["@infra:state/ops-agent/configuration-candidates"]);
       expect(stateDetails(findAuthorityViolations(root))).toEqual([
-        `service "api" mounts the operations agent's state (@infra:state/ops-agent/configuration-candidates)`,
-        `service "api" mounts the operations agent's state (@infra:state/ops-agent)`,
-        `service "data-manager" mounts the operations agent's state (@infra:state)`,
-        `service "data-manager" mounts the operations agent's state (@infra:.)`,
+        `service "api" mounts protected host state (@infra:state/ops-agent/configuration-candidates)`,
+        `service "api" mounts protected host state (@infra:state/ops-agent)`,
+        `service "data-manager" mounts protected host state (@infra:state)`,
+        `service "data-manager" mounts protected host state (@infra:.)`,
       ]);
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -407,7 +422,7 @@ describe("Gate C — host authority", () => {
   });
 
   // biome-ignore-start lint/suspicious/noTemplateCurlyInString: literal Compose variable sources under test
-  it("rejects the agent's state reached through any other form of source", () => {
+  it("rejects host state reached through any other form of source", () => {
     const root = mkdtempSync(join(tmpdir(), "openmapx-authority-"));
     try {
       const manifest = (id: string, sources: string[]) => {
@@ -440,19 +455,25 @@ describe("Gate C — host authority", () => {
         "@infra:data/${OPENMAPX_STATE_SUBDIR}",
         "/srv/openmapx/infra/docker/state",
       ]);
-      manifest("ops-agent", ["${OPENMAPX_HOST_DIR}/infra/docker/state"]);
       expect(stateDetails(findAuthorityViolations(root))).toEqual([
+        'service "api" mounts a host path this gate cannot place in the checkout (${OPENMAPX_HOST_DIR:?OPENMAPX_HOST_DIR must be set}/custom_integrations)',
         ...[
           "${OPENMAPX_HOST_DIR}/infra/docker/state/ops-agent",
           "$OPENMAPX_HOST_DIR/infra/docker/state",
           "${OPENMAPX_HOST_DIR:-/srv/openmapx}/infra/docker",
           "${OPENMAPX_HOST_DIR}/infra/",
           "${OPENMAPX_HOST_DIR}/infra/docker/data/../.runtime-recovery",
+          "${OPENMAPX_HOST_DIR}/infra/docker/data",
+        ].map(
+          (source) =>
+            `service "data-manager" mounts a host path this gate cannot place in the checkout (${source})`,
+        ),
+        ...[
           "@infra:data/../state/ops-agent",
           "@infra:../..",
           "@service:pelias:../../infra/docker/state",
           "../../infra/docker/state/ops-agent/jobs.json",
-        ].map((source) => `service "data-manager" mounts the operations agent's state (${source})`),
+        ].map((source) => `service "data-manager" mounts protected host state (${source})`),
         ...[
           "${OPENMAPX_STATE_DIR}/ops-agent",
           "${OPENMAPX_HOST_DIR}/${OPENMAPX_STATE_SUBDIR}",
@@ -505,9 +526,9 @@ describe("Gate C — host authority", () => {
       },
       (details) =>
         expect(details.sort()).toEqual([
-          'service "api" mounts the operations agent\'s state (@infra:state/data-manager/control)',
-          'service "api" mounts the operations agent\'s state (@infra:state/leases)',
-          'service "data-manager" mounts the operations agent\'s state (@infra:state/leases/..)',
+          'service "api" mounts protected host state (@infra:state/data-manager/control)',
+          'service "api" mounts protected host state (@infra:state/leases)',
+          'service "data-manager" mounts protected host state (@infra:state/leases/..)',
         ]),
     );
   });
@@ -522,24 +543,12 @@ describe("Gate C — host authority", () => {
         "data-manager": {
           bindMounts: [
             secret("data-manager-api-token"),
-            secret("data-manager-ops-agent-token"),
             secret("data-manager-host-cli-token"),
             secret("postgres-data-manager-password"),
           ],
         },
         api: {
-          bindMounts: [
-            secret("data-manager-api-token"),
-            secret("data-manager-ops-agent-token"),
-            secret("postgres-api-password"),
-          ],
-        },
-        "ops-agent": {
-          // The agent alone may mount the whole secrets directory.
-          bindMounts: [
-            secret("data-manager-ops-agent-token"),
-            { source: "@infra:secrets", target: "/s" },
-          ],
+          bindMounts: [secret("data-manager-api-token"), secret("postgres-api-password")],
         },
         postgis: {
           bindMounts: [secret("postgres-api-password"), secret("postgres-data-manager-password")],
@@ -556,13 +565,11 @@ describe("Gate C — host authority", () => {
       (details) =>
         expect(details.filter((detail) => !/ control /.test(detail)).sort()).toEqual(
           [
-            'service "api" mounts data-manager-ops-agent-token (@infra:secrets/data-manager-ops-agent-token)',
             'service "web" mounts data-manager-host-cli-token (@infra:secrets/data-manager-host-cli-token)',
             'service "web" mounts an unknown data-manager token (@infra:secrets/data-manager-unknown-token)',
             'service "web" mounts postgres-api-password (@infra:secrets/postgres-api-password)',
             ...[
               "data-manager-api-token",
-              "data-manager-ops-agent-token",
               "data-manager-host-cli-token",
               "postgres-api-password",
               "postgres-data-manager-password",
@@ -663,14 +670,21 @@ describe("Gate C — host authority", () => {
   });
   // biome-ignore-end lint/suspicious/noTemplateCurlyInString: literal Compose variable sources under test
 
-  it("declares no Docker provider anywhere in production service configuration", () => {
-    // Traefik's socket provider was host authority by another name.
-    const traefik = readFileSync(
-      join(ROOT, "services", "traefik", "config", "traefik.yml"),
-      "utf8",
-    );
-    expect(traefik).not.toContain("docker.sock");
-    expect(traefik).not.toMatch(/^\s*docker:\s*$/m);
+  it("rejects a Docker provider in nested configuration of another service", () => {
+    const root = mkdtempSync(join(tmpdir(), "openmapx-authority-"));
+    try {
+      const dir = join(root, "services", "other", "config", "proxy");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "nested.yaml"), "providers:\n  docker: {}\n");
+      expect(findAuthorityViolations(root)).toEqual([
+        {
+          file: "services/other/config/proxy/nested.yaml",
+          detail: "Service configuration declares a Docker provider",
+        },
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("passes the standalone policy gate with no violations", () => {

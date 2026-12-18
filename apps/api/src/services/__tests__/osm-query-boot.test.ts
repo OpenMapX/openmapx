@@ -35,7 +35,7 @@ it.each([
   ["unreadable settings", false, ["regol-server", "overpass"]],
   ["saved primary", true, ["overpass", "regol-server"]],
 ] as const)("boots with %s", async (_, readable, expected) => {
-  vi.stubEnv("OPS_AGENT_URL", "");
+  vi.stubEnv("OPENMAPX_APPLIED_SERVICES", undefined);
   vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "overpass,regol-server");
   vi.stubEnv("OPENMAPX_OSM_QUERY_ENGINES", "regol-server:8080");
   if (readable) {

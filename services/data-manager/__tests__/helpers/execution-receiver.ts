@@ -39,7 +39,6 @@ export function receiverFixture(patch: Partial<DataExecutionReceiver> = {}): Dat
     inspect: async () => dataReceipt(),
     lookup: unsupported,
     requestCancel: unsupported,
-    prepareFence: unsupported,
     inspectFence: unsupported,
     settleFence: unsupported,
     ...patch,

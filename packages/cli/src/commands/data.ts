@@ -34,7 +34,6 @@ import {
 } from "../lib/env-defaults";
 import { cliAcquisitionOptions, constrainCliDataManagerTransport } from "../lib/execution-deadline";
 import { applyGeneratedHardlinks, logAppliedHardlinks } from "../lib/hardlinks";
-import { refuseInAgent } from "../lib/host-only";
 import { openUpdateRefusal } from "../lib/open-update-guard";
 import { activeWorld, manageWorld, worldFile, worldHealth, worldState } from "../lib/openfreemap";
 import { availableBytes, resolvePlanetRelease } from "../lib/openfreemap-download";
@@ -211,7 +210,6 @@ export function registerDataCommands(program: Command): void {
         .option("--previous", "Remove the rollback copy")
         .option("--staged", "Remove a pending or rejected archive");
     command.action(async (options: { dryRun?: boolean; previous?: boolean; staged?: boolean }) => {
-      refuseInAgent("data openfreemap");
       try {
         const { infraDir } = repoPaths();
         const dataDir = join(infraDir, "data");

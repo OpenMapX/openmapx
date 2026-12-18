@@ -93,7 +93,7 @@ const receiver = createDataExecutionReceiver({
 });
 await runtime.reconcile();
 const app = Fastify();
-registerAuth(app, { api: token, "ops-agent": `${token}-agent`, "host-cli": `${token}-cli` });
+registerAuth(app, { api: token, "host-cli": `${token}-cli` });
 registerApi(app, {
   dataDir: join(root, "data"),
   operationsPolicy: policy,

@@ -14,7 +14,6 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 import { attentionUpsertStatement } from "@openmapx/core/attention";
-import { releaseHelperRunArgs } from "@openmapx/core/build-artifacts";
 import { services } from "@openmapx/core/server";
 import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
@@ -23,7 +22,6 @@ import {
   isDatabaseFingerprintRead,
   OPERATOR_CLI_ENTRY,
   operatorLaunch,
-  releaseHelperLaunch,
 } from "../apps/api/src/services/__tests__/crash-points/support/effects";
 import {
   type ContainerRecord,
@@ -72,7 +70,6 @@ const NIGHTLY_SCENARIOS = [
   "helper-killed-during-migration-committed",
   "unhealthy-api-after-migration-finish",
   "unhealthy-api-after-migration-revert",
-  "unhealthy-agent",
   "rollback-fails",
   "soak-probe-failure",
   "host-restart-during-replace",
@@ -192,7 +189,7 @@ describe("crash-point known failures", () => {
 // the merge queue; this keeps the two in step on every pull request.
 describe("crash-point engine templates", () => {
   /** Where the agent, the host CLI and the shared service code call Docker. */
-  const templateRoots = ["apps/ops-agent/src", "packages/cli/src", "packages/core/src/services"];
+  const templateRoots = ["packages/cli/src", "packages/core/src/services"];
   const templates = templateRoots.flatMap((directory) =>
     readdirSync(resolve(root, directory), { recursive: true, encoding: "utf8" })
       .filter(
@@ -689,61 +686,6 @@ describe("crash-point engine database reads and release plans", () => {
     expect(isDatabaseFingerprintRead([...stack, ...backupState])).toBe(true);
     expect(changesStack([...stack, ...backupState], [])).toBe(false);
     expect(changesStack([...stack, "up", "-d", "api"], [])).toBe(true);
-
-    const digest = "e".repeat(64);
-    const attemptId = "0b3c6d2e-4f5a-4b6c-8d7e-9f0a1b2c3d4e";
-    const launch = (attemptFile: string) =>
-      releaseHelperRunArgs(
-        {
-          user: "1000:1000",
-          groups: ["999"],
-          dockerSocketSource: "/var/run/docker.sock",
-          rootMounts: [{ source: infraDir, target: infraDir, readOnly: true }],
-        },
-        {
-          rootDir: "/srv/openmapx",
-          attemptId,
-          attemptFile,
-          helperImageId: `sha256:${"f".repeat(64)}`,
-        },
-      );
-    const plan = launch(join(services.releasePlanDirectory(infraDir, digest), "attempt.json"));
-    const name = `openmapx-release-helper-${attemptId}`;
-    expect(changesStack(plan, [])).toBe(false);
-    expect(changesStack(["container", "rm", "--force", name], [{ args: plan }])).toBe(false);
-    expect(changesStack(["container", "stop", "-t", "60", name], [{ args: plan }])).toBe(false);
-    expect(changesStack(["container", "rm", "--force", name], [])).toBe(true);
-    const other = ["container", "rm", "--force", "openmapx-api-1"];
-    expect(changesStack(other, [{ args: plan }])).toBe(true);
-    const update = launch(
-      join(services.releaseUpdateDirectory(infraDir, attemptId), "attempt-1.json"),
-    );
-    expect(changesStack(update, [])).toBe(true);
-    expect(releaseHelperLaunch(update)).toBe(true);
-    const resolveAttempt = launch(
-      join(services.releaseUpdateDirectory(infraDir, attemptId), "attempt-2.json"),
-    );
-    expect(releaseHelperLaunch(resolveAttempt)).toBe(true);
-    // Only an update's own attempt file counts; a launch that names another is no update.
-    expect(
-      releaseHelperLaunch(
-        launch(join(services.releaseUpdateDirectory(infraDir, attemptId), "attempt.json")),
-      ),
-    ).toBe(false);
-    const elsewhere = `OPENMAPX_RELEASE_HELPER_ATTEMPT=${join(infraDir, attemptId, "attempt-1.json")}`;
-    expect(
-      releaseHelperLaunch(
-        update.map((arg) => (arg.startsWith("OPENMAPX_RELEASE_HELPER_ATTEMPT=") ? elsewhere : arg)),
-      ),
-    ).toBe(false);
-    expect(
-      releaseHelperLaunch(
-        launch(join(services.releasePlanDirectory(infraDir, digest), "attempt-1.json")),
-      ),
-    ).toBe(false);
-    expect(releaseHelperLaunch(plan)).toBe(false);
-    expect(releaseHelperLaunch(["run", "--rm", "busybox", "true"])).toBe(false);
-    expect(releaseHelperLaunch(["container", "rm", "--force", name])).toBe(false);
   });
 });
 
@@ -1321,8 +1263,8 @@ describe("crash-point operator launcher", () => {
   });
 
   const rootDir = "/srv/openmapx";
-  const current = `registry.test/openmapx/ops-agent@sha256:${"a".repeat(64)}`;
-  const candidate = `registry.test/openmapx/ops-agent@sha256:${"b".repeat(64)}`;
+  const current = `registry.test/openmapx/cli@sha256:${"a".repeat(64)}`;
+  const candidate = `registry.test/openmapx/cli@sha256:${"b".repeat(64)}`;
   const release = `sha256:${"c".repeat(64)}`;
   const context: LauncherContext = {
     version: 1,

@@ -5,7 +5,6 @@ import { join } from "node:path";
 import * as control from "@openmapx/core/build-artifacts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { heldTargets } from "../../core/src/build-artifacts/__fixtures__/held-targets";
-import { runsInAgent } from "../src/lib/agent-integrations";
 import { dockerDaemonReachable } from "../src/lib/docker";
 import {
   guidedSettlementFailure,
@@ -18,10 +17,6 @@ import {
 vi.mock("../src/lib/docker", async (original) => ({
   ...(await original<typeof import("../src/lib/docker")>()),
   dockerDaemonReachable: vi.fn(),
-}));
-vi.mock("../src/lib/agent-integrations", async (original) => ({
-  ...(await original<typeof import("../src/lib/agent-integrations")>()),
-  runsInAgent: vi.fn(() => false),
 }));
 
 let root: string;
@@ -38,7 +33,6 @@ beforeEach(() => {
     errors.push(String(line));
   });
   vi.mocked(dockerDaemonReachable).mockReset().mockResolvedValue(true);
-  vi.mocked(runsInAgent).mockReset().mockReturnValue(false);
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -370,7 +364,6 @@ describe("a settlement that names its own recovery", () => {
 describe("one service's lease", () => {
   it("takes a lease on the one service even inside the agent", async () => {
     vi.stubEnv("OPENMAPX_CONTROL_EXECUTION", "1");
-    vi.mocked(runsInAgent).mockReturnValue(true);
     await withServiceLease({ kind: "backup.create", serviceId: "traefik" }, async () => {
       expect(held()).toEqual(["traefik"]);
     });

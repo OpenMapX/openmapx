@@ -118,6 +118,11 @@ export function releaseWith(
   release = "v1.0.1",
 ): coreServices.ReleaseManifest {
   const raw = JSON.parse(readFileSync(RELEASE_MANIFEST_FIXTURE, "utf8"));
+  // Derive a current release from the frozen version-1 fixture.
+  raw.images.cli = raw.images["ops-agent"].replace("/ops-agent@", "/cli@");
+  delete raw.images["ops-agent"];
+  raw.buildMetadata.images.cli = raw.buildMetadata.images["ops-agent"];
+  delete raw.buildMetadata.images["ops-agent"];
   return coreServices.parseReleaseManifest(
     JSON.stringify({
       ...raw,
@@ -138,7 +143,7 @@ export function candidateOf(manifest: coreServices.ReleaseManifest): ReleaseUpda
     ociDigest: null,
     imagePrefix: "ghcr.io/openmapx",
     manifest: canonical,
-    helperImageId: imageIdOf(manifest.images["ops-agent"]),
+    helperImageId: imageIdOf(manifest.images.cli),
   };
 }
 

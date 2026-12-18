@@ -44,7 +44,6 @@ import { services } from "@openmapx/core/server";
 import { stackContainers } from "../release-helper/plan";
 import { helperDocker, inspectListedContainers } from "../release-helper/render";
 import { RELEASE_HEALTH_WAIT_MS } from "../release-helper/replace";
-import { runsInAgent } from "./agent-integrations";
 import { appendControlAudit } from "./control-audit";
 import { applyGeneratedHardlinks } from "./hardlinks";
 import {
@@ -112,7 +111,6 @@ class ConvergeRefused extends Error {
 
 /** What the host converge does outside its own logic; tests pass their own. */
 export interface HostConvergeDeps {
-  inAgent(): boolean;
   /** Why the converge may not run because of an update, or null. */
   openUpdate(infraDir: string): string | null;
   /** Every registered service: the lease's targets. */
@@ -396,7 +394,6 @@ export function owedDataLinks(
 }
 
 export const hostConvergeEffects: HostConvergeDeps = {
-  inAgent: runsInAgent,
   openUpdate: (infraDir) => openUpdateRefusal(infraDir, "system converge"),
   serviceIds: registeredServiceIds,
   inventory: stackInventory,
@@ -766,10 +763,6 @@ export async function runHostConverge(
 
 async function convergeFromHost(input: HostConvergeInput, deps: HostConvergeDeps): Promise<number> {
   const { infraDir, signal } = input;
-  if (deps.inAgent())
-    throw new ConvergeRefused(
-      "openmapx system converge runs on the host only, never in the operations agent.",
-    );
   const open = deps.openUpdate(infraDir);
   if (open) throw new ConvergeRefused(open);
   const revisionId = appliedGeneration(infraDir);

@@ -59,7 +59,7 @@ The API checks services, storage, jobs, integrations and certificates every minu
 
 A host timer runs `openmapx services recover-due` every minute. Set it up even if you disable automatic restarts. Each run publishes status to `infra/docker/state/host-status/current.json`. The watchdog can restart a running container after three consecutive unhealthy readings if it was previously healthy. It never starts a stopped container.
 
-The watchdog excludes `ops-agent`, `api`, `traefik`, `data-manager`, `postgis`, `redis` and services outside the selection. It skips the run during an update, a restore or a backup, and leaves alone services reserved by other work and those that depend on them. It records each attempt in the database first and restarts nothing while it cannot.
+The watchdog excludes `api`, `traefik`, `data-manager`, `postgis`, `redis` and services outside the selection. It skips the run during an update, a restore or a backup, and leaves alone services reserved by other work and those that depend on them. It records each attempt in the database first and restarts nothing while it cannot.
 
 The limit is three attempts per service per hour. While the service stays unhealthy, the watchdog keeps trying at most three times per hour. `service-watchdog-exhausted:<id>` stays open while three attempts fall within the last hour and means you need to fix the cause.
 

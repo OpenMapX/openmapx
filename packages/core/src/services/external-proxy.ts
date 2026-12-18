@@ -7,8 +7,7 @@
 // service also joins that network, and its Traefik labels name it as the
 // network to route over. The labels' entrypoint and certificate resolver are
 // rendered as Compose interpolations of `OPENMAPX_PROXY_ENTRYPOINT` and
-// `OPENMAPX_PROXY_CERT_RESOLVER`, so every render path (CLI, admin panel,
-// ops-agent) produces the same file and Compose resolves the values from
+// `OPENMAPX_PROXY_CERT_RESOLVER`, so every render produces the same file and Compose resolves the values from
 // `infra/docker/.env`. The bundled Traefik reads its routes from a generated
 // file instead of labels, so the label values change nothing for it.
 

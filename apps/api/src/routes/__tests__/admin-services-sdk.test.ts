@@ -9,7 +9,7 @@ import {
   settingsAdminOperations,
   systemAdminOperations,
 } from "@openmapx/core/api-contracts";
-import type { OpsOperation, OpsSubmitResult } from "@openmapx/core/ops";
+import type { OpsOperation } from "@openmapx/core/ops";
 import Fastify from "fastify";
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeRateLimitTierHook } from "../../server-wiring";
@@ -223,7 +223,7 @@ const execute = vi.fn(
   async (
     operation: OpsOperation,
     _options: { operationKey?: string; signal?: AbortSignal },
-  ): Promise<OpsSubmitResult> => {
+  ): Promise<{ execution: "sync"; kind: string; value: unknown }> => {
     if (operation.kind === "services.inspect")
       return {
         execution: "sync",
@@ -344,8 +344,7 @@ async function wire(max = 1000) {
 
 describe("actual service producers through final exported SDK", () => {
   it("keeps configured deployment identity while the host snapshot is unavailable", async () => {
-    vi.stubEnv("OPS_AGENT_URL", "http://ops-agent:3000");
-    vi.stubEnv("OPS_AGENT_TOKEN_FILE", "/unavailable/token");
+    vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "api,data-manager");
     dockerAvailable.mockResolvedValue(false);
     const { options, close } = await wire();
     try {

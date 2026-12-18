@@ -16,7 +16,6 @@ import {
   rmSync,
   statSync,
   symlinkSync,
-  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -26,7 +25,6 @@ import { services as coreServices } from "@openmapx/core/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parse as parseYaml } from "yaml";
 import { renderComposeForRepo, rotateRedisPasswordForRepo } from "../src/commands/compose";
-import { runsInAgent } from "../src/lib/agent-integrations";
 import { loadInfraEnv } from "../src/lib/infra-env";
 import { rotatePlatformSecretFile } from "../src/lib/platform-secret-files";
 import { selectedReleaseServiceFiles } from "../src/lib/release-service-files";
@@ -46,11 +44,6 @@ vi.mock("../src/lib/docker", async (importOriginal) => ({
   pulledImageIds: vi.fn(async (references: Record<string, string>) =>
     Object.fromEntries(Object.keys(references).map((id) => [id, `sha256:${"f".repeat(64)}`])),
   ),
-}));
-// The host CLI by default; a test switches to the operations agent's fixed CLI.
-vi.mock("../src/lib/agent-integrations", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/lib/agent-integrations")>()),
-  runsInAgent: vi.fn(() => false),
 }));
 
 /** A file's permission bits, read through a descriptor rather than a second lookup by path. */
@@ -135,7 +128,7 @@ describe("renderComposeForRepo", () => {
     const ociDigest = `sha256:${"5".repeat(64)}`;
     coreServices.cacheReleaseManifest(join(tmp, "infra/docker"), release, { ociDigest });
     vi.stubEnv("OPENMAPX_LAUNCHER_VERSION", "1");
-    vi.stubEnv("OPENMAPX_LAUNCHER_IMAGE", `ghcr.io/openmapx/ops-agent@sha256:${"9".repeat(64)}`);
+    vi.stubEnv("OPENMAPX_LAUNCHER_IMAGE", `ghcr.io/openmapx/cli@sha256:${"9".repeat(64)}`);
     try {
       await expect(
         renderComposeForRepo({ rootDir: tmp, domain: "example.com", services: ["alpha"], release }),
@@ -153,10 +146,10 @@ describe("renderComposeForRepo", () => {
     await renderComposeForRepo({ ...opts, release });
     vi.stubEnv("OPENMAPX_RELEASE", "v1.0.3");
     vi.stubEnv("OPENMAPX_LAUNCHER_VERSION", "1");
-    vi.stubEnv("OPENMAPX_LAUNCHER_IMAGE", `ghcr.io/openmapx/ops-agent@sha256:${"9".repeat(64)}`);
+    vi.stubEnv("OPENMAPX_LAUNCHER_IMAGE", `ghcr.io/openmapx/cli@sha256:${"9".repeat(64)}`);
     try {
       await expect(renderComposeForRepo(opts)).rejects.toThrow("without --release");
-      vi.stubEnv("OPENMAPX_LAUNCHER_IMAGE", release.images["ops-agent"]);
+      vi.stubEnv("OPENMAPX_LAUNCHER_IMAGE", release.images.cli);
       await renderComposeForRepo(opts);
       expect(coreServices.readAppliedRelease(join(tmp, "infra/docker"))?.manifest).toEqual(release);
     } finally {
@@ -280,92 +273,6 @@ describe("renderComposeForRepo", () => {
       renderComposeForRepo({ rootDir: tmp, domain: "example.com", services: ["alpha"] }),
     ).rejects.toThrow(/but the deployment's user .* is/);
     expect(coreServices.currentConfigurationGeneration(join(tmp, "infra", "docker"))).toBe(before);
-  });
-
-  it("mounts the operations agent as its manifest declares, from the first render, on the host and in the agent", async () => {
-    const manifest = JSON.parse(
-      readFileSync(join(REPO_ROOT, "services/ops-agent/service.json"), "utf8"),
-    ) as { bindMounts: { source: string; target: string }[] };
-    writeManifest("ops-agent", manifest);
-    const hostDir = (path: string) => path.startsWith("${OPENMAPX_HOST_DIR");
-    const declared = manifest.bindMounts
-      .filter((mount) => hostDir(mount.source))
-      .map((mount) => `${mount.source}:${mount.target}`);
-    expect(declared.length).toBeGreaterThan(0);
-    const agentVolumes = (): string[] =>
-      parseYaml(readFileSync(generatedCompose(), "utf8")).services["ops-agent"].volumes;
-    const atHostDir = () => agentVolumes().filter((volume) => hostDir(volume));
-    const render = () =>
-      renderComposeForRepo({ rootDir: tmp, domain: "example.com", services: ["ops-agent"] });
-    // log.warn writes to stderr.
-    const warnings = vi.spyOn(console, "error").mockImplementation(() => {});
-
-    await render();
-    expect(atHostDir().map((volume) => volume.replace(/:(ro|rw)$/, ""))).toEqual(declared);
-    // Nothing mounts the whole checkout.
-    expect(
-      agentVolumes().filter((volume) => /^\$\{OPENMAPX_HOST_DIR[^}]*\}:/.test(volume)),
-    ).toEqual([]);
-    expect(warnings.mock.calls.flat().join("\n")).not.toContain("checkout mounted");
-
-    vi.mocked(runsInAgent).mockReturnValue(true);
-    try {
-      const host = agentVolumes();
-      await render();
-      expect(agentVolumes()).toEqual(host);
-    } finally {
-      vi.mocked(runsInAgent).mockReturnValue(false);
-    }
-  });
-
-  it("in the operations agent's fixed CLI only reads the deployment's user, and refuses without it", async () => {
-    writeManifest("alpha", { id: "alpha", ...baseManifest });
-    const infraDir = join(tmp, "infra", "docker");
-    const env = join(infraDir, ".env");
-    const owner = statSync(tmp);
-    // Read through one descriptor rather than a second lookup by path.
-    const state = () => {
-      const descriptor = openSync(env, constants.O_RDONLY | constants.O_NOFOLLOW);
-      try {
-        const stats = fstatSync(descriptor, { bigint: true });
-        return {
-          bytes: readFileSync(descriptor, "utf8"),
-          ino: stats.ino,
-          mtimeNs: stats.mtimeNs,
-        };
-      } finally {
-        closeSync(descriptor);
-      }
-    };
-    // An old mtime, so a write in the same instant would still show.
-    const written = (contents: string) => {
-      writeFileSync(env, contents, { mode: 0o600 });
-      utimesSync(env, new Date("2026-01-01T00:00:00Z"), new Date("2026-01-01T00:00:00Z"));
-      return state();
-    };
-    vi.mocked(runsInAgent).mockReturnValue(true);
-    try {
-      for (const [contents, missing] of [
-        ["DOMAIN=example.com\n", "UID or GID"],
-        [`DOMAIN=example.com\nUID=${owner.uid}\n`, "GID"],
-      ] as const) {
-        const before = written(contents);
-        await expect(
-          renderComposeForRepo({ rootDir: tmp, domain: "example.com", services: ["alpha"] }),
-        ).rejects.toThrow(
-          `infra/docker/.env sets no ${missing}, and the operations agent does not write .env: run \`openmapx compose render\` on the host, as the instance directory's owner, which writes UID and GID from that owner.`,
-        );
-        expect(state()).toEqual(before);
-        expect(coreServices.currentConfigurationGeneration(infraDir)).toBeNull();
-      }
-
-      const present = written(`DOMAIN=example.com\nUID=${owner.uid}\nGID=${owner.gid}\n`);
-      await renderComposeForRepo({ rootDir: tmp, domain: "example.com", services: ["alpha"] });
-      expect(coreServices.currentConfigurationGeneration(infraDir)).not.toBeNull();
-      expect(state()).toEqual(present);
-    } finally {
-      vi.mocked(runsInAgent).mockReturnValue(false);
-    }
   });
 
   it("writes docker-compose.generated.yml from explicitly selected manifests", async () => {
@@ -638,52 +545,8 @@ describe("renderComposeForRepo", () => {
     expect(readFileSync(composePath, "utf8")).not.toContain(firstPassword);
   });
 
-  it("bootstraps stable distinct ops-agent caller tokens without rendering their bytes", async () => {
-    for (const id of ["api", "data-manager", "ops-agent", "motis", "postgis", "redis"]) {
-      const manifest = JSON.parse(
-        readFileSync(join(REPO_ROOT, "services", id, "service.json"), "utf8"),
-      ) as Record<string, unknown>;
-      writeManifest(id, manifest);
-    }
-
-    await renderComposeForRepo({
-      rootDir: tmp,
-      domain: "example.com",
-      services: ["api,data-manager,ops-agent"],
-    });
-    const secretDir = join(tmp, "infra", "docker", "secrets");
-    const composePath = generatedCompose();
-    const apiToken = readFileSync(join(secretDir, "ops-agent-api-token"), "utf8");
-    const dataManagerToken = readFileSync(join(secretDir, "ops-agent-data-manager-token"), "utf8");
-    const firstYaml = readFileSync(composePath, "utf8");
-
-    expect(apiToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(dataManagerToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(apiToken).not.toBe(dataManagerToken);
-    expect(firstYaml).not.toContain(apiToken);
-    expect(firstYaml).not.toContain(dataManagerToken);
-    expect(firstYaml).not.toContain("traefik.http.routers.openmapx-ops-agent");
-    expect(firstYaml).not.toContain("ops-agent.example.com");
-    expect(firstYaml.split("ops-agent-api-token:/run/secrets/ops-agent-api-token:ro")).toHaveLength(
-      3,
-    );
-    expect(
-      firstYaml.split("ops-agent-data-manager-token:/run/secrets/ops-agent-data-manager-token:ro"),
-    ).toHaveLength(2);
-
-    await renderComposeForRepo({
-      rootDir: tmp,
-      domain: "example.com",
-      services: ["api,data-manager,ops-agent"],
-    });
-    expect(readFileSync(join(secretDir, "ops-agent-api-token"), "utf8")).toBe(apiToken);
-    expect(readFileSync(join(secretDir, "ops-agent-data-manager-token"), "utf8")).toBe(
-      dataManagerToken,
-    );
-  });
-
   it("bootstraps the offline principal key into the API only without rendering its bytes", async () => {
-    for (const id of ["api", "data-manager", "ops-agent", "motis", "postgis", "redis"]) {
+    for (const id of ["api", "data-manager", "motis", "postgis", "redis"]) {
       const manifest = JSON.parse(
         readFileSync(join(REPO_ROOT, "services", id, "service.json"), "utf8"),
       ) as Record<string, unknown>;
@@ -728,7 +591,7 @@ describe("renderComposeForRepo", () => {
   });
 
   it("writes the instance id once beside the key files and keeps it across renders", async () => {
-    for (const id of ["api", "data-manager", "ops-agent", "motis", "postgis", "redis"]) {
+    for (const id of ["api", "data-manager", "motis", "postgis", "redis"]) {
       const manifest = JSON.parse(
         readFileSync(join(REPO_ROOT, "services", id, "service.json"), "utf8"),
       ) as Record<string, unknown>;
@@ -748,7 +611,7 @@ describe("renderComposeForRepo", () => {
   });
 
   it("generates the API's secrets key once and mounts it into the API only", async () => {
-    for (const id of ["api", "data-manager", "ops-agent", "motis", "postgis", "redis"]) {
+    for (const id of ["api", "data-manager", "motis", "postgis", "redis"]) {
       const manifest = JSON.parse(
         readFileSync(join(REPO_ROOT, "services", id, "service.json"), "utf8"),
       ) as Record<string, unknown>;
@@ -789,7 +652,7 @@ describe("renderComposeForRepo", () => {
   });
 
   it("creates the stores and selection view before mounting them read-only into the API", async () => {
-    for (const id of ["api", "data-manager", "ops-agent", "motis", "postgis", "redis"]) {
+    for (const id of ["api", "data-manager", "motis", "postgis", "redis"]) {
       const manifest = JSON.parse(
         readFileSync(join(REPO_ROOT, "services", id, "service.json"), "utf8"),
       ) as Record<string, unknown>;
@@ -820,7 +683,7 @@ describe("renderComposeForRepo", () => {
       "../../custom-integrations:${OPENMAPX_CUSTOM_INTEGRATIONS_DIR:-/app/custom_integrations}:ro",
     );
     expect(yaml).not.toContain("/custom_integrations:${");
-    // The agent's integration records, at a fixed path no setting moves, never writable.
+    // The host's integration records, at a fixed path no setting moves, never writable.
     expect(api.volumes).toContain("../../integrations:/var/lib/openmapx/integration-records:ro");
     expect(api.volumes).toContain(
       "../../../api/selection:/app/infra/docker/state/api/selection:ro",
@@ -828,7 +691,7 @@ describe("renderComposeForRepo", () => {
     expect(api.volumes?.some((mount) => mount.includes("extension-settings"))).toBe(false);
     expect(api.volumes).toContain("../../../host-status:/app/infra/docker/state/host-status:ro");
     expect(api.volumes).toContain("../../../../backups:/app/infra/docker/backups:ro");
-    // No other agent state, especially the generation and its secret files.
+    // No other host state, especially the generation and its secret files.
     expect(api.volumes?.filter((mount) => /^\.\.\/\.\.\/[^.]/.test(mount))).toEqual([
       "../../custom-integrations:${OPENMAPX_CUSTOM_INTEGRATIONS_DIR:-/app/custom_integrations}:ro",
       "../../integrations:/var/lib/openmapx/integration-records:ro",
@@ -840,7 +703,7 @@ describe("renderComposeForRepo", () => {
   });
 
   it("mounts only the Transitous API keys directory into data-manager, where it reads them", async () => {
-    for (const id of ["api", "data-manager", "ops-agent", "motis", "postgis", "redis"]) {
+    for (const id of ["api", "data-manager", "motis", "postgis", "redis"]) {
       const manifest = JSON.parse(
         readFileSync(join(REPO_ROOT, "services", id, "service.json"), "utf8"),
       ) as Record<string, unknown>;
@@ -887,7 +750,7 @@ describe("renderComposeForRepo", () => {
     expect(existsSync(join(config, "dynamic", "generated-routes.yml"))).toBe(false);
   });
 
-  /** Martin in a checkout, and a release of it as its operations-agent image prints it. */
+  /** Martin in a checkout, and a release of it as its CLI image prints it. */
   function martinCheckout() {
     const manifest = {
       ...baseManifest,
@@ -921,7 +784,7 @@ describe("renderComposeForRepo", () => {
           missing: [],
         },
         release: "r1",
-        image: "ghcr.io/openmapx/ops-agent@sha256:1",
+        image: "ghcr.io/openmapx/cli@sha256:1",
         revision,
       });
     const render = () =>
@@ -999,7 +862,7 @@ describe("renderComposeForRepo", () => {
   });
 
   it("bootstraps distinct database role passwords that only their own services mount", async () => {
-    for (const id of ["api", "data-manager", "ops-agent", "motis", "postgis", "redis"]) {
+    for (const id of ["api", "data-manager", "motis", "postgis", "redis"]) {
       const manifest = JSON.parse(
         readFileSync(join(REPO_ROOT, "services", id, "service.json"), "utf8"),
       ) as Record<string, unknown>;
@@ -1009,7 +872,7 @@ describe("renderComposeForRepo", () => {
     await renderComposeForRepo({
       rootDir: tmp,
       domain: "example.com",
-      services: ["postgis,api,data-manager,ops-agent"],
+      services: ["postgis,api,data-manager"],
     });
     const secretDir = join(tmp, "infra", "docker", "secrets");
     const api = readFileSync(join(secretDir, "postgres-api-password"), "utf8");
@@ -1041,7 +904,7 @@ describe("renderComposeForRepo", () => {
     await renderComposeForRepo({
       rootDir: tmp,
       domain: "example.com",
-      services: ["postgis,api,data-manager,ops-agent"],
+      services: ["postgis,api,data-manager"],
     });
     expect(readFileSync(join(secretDir, "postgres-api-password"), "utf8")).toBe(api);
     expect(readFileSync(join(secretDir, "postgres-data-manager-password"), "utf8")).toBe(
@@ -1050,7 +913,7 @@ describe("renderComposeForRepo", () => {
   });
 
   it("bootstraps one data-manager token per caller and mounts each only where it belongs", async () => {
-    for (const id of ["api", "data-manager", "ops-agent", "motis", "postgis", "redis"]) {
+    for (const id of ["api", "data-manager", "motis", "postgis", "redis"]) {
       const manifest = JSON.parse(
         readFileSync(join(REPO_ROOT, "services", id, "service.json"), "utf8"),
       ) as Record<string, unknown>;
@@ -1060,10 +923,10 @@ describe("renderComposeForRepo", () => {
     await renderComposeForRepo({
       rootDir: tmp,
       domain: "example.com",
-      services: ["postgis,api,data-manager,ops-agent"],
+      services: ["postgis,api,data-manager"],
     });
     const secretDir = join(tmp, "infra", "docker", "secrets");
-    const callers = ["api", "ops-agent", "host-cli"] as const;
+    const callers = ["api", "host-cli"] as const;
     const tokens = callers.map((caller) =>
       readFileSync(join(secretDir, `data-manager-${caller}-token`), "utf8"),
     );
@@ -1077,25 +940,20 @@ describe("renderComposeForRepo", () => {
       expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
       expect(yaml).not.toContain(token);
     }
-    expect(new Set(tokens).size).toBe(3);
+    expect(new Set(tokens).size).toBe(2);
     for (const caller of callers)
       expect(mounts("data-manager")).toContain(`data-manager-${caller}-token`);
     expect(mounts("api")).toContain("data-manager-api-token");
     expect(mounts("api")).not.toMatch(/data-manager-(ops-agent|host-cli)-token/);
-    expect(mounts("ops-agent")).toContain("data-manager-ops-agent-token");
-    expect(mounts("ops-agent")).not.toMatch(/data-manager-(api|host-cli)-token/);
     expect(rendered.services.api?.environment?.DATA_MANAGER_TOKEN_FILE).toBe(
       "/run/secrets/data-manager-api-token",
-    );
-    expect(rendered.services["ops-agent"]?.environment?.DATA_MANAGER_TOKEN_FILE).toBe(
-      "/run/secrets/data-manager-ops-agent-token",
     );
     expect(yaml).not.toContain("DATA_MANAGER_AUTH_TOKEN");
 
     await renderComposeForRepo({
       rootDir: tmp,
       domain: "example.com",
-      services: ["postgis,api,data-manager,ops-agent"],
+      services: ["postgis,api,data-manager"],
     });
     expect(
       callers.map((caller) =>
@@ -1128,19 +986,6 @@ describe("renderComposeForRepo", () => {
     await expect(
       renderComposeForRepo({ rootDir: tmp, domain: "example.com", services: ["alpha"] }),
     ).rejects.toThrow("database passwords must be distinct");
-  });
-
-  it("rejects pre-existing identical ops-agent role tokens", async () => {
-    writeManifest("alpha", { ...baseManifest, id: "alpha" });
-    const secretDir = join(tmp, "infra", "docker", "secrets");
-    mkdirSync(secretDir, { recursive: true, mode: 0o700 });
-    const token = Buffer.alloc(32, 21).toString("base64url");
-    writeFileSync(join(secretDir, "ops-agent-api-token"), token, { mode: 0o444 });
-    writeFileSync(join(secretDir, "ops-agent-data-manager-token"), token, { mode: 0o444 });
-
-    await expect(
-      renderComposeForRepo({ rootDir: tmp, domain: "example.com", services: ["alpha"] }),
-    ).rejects.toThrow("must be distinct");
   });
 });
 

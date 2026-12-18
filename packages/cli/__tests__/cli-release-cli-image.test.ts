@@ -15,12 +15,12 @@ vi.mock("../src/lib/launcher-reexec", async (original) => ({
   pullReleaseImage: vi.fn(async () => undefined),
 }));
 
-const OPS_AGENT = `ghcr.io/openmapx/ops-agent@sha256:${"b".repeat(64)}`;
+const CLI_IMAGE = `ghcr.io/openmapx/cli@sha256:${"b".repeat(64)}`;
 const CANONICAL = `sha256:${"c".repeat(64)}`;
 
-function resolvesTo(opsAgent: string) {
+function resolvesTo(cli: string) {
   vi.mocked(resolveConfiguredRelease).mockResolvedValue({
-    manifest: { images: { "ops-agent": opsAgent } },
+    manifest: { images: { cli: cli } },
     manifestDigest: CANONICAL,
     ociDigest: `sha256:${"a".repeat(64)}`,
   } as unknown as services.ResolvedReleaseManifest);
@@ -59,30 +59,30 @@ async function output(args: string[]): Promise<string> {
 
 describe("release cli-image", () => {
   // Frozen once released: a change here is a launcher interface change.
-  it("prints the verified ops-agent image and the canonical manifest digest", async () => {
-    resolvesTo(OPS_AGENT);
-    expect(await output(["release", "cli-image", "v1.0.0"])).toBe(`${OPS_AGENT} ${CANONICAL}\n`);
+  it("prints the verified CLI image and the canonical manifest digest", async () => {
+    resolvesTo(CLI_IMAGE);
+    expect(await output(["release", "cli-image", "v1.0.0"])).toBe(`${CLI_IMAGE} ${CANONICAL}\n`);
     expect(resolveConfiguredRelease).toHaveBeenCalledWith("v1.0.0");
-    expect(pullReleaseImage).toHaveBeenCalledWith(OPS_AGENT);
+    expect(pullReleaseImage).toHaveBeenCalledWith(CLI_IMAGE);
     expect(process.exitCode).toBeUndefined();
   });
 
   it("writes its progress to stderr only", async () => {
-    resolvesTo(OPS_AGENT);
+    resolvesTo(CLI_IMAGE);
     await output(["release", "cli-image", "v1.0.0"]);
     expect(stdout.split("\n").filter(Boolean)).toHaveLength(1);
     expect(stderr).toContain("v1.0.0");
   });
 
-  it("refuses a release whose ops-agent image is not named by its digest, pulling nothing", async () => {
-    resolvesTo("ghcr.io/openmapx/ops-agent:v1.0.0");
+  it("refuses a release whose CLI image is not named by its digest, pulling nothing", async () => {
+    resolvesTo("ghcr.io/openmapx/cli:v1.0.0");
     expect(await output(["release", "cli-image", "v1.0.0"])).toBe("");
     expect(pullReleaseImage).not.toHaveBeenCalled();
     expect(process.exitCode).toBe(1);
   });
 
   it("prints nothing on stdout when the pull fails", async () => {
-    resolvesTo(OPS_AGENT);
+    resolvesTo(CLI_IMAGE);
     vi.mocked(pullReleaseImage).mockRejectedValueOnce(new Error("docker pull failed"));
     expect(await output(["release", "cli-image", "v1.0.0"])).toBe("");
     expect(stderr).toContain("docker pull failed");
@@ -133,10 +133,10 @@ describe("the CLI entry under a launcher", () => {
   });
 
   it("still installs its own launcher under an unsupported launcher version", async () => {
-    const result = await runCli(["launcher", "print", "--image", OPS_AGENT], {
+    const result = await runCli(["launcher", "print", "--image", CLI_IMAGE], {
       OPENMAPX_LAUNCHER_VERSION: "2",
     });
     expect(result.code).toBe(0);
-    expect(result.stdout).toContain(`BOOTSTRAP_IMAGE='${OPS_AGENT}'`);
+    expect(result.stdout).toContain(`BOOTSTRAP_IMAGE='${CLI_IMAGE}'`);
   });
 });

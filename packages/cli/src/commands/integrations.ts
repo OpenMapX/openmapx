@@ -19,7 +19,6 @@ import {
 } from "@openmapx/integration-framework/installer";
 import type { Command } from "commander";
 import kleur from "kleur";
-import { refuseInAgent } from "../lib/host-only";
 import { log, table } from "../lib/output";
 import { repoPaths, resolveInvocationPath } from "../lib/paths";
 import { sha256File } from "../lib/sha256-file";
@@ -173,7 +172,6 @@ export function registerIntegrationsCommands(program: Command): void {
     .option("--sha256 <hash>", "Expected sha256 for an artifact install")
     .action(
       async (source: string, options: { ref?: string; artifact?: boolean; sha256?: string }) => {
-        refuseInAgent("integrations install");
         log.warn(
           "Install only code you trust. Backend code runs with full access to the API, database, credentials and user data. Browser code has access to each visitor’s session and data. A SHA-256 digest only verifies that the bytes match.",
         );
@@ -192,7 +190,6 @@ export function registerIntegrationsCommands(program: Command): void {
     .command("remove <id>")
     .description("Remove a standalone community integration")
     .action(async (id: string) => {
-      refuseInAgent("integrations remove");
       try {
         await removeStandaloneIntegration(id);
       } catch {

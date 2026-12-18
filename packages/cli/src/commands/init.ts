@@ -42,17 +42,16 @@ function replaceLine(text: string, from: string, to: string): string {
   return lines.join("\n");
 }
 
-/** `.env` of a new instance: the example with the instance directory, its owner and the Docker socket's group. */
+/** `.env` of a new instance: the example with the instance directory and its owner. */
 export function instanceEnvironment(
   example: string,
   instance: string,
   owner: { uid: number; gid: number },
-  dockerGid: number,
 ): string {
   let text = replaceLine(example, "OPENMAPX_HOST_DIR=", `OPENMAPX_HOST_DIR=${instance}`);
   text = replaceLine(text, "# UID=", `UID=${owner.uid}`);
   text = replaceLine(text, "# GID=", `GID=${owner.gid}`);
-  return replaceLine(text, "DOCKER_GID=999", `DOCKER_GID=${dockerGid}`);
+  return text;
 }
 
 /**
@@ -105,22 +104,12 @@ export interface InitOptions {
   env: boolean;
   /** The owner of the instance directory, the deployment's user. */
   owner?: (infraDir: string) => { uid: number; gid: number };
-  /** The group id of the Docker socket the launcher mounts; throws when it cannot be read. */
-  dockerGid?: () => number;
-}
-
-const DOCKER_SOCKET = "/var/run/docker.sock";
-
-function socketGroup(): number {
-  return statSync(DOCKER_SOCKET).gid;
 }
 
 /**
  * Creates the layout of an instance in the existing directory `instance` and,
  * with `env`, its `.env`. Refuses a path `.env` cannot hold, an existing
- * `.env`, a directory root owns, a run as another user than its owner and,
- * for `.env`, a Docker socket whose group cannot be read, before writing
- * anything. Renders nothing.
+ * `.env`, a directory root owns, a run as another user than its owner before writing anything. Renders nothing.
  */
 export function initInstance(instance: string, options: InitOptions): { envFile: string | null } {
   if (!existsSync(instance) || !statSync(instance).isDirectory())
@@ -150,15 +139,7 @@ export function initInstance(instance: string, options: InitOptions): { envFile:
     );
   let example: string | null = null;
   if (options.env) {
-    let dockerGid: number;
-    try {
-      dockerGid = (options.dockerGid ?? socketGroup)();
-    } catch (error) {
-      throw new Error(
-        `The group of the Docker socket ${DOCKER_SOCKET} cannot be read (${(error as Error).message}), so infra/docker/.env would lack DOCKER_GID. Run openmapx init where Docker runs, or create infra/docker/.env by hand from .env.example with DOCKER_GID set to the socket's group (Linux: stat -c %g ${DOCKER_SOCKET}, macOS: stat -f %g ${DOCKER_SOCKET}) and run openmapx init ${instance} --no-env.`,
-      );
-    }
-    example = instanceEnvironment(embeddedEnvironmentExample(), instance, owner, dockerGid);
+    example = instanceEnvironment(embeddedEnvironmentExample(), instance, owner);
   }
 
   for (const [name, mode] of LAYOUT) {
@@ -190,10 +171,7 @@ function lstatExists(path: string): boolean {
   }
 }
 
-export function registerInitCommand(
-  program: Command,
-  defaults: Pick<InitOptions, "dockerGid"> = {},
-): void {
+export function registerInitCommand(program: Command): void {
   program
     .command("init <dir>")
     .description("Create an instance directory: the layout below infra/docker and its .env")
@@ -201,11 +179,11 @@ export function registerInitCommand(
     .action((dir: string, options: { env: boolean }) => {
       try {
         const instance = initDirectory(dir);
-        const { envFile } = initInstance(instance, { ...defaults, env: options.env });
+        const { envFile } = initInstance(instance, { env: options.env });
         log.ok(`Created the instance layout in ${join(instance, "infra", "docker")}`);
         if (envFile !== null)
           log.dim(
-            `Fill in POSTGRES_PASSWORD and BETTER_AUTH_SECRET in ${envFile} and check DOCKER_GID before the first render.`,
+            `Fill in POSTGRES_PASSWORD and BETTER_AUTH_SECRET in ${envFile} before the first render.`,
           );
       } catch (error) {
         log.err((error as Error).message);

@@ -4,12 +4,7 @@ import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { selectFilePartition } from "./database-test-shards.mjs";
 
-export const deploymentFiles = [
-  "apps/ops-agent",
-  "packages/core",
-  "services/data-manager",
-  "scripts/ops-agent-deployment-user.test.ts",
-];
+export const deploymentFiles = ["packages/core", "services/data-manager"];
 if (import.meta.main) {
   try {
     if (!/^[12]\/2$/.test(process.argv[2] ?? "") || process.argv.length !== 3)

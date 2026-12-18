@@ -31,7 +31,7 @@ vi.mock("@openmapx/core/storage", async (original) => ({
 }));
 
 let root: string;
-const REF = `ghcr.io/openmapx/ops-agent@sha256:${"a".repeat(64)}`;
+const REF = `ghcr.io/openmapx/cli@sha256:${"a".repeat(64)}`;
 const signal = new AbortController().signal;
 
 /** Every `docker` invocation the fixture saw. */

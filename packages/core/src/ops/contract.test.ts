@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import type z from "zod/v4";
 import { AGE_RECIPIENT_MAX_LENGTH, MAX_BACKUP_RECIPIENTS } from "../services/backup-recipients";
 import { dataInspectionResultSchema } from "../services/data-manager/contracts/inventory";
@@ -10,59 +10,25 @@ import {
   BACKUP_STORE_MAX_ENTRIES,
 } from "./backup-prune";
 import {
-  authorizeOpsOperation,
-  authorizeOpsResources,
   backupExportManifestSchema,
   DIAGNOSTIC_CHECK_ID_PATTERN,
   diagnosticCheckDocumentSchema,
   MAX_PROTOCOL_NUMBER_LENGTH,
   OPS_BACKUP_LIST_ENVELOPE_RESERVE_BYTES,
-  OPS_ENVELOPE_SCHEMAS,
   OPS_KIND_POLICIES,
   OPS_MAX_BACKUP_ID_LENGTH,
   OPS_MAX_BACKUP_INVENTORY_ENTRIES,
   OPS_OPERATION_KINDS,
-  OPS_RECEIVED_ENVELOPE_SCHEMAS,
   OPS_RECEIVED_RESULT_SCHEMAS,
-  OPS_RECEIVED_STATUS_SCHEMAS,
   OPS_RESULT_SCHEMAS,
-  OPS_STATUS_SCHEMAS,
-  OpsContractError,
   type OpsOperation,
-  type OpsRole,
+  opsOperationSchema,
   parseBoundedOpsResult,
-  parseOpsAdmission,
-  parseOpsEventBatch,
-  parseOpsJobStatus,
-  parseOpsJobStatusForKind,
-  parseOpsRequest,
   parseOpsResult,
   parseReceivedOpsResult,
-  redactedOpsError,
 } from "./contract";
-import { controlTerminalReceiptDigest } from "./control-terminal-receipt";
-import { opsExecutionBudget } from "./execution-identity";
-import {
-  opsFailureResultSchema,
-  processDiagnosticsSchema,
-  receivedOpsFailureResultSchema,
-  receivedProcessDiagnosticsSchema,
-} from "./job-evidence";
 
 const issuedAt = "2026-08-23T18:00:00.000Z";
-const expiresAt = "2026-08-23T18:00:20.000Z";
-function request(operation: unknown, extra: Record<string, unknown> = {}) {
-  return {
-    version: 1,
-    requestId: "ops1_0123456789abcdef",
-    operationKey: "opk1_0123456789abcdef",
-    issuedAt,
-    expiresAt,
-    operation,
-    ...extra,
-  };
-}
-
 /** An inventory entry of an instance backup as the agent lists it. */
 function inventoryEntry(backupId: string) {
   const at = "2026-08-23T18:00:00.000Z";
@@ -264,86 +230,6 @@ describe("ops contract", () => {
     ).toThrow();
   });
 
-  it("freezes one strict schema for every inventoried typed effect", () => {
-    expect(Object.keys(samples).sort()).toEqual([...OPS_OPERATION_KINDS].sort());
-    for (const operation of Object.values(samples)) {
-      // Take the role from the policy table rather than re-deriving it from a
-      // kind prefix: a prefix list silently omits every kind added later.
-      const role: OpsRole = OPS_KIND_POLICIES[operation.kind].role;
-      expect(parseOpsRequest(request(operation), { role }).operation).toEqual(operation);
-    }
-  });
-
-  it("rejects unknown fields and every general-runner escape hatch", () => {
-    expect(parseOpsRequest(request(samples["service.logs"]), { role: "api" }).operation).toEqual(
-      samples["service.logs"],
-    );
-    expect(() =>
-      parseOpsRequest(request({ kind: "docker.status" }, { body: "secret" }), {
-        role: "api",
-      }),
-    ).toThrow(OpsContractError);
-    for (const field of [
-      "command",
-      "args",
-      "path",
-      "compose",
-      "yaml",
-      "environment",
-      "containerName",
-    ]) {
-      expect(() =>
-        parseOpsRequest(request({ ...samples["service.logs"], [field]: "x" }), {
-          role: "api",
-        }),
-      ).toThrow(OpsContractError);
-    }
-  });
-
-  it.each([
-    "https://sentinel-user:sentinel-password@example.test/integration.tgz",
-    "https://example.test/integration.tgz?token=sentinel-query",
-    "https://example.test/integration.tgz#sentinel-fragment",
-  ])("rejects unsafe integration artifact locators before agent dispatch: %s", (url) => {
-    const source = { kind: "artifact", url, sha256: "a".repeat(64) };
-    for (const operation of [
-      { kind: "catalogIntegration.inspect", source },
-      { kind: "catalogIntegration.publish", integrationId: "fixture", source },
-    ]) {
-      expect(() => parseOpsRequest(request(operation), { role: "api" })).toThrow(OpsContractError);
-    }
-  });
-
-  it("rejects flag-shaped, path-shaped and malformed service IDs", () => {
-    for (const serviceId of ["--project", "../motis", "MOTIS", "motis/blue"]) {
-      expect(() =>
-        parseOpsRequest(request({ kind: "service.logs", serviceId, tail: 1 }), {
-          role: "api",
-        }),
-      ).toThrow(OpsContractError);
-    }
-  });
-
-  it("bounds log tails and identifier lists", () => {
-    for (const tail of [0, 2001, 1.5, "200"]) {
-      expect(() =>
-        parseOpsRequest(request({ kind: "service.logs", serviceId: "motis", tail }), {
-          role: "api",
-        }),
-      ).toThrow(OpsContractError);
-    }
-    expect(() =>
-      parseOpsRequest(
-        request({
-          kind: "backup.create",
-          backupId: "safe",
-          scope: { serviceIds: Array.from({ length: 65 }, () => "motis") },
-        }),
-        { role: "api" },
-      ),
-    ).toThrow(OpsContractError);
-  });
-
   it("strictly bounds backup identifiers and backup inventory output", () => {
     for (const backupId of [
       "--force",
@@ -351,13 +237,11 @@ describe("ops contract", () => {
       ".hidden",
       "a".repeat(OPS_MAX_BACKUP_ID_LENGTH + 1),
     ]) {
-      expect(() =>
-        parseOpsRequest(request({ kind: "backup.export.open", backupId }), { role: "api" }),
-      ).toThrow(OpsContractError);
+      expect(() => opsOperationSchema.parse({ kind: "backup.export.open", backupId })).toThrow();
     }
     expect(() =>
-      parseOpsRequest(request({ kind: "backup.list", path: "/host/backups" }), { role: "api" }),
-    ).toThrow(OpsContractError);
+      opsOperationSchema.parse({ kind: "backup.list", path: "/host/backups" }),
+    ).toThrow();
 
     const usable = inventoryEntry("nightly-20260823");
     const inventory = {
@@ -467,7 +351,7 @@ describe("ops contract", () => {
 
   it("pages the backup inventory by an optional cursor and limit, strictly", () => {
     const page = (fields: Record<string, unknown>) =>
-      parseOpsRequest(request({ kind: "backup.list", ...fields }), { role: "api" }).operation;
+      opsOperationSchema.parse({ kind: "backup.list", ...fields });
     expect(page({})).toEqual({ kind: "backup.list" });
     expect(page({ cursor: "nightly-1", limit: 1 })).toEqual({
       kind: "backup.list",
@@ -484,7 +368,7 @@ describe("ops contract", () => {
       { limit: 1.5 },
       { offset: 1 },
     ])
-      expect(() => page(invalid)).toThrow(OpsContractError);
+      expect(() => page(invalid)).toThrow();
   });
 
   it("requires the next cursor in a received backup inventory page and drops later keys", () => {
@@ -547,37 +431,6 @@ describe("ops contract", () => {
           release: { release: "v1.0.0", manifestDigest: "b".repeat(64), ociDigest: null },
         }).success,
       ).toBe(true);
-    });
-
-    it("takes a backup name and nothing else", () => {
-      expect(
-        parseOpsRequest(request({ kind: "backup.export.open", backupId: "b1" }), { role: "api" })
-          .operation,
-      ).toEqual({ kind: "backup.export.open", backupId: "b1" });
-      for (const operation of [
-        { kind: "backup.export.open", backupId: "../b1" },
-        { kind: "backup.export.open" },
-        { kind: "backup.export.open", backupId: "b1", recipients: [] },
-      ])
-        expect(() => parseOpsRequest(request(operation), { role: "api" })).toThrow(
-          OpsContractError,
-        );
-      expect(() =>
-        parseOpsRequest(request({ kind: "backup.export.open", backupId: "b1" }), {
-          role: "data-manager",
-        }),
-      ).toThrow(OpsContractError);
-    });
-
-    it("authorizes the export through the backup policy for that backup", async () => {
-      const allowBackup = vi.fn(() => true);
-      await expect(
-        authorizeOpsResources({ kind: "backup.export.open", backupId: "b1" }, { allowBackup }),
-      ).resolves.toBe(true);
-      expect(allowBackup).toHaveBeenCalledWith("backup.export.open", "b1");
-      await expect(
-        authorizeOpsResources({ kind: "backup.export.open", backupId: "b1" }, {}),
-      ).resolves.toBe(false);
     });
 
     it("rejects plaintext and empty recipient lists at both ends of a backup export", () => {
@@ -781,14 +634,6 @@ describe("ops contract", () => {
   });
 
   it("keeps system image inspection kind-only and requires explicit exact states", () => {
-    expect(parseOpsRequest(request({ kind: "system.inspect" }), { role: "api" }).operation).toEqual(
-      { kind: "system.inspect" },
-    );
-    expect(() =>
-      parseOpsRequest(request({ kind: "system.inspect", image: "attacker/image:latest" }), {
-        role: "api",
-      }),
-    ).toThrow();
     const result = {
       dockerReachable: true,
       composeReady: true,
@@ -812,9 +657,10 @@ describe("ops contract", () => {
     expect(parseOpsResult("system.inspect", result)).toEqual(result);
     const complete = {
       ...result,
-      services: ["api", "web", "data-manager", "ops-agent", "transitous-runner"].map(
-        (serviceId) => ({ ...result.services[0], serviceId }),
-      ),
+      services: ["api", "web", "data-manager", "transitous-runner"].map((serviceId) => ({
+        ...result.services[0],
+        serviceId,
+      })),
     };
     expect(parseOpsResult("system.inspect", complete)).toEqual(complete);
     expect(() =>
@@ -856,33 +702,8 @@ describe("ops contract", () => {
       }),
     ).toThrow();
     expect(OPS_KIND_POLICIES["host.storage.inspect"]).toEqual({
-      role: "api",
-      execution: "sync",
       timeoutMs: 15_000,
       maxResultBytes: 16_384,
-      emitsEvents: false,
-    });
-  });
-
-  it("authorizes roles from the operation kind without inspecting operation arguments", () => {
-    expect(authorizeOpsOperation("data-manager", "configuration.sources.inspect")).toBe(false);
-    expect(authorizeOpsOperation("api", "service.logs")).toBe(true);
-    expect(authorizeOpsOperation("api", "postgis.capacity.inspect")).toBe(false);
-    expect(authorizeOpsOperation("data-manager", "postgis.capacity.inspect")).toBe(true);
-    expect(authorizeOpsOperation("data-manager", "service.logs")).toBe(false);
-  });
-
-  it("returns bounded error classes without retaining secret exception text", () => {
-    const envelope = redactedOpsError(
-      "ops1_0123456789abcdef",
-      "runtime",
-      new Error("Bearer super-secret docker stderr"),
-    );
-    expect(envelope).toEqual({
-      version: 1,
-      requestId: "ops1_0123456789abcdef",
-      ok: false,
-      error: { class: "runtime", message: "Operation failed" },
     });
   });
 
@@ -1472,186 +1293,6 @@ describe("ops contract", () => {
   });
 });
 
-it("reads only a current-version admission with its execution identity", () => {
-  const admission = {
-    version: 1,
-    execution: "async",
-    operationId: "job1_0123456789abcdef",
-    operationKey: "opk1_0123456789abcdef",
-    kind: "service.logs.follow",
-    state: "queued",
-    admittedAt: 1,
-    deadlineAt: 2,
-    fingerprint: "a".repeat(64),
-  };
-  expect(parseOpsAdmission(admission)).toEqual(admission);
-  const { version: _version, admittedAt: _admittedAt, ...withoutIdentity } = admission;
-  for (const candidate of [
-    withoutIdentity,
-    { ...admission, version: 2 },
-    { ...admission, deadlineAt: 1 },
-    { ...admission, execution: "sync" },
-  ])
-    expect(() => parseOpsAdmission(candidate)).toThrow();
-});
-
-describe("reading what an agent of a later release sends", () => {
-  const LATER = "addedByALaterRelease";
-  type Def = Record<string, unknown> & { type: string };
-  const isSchema = (value: unknown): value is { _zod: { def: Def } } =>
-    typeof value === "object" && value !== null && "_zod" in value;
-  // Every object below a schema, at any depth and through any node type, that
-  // refuses keys it does not declare. The walk is generic on purpose: a node
-  // type the reading derivation does not know still has its children visited.
-  function strictObjects(root: unknown): number {
-    const seen = new Set<unknown>();
-    let count = 0;
-    const visit = (value: unknown): void => {
-      if (Array.isArray(value)) {
-        for (const item of value) visit(item);
-        return;
-      }
-      if (!isSchema(value) || seen.has(value)) return;
-      seen.add(value);
-      const def = value._zod.def;
-      if (def.type === "object") {
-        const catchall = def.catchall;
-        if (isSchema(catchall) && catchall._zod.def.type === "never") count += 1;
-        for (const field of Object.values(def.shape as Record<string, unknown>)) visit(field);
-      }
-      if (def.type === "lazy") visit((def.getter as () => unknown)());
-      for (const [key, child] of Object.entries(def)) {
-        if (key === "checks" || key === "shape" || key === "getter") continue;
-        visit(child);
-      }
-    };
-    visit(root);
-    return count;
-  }
-  const received = {
-    ...OPS_RECEIVED_RESULT_SCHEMAS,
-    ...OPS_RECEIVED_STATUS_SCHEMAS,
-    ...OPS_RECEIVED_ENVELOPE_SCHEMAS,
-    failureResult: receivedOpsFailureResultSchema,
-    diagnostics: receivedProcessDiagnosticsSchema,
-  };
-  const strict = {
-    ...OPS_RESULT_SCHEMAS,
-    ...OPS_STATUS_SCHEMAS,
-    ...OPS_ENVELOPE_SCHEMAS,
-    failureResult: opsFailureResultSchema,
-    diagnostics: processDiagnosticsSchema,
-  };
-
-  it("leaves no object that refuses an unknown key in any schema a caller reads with", () => {
-    for (const [name, schema] of Object.entries(received)) {
-      expect(strictObjects(schema), name).toBe(0);
-    }
-    // The walk does find them where they are kept: the agent's own checks.
-    for (const [name, schema] of Object.entries(strict)) {
-      expect(strictObjects(schema), name).toBeGreaterThan(0);
-    }
-  });
-
-  const failed = {
-    version: 1,
-    admittedAt: 1,
-    deadlineAt: 2,
-    fingerprint: "f".repeat(64),
-    operationId: `job1_${"a".repeat(16)}`,
-    operationKey: `opk1_${"b".repeat(16)}`,
-    kind: "service.logs.follow",
-    resourceId: "redis",
-    state: "failed",
-    submittedAt: "2026-08-23T18:00:00.000Z",
-    updatedAt: "2026-08-23T18:00:01.000Z",
-    errorClass: "runtime",
-    diagnostics: { tail: [{ stream: "stderr", message: "pull failed" }], truncated: false },
-    failureResult: {
-      diagnostics: { tail: [{ stream: "stdout", message: "layer" }], truncated: true },
-    },
-  };
-  const withLaterKeys = {
-    ...failed,
-    [LATER]: { progress: 0.5 },
-    diagnostics: {
-      ...failed.diagnostics,
-      tail: [{ ...failed.diagnostics.tail[0], [LATER]: 1 }],
-      [LATER]: true,
-    },
-    failureResult: {
-      [LATER]: "x",
-      diagnostics: {
-        ...failed.failureResult.diagnostics,
-        tail: [{ ...failed.failureResult.diagnostics.tail[0], [LATER]: [1] }],
-        [LATER]: null,
-      },
-    },
-  };
-
-  it("reads a status with later keys in the envelope, its diagnostics and its failure result as the status without them", () => {
-    expect(parseOpsJobStatus(withLaterKeys)).toEqual(parseOpsJobStatus(failed));
-    expect(parseOpsJobStatusForKind("service.logs.follow", withLaterKeys)).toEqual(
-      parseOpsJobStatus(failed),
-    );
-    expect(controlTerminalReceiptDigest(parseOpsJobStatus(withLaterKeys) as never)).toBe(
-      controlTerminalReceiptDigest(parseOpsJobStatus(failed) as never),
-    );
-  });
-
-  it("still refuses a status of another protocol version or with a known key out of range", () => {
-    expect(() => parseOpsJobStatus({ ...withLaterKeys, version: 2 })).toThrow();
-    expect(() => parseOpsJobStatus({ ...withLaterKeys, state: "exploded" })).toThrow();
-    expect(() =>
-      parseOpsJobStatus({
-        ...withLaterKeys,
-        failureResult: { diagnostics: { tail: [], truncated: "yes" } },
-      }),
-    ).toThrow();
-    expect(() => parseOpsJobStatus({ ...withLaterKeys, state: "running" })).toThrow(
-      "Invalid failure evidence",
-    );
-  });
-
-  it("reads an event page with later keys in the page and in an event", () => {
-    const page = {
-      version: 1,
-      operationId: failed.operationId,
-      nextCursor: 2,
-      terminal: true,
-      truncated: false,
-      events: [
-        { cursor: 1, type: "state", state: "running" },
-        { cursor: 2, type: "log", stream: "stdout", message: "done" },
-      ],
-    };
-    const later = {
-      ...page,
-      [LATER]: 1,
-      events: page.events.map((event) => ({ ...event, [LATER]: { any: true } })),
-    };
-    expect(parseOpsEventBatch(later, { operationId: failed.operationId })).toEqual(page);
-    expect(() =>
-      parseOpsEventBatch({ ...later, events: [{ cursor: 1, type: "progress", [LATER]: 1 }] }),
-    ).toThrow();
-  });
-
-  it("reads an admission with a later key as the admission without it", () => {
-    const admission = {
-      version: 1,
-      execution: "async",
-      operationId: failed.operationId,
-      operationKey: failed.operationKey,
-      kind: "service.logs.follow",
-      state: "queued",
-      admittedAt: 1,
-      deadlineAt: 2,
-      fingerprint: "a".repeat(64),
-    };
-    expect(parseOpsAdmission({ ...admission, [LATER]: { parent: {} } })).toEqual(admission);
-  });
-});
-
 it("bounds every protocol number an agent reports by the length of the longest valid one", () => {
   expect(MAX_PROTOCOL_NUMBER_LENGTH).toBe(33);
   const longest = `${Number.MAX_SAFE_INTEGER}.${Number.MAX_SAFE_INTEGER}`;
@@ -1663,21 +1304,6 @@ it("bounds every protocol number an agent reports by the length of the longest v
   });
   expect(() => parseOpsResult("release.inspect", release(longest))).not.toThrow();
   expect(() => parseOpsResult("release.inspect", release(`${longest}0`))).toThrow();
-});
-
-it("refuses a request body of another protocol version", () => {
-  expect(() =>
-    parseOpsRequest(request({ kind: "docker.status" }, { version: 2 }), { role: "api" }),
-  ).toThrow(OpsContractError);
-});
-
-it("gives the host's backup create twelve hours without making it an agent operation", () => {
-  expect(opsExecutionBudget("backup.create").processMs).toBe(12 * 3600_000);
-  expect(() =>
-    parseOpsRequest(request({ kind: "backup.create", backupId: "pre-update-1" }), {
-      role: "api",
-    }),
-  ).toThrow(OpsContractError);
 });
 
 describe("backup inventory result budget", () => {

@@ -4,8 +4,7 @@
  * generation, migrate, replace the affected services and soak them. Success
  * is `committed`. A failure ends by the fingerprint: `contained` restores,
  * `rolled_back` restores and recreates the replaced services from the
- * original generation, `partial` keeps the committed generation (and brings
- * back a working agent), `unknown` does nothing more. A restore that finds
+ * original generation, `partial` keeps the committed generation, `unknown` does nothing more. A restore that finds
  * another generation current ends `unknown`, and so does an apply that finds
  * this update's own commit current.
  *
@@ -39,14 +38,12 @@ import {
   readDecidingFingerprint,
   restoreOriginal,
 } from "./outcome";
-import { stackContainers } from "./plan";
+import { retireLegacyAgent, stackContainers } from "./plan";
 import { ProgressWriter } from "./progress";
 import { candidateEngineHolds, helperDocker, renderCandidate } from "./render";
 import {
   affectedServices,
-  agentHealthy,
   observeVerified,
-  recreateAgentFromGeneration,
   replaceServices,
   rollbackServices,
   soakServices,
@@ -54,7 +51,6 @@ import {
 
 const IMAGE_ID = /^sha256:[a-f0-9]{64}$/;
 const API = coreServices.CORE_SERVICE_ID.api;
-const AGENT = coreServices.CORE_SERVICE_ID.opsAgent;
 /** The service phases of a replacement that a rollback undoes. */
 const REPLACEMENT_PHASES = new Set(["recreate_attempted", "verified"]);
 /**
@@ -118,7 +114,7 @@ async function verify(
       throw Error(`Image ${reference} is not on the host`);
     }
     if (!IMAGE_ID.test(id)) throw Error(`Image ${reference} has no readable id`);
-    if (reference === release.images["ops-agent"] && id !== update.to.helperImageId)
+    if (reference === release.images.cli && id !== update.to.helperImageId)
       throw Error(`Image ${reference} is not the helper image the update names`);
   }
   if (coreServices.currentConfigurationGeneration(infraDir) !== update.from.revisionId)
@@ -295,6 +291,19 @@ export async function endAttempt(
     if (outcome !== "contained" || !coreServices.preCommitPhase(run.progress.current))
       final = "unknown";
     text = messageOf(`The services could not be observed: ${messageOf(error)}`);
+  }
+  // Before stopping the old service, leave the update open for finish. A crash
+  // during retirement must not let a resumed soak roll back without that service.
+  if (final === "committed") {
+    try {
+      await retireLegacyAgent(run.infraDir, () => {
+        forward(run);
+        if (run.progress.current.outcome !== "partial") run.progress.record({ outcome: "partial" });
+      });
+    } catch (error) {
+      final = "partial";
+      text = messageOf(`Could not retire the old operations service: ${messageOf(error)}`);
+    }
   }
   run.progress.record({ outcome: final, message: text });
   updateStatus(run, final);
@@ -537,6 +546,8 @@ export async function continueFromVerify(run: AttemptRun): Promise<ReleaseOutcom
   try {
     forward(run);
     engineHolds = await candidateEngineHolds({ rootDir: run.rootDir, update: run.update });
+    // Check ownership before rendering, without disturbing the current release.
+    await stackContainers(run.infraDir);
     forward(run);
   } catch (error) {
     return endAttempt(run, "contained", messageOf(error));
@@ -586,8 +597,7 @@ export function continueRestore(
 
 /**
  * Ends the attempt: a decided outcome stands, a failure is decided by the
- * fingerprint. `contained` and `rolled_back` restore (and roll back), a
- * `partial` that attempted the agent brings back a working one. Services an
+ * fingerprint. A partial update keeps the committed generation. Services an
  * interrupted rollback left behind count as replaced: one it was rolling back
  * or failed to roll back is rolled back again.
  */
@@ -693,22 +703,6 @@ async function conclude(
         messageOf(
           `${message ?? "The update failed"}; the API could not be started again: ${messageOf(error)}`,
         ),
-      );
-    }
-  }
-  if (outcome === "partial" && touched.includes(AGENT) && !(await agentHealthy())) {
-    try {
-      await recreateAgentFromGeneration({
-        infraDir,
-        revisionId: update.from.revisionId,
-        lease,
-        clock,
-      });
-    } catch (error) {
-      return endAttempt(
-        run,
-        "unknown",
-        messageOf(`${message}; the agent could not be recreated: ${messageOf(error)}`),
       );
     }
   }

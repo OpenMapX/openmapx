@@ -85,6 +85,6 @@ infra/docker/control-private/
 .env*
 **/.env*
 !.env.example
-# The ops-agent bundle embeds it for openmapx init; it holds no values.
+# The CLI bundle embeds it for openmapx init; it holds no values.
 !infra/docker/.env.example
 **/.generated-secrets/

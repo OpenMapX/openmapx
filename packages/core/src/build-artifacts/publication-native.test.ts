@@ -23,7 +23,7 @@ it.each(["old-directory", "build-record"])(
     const root = mkdtempSync(join(tmpdir(), "omx-publication-native-"));
     cleanup.push(() => rmSync(root, { recursive: true, force: true }));
     const require = createRequire(
-        join(import.meta.dirname, "../../../../apps/ops-agent/package.json"),
+        join(import.meta.dirname, "../../../../packages/cli/package.json"),
       ),
       loader = require.resolve("tsx/esm"),
       child = spawn(

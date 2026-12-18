@@ -831,7 +831,7 @@ describe("OSM query settings", () => {
 
   it("reorders live engines when the primary changes", async () => {
     const { initServiceRegistry } = await import("../../services/service-registry");
-    vi.stubEnv("OPS_AGENT_URL", "");
+    vi.stubEnv("OPENMAPX_APPLIED_SERVICES", undefined);
     vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "overpass,regol-server");
     await initServiceRegistry();
     expect(getOsmQueryEngineState().engines[0]?.serviceId).toBe("regol-server");
@@ -846,7 +846,7 @@ describe("OSM query settings", () => {
   it("preserves the save and suspends dispatch across applies until a successful reload", async () => {
     const { loadOsmQuerySettings } = await import("../../services/osm-query-engine-state");
     const registry = await import("../../services/service-registry");
-    vi.stubEnv("OPS_AGENT_URL", "");
+    vi.stubEnv("OPENMAPX_APPLIED_SERVICES", undefined);
     vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "overpass");
     selectResolveWith = [{ key, value: true }];
     await loadOsmQuerySettings();

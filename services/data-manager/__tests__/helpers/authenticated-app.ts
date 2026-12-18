@@ -5,7 +5,6 @@ import type { DataManagerPrincipal } from "../../src/principals.js";
 /** Synthetic, distinct caller tokens for a test application. */
 export const TEST_CALLER_TOKENS: Readonly<Record<DataManagerPrincipal, string>> = {
   api: "synthetic-api-token-0123456789abcdef",
-  "ops-agent": "synthetic-agent-token-0123456789abcdef",
   "host-cli": "synthetic-cli-token-0123456789abcdef",
 };
 

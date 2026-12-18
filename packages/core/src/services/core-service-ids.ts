@@ -10,7 +10,6 @@ export const CORE_SERVICE_ID = {
   api: "api",
   web: "web",
   dataManager: "data-manager",
-  opsAgent: "ops-agent",
   transitousRunner: "transitous-runner",
   traefik: "traefik",
   postgis: "postgis",
@@ -44,38 +43,25 @@ export function serviceContainerName(serviceId: string): string {
   return serviceNetworkAlias(serviceId);
 }
 
-const { api, web, dataManager, opsAgent, transitousRunner, traefik, postgis, redis, wellKnown } =
+const { api, web, dataManager, transitousRunner, traefik, postgis, redis, wellKnown } =
   CORE_SERVICE_ID;
 
 /** Runtime services whose images a generation pins as one release. */
-export const RELEASE_PINNED_SERVICE_IDS = [
-  api,
-  web,
-  dataManager,
-  opsAgent,
-  transitousRunner,
-] as const;
+export const RELEASE_PINNED_SERVICE_IDS = [api, web, dataManager, transitousRunner] as const;
 export type ReleasePinnedServiceId = (typeof RELEASE_PINNED_SERVICE_IDS)[number];
 
 /**
  * The services a configuration change replaces through the self-update
  * handoff rather than an ordinary recreate, in the order a self-update
- * replaces them: the database before its clients, the operations agent last.
+ * replaces them: the database before its clients.
  */
-export const PROTECTED_CONFIGURATION_SERVICE_IDS = [
-  postgis,
-  redis,
-  web,
-  api,
-  traefik,
-  opsAgent,
-] as const;
+export const PROTECTED_CONFIGURATION_SERVICE_IDS = [postgis, redis, web, api, traefik] as const;
 
 /**
  * The control plane: services ordinary service actions and runtime recovery
  * never manage, because they run the management itself.
  */
-export const CONTROL_PLANE_SERVICE_IDS = [opsAgent, api, traefik] as const;
+export const CONTROL_PLANE_SERVICE_IDS = [api, traefik] as const;
 
 /**
  * Services that are stopped between uses as a matter of course, with no admin

@@ -20,7 +20,6 @@ import { appendControlAudit } from "./control-audit";
 import { cliProcessOptions } from "./execution-deadline";
 import { dockerHostPathProbe } from "./extension-resources";
 import { assertDormantRecipient, DormantSecretError } from "./extension-values";
-import { hostOnlyRefusal } from "./host-only";
 import {
   installedCommandContainer,
   withInstalledCommandSignals,
@@ -72,8 +71,6 @@ async function installedApi(infraDir: string): Promise<string> {
 }
 
 export async function sendHostExtension(request: HostExtensionRequest) {
-  const refusal = hostOnlyRefusal(`ext ${request.action}`);
-  if (refusal) throw new HostExtensionError(refusal);
   const parsed = hostExtensionRequestSchema.safeParse(request);
   if (!parsed.success) throw new HostExtensionError(REFUSALS.invalid);
   const input = JSON.stringify(parsed.data);
@@ -170,10 +167,14 @@ export async function sendHostExtension(request: HostExtensionRequest) {
   } catch {
     recordFailure();
     // The request may already have committed. Never retry a lost response.
-    throw new HostExtensionError(readOnly ? REFUSALS.unavailable : UNKNOWN);
+    throw new HostExtensionError(
+      readOnly ? `No valid reply from the installed API for ${action}. Check the API.` : UNKNOWN,
+    );
   }
   if (response.outcome === "refused") {
     recordFailure(response.reason);
+    if (response.reason === "unavailable")
+      throw new HostExtensionError(`The installed API could not verify ${action}. Check the API.`);
     if (readOnly && response.reason === "review")
       throw new HostExtensionError(
         "The host refused this extension. Check its source and compatibility.",
@@ -426,7 +427,9 @@ export async function reviewHostExtension(target: AdminExtensionPreviewRequest) 
   } catch (error) {
     if (error instanceof HostExtensionError) throw error;
     if (error instanceof DormantSecretError) throw new HostExtensionError(error.message);
-    throw new HostExtensionError(REFUSALS.unavailable);
+    throw new HostExtensionError(
+      "The host could not inspect the extension for review. Check access to its repositories and archives.",
+    );
   }
 }
 /** A restored instance can take time to start. Only wait before delivery,

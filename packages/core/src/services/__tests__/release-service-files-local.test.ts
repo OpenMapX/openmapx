@@ -22,7 +22,7 @@ import {
 import { SERVICE_FILES_BUILT_INTO_IMAGE } from "../service-file-report";
 import type { LoadedService, ServiceManifest } from "../types";
 
-// As the ops-agent's runtime bundle runs: its release's files embedded.
+// As the CLI's runtime bundle runs: its release's files embedded.
 vi.mock("../embedded-service-files", () => import("../embedded-service-files.bundle"));
 vi.mock("../embedded-built-in-services", () => import("../embedded-built-in-services.bundle"));
 

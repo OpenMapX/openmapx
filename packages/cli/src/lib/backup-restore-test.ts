@@ -1,8 +1,7 @@
 /**
  * The restore test: loads a backup's platform database dump into a throwaway
  * PostgreSQL container and records whether it loads, without touching the
- * instance. The host CLI runs it in its own process and the operations agent
- * through its fixed CLI, so both take the same lock and record the same way.
+ * instance.
  */
 import { createHash, randomBytes } from "node:crypto";
 import {

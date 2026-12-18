@@ -2,36 +2,32 @@ import { chmodSync, lstatSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { atomicWrite } from "../release-files";
 
-/** Replaces one of the agent's state files atomically, creating its directory (0700) first. */
+/** Replaces a host state file atomically, creating its directory (0700) first. */
 export function writeAgentStateFile(infraDir: string, name: string, contents: string): void {
   const directory = join(infraDir, "state", "ops-agent");
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   atomicWrite(join(directory, name), contents);
 }
 
-/** The agent's job journal file in its state directory. */
+/** Retained job journal, read for recovery. */
 export const OPS_JOB_JOURNAL_FILE = "jobs.json";
 /** The format version of the journal file's envelope. */
 export const OPS_JOB_JOURNAL_VERSION = 1;
 
 /**
- * Where the operations agent keeps its own state: the job journal and the
- * configuration candidates the API hands it.
- *
- * It lives in `infra/docker/state/ops-agent`, beside `infra/docker/data`
- * rather than inside it: data-manager mounts the whole data directory
- * read-write as the same uid, so nothing there can be the agent's.
+ * Keep installed records in their original directory. It must remain outside
+ * data/, which Data Manager mounts read-write as the same uid.
  */
 export interface AgentStatePaths {
   directory: string;
   journal: string;
-  /** Prepared configuration candidates, written only by the agent. */
+  /** Prepared configuration candidates, retained for recovery. */
   configurationCandidates: string;
   /** Host extension decisions, mounted read-only by the API. */
   extensions: string;
-  /** The community service repositories the agent installed. */
+  /** The community service repositories installed on the host. */
   community: string;
-  /** The integrations the agent installed; the API mounts it read-only. */
+  /** The integrations installed on the host; the API mounts it read-only. */
   customIntegrations: string;
   /** Traefik's dynamic configuration, which Traefik mounts read-only and watches. */
   traefikDynamic: string;
@@ -63,11 +59,7 @@ function entryKind(path: string): "missing" | "directory" | "other" {
   }
 }
 
-/**
- * Prepares the agent's state directory and Traefik's dynamic configuration.
- * Run under the writer lock by every configuration generation commit, and by
- * the agent at startup.
- */
+/** Prepare the protected state and Traefik routes under the configuration writer lock. */
 export function prepareAgentStateDirectories(infraDir: string): void {
   mkdirSync(agentStatePaths(infraDir).directory, { recursive: true, mode: 0o700 });
   ensureTraefikDynamicDirectory(infraDir);
@@ -76,7 +68,7 @@ export function prepareAgentStateDirectories(infraDir: string): void {
 /**
  * Traefik's dynamic directory, which Traefik mounts read-only: in place,
  * owner-only, before a generation mounts it, so Docker never creates it as
- * root. Refuses one that is a link or not the agent's own.
+ * root. Refuses one that is a link or not the instance owner's own.
  */
 export function ensureTraefikDynamicDirectory(infraDir: string): string {
   const paths = agentStatePaths(infraDir);
@@ -87,7 +79,7 @@ export function ensureTraefikDynamicDirectory(infraDir: string): string {
     const stats = lstatSync(directory);
     if (!stats.isDirectory() || stats.uid !== process.geteuid?.()) {
       throw new Error(
-        `Traefik's dynamic directory at ${directory} is not the agent's own directory`,
+        `Traefik's dynamic directory at ${directory} is not the instance owner's own directory`,
       );
     }
     chmodSync(directory, 0o700);

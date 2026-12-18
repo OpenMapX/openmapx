@@ -7,7 +7,7 @@ description: Choose services, apply configuration changes, check containers and 
 
 A **service** runs a container, such as a local router. An **integration** makes that service available to the map. To change where a route or search goes, check the [provider settings](../administration/integrations-administration.md) as well as the service.
 
-Open **Admin → System → Services** on a self-hosted instance. Search by name, ID or capability and inspect **Overview** for health, memory use, data mounts and exposed ports. The panel needs the operations agent. It shows services and their settings but does not start, stop or reconfigure them. Run those actions with the host CLI in the instance directory, as in the examples below.
+Open **Admin → System → Services** on a self-hosted instance. Search by name, ID or capability and inspect **Overview** for health, memory use, data mounts and exposed ports. The panel reads the [host timer’s status report](../administration/monitoring.md#set-up-the-watchdog-timer). It shows services and their settings but does not start, stop or reconfigure them. Run those actions with the host CLI in the instance directory, as in the examples below.
 
 ## Service selection
 

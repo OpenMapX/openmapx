@@ -4,7 +4,6 @@ import { provisionControlDirectories } from "@openmapx/core/build-artifacts";
 import { initializeErasureJournal } from "@openmapx/core/erasure-journal";
 import { services as coreServices } from "@openmapx/core/server";
 import { type Command, Option } from "commander";
-import { runsInAgent } from "../lib/agent-integrations";
 import { containerBindMounts } from "../lib/container-mounts";
 import { assertCliDeploymentSecrets } from "../lib/deployment-secret-policy";
 import { dockerComposeStream, engineDocker, localImageIds, pulledImageIds } from "../lib/docker";
@@ -12,7 +11,6 @@ import { assertCliExecutionAvailable } from "../lib/execution-deadline";
 import { overlayHostValues } from "../lib/extension-overlay";
 import { applyGeneratedHardlinksBeforeStart } from "../lib/hardlinks";
 import { leasedHostEffect } from "../lib/host-effect";
-import { refuseInAgent } from "../lib/host-only";
 import { ensureComposeImages, pullComposeImages } from "../lib/image-acquisition";
 import { openUpdateRefusal } from "../lib/open-update-guard";
 import { log } from "../lib/output";
@@ -45,6 +43,7 @@ import {
 import { selectedReleaseServiceFiles } from "../lib/release-service-files";
 import { applyServiceSelection } from "../lib/service-selection";
 import { ensureTransitousApiKeysFile } from "../lib/transitous-api-keys";
+import { retireLegacyAgent } from "../release-helper/plan";
 
 const {
   prepareAgentStateDirectories,
@@ -245,12 +244,8 @@ function assertRenderOutsideRestore(infraDir: string, opts: RenderRepoOptions): 
 export async function renderComposeForRepo(opts: RenderRepoOptions): Promise<RenderRepoResult> {
   assertCliExecutionAvailable();
   const paths = repoPaths(opts.rootDir);
-  // The agent fences its own renders; on the host, only finish and revert
-  // commit a generation while an update is open.
-  if (!runsInAgent()) {
-    const refusal = openUpdateRefusal(paths.infraDir, "compose render");
-    if (refusal) throw new Error(refusal);
-  }
+  const refusal = openUpdateRefusal(paths.infraDir, "compose render");
+  if (refusal) throw new Error(refusal);
   assertRenderOutsideRestore(paths.infraDir, opts);
   coreServices.assertDeploymentEnvironmentFile(join(paths.infraDir, ".env"));
   coreServices.releaseSelection();
@@ -279,7 +274,7 @@ export async function renderComposeWithWriter(
       throw Error(
         "The launcher requires a pinned release. Run openmapx compose release before rendering.",
       );
-    if (process.env.OPENMAPX_LAUNCHER_IMAGE !== release.images["ops-agent"]) {
+    if (process.env.OPENMAPX_LAUNCHER_IMAGE !== release.images.cli) {
       if (coreServices.readAppliedRelease(paths.infraDir))
         throw Error(
           "The launcher image differs from the applied release. Retry the original command without --release so the launcher uses the applied pin.",
@@ -297,30 +292,20 @@ export async function renderComposeWithWriter(
       );
     }
   }
-  // The deployment's user, which the generation's containers run as. A host
-  // render takes it from .env or, where it has none, from the checkout's
-  // owner, and writes it there. The operations agent's fixed CLI only reads
-  // .env, and refuses one without it. Either must run as that user.
-  if (runsInAgent()) {
-    coreServices.assertRunningAsDeploymentUser(coreServices.readDeploymentUser(paths.infraDir));
-  } else {
-    const deploymentUser = coreServices.ensureDeploymentUser(paths.infraDir);
-    coreServices.assertRunningAsDeploymentUser(deploymentUser);
-    if (deploymentUser.derived.length > 0) {
-      log.info(
-        `Set the deployment's user in infra/docker/.env from the instance directory's owner: UID=${deploymentUser.uid} GID=${deploymentUser.gid}`,
-      );
-    }
+  const deploymentUser = coreServices.ensureDeploymentUser(paths.infraDir);
+  coreServices.assertRunningAsDeploymentUser(deploymentUser);
+  if (deploymentUser.derived.length > 0) {
+    log.info(
+      `Set the deployment's user in infra/docker/.env from the instance directory's owner: UID=${deploymentUser.uid} GID=${deploymentUser.gid}`,
+    );
   }
-  // The agent's state directories, owner-only, before a generation mounts one.
   prepareAgentStateDirectories(paths.infraDir);
-  // The agent's stores, owner-only, before the generation mounts one into
-  // the API.
+  // Prepare owner-only directories before mounting them read-only into the API.
   coreServices.prepareAgentStores(paths.infraDir);
   await coreServices.migrateBackupChecks(paths.infraDir);
   // Data Manager's catalog pin store, owner-only, before the generation mounts
-  // it. The host's render creates it; the agent neither mounts nor reads it.
-  if (!runsInAgent()) ensurePlatformPrivateDirectory(join(paths.infraDir, "catalog-pins"));
+  // it.
+  ensurePlatformPrivateDirectory(join(paths.infraDir, "catalog-pins"));
   const erasureDirectory = join(paths.infraDir, "data", "erasure");
   ensurePlatformPrivateDirectory(erasureDirectory);
   // Safe mode and the boot marker survive a restart of the API here.
@@ -328,12 +313,6 @@ export async function renderComposeWithWriter(
   ensurePlatformPrivateDirectory(join(paths.infraDir, "backups"));
   const redisPasswordPath = join(paths.infraDir, "secrets", "redis-password");
   const redisAclPath = join(paths.infraDir, "secrets", "redis-acl.conf");
-  const opsAgentApiTokenPath = join(paths.infraDir, "secrets", "ops-agent-api-token");
-  const opsAgentDataManagerTokenPath = join(
-    paths.infraDir,
-    "secrets",
-    "ops-agent-data-manager-token",
-  );
   const offlinePackagePrincipalKeyPath = join(
     paths.infraDir,
     "secrets",
@@ -359,11 +338,6 @@ export async function renderComposeWithWriter(
   );
   initializeErasureJournal(join(erasureDirectory, "journal.jsonl"), erasureJournalKey);
   ensurePlatformSecretFile(transitousRunnerCapabilityPath);
-  const opsAgentApiToken = ensurePlatformSecretFile(opsAgentApiTokenPath);
-  const opsAgentDataManagerToken = ensurePlatformSecretFile(opsAgentDataManagerTokenPath);
-  if (opsAgentApiToken === opsAgentDataManagerToken) {
-    throw new Error("Ops-agent API and data-manager tokens must be distinct");
-  }
   // The API's and data-manager's own database logins. PostGIS creates the
   // roles from these files on every start; the superuser stays with PostGIS.
   const apiDatabasePassword = ensurePlatformSecretFile(
@@ -375,9 +349,7 @@ export async function renderComposeWithWriter(
   if (apiDatabasePassword === dataManagerDatabasePassword) {
     throw new Error("API and data-manager database passwords must be distinct");
   }
-  // Each data-manager caller's own bearer token: the API, the operations agent
-  // (and the CLI it runs), and the CLI on the host.
-  const dataManagerTokens = ["api", "ops-agent", "host-cli"].map((caller) =>
+  const dataManagerTokens = ["api", "host-cli"].map((caller) =>
     ensurePlatformSecretFile(join(paths.infraDir, "secrets", `data-manager-${caller}-token`)),
   );
   if (new Set(dataManagerTokens).size !== dataManagerTokens.length) {
@@ -520,7 +492,7 @@ export async function renderComposeWithWriter(
 export function registerComposeCommands(program: Command): void {
   const compose = program.command("compose").description("Manage docker-compose stack");
 
-  // The host CLI runs this in the selected release's operations-agent image
+  // The host CLI runs this in the selected release's CLI image
   // to read the service files that release ships.
   compose
     .command("release-files", { hidden: true })
@@ -528,9 +500,7 @@ export function registerComposeCommands(program: Command): void {
     .action(() => {
       const files = coreServices.readEmbeddedReleaseServiceFiles();
       if (!files) {
-        log.err(
-          "Only a release's own CLI, in its operations-agent image, embeds its service files.",
-        );
+        log.err("Only a release's own CLI, in its CLI image, embeds its service files.");
         process.exit(1);
       }
       process.stdout.write(coreServices.serializeReleaseServiceFiles(files));
@@ -560,8 +530,6 @@ export function registerComposeCommands(program: Command): void {
     .option("--services <ids>", "Comma/space-separated root service ids for this render")
     .option("--preset <names>", PRESET_HELP)
     .action(async (options: { domain?: string; services?: string; preset?: string }) => {
-      if (options.services !== undefined) refuseInAgent("compose render --services");
-      if (options.preset !== undefined) refuseInAgent("compose render --preset");
       try {
         const services = combineServiceSelection(options.services, options.preset);
         const r = await renderComposeForRepo({ domain: options.domain, services });
@@ -585,7 +553,6 @@ export function registerComposeCommands(program: Command): void {
     .option("--services <ids>", "Comma/space-separated root service ids for this run")
     .option("--preset <names>", PRESET_HELP)
     .action(async (options: { domain?: string; services?: string; preset?: string }) => {
-      refuseInAgent("compose up");
       let enabledServiceIds: string[] = [];
       try {
         const services = combineServiceSelection(options.services, options.preset);
@@ -605,6 +572,8 @@ export function registerComposeCommands(program: Command): void {
         for (const warning of r.selectionWarnings) log.warn(warning);
         for (const warning of r.renderWarnings) log.warn(warning);
         await applyGeneratedHardlinksBeforeStart();
+        if (!release.manifest)
+          await retireLegacyAgent(repoPaths().infraDir, assertCliExecutionAvailable);
       } catch (err) {
         log.err(`Render failed: ${(err as Error).message}`);
         process.exit(1);
@@ -695,7 +664,6 @@ export function registerComposeCommands(program: Command): void {
     .command("pull [ids...]")
     .description("Pull selected images (no args = all services)")
     .action(async (ids: string[]) => {
-      refuseInAgent("compose pull");
       if (ids.length === 0 || touchesReleasePinnedServices(ids)) {
         const release = await releaseForStart();
         if (release.resolved) await renderComposeForRepo({ release: release.manifest });

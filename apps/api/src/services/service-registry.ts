@@ -115,7 +115,8 @@ async function readMountedCommunityServices(
   strict: boolean,
   generation: number,
 ): Promise<CommunityServices | null> {
-  if (process.env.NODE_ENV !== "production" && !process.env.OPS_AGENT_URL?.trim()) return null;
+  if (process.env.NODE_ENV !== "production" && process.env.OPENMAPX_APPLIED_SERVICES === undefined)
+    return null;
   try {
     const snapshot = await readCommunityServices();
     if (generation !== registryGeneration) return null;

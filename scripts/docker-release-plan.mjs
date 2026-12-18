@@ -21,7 +21,7 @@ export const targets = [
   { app: "api", context: ".", dockerfile: "apps/api/Dockerfile" },
   { app: "web", context: ".", dockerfile: "apps/web/Dockerfile" },
   { app: "data-manager", context: ".", dockerfile: "services/data-manager/Dockerfile" },
-  { app: "ops-agent", context: ".", dockerfile: "apps/ops-agent/Dockerfile" },
+  { app: "cli", context: ".", dockerfile: "packages/cli/Dockerfile" },
   { app: "transitous-runner", context: ".", dockerfile: "apps/transitous-runner/Dockerfile" },
 ];
 export const pullRequestTargets = [
@@ -286,7 +286,14 @@ function validatePrevious(previous, imagePrefix) {
     previous.buildMetadata?.version !== 1
   )
     throw new Error("Invalid previous release manifest");
-  for (const { app } of targets) {
+  // Validate both halves of an old release under their original names.
+  // The missing CLI metadata then forces a cold bootstrap of that target.
+  const legacy =
+    previous.images?.cli === undefined &&
+    previous.buildMetadata.images?.cli === undefined &&
+    previous.images?.["ops-agent"] !== undefined;
+  const names = targets.map(({ app }) => (legacy && app === "cli" ? "ops-agent" : app));
+  for (const app of names) {
     const ref = previous.images?.[app];
     const prefix = `${imagePrefix}/${app}@`;
     if (
@@ -296,7 +303,7 @@ function validatePrevious(previous, imagePrefix) {
     )
       throw new Error(`Invalid previous release image: ${app}`);
   }
-  for (const { app } of targets) {
+  for (const app of names) {
     const metadata = previous.buildMetadata.images?.[app];
     if (
       !metadata ||

@@ -46,7 +46,6 @@ vi.mock("../src/lib/integration-store", () => ({
 vi.mock("../src/lib/paths", () => ({
   repoPaths: () => ({ root: "/installation", infraDir: "/installation/infra/docker" }),
 }));
-vi.mock("../src/lib/agent-integrations", () => ({ runsInAgent: mocks.agent }));
 vi.mock("../src/lib/control-audit", () => ({ appendControlAudit: mocks.audit }));
 vi.mock("../src/release-helper/plan", () => ({ stackContainers: mocks.list }));
 vi.mock("../src/release-helper/render", () => ({ helperDocker: mocks.docker }));
@@ -105,7 +104,6 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.current.mockReturnValue("applied");
   mocks.open.mockReturnValue(null);
-  mocks.agent.mockReturnValue(false);
   mocks.pin.mockReturnValue({ imageReference: "api:local" });
   mocks.list.mockResolvedValue([api]);
   mocks.docker.mockImplementation(async (args: string[]) =>
@@ -114,6 +112,40 @@ beforeEach(() => {
   mocks.run.mockResolvedValue({ stdout: accepted, exitCode: 0 });
 });
 describe("operator admission through the installed API", () => {
+  it("distinguishes a missing reply, an API refusal and a local inspection failure", async () => {
+    mocks.run
+      .mockRejectedValueOnce(Error(token))
+      .mockResolvedValueOnce({
+        exitCode: 0,
+        stdout: JSON.stringify({ outcome: "refused", reason: "unavailable" }),
+      })
+      .mockResolvedValueOnce({
+        exitCode: 0,
+        stdout: JSON.stringify({
+          outcome: "resolved",
+          installedVersion: null,
+          sourceTrust: "community",
+          manifest: {
+            ...preview.extension,
+            platform: "1.0",
+            services: [{ repo: "https://github.com/example/demo.git", service: "demo" }],
+          },
+        }),
+      });
+    mocks.repository.mockRejectedValueOnce(Error(token));
+    for (const message of [
+      /No valid reply from the installed API for extension\.resolve/,
+      /installed API could not verify extension\.resolve/,
+      /host could not inspect the extension/,
+    ]) {
+      const error = await previewHostExtension({ id }).catch((failure: unknown) => failure);
+      expect(error).toBeInstanceOf(HostExtensionError);
+      expect(String(error)).toMatch(message);
+      expect(String(error)).not.toContain(token);
+    }
+    expect(mocks.run).toHaveBeenCalledTimes(3);
+  });
+
   it("refuses a retained generated secret redirected to another service before inspection", async () => {
     const build = (service: string) => ({
       ...preview.extension,
@@ -558,7 +590,6 @@ describe("operator admission through the installed API", () => {
     expect(JSON.parse(mocks.run.mock.calls[0]?.[2].input)).toEqual({ action: "reconcile", target });
   });
   it.each([
-    ["in the agent", () => mocks.agent.mockReturnValue(true)],
     ["open update", () => mocks.open.mockReturnValue({})],
     [
       "unreadable state",

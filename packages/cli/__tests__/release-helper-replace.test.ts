@@ -148,17 +148,15 @@ function refusingLease(refuseFrom: number): AttemptLease {
   };
 }
 
-it("replaces in self-update order with the agent last", async () => {
-  const result = await replace(["api", "web", "postgis", "ops-agent", "martin"]);
-  expect(docker.recreated()).toEqual(["martin", "postgis", "web", "api", "ops-agent"]);
+it("replaces in self-update order with the API last", async () => {
+  const result = await replace(["api", "web", "postgis", "martin"]);
+  expect(docker.recreated()).toEqual(["martin", "postgis", "web", "api"]);
   expect(result).toMatchObject({
-    replaced: ["martin", "postgis", "web", "api", "ops-agent"],
+    replaced: ["martin", "postgis", "web", "api"],
     failed: null,
   });
   expect(docker.recreatedFrom(G1)).toEqual(docker.recreated());
-  expect(Object.keys(result.verifiedAt).sort()).toEqual(
-    ["api", "martin", "ops-agent", "postgis", "web"].sort(),
-  );
+  expect(Object.keys(result.verifiedAt).sort()).toEqual(["api", "martin", "postgis", "web"].sort());
 });
 
 it("stops at the first service that does not become healthy", async () => {
@@ -191,7 +189,7 @@ it("includes services whose definition changed and services held only when their
   G1 = await commitGeneration(rootDir, next);
   const affected = await affectedServices(infraDir, G1);
   expect(affected).toEqual(expect.arrayContaining(["traefik"])); // config hash differs
-  expect(affected).toEqual(expect.arrayContaining(["api", "web", "data-manager", "ops-agent"]));
+  expect(affected).toEqual(expect.arrayContaining(["api", "web", "data-manager"]));
   expect(affected).not.toContain("redis");
   expect(affected).not.toContain("postgis");
   expect(affected).toEqual(coreServices.selfUpdateServiceOrder(affected));

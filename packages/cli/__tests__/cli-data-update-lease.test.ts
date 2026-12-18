@@ -2,7 +2,7 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createDataManagerTransport } from "@openmapx/core/data-manager-sdk";
 import { expect, it, vi } from "vitest";
-import { ownedServiceHost } from "../../../apps/ops-agent/src/__fixtures__/owned-service-host";
+import { ownedServiceHost } from "../../../packages/core/src/build-artifacts/__fixtures__/owned-service-host";
 import { heldTargets } from "../../core/src/build-artifacts/__fixtures__/held-targets";
 import { runCliDataUpdate } from "../src/lib/data-update-command";
 

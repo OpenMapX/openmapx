@@ -15,7 +15,6 @@ import {
 import { services } from "@openmapx/core/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  AGENT_SETTLE_WAIT_MS,
   describeOpenUpdate,
   HELPER_OVERRUN_WAIT_MS,
   type HostReleaseAttemptDeps,
@@ -34,7 +33,7 @@ const G0 = `cfg1_${"0".repeat(43)}`;
 const G1 = `cfg1_${"1".repeat(43)}`;
 const recordedId = "13c34b8c0880f6d122cdc77dd7b7e0ba2a2999a68a1e9599feee938304796c96";
 const allServices = ["api", "data-manager", "ops-agent", "postgis", "web"];
-const otherImage = `ghcr.io/openmapx/ops-agent@sha256:${"9".repeat(64)}`;
+const otherImage = `ghcr.io/openmapx/cli@sha256:${"9".repeat(64)}`;
 const ociDigest = `sha256:${"4".repeat(64)}`;
 const previous = releaseWith();
 const next = releaseWith(
@@ -229,9 +228,6 @@ function deps(overrides: Partial<HostReleaseAttemptDeps> = {}) {
     imageIdOf: async () => `sha256:${"8".repeat(64)}`,
     reexecInRelease: vi.fn(async () => 0),
     runningHelperAttempts: async () => [],
-    agentContainerExists: async () => true,
-    agentContainerRunning: async () => true,
-    startAgent: vi.fn(async () => 0),
     serviceIds: async () => allServices,
     generationImages: async () => [],
     generationRelease: (_infra, id) => (id === G1 ? next : previous),
@@ -467,7 +463,6 @@ describe("the in-process host attempt", () => {
     await deadHostAttempt({ launcherContainerId: F, phase: "revert-restored" });
     const lines = await describeOpenUpdate(infraDir, {
       runningHelperAttempts: async () => [],
-      agentContainerExists: async () => true,
       containerRunning: async () => false,
     });
     expect(lines).toContain(
@@ -603,38 +598,6 @@ describe("the in-process host attempt", () => {
     ]);
   });
 
-  it("starts the agent first, under its own lease, when no agent container exists", async () => {
-    const order: string[] = [];
-    const d = deps({
-      agentContainerExists: async () => false,
-      agentContainerRunning: async () => false,
-      startAgent: vi.fn(async () => {
-        order.push("agent");
-        return 0;
-      }),
-    });
-    d.runMode.mockImplementationOnce(async (_mode, input) => {
-      order.push("attempt");
-      progress(input.attempt.attemptId, "committed", "soaking");
-      return "committed";
-    });
-    await runHostReleaseAttempt(attemptInput("finish"), d.value);
-    expect(order).toEqual(["agent", "attempt"]);
-    expect(d.value.startAgent).toHaveBeenCalledWith(infraDir);
-  });
-
-  it("changes nothing else when the agent cannot be started", async () => {
-    const d = deps({
-      agentContainerExists: async () => false,
-      agentContainerRunning: async () => false,
-      startAgent: async () => 1,
-    });
-    await expect(runHostReleaseAttempt(attemptInput("finish"), d.value)).rejects.toThrow(
-      "The operations agent could not be started",
-    );
-    expect(attemptFiles()).toEqual(["attempt-1.json"]);
-  });
-
   /** The agent's maintenance root of the update, named by the apply attempt, held. */
   async function heldMaintenance() {
     const maintenance = await backend().acquire({
@@ -664,25 +627,6 @@ describe("the in-process host attempt", () => {
     return maintenance;
   }
 
-  it("starts a stopped agent, whose maintenance it would otherwise wait for", async () => {
-    const maintenance = await heldMaintenance();
-    let started = false;
-    const d = deps({
-      agentContainerRunning: async () => started,
-      startAgent: vi.fn(async () => {
-        started = true;
-        return 0;
-      }),
-      // The started agent settles its maintenance.
-      sleep: async () => releaseLease(maintenance.leaseId),
-    });
-    await expect(runHostReleaseAttempt(attemptInput("finish"), d.value)).resolves.toBe("committed");
-    expect(d.value.startAgent).toHaveBeenCalledWith(infraDir);
-    expect(printed).toContain(
-      "The operations agent is not running; starting it from the current configuration.",
-    );
-  });
-
   it("gives up, naming the lease and its resolve command, when the maintenance stays held without a helper", async () => {
     const maintenance = await heldMaintenance();
     let now = Date.now();
@@ -696,16 +640,13 @@ describe("the in-process host attempt", () => {
     });
     const failure = runHostReleaseAttempt(attemptInput("finish"), d.value);
     await expect(failure).rejects.toThrow(
-      `configurationMaintenance.prepare ${maintenance.owner.operationKey} of update ${U} is still held, 10 minutes after`,
+      `configurationMaintenance.prepare ${maintenance.owner.operationKey} of update ${U} is still held.`,
     );
     await expect(failure).rejects.toThrow(
       `openmapx control resolve --op ${maintenance.owner.operationKey} --as committed|failed`,
     );
-    expect(polls).toBe(AGENT_SETTLE_WAIT_MS / 5_000);
+    expect(polls).toBe(0);
     expect(d.runMode).not.toHaveBeenCalled();
-    expect(printed[0]).toContain(
-      `Waiting for configurationMaintenance.prepare ${maintenance.owner.operationKey} of update ${U} to end. Check it with openmapx update status`,
-    );
   });
 
   it("gives up on a helper that runs past its attempt's deadline", async () => {
@@ -725,7 +666,7 @@ describe("the in-process host attempt", () => {
     expect(d.runMode).not.toHaveBeenCalled();
   });
 
-  it("waits while a helper or the maintenance root of the update is held, then exits when the update closed meanwhile", async () => {
+  it("waits while a helper is running, then exits when the update closed meanwhile", async () => {
     const maintenance = await backend().acquire({
       owner: {
         executor: "ops-agent",
@@ -765,7 +706,7 @@ describe("the in-process host attempt", () => {
     progress(A2, null, "replacing");
     let polls = 0;
     const d = deps({
-      runningHelperAttempts: async () => (polls < 2 ? [A2] : []),
+      runningHelperAttempts: async () => (polls < 3 ? [A2] : []),
       sleep: async () => {
         polls += 1;
         if (polls === 2) {
@@ -1136,17 +1077,6 @@ describe("recovering a killed host attempt that holds the agent", () => {
     progress(attemptId, outcome, outcome === null ? "replacing" : "soaking");
     return lease;
   }
-  /** An agent start that fails busy, as `leasedHostEffect` does, while a lease holds ops-agent. */
-  function agentStart(order: string[]) {
-    return vi.fn(async () => {
-      const busy = store()
-        .list()
-        .some((lease) => lease.targets.includes("ops-agent"));
-      order.push(busy ? "agent-busy" : "agent");
-      return busy ? 1 : 0;
-    });
-  }
-
   it.each([
     ["finish", "committed"],
     ["revert", "reverted"],
@@ -1155,11 +1085,7 @@ describe("recovering a killed host attempt that holds the agent", () => {
     async (mode, outcome) => {
       const lease = await killedHostApply();
       const order: string[] = [];
-      const d = deps({
-        agentContainerExists: async () => true,
-        agentContainerRunning: async () => false,
-        startAgent: agentStart(order),
-      });
+      const d = deps({});
       const code = await runHostUpdateCommand(
         { infraDir, mode, yes: true, argv: ["update", mode], signal },
         d.value,
@@ -1167,7 +1093,6 @@ describe("recovering a killed host attempt that holds the agent", () => {
       expect(errors).toEqual([]);
       expect(code).toBe(0);
       expect(order).toEqual([]);
-      expect(d.value.startAgent).not.toHaveBeenCalled();
       expect(store().get(lease.leaseId)).toBeUndefined();
       expect(printed).toContain(
         `Took over the lease of the interrupted attempt ${lease.owner.operationKey}`,
@@ -1275,64 +1200,10 @@ describe("recovering a killed host attempt that holds the agent", () => {
     expect(fence.settle).not.toHaveBeenCalled();
   });
 
-  it("takes over a killed host finish before it starts the agent an agent-started update waits for", async () => {
-    // attempt-1 of the agent, then a host finish killed while it held every service.
-    const { lease } = await deadHostAttempt({
-      launcherContainerId: "f".repeat(64),
-      mode: "finish",
-    });
-    const order: string[] = [];
-    let started = false;
-    const startAgent = agentStart(order);
-    const d = deps({
-      agentContainerExists: async () => true,
-      agentContainerRunning: async () => started,
-      startAgent: vi.fn(async () => {
-        const code = await startAgent();
-        started = code === 0;
-        return code;
-      }),
-    });
-    d.runMode.mockImplementationOnce(async (mode, input) => {
-      order.push(mode);
-      progress(input.attempt.attemptId, "committed", "soaking");
-      return "committed";
-    });
-    const code = await runHostUpdateCommand(
-      { infraDir, mode: "finish", yes: true, argv: ["update", "finish"], signal },
-      d.value,
-    );
-    expect(errors).toEqual([]);
-    expect(code).toBe(0);
-    // The lease was taken over first, so the agent started instead of failing busy.
-    expect(order).toEqual(["agent", "resolve"]);
-    expect(store().get(lease.leaseId)).toBeUndefined();
-    expect(
-      printed.indexOf(`Took over the lease of the interrupted attempt ${lease.owner.operationKey}`),
-    ).toBeLessThan(
-      printed.indexOf(
-        "The operations agent is not running; starting it from the current configuration.",
-      ),
-    );
-  });
-
-  it("says in update status that nothing of a host apply's update waits for a missing agent", async () => {
-    await killedHostApply();
-    const lines = await describeOpenUpdate(infraDir, {
-      runningHelperAttempts: async () => [],
-      agentContainerExists: async () => false,
-    });
-    expect(lines).toContain(
-      "No operations agent container exists; nothing of this update waits for it.",
-    );
-  });
-
   it("starts nothing while the killed apply's launcher container still runs", async () => {
     const lease = await killedHostApply();
     const order: string[] = [];
     const d = deps({
-      agentContainerRunning: async () => false,
-      startAgent: agentStart(order),
       containerRunning: async () => true,
     });
     const code = await runHostUpdateCommand(
@@ -1351,7 +1222,7 @@ describe("recovering a killed host attempt that holds the agent", () => {
 
   it("names the data links of a host apply's finished update owed when its committed configuration is not current", async () => {
     await killedHostApply();
-    const d = deps({ agentContainerRunning: async () => false });
+    const d = deps();
     await expect(runHostReleaseAttempt(attemptInput("finish"), d.value)).resolves.toBe("committed");
     // The committed generation G1 is not current in this fixture.
     expect(printed).toContain(
@@ -1374,8 +1245,6 @@ describe("recovering a killed host attempt that holds the agent", () => {
       const d = deps({
         // Under a launcher of another release: the take-over needs no re-execution.
         launcher: () => launcher(null),
-        agentContainerRunning: async () => false,
-        startAgent: agentStart([]),
       });
       await expect(command(mode, d)).resolves.toBe(0);
       expect(errors).toEqual([]);
@@ -1386,7 +1255,6 @@ describe("recovering a killed host attempt that holds the agent", () => {
         linksHint,
       ]);
       expect(d.value.reexecInRelease).not.toHaveBeenCalled();
-      expect(d.value.startAgent).not.toHaveBeenCalled();
       expect(d.runMode).not.toHaveBeenCalled();
       expect(attemptFiles()).toEqual(["attempt-1.json"]);
     },
@@ -1579,7 +1447,6 @@ describe("recovering a killed host attempt that holds the agent", () => {
   const statusOf = (containerRunning: (id: string) => Promise<boolean>) =>
     describeOpenUpdate(infraDir, {
       runningHelperAttempts: async () => [],
-      agentContainerExists: async () => true,
       containerRunning,
     });
   const unanswered = async (): Promise<boolean> => {

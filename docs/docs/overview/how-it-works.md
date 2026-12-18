@@ -27,7 +27,7 @@ flowchart TD
 
 </div>
 
-The [installer](../install/getting-started.md) renders a Docker Compose deployment. Traefik routes requests to the web app and API. PostgreSQL with PostGIS stores persistent data. Valkey holds cache and other shared runtime state. The operations agent handles host and Docker operations.
+The [installer](../install/getting-started.md) renders a Docker Compose deployment. Traefik routes requests to the web app and API. PostgreSQL with PostGIS stores persistent data. Valkey holds cache and other shared runtime state. The host CLI and timers run Docker commands on the instance owner’s behalf.
 
 The data manager [downloads and prepares regional data](../install/preparing-data.md) for local engines. Starting a service does not populate it. Use [service management](../install/managing-services.md) to choose engines and [integration settings](../administration/integrations-administration.md) to connect them to features.
 

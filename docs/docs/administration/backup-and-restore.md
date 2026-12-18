@@ -20,6 +20,8 @@ Local backups are unencrypted. An instance backup contains user data **and** the
 
 ## Creating a backup
 
+The launcher supplies the CLI image for volume archives. If you run from a source checkout with `OPENMAPX_RELEASE=local`, build the helper from that checkout with `docker build -f packages/cli/Dockerfile -t openmapx-cli:local .` before creating or restoring a volume archive.
+
 Databases stay online during a dump. Services with archived volumes stop and restart one at a time. Schedule an interruption and pause writes across related applications if you need their snapshots to agree. Wait for any update or configuration change to finish before starting.
 
 An open update blocks new backups, including a backup that was waiting for the store. Run `openmapx update status` and follow the [update recovery steps](../install/upgrading.md#when-an-update-did-not-complete) if the update was interrupted. Retry the backup once the update has ended.
@@ -302,7 +304,7 @@ Check other stopped clients separately. For an interrupted full rebuild, [resume
 
 ## Rebuild on a new host
 
-Use an **instance** backup. A services-only snapshot lacks the recovery kit and extension state. A rebuild restores the recorded release. To move from pre-beta to beta, [start with a fresh installation](../install/getting-started.md).
+Use an **instance** backup. A services-only snapshot lacks the recovery kit and extension state. A rebuild restores the recorded release. If that release ran `openmapx-ops-agent`, use the verified launcher from the release that made the backup for the entire rebuild. After verifying the restore, [update the instance](../install/upgrading.md) with the target release’s launcher. To move from pre-beta to beta, [start with a fresh installation](../install/getting-started.md).
 
 **Isolate a test rebuild before starting.** The restore starts services automatically with the original instance ID. Block access to the live backup target and other production systems so a test instance cannot copy or prune real backups. Restrict outbound access before starting if the test host must avoid public services. Data Manager can [request Wikidata on startup](#restoring).
 

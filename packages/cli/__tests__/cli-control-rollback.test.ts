@@ -54,7 +54,7 @@ vi.mock("../src/lib/host-release-attempt", async (original) => ({
   pullGenerationImage: vi.fn(),
 }));
 
-const ids = ["alpha", "api", "community-tiles", "data-manager", "ops-agent", "postgis", "web"];
+const ids = ["alpha", "api", "community-tiles", "data-manager", "postgis", "web"];
 /** The stack's containers as the rollback reads them, every one this installation's. */
 const STACK: services.DriftContainer[] = [];
 let root: string;
@@ -359,14 +359,13 @@ describe("openmapx control rollback", () => {
     expect(dockerComposeStream).not.toHaveBeenCalled();
   });
 
-  it("makes the previous generation current without rendering and recreates drifted services agent first", async () => {
-    const roots = ["api", "ops-agent", "postgis", "web"];
+  it("makes the previous generation current without rendering and recreates drifted services in rollback order", async () => {
+    const roots = ["api", "postgis", "web"];
     const previous = await render(roots, manifest("release-1", "1", 100));
     const current = await render(roots, manifest("release-2", "2", 200));
     const before = generations();
     newestAppliedMigration(90);
     vi.mocked(readRollbackDrift).mockResolvedValue({
-      "ops-agent": "image",
       api: "image",
       web: "current",
       postgis: "definition",
@@ -376,7 +375,7 @@ describe("openmapx control rollback", () => {
     expect(services.currentConfigurationGeneration(infraDir)).toBe(previous);
     expect(services.readAppliedRelease(infraDir)?.manifest.release).toBe("release-1");
     expect(vi.mocked(readRollbackDrift).mock.calls).toEqual([[infraDir, previous, STACK]]);
-    expect(recreated()).toEqual(["ops-agent", "api", "postgis"]);
+    expect(recreated()).toEqual(["api", "postgis"]);
     expect(vi.mocked(dockerComposeStream).mock.calls[0]?.[0]).toEqual([
       "up",
       "-d",
@@ -384,7 +383,7 @@ describe("openmapx control rollback", () => {
       "--no-deps",
       "--pull",
       "never",
-      "ops-agent",
+      "api",
     ]);
     // Every recreate ran from the previous generation.
     expect(events.every(({ current: at }) => at === previous)).toBe(true);

@@ -279,7 +279,6 @@ describe("required database test gate", () => {
         "revert-image-removed",
         "rollback-fails",
         "soak-probe-failure",
-        "unhealthy-agent",
         "unhealthy-api-after-migration-finish",
         "unhealthy-api-after-migration-revert",
       ].map((name) => `${scenarios}/${name}.test.ts`),

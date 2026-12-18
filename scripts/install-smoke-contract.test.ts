@@ -587,7 +587,7 @@ describe("store extension smoke case", () => {
 root=${JSON.stringify(dir)}
 cd "$root"
 pnpm() { :; }
-docker_socket_gid() { echo 999; }
+
 openmapx() { printf '%s\\n' "$*" >> ${JSON.stringify(openmapxLog)}; }
 manifest_image() { printf 'img/%s:1\\n' "$1"; }
 docker() { printf '%s\\n' "$*" >> ${JSON.stringify(pullLog)}; }
@@ -1418,11 +1418,11 @@ exit 0
   }
 
   /**
-   * Runs assert_agent_without_checkout from the sourced script, whose
+   * Runs assert_unprivileged_stack from the sourced script, whose
    * checkout is the temporary tree, against a docker that lists `containers`
    * and answers each inspect with the mounts `mounts` gives for that tree.
    */
-  function agentMountCheck(
+  function serviceMountCheck(
     containers: string,
     mounts: (root: string) => string[],
     inspectExit = 0,
@@ -1450,7 +1450,7 @@ esac
       "bash",
       [
         "-c",
-        'source "$1"; assert_agent_without_checkout',
+        'source "$1"; assert_unprivileged_stack',
         "bash",
         join(dir, "scripts/ci/install-smoke.sh"),
       ],
@@ -1458,9 +1458,8 @@ esac
     );
   }
 
-  it("passes when the ops-agent mounts only directories below the checkout", () => {
-    const result = agentMountCheck("agent1\n", (root) => [
-      "/var/run/docker.sock\t/var/run/docker.sock",
+  it("passes when a service mounts only directories below the checkout", () => {
+    const result = serviceMountCheck("service1\n", (root) => [
       `${root}/infra/docker\t${root}/infra/docker`,
       `${root}/infra/docker/state\t${root}/infra/docker/state`,
     ]);
@@ -1470,26 +1469,25 @@ esac
   it.each([
     ["source", (root: string) => `${root}\t/srv/elsewhere`],
     ["destination", (root: string) => `/srv/elsewhere\t${root}`],
+    ["socket", () => "/var/run/docker.sock\t/run/socket"],
+    ["credentials", () => "/home/user/.docker\t/credentials"],
     ["resolved source", (root: string) => `${realpathSync(root)}\t/srv/elsewhere`],
-  ])("fails when an ops-agent mount's %s is the checkout", (_name, mount) => {
-    const result = agentMountCheck("agent1\n", (root) => [
-      "/var/run/docker.sock\t/var/run/docker.sock",
-      mount(root),
-    ]);
+  ])("fails for a forbidden service mount (%s)", (_name, mount) => {
+    const result = serviceMountCheck("service1\n", (root) => [mount(root)]);
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain("the ops-agent container mounts the checkout");
+    expect(result.stderr).toContain("a service mounts host control files");
   });
 
   it("fails when docker inspect fails, rather than reading no mounts", () => {
-    const result = agentMountCheck("agent1\n", () => [], 1);
+    const result = serviceMountCheck("service1\n", () => [], 1);
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain("docker inspect could not read the mounts");
+    expect(result.stderr).toContain("cannot inspect service");
   });
 
-  it("fails when no ops-agent container is running", () => {
-    const result = agentMountCheck("", () => []);
+  it("fails when the project has no containers", () => {
+    const result = serviceMountCheck("", () => []);
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain("no ops-agent container is running");
+    expect(result.stderr).toContain("no project containers");
   });
 
   /** Runs assert_no_legacy_warnings from the sourced script on `name`.log holding `output`. */
@@ -1668,16 +1666,14 @@ describe("operations case", () => {
       join(dir, "infra/docker/.env.example"),
     );
     const result = sourced(
-      `root=${JSON.stringify(dir)}; cd "$root"; pnpm() { :; }; docker_socket_gid() { echo 999; }
-       environment_overrides=("OPENMAPX_DOCKER_CONFIG_DIR=/work/docker-config")
+      `root=${JSON.stringify(dir)}; cd "$root"; pnpm() { :; };
+       environment_overrides=("OPENMAPX_RELEASE=main")
        configure_environment`,
       { INSTALL_SMOKE_STORE_EXTENSION: "" },
     );
     expect(result.status, result.stderr).toBe(0);
     const env = readFileSync(join(dir, "infra/docker/.env"), "utf8");
-    expect(env.match(/^OPENMAPX_DOCKER_CONFIG_DIR=.*$/gm)).toEqual([
-      "OPENMAPX_DOCKER_CONFIG_DIR=/work/docker-config",
-    ]);
+    expect(env.match(/^OPENMAPX_RELEASE=.*$/gm)).toEqual(["OPENMAPX_RELEASE=main"]);
   });
 
   it("runs every step, and the anonymous pull only with a store extension", () => {

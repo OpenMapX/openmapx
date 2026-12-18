@@ -2,7 +2,7 @@ import { services as coreServices } from "@openmapx/core/server";
 import { execa } from "execa";
 import { ensureHostImages } from "./image-acquisition";
 
-/** A release's service files, as its operations-agent image embeds them. */
+/** A release's service files, as its CLI image embeds them. */
 export interface SelectedReleaseServiceFiles {
   files: coreServices.ReleaseServiceFiles;
   release: string;
@@ -16,7 +16,7 @@ export const RELEASE_FILES_COMMAND = ["node", "dist/cli.mjs", "compose", "releas
 
 /**
  * The service files a host render uses: those of `release`, the release the
- * render pins, read from its pinned operations-agent image (the host CLI runs
+ * render pins, read from its pinned CLI image (the host CLI runs
  * the checkout's code, which is not the release). `null` when this process
  * is the release's own CLI, or under `OPENMAPX_RELEASE=local`, where the
  * checkout's files apply; `"none"` when no release is pinned.
@@ -27,10 +27,10 @@ export async function selectedReleaseServiceFiles(
   if (coreServices.readEmbeddedReleaseServiceFiles()) return null;
   if (coreServices.releaseChannel().kind === "disabled") return null;
   if (release === null) return "none";
-  const image = release.images["ops-agent"];
+  const image = release.images.cli;
   const unreadable = (reason: string) =>
     new Error(
-      `The selected release's service files could not be read from its operations-agent image ${image}: ${reason}. Render uses the release's files, so it stops here.`,
+      `The selected release's service files could not be read from its CLI image ${image}: ${reason}. Render uses the release's files, so it stops here.`,
     );
   try {
     await ensureHostImages([image]);

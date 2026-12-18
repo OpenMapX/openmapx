@@ -41,7 +41,6 @@ import * as dm from "@openmapx/core/data-manager-sdk";
 import { artifactExportOperationSchema } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { execa } from "execa";
-import { runsFromAgentBundle } from "./agent-bundle";
 import {
   type CliArtifactOwner,
   closeCliArtifactOwner,
@@ -49,6 +48,7 @@ import {
   settleCliArtifactOwner,
   settleCliReadOnlyExport,
 } from "./artifact-ownership";
+import { runsFromCliBundle } from "./cli-bundle";
 import { dataManagerUrl } from "./data-manager-url";
 import { dockerCompose, runningComposeServicesStrict } from "./docker";
 import {
@@ -124,7 +124,7 @@ export async function buildProvenance(
     if (options.strictRelease) throw error;
   }
   let revision: string | undefined;
-  if (!(options.bundled ?? runsFromAgentBundle())) {
+  if (!(options.bundled ?? runsFromCliBundle())) {
     const result = await execa("git", ["rev-parse", "HEAD"], {
       ...cliProcessOptions(),
       cwd: paths.root,

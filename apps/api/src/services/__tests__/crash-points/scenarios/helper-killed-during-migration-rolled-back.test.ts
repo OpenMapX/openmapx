@@ -44,7 +44,6 @@ crashScenario({
     expect(host.currentRevision()).toBe(update?.fromRevisionId);
     expect(await host.migrationHead()).toBe(headBefore);
     expect(host.runningImages().api).toBe(host.releaseImageId("current", "api"));
-    expect(host.runningImages()["ops-agent"]).toBe(host.releaseImageId("current", "ops-agent"));
     expect(host.hostReleaseLeases()).toEqual([]);
     await host.waitUntil(() => host.answers("api"), 180_000, "release N's API to answer");
   },

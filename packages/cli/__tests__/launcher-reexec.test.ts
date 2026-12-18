@@ -16,12 +16,12 @@ import {
 vi.mock("execa", () => ({ execa: vi.fn() }));
 
 const hex = (c: string) => c.repeat(64);
-const IMG = `ghcr.io/openmapx/ops-agent@sha256:${hex("d")}`;
+const IMG = `ghcr.io/openmapx/cli@sha256:${hex("d")}`;
 
 function ctx(overrides: Partial<LauncherContext> = {}): LauncherContext {
   return {
     version: 1,
-    image: `ghcr.io/openmapx/ops-agent@sha256:${hex("a")}`,
+    image: `ghcr.io/openmapx/cli@sha256:${hex("a")}`,
     release: null,
     rootDir: "/srv/openmapx",
     cwd: "/srv/openmapx",
@@ -107,7 +107,7 @@ describe("the launcher's arguments", () => {
   it("rebuilds the launcher's arguments for another image and passes the release", () => {
     expect(
       launcherRunArgs(ctx({ cwd: "/home/op" }), {
-        image: `ghcr.io/openmapx/ops-agent@sha256:${hex("d")}`,
+        image: `ghcr.io/openmapx/cli@sha256:${hex("d")}`,
         release: `sha256:${hex("e")}`,
         argv: ["update", "revert"],
       }),
@@ -135,17 +135,17 @@ describe("the launcher's arguments", () => {
       "-e",
       "OPENMAPX_LAUNCHER_VERSION=1",
       "-e",
-      `OPENMAPX_LAUNCHER_IMAGE=ghcr.io/openmapx/ops-agent@sha256:${hex("d")}`,
+      `OPENMAPX_LAUNCHER_IMAGE=ghcr.io/openmapx/cli@sha256:${hex("d")}`,
       "-e",
       "INIT_CWD=/home/op",
       "-e",
       `OPENMAPX_LAUNCHER_RELEASE=sha256:${hex("e")}`,
       "--entrypoint",
       "/sbin/tini",
-      `ghcr.io/openmapx/ops-agent@sha256:${hex("d")}`,
+      `ghcr.io/openmapx/cli@sha256:${hex("d")}`,
       "--",
       "node",
-      "/app/apps/ops-agent/dist/cli.mjs",
+      "/app/packages/cli/dist/cli.mjs",
       "update",
       "revert",
     ]);
@@ -155,7 +155,7 @@ describe("the launcher's arguments", () => {
     ["/"],
     ["/root"],
     ["/usr/local/bin"],
-    ["/app/apps/ops-agent"],
+    ["/app/packages/cli"],
     ["/etc/openmapx"],
     ["/var/run"],
   ])("neither mounts nor passes a working directory of %s", (cwd) => {
@@ -244,7 +244,7 @@ describe("the re-executed image", () => {
   }
   function underLauncher() {
     vi.stubEnv("OPENMAPX_LAUNCHER_VERSION", "1");
-    vi.stubEnv("OPENMAPX_LAUNCHER_IMAGE", `ghcr.io/openmapx/ops-agent@sha256:${hex("a")}`);
+    vi.stubEnv("OPENMAPX_LAUNCHER_IMAGE", `ghcr.io/openmapx/cli@sha256:${hex("a")}`);
     vi.stubEnv("OPENMAPX_ROOT_DIR", "/srv/openmapx");
     vi.stubEnv("INIT_CWD", "/srv/openmapx");
   }
@@ -393,7 +393,7 @@ describe("re-execution in a release", () => {
     vi.fn(
       async (_selector: string) =>
         ({
-          manifest: { images: { "ops-agent": IMG } },
+          manifest: { images: { cli: IMG } },
           manifestDigest: canonical,
           ociDigest: `sha256:${hex("a")}`,
         }) as unknown as services.ResolvedReleaseManifest,
@@ -416,7 +416,7 @@ describe("re-execution in a release", () => {
     expect(run).not.toHaveBeenCalled();
   });
 
-  it("pulls the release's ops-agent image by digest and runs it with the release and the command", async () => {
+  it("pulls the release's CLI image by digest and runs it with the release and the command", async () => {
     const pull = vi.fn(async () => undefined);
     const run = vi.fn(async () => 3);
     await expect(
@@ -439,7 +439,7 @@ describe("re-execution in a release", () => {
 describe("a stopped re-execution in a release", () => {
   const manifestDigest = `sha256:${hex("c")}`;
   const resolved = {
-    manifest: { images: { "ops-agent": IMG } },
+    manifest: { images: { cli: IMG } },
     manifestDigest,
     ociDigest: `sha256:${hex("a")}`,
   } as unknown as services.ResolvedReleaseManifest;

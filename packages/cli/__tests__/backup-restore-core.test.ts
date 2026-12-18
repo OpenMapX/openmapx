@@ -66,7 +66,7 @@ vi.mock("node:fs", async (importOriginal) => {
 });
 
 const ERASURE_KEY = Buffer.from("0123456789abcdef0123456789abcdef");
-const HELPER_IMAGE = `ghcr.io/openmapx/ops-agent@sha256:${"a".repeat(64)}`;
+const HELPER_IMAGE = `ghcr.io/openmapx/cli@sha256:${"a".repeat(64)}`;
 const MARKER_RESTORED_AT = "2026-12-10T06:30:00.123456Z";
 const GiB = 2 ** 30;
 

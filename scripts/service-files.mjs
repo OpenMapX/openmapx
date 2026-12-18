@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
  * The release's built-in service files, from the repository:
  * `packages/core/src/services/embedded-service-files.bundle.ts` lists every
  * file a built-in mount names (and Traefik's configuration) with a literal
- * `new URL(…)`, so the ops-agent's runtime bundle embeds each one and its
+ * `new URL(…)`, so the cli's runtime bundle embeds each one and its
  * digest covers them.
  *
  * It is generated, never edited by hand: `pnpm generate:service-files`.
@@ -86,7 +86,7 @@ export function renderModule(files) {
 import type { EmbeddedServiceFiles } from "./embedded-service-files";
 
 /**
- * The ops-agent runtime bundle's variant of \`embedded-service-files.ts\`.
+ * The cli runtime bundle's variant of \`embedded-service-files.ts\`.
  *
  * The bundler copies every literal URL below into the bundle's \`assets/\`, so
  * the bundle digest, which the release build checks, covers each file. Run

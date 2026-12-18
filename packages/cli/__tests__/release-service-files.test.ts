@@ -5,10 +5,10 @@ import { selectedReleaseServiceFiles } from "../src/lib/release-service-files";
 
 vi.mock("execa", () => ({ execa: vi.fn() }));
 
-const IMAGE = `ghcr.io/openmapx/ops-agent@sha256:${"a".repeat(64)}`;
+const IMAGE = `ghcr.io/openmapx/cli@sha256:${"a".repeat(64)}`;
 const release = {
   release: "synthetic",
-  images: { "ops-agent": IMAGE },
+  images: { cli: IMAGE },
 } as unknown as services.ReleaseManifest;
 const calls = () => vi.mocked(execa).mock.calls.map(([, args]) => [...(args as string[])]);
 

@@ -1,15 +1,14 @@
 import { closeSync, constants, existsSync, fsyncSync, openSync, renameSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { OPS_PUBLIC_ERROR_MESSAGES } from "@openmapx/core/ops";
 
 const MAX_PROBLEMS = 64;
 const MAX_PROBLEM_LENGTH = 1_024;
 
 /** A pending transaction must settle before another writer can proceed. */
-export class OpsAgentBusyError extends Error {
+export class ExtensionBusyError extends Error {
   constructor() {
-    super(OPS_PUBLIC_ERROR_MESSAGES.busy);
-    this.name = "OpsAgentBusyError";
+    super("Operations service is busy");
+    this.name = "ExtensionBusyError";
   }
 }
 

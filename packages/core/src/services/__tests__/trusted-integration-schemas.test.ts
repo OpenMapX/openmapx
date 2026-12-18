@@ -119,7 +119,7 @@ function releaseSource(manifests: Record<string, Record<string, unknown>>): Buil
 }
 
 describe("trusted integration schemas", () => {
-  it("embeds every built-in integration manifest in the ops-agent bundle", () => {
+  it("embeds every built-in integration manifest in the CLI bundle", () => {
     expect(embeddedBuiltInIntegrationManifests()).toBeNull();
     expect(embeddedBuiltInServiceManifests()).toBeNull();
     const bundled = bundledIntegrationManifests();

@@ -25,7 +25,6 @@ import {
 } from "./extension-runtime";
 import { dormantSecret, type SettingInputs, stageHostValues } from "./extension-values";
 import { hostEffectUnreported, registeredServiceIds, withHostTargets } from "./host-effect";
-import { hostOnlyRefusal } from "./host-only";
 import { openUpdateRefusal } from "./open-update-guard";
 import { repoPaths } from "./paths";
 import { applyServiceSelection, selectedRootsForEdit } from "./service-selection";
@@ -421,8 +420,6 @@ export async function executeExtensionChange(
 ) {
   const { infraDir: infra } = repoPaths();
   const { id, action } = input;
-  const refusal = hostOnlyRefusal(`ext ${action}`);
-  if (refusal) throw Error(refusal);
   const initial = services.readExtensionRecord(infra, id);
   const base = () =>
     services.fingerprintJson({

@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { assert, describe, expect, it } from "vitest";
 
-const apps = ["api", "web", "data-manager", "ops-agent", "transitous-runner"];
+const apps = ["api", "web", "data-manager", "cli", "transitous-runner"];
 const prefix = "example.invalid/openmapx";
 const sha = "f".repeat(40);
 const releaseId = `${sha}-1-2`;
@@ -186,10 +186,8 @@ describe("aggregate Docker promotion", () => {
     expect(manifest.buildMetadata.images.api.sourceRevision).toBe("b".repeat(40));
     expect(manifest.buildMetadata.images.api.builtAt).toBe("2026-09-10T12:00:00.000Z");
     expect(manifest.buildMetadata.images.api.coldRefreshedAt).toBe("2026-09-09T12:00:00.000Z");
-    expect(manifest.buildMetadata.images["ops-agent"].sourceRevision).toBe(sha);
-    expect(manifest.buildMetadata.images["ops-agent"].coldRefreshedAt).toBe(
-      "2026-09-09T12:00:00.000Z",
-    );
+    expect(manifest.buildMetadata.images["cli"].sourceRevision).toBe(sha);
+    expect(manifest.buildMetadata.images["cli"].coldRefreshedAt).toBe("2026-09-09T12:00:00.000Z");
     expect(Object.keys(manifest.images)).toEqual(apps);
     expect(manifest.databaseMigrationHead).toEqual({ tag: "0000_initial", when: 1794754360788 });
     expect(manifest.sourceSequence).toBe(4211);
@@ -252,10 +250,10 @@ describe("aggregate Docker promotion", () => {
   });
 
   it.each([
-    `--tag ${prefix}/ops-agent:${sha}`,
+    `--tag ${prefix}/cli:${sha}`,
     `--tag ${prefix}/release-manifest:${sha}`,
-    `--tag ${prefix}/ops-agent:main`,
-    `inspect ${prefix}/ops-agent:main`,
+    `--tag ${prefix}/cli:main`,
+    `inspect ${prefix}/cli:main`,
   ])("does not switch the release pointer after failure at %s", (failMatch) => {
     const { calls, status } = promote(failMatch);
     expect(status).toBe(1);

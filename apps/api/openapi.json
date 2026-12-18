@@ -142295,7 +142295,7 @@
                         "code": {
                           "type": "string",
                           "enum": [
-                            "OPS_AGENT_UNAVAILABLE"
+                            "DATA_RECEIVER_UNAVAILABLE"
                           ]
                         }
                       },

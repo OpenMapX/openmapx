@@ -16,7 +16,6 @@ import {
   executionRefSchema,
 } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
-import { runsInAgent } from "./agent-integrations";
 import { dockerDaemonReachable } from "./docker";
 import { log } from "./output";
 import { repoPaths } from "./paths";
@@ -146,7 +145,7 @@ export function currentHostLease():
 /**
  * Runs one host Docker effect that changes containers (stop, restart, compose
  * up or down, a backup that stops services) under a lease on its targets in
- * the agent's store, which the CLI writes under the store's lock. A held
+ * the lease store, which the CLI writes under the store's lock. A held
  * target refuses it before the effect, naming the holder. An effect that
  * ended with a reported failure releases the lease with a failed result; one
  * killed by a signal, timed out, or cut off from the Docker daemon keeps it
@@ -176,8 +175,6 @@ export async function withHostTargets<T>(
   },
   run: () => Promise<T>,
 ): Promise<T> {
-  // A fixed command the agent started runs under the lease the agent holds.
-  if (runsInAgent() && process.env.OPENMAPX_CONTROL_EXECUTION) return run();
   const targets = input.targets === "all" ? await registeredServiceIds() : input.targets;
   const leases = agentStoreLeases(repoPaths().infraDir, "host-cli");
   const root = hostRoot(input.kind, targets, input.budgetMs ?? 2 * 3600_000, input.releaseUpdateId);
@@ -243,12 +240,8 @@ export const SERVICE_LEASE_BUDGET_MS = 2 * 3600_000;
 export const SERVICE_LEASE_WAIT_MS = 10 * 60_000;
 
 /**
- * One target's lease in the agent's store, also when the CLI runs inside the
- * agent; waits for a busy target.
- *
- * A backup's create leases one service at a time, while it stops, archives
- * and starts that service, so the agent admits the create itself without a
- * lease. The agent's create runs under the backup-store lock and waits here
+ * A backup holds the backup-store lock and leases one service at a time
+ * while it stops, archives and starts that service. The CLI waits here
  * up to ten minutes for each service; a restore or revert holds its leases
  * first and then waits up to a minute for the store lock. The two orders are
  * opposite, but both waits are bounded and fail as busy, so neither deadlocks:

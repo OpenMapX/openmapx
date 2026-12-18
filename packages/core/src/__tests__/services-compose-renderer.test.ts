@@ -897,17 +897,12 @@ describe("renderServiceSnippet", () => {
   });
   // biome-ignore-end lint/suspicious/noTemplateCurlyInString: strings are literal compose-substitution syntax, not JS template placeholders
 
-  it("renders @docker-socket bindMount as /var/run/docker.sock + adds the docker group", () => {
-    const snippet = renderServiceSnippet(
-      svc("traefik", {
-        bindMounts: [{ source: "@docker-socket", target: "/var/run/docker.sock" }],
-      }),
-      {},
-    );
-    expect(snippet.volumes).toEqual(["/var/run/docker.sock:/var/run/docker.sock:ro"]);
-    // A socket-mounting container must join the socket's group (root:docker, 660)
-    // or it gets "permission denied"; the gid is host-specific via DOCKER_GID.
-    expect(snippet.group_add).toEqual([expect.stringContaining("${DOCKER_GID")]);
+  it("rejects Docker control mounts", () => {
+    for (const source of ["@docker-socket", "/run/docker.sock", "/home/node/.docker"]) {
+      expect(() =>
+        renderServiceSnippet(svc("worker", { bindMounts: [{ source, target: "/private" }] }), {}),
+      ).toThrow("Services cannot mount");
+    }
   });
 
   it("does not add group_add for services that don't mount the docker socket", () => {
@@ -1067,7 +1062,6 @@ describe("renderServiceSnippet", () => {
         svc("svc", {
           bindMounts: [
             { source: "@infra:data/svc", target: "/data", readOnly: false },
-            { source: "@docker-socket", target: "/var/run/docker.sock" },
             { source: "/etc/localtime", target: "/etc/localtime" },
             // biome-ignore lint/suspicious/noTemplateCurlyInString: literal docker-compose variable interpolation
             { source: "${HOST_DIR}/custom", target: "/custom" },

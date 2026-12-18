@@ -26,7 +26,7 @@ import { normalizeServiceIds, parseServiceIdList, SERVICE_SELECTION_ENV } from "
  * that was applied (the `current` pointer). Every render reads the first and
  * writes the second; every stack command runs against the second.
  *
- * Both live in the operations agent's state directory, which only its user can
+ * Both live in the host state directory, which only its user can
  * reach, so nothing in them is trusted because of `infra/docker`'s own modes.
  * The host CLI runs as that user and shares them. Paths are relative to
  * `infra/docker`.
@@ -294,7 +294,7 @@ export function serviceSelectionPath(infraDir: string): string {
 }
 
 /**
- * A file of the agent's state, as only its user writes them: a regular file of
+ * A host state file, as only the instance owner writes it: a regular file of
  * at most `maxBytes`, owned by the current user, one link, no group or other
  * write. Opened without following a symbolic link. Null when it is missing.
  */
@@ -362,11 +362,7 @@ export function readDesiredSelection(
   return { source: "default", roots: [...DEFAULT_SELECTED_SERVICE_IDS] };
 }
 
-/**
- * The config schema of every integration in the checkout, by id: the same
- * set the ops-agent reads, so both renders pass the same integration settings
- * through to the API.
- */
+/** Configuration schemas of built-in and locally installed integrations. */
 export function loadIntegrationSchemas(rootDir: string): Map<string, Record<string, unknown>> {
   const found = new Map<string, Record<string, unknown>>();
   const installed = join(rootDir, "infra", "docker", "state", "ops-agent", "custom-integrations");

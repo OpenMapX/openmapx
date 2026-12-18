@@ -321,7 +321,7 @@ it.skipIf(!enabled)(
       });
       const token = Buffer.alloc(32, 23).toString("base64url");
       dm = Fastify();
-      registerAuth(dm, { api: token, "ops-agent": `${token}-agent`, "host-cli": `${token}-cli` });
+      registerAuth(dm, { api: token, "host-cli": `${token}-cli` });
       registerApi(dm, { dataDir: data, operationsPolicy: policy, executionReceiver: receiver });
       const transport = sdk.createDataManagerTransport({
         baseUrl: await dm.listen({ host: "127.0.0.1", port: 0 }),

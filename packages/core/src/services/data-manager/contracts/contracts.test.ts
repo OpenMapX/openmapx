@@ -13,7 +13,7 @@ describe("data-manager wire contracts", () => {
   it("matches the exact reviewed explicit operation inventory", () => {
     const inventory = JSON.parse(
       readFileSync(new URL("./__fixtures__/reviewed-surface.json", import.meta.url), "utf8"),
-    ) as { operations: Array<{ method: string; path: string }> };
+    ) as { explicitOperations: number; operations: Array<{ method: string; path: string }> };
     const expected = inventory.operations
       .map(
         ({ method, path }) =>
@@ -23,6 +23,7 @@ describe("data-manager wire contracts", () => {
     const actual = Object.values(dataManagerOperations)
       .map(({ method, path }) => `${method} ${path}`)
       .sort();
+    expect(actual).toHaveLength(inventory.explicitOperations);
     expect(actual).toEqual(expected);
     expect(new Set(actual).size).toBe(actual.length);
   });

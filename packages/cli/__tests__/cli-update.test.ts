@@ -146,9 +146,8 @@ async function output(args: string[], expectedCode = 0): Promise<string> {
   return [...printed, ...errors].join("\n");
 }
 
-const docker = { runningHelperAttempts: async () => [], agentContainerExists: async () => true };
-
 describe("openmapx update status", () => {
+  const docker = { runningHelperAttempts: async () => [], containerRunning: async () => false };
   it("only offers finish without a pre-update backup", async () => {
     write("update.json", { ...open(), backupId: null });
     const status = (await describeOpenUpdate(infraDir, docker)).join("\n");
@@ -165,7 +164,7 @@ describe("openmapx update status", () => {
     );
   });
 
-  it("prints the releases, the outcome, the failed service, the backup, the agent and both commands", async () => {
+  it("prints the releases, the outcome, the failed service, the backup and both commands", async () => {
     open();
     const backups = join(infraDir, "backups", "pre-update-0193");
     mkdirSync(backups, { recursive: true, mode: 0o700 });
@@ -182,7 +181,6 @@ describe("openmapx update status", () => {
     );
     const lines = await describeOpenUpdate(infraDir, {
       ...docker,
-      agentContainerExists: async () => false,
     });
     expect(lines).toEqual([
       `Update ${U}: v1.0.1 to v1.0.2`,
@@ -190,7 +188,6 @@ describe("openmapx update status", () => {
       "Newest attempt: apply, launched by ops-agent",
       "Failed service: api: api did not become healthy",
       "Backup: pre-update-0193, created 2026-12-01T10:00:00.000Z",
-      "No operations agent container exists; update finish and update revert start it from the current configuration.",
       "Finish the update: openmapx update finish",
       "Return to v1.0.1: openmapx update revert",
     ]);

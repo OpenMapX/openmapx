@@ -35,12 +35,6 @@ import {
   validateIntegration,
 } from "../src/commands/integrations";
 
-vi.mock("../src/lib/agent-integrations", async (original) => ({
-  ...(await original<typeof import("../src/lib/agent-integrations")>()),
-  runsInAgent: () => false,
-  agentContainerRunning: async () => false,
-}));
-
 let tmp: string;
 
 function writeIntegration(

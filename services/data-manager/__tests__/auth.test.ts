@@ -14,7 +14,7 @@ import {
 import { registerDataManagerRoute } from "../src/route-contract.js";
 
 const TOKEN = "test-secret-token";
-const TOKENS = { api: TOKEN, "ops-agent": "agent-secret-token", "host-cli": "cli-secret-token" };
+const TOKENS = { api: TOKEN, "host-cli": "cli-secret-token" };
 /** A plain route every caller may use, for the hook's generic behaviour. */
 const everyone = { schema: { "x-openmapx-api-caller": true } as Record<string, unknown> };
 
@@ -246,7 +246,6 @@ describe("resolveCallerTokens", () => {
     const env: Record<string, string> = {};
     const names = {
       api: "DATA_MANAGER_API_TOKEN_FILE",
-      "ops-agent": "DATA_MANAGER_OPS_AGENT_TOKEN_FILE",
       "host-cli": "DATA_MANAGER_HOST_CLI_TOKEN_FILE",
     } as const;
     for (const principal of DATA_MANAGER_PRINCIPALS) {
@@ -256,7 +255,7 @@ describe("resolveCallerTokens", () => {
     }
     return env;
   }
-  const strong = { api: "a".repeat(43), "ops-agent": "b".repeat(43), "host-cli": "c".repeat(43) };
+  const strong = { api: "a".repeat(43), "host-cli": "c".repeat(43) };
 
   it("reads each caller's token from its own file", () => {
     expect(
@@ -280,11 +279,9 @@ describe("resolveCallerTokens", () => {
   });
 
   it("refuses two callers sharing one token", () => {
-    const env = tokenFiles({ ...strong, "host-cli": strong["ops-agent"] });
+    const env = tokenFiles({ ...strong, "host-cli": strong.api });
     expect(() => resolveCallerTokens(stubApp(), env)).toThrow(/its own token/);
-    expect(() => registerAuth(Fastify(), { api: "x", "ops-agent": "x", "host-cli": "y" })).toThrow(
-      /its own token/,
-    );
+    expect(() => registerAuth(Fastify(), { api: "x", "host-cli": "x" })).toThrow(/its own token/);
   });
 
   it("gives an unconfigured caller an unknown random token in development", () => {
@@ -350,7 +347,6 @@ describe("per-caller route allowlist", () => {
 
   it("keeps the configuration fence and the hardlink receivers from the API's token", async () => {
     for (const operationId of [
-      "prepareDataConfigurationFence",
       "inspectDataConfigurationFence",
       "settleDataConfigurationFence",
       "link",
@@ -360,8 +356,7 @@ describe("per-caller route allowlist", () => {
     try {
       for (const [principal, status] of [
         ["api", 403],
-        ["host-cli", 400],
-        ["ops-agent", 400],
+        ["host-cli", 404],
       ] as const) {
         const response = await app.inject({
           method: "POST",
@@ -379,13 +374,13 @@ describe("per-caller route allowlist", () => {
   it("tells the handler which caller the token belongs to", async () => {
     const { app, seen } = await contractApp();
     try {
-      for (const principal of ["api", "ops-agent", "host-cli"] as const)
+      for (const principal of ["api", "host-cli"] as const)
         await app.inject({
           method: "GET",
           url: "/datasets",
           headers: { "x-data-manager-token": TOKENS[principal] },
         });
-      expect(seen).toEqual(["api", "ops-agent", "host-cli"]);
+      expect(seen).toEqual(["api", "host-cli"]);
     } finally {
       await app.close();
     }
@@ -403,7 +398,7 @@ describe("per-caller route allowlist", () => {
       expect(api.statusCode).toBe(403);
       const agent = await app.inject({
         url: "/unlisted",
-        headers: { authorization: `Bearer ${TOKENS["ops-agent"]}` },
+        headers: { authorization: `Bearer ${TOKENS["host-cli"]}` },
       });
       expect(agent.statusCode).toBe(200);
       const missing = await app.inject({
@@ -411,7 +406,7 @@ describe("per-caller route allowlist", () => {
         headers: { authorization: `Bearer ${TOKEN}` },
       });
       expect(missing.statusCode).toBe(403);
-      for (const token of [TOKENS["ops-agent"], TOKENS["host-cli"]]) {
+      for (const token of [TOKENS["host-cli"]]) {
         const unknown = await app.inject({
           url: "/missing",
           headers: { authorization: `Bearer ${token}` },

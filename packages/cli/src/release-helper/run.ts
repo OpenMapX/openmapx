@@ -1,6 +1,6 @@
 /**
  * The release helper (interface version 1), run from a candidate's
- * operations-agent image by the installed release. Its root filesystem is
+ * CLI image by the installed release. Its root filesystem is
  * read-only and the launcher passes no Docker configuration, so Docker's
  * client state goes to the container's `/tmp`.
  *

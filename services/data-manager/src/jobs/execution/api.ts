@@ -1,5 +1,4 @@
 import type {
-  DataConfigurationFencePrepareRequest,
   DataConfigurationFenceReceipt,
   DataConfigurationFenceSettleRequest,
   DataControlDelegation,
@@ -86,10 +85,6 @@ export interface DataExecutionReceiver {
   inspect(id: string): Promise<DataExecutionStatus | null>;
   lookup(operationKey: string): Promise<DataExecutionStatus | null>;
   requestCancel(identity: DataExecutionIdentity): Promise<DataExecutionStatus>;
-  prepareFence(
-    input: DataConfigurationFencePrepareRequest,
-    transportPrincipal: DataManagerPrincipal,
-  ): Promise<DataConfigurationFenceReceipt>;
   inspectFence(
     maintenanceId: string,
     expected: { candidateId: string },
@@ -133,20 +128,6 @@ export function registerDataExecutionApi(
     if (outcome.state === "running") return reply.code(202).send(outcome.status);
     const { state: _state, ...counts } = outcome;
     return { ok: true as const, ...counts };
-  });
-  registerDataManagerRoute(app, "prepareDataConfigurationFence", async (request, reply) => {
-    if (!receiver) return unavailable(reply);
-    try {
-      return await receiver.prepareFence(request.body, principal(request));
-    } catch (error) {
-      // The agent tells a busy refusal, which wrote nothing, from other conflicts by this name.
-      if ((error as Error).message === "configuration_maintenance_busy")
-        return reply.code(409).send({
-          error: "Configuration maintenance is busy",
-          code: "CONFIGURATION_MAINTENANCE_BUSY",
-        });
-      throw error;
-    }
   });
   registerDataManagerRoute(app, "inspectDataConfigurationFence", async (request, reply) => {
     if (!receiver) return unavailable(reply);

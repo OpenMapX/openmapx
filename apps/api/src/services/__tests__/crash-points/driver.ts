@@ -11,7 +11,7 @@
  * Updates are an operator's: `openmapx update check`, `apply`, `status`,
  * `finish` and `revert` on the host, by default through the launcher script
  * the release prints (`openmapx launcher print`). The launcher's `docker run`
- * of the installed release's ops-agent image runs the bundled CLI in its own
+ * of the installed release's CLI image runs the bundled CLI in its own
  * namespaces, with the container's own hostname, hosts and resolv.conf as
  * Docker gives it, and that CLI runs itself again in the candidate's image;
  * the release helper then runs inside that process. The checkout's CLI on the
@@ -46,12 +46,7 @@ import { createServer } from "node:net";
 import { constants as osConstants, tmpdir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  createControlRootOperationKey,
-  OPS_PROTOCOL_VERSION,
-  RELEASE_HELPER_IMAGE_LABEL,
-  type ReleaseUpdateRecord,
-} from "@openmapx/core/ops";
+import { RELEASE_HELPER_IMAGE_LABEL, type ReleaseUpdateRecord } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import postgres from "postgres";
 import { type RuntimeBundles, runtimeBundles } from "./support/bundles";
@@ -83,8 +78,8 @@ import {
   writeContainerIdentity,
 } from "./support/sandbox";
 
-export type Role = "api" | "agent" | "dm";
-export type Link = "api->agent" | "agent->dm" | "api->dm";
+export type Role = "api" | "dm";
+export type Link = "api->dm";
 /** Who sent a Docker invocation: a role, a helper container the agent
  * started, the CLI on the host (the checkout's, or the launcher script
  * itself), the CLI in a launcher container, or another container. */
@@ -93,14 +88,14 @@ export type Caller = Role | "helper" | "host-cli" | "launcher" | "container";
  * launcher, as production hosts do, or the checkout's CLI outside it. */
 export type OperatorVia = "launcher" | "checkout";
 /** The callers that hold a data-manager token, each its own. */
-export type DataManagerCaller = "api" | "ops-agent" | "host-cli";
+export type DataManagerCaller = "api" | "host-cli";
 
 const REPO = fileURLToPath(new URL("../../../../../../", import.meta.url));
 const SHIM = fileURLToPath(new URL("./support/docker-shim.mjs", import.meta.url));
 const TSX = createRequire(import.meta.url).resolve("tsx/esm");
 const REGISTRY = "registry.crash.test/openmapx";
 const MANIFEST_REPOSITORY = `${REGISTRY}/release-manifest`;
-const RELEASE_IMAGES = ["api", "web", "data-manager", "ops-agent", "transitous-runner"] as const;
+const RELEASE_IMAGES = ["api", "web", "data-manager", "cli", "transitous-runner"] as const;
 /** How long a job, or an update's attempt reaching a phase, is waited for by
  * default: a configuration change can restart the API that runs its job,
  * which the restarted API observes again with a backoff of up to 60 s. */
@@ -113,12 +108,10 @@ const OPERATOR_WAIT_MS = 420_000;
 const IMAGE_REFERENCE = /^[^\s@]+@sha256:[a-f0-9]{64}$/;
 const SERVICE_OF_ROLE: Record<Role, string> = {
   api: "api",
-  agent: "ops-agent",
   dm: "data-manager",
 };
 const ROLE_OF_SERVICE: Record<string, Role> = {
   api: "api",
-  "ops-agent": "agent",
   "data-manager": "dm",
 };
 /** The role a fake container runs; the engine only starts the three role services. */
@@ -129,7 +122,6 @@ function roleOf(service: string): Role {
 }
 const READINESS: Record<Role, string> = {
   api: "/health",
-  agent: "/health",
   dm: "/status",
 };
 
@@ -475,7 +467,6 @@ export class CrashHost {
   private databaseUrl = "";
   private databaseName = "";
   private databaseServer = { hostname: "", port: "" };
-  private readonly operationDeadlines = new Map<string, number>();
   private admin?: { cookie: string; userId: string };
   private closed = false;
   private bundles?: RuntimeBundles;
@@ -538,8 +529,6 @@ export class CrashHost {
       restoreDatabase: (archive) => this.restoreLedger(archive),
     });
     this.proxies = {
-      "api->agent": new FaultProxy(`http://127.0.0.1:${ports.agent}`),
-      "agent->dm": new FaultProxy(`http://127.0.0.1:${ports.dm}`),
       "api->dm": new FaultProxy(`http://127.0.0.1:${ports.dm}`),
     };
   }
@@ -550,7 +539,6 @@ export class CrashHost {
     chmodSync(root, 0o755);
     const host = new CrashHost(root, {
       api: await rolePort(),
-      agent: await rolePort(),
       dm: await rolePort(),
     });
     try {
@@ -586,7 +574,7 @@ export class CrashHost {
     this.step("compose up");
     await this.cliOk(["compose", "up"]);
     this.step("wait for the roles");
-    await this.waitReady(["api", "dm", "agent"]);
+    await this.waitReady(["api", "dm"]);
     // A fresh data-manager runs its startup data jobs; one that fails keeps
     // admission closed until its interrupted-job reconciler has observed it.
     // The installation counts as settled once a data job is admitted again.
@@ -607,13 +595,13 @@ export class CrashHost {
   /**
    * Installs the launcher script of release N on the host, as an operator
    * does, before the first command that runs through it: `openmapx launcher
-   * print --image <N's ops-agent image>`, with that image as its bootstrap
+   * print --image <N's CLI image>`, with that image as its bootstrap
    * image. Once a generation exists the script runs the image the current
    * generation names in `cli-image`.
    */
   private async installLauncher() {
     this.step("install the launcher");
-    const image = this.releaseImageReference("current", "ops-agent");
+    const image = this.releaseImageReference("current", "cli");
     const printed = await this.cliOk(["launcher", "print", "--image", image]);
     if (
       !printed.stdout.startsWith("#!/bin/sh\n") ||
@@ -972,7 +960,6 @@ export class CrashHost {
       POSTGRES_PASSWORD: secret(),
       BETTER_AUTH_SECRET: secret(),
       OPENMAPX_HOST_DIR: this.hostDir,
-      DOCKER_GID: String(process.getegid?.() ?? 0),
       TRANSITOUS_COUNTRIES: "de",
       TRANSITOUS_SYNC_CRON: "disabled",
       // The first notable-places build downloads from Wikidata for minutes and
@@ -980,9 +967,7 @@ export class CrashHost {
       NOTABLE_PLACES_REFRESH_CRON: "off",
       OPENMAPX_RELEASE: "main",
       OPENMAPX_RELEASE_MANIFEST_REPOSITORY: MANIFEST_REPOSITORY,
-      OPENMAPX_DOCKER_CONFIG_DIR: join(this.root, "docker-config"),
     };
-    mkdirSync(values.OPENMAPX_DOCKER_CONFIG_DIR, { recursive: true, mode: 0o700 });
     Object.assign(values, this.environment);
     Object.assign(this.environment, values);
     writeFileSync(
@@ -1001,7 +986,7 @@ export class CrashHost {
    */
   private writeDockerShims() {
     this.writeDockerShim(this.binDir, {});
-    for (const caller of ["api", "dm", "agent", "helper", "container", "host-cli", "launcher"]) {
+    for (const caller of ["api", "dm", "helper", "container", "host-cli", "launcher"]) {
       this.writeDockerShim(join(this.binDir, caller), { role: caller });
     }
   }
@@ -1077,12 +1062,9 @@ export class CrashHost {
     }
     if (role === "api") {
       env.OPENMAPX_ROOT_DIR = "/app";
-      env.OPS_AGENT_URL = this.proxies["api->agent"].url;
       env.DATA_MANAGER_URL = this.proxies["api->dm"].url;
     } else if (role === "dm") {
       env.INTERNAL_API_URL = `http://127.0.0.1:${this.ports.api}`;
-    } else {
-      env.DATA_MANAGER_URL = this.proxies["agent->dm"].url;
     }
     return env;
   }
@@ -1112,11 +1094,6 @@ export class CrashHost {
   /** The image command of a role, as its Dockerfile runs it. */
   private roleCommand(role: Role): { argv: string[]; cwd: string } {
     const bundles = this.bundles as RuntimeBundles;
-    if (role === "agent")
-      return {
-        argv: [process.execPath, join(bundles.opsAgent, "agent.mjs")],
-        cwd: join(REPO, "apps/ops-agent"),
-      };
     if (role === "dm")
       return {
         argv: [process.execPath, join(bundles.dataManager, "supervisor.mjs")],
@@ -1204,7 +1181,7 @@ export class CrashHost {
    * `docker run` of a release image: its command runs from the matching
    * bundle, in its own namespaces, with the container's own identity files
    * (`…/containers/<id>/hostname`, `hosts`, `resolv.conf`) as Docker mounts
-   * them. A run of the bundled CLI (`node /app/apps/ops-agent/dist/cli.mjs`)
+   * them. A run of the bundled CLI (`node /app/packages/cli/dist/cli.mjs`)
    * is a launcher container: the operator's CLI, in the run's working
    * directory, sending its Docker commands as `launcher`. A container started
    * for an operator command (`commandId`) runs for that command too.
@@ -1235,12 +1212,12 @@ export class CrashHost {
       OPENMAPX_CRASH_DOCKER_ENGINE: this.engine.url,
       OPENMAPX_CRASH_ROLE: caller,
     });
-    if (image !== "ops-agent" || command.length === 0)
+    if (image !== "cli" || command.length === 0)
       return {
         exited: Promise.resolve({
           code: 127,
           stdout: "",
-          stderr: `crash-point engine runs only the operations-agent image's commands\n`,
+          stderr: `crash-point engine runs only the CLI image's commands\n`,
         }),
         kill: () => {},
       };
@@ -1249,9 +1226,9 @@ export class CrashHost {
       index === 0 && value === "node"
         ? process.execPath
         : value.startsWith(imageDist)
-          ? join(bundles.opsAgent, value.slice(imageDist.length))
+          ? join(bundles.cli, value.slice(imageDist.length))
           : value.startsWith("dist/")
-            ? join(bundles.opsAgent, value.slice("dist/".length))
+            ? join(bundles.cli, value.slice("dist/".length))
             : value,
     );
     const identity = join(this.root, "containers", container.Id);
@@ -1264,7 +1241,7 @@ export class CrashHost {
       binds: this.binds(container),
       ...this.identity(container),
       // A helper runs where its image does; a launcher in the instance, as `-w` names it.
-      cwd: (launcher && container.Config.WorkingDir) || join(REPO, "apps/ops-agent"),
+      cwd: (launcher && container.Config.WorkingDir) || join(REPO, "packages/cli"),
       identity,
     });
     this.containerIdentities.set(container.Id, launched.identity);
@@ -1905,10 +1882,10 @@ export class CrashHost {
   }
 
   /** Lists `label` as the interface versions of release N+1's release helper,
-   * on its operations-agent image's `openmapx.release-helper.versions`. */
+   * on its CLI image's `openmapx.release-helper.versions`. */
   candidateHelperVersions(label: string) {
-    const image = this.engine.images.get(this.releaseImageId("next", "ops-agent"));
-    if (!image) throw new Error("Release N+1's operations-agent image is unknown");
+    const image = this.engine.images.get(this.releaseImageId("next", "cli"));
+    if (!image) throw new Error("Release N+1's CLI image is unknown");
     image.Labels[RELEASE_HELPER_IMAGE_LABEL] = label;
   }
 
@@ -2445,48 +2422,6 @@ export class CrashHost {
   }
 
   private clientCounter = 0;
-
-  /** A request to the agent's operations contract, as the API makes it. */
-  private agentRequest(method: string, path: string, body?: unknown) {
-    return bearerRequest(
-      `${this.proxies["api->agent"].url}${path}`,
-      readFileSync(join(this.infraDir, "secrets", "ops-agent-api-token"), "utf8").trim(),
-      method,
-      body,
-      { "x-ops-protocol-version": String(OPS_PROTOCOL_VERSION) },
-    );
-  }
-
-  /** A fresh operation key, as the API mints one for a mutation. */
-  newOperationKey(): string {
-    // A mutation names its deadline in its key and again in each request.
-    const deadline = Date.now() + 30 * 60_000;
-    const key = createControlRootOperationKey({ notAfter: deadline, nonce: randomBytes(16) });
-    this.operationDeadlines.set(key, deadline);
-    return key;
-  }
-
-  /** Submits one operation to the agent under a key from `newOperationKey`,
-   * as the API does, and returns the agent's answer. */
-  async submitAgentOperation(
-    operationKey: string,
-    operation: Record<string, unknown>,
-  ): Promise<{ status: number; operationId?: string; body: unknown }> {
-    const deadline = this.operationDeadlines.get(operationKey);
-    if (deadline === undefined) throw new Error("Unknown operation key; use newOperationKey");
-    const now = Date.now();
-    const reply = await this.agentRequest("POST", "/v1/operations", {
-      version: 1,
-      requestId: `ops1_${randomBytes(12).toString("base64url")}`,
-      operationKey,
-      issuedAt: new Date(now).toISOString(),
-      expiresAt: new Date(now + 20_000).toISOString(),
-      operation,
-      execution: { requestedDeadlineAt: deadline },
-    });
-    const operationId = (reply.body as { result?: { operationId?: string } }).result?.operationId;
-    return { ...reply, ...(operationId ? { operationId } : {}) };
-  }
 
   /** Waits until an outward condition holds. */
   async waitUntil(probe: () => Promise<boolean>, timeoutMs: number, what: string): Promise<void> {

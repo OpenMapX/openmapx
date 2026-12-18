@@ -21,12 +21,10 @@ crashScenario({
     const recreated = host
       .dockerEffects({ command: "compose up", caller: "operator", since: start })
       .map((call) => call.args.at(-1));
-    // The agent is recreated last; it is not replaced after a failed service.
-    expect(recreated).not.toContain("ops-agent");
+    expect(recreated).not.toContain("cli");
     // The database is unchanged, so the API is recreated from release N again.
     expect(recreated.filter((service) => service === "api")).toHaveLength(2);
     expect(host.runningImages().api).toBe(host.releaseImageId("current", "api"));
-    expect(host.runningImages()["ops-agent"]).toBe(host.releaseImageId("current", "ops-agent"));
     // A rolled-back update is closed: its lease is released and the release is offered again.
     expect(host.hostReleaseLeases()).toEqual([]);
     expect((await host.checkUpdate()).releaseId).toBe(host.release.next);

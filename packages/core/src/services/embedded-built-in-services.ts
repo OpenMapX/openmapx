@@ -5,10 +5,10 @@ import type { BuiltInManifestSource } from "./built-in-service-source";
  * bundle, or `null` when it runs from source (tsx, tests and the host CLI),
  * which reads the checkout it runs from instead.
  *
- * The ops-agent's runtime bundle replaces this module with
+ * The CLI's runtime bundle replaces this module with
  * `embedded-built-in-services.bundle.ts` (scripts/build-runtime-bundles.mjs).
  * The choice is made when the bundle is built, so no setting can switch a
- * bundled agent back to the checkout.
+ * bundled CLI back to the checkout.
  */
 export function embeddedBuiltInServiceManifests(): BuiltInManifestSource | null {
   return null;

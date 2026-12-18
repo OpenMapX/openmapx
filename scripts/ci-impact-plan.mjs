@@ -18,7 +18,7 @@ export const validationJobs = [
   "types",
   "test-node",
   "test-linux-user",
-  "test-agent-image",
+  "test-cli-image",
   "test-web",
   "mobile",
   "database",
@@ -33,16 +33,16 @@ const shaPattern = /^[a-f0-9]{40}$/;
 export const scopeSkippedJobs = {
   full: [],
   docs: validationJobs.filter((id) => !["lint", "test-node"].includes(id)),
-  web: ["database", "mobile", "test-linux-user", "test-agent-image"],
-  mobile: ["database", "test-web", "test-linux-user", "test-agent-image"],
+  web: ["database", "mobile", "test-linux-user", "test-cli-image"],
+  mobile: ["database", "test-web", "test-linux-user", "test-cli-image"],
   // Web and mobile client source, translations and docs prose. The mobile job
   // stays because it reads web sources and translations. The API's privacy
   // module imports the translations: its unit tests run in test-node, and its
   // database partitions run on main before publication.
-  client: ["database", "test-linux-user", "test-agent-image"],
+  client: ["database", "test-linux-user", "test-cli-image"],
   // Provider and API code can affect persistence, including through the host.
   // Keep the database partitions and both clients in the PR.
-  application: ["test-linux-user", "test-agent-image"],
+  application: ["test-linux-user", "test-cli-image"],
 };
 export const selectiveScopes = Object.keys(scopeSkippedJobs).filter((scope) => scope !== "full");
 /** Database groups a pull request may leave to the merge queue. They take over

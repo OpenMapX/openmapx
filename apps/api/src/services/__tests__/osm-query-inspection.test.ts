@@ -26,7 +26,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "api");
   vi.stubEnv("OPENMAPX_OSM_QUERY_ENGINES", "");
-  vi.stubEnv("OPS_AGENT_URL", "http://openmapx-ops-agent:4300");
+  vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "api,data-manager");
   vi.stubEnv("OVERPASS_URL", "https://overpass-api.de");
   vi.stubEnv("OSM_QUERY_ALLOW_PUBLIC_OVERPASS", "false");
   inspect.mockReset().mockImplementation(() => {

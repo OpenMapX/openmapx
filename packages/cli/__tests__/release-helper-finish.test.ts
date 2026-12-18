@@ -98,7 +98,7 @@ it("finishes a partial update when the failure was transient", async () => {
   await state({ outcome: "partial", pointer: "G1" });
   await expect(finish()).resolves.toBe("committed");
   // The services the apply already replaced are not replaced again.
-  expect(docker.recreatedFrom(open.G1)).toEqual(["api", "ops-agent"]);
+  expect(docker.recreatedFrom(open.G1)).toEqual(["api"]);
   expect(docker.composeRuns()).toEqual([]);
   expect(coreServices.currentConfigurationGeneration(open.infraDir)).toBe(open.G1);
   expect(readProgress()).toMatchObject({
@@ -154,7 +154,7 @@ it("never ends committed when another installation's container replaced a verifi
   expect(readProgress().message).toMatch(
     /the service web but was not created from this installation's configuration/,
   );
-  expect(docker.recreated()).toEqual(["api", "ops-agent"]);
+  expect(docker.recreated()).toEqual(["api"]);
   expect(coreServices.currentConfigurationGeneration(open.infraDir)).toBe(open.G1);
 });
 

@@ -19,7 +19,6 @@ export const RELEASE_SOAK_MS = 60_000;
 const POLL_MS = 2_000;
 const SOAK_POLL_MS = 5_000;
 const CONTAINER_ID = /^[a-f0-9]{64}$/;
-const AGENT = coreServices.CORE_SERVICE_ID.opsAgent;
 const STATE_FORMAT =
   '{"id":{{json .Id}},"image":{{json .Image}},"restartCount":{{json .RestartCount}},"state":{{json .State}}}';
 
@@ -157,7 +156,7 @@ export async function affectedServices(infraDir: string, revisionId: string): Pr
 
 /**
  * Recreates the services from the committed generation in self-update order,
- * the agent last: for each, a forward check, phase `recreate_attempted`, the
+ * with a forward check for each, phase `recreate_attempted`, the
  * recreate and its health wait, then phase `verified`. Stops at the first
  * service that fails and names it. `replaced` lists the verified services.
  * The forward deadline or a cancel reached during a service's recreate or
@@ -337,7 +336,7 @@ export async function soakServices(input: {
 
 /**
  * Recreates the services from the original generation `fromRevisionId`, which
- * must be current again, in reverse self-update order (the agent first),
+ * must be current again, in reverse self-update order,
  * waiting for each one's health. A service the original generation does not
  * define is stopped and removed through the committed generation's compose
  * file instead. Every effect is a restoring one: neither the forward deadline
@@ -402,38 +401,4 @@ export async function rollbackServices(input: {
     }
   }
   return restored;
-}
-
-/**
- * Recreates the agent from a generation's compose file and waits for its
- * health, so a working agent remains after an update that keeps the
- * committed generation. A restoring effect. Throws when it fails.
- */
-export async function recreateAgentFromGeneration(input: {
-  infraDir: string;
-  revisionId: string;
-  lease: AttemptLease;
-  clock?: HelperClock;
-}): Promise<void> {
-  input.lease.restoring();
-  await recreateAndAwait({
-    infraDir: input.infraDir,
-    revisionId: input.revisionId,
-    serviceId: AGENT,
-    beforeEach: () => undefined,
-    clock: input.clock ?? systemClock,
-  });
-}
-
-/** Whether the agent's container runs and, when it has a healthcheck, is healthy. */
-export async function agentHealthy(): Promise<boolean> {
-  try {
-    const containerId = await containerOf(AGENT);
-    if (!containerId) return false;
-    const state = await inspectState(containerId);
-    const health = state.state.Health?.Status;
-    return state.state.Status === "running" && (health === undefined || health === "healthy");
-  } catch {
-    return false;
-  }
 }

@@ -87,7 +87,7 @@ export const APPLIED_SERVICES_ENV = "OPENMAPX_APPLIED_SERVICES";
 /**
  * The API's generated environment. It never holds a host env value: env
  * settings are Compose references, resolved from `infra/docker/.env` when the
- * stack starts, so the same render serves the CLI and the ops-agent.
+ * stack starts.
  */
 export function buildApiServiceEnv(
   enabledServices: LoadedService[],

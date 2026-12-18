@@ -5,7 +5,6 @@ import type { AdminExtensionInstallPreview } from "@openmapx/core/api-contracts"
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerExtCommands } from "../src/commands/ext";
-import { runsInAgent } from "../src/lib/agent-integrations";
 
 const transport = vi.hoisted(() => {
   class HostExtensionError extends Error {}
@@ -19,10 +18,6 @@ const execute = vi.hoisted(() => vi.fn());
 vi.mock("../src/lib/extension-execution", () => ({
   executeExtensionChange: execute,
   ExtensionChangeError: class extends Error {},
-}));
-vi.mock("../src/lib/agent-integrations", async (original) => ({
-  ...(await original<typeof import("../src/lib/agent-integrations")>()),
-  runsInAgent: vi.fn(() => false),
 }));
 
 const fingerprint = "b".repeat(64);
@@ -210,7 +205,6 @@ beforeEach(() => {
   vi.spyOn(process, "exit").mockImplementation(() => {
     throw new Error("Unexpected immediate process.exit");
   });
-  vi.mocked(runsInAgent).mockReset().mockReturnValue(false);
   // An unexpected host call fails with text that must never be printed.
   for (const spy of [hostPreview, execute])
     spy.mockReset().mockRejectedValue(new Error("SECRET_SENTINEL unexpected host call"));
@@ -549,32 +543,6 @@ describe("review, install and update on the host", () => {
       await host(...args);
       expect(process.exitCode).toBe(0);
       expect(hostPreview).toHaveBeenCalledTimes(action === "preview" ? 1 : 0);
-      expect(fetchMock).not.toHaveBeenCalled();
-    });
-  });
-
-  describe("inside the operations agent", () => {
-    beforeEach(() => {
-      vi.mocked(runsInAgent).mockReturnValue(true);
-      vi.mocked(process.exit).mockImplementation((code) => {
-        throw new Error(`exit:${code ?? 0}`);
-      });
-    });
-
-    it.each([
-      ["ext preview", ["preview", "synthetic"]],
-      ["ext install", ["install", "synthetic", "--confirmation", fingerprint]],
-      ["ext update", ["update", "synthetic", "--confirmation", fingerprint]],
-    ])("%s refuses before it reads a setting or asks the host", async (command, args) => {
-      const settings =
-        args[0] === "preview" ? [] : ["--set-file", `relayToken=${sessionDir}/missing`];
-      await expect(host(...args, ...settings)).rejects.toThrow("exit:1");
-      expect(stderr()).toContain(
-        `openmapx ${command} runs on the host only, never in the operations agent.`,
-      );
-      expect(stderr()).not.toContain("cannot be read");
-      expect(hostPreview).not.toHaveBeenCalled();
-      expectNoHostChange();
       expect(fetchMock).not.toHaveBeenCalled();
     });
   });

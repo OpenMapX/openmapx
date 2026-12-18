@@ -60,7 +60,7 @@ beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), "omx-cli-update-"));
   writeFileSync(join(root, "pnpm-workspace.yaml"), "packages: []\n");
   mkdirSync(join(root, "infra/docker"), { recursive: true });
-  const ids = ["ops-agent", "transitous-runner", "data-manager", "web", "api", "valhalla"];
+  const ids = ["transitous-runner", "data-manager", "web", "api", "valhalla"];
   for (const id of ids) {
     const directory = join(root, "services", id);
     mkdirSync(directory, { recursive: true });
@@ -111,21 +111,21 @@ function update(...ids: string[]) {
 
 describe("services update pull failures", () => {
   it("stops before recreation when a release cannot be pulled", async () => {
-    images.pull.mockRejectedValueOnce(pullRefused("fixture/ops-agent:1"));
-    await expect(update("ops-agent", "transitous-runner")).rejects.toThrow("exit:1");
-    expect(pulls()).toEqual([["ops-agent", "transitous-runner"]]);
+    images.pull.mockRejectedValueOnce(pullRefused("fixture/api:1"));
+    await expect(update("api", "transitous-runner")).rejects.toThrow("exit:1");
+    expect(pulls()).toEqual([["api", "transitous-runner"]]);
     expect(images.ensure).not.toHaveBeenCalled();
     expect(dockerComposeStream).not.toHaveBeenCalled();
   });
 
   it("recreates a pinned release after a successful pull", async () => {
-    await expect(update("ops-agent")).rejects.toThrow("exit:0");
-    expect(pulls()).toEqual([["ops-agent"]]);
+    await expect(update("api")).rejects.toThrow("exit:0");
+    expect(pulls()).toEqual([["api"]]);
     expect(images.ensure.mock.calls.map(([ids, options]) => [ids, options])).toEqual([
-      [["ops-agent"], expect.objectContaining({ withDependencies: false })],
+      [["api"], expect.objectContaining({ withDependencies: false })],
     ]);
     expect(vi.mocked(dockerComposeStream).mock.calls).toEqual([
-      [["up", "-d", "--force-recreate", "--no-deps", "ops-agent"]],
+      [["up", "-d", "--force-recreate", "--no-deps", "api"]],
     ]);
   });
 
@@ -227,15 +227,15 @@ describe("services update pull failures", () => {
   });
 
   it("refuses an explicitly unpinned local image after a failed pull", async () => {
-    images.pull.mockRejectedValueOnce(pullRefused("fixture/ops-agent:1"));
-    await expect(update("ops-agent")).rejects.toThrow("exit:1");
-    expect(pulls()).toEqual([["ops-agent"]]);
+    images.pull.mockRejectedValueOnce(pullRefused("fixture/api:1"));
+    await expect(update("api")).rejects.toThrow("exit:1");
+    expect(pulls()).toEqual([["api"]]);
     expect(dockerComposeStream).not.toHaveBeenCalled();
   });
 
   it("does not pull or recreate release images the applied configuration does not pin", async () => {
     vi.stubEnv("OPENMAPX_RELEASE", "main");
-    await expect(update("ops-agent")).rejects.toThrow("exit:1");
+    await expect(update("api")).rejects.toThrow("exit:1");
     expect(images.pull).not.toHaveBeenCalled();
     expect(dockerComposeStream).not.toHaveBeenCalled();
   });
@@ -272,20 +272,20 @@ describe("services update pull failures", () => {
       events.push("recreate");
       return 0;
     });
-    await expect(update("ops-agent")).rejects.toThrow("exit:0");
+    await expect(update("api")).rejects.toThrow("exit:0");
     expect(events).toEqual(["pull", "recreate"]);
   });
 });
 
-describe("services update and the operations agent", () => {
+describe("services update rendering", () => {
   it("does not recreate when rendering after the pull cannot resolve the deployment user", async () => {
     vi.mocked(renderComposeWithWriter).mockRejectedValueOnce(
       new Error(
         "The instance directory /srv/openmapx is owned by root, so the deployment's user cannot be taken from it: set UID and GID in /srv/openmapx/infra/docker/.env to the account that runs the stack",
       ),
     );
-    await expect(update("ops-agent")).rejects.toThrow("exit:1");
-    expect(pulls()).toEqual([["ops-agent"]]);
+    await expect(update("api")).rejects.toThrow("exit:1");
+    expect(pulls()).toEqual([["api"]]);
     expect(dockerComposeStream).not.toHaveBeenCalled();
     expect(renderComposeWithWriter).toHaveBeenCalled();
   });

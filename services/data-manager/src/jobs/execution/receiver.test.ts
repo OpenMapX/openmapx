@@ -1,6 +1,6 @@
 import { TargetBusyError } from "@openmapx/core/build-artifacts";
 import type { DataExecutionStatus } from "@openmapx/core/data-manager-contracts";
-import { createControlRootOperationKey, OpsClientError } from "@openmapx/core/ops";
+import { createControlRootOperationKey } from "@openmapx/core/ops";
 import { describe, expect, it } from "vitest";
 import { resolveOperationsProfile } from "../transitous/operations-profile";
 import { createDataExecutionReceiver } from "./receiver";
@@ -89,9 +89,9 @@ describe("/link outcomes before any link", () => {
     ).rejects.toMatchObject({ statusCode: 409 });
   });
 
-  it("answers unavailable, not busy, when the agent did not answer the lease request", async () => {
+  it("answers unavailable, not busy, when lease acquisition fails", async () => {
     await expect(
-      receiver(refusingRuntime(new OpsClientError("timeout"))).link(request, "host-cli"),
+      receiver(refusingRuntime(new Error("timeout"))).link(request, "host-cli"),
     ).rejects.toMatchObject({ statusCode: 503 });
   });
 

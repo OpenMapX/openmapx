@@ -32,7 +32,7 @@ const manifestJson = JSON.stringify({
     api: `ghcr.io/openmapx/api@${digest("a")}`,
     web: `ghcr.io/openmapx/web@${digest("b")}`,
     "data-manager": `ghcr.io/openmapx/data-manager@${digest("c")}`,
-    "ops-agent": `ghcr.io/openmapx/ops-agent@${digest("d")}`,
+    cli: `ghcr.io/openmapx/cli@${digest("d")}`,
     "transitous-runner": `ghcr.io/openmapx/transitous-runner@${digest("e")}`,
   },
   ...releaseProvenance(),
@@ -101,7 +101,7 @@ async function pinnedInfra(release: services.ReleaseManifest | null) {
 describe("touchesReleasePinnedServices", () => {
   it("detects every release-pinned runtime service", () => {
     expect(touchesReleasePinnedServices(["motis", "api"])).toBe(true);
-    expect(touchesReleasePinnedServices(["ops-agent"])).toBe(true);
+    expect(touchesReleasePinnedServices(["ops-agent"])).toBe(false);
     expect(touchesReleasePinnedServices(["transitous-runner"])).toBe(true);
     expect(touchesReleasePinnedServices(["motis", "valhalla"])).toBe(false);
   });

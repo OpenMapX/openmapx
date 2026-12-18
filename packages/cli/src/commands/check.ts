@@ -30,7 +30,7 @@ export function registerCheckCommand(program: Command): void {
     .command("check")
     .description("Run health checks against running services")
     .option("--no-probe", "Skip in-network HTTP deep probes (faster; engine-health only)")
-    .option("--json", "Print the checks as JSON for scripts and the operations agent")
+    .option("--json", "Print the checks as JSON for scripts")
     .action(async (options: { probe: boolean; json?: boolean }) => {
       // The document is the only line on stdout.
       if (options.json) routeLogsToStderr();
@@ -44,8 +44,7 @@ export function registerCheckCommand(program: Command): void {
         process.exit(options.json ? JSON_LISTING_FAILED_EXIT_CODE : error.exitCode);
       }
       const checks = collectChecks(facts);
-      // With --json the problems still reach stderr, which the operations
-      // agent shows as the command's log.
+      // With --json the problems still reach stderr.
       printCheckReport(facts, checks, { probe: options.probe, problemsOnly: options.json });
       if (options.json) {
         process.stdout.write(`${JSON.stringify({ checks })}\n`);

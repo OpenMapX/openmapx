@@ -1,8 +1,6 @@
 /**
  * What a checked release cannot run among the installed community services
- * and integrations, read on the host from the operations agent's own records,
- * as the agent compares them for the Updates page
- * (`apps/ops-agent/src/configuration-release-preflight.ts`). It informs and
+ * and integrations, read from the installation records. It informs and
  * gates nothing: a record or manifest that cannot be read is left out.
  */
 import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";

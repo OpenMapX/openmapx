@@ -142,8 +142,8 @@ export function createDataExecutionReceiver(deps: {
         leaseId = request.leaseId ?? null;
       let linkSender: Parameters<DataExecutionRuntime["admit"]>[1]["linkSender"];
       if (leaseId) {
-        if (transportPrincipal !== "ops-agent" && transportPrincipal !== "host-cli")
-          throw Object.assign(Error("Only the agent or the host CLI links under its own lease"), {
+        if (transportPrincipal !== "host-cli")
+          throw Object.assign(Error("Only the host CLI links under its own lease"), {
             statusCode: 403,
           });
         // Read before admission, outside its lock. Admission checks the answer
@@ -263,8 +263,6 @@ export function createDataExecutionReceiver(deps: {
     inspect: runtime.inspect,
     lookup: runtime.lookup,
     requestCancel: runtime.requestCancel,
-    prepareFence: (input, transportPrincipal) =>
-      configurationFence.prepare(input, transportPrincipal),
     inspectFence: (id, expected, transportPrincipal) =>
       configurationFence.inspect(id, expected, transportPrincipal),
     settleFence: (input, transportPrincipal) =>

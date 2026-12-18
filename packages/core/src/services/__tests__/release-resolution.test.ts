@@ -20,7 +20,7 @@ const manifestObject = (prefix = "ghcr.io/openmapx", extra: Record<string, unkno
     api: `${prefix}/api@${digest("a")}`,
     web: `${prefix}/web@${digest("b")}`,
     "data-manager": `${prefix}/data-manager@${digest("c")}`,
-    "ops-agent": `${prefix}/ops-agent@${digest("d")}`,
+    cli: `${prefix}/cli@${digest("d")}`,
     "transitous-runner": `${prefix}/transitous-runner@${digest("e")}`,
   },
   ...releaseProvenance(),
@@ -48,6 +48,18 @@ function registry(manifest: unknown, ociDigest = digest("1")) {
 }
 
 describe("release resolution", () => {
+  it("directs an older backup to its original launcher before updating", async () => {
+    const manifest = manifestObject();
+    const { cli, ...images } = manifest.images;
+    const { docker } = registry({
+      ...manifest,
+      images: { ...images, "ops-agent": cli.replace("/cli@", "/ops-agent@") },
+    });
+    await expect(resolveReleaseManifest("stable", { docker })).rejects.toThrow(
+      "use the launcher from the release that created the backup, then update the restored instance",
+    );
+  });
+
   it("pulls the selector's manifest image, copies the manifest out of its frozen image id and returns both digests prefixed", async () => {
     const { docker, calls } = registry(manifestObject());
     const resolved = await resolveReleaseManifest("stable", { docker });

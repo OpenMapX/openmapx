@@ -13,13 +13,12 @@ it("keeps observation and mutation routes closed without a durable receiver", as
   apps.push(app);
   registerAuth(app, {
     api: "synthetic-execution-token-api",
-    "ops-agent": "synthetic-execution-token",
     "host-cli": "synthetic-execution-token-cli",
   });
   registerApi(app, {
     dataDir: fileURLToPath(new URL("./missing-execution-data-dir/", import.meta.url)),
   });
-  const headers = { authorization: "Bearer synthetic-execution-token" };
+  const headers = { authorization: "Bearer synthetic-execution-token-cli" };
   const id = "00000000-0000-4000-8000-000000000001";
   for (const request of [
     {

@@ -1,11 +1,8 @@
 /**
  * `openmapx update apply`: applies a checked release from the host, without
- * the API, an administrator session or a receipt. It takes the steps the
- * admin panel's update job takes through the operations agent, in the same
- * order, and runs the candidate's release helper in this process, as `update
- * finish` and `update revert` do:
+ * the API, an administrator session or a receipt. It runs the candidate's release helper in this process.
  *
- * 1. The guards the agent enforces: no open update, an enabled channel, the
+ * 1. The checks: no open update, an enabled channel, the
  *    exact checked manifest, a running release to update from, ordering,
  *    upgrade floor and database schema. The release must also be the one the
  *    last check of the configured channel found, so a release checked on
@@ -75,7 +72,6 @@ import { runApplyMode } from "../release-helper/apply";
 import { buildReleasePlan } from "../release-helper/plan";
 import { helperDocker } from "../release-helper/render";
 import { measureHelperStorage } from "../release-helper/revert";
-import { runsInAgent } from "./agent-integrations";
 import { appendControlAudit } from "./control-audit";
 import {
   applyStagingDirectory,
@@ -293,7 +289,7 @@ interface Admitted {
 }
 
 /**
- * The guards the agent enforces before it pulls anything, in its order:
+ * The checks before it pulls anything, in its order:
  * no open update, an enabled channel, the exact checked manifest, a running
  * release, ordering and upgrade floor, then the database schema. A database
  * that does not answer refuses: this is the authoritative check. The
@@ -360,7 +356,7 @@ async function admit(
 
 /**
  * The size of the running release's images that the applied configuration
- * runs, as the agent measures it for the Updates page: an unselected
+ * runs, as shown on the Updates page: an unselected
  * service's image may have been pruned, and an image the host lacks is not
  * running. Each is inspected alone. Null when the selection cannot be read,
  * the size of an image the host has cannot be read, or no image is there.
@@ -453,7 +449,7 @@ function sharedInterface(
 
 /**
  * Makes each image the plan names present, pulling those the host lacks;
- * refuses one still absent after its pull. As in the agent, only the
+ * refuses one still absent after its pull. Only the
  * candidate's own images are checked for the host's platform.
  */
 async function pullMissing(
@@ -490,7 +486,7 @@ const releaseImageRefusal = (reference: string, mismatch: string) =>
 
 /**
  * Makes each of the candidate's own images the release's image for this
- * host, as the agent does before an update: one that is not, because it is
+ * host: one that is not, because it is
  * absent, cached for another platform or found by its digest alone, is
  * pulled by its digest and checked again.
  */
@@ -704,10 +700,6 @@ async function applyFromHost(
   deps: HostUpdateApplyDeps,
 ): Promise<number> {
   const { infraDir, releaseId, signal } = input;
-  if (runsInAgent())
-    throw new UpdateApplyRefused(
-      "openmapx update apply runs on the host only, never in the operations agent.",
-    );
   const manifestDigest = input.manifestDigest.replace(/^sha256:/, "");
   if (!/^[a-f0-9]{64}$/.test(manifestDigest))
     throw new UpdateApplyRefused(
@@ -716,9 +708,9 @@ async function applyFromHost(
   const target = `sha256:${manifestDigest}`;
   const rootDir = dirname(dirname(infraDir));
   let admitted = await admit(infraDir, { releaseId, manifestDigest, signal }, deps);
-  const candidateAgent = admitted.checked.manifest.images["ops-agent"];
+  const candidateCli = admitted.checked.manifest.images.cli;
   // Room for the update before the first pull, the candidate's
-  // operations-agent image under the launcher included.
+  // CLI image under the launcher included.
   const roomless = await storageRefusal(infraDir, admitted, deps);
   if (roomless) throw new UpdateApplyRefused(roomless);
   let platform: string;
@@ -738,7 +730,7 @@ async function applyFromHost(
   else {
     const idOrNull = (reference: string) => deps.imageIdOf(reference).catch(() => null);
     const launcherImageId = await idOrNull(context.image);
-    const candidateImageId = await idOrNull(candidateAgent);
+    const candidateImageId = await idOrNull(candidateCli);
     const inCandidate =
       context.release === target ||
       (context.release === null &&
@@ -756,10 +748,10 @@ async function applyFromHost(
           `The check of ${releaseId} recorded no registry digest, so the launcher cannot run its release. Run openmapx update check again. ${NOTHING_CHANGED}`,
         );
       // The running release decides whether it can hand the update to the
-      // candidate's helper, as its agent does before launching one.
-      await pullReleaseImages([candidateAgent], platform, signal, deps);
+      // candidate's helper.
+      await pullReleaseImages([candidateCli], platform, signal, deps);
       sharedInterface(
-        await deps.imageLabel(candidateAgent, RELEASE_HELPER_IMAGE_LABEL),
+        await deps.imageLabel(candidateCli, RELEASE_HELPER_IMAGE_LABEL),
         admitted.applied.manifest,
         admitted.checked.manifest,
       );
@@ -771,22 +763,22 @@ async function applyFromHost(
     // The release named by the launcher runs the candidate's own helper image.
     if (launcherImageId === null || launcherImageId !== candidateImageId)
       throw new UpdateApplyRefused(
-        `This launcher runs ${context.image}, not the candidate's operations-agent image ${candidateAgent}. ${NOTHING_CHANGED}`,
+        `This launcher runs ${context.image}, not the candidate's CLI image ${candidateCli}. ${NOTHING_CHANGED}`,
       );
     launcherContainerId = await deps.ownContainerId();
     if (launcherContainerId === null) throw new UpdateApplyRefused(NO_CONTAINER_ID);
   }
 
   // The records this release writes must be ones the running release reads.
-  const runningAgent = admitted.applied.manifest.images["ops-agent"];
-  let fromAgentImageId: string;
+  const runningCli = admitted.applied.manifest.images.cli;
+  let fromCliImageId: string;
   let runningLabel: string;
   try {
-    fromAgentImageId = await deps.imageIdOf(runningAgent);
-    runningLabel = await deps.imageLabel(runningAgent, RELEASE_HELPER_IMAGE_LABEL);
+    fromCliImageId = await deps.imageIdOf(runningCli);
+    runningLabel = await deps.imageLabel(runningCli, RELEASE_HELPER_IMAGE_LABEL);
   } catch {
     throw new UpdateApplyRefused(
-      `The running release's operations-agent image ${runningAgent} is not on the host. ${NOTHING_CHANGED}`,
+      `The running release's CLI image ${runningCli} is not on the host. ${NOTHING_CHANGED}`,
     );
   }
   const version = sharedInterface(
@@ -800,7 +792,7 @@ async function applyFromHost(
     (name) => admitted.checked.manifest.images[name],
   );
   await pullReleaseImages(releaseImages, platform, signal, deps);
-  const helperImageId = await deps.imageIdOf(candidateAgent);
+  const helperImageId = await deps.imageIdOf(candidateCli);
 
   const to: ReleaseUpdateRecord["to"] = {
     releaseId,
@@ -973,7 +965,7 @@ async function applyFromHost(
               manifestDigest: `sha256:${admitted.applied.manifestDigest}`,
               ociDigest: admitted.applied.ociDigest ? `sha256:${admitted.applied.ociDigest}` : null,
               revisionId: admitted.fromRevisionId,
-              agentImageId: fromAgentImageId,
+              agentImageId: fromCliImageId,
             },
             to,
             backupId,
