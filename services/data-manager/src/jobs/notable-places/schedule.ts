@@ -1,6 +1,7 @@
 import { Cron } from "croner";
 import type postgres from "postgres";
 import { pickCronExpression } from "../../utils/cron-expression.js";
+import { ScheduledJobDeferred } from "../execution/admission.js";
 import type { SearchIndexOperationLock } from "../search-index/operation-lock.js";
 import { DEFAULT_NOTABLE_MIN_SITELINKS } from "./sparql.js";
 import { hasCurrentNotablePlaces, type NotablePlacesRuntimeState } from "./state.js";
@@ -34,7 +35,7 @@ export interface NotablePlacesScheduleOptions {
   logger: NotablePlacesLogger;
   /** Overrides `NOTABLE_PLACES_REFRESH_CRON`; "off" disables refreshes and the first build. */
   cronExpression?: string;
-  runOwned: () => Promise<void>;
+  runOwned: (trigger: "cron" | "bootstrap") => Promise<void>;
 }
 
 export interface NotablePlacesSchedule {
@@ -58,24 +59,29 @@ export function scheduleNotablePlaces(opts: NotablePlacesScheduleOptions): Notab
     "NOTABLE_PLACES_REFRESH_CRON",
     NOTABLE_PLACES_REFRESH_CRON_DEFAULT,
   );
-  const run = async (reason: string): Promise<void> => {
+  const run = async (trigger: "cron" | "bootstrap"): Promise<void> => {
     if (opts.operationLock.inFlight) return;
-    opts.logger.info({ reason }, "notable-places: build starting");
+    if (trigger === "bootstrap")
+      opts.logger.info(
+        { reason: "no current snapshot published" },
+        "notable-places: build starting",
+      );
     try {
       if (!opts.runOwned) throw Error("Durable notable-places admission is unavailable");
-      await opts.runOwned();
+      await opts.runOwned(trigger);
     } catch (error) {
+      if (error instanceof ScheduledJobDeferred) return opts.logger.info({}, error.message);
       opts.logger.warn({ err: (error as Error).message }, "notable-places: build failed");
     }
   };
   const cron = expression
-    ? new Cron(expression, { name: "notable-places-refresh", protect: true }, () => run("schedule"))
+    ? new Cron(expression, { name: "notable-places-refresh", protect: true }, () => run("cron"))
     : null;
   return {
     async buildIfMissingOrOutdated() {
       if (!expression) return;
       if (await hasCurrentNotablePlaces(opts.sql)) return;
-      await run("no current snapshot published");
+      await run("bootstrap");
     },
     stop() {
       cron?.stop();

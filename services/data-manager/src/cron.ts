@@ -19,7 +19,7 @@ import type { FastifyBaseLogger } from "fastify";
 import { z } from "zod/v4";
 import { consumedEndpoint } from "./capability-endpoints.js";
 import { db, sql } from "./db/index.js";
-import { assertDataMutationAdmission } from "./jobs/execution/admission.js";
+import { assertDataMutationAdmission, ScheduledJobDeferred } from "./jobs/execution/admission.js";
 import type { DataExecutionReceiver } from "./jobs/execution/api.js";
 import { runLocalDataExecution } from "./jobs/execution/local.js";
 import { createGithubIssueSink, type GithubIssueSink } from "./jobs/github-issue-sink.js";
@@ -287,6 +287,7 @@ function startJob(job: ScheduledJob, log: CronLogger): Cron | null {
   const cron = new Cron(job.expression, { name: job.name, protect: true }, () =>
     // Return the full job lifetime so Croner keeps overlap protection.
     job.run().catch((err) => {
+      if (err instanceof ScheduledJobDeferred) return log.info(err.message);
       log[job.onReject.level](job.onReject.message, { err: (err as Error).message });
     }),
   );
@@ -425,7 +426,11 @@ export function setupCron(options: CronSetupOptions): CronHandles {
         });
       }
     } catch (err) {
-      log.error("transitous-cron: sync remains failed or pending", { err: (err as Error).message });
+      if (err instanceof ScheduledJobDeferred) log.info(err.message);
+      else
+        log.error("transitous-cron: sync remains failed or pending", {
+          err: (err as Error).message,
+        });
     }
     await runStalenessCheck();
   };
@@ -482,6 +487,7 @@ export function setupCron(options: CronSetupOptions): CronHandles {
       lastFeedProxyReloadAt = mtimeMs;
       log.info("transitous-cron: feed-proxy reloaded", { mtimeMs });
     } catch (err) {
+      if (err instanceof ScheduledJobDeferred) return log.info(err.message);
       log.warn("transitous-cron: feed-proxy reload failed", {
         err: (err as Error).message,
       });
@@ -499,6 +505,7 @@ export function setupCron(options: CronSetupOptions): CronHandles {
         await receiver().admitLocal({ kind: "overture-conflate", region }, { trigger: "cron" }),
       );
     } catch (err) {
+      if (err instanceof ScheduledJobDeferred) return log.info(err.message);
       log.error("overture-conflation: durable retry failed or remains pending", {
         err: (err as Error).message,
       });
@@ -524,6 +531,7 @@ export function setupCron(options: CronSetupOptions): CronHandles {
         });
       await runStalenessCheck();
     } catch (err) {
+      if (err instanceof ScheduledJobDeferred) return log.info(err.message);
       log.error("overture-cron: durable sync failed or remains pending", {
         err: (err as Error).message,
       });
@@ -587,6 +595,7 @@ export function setupCron(options: CronSetupOptions): CronHandles {
       },
       { trigger: "cron" },
     ).catch((err: unknown) => {
+      if (err instanceof ScheduledJobDeferred) return log.info(err.message);
       log.error(`traffic-maintenance: ${task} failed`, { err: (err as Error).message });
     });
 
@@ -697,6 +706,7 @@ export function setupCron(options: CronSetupOptions): CronHandles {
       );
       log.info("traffic-predicted: cycle complete", { ...result });
     } catch (err) {
+      if (err instanceof ScheduledJobDeferred) return log.info(err.message);
       log.error("traffic-predicted: cycle failed", { err: (err as Error).message });
     }
   };

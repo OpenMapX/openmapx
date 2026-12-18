@@ -167,6 +167,7 @@ export function createDataExecutionControlJournal(
   return {
     installation,
     dataRoot: local.dataRoot,
+    hostHoldsTarget: local.leases.hostHoldsTarget,
     /** The execution row columns a new job row is inserted with. */
     newExecutionRow(input: ControlAdmissionInput) {
       return dataJobRowColumns(newControlExecutionRow(installation, input));
