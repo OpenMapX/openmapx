@@ -48,11 +48,10 @@ it("labels a field an extension setting manages as that, not as the host's", () 
   );
   expect(screen.getByRole("textbox")).toBeDisabled();
   expect(screen.getByText("extension setting")).toBeInTheDocument();
-  expect(
-    screen.getByText(
-      "Set by an extension setting, not in this form: its value is set when the extension is installed or updated.",
-    ),
-  ).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: /Installed extensions → Settings/ })).toHaveAttribute(
+    "href",
+    "/admin/extensions?tab=installed",
+  );
   expect(screen.queryByText("host owned")).not.toBeInTheDocument();
   expect(screen.queryByText(/Controlled by the host/)).not.toBeInTheDocument();
 });

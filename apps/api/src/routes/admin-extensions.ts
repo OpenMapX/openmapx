@@ -75,12 +75,16 @@ async function settingComponents(manifest: coreServices.ExtensionManifest) {
     if (loaded) services.set(service, loaded.manifest);
   }
   const integrations = new Map<string, { configSchema?: Record<string, unknown> }>();
-  for (const integration of getAllIntegrations())
-    if ((manifest.integrations ?? []).some((component) => component.id === integration.id))
-      integrations.set(integration.id, {
-        configSchema: integration.manifest.configSchema as Record<string, unknown> | undefined,
-      });
-  return { services, integrations };
+  const installed = getAllIntegrations().filter(
+    (integration) =>
+      !integration.isBuiltIn &&
+      manifest.integrations?.some((component) => component.id === integration.id),
+  );
+  for (const integration of installed)
+    integrations.set(integration.id, {
+      configSchema: integration.manifest.configSchema as Record<string, unknown> | undefined,
+    });
+  return { services, integrations, installed };
 }
 
 /**
@@ -463,10 +467,25 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
               status: 409 as const,
               body: { error: "Resolve the extension state on the host before changing settings." },
             };
-          const { services, integrations } = await settingComponents(manifest);
+          const { services, integrations, installed } = await settingComponents(manifest);
           const invalid = settingValueRefusal(manifest, values, services, integrations);
           if (invalid) return { status: 400 as const, body: invalid };
           const entered = Object.fromEntries(Object.entries(values).filter(([, v]) => v !== ""));
+          for (const integration of installed) {
+            const changes: Record<string, string> = {};
+            for (const entry of manifest.config ?? []) {
+              const value = entered[entry.key];
+              if (typeof value !== "string") continue;
+              for (const target of entry.targets) {
+                if ("component" in target && target.component === `integration:${integration.id}`)
+                  changes[target.key] = value;
+              }
+            }
+            if (!Object.keys(changes).length) continue;
+            const { integrationConfigRefusal } = await import("../integration-host");
+            const refusal = await integrationConfigRefusal(integration, changes, manifest.id);
+            if (refusal) return { status: 400 as const, body: { error: refusal } };
+          }
           await saveExtensionSettings(
             manifest,
             sealExtensionSettings(manifest, entered),

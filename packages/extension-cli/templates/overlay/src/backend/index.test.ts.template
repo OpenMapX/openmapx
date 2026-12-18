@@ -62,6 +62,8 @@ describe("__ID__ overlay backend", () => {
     });
 
     await ctx.runScheduledTask("refresh-items");
-    expect(queries.some((query) => query.includes("__SCHEMA__.item"))).toBe(true);
+    expect(queries).toContain(
+      "delete from __SCHEMA__.item where updated_at < now() - interval '30 days'",
+    );
   });
 });

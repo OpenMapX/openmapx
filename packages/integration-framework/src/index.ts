@@ -313,8 +313,6 @@ export {
   type OpaqueCursorErrorCode,
 } from "./cursor";
 export { integrationEnvVarName } from "./env-var";
-export type { IntegrationEvent } from "./events";
-export { IntegrationEventBus } from "./events";
 export {
   createGeocoderSuggestionProvider,
   type GeocoderSuggestionOptions,

@@ -5,10 +5,10 @@ import {
 import { integrationEnvVarName, type LoadedIntegration } from "@openmapx/integration-framework";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import {
-  builtInConfigRefusal,
   getAllIntegrations,
   getIntegration,
   inspectIntegrationRuntime,
+  integrationConfigRefusal,
 } from "../integration-host";
 import {
   createDirectAdminOpsKey,
@@ -321,7 +321,7 @@ export async function adminIntegrationsRoute(app: FastifyInstance): Promise<void
     }
     const refusal =
       engineConfigurationError(integration, updates) ??
-      (await builtInConfigRefusal(integration, updates));
+      (await integrationConfigRefusal(integration, updates));
     if (refusal !== null) {
       return reply.status(400).send({ error: "Invalid configuration", errors: [refusal] });
     }

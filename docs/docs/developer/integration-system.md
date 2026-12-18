@@ -9,7 +9,7 @@ An integration can register a provider, serve a route, schedule work or add cont
 
 ## Built-in versus installed
 
-The API imports built-ins from the repository. They can use the integration framework. The host supplies installed code with a frozen subset of that framework through `@openmapx/integration-sdk` and supplies browser code with `@openmapx/web-sdk`. Installed providers can register in the same domains as built-ins where the SDK exposes a registrar. Provider ordering, peer discovery, cross-integration events, metrics and other integrations' policy remain host responsibilities.
+The API imports built-ins from the repository. They can use the integration framework. The host supplies installed code with a frozen subset of that framework through `@openmapx/integration-sdk` and supplies browser code with `@openmapx/web-sdk`. Installed providers can register in the same domains as built-ins where the SDK exposes a registrar. Provider ordering, peer discovery, metrics and other integrations' policy remain host responsibilities.
 
 **Both kinds of backend code execute with the API process's privileges.** A verified digest establishes which bytes were installed. It cannot establish that the code is safe. Browser extensions also run in the application's own origin. Review [the installation risks](../administration/community-extensions.md) before running third-party code.
 

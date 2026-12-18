@@ -59,7 +59,9 @@ vi.mock("../../services/service-registry.js", () => ({
     list: () => [mockRegistryGet("ingest")].filter(Boolean),
   }),
 }));
+const mockConfigRefusal = vi.fn().mockResolvedValue(null);
 vi.mock("../../integration-host.js", () => ({
+  integrationConfigRefusal: (...args: unknown[]) => mockConfigRefusal(...args),
   getAllIntegrations: () => [
     {
       id: "oc",
@@ -795,6 +797,18 @@ describe("extension settings", () => {
   ])("checks keys, sizes and target constraints before writing", async (values) => {
     installed();
     expect((await put(values)).statusCode).toBe(400);
+    expect(mockSaveSettings).not.toHaveBeenCalled();
+    expect(mockEnqueue).not.toHaveBeenCalled();
+  });
+  it("checks the recipient’s fields before saving shared settings", async () => {
+    installed();
+    mockConfigRefusal.mockResolvedValueOnce("The installed integration refused these settings");
+    expect((await put({ region: "us", token: "new-token" })).statusCode).toBe(400);
+    expect(mockConfigRefusal).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "oc" }),
+      { region: "us", token: "new-token" },
+      "demo-ext",
+    );
     expect(mockSaveSettings).not.toHaveBeenCalled();
     expect(mockEnqueue).not.toHaveBeenCalled();
   });

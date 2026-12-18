@@ -1,0 +1,16 @@
+import { createMockIntegrationContext } from "@openmapx/integration-sdk/testing";
+import { expect, it } from "vitest";
+import { setup } from "./index.js";
+
+it("adds a fact only to the example place", async () => {
+  const ctx = createMockIntegrationContext({ id: "__ID__" });
+  setup(ctx);
+  const [provider] = ctx.registered.knowledge;
+  if (!provider) throw new Error("Missing knowledge provider");
+  const name = "Sample Observatory";
+  expect(await provider.lookup({}, "en", { name, coordinates: [13.405, 52.52] })).toEqual({
+    facts: [{ label: "Telescope", value: "Sample refractor" }],
+  });
+  expect(await provider.lookup({}, "en", { name, coordinates: [13, 51] })).toBeNull();
+  expect(await provider.lookup({})).toBeNull();
+});

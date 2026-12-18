@@ -1637,13 +1637,6 @@ retire_extension_services() {
 
 # Pin two public releases in this disposable installation's catalogue.
 # Preserve the source identity, trust, withdrawals and critical advisories.
-catalog_redis() {
-  docker exec -i "$(service_containers redis)" sh -ec '
-    export REDISCLI_AUTH="$(cat /run/secrets/redis-password)"
-    exec redis-cli --raw "$@"
-  ' sh "$@"
-}
-
 pin_extension_release() {
   catalog_redis GET extstore:catalog | node -e '
     const catalog = JSON.parse(require("node:fs").readFileSync(0, "utf8"));

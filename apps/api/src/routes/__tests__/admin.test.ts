@@ -134,9 +134,11 @@ const mockReloadIntegrations = vi
   .mockResolvedValue({ message: "Integrations reloaded", reloaded: 1, enabled: 1 });
 const mockResolveConfigWithSources = vi.fn().mockResolvedValue({});
 
-const mockBuiltInConfigRefusal = vi.fn(async (..._args: unknown[]): Promise<string | null> => null);
+const mockIntegrationConfigRefusal = vi.fn(
+  async (..._args: unknown[]): Promise<string | null> => null,
+);
 vi.mock("../../integration-host.js", () => ({
-  builtInConfigRefusal: (...args: unknown[]) => mockBuiltInConfigRefusal(...args),
+  integrationConfigRefusal: (...args: unknown[]) => mockIntegrationConfigRefusal(...args),
   getAllIntegrations: (...args: unknown[]) => mockGetAllIntegrations(...args),
   getIntegration: (...args: unknown[]) => mockGetIntegration(...args),
   reloadIntegrations: (...args: unknown[]) => mockReloadIntegrations(...args),
@@ -969,7 +971,9 @@ describe("PUT /admin/credentials/:integrationId/:key", () => {
 
   it("refuses with 400, saving nothing, a value the built-in integration refuses", async () => {
     mockGetSecretFields.mockReturnValueOnce([{ key: "apiKey", title: "API Key" }]);
-    mockBuiltInConfigRefusal.mockResolvedValueOnce("apiKey must be printable text without spaces");
+    mockIntegrationConfigRefusal.mockResolvedValueOnce(
+      "apiKey must be printable text without spaces",
+    );
 
     const res = await app.inject({
       method: "PUT",
@@ -980,7 +984,7 @@ describe("PUT /admin/credentials/:integrationId/:key", () => {
 
     expect(res.statusCode).toBe(400);
     expect(res.json()).toEqual({ error: "apiKey must be printable text without spaces" });
-    expect(mockBuiltInConfigRefusal).toHaveBeenLastCalledWith(expect.anything(), {
+    expect(mockIntegrationConfigRefusal).toHaveBeenLastCalledWith(expect.anything(), {
       apiKey: "has space",
     });
     expect(mockImmediateSettings).not.toHaveBeenCalled();

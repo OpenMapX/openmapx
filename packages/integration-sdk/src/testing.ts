@@ -43,8 +43,6 @@ const HOST_ONLY_MEMBERS: Readonly<
   metricsRecorder: true,
   cursorCodec: true,
   registerDisclosure: true,
-  emit: true,
-  on: true,
   getIntegrationsByDomain: true,
   getProviderOrder: true,
   getProviderOrderFingerprint: true,

@@ -1,14 +1,12 @@
 "use client";
 
 import Chip from "@mui/material/Chip";
-import Typography from "@mui/material/Typography";
+import Link from "@mui/material/Link";
 import { useTranslations } from "next-intl";
 
 /**
  * Whether an extension setting manages a value: the resolved source says so,
- * or its ownership does. Such a value is set by the extension's settings when
- * it is installed or updated, never in the component's form and never on the
- * host.
+ * or its ownership does. Shared values have one editor for all targets.
  */
 export function isExtensionManaged(
   source: string | undefined,
@@ -32,8 +30,8 @@ export function ExtensionManagedChip() {
 export function ExtensionManagedNote({ variant = "caption" }: { variant?: "caption" | "body2" }) {
   const t = useTranslations("adminShared");
   return (
-    <Typography variant={variant} sx={{ display: "block", color: "text.secondary" }}>
+    <Link href="/admin/extensions?tab=installed" variant={variant} sx={{ display: "block" }}>
       {t("managedByExtensionSetting")}
-    </Typography>
+    </Link>
   );
 }

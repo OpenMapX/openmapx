@@ -37,12 +37,14 @@ Scaffold a complete extension repository for one of the three authoring shapes:
 ```sh
 openmapx-ext scaffold provider my-weather --domain weather --out ./extensions
 openmapx-ext scaffold engine my-router --out ./extensions
+openmapx-ext scaffold provider my-search --domain geocoding --out ./extensions
+openmapx-ext scaffold provider my-facts --domain knowledge --out ./extensions
 openmapx-ext scaffold overlay my-overlay --out ./extensions
 ```
 
-- **provider** (`--domain` required): backend bundle under `src/backend/` implementing a provider with a recorded-fixture unit test.
+- **provider** (`--domain` required): backend bundle under `src/backend/` implementing a provider with a unit test. Choose weather for an HTTP adapter, geocoding for local search and place resolution, or knowledge for a fact about the same sample place.
 - **engine** (`routing` domain): backend adapter under `src/backend/` paired with a companion service manifest at `service/service.json` (`requests.reachableByPlatform: true`).
-- **overlay** (`map-overlay` domain): backend route and scheduled task under `src/backend/`, SQL migration under `migrations/0001_init.sql` for schema `ext_<id>`, browser slots (`mapLayer`, `legend`, `panel`) under `src/web/`, and UI strings in `messages/en.json`.
+- **overlay** (`map-overlay` domain): backend route and scheduled task under `src/backend/`, SQL migration under `migrations/0001_init.sql` for schema `ext_<id>`, browser slots (`mapLayer`, `mapControl`, `legend`, `panel`) under `src/web/`, and UI strings in `messages/en.json`.
 
 `--out <dir>` names the parent directory and appends the id; `--directory <dir>` names the exact target directory instead. The two options cannot be combined, and `scaffold integration` accepts both as well.
 

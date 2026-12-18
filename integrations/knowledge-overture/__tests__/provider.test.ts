@@ -45,8 +45,6 @@ function makeCtx(db?: MockDb): HostIntegrationContext {
     registerGtfsCatalogProvider: vi.fn(),
     registerRoute: vi.fn(),
     registerDisclosure: vi.fn(),
-    emit: vi.fn(),
-    on: vi.fn(),
     onShutdown: vi.fn(),
     getIntegrationsByDomain: vi.fn().mockReturnValue([]),
   } as unknown as HostIntegrationContext;

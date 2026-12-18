@@ -434,6 +434,9 @@ dbDescribe("extension settings on migrated PostgreSQL", () => {
     };
     const lookupReload = vi.fn();
     const enqueue = vi.fn();
+    const integrationConfigRefusal = vi
+      .fn<typeof import("../integration-host").integrationConfigRefusal>()
+      .mockResolvedValue(null);
     let app: import("fastify").FastifyInstance;
 
     beforeAll(async () => {
@@ -464,6 +467,7 @@ dbDescribe("extension settings on migrated PostgreSQL", () => {
         return { ...actual, findExtensionSettingsReload: lookupReload };
       });
       vi.doMock("../integration-host", () => ({
+        integrationConfigRefusal,
         getAllIntegrations: () => [
           {
             id: "oc",
@@ -519,6 +523,7 @@ dbDescribe("extension settings on migrated PostgreSQL", () => {
     });
 
     beforeEach(async () => {
+      integrationConfigRefusal.mockClear();
       enqueue.mockClear();
       await fixture.sql`DELETE FROM admin_job`;
       lookupReload.mockClear();
@@ -597,6 +602,11 @@ dbDescribe("extension settings on migrated PostgreSQL", () => {
       expect(a.statusCode).toBe(202);
       expect(b.statusCode).toBe(409);
       expect(b.json().code).toBe("IDEMPOTENCY_KEY_REUSED");
+      expect(integrationConfigRefusal).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ id: "oc" }),
+        { instanceId: "first.example.org" },
+        manifest.id,
+      );
       expect(await readSetting(manifest.id, "instanceId")).toBe("first.example.org");
       expect(await auditRows()).toHaveLength(1);
       expect(enqueue).toHaveBeenCalledTimes(1);
@@ -612,6 +622,7 @@ dbDescribe("extension settings on migrated PostgreSQL", () => {
       const [a, b] = await Promise.all([first, second]);
       expect([a.statusCode, b.statusCode]).toEqual([202, 202]);
       expect(b.json()).toEqual(a.json());
+      expect(integrationConfigRefusal).toHaveBeenCalledTimes(1);
       expect(await auditRows()).toHaveLength(1);
     });
 

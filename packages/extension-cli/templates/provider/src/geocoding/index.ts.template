@@ -1,0 +1,40 @@
+import type { IntegrationContext } from "@openmapx/integration-sdk";
+import { ProviderDeclinedError } from "@openmapx/integration-sdk/errors";
+import type { SearchResult } from "@openmapx/integration-sdk/geocoding";
+import { createPlace, registerPlaceResolver } from "@openmapx/integration-sdk/places";
+
+export function setup(ctx: IntegrationContext): void {
+  const place = createPlace({
+    primaryScheme: ctx.id,
+    ids: { [ctx.id]: "observatory" },
+    name: "Sample Observatory",
+    address: "Example Hill, Berlin",
+    coordinates: [13.405, 52.52],
+  });
+
+  async function search(query: string): Promise<SearchResult[]> {
+    const term = query.trim().toLowerCase();
+    if (!term || !place.name.toLowerCase().includes(term)) return [];
+    return [
+      {
+        id: place.id,
+        label: place.name,
+        coordinates: place.coordinates,
+        type: "poi",
+        confidence: 1,
+      },
+    ];
+  }
+
+  ctx.registerGeocodingProvider({
+    geocode: search,
+    autocomplete: search,
+    async reverseGeocode(lat, lng) {
+      if (lng !== place.coordinates[0] || lat !== place.coordinates[1]) {
+        throw new ProviderDeclinedError("no-coverage");
+      }
+      return { address: place.address, city: "Berlin" };
+    },
+  });
+  registerPlaceResolver(ctx.id, async (value) => (value === "observatory" ? place : null));
+}

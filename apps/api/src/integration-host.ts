@@ -11,7 +11,6 @@ import {
   type HostIntegrationContext,
   type IntegrationContext,
   type IntegrationDataSource,
-  IntegrationEventBus,
   type IntegrationLoadError,
   type IntegrationManifest,
   type IntegrationStrings,
@@ -144,7 +143,6 @@ export { resolveConfigWithSources };
 
 type SetupFunction = (ctx: IntegrationContext) => void | Promise<void>;
 
-let eventBus = new IntegrationEventBus();
 const integrations = new Map<string, LoadedIntegration>();
 /** The live generation's `providerOrder` of each orchestrator integration, by its id. */
 let providerOrders: ReadonlyMap<string, () => readonly string[]> = new Map();
@@ -539,7 +537,7 @@ function buildIntegrationDb(
 
 /**
  * Assembles the `IntegrationContext` passed to an integration's `setup()`.
- * The register* methods, event-bus wiring, and shutdown handling are identical
+ * The register* methods and shutdown handling are identical
  * for cold start (`initIntegrations`) and reload (`reloadIntegrations`); only
  * the resolved `requiresMap`, per-integration clients, and target `integration`
  * record differ, so the caller supplies those.
@@ -1007,7 +1005,6 @@ function buildIntegrationContext(args: {
   integration: LoadedIntegration;
   extensionId?: string | null;
   services: ReturnType<typeof generationServices>;
-  eventBus: IntegrationEventBus;
   integrationsByDomain: (domain: string) => LoadedIntegration[];
   /** The generation's provider order of each orchestrator integration, by its id. */
   providerOrders: ReadonlyMap<string, () => readonly string[]>;
@@ -1017,7 +1014,6 @@ function buildIntegrationContext(args: {
   const {
     integration,
     log,
-    eventBus: contextEventBus,
     providerOrders: generationProviderOrders,
     integrationsByDomain,
     activationScope,
@@ -1038,7 +1034,6 @@ function buildIntegrationContext(args: {
       [...requiresMap].map(([key, service]) => [key, Object.freeze({ ...service })]),
     ),
   );
-  const subscriptions = new Set<() => void>();
   // An installed integration that fails is left out of a generation that goes
   // on, so nothing it registers may activate before its setup has returned.
   let pendingActivations: Array<{ activate: () => void; rollback?: () => void }> | null =
@@ -1131,30 +1126,6 @@ function buildIntegrationContext(args: {
       "setDataSources",
       (list) => setRuntimeDataSources(integration, log, list, args.incoming),
       () => [],
-    ),
-    emit: live(
-      "emit",
-      (event: string, data: unknown) => {
-        contextEventBus.emit({
-          type: event,
-          integrationId: id,
-          ...(typeof data === "object" && data !== null ? data : {}),
-        } as never);
-      },
-      nothing,
-    ),
-    on: live(
-      "on",
-      (event: string, handler: (data: unknown) => void) => {
-        const unsubscribe = contextEventBus.on(event as never, inScope(handler) as never);
-        const tracked = () => {
-          subscriptions.delete(tracked);
-          unsubscribe();
-        };
-        subscriptions.add(tracked);
-        return tracked;
-      },
-      () => nothing,
     ),
     onActivate: live(
       "onActivate",
@@ -1251,6 +1222,7 @@ function buildIntegrationContext(args: {
     integration,
     ctx,
     scope,
+    extensionId: args.extensionId,
     configurationError: policy.configurationError,
     completeSetup() {
       acceptsTasks = false;
@@ -1263,7 +1235,6 @@ function buildIntegrationContext(args: {
       scope.revoked = true;
       acceptsTasks = false;
       pendingActivations = null;
-      for (const unsubscribe of [...subscriptions]) unsubscribe();
       integrationScheduler().discard(integration.id);
       forgetSubjectDataHandler(integration);
       dropIntegrationRoutes(integration.id);
@@ -1513,16 +1484,6 @@ function isLoadDeadline(error: unknown): boolean {
   }
 }
 
-/** `error` itself when it is an `Error`, else an `Error` describing it. */
-function asError(error: unknown): Error {
-  try {
-    if (error instanceof Error) return error;
-  } catch {
-    // A proxy whose prototype cannot be read.
-  }
-  return new Error(describeThrown(error));
-}
-
 /** The steps at which an integration's own code can fail. */
 const LOAD_FAILURE_STEP: Record<Exclude<IntegrationLoadError["phase"], "platform">, string> = {
   import: "import",
@@ -1644,7 +1605,7 @@ async function loadIntegrationBackend(
       try {
         const mod = (await deadline.within(() =>
           runInIntegrationScope(scope, () => import(specifier)),
-        )) as { setup?: SetupFunction };
+        )) as { setup?: SetupFunction; validateConfig?: ConfigValidator };
         phase = "setup";
         markIntegrationLoading(integration.id, "setup");
         const { setup } = mod;
@@ -1652,6 +1613,11 @@ async function loadIntegrationBackend(
           await deadline.within(() =>
             runSetup(integration, scope, () => setup(publicIntegrationContext(ctx))),
           );
+        if (typeof mod.validateConfig === "function")
+          installedValidators.set(integration, {
+            validate: mod.validateConfig,
+            extensionId: setupContext.extensionId,
+          });
       } finally {
         deadline.clear();
         markIntegrationLoaded();
@@ -1917,7 +1883,6 @@ export async function initIntegrations(
       log,
       extensionId,
       services,
-      eventBus: eventBus,
       integrationsByDomain: getIntegrationsByDomain,
       incoming,
       providerOrders: orders,
@@ -1930,11 +1895,6 @@ export async function initIntegrations(
           fastify.log.warn(rollbackError, `Failed to roll back activation for integration ${id}`);
         }
         integrations.set(id, integration);
-        eventBus.emit({
-          type: "integration.error",
-          integrationId: id,
-          error: new Error(integration.loadError?.message),
-        });
         continue;
       }
 
@@ -1942,7 +1902,6 @@ export async function initIntegrations(
       activationScope.complete();
       integrations.set(id, integration);
       log.info(`Integration ${id} v${manifest.version ?? "unknown"} loaded successfully`);
-      eventBus.emit({ type: "integration.loaded", integrationId: id });
     } catch (err) {
       for (const rollbackError of activationScope.rollback()) {
         fastify.log.warn(rollbackError, `Failed to roll back activation for integration ${id}`);
@@ -1955,11 +1914,6 @@ export async function initIntegrations(
         integration.loadError = { phase: "setup", message: errorMessage(err) };
       }
       integrations.set(id, integration);
-      eventBus.emit({
-        type: "integration.error",
-        integrationId: id,
-        error: asError(err),
-      });
     }
   }
 
@@ -2046,29 +2000,61 @@ export function getAllIntegrations(): LoadedIntegration[] {
 
 const CONFIG_REFUSAL_MAX_LENGTH = 300;
 
-/**
- * Asks a built-in integration whether it accepts `changes`, the values a save
- * sets, before anything is saved. A built-in opts in with a
- * `validate-config.ts` (or `.js`) beside its entry that exports
- * `validateConfig(changes, config)`; `config` is its current configuration
- * with the changes applied, for context only. It checks the changed values
- * alone, so a value set elsewhere, such as an environment variable, never
- * blocks a save, and throws with a message naming keys, never values. Returns
- * that message, or null when it accepts or does not check. A save that turns
- * the integration off is never refused. Installed integrations are not
- * asked: their code runs only in their own scope.
- */
-export async function builtInConfigRefusal(
-  integration: Pick<LoadedIntegration, "isBuiltIn" | "directory" | "config">,
+type ConfigValidator = (
   changes: Record<string, unknown>,
+  config: Record<string, unknown>,
+) => unknown;
+// Only the verified bundle of a live generation can opt in. Never import a
+// loose file from the installed directory, or load disabled code for a save.
+const installedValidators = new WeakMap<
+  LoadedIntegration,
+  {
+    validate: ConfigValidator;
+    extensionId?: string | null;
+  }
+>();
+
+/** Check only the values being set. A save turning an integration off must always work. */
+export async function integrationConfigRefusal(
+  integration: LoadedIntegration,
+  changes: Record<string, unknown>,
+  extensionId?: string,
 ): Promise<string | null> {
-  if (!integration.isBuiltIn || changes.enabled === false) return null;
+  if (changes.enabled === false) return null;
+  if (!integration.isBuiltIn) {
+    const validator = installedValidators.get(integration);
+    const scope = integrationScopes.get(integration);
+    if (!validator || !scope || scope.revoked) return null;
+    if (extensionId && validator.extensionId !== extensionId) return "Extension ownership changed";
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const { validate } = validator;
+      await Promise.race([
+        runInIntegrationScope(scope, async () =>
+          validate(
+            structuredClone(changes),
+            structuredClone({ ...integration.config, ...changes }),
+          ),
+        ),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("Validation timed out")), 3000);
+        }),
+      ]);
+      return null;
+    } catch {
+      // Untrusted exceptions can quote credentials or throw on inspection.
+      return "The installed integration refused these settings";
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  // Built-ins can check a change even when disabled, without running setup.
   const entryPoint = ["validate-config.ts", "validate-config.js"]
     .map((file) => join(integration.directory, file))
     .find((path) => existsSync(path));
   if (!entryPoint) return null;
   const mod = (await import(backendEntryImportSpecifier(entryPoint))) as {
-    validateConfig?: (changes: Record<string, unknown>, config: Record<string, unknown>) => unknown;
+    validateConfig?: ConfigValidator;
   };
   if (typeof mod.validateConfig !== "function") return null;
   try {
@@ -2213,8 +2199,6 @@ async function doReloadIntegrations(
 
   const previousCount = integrations.size;
   const previousIntegrations = Array.from(integrations.values());
-  const previousEventBus = eventBus;
-  const stagedEventBus = new IntegrationEventBus();
   const next = new Map<string, LoadedIntegration>();
   const activationScope = createActivationTransactionScope();
   /** Integrations whose setup ran for this generation and may have staged tasks. */
@@ -2298,7 +2282,6 @@ async function doReloadIntegrations(
         log,
         extensionId,
         services,
-        eventBus: stagedEventBus,
         integrationsByDomain: (domain) =>
           Array.from(next.values()).filter(
             (candidate) => candidate.enabled && candidate.manifest.domains.includes(domain),
@@ -2312,18 +2295,12 @@ async function doReloadIntegrations(
       try {
         if ((await loadIntegrationBackend(setupContext)) === "left-out") {
           next.set(id, integration);
-          stagedEventBus.emit({
-            type: "integration.error",
-            integrationId: id,
-            error: new Error(integration.loadError?.message),
-          });
           continue;
         }
 
         stageIntegrationRuntimeEvidence(integration, generationId);
         next.set(id, integration);
         log.info(`Integration ${id} v${manifest.version ?? "unknown"} reloaded successfully`);
-        stagedEventBus.emit({ type: "integration.loaded", integrationId: id });
       } catch (err) {
         _fastify.log.error(err, `Failed to stage integration ${id}; keeping current generation`);
         next.delete(id);
@@ -2340,7 +2317,7 @@ async function doReloadIntegrations(
     }
 
     // No awaits in this block: request handlers see the entire old graph or the
-    // entire new graph, never a mixture of registry/routes/resolver/event generations.
+    // entire new graph, never a mixture of registry/routes/resolver generations.
     for (const integration of next.values()) {
       if (integration.enabled) services.assertCurrent(integration);
     }
@@ -2352,7 +2329,6 @@ async function doReloadIntegrations(
     providerOrders = stagedProviderOrders;
     commitIntegrationRouteStaging();
     commitPlaceResolverStaging();
-    eventBus = stagedEventBus;
     activationScope.complete();
     // The previous generation stops serving here. Revoking it before the next
     // await keeps its late work out of the registries just committed.
@@ -2371,7 +2347,6 @@ async function doReloadIntegrations(
     for (const id of staged) integrationScheduler().discard(id);
     rollbackIntegrationRouteStaging();
     rollbackPlaceResolverStaging();
-    stagedEventBus.removeAll();
     // The staged generation's sets go; the committed one keeps serving.
     retainDescribedFileSets(integrations.values());
     for (const integration of next.values()) {
@@ -2396,11 +2371,9 @@ async function doReloadIntegrations(
   );
 
   for (const integration of previousIntegrations) {
-    previousEventBus.emit({ type: "integration.unloaded", integrationId: integration.id });
     // Best effort retirement of the previous generation.
     await runShutdownHandlers(integration, integration.shutdownHandlers, () => {});
   }
-  previousEventBus.removeAll();
 
   return {
     message: "Integrations reloaded",
@@ -2438,7 +2411,6 @@ export async function shutdownIntegrations(): Promise<void> {
   });
   const builtIns: LoadedIntegration[] = [];
   for (const integration of integrations.values()) {
-    eventBus.emit({ type: "integration.unloaded", integrationId: integration.id });
     revokeIntegrationScope(integration);
     if (integration.isBuiltIn) {
       builtIns.push(integration);
@@ -2468,7 +2440,6 @@ export async function shutdownIntegrations(): Promise<void> {
   }
   integrations.clear();
   providerOrders = new Map();
-  eventBus.removeAll();
   resetIntegrationRoutes();
 
   const idx = getAttributionIndex();

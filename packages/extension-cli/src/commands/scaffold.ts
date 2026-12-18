@@ -122,8 +122,10 @@ export function scaffoldExtension(options: {
       );
     }
     domain = options.domain.trim();
-    if (domain !== "weather") {
-      throw new Error(`Unsupported provider domain "${domain}". Supported domains: weather.`);
+    if (!["weather", "geocoding", "knowledge"].includes(domain)) {
+      throw new Error(
+        `Unsupported provider domain "${domain}". Supported domains: weather, geocoding, knowledge.`,
+      );
     }
   } else if (shape === "engine") {
     domain = "routing";
@@ -144,7 +146,15 @@ export function scaffoldExtension(options: {
   }
 
   mkdirSync(destDir, { recursive: true });
-  cpSync(templateDir, destDir, { recursive: true });
+  cpSync(templateDir, destDir, {
+    recursive: true,
+    filter: (path) => shape !== "provider" || path !== join(templateDir, "src"),
+  });
+  if (shape === "provider") {
+    const metadata = domain === "weather" ? "provider-weather" : "provider-local";
+    cpSync(join(TEMPLATES_DIR, metadata), destDir, { recursive: true });
+    cpSync(join(templateDir, "src", domain), join(destDir, "src/backend"), { recursive: true });
+  }
   writeCodeLicense(destDir);
 
   renderTemplateTree(destDir, {

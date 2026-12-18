@@ -68,7 +68,7 @@ function printExtensionNextSteps(
 scaffold
   .command("provider <id>")
   .description("Scaffold a provider extension repository (backend bundle)")
-  .requiredOption("--domain <domain>", "Provider domain (supported: weather)")
+  .requiredOption("--domain <domain>", "Provider domain (supported: weather, geocoding, knowledge)")
   .option(
     "--out <dir>",
     "Parent directory; appends the integration id (default: current directory)",

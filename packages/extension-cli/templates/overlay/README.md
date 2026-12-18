@@ -1,6 +1,6 @@
 # `__ID__`
 
-OpenMapX map overlay extension with backend storage (`__SCHEMA__`), scheduled refresh, and browser map layer, legend and panel slots.
+OpenMapX map overlay extension with backend storage (`__SCHEMA__`), scheduled removal of items older than 30 days, and browser map layer, control, legend and panel slots.
 
 Use a default import for CSS modules (`import styles from "./styles.module.css"`); class names are scoped by integration and file. Named and namespace CSS module imports are refused. Plain `.css` files and `:global` rules are page-global, so they can affect the entire OpenMapX page. Set the code licence in `manifest.json` and `extension.source.json` before publishing.
 
