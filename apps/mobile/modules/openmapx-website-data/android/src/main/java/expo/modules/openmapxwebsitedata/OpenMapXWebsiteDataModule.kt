@@ -21,20 +21,22 @@ class OpenMapXWebsiteDataModule : Module() {
         val cookies = CookieManager.getInstance()
         // Include API-scoped cookies as well as the map's root session.
         val urls = listOf("$origin/", "$origin/api/auth/")
-        val expirations = urls.flatMap { url ->
-          if (WebViewFeature.isFeatureSupported(WebViewFeature.GET_COOKIE_INFO)) {
-            CookieManagerCompat.getCookieInfo(cookies, url)
-          } else {
-            cookies.getCookie(url)?.split(';').orEmpty()
-          }
-        }.flatMap(::cookieExpirations).distinct()
-        for (expiry in expirations) {
+        val host = requireNotNull(java.net.URI(origin).host) { "Invalid origin" }.lowercase()
+        val detailed = WebViewFeature.isFeatureSupported(WebViewFeature.GET_COOKIE_INFO)
+        val ownCookies = {
+          urls.flatMap { url ->
+            if (detailed) CookieManagerCompat.getCookieInfo(cookies, url)
+            else cookies.getCookie(url)?.split(';').orEmpty()
+          }.flatMap { cookieExpirations(it, host) }.distinct()
+        }
+        for (expiry in ownCookies()) {
           suspendCoroutine<Unit> { done ->
             cookies.setCookie(origin, expiry) { done.resume(Unit) }
           }
         }
         cookies.flush()
-        check(urls.all { cookies.getCookie(it).isNullOrBlank() }) { "Cookies remain" }
+        // Without cookie details a parent-domain cookie cannot be told apart, so it must not block removal.
+        check(!detailed || ownCookies().isEmpty()) { "Cookies remain" }
         WebStorage.getInstance().deleteOrigin(origin)
       }
     }
@@ -60,8 +62,9 @@ class OpenMapXWebsiteDataModule : Module() {
 }
 
 // Never replay a cookie value. Preserve the attributes needed to replace it,
-// including Secure for __Host- and __Secure- cookies.
-internal fun cookieExpirations(info: String): List<String> {
+// including Secure for __Host- and __Secure- cookies. A cookie set for a parent
+// domain also belongs to other servers and is left alone.
+internal fun cookieExpirations(info: String, host: String): List<String> {
   val fields = info.split(';').map { it.trim() }
   val name = fields.first().substringBefore('=')
   val attributes = fields.drop(1)
@@ -71,6 +74,7 @@ internal fun cookieExpirations(info: String): List<String> {
   val expiry = "$name=; Max-Age=0; $path; HttpOnly" + if (secure) "; Secure" else ""
   // A reported domain can also be the host of a host-only cookie.
   val domain = attributes.firstOrNull { it.startsWith("Domain=", true) }
+  if (domain != null && domain.substringAfter('=').trim().trimStart('.').lowercase() != host) return emptyList()
   return if (domain == null || name.startsWith("__Host-")) listOf(expiry)
     else listOf(expiry, "$expiry; $domain")
 }
