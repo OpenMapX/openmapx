@@ -24,6 +24,8 @@ export interface NavigationSessionSnapshot {
   ownerId: string | null;
   journey: JourneyIntent | null;
   parkingLeg: boolean;
+  /** Resume the handoff card, without restarting driving guidance. */
+  arrivedAtParking?: true;
   kind: "ground";
   route: Route;
   routes: Route[];
@@ -399,6 +401,11 @@ function validateSnapshot(value: unknown): value is NavigationSessionSnapshot {
     snapshot.kind !== "ground" ||
     (snapshot.journey !== null && !journeyIntentSchema.safeParse(snapshot.journey).success) ||
     typeof snapshot.parkingLeg !== "boolean" ||
+    (snapshot.arrivedAtParking !== undefined &&
+      (snapshot.arrivedAtParking !== true ||
+        !snapshot.parkingLeg ||
+        !snapshot.journey ||
+        (snapshot.mode !== "driving" && snapshot.mode !== "motorcycle"))) ||
     !GROUND_MODES.has(snapshot.mode) ||
     !validateRoute(snapshot.route) ||
     !Array.isArray(snapshot.routes) ||
@@ -470,6 +477,7 @@ export function createNavigationSessionSnapshot(input: {
   ownerId: string | null;
   journey?: JourneyIntent | null;
   parkingLeg?: boolean;
+  arrivedAtParking?: boolean;
   route: Route;
   routes: Route[];
   activeRouteIndex: number;
@@ -510,6 +518,7 @@ function copySnapshotFields(input: Parameters<typeof createNavigationSessionSnap
     kind: "ground" as const,
     journey: input.journey ? journeyIntentSchema.parse(input.journey) : null,
     parkingLeg: input.parkingLeg ?? false,
+    ...(input.arrivedAtParking && { arrivedAtParking: true as const }),
     route: copyRoute(input.route),
     routes: input.routes.map(copyRoute),
     activeRouteIndex: input.activeRouteIndex,

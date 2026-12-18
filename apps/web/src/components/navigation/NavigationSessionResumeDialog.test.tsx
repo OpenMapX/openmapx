@@ -13,6 +13,7 @@ function renderDialog(
   onResume = vi.fn(),
   onDiscard = vi.fn(),
   route: NavigationSessionSnapshot["route"] = snapshot.route,
+  overrides: Partial<NavigationSessionSnapshot> = {},
 ) {
   return {
     onResume,
@@ -20,7 +21,7 @@ function renderDialog(
     ...render(
       <NextIntlClientProvider locale="en" messages={en}>
         <NavigationSessionResumeDialog
-          snapshot={{ ...snapshot, route }}
+          snapshot={{ ...snapshot, route, ...overrides }}
           coverage={{ kind: "route-line-only", packageIds: [] }}
           onResume={onResume}
           onDiscard={onDiscard}
@@ -47,6 +48,26 @@ describe("NavigationSessionResumeDialog", () => {
     expect(text).toContain("Continue guidance where you left off.");
     expect(text).toContain("1.0 km");
     expect(text).not.toMatch(/offline|not covered|not downloaded/i);
+  });
+
+  it("names the walk instead of showing the completed drive after parking", () => {
+    renderDialog(undefined, undefined, snapshot.route, {
+      parkingLeg: true,
+      arrivedAtParking: true,
+      journey: {
+        version: 2,
+        mode: "driving",
+        waypoints: [
+          { lng: 8, lat: 50 },
+          { lng: 9, lat: 51, label: "Museum" },
+        ],
+      },
+    });
+    const text = screen.getByTestId("navigation-session-resume-dialog").textContent;
+    expect(text).toContain("Walk to destination");
+    expect(text).toContain("Museum");
+    expect(text).not.toContain("via Main Street");
+    expect(text).not.toContain("1.0 km");
   });
 
   it("requires explicit confirmation before resuming", () => {

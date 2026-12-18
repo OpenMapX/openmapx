@@ -172,6 +172,8 @@ function buildHarness(
     diagnostics: { record: () => undefined },
     clock: () => clock.value,
     newSessionId: () => "journey-1",
+    // The test clock advances manually. A wall timer must not outlive the restarted process.
+    schedule: () => () => {},
   };
 
   const harness: Harness = {
@@ -363,6 +365,39 @@ describe("ground navigation route index reuse across durable reloads", () => {
 });
 
 describe("ground navigation end to end", () => {
+  it("restores the original destination and parking arrival on a fresh page after a restart", async () => {
+    const context = await harness();
+    const journey = {
+      version: 2,
+      mode: "driving",
+      waypoints: [
+        { lng: 8.68, lat: 50.11 },
+        { lng: 8.981, lat: 50.11, label: "Museum", place: { placeId: "osm:node/9" } },
+      ],
+    };
+    const startPackage = { ...START_PACKAGE, journey, parkingLeg: true };
+    await context.coordinator.dispatch(cmd("session.prepare", { startPackage }));
+    await context.coordinator.dispatch(
+      cmd("session.start", {}, { sessionId: "journey-1", revision: 1 }),
+    );
+    await drive(context, 298, 300);
+
+    const reopened = context.restart();
+    reopened.sent.length = 0;
+    await reopened.coordinator.dispatch(cmd("snapshot.request", {}));
+    expect(reopened.sent).toContainEqual({
+      type: "snapshot.update",
+      payload: {
+        snapshot: expect.objectContaining({
+          type: "full",
+          status: "arrived",
+          journey,
+          parkingLeg: true,
+        }),
+      },
+    });
+  });
+
   it("speaks no cue twice, even across a process restart between every fix", async () => {
     let context = await harness();
     await begin(context);

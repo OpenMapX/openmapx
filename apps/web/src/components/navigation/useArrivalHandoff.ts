@@ -97,6 +97,18 @@ export function useArrivalHandoff({
   const routeProvider = useNavigationStore((state) => state.routeProvider);
   const journey = useNavigationStore((s) => s.journey);
   const parkingLeg = useNavigationStore((s) => s.parkingLeg);
+  const continuationOwnerId = useNavigationStore((s) => s.navigationOwnerId);
+  const avoidClosures = useSettingsStore((s) => s.avoidIncidents);
+  const avoidFerries = journey?.avoidFerries ?? routeOptions.avoidFerries;
+  const walkingOptions = useMemo(
+    () => ({
+      avoidHighways: false,
+      avoidTolls: false,
+      avoidFerries,
+      avoidClosures,
+    }),
+    [avoidFerries, avoidClosures],
+  );
   const { completeArrival } = useNavigationMutations();
   const { startGround } = useStartNavigation();
   const { saveHere, isSaving: isSavingParking } = useSaveParking();
@@ -201,6 +213,7 @@ export function useArrivalHandoff({
           roundedPoint(currentCoords),
           roundedPoint(destinationCoords),
           mode,
+          walkingOptions,
           measuredParking.map((place) => place.id),
         ])
       : null;
@@ -208,6 +221,7 @@ export function useArrivalHandoff({
     currentCoords,
     destinationCoords,
     measuredParking,
+    walkingOptions,
     mode,
     routeOptions,
     units,
@@ -217,6 +231,7 @@ export function useArrivalHandoff({
     currentCoords,
     destinationCoords,
     measuredParking,
+    walkingOptions,
     mode,
     routeOptions,
     units,
@@ -249,7 +264,13 @@ export function useArrivalHandoff({
         ),
       walk: (legWaypoints, signal) =>
         plan(
-          { waypoints: legWaypoints, mode: "walking", units: inputs.units, lang: inputs.locale },
+          {
+            waypoints: legWaypoints,
+            mode: "walking",
+            ...inputs.walkingOptions,
+            units: inputs.units,
+            lang: inputs.locale,
+          },
           signal,
         ),
     })
@@ -304,7 +325,13 @@ export function useArrivalHandoff({
     let active = true;
     setWalkingPlan(null);
     setIsWalkingLoading(true);
-    void fetchDirections({ waypoints: [origin, destination], mode: "walking", units, lang: locale })
+    void fetchDirections({
+      waypoints: [origin, destination],
+      mode: "walking",
+      ...walkingOptions,
+      units,
+      lang: locale,
+    })
       .then((result) => {
         if (active && requestId === walkRequestId.current) {
           const [walkRoute, ...alternatives] = result.routes;
@@ -328,7 +355,7 @@ export function useArrivalHandoff({
     return () => {
       active = false;
     };
-  }, [destinationCoords, locale, units, walkKey, walkOrigin]);
+  }, [destinationCoords, locale, units, walkKey, walkOrigin, walkingOptions]);
 
   const handleSaveParking = useCallback(async (): Promise<SaveParkingResult> => {
     try {
@@ -367,6 +394,7 @@ export function useArrivalHandoff({
         if (!completed) return false;
         const started = await startGround({
           journey: handoffJourney,
+          continuationOwnerId,
           parkingLeg: true,
           route: parkingRoute,
           alternatives,
@@ -388,6 +416,7 @@ export function useArrivalHandoff({
     },
     [
       completeArrival,
+      continuationOwnerId,
       currentCoords,
       destinationCoords,
       locale,
@@ -412,13 +441,14 @@ export function useArrivalHandoff({
       if (!completed) return false;
       const started = await startGround({
         journey: handoffJourney,
+        continuationOwnerId,
         route: walkingPlan.route,
         alternatives: walkingPlan.alternatives,
         mode: "walking",
         destinationWaypoints: [currentCoords, destinationCoords],
-        routeProvider: walkingPlan.provider ?? routeProvider ?? undefined,
+        routeProvider: walkingPlan.provider,
         routeSelectionIntent: "userSelected",
-        routeOptions,
+        routeOptions: walkingOptions,
         locale: navigationLocale,
         units,
       });
@@ -431,12 +461,12 @@ export function useArrivalHandoff({
     }
   }, [
     completeArrival,
+    continuationOwnerId,
     currentCoords,
     destinationCoords,
     handoffJourney,
     navigationLocale,
-    routeOptions,
-    routeProvider,
+    walkingOptions,
     startGround,
     units,
     walkingPlan,

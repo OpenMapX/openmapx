@@ -6,6 +6,7 @@ import {
   type LngLat,
   type Route,
   useNavigationStore,
+  useSettingsStore,
 } from "@openmapx/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, nth, renderHook, waitFor } from "@/test";
@@ -414,7 +415,23 @@ describe("useArrivalHandoff", () => {
   });
 
   it("starts the walking leg through the authority-aware navigation adapter", async () => {
-    useNavigationStore.setState({ parkingLeg: true, journey: museumJourney });
+    const walkingOptions = {
+      avoidHighways: false,
+      avoidTolls: false,
+      avoidFerries: true,
+      avoidClosures: useSettingsStore.getState().avoidIncidents,
+    };
+    useNavigationStore.setState({
+      parkingLeg: true,
+      journey: { ...museumJourney, avoidFerries: true },
+      navigationOwnerId: "driver",
+      routeOptions: {
+        avoidTolls: true,
+        avoidHighways: true,
+        avoidFerries: false,
+        avoidClosures: false,
+      },
+    });
     fetchDirections.mockResolvedValue({ routes: [walkingRoute], provider: "openroute" });
     const { result } = renderHook(() => useArrivalHandoff({ onClose: vi.fn() }));
     await waitFor(() => expect(result.current.walkingRoute).toEqual(walkingRoute));
@@ -428,6 +445,7 @@ describe("useArrivalHandoff", () => {
           [10.02, 50.02],
         ],
         mode: "walking",
+        ...walkingOptions,
       }),
     );
     await act(() => result.current.handleStartWalking());
@@ -435,7 +453,9 @@ describe("useArrivalHandoff", () => {
     expect(state.startGround).toHaveBeenCalledWith(
       expect.objectContaining({
         route: walkingRoute,
-        journey: museumJourney,
+        journey: { ...museumJourney, avoidFerries: true },
+        continuationOwnerId: "driver",
+        routeOptions: walkingOptions,
         routeProvider: "openroute",
         mode: "walking",
         destinationWaypoints: [

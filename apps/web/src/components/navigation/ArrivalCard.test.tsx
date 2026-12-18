@@ -19,7 +19,7 @@ vi.mock("@openmapx/core", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@openmapx/core")>();
   return {
     ...actual,
-    useSession: () => ({ data: null, isPending: false }),
+    useSession: () => ({ data: { user: { id: "other-account" } } }),
     fetchDirections: (...args: unknown[]) => mockFetchDirections(...args),
     useCategorySearch: () => mockUseCategorySearch(),
     // No parking source is offered, so arrival parking comes from the place search.
@@ -81,6 +81,7 @@ beforeEach(() => {
   });
   useNavigationStore.setState({
     status: "arrived",
+    navigationOwnerId: "driver",
     kind: "ground",
     mode: "driving",
     route: mockRoute,
@@ -147,7 +148,7 @@ describe("ArrivalCard", () => {
     });
     mockFetchDirections.mockResolvedValue({ routes: [mockWalkingRoute] });
 
-    render(<ArrivalCard onClose={() => {}} destinationName="City Museum" />);
+    render(<ArrivalCard onClose={() => {}} />);
 
     const startWalkBtn = await screen.findByRole("button", { name: "navigation.startWalking" });
     expect(screen.getByText("navigation.walkToDestination")).toBeInTheDocument();
@@ -163,7 +164,7 @@ describe("ArrivalCard", () => {
       ],
       [],
       undefined,
-      expect.objectContaining({ routeIntent: "userSelected" }),
+      expect.objectContaining({ routeIntent: "userSelected", ownerId: "driver" }),
     );
   });
 
@@ -208,7 +209,7 @@ describe("ArrivalCard", () => {
         ],
         [],
         undefined,
-        expect.objectContaining({ routeIntent: "userSelected" }),
+        expect.objectContaining({ routeIntent: "userSelected", ownerId: "driver" }),
       );
     });
   });
