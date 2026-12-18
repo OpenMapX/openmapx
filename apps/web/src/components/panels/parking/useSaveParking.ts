@@ -1,7 +1,13 @@
 "use client";
 
 import type { LngLat, ParkedSource } from "@openmapx/core";
-import { CALLER_SHOWS_ERRORS, useDefaultVehicle, useSaveParkedLocation } from "@openmapx/core";
+import {
+  CALLER_SHOWS_ERRORS,
+  readLocalVehicles,
+  useDefaultVehicle,
+  useGarageIdentity,
+  useSaveParkedLocation,
+} from "@openmapx/core";
 import { useCallback } from "react";
 import { useForegroundLocation } from "@/lib/mobile/useForegroundLocation";
 
@@ -25,6 +31,7 @@ interface SaveAtOptions {
 export function useSaveParking() {
   const save = useSaveParkedLocation(CALLER_SHOWS_ERRORS);
   const defaultVehicle = useDefaultVehicle();
+  const local = useGarageIdentity() === "local";
   const requestFix = useForegroundLocation();
   const saveAsync = save.mutateAsync;
   const defaultVehicleId = defaultVehicle?.id ?? null;
@@ -33,6 +40,13 @@ export function useSaveParking() {
     async (coords: LngLat, options: SaveAtOptions): Promise<SaveParkingResult> => {
       const [lng, lat] = coords;
       try {
+        // Sign-in can retire the local ID while a GPS fix is outstanding.
+        if (
+          local &&
+          defaultVehicleId &&
+          !readLocalVehicles().some((vehicle) => vehicle.id === defaultVehicleId)
+        )
+          return "failed";
         await saveAsync({
           vehicleId: defaultVehicleId,
           lat,
@@ -48,7 +62,7 @@ export function useSaveParking() {
         return "failed";
       }
     },
-    [saveAsync, defaultVehicleId],
+    [saveAsync, defaultVehicleId, local],
   );
 
   const saveHere = useCallback(

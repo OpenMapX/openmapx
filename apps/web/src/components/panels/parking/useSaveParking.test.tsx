@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   save: vi.fn(async () => ({ id: "p1" })),
+  local: [] as { id: string }[],
   defaultVehicle: null as { id: string } | null,
   fix: { status: "ok", fix: { lat: 51.55, lng: 6.6, accuracy: 8 } } as unknown,
   reverse: vi.fn(async () => ({ address: "Unter den Linden 37" }) as { address: string } | null),
@@ -12,6 +13,8 @@ vi.mock("@openmapx/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@openmapx/core")>()),
   useSaveParkedLocation: () => ({ mutateAsync: state.save, isPending: false }),
   useDefaultVehicle: () => state.defaultVehicle,
+  useGarageIdentity: () => (state.local.length ? "local" : "account"),
+  readLocalVehicles: () => state.local,
   apiClient: { get: state.reverse },
 }));
 
@@ -25,6 +28,7 @@ beforeEach(() => {
   state.save.mockClear();
   state.reverse.mockClear();
   state.defaultVehicle = null;
+  state.local = [];
   state.fix = { status: "ok", fix: { lat: 51.55, lng: 6.6, accuracy: 8 } };
 });
 
@@ -58,6 +62,21 @@ describe("useSaveParking", () => {
     const { result } = renderHook(() => useSaveParking());
     await result.current.saveAt([6.6, 51.55], {});
     expect(state.save).toHaveBeenCalledWith(expect.objectContaining({ vehicleId: "v1" }));
+  });
+
+  it("cancels a GPS save if sign-in retired the local vehicle while waiting for the fix", async () => {
+    state.defaultVehicle = { id: "local-car" };
+    state.local = [state.defaultVehicle];
+    const fix = Promise.withResolvers<unknown>();
+    state.fix = fix.promise;
+    const { result, rerender } = renderHook(() => useSaveParking());
+    const saving = result.current.saveHere();
+    state.local = [];
+    state.defaultVehicle = { id: "imported-car" };
+    rerender();
+    fix.resolve({ status: "ok", fix: { lat: 51.55, lng: 6.6, accuracy: 8 } });
+    await expect(saving).resolves.toBe("failed");
+    expect(state.save).not.toHaveBeenCalled();
   });
 
   it("reports an unavailable fix without calling the mutation", async () => {

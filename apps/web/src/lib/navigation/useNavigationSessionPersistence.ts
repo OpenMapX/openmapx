@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  authClient,
   createNavigationSessionSnapshot,
   isNavigationSessionExpired,
   type LngLat,
@@ -25,6 +26,12 @@ import {
   type OfflineRouteCoverage,
   sameOfflineRouteCoverage,
 } from "./offlineRouteCoverage";
+
+// Better Auth retains the previous account while refreshing and after a failed lookup.
+function resumeOwner(session: ReturnType<typeof useSession> | undefined) {
+  if (!session || session.isPending || session.isRefetching || session.error) return undefined;
+  return sessionOwner(session);
+}
 
 const CHECKPOINT_TIME_MS = 15_000;
 const CHECKPOINT_DISTANCE_M = 1_000;
@@ -142,7 +149,7 @@ export function useNavigationSessionPersistence(
     () => resolver ?? discoveredResolver ?? getDefaultOfflinePackageResolver(),
     [discoveredResolver, resolver],
   );
-  const owner = sessionOwner(useSession());
+  const owner = resumeOwner(useSession());
   const [saved, setPending] = useState<NavigationSessionSnapshot | null>(null);
   const pending = saved?.ownerId === owner ? saved : null;
   const [coverage, setCoverage] = useState<OfflineRouteCoverage>(NO_COVERAGE);
@@ -401,6 +408,8 @@ export function useNavigationSessionPersistence(
   const accept = useCallback(() => {
     const snapshot = pending;
     if (!snapshot || useNavigationStore.getState().status !== "idle") return;
+    // A cross-tab change can reach the session atom before React redraws the prompt.
+    if (resumeOwner(authClient.$store.atoms.session?.get()) !== snapshot.ownerId) return;
     useNavigationStore.getState().restoreGroundNavigation(snapshot);
     setPending(null);
   }, [pending]);

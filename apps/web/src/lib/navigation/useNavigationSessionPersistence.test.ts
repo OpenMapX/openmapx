@@ -17,6 +17,8 @@ import { useNavigationSessionPersistence } from "./useNavigationSessionPersisten
 // the counters they share with the tests live on `globalThis`.
 interface TestGlobals {
   owner?: string | null;
+  refreshing?: boolean;
+  error?: Error;
   snapshotBuilds: number;
   discoveredResolver: unknown;
 }
@@ -36,12 +38,19 @@ vi.mock("../offlineAreas/runtime", () => ({
 vi.mock("@openmapx/core", async () => {
   const actual = await vi.importActual<typeof import("@openmapx/core")>("@openmapx/core");
   const container = globalThis as unknown as { openmapxTest: TestGlobals };
+  const session = () => {
+    const { owner, refreshing, error } = container.openmapxTest;
+    return {
+      data: owner ? { user: { id: owner } } : null,
+      isPending: owner === undefined,
+      isRefetching: refreshing,
+      error,
+    };
+  };
   return {
     ...actual,
-    useSession: () => {
-      const owner = container.openmapxTest.owner;
-      return { data: owner ? { user: { id: owner } } : null, isPending: owner === undefined };
-    },
+    useSession: session,
+    authClient: { $store: { atoms: { session: { get: session } } } },
     createNavigationSessionSnapshot: (
       input: Parameters<typeof actual.createNavigationSessionSnapshot>[0],
     ) => {
@@ -208,6 +217,8 @@ describe("useNavigationSessionPersistence", () => {
   beforeEach(() => {
     useNavigationStore.getState().stopNavigation();
     shared.owner = null;
+    shared.refreshing = false;
+    shared.error = undefined;
     shared.snapshotBuilds = 0;
     shared.discoveredResolver = undefined;
   });
@@ -230,6 +241,38 @@ describe("useNavigationSessionPersistence", () => {
     act(() => result.current.accept());
     expect(useNavigationStore.getState().status).toBe("idle");
   });
+
+  it.each(["b", null])(
+    "blocks a stale prompt through refresh and failure until %s is confirmed",
+    async (next) => {
+      shared.owner = "a";
+      const storage = memoryStorage({ ...makeSnapshot(), ownerId: "a" });
+      const { result, rerender } = renderHook(() => useNavigationSessionPersistence(storage));
+      await waitFor(() => expect(result.current.pending?.ownerId).toBe("a"));
+      const accept = result.current.accept;
+      shared.refreshing = true;
+      act(accept);
+      expect(useNavigationStore.getState().status).toBe("idle");
+      rerender();
+      expect(result.current.pending).toBeNull();
+
+      shared.refreshing = false;
+      shared.error = new Error("offline");
+      rerender();
+      expect(result.current.pending).toBeNull();
+      act(accept);
+      expect(useNavigationStore.getState().status).toBe("idle");
+      expect(storage.cleared).toBe(0);
+
+      shared.error = undefined;
+      shared.owner = next;
+      act(accept);
+      rerender();
+      await waitFor(() => expect(storage.cleared).toBe(1));
+      expect(result.current.pending).toBeNull();
+      expect(useNavigationStore.getState().status).toBe("idle");
+    },
+  );
 
   it("withdraws an existing resume offer after an account switch", async () => {
     shared.owner = "a";

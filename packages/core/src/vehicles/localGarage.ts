@@ -53,7 +53,7 @@ function oneRecordPerVehicle(parked: ParkedLocation[]): ParkedLocation[] {
       byVehicle.set(key, record);
     }
   }
-  return [...byVehicle.values()];
+  return [...byVehicle.values()].sort((a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt));
 }
 
 function parseVehicles(rows: unknown[]): PersonalVehicle[] {

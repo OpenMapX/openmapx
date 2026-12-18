@@ -3788,6 +3788,7 @@
     "edit": "Edit",
     "delete": "Delete",
     "deleteWarning": "Deleting this vehicle also clears its parking pin on this device.",
+    "parkingCleanupFailed": "Vehicle deleted. The parking pin could not be removed from this device. Clear it manually.",
     "save": "Save",
     "saveFailed": "Could not save the vehicle. Your changes are still here. Try again.",
     "cancel": "Cancel",

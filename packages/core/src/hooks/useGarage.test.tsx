@@ -20,6 +20,7 @@ vi.mock("../auth/client", () => ({ authClient: { getSession: auth.getSession } }
 import {
   useClearParkedLocation,
   useDefaultVehicle,
+  useDeleteVehicle,
   useParkedLocations,
   useSaveParkedLocation,
   useUpdateParkedLocation,
@@ -134,6 +135,43 @@ describe("useVehicles", () => {
     const signedIn = renderHook(() => useVehicles(), { wrapper: wrapper(shared) });
     await waitFor(() => expect(signedIn.result.current.data?.[0]?.name).toBe("Server Car"));
   });
+});
+
+describe("useDeleteVehicle", () => {
+  it.each([false, true])(
+    "refreshes deleted account vehicles when parking storage is blocked (matching pin: %s)",
+    async (matching) => {
+      session.value = { user: { id: "a" } };
+      vi.mocked(fetch).mockResolvedValueOnce(json({ ok: true }));
+      const cache = client();
+      const key = ["garage", "vehicles", "a"];
+      cache.setQueryData(key, [LOCAL_ROW]);
+      const { result } = renderHook(
+        () => ({ remove: useDeleteVehicle(), save: useSaveParkedLocation() }),
+        { wrapper: wrapper(cache) },
+      );
+      await result.current.save.mutateAsync({
+        vehicleId: matching ? LOCAL_ROW.id : null,
+        lat: 51.55,
+        lng: 6.6,
+        source: "manual",
+        accuracyMeters: null,
+        address: null,
+        expiresAt: null,
+        note: null,
+      });
+      const blocked = vi.spyOn(storage, "setString").mockImplementation(() => {
+        throw new Error("blocked");
+      });
+      await expect(result.current.remove.mutateAsync(LOCAL_ROW.id)).resolves.toEqual({
+        ok: true,
+        parkingCleanupFailed: matching,
+      });
+      expect(blocked).toHaveBeenCalledTimes(matching ? 1 : 0);
+      expect(cache.getQueryState(key)?.isInvalidated).toBe(true);
+      expect(fetch).toHaveBeenCalledTimes(1);
+    },
+  );
 });
 
 describe("useDefaultVehicle", () => {

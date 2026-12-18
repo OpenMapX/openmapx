@@ -199,8 +199,15 @@ export function useDeleteVehicle(options: MutationHookOptions = {}) {
         }
         writeLocalVehicles(remaining);
       }
-      writeLocalParked(readLocalParked().filter((record) => record.vehicleId !== id));
-      return { ok: true } as const;
+      // Deletion has committed. A local cleanup failure must not prevent the refetch.
+      try {
+        const parked = readLocalParked();
+        const remaining = parked.filter((record) => record.vehicleId !== id);
+        if (remaining.length !== parked.length) writeLocalParked(remaining);
+      } catch {
+        return { ok: true, parkingCleanupFailed: true } as const;
+      }
+      return { ok: true, parkingCleanupFailed: false } as const;
     },
     onSuccess: invalidate,
   });
