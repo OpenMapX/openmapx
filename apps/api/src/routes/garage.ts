@@ -1,8 +1,8 @@
-import { MAX_VEHICLES_PER_USER, normalizeParkedDraft, normalizeVehicleDraft } from "@openmapx/core";
+import { MAX_VEHICLES_PER_USER, normalizeVehicleDraft } from "@openmapx/core";
 import { and, asc, desc, eq, getTableColumns, ne, sql } from "drizzle-orm";
 import type { FastifyPluginAsync } from "fastify";
 import { db } from "../db/index";
-import { parkedLocation, personalVehicle, user } from "../db/schema";
+import { personalVehicle, user } from "../db/schema";
 import { isUniqueViolation } from "../db/unique-violation";
 import { evSpecColumns, PERSONAL_VEHICLE_NAME_UNIQUE } from "../db/vehicle-schema";
 import { getUserId, requireAuthHook } from "../utils/require-auth";
@@ -14,7 +14,6 @@ const {
   evVersion: _evFormat,
   ...vehicleColumns
 } = getTableColumns(personalVehicle);
-const { userId: _parkingOwner, ...parkingColumns } = getTableColumns(parkedLocation);
 
 type GarageTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -40,9 +39,7 @@ export const garageRoute: FastifyPluginAsync = async (fastify) => {
   // Every route here is per-user; authenticate once so no handler can forget
   // the check and serve another user's garage.
   fastify.addHook("onRequest", requireAuthHook);
-  // A parked position is precise personal location, so no shared cache may hold
-  // one. Set on the hook rather than per handler: a missed header would be a
-  // silent leak into an intermediary, with nothing failing to reveal it.
+  // Keep account data out of shared caches.
   fastify.addHook("onSend", async (_req, reply, payload) => {
     reply.header("Cache-Control", "no-store");
     return payload;
@@ -160,116 +157,6 @@ export const garageRoute: FastifyPluginAsync = async (fastify) => {
       return true;
     });
     if (!deleted) return reply.status(404).send({ error: "Vehicle not found" });
-    return reply.send({ ok: true });
-  });
-
-  registerGarageRoute(fastify, "listGarageParking", async (req, reply) => {
-    const userId = getUserId(req);
-    const parked = await db
-      .select(parkingColumns)
-      .from(parkedLocation)
-      .where(eq(parkedLocation.userId, userId))
-      .orderBy(desc(parkedLocation.savedAt));
-    return reply.send({ parked });
-  });
-
-  registerGarageRoute(fastify, "saveGarageParking", async (req, reply) => {
-    const userId = getUserId(req);
-    const draft = normalizeParkedDraft(req.body);
-    if (!draft.ok) return reply.status(400).send({ error: draft.reason });
-
-    // An unowned vehicleId is a 404, not a silently unassigned record: saving
-    // "somewhere" when the user asked to save "for that car" is a wrong answer.
-    if (draft.value.vehicleId !== null) {
-      const owned = await db
-        .select({ id: personalVehicle.id })
-        .from(personalVehicle)
-        .where(
-          and(eq(personalVehicle.id, draft.value.vehicleId), eq(personalVehicle.userId, userId)),
-        )
-        .limit(1);
-      if (owned.length === 0) {
-        return reply.status(404).send({ error: "Vehicle not found" });
-      }
-    }
-
-    const now = new Date();
-    const expiresAt = draft.value.expiresAt ? new Date(draft.value.expiresAt) : null;
-    const rows = await db
-      .insert(parkedLocation)
-      .values({
-        userId,
-        ...draft.value,
-        expiresAt,
-        savedAt: now,
-        updatedAt: now,
-      })
-      .onConflictDoUpdate({
-        target: [parkedLocation.userId, parkedLocation.vehicleId],
-        set: {
-          lat: draft.value.lat,
-          lng: draft.value.lng,
-          address: draft.value.address,
-          note: draft.value.note,
-          expiresAt,
-          source: draft.value.source,
-          accuracyMeters: draft.value.accuracyMeters,
-          savedAt: now,
-          updatedAt: now,
-        },
-      })
-      .returning(parkingColumns);
-
-    return reply.send(rows[0] ?? null);
-  });
-
-  registerGarageRoute(fastify, "updateGarageParking", async (req, reply) => {
-    const userId = getUserId(req);
-    const { id } = req.params;
-
-    const [current] = await db
-      .select()
-      .from(parkedLocation)
-      .where(and(eq(parkedLocation.id, id), eq(parkedLocation.userId, userId)))
-      .limit(1);
-    if (current === undefined) {
-      return reply.status(404).send({ error: "Parked location not found" });
-    }
-
-    const merged = {
-      ...current,
-      expiresAt: current.expiresAt ? new Date(current.expiresAt).toISOString() : null,
-      ...req.body,
-    };
-    const draft = normalizeParkedDraft(merged);
-    if (!draft.ok) return reply.status(400).send({ error: draft.reason });
-
-    await db
-      .update(parkedLocation)
-      .set({
-        lat: draft.value.lat,
-        lng: draft.value.lng,
-        address: draft.value.address,
-        note: draft.value.note,
-        expiresAt: draft.value.expiresAt ? new Date(draft.value.expiresAt) : null,
-        updatedAt: new Date(),
-      })
-      .where(and(eq(parkedLocation.id, id), eq(parkedLocation.userId, userId)));
-
-    return reply.send({ ok: true });
-  });
-
-  registerGarageRoute(fastify, "deleteGarageParking", async (req, reply) => {
-    const userId = getUserId(req);
-    const { id } = req.params;
-
-    const removed = await db
-      .delete(parkedLocation)
-      .where(and(eq(parkedLocation.id, id), eq(parkedLocation.userId, userId)))
-      .returning({ id: parkedLocation.id });
-    if (removed.length === 0) {
-      return reply.status(404).send({ error: "Parked location not found" });
-    }
     return reply.send({ ok: true });
   });
 };

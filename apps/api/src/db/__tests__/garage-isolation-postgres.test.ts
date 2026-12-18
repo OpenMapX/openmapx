@@ -2,20 +2,10 @@ import { createApiClient } from "@openmapx/core";
 import * as sdk from "@openmapx/core/garage-sdk";
 import { eq } from "drizzle-orm";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
-import {
-  afterAll,
-  afterEach,
-  assert,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { administrationSdkFetch } from "../../routes/__tests__/helpers/administration-sdk-fetch";
 import { createMigratedPostgresFixture } from "../../test/postgres-fixture";
-import { parkedLocation, personalVehicle, user } from "../schema";
+import { personalVehicle, user } from "../schema";
 
 const connection = vi.hoisted(() => ({
   db: null as unknown as Awaited<ReturnType<typeof createMigratedPostgresFixture>>["db"],
@@ -66,22 +56,11 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           isDefault: true,
         })),
       );
-      await fixture.db.insert(parkedLocation).values(
-        ["a", "b"].map((id, i) => ({
-          id: `0193e4a0-0000-7000-8005-00000000000${id}`,
-          userId: id,
-          vehicleId: `0193e4a0-0000-7000-8004-00000000000${id}`,
-          lat: 50.123456 + i,
-          lng: 6.654321 + i,
-          note: `Private ${id}`,
-          source: "manual" as const,
-        })),
-      );
     });
     afterEach(() => vi.unstubAllGlobals());
 
     const request = (
-      method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
+      method: "GET" | "POST" | "PATCH" | "DELETE",
       url: string,
       payload?: object,
       caller = "a",
@@ -92,14 +71,10 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           .select()
           .from(personalVehicle)
           .where(eq(personalVehicle.userId, "b")),
-        parking: await fixture.db
-          .select()
-          .from(parkedLocation)
-          .where(eq(parkedLocation.userId, "b")),
       };
     }
 
-    it("lists only each caller's vehicles and precise parking with no-store", async () => {
+    it("lists only each caller's vehicles with no-store", async () => {
       for (const caller of ["a", "b"]) {
         const vehicles = await request("GET", "/vehicles", undefined, caller);
         expect(vehicles.statusCode).toBe(200);
@@ -107,16 +82,10 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         expect(vehicles.json().vehicles.map((v: { id: string }) => v.id)).toEqual([
           `0193e4a0-0000-7000-8004-00000000000${caller}`,
         ]);
-        const parking = await request("GET", "/parking", undefined, caller);
-        expect(parking.statusCode).toBe(200);
-        expect(parking.headers["cache-control"]).toBe("no-store");
-        expect(parking.json().parked.map((p: { id: string }) => p.id)).toEqual([
-          `0193e4a0-0000-7000-8005-00000000000${caller}`,
-        ]);
       }
     });
 
-    it("denies foreign PATCH, DELETE and parking assignment without modifying B", async () => {
+    it("denies foreign PATCH and DELETE without modifying B", async () => {
       const before = await bState();
       for (const [method, path, payload] of [
         [
@@ -125,13 +94,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           { name: "Stolen", isDefault: true },
         ],
         ["DELETE", "/vehicles/0193e4a0-0000-7000-8004-00000000000b", undefined],
-        ["PATCH", "/parking/0193e4a0-0000-7000-8005-00000000000b", { note: "Stolen", lat: 1 }],
-        ["DELETE", "/parking/0193e4a0-0000-7000-8005-00000000000b", undefined],
-        [
-          "PUT",
-          "/parking",
-          { vehicleId: "0193e4a0-0000-7000-8004-00000000000b", lat: 1, lng: 2, source: "manual" },
-        ],
       ] as const) {
         const response = await request(method, path, payload);
         expect(response.statusCode, `${method} ${path}`).toBe(404);
@@ -139,42 +101,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       }
     });
 
-    it("allows owned parking writes and deletion while preserving B's pin", async () => {
-      const before = await bState();
-      expect(
-        (
-          await request("PUT", "/parking", {
-            vehicleId: "0193e4a0-0000-7000-8004-00000000000a",
-            lat: 48.123456,
-            lng: 11.654321,
-            source: "manual" as const,
-          })
-        ).statusCode,
-      ).toBe(200);
-      expect(
-        (
-          await request("PATCH", "/parking/0193e4a0-0000-7000-8005-00000000000a", {
-            note: "Level 3",
-          })
-        ).statusCode,
-      ).toBe(200);
-      const [own] = await fixture.db
-        .select()
-        .from(parkedLocation)
-        .where(eq(parkedLocation.id, "0193e4a0-0000-7000-8005-00000000000a"));
-      assert.isDefined(own);
-      expect(own.lat).toBeCloseTo(48.123456, 6);
-      expect(own.note).toBe("Level 3");
-      expect(
-        (await request("DELETE", "/parking/0193e4a0-0000-7000-8005-00000000000a")).statusCode,
-      ).toBe(200);
-      expect(
-        await fixture.db.select().from(parkedLocation).where(eq(parkedLocation.userId, "a")),
-      ).toEqual([]);
-      expect(await bState()).toEqual(before);
-    });
-
-    it("creates, changes and deletes A's default without changing B's default or pin", async () => {
+    it("creates, changes and deletes A's default without changing B's default", async () => {
       const before = await bState();
       const created = await request("POST", "/vehicles", {
         name: "New A",
@@ -203,9 +130,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         (await request("DELETE", "/vehicles/0193e4a0-0000-7000-8004-00000000000a")).statusCode,
       ).toBe(200);
       expect(await defaults()).toEqual([id]);
-      expect(
-        await fixture.db.select().from(parkedLocation).where(eq(parkedLocation.userId, "a")),
-      ).toEqual([]);
       expect(await bState()).toEqual(before);
     });
     it("uses persisted serialized garage SDK records and receipts without owner metadata", async () => {
@@ -234,33 +158,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           await sdk.updateGarageVehicle(created.id, { name: "Renamed" }, options),
         ),
       ).toEqual({ ok: true });
-      const saved = sdk.unwrapGarageResponse(
-        await sdk.saveGarageParking(
-          {
-            vehicleId: created.id,
-            lat: 52,
-            lng: 13,
-            source: "manual",
-            expiresAt: "2000-01-01T00:00:00Z",
-          },
-          options,
-        ),
-      );
-      expect(saved.expiresAt).toBe("2000-01-01T00:00:00.000Z");
-      expect(saved).not.toHaveProperty("userId");
-      expect(
-        sdk
-          .unwrapGarageResponse(await sdk.listGarageParking(options))
-          .parked.some((row) => row.id === saved.id),
-      ).toBe(true);
-      expect(
-        sdk.unwrapGarageResponse(
-          await sdk.updateGarageParking(saved.id, { note: "Level 2" }, options),
-        ),
-      ).toEqual({ ok: true });
-      expect(sdk.unwrapGarageResponse(await sdk.deleteGarageParking(saved.id, options))).toEqual({
-        ok: true,
-      });
       expect(sdk.unwrapGarageResponse(await sdk.deleteGarageVehicle(created.id, options))).toEqual({
         ok: true,
       });

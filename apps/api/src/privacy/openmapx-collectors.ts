@@ -32,7 +32,6 @@ import {
   oauthClient,
   oauthConsent,
   oauthRefreshToken,
-  parkedLocation,
   passkey,
   personalTimelineConnection,
   personalVehicle,
@@ -647,34 +646,6 @@ export async function* streamOpenMapxRegistrationRecords(
           )
           .orderBy(asc(personalVehicle.id)),
         { portable: true },
-      );
-      return;
-    case "parked-locations":
-      yield* emit(
-        database
-          .select({
-            id: parkedLocation.id,
-            vehicleId: parkedLocation.vehicleId,
-            lat: parkedLocation.lat,
-            lng: parkedLocation.lng,
-            address: parkedLocation.address,
-            note: parkedLocation.note,
-            expiresAt: parkedLocation.expiresAt,
-            source: parkedLocation.source,
-            accuracyMeters: parkedLocation.accuracyMeters,
-            savedAt: parkedLocation.savedAt,
-            updatedAt: parkedLocation.updatedAt,
-          })
-          .from(parkedLocation)
-          .where(
-            and(eq(parkedLocation.userId, context.userId), lte(parkedLocation.savedAt, cutoff)),
-          )
-          .orderBy(asc(parkedLocation.id)),
-        {
-          portable: true,
-          policyCodes: ["shared-location-review"],
-          map: (row) => ({ ...row, coordinates: [row.lng, row.lat] }),
-        },
       );
       return;
     case "share-links":
@@ -1374,7 +1345,6 @@ const PRIMARY_ARTICLE_TARGETS: Readonly<Record<string, string>> = {
   "saved-places": "saved-content",
   "labeled-places": "saved-content",
   "personal-vehicles": "vehicles",
-  "parked-locations": "vehicles",
   "share-links": "sharing",
   "timeline-connections": "timeline-connections",
   "admin-audit-attribution": "activity",
@@ -1391,7 +1361,6 @@ const PRIMARY_PORTABLE_TARGETS: Readonly<Record<string, string>> = {
   "saved-places": "portable-places",
   "labeled-places": "portable-places",
   "personal-vehicles": "portable-vehicles",
-  "parked-locations": "portable-parking",
   "share-links": "preferences",
   "timeline-connections": "preferences",
 };
@@ -1485,7 +1454,6 @@ async function collectOpenMapxStreams(
       "portable-lists",
       "portable-places",
       "portable-vehicles",
-      "portable-parking",
       "preferences",
     ] as const;
     for (const target of portableTargets) {
@@ -1502,16 +1470,13 @@ async function collectOpenMapxStreams(
         }
       })();
       const encoded =
-        target === "portable-places" || target === "portable-parking"
+        target === "portable-places"
           ? encodeGeoJson(records, context.streamingLimits)
           : encodeJsonArray(records, context.streamingLimits);
       const entry = await spool.write({
         logicalId: target,
         content: encoded.source,
-        mediaType:
-          target === "portable-places" || target === "portable-parking"
-            ? "application/geo+json"
-            : "application/json",
+        mediaType: target === "portable-places" ? "application/geo+json" : "application/json",
         schemaId: portableSchemaId(target),
       });
       const facts = await encoded.facts;

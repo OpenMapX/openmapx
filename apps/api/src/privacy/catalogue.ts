@@ -290,26 +290,6 @@ const registrationDefinitions: SubjectDataRegistration[] = [
     rightsOfOthers: { mode: "none" },
   },
   {
-    id: "parked-locations",
-    version: 1,
-    category: "vehicles",
-    source: "openmapx-db",
-    strategy: "collector",
-    collectorId: "openmapx-vehicles",
-    locators: [{ type: "user_id", field: "parked_location.user_id" }],
-    purposes: ["navigation", "personalization"],
-    legalBases: ["contract"],
-    origin: { kind: "subject", descriptionCode: "subject-created" },
-    // Until the owner clears it; one with a parking time limit is deleted by
-    // the API's daily retention 30 days after that limit passes.
-    retention: { kind: "account-lifetime", daysAfterClosure: 0, reasonCode: "parking-expiry" },
-    recipients: [{ id: "openmapx-controller", roleCode: "controller", country: "DE" }],
-    article15: "include",
-    portability: { decision: "include", format: "geojson" },
-    secretPolicy: { mode: "metadata", code: "location-safe-metadata" },
-    rightsOfOthers: { mode: "redact", code: "shared-location-review" },
-  },
-  {
     id: "share-links",
     version: 1,
     category: "sharing",

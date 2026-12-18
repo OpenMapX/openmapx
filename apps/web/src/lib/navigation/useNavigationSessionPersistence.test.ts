@@ -16,6 +16,9 @@ import { useNavigationSessionPersistence } from "./useNavigationSessionPersisten
 // Mock factories are hoisted above every module-level binding in this file, so
 // the counters they share with the tests live on `globalThis`.
 interface TestGlobals {
+  owner?: string | null;
+  refreshing?: boolean;
+  error?: Error;
   snapshotBuilds: number;
   discoveredResolver: unknown;
 }
@@ -35,8 +38,19 @@ vi.mock("../offlineAreas/runtime", () => ({
 vi.mock("@openmapx/core", async () => {
   const actual = await vi.importActual<typeof import("@openmapx/core")>("@openmapx/core");
   const container = globalThis as unknown as { openmapxTest: TestGlobals };
+  const session = () => {
+    const { owner, refreshing, error } = container.openmapxTest;
+    return {
+      data: owner ? { user: { id: owner } } : null,
+      isPending: owner === undefined,
+      isRefetching: refreshing,
+      error,
+    };
+  };
   return {
     ...actual,
+    useSession: session,
+    authClient: { $store: { atoms: { session: { get: session } } } },
     createNavigationSessionSnapshot: (
       input: Parameters<typeof actual.createNavigationSessionSnapshot>[0],
     ) => {
@@ -79,6 +93,7 @@ const packageId = `omp2-${"a".repeat(64)}`;
 
 function makeSnapshot() {
   return createNavigationSessionSnapshot({
+    ownerId: null,
     route,
     routes: [route],
     activeRouteIndex: 0,
@@ -193,14 +208,101 @@ function fakeResolver(options: { covered?: boolean; packageIds?: string[] } = {}
 }
 
 function start() {
-  useNavigationStore.getState().startGroundNavigation(route, "driving", waypoints);
+  useNavigationStore
+    .getState()
+    .startGroundNavigation(route, "driving", waypoints, [], undefined, { ownerId: shared.owner });
 }
 
 describe("useNavigationSessionPersistence", () => {
   beforeEach(() => {
     useNavigationStore.getState().stopNavigation();
+    shared.owner = null;
+    shared.refreshing = false;
+    shared.error = undefined;
     shared.snapshotBuilds = 0;
     shared.discoveredResolver = undefined;
+  });
+
+  it.each([
+    ["a", null],
+    [null, "a"],
+    ["a", "b"],
+  ])("discards a checkpoint from %s when resuming as %s", async (ownerId, current) => {
+    const storage = memoryStorage({ ...makeSnapshot(), ownerId });
+    shared.owner = undefined;
+    const { result, rerender } = renderHook(() => useNavigationSessionPersistence(storage));
+    await act(async () => {});
+    expect(result.current.pending).toBeNull();
+    expect(storage.cleared).toBe(0);
+    shared.owner = current;
+    rerender();
+    await waitFor(() => expect(storage.cleared).toBe(1));
+    expect(result.current.pending).toBeNull();
+    act(() => result.current.accept());
+    expect(useNavigationStore.getState().status).toBe("idle");
+  });
+
+  it.each(["b", null])(
+    "blocks a stale prompt through refresh and failure until %s is confirmed",
+    async (next) => {
+      shared.owner = "a";
+      const storage = memoryStorage({ ...makeSnapshot(), ownerId: "a" });
+      const { result, rerender } = renderHook(() => useNavigationSessionPersistence(storage));
+      await waitFor(() => expect(result.current.pending?.ownerId).toBe("a"));
+      const accept = result.current.accept;
+      shared.refreshing = true;
+      act(accept);
+      expect(useNavigationStore.getState().status).toBe("idle");
+      rerender();
+      expect(result.current.pending).toBeNull();
+
+      shared.refreshing = false;
+      shared.error = new Error("offline");
+      rerender();
+      expect(result.current.pending).toBeNull();
+      act(accept);
+      expect(useNavigationStore.getState().status).toBe("idle");
+      expect(storage.cleared).toBe(0);
+
+      shared.error = undefined;
+      shared.owner = next;
+      act(accept);
+      rerender();
+      await waitFor(() => expect(storage.cleared).toBe(1));
+      expect(result.current.pending).toBeNull();
+      expect(useNavigationStore.getState().status).toBe("idle");
+    },
+  );
+
+  it("withdraws an existing resume offer after an account switch", async () => {
+    shared.owner = "a";
+    const storage = memoryStorage({ ...makeSnapshot(), ownerId: "a" });
+    const { result, rerender } = renderHook(() => useNavigationSessionPersistence(storage));
+    await waitFor(() => expect(result.current.pending?.ownerId).toBe("a"));
+    shared.owner = "b";
+    rerender();
+    expect(result.current.pending).toBeNull();
+    await waitFor(() => expect(storage.cleared).toBe(1));
+  });
+
+  it.each([
+    ["a", null],
+    [null, "a"],
+    ["a", "b"],
+  ])("keeps running guidance owned by %s after changing to %s", async (ownerId, current) => {
+    shared.owner = ownerId;
+    const storage = memoryStorage();
+    const view = renderHook(() => useNavigationSessionPersistence(storage));
+    act(start);
+    await waitFor(() => expect(storage.writes).toHaveLength(1));
+    view.unmount();
+    shared.owner = current;
+    renderHook(() => useNavigationSessionPersistence(storage));
+    act(() => useNavigationStore.getState().applyProgress(progressAt(1_000, Date.now() + 50_000)));
+    await waitFor(() => expect(storage.writes).toHaveLength(2));
+    expect(storage.writes[1]).toMatchObject({ ownerId });
+    expect(storage.cleared).toBe(0);
+    expect(useNavigationStore.getState().status).toBe("navigating");
   });
 
   it("offers a saved route without entering navigation and accepts explicitly", async () => {

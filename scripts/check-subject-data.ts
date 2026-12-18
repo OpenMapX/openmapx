@@ -32,7 +32,6 @@ export const DIRECT_USER_FK_CLASSIFICATIONS: Record<string, string> = {
   "oauth_client.user_id": "auth-oauth-resources",
   "oauth_consent.user_id": "auth-oauth-resources",
   "oauth_refresh_token.user_id": "auth-oauth-tokens",
-  "parked_location.user_id": "parked-locations",
   "passkey.user_id": "auth-passkeys",
   "personal_timeline_connection.user_id": "timeline-connections",
   "personal_vehicle.user_id": "personal-vehicles",

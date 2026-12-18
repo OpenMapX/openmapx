@@ -5,7 +5,7 @@ description: "Classify private fields and verify access, encryption, export, bac
 
 # Protect account data
 
-Ordinary synchronized content is **not end-to-end encrypted**. The API and operators with application or database access can read saved places, vehicle and parking data and shared snapshots. TLS protects transport when configured. Server-held keys protect selected credentials against a database-only disclosure. Passkeys authenticate users without changing how their saved content is stored.
+Ordinary synchronized content is **not end-to-end encrypted**. The API and operators with application or database access can read saved places, vehicle profiles and shared snapshots. TLS protects transport when configured. Server-held keys protect selected credentials against a database-only disclosure. Passkeys authenticate users without changing how their saved content is stored.
 
 ## Protection classes
 
@@ -13,9 +13,11 @@ Ordinary synchronized content is **not end-to-end encrypted**. The API and opera
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Public                          | Submitted OpenStreetMap edits and public Mangrove reviews. Keep private drafts and credentials separate.                                                          |
 | Server-required secrets         | Password hashes, sessions, OAuth tokens and integration credentials. Hash verification-only values and use server-held encryption when the plaintext is required. |
-| Server-readable private content | Account fields, places, parking, vehicles and shared snapshots. Verify ownership and limit retention and processor access.                                        |
+| Server-readable private content | Account fields, places, vehicles and shared snapshots. Verify ownership and limit retention and processor access.                                                 |
 | Transient inputs                | Search text, trip endpoints, navigation positions and timeline queries. Justify and bound any cache or persistence.                                               |
 | Client-encrypted content        | Locally managed Mangrove signing keys. A delegated signer has a different trust model. A compromised web origin can attack an unlocked key.                       |
+
+Parking pins and notes stay in browser storage across sign-out. Include them in the browser download only.
 
 A bearer link gives anyone holding the token access until expiry or revocation. Document that transition when private content becomes shareable. Review both the server projection and the browser's handling after sign-out or an account switch.
 

@@ -9,11 +9,8 @@ const state = vi.hoisted(() => ({
   vehicles: [] as unknown[],
   update: vi.fn(),
   clear: vi.fn(),
-  backfill: vi.fn(async () => {}),
-  reverse: null as { address: string } | null,
+  reverse: vi.fn(),
 }));
-
-vi.mock("./useSaveParking", () => ({ useParkingAddressBackfill: () => state.backfill }));
 
 const share = vi.hoisted(() => ({ url: vi.fn(async () => "copied" as const) }));
 vi.mock("@/lib/deepLink", async (importOriginal) => ({
@@ -27,7 +24,7 @@ vi.mock("@openmapx/core", async (importOriginal) => ({
   useVehicles: () => ({ data: state.vehicles }),
   useUpdateParkedLocation: () => ({ mutate: state.update, isPending: false }),
   useClearParkedLocation: () => ({ mutate: state.clear, isPending: false }),
-  useReverseGeocoding: (coords: unknown) => ({ data: coords ? state.reverse : undefined }),
+  useReverseGeocoding: state.reverse,
 }));
 
 vi.mock("next-intl", async () => {
@@ -62,8 +59,7 @@ const RECORD = {
 };
 
 beforeEach(() => {
-  state.backfill.mockClear();
-  state.reverse = null;
+  state.reverse.mockClear();
   state.parked = [RECORD];
   state.vehicles = [];
   state.update.mockReset();
@@ -105,19 +101,16 @@ describe("ParkingPanelContent", () => {
     useParkingStore.getState().setPickedCoords([6.7, 51.6]);
     await waitFor(() =>
       expect(state.update).toHaveBeenCalledWith(
-        expect.objectContaining({ id: "p1", lat: 51.6, lng: 6.7 }),
+        expect.objectContaining({ id: "p1", lat: 51.6, lng: 6.7, address: null }),
       ),
     );
     await waitFor(() => expect(useParkingStore.getState().pickedCoords).toBeNull());
-    // The old address described the old spot; the new one is looked up and stored.
-    expect(state.backfill).toHaveBeenCalledWith("p1", [6.7, 51.6]);
   });
 
-  it("looks up the address of a spot saved without one", () => {
+  it("does not request an address for a saved pin", () => {
     state.parked = [{ ...RECORD, address: null }];
-    state.reverse = { address: "Unter den Linden 37" };
     render(<ParkingPanelContent />);
-    expect(screen.getByText("Unter den Linden 37")).toBeInTheDocument();
+    expect(state.reverse).not.toHaveBeenCalled();
   });
 
   it("marks an elapsed expiry as expired", () => {
@@ -267,7 +260,7 @@ describe("ParkingPanelContent", () => {
     });
 
     const noteField = () => screen.getByRole<HTMLInputElement>("textbox", { name: "parking.note" });
-    const serverReturns = (rerender: (ui: ReactElement) => void, note: string | null) =>
+    const storedNoteChanges = (rerender: (ui: ReactElement) => void, note: string | null) =>
       act(() => {
         state.parked = [{ ...RECORD, note }];
         rerender(<ParkingPanelContent />);
@@ -283,7 +276,7 @@ describe("ParkingPanelContent", () => {
       });
       expect(state.update).toHaveBeenLastCalledWith({ id: "p1", note: "a" });
       typeNote("ab"); // typed before the "a" refetch lands
-      serverReturns(rerender, "a");
+      storedNoteChanges(rerender, "a");
       expect(noteField().value).toBe("ab");
 
       act(() => {
@@ -291,7 +284,7 @@ describe("ParkingPanelContent", () => {
       });
       expect(state.update).toHaveBeenLastCalledWith({ id: "p1", note: "ab" });
       typeNote("abc");
-      serverReturns(rerender, "ab");
+      storedNoteChanges(rerender, "ab");
       expect(noteField().value).toBe("abc");
     });
 
@@ -307,15 +300,15 @@ describe("ParkingPanelContent", () => {
       act(() => {
         vi.advanceTimersByTime(600);
       }); // both sent, nothing queued
-      serverReturns(rerender, "a"); // late refetch of the first save
+      storedNoteChanges(rerender, "a"); // late refetch of the first save
       expect(noteField().value).toBe("ab");
     });
 
     it("shows a note changed elsewhere while the field is not being edited", () => {
       const { rerender } = render(<ParkingPanelContent />);
-      serverReturns(rerender, "Level 3");
+      storedNoteChanges(rerender, "Level 3");
       expect(noteField().value).toBe("Level 3");
-      serverReturns(rerender, null); // cleared on another device
+      storedNoteChanges(rerender, null); // cleared in another tab
       expect(noteField().value).toBe("");
     });
 

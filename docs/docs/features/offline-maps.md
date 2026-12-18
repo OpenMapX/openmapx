@@ -38,7 +38,7 @@ Compatible ready areas appear together on the same map, including adjacent and o
 
 ## Continue a route offline {/* #offline-navigation */}
 
-Plan the ground route online and download the coverage you need before leaving connectivity. OpenMapX keeps one bounded route snapshot for continuation. After reloading, you must confirm restoration of the saved route; snapshots expire after 24 hours.
+Plan the ground route online and download the coverage you need before leaving connectivity. The browser can save one route for up to 24 hours when it knows which account is active or that you are signed out. After a reload, it checks that you are still using the same account or are still signed out before asking you to resume. If the check cannot finish offline, reconnect to resume. Changing accounts during guidance leaves the route running.
 
 While offline, the existing route geometry, maneuvers, progress, and voice guidance can continue. The interface distinguishes a downloaded map from a route line without downloaded map coverage. It does not request a new route, live incidents, or faster-route proposals.
 

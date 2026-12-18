@@ -19,7 +19,11 @@ import { RouteCard } from "./RouteCard";
 // machine running the suite.
 vi.mock("@openmapx/core", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@openmapx/core")>();
-  return { ...actual, viewerTimeZone: () => "Europe/Berlin" };
+  return {
+    ...actual,
+    useSession: () => ({ data: null, isPending: false }),
+    viewerTimeZone: () => "Europe/Berlin",
+  };
 });
 
 // The traffic note names engines from the capabilities query, which these cards do not mount.

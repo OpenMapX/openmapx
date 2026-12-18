@@ -16,7 +16,6 @@ import {
   oauthClient,
   oauthClientAssertion,
   oauthRefreshToken,
-  parkedLocation,
   session,
   shareLink,
   user,
@@ -431,7 +430,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       ).toEqual([newestAccount, heldThroughTarget, newestForHeldTarget].sort());
     });
 
-    it("deletes share links and parked locations 30 days after they expire", async () => {
+    it("deletes share links 30 days after they expire", async () => {
       const insertShare = async (userId: string, expiredDaysAgo: number | null) => {
         const [row] = await db
           .insert(shareLink)
@@ -449,20 +448,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           .returning({ id: shareLink.id });
         return row?.id ?? "";
       };
-      const insertParked = async (userId: string, expiredDaysAgo: number | null) => {
-        const [row] = await db
-          .insert(parkedLocation)
-          .values({
-            userId,
-            lat: 52.5,
-            lng: 13.4,
-            source: "manual",
-            savedAt: daysAgo(60),
-            expiresAt: expiredDaysAgo === null ? null : daysAgo(expiredDaysAgo),
-          })
-          .returning({ id: parkedLocation.id });
-        return row?.id ?? "";
-      };
       const [oldOwner, recentOwner, lastingOwner, held] = [
         await account(),
         await account(),
@@ -473,10 +458,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       const recentShare = await insertShare(recentOwner, 29);
       const lastingShare = await insertShare(lastingOwner, null);
       const heldShare = await insertShare(held, 31);
-      const oldParked = await insertParked(oldOwner, 31);
-      const recentParked = await insertParked(recentOwner, 29);
-      const lastingParked = await insertParked(lastingOwner, null);
-      const heldParked = await insertParked(held, 31);
       await createHold(held);
 
       await prune();
@@ -489,16 +470,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
             .where(inArray(shareLink.id, [oldShare, recentShare, lastingShare, heldShare])),
         ),
       ).toEqual([recentShare, lastingShare, heldShare].sort());
-      expect(
-        await remaining(
-          db
-            .select({ id: parkedLocation.id })
-            .from(parkedLocation)
-            .where(
-              inArray(parkedLocation.id, [oldParked, recentParked, lastingParked, heldParked]),
-            ),
-        ),
-      ).toEqual([recentParked, lastingParked, heldParked].sort());
     });
 
     it("deletes offline-package rows of accounts that no longer exist 30 days after they were recorded", async () => {

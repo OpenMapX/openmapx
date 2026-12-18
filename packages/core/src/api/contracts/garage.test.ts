@@ -2,9 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   garageCreateVehicleSchema,
   garageOperations,
-  garageParkedSchema,
-  garageSaveParkedSchema,
-  garageUpdateParkedSchema,
   garageUpdateVehicleSchema,
   garageVehicleCreatedSchema,
   garageVehicleSchema,
@@ -37,13 +34,8 @@ describe("garage contracts", () => {
   it("preserves omission in partial intent without applying creation defaults", () => {
     expect(garageUpdateVehicleSchema.parse({ name: "Renamed" })).toEqual({ name: "Renamed" });
     expect(garageUpdateVehicleSchema.parse({ isDefault: false })).toEqual({ isDefault: false });
-    expect(garageUpdateParkedSchema.parse({ expiresAt: null })).toEqual({ expiresAt: null });
-    expect(garageUpdateParkedSchema.safeParse({ vehicleId: "other" }).success).toBe(false);
   });
   it("rejects invalid primitives and unknown connector values before writing", () => {
-    expect(garageSaveParkedSchema.safeParse({ lat: "52", lng: 13, source: "manual" }).success).toBe(
-      false,
-    );
     expect(
       garageCreateVehicleSchema.safeParse({
         name: "Car",
@@ -61,25 +53,8 @@ describe("garage contracts", () => {
       }).success,
     ).toBe(false);
   });
-  it("accepts historical expiry reads independently of the write-only future horizon", () => {
-    expect(
-      garageParkedSchema.safeParse({
-        id: "0193e4a0-0000-7000-8000-000000000601",
-        vehicleId: null,
-        lat: 52,
-        lng: 13,
-        address: null,
-        note: null,
-        expiresAt: "2000-01-01T00:00:00.000Z",
-        source: "manual",
-        accuracyMeters: null,
-        savedAt: at,
-        updatedAt: at,
-      }).success,
-    ).toBe(true);
-  });
-  it("declares all eight operations as session-owned", () => {
-    expect(Object.keys(garageOperations)).toHaveLength(8);
+  it("declares all four operations as session-owned", () => {
+    expect(Object.keys(garageOperations)).toHaveLength(4);
     expect(Object.values(garageOperations).every((operation) => operation.auth === "session")).toBe(
       true,
     );

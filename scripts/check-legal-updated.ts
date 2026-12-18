@@ -8,6 +8,7 @@
  *   1. Staleness — a legal content file has changes but its date line
  *      wasn't bumped in the same change. Uses the staged diff (`git diff --cached`),
  *      or the committed PR diff when OPENMAPX_POLICY_BASE is supplied by CI.
+ *      A second edit on the same calendar day can keep the existing date in CI.
  *      A required CI base that cannot be resolved is a failure. A changed
  *      `privacyNotice` in an integration's `strings/<locale>.json` counts as a
  *      Privacy Policy change, because the page renders it.
@@ -189,6 +190,23 @@ function dateLineChangedInStaged(file: string): boolean {
   return false;
 }
 
+function matchesLastCommitDate(file: string, date: ReturnType<typeof parseDate>): boolean {
+  if (!comparisonBase || !date) return false;
+  try {
+    // Path history skips synthetic merges that just inherit the file. %cI
+    // preserves the committer's calendar day and offset after a rebase.
+    const timestamp = execFileSync(
+      "git",
+      ["log", "-1", "--format=%cI", `${comparisonBase}..HEAD`, "--", file],
+      { cwd: REPO_ROOT, encoding: "utf8" },
+    );
+    const [year, month, day] = timestamp.slice(0, 10).split("-").map(Number);
+    return date.y === year && date.m === month && date.d === day;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * An integration's `privacyNotice` renders on the Privacy Policy, so changing
  * it changes the policy even when the page's own files are untouched.
@@ -244,10 +262,17 @@ function main(): void {
       );
     }
 
-    // Staleness: a staged content change must bump the date line.
+    // Staged edits still require a bump. CI can also verify a same-day edit.
     if (staged) {
-      for (const rel of [page.files.en, page.files.de]) {
-        if (staged.includes(rel) && !dateLineChangedInStaged(rel)) {
+      for (const [rel, date] of [
+        [page.files.en, enDate],
+        [page.files.de, deDate],
+      ] as const) {
+        if (
+          staged.includes(rel) &&
+          !dateLineChangedInStaged(rel) &&
+          !matchesLastCommitDate(rel, date)
+        ) {
           problems.push(
             `${rel} has changes but its "Last updated" date wasn't bumped — update it in the same change.`,
           );

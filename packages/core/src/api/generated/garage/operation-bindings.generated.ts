@@ -9,13 +9,6 @@ export async function createGarageVehicleRequest<T>(
 ): Promise<T> {
   return createGarageVehicleBound<T>(url, options);
 }
-const deleteGarageParkingBound = bindGarageOperation("deleteGarageParking");
-export async function deleteGarageParkingRequest<T>(
-  url: string,
-  options?: OperationRequestOptions,
-): Promise<T> {
-  return deleteGarageParkingBound<T>(url, options);
-}
 const deleteGarageVehicleBound = bindGarageOperation("deleteGarageVehicle");
 export async function deleteGarageVehicleRequest<T>(
   url: string,
@@ -23,33 +16,12 @@ export async function deleteGarageVehicleRequest<T>(
 ): Promise<T> {
   return deleteGarageVehicleBound<T>(url, options);
 }
-const listGarageParkingBound = bindGarageOperation("listGarageParking");
-export async function listGarageParkingRequest<T>(
-  url: string,
-  options?: OperationRequestOptions,
-): Promise<T> {
-  return listGarageParkingBound<T>(url, options);
-}
 const listGarageVehiclesBound = bindGarageOperation("listGarageVehicles");
 export async function listGarageVehiclesRequest<T>(
   url: string,
   options?: OperationRequestOptions,
 ): Promise<T> {
   return listGarageVehiclesBound<T>(url, options);
-}
-const saveGarageParkingBound = bindGarageOperation("saveGarageParking");
-export async function saveGarageParkingRequest<T>(
-  url: string,
-  options?: OperationRequestOptions,
-): Promise<T> {
-  return saveGarageParkingBound<T>(url, options);
-}
-const updateGarageParkingBound = bindGarageOperation("updateGarageParking");
-export async function updateGarageParkingRequest<T>(
-  url: string,
-  options?: OperationRequestOptions,
-): Promise<T> {
-  return updateGarageParkingBound<T>(url, options);
 }
 const updateGarageVehicleBound = bindGarageOperation("updateGarageVehicle");
 export async function updateGarageVehicleRequest<T>(

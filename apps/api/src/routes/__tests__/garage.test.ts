@@ -101,20 +101,6 @@ const vehicleRow = {
   createdAt: at,
   updatedAt: at,
 };
-const parkingRow = {
-  id: "0193e4a0-0000-7000-8000-000000000601",
-  vehicleId: null,
-  lat: 51.5,
-  lng: 6.6,
-  address: null,
-  note: null,
-  expiresAt: null,
-  source: "manual",
-  accuracyMeters: null,
-  savedAt: at,
-  updatedAt: at,
-};
-
 describe("vehicles", () => {
   it("lists the caller's vehicles and never caches the response", async () => {
     prime([vehicleRow]);
@@ -211,85 +197,6 @@ describe("vehicles", () => {
   });
 });
 
-describe("parking", () => {
-  it("lists parked records without caching them", async () => {
-    prime([parkingRow]);
-    const res = await app.inject({ method: "GET", url: "/api/parking" });
-    expect(res.statusCode).toBe(200);
-    expect(res.json().parked).toHaveLength(1);
-    expect(res.headers["cache-control"]).toBe("no-store");
-    expect(predicates[0]?.sql).toContain("user_id");
-    expect(predicates[0]?.params).toEqual(["user-1"]);
-  });
-
-  it("upserts the unassigned record", async () => {
-    prime([parkingRow]);
-    const res = await app.inject({
-      method: "PUT",
-      url: "/api/parking",
-      payload: { vehicleId: null, lat: 51.5, lng: 6.6, source: "manual" },
-    });
-    expect(res.statusCode).toBe(200);
-    expect(res.json().id).toBe("0193e4a0-0000-7000-8000-000000000601");
-  });
-
-  it("404s when the vehicleId is not the caller's", async () => {
-    prime([]);
-    const res = await app.inject({
-      method: "PUT",
-      url: "/api/parking",
-      payload: {
-        vehicleId: "0193e4a0-0000-7000-8000-000000000f07",
-        lat: 51.5,
-        lng: 6.6,
-        source: "manual",
-      },
-    });
-    expect(res.statusCode).toBe(404);
-    const lookup = predicates.at(-1);
-    expect(lookup?.sql).toContain("user_id");
-    expect(lookup?.params).toContain("user-1");
-    expect(lookup?.params).toEqual(["0193e4a0-0000-7000-8000-000000000f07", "user-1"]);
-  });
-
-  it("rejects coordinates outside the world", async () => {
-    const res = await app.inject({
-      method: "PUT",
-      url: "/api/parking",
-      payload: { vehicleId: null, lat: 91, lng: 6.6, source: "manual" },
-    });
-    expect(res.statusCode).toBe(400);
-  });
-
-  it("404s PATCH on a record the caller does not own", async () => {
-    prime([]);
-    const res = await app.inject({
-      method: "PATCH",
-      url: "/api/parking/0193e4a0-0000-7000-8000-000000000f06",
-      payload: { note: "Level 3" },
-    });
-    expect(res.statusCode).toBe(404);
-    const lookup = predicates.at(-1);
-    expect(lookup?.sql).toContain("user_id");
-    expect(lookup?.params).toContain("user-1");
-    expect(lookup?.params).toEqual(["0193e4a0-0000-7000-8000-000000000f06", "user-1"]);
-  });
-
-  it("404s DELETE on a record the caller does not own", async () => {
-    prime([]);
-    const res = await app.inject({
-      method: "DELETE",
-      url: "/api/parking/0193e4a0-0000-7000-8000-000000000f06",
-    });
-    expect(res.statusCode).toBe(404);
-    const lookup = predicates.at(-1);
-    expect(lookup?.sql).toContain("user_id");
-    expect(lookup?.params).toContain("user-1");
-    expect(lookup?.params).toEqual(["0193e4a0-0000-7000-8000-000000000f06", "user-1"]);
-  });
-});
-
-// Removing an ownership clause from a successful write must fail these checks too.
 describe("successful write ownership predicates", () => {
   it("scopes default resets and vehicle updates to the caller", async () => {
     prime(
@@ -324,37 +231,6 @@ describe("successful write ownership predicates", () => {
     expect(reset?.sql).toContain("user_id");
     expect(reset?.params).toEqual(["user-1"]);
   });
-
-  it("scopes parking updates and deletions to the caller", async () => {
-    prime(
-      [
-        {
-          id: "0193e4a0-0000-7000-8000-000000000601",
-          vehicleId: null,
-          lat: 51.5,
-          lng: 6.6,
-          source: "manual",
-        },
-      ],
-      [],
-    );
-    const patch = await app.inject({
-      method: "PATCH",
-      url: "/api/parking/0193e4a0-0000-7000-8000-000000000601",
-      payload: { note: "Level 3" },
-    });
-    expect(patch.statusCode).toBe(200);
-    prime([{ id: "0193e4a0-0000-7000-8000-000000000601" }]);
-    const remove = await app.inject({
-      method: "DELETE",
-      url: "/api/parking/0193e4a0-0000-7000-8000-000000000601",
-    });
-    expect(remove.statusCode).toBe(200);
-    for (const predicate of predicates.filter((p) => ["update", "delete"].includes(p.operation))) {
-      expect(predicate.sql).toContain("user_id");
-      expect(predicate.params).toEqual(["0193e4a0-0000-7000-8000-000000000601", "user-1"]);
-    }
-  });
 });
 
 describe("garage response contracts", () => {
@@ -365,10 +241,15 @@ describe("garage response contracts", () => {
     expect(response.body).not.toContain("Private malformed record");
     expect(response.headers["cache-control"]).toBe("no-store");
   });
-  it("does not publish malformed parked coordinates", async () => {
-    prime([{ id: "broken", vehicleId: null, lat: "51.5", lng: 6.6 }]);
-    const response = await app.inject({ method: "GET", url: "/api/parking" });
-    expect(response.statusCode).toBe(500);
-    expect(response.headers["cache-control"]).toBe("no-store");
-  });
+});
+
+it("does not register parking endpoints", async () => {
+  for (const [method, url] of [
+    ["GET", "/api/parking"],
+    ["PUT", "/api/parking"],
+    ["PATCH", "/api/parking/:id"],
+    ["DELETE", "/api/parking/:id"],
+  ] as const) {
+    expect(app.hasRoute({ method, url })).toBe(false);
+  }
 });

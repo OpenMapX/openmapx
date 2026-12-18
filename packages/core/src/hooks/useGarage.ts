@@ -33,8 +33,7 @@ export const GARAGE_QUERY_KEY = "garage";
  * keeps using its local garage, and an account's garage is not read: the
  * cookie may by then belong to someone else, whose rows must not land in the
  * remembered account's cache entry. Writes then ask the server whose they are
- * (see `writeIdentity`). A signed-in user's parking used to land in the
- * browser-local garage meanwhile, and nothing ever moved it to the account.
+ * (see `writeIdentity`). Parking always stays on this device.
  */
 export function useGarageIdentity(): string | undefined {
   const owner = sessionOwner(useSession());
@@ -43,7 +42,7 @@ export function useGarageIdentity(): string | undefined {
     try {
       if (known) writeGarageOwner(known);
     } catch {
-      // Remembering the identity is optional. Actual vehicle and parking writes still fail.
+      // Remembering the identity is optional. Actual vehicle writes still fail.
     }
   }, [known]);
   if (known) return known;
@@ -106,18 +105,10 @@ export function useDefaultVehicle(): PersonalVehicle | null {
 }
 
 export function useParkedLocations() {
-  const identity = useGarageIdentity();
   return useQuery({
-    queryKey: [GARAGE_QUERY_KEY, "parked", identity],
-    enabled: identity !== undefined,
-    networkMode: identity === "local" ? "always" : "online",
-    queryFn: ({ signal }) =>
-      identity === "local"
-        ? Promise.resolve(readLocalParked())
-        : sdk
-            .listGarageParking({ ...expectedOwner(identity), signal })
-            .then(sdk.unwrapGarageResponse)
-            .then((r) => r.parked),
+    queryKey: [GARAGE_QUERY_KEY, "parked"],
+    networkMode: "always",
+    queryFn: readLocalParked,
     staleTime: 30_000,
   });
 }
@@ -126,9 +117,9 @@ function garageWrite(identity: string | undefined) {
   return identity === "local" ? ({ networkMode: "always" } as const) : personalWrite;
 }
 
-function useInvalidateGarage() {
+function useInvalidateGarage(queryKey: string[] = [GARAGE_QUERY_KEY]) {
   const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: [GARAGE_QUERY_KEY] });
+  return () => queryClient.invalidateQueries({ queryKey });
 }
 
 export function useCreateVehicle(options: MutationHookOptions = {}) {
@@ -197,35 +188,37 @@ export function useDeleteVehicle(options: MutationHookOptions = {}) {
     mutationFn: async (id: string) => {
       const owner = await writeIdentity(identity);
       if (owner !== "local") {
-        return sdk.deleteGarageVehicle(id, expectedOwner(owner)).then(sdk.unwrapGarageResponse);
+        await sdk.deleteGarageVehicle(id, expectedOwner(owner)).then(sdk.unwrapGarageResponse);
+      } else {
+        const remaining = readLocalVehicles().filter((vehicle) => vehicle.id !== id);
+        // A garage with no default silently deselects the user's car; promote the
+        // oldest survivor, mirroring the server.
+        const [oldest] = remaining;
+        if (oldest && !remaining.some((v) => v.isDefault)) {
+          remaining[0] = { ...oldest, isDefault: true };
+        }
+        writeLocalVehicles(remaining);
       }
-      const remaining = readLocalVehicles().filter((vehicle) => vehicle.id !== id);
-      // A garage with no default silently deselects the user's car; promote the
-      // oldest survivor, mirroring the server.
-      const [oldest] = remaining;
-      if (oldest && !remaining.some((v) => v.isDefault)) {
-        remaining[0] = { ...oldest, isDefault: true };
+      // Deletion has committed. A local cleanup failure must not prevent the refetch.
+      try {
+        const parked = readLocalParked();
+        const remaining = parked.filter((record) => record.vehicleId !== id);
+        if (remaining.length !== parked.length) writeLocalParked(remaining);
+      } catch {
+        return { ok: true, parkingCleanupFailed: true } as const;
       }
-      writeLocalVehicles(remaining);
-      // The server cascades; locally the same rule has to be applied by hand.
-      writeLocalParked(readLocalParked().filter((record) => record.vehicleId !== id));
-      return { ok: true } as const;
+      return { ok: true, parkingCleanupFailed: false } as const;
     },
     onSuccess: invalidate,
   });
 }
 
 export function useSaveParkedLocation(options: MutationHookOptions = {}) {
-  const identity = useGarageIdentity();
-  const invalidate = useInvalidateGarage();
+  const invalidate = useInvalidateGarage([GARAGE_QUERY_KEY, "parked"]);
   return useMutation({
     ...options,
-    ...garageWrite(identity),
+    networkMode: "always",
     mutationFn: async (draft: ParkedDraft) => {
-      const owner = await writeIdentity(identity);
-      if (owner !== "local") {
-        return sdk.saveGarageParking(draft, expectedOwner(owner)).then(sdk.unwrapGarageResponse);
-      }
       const at = nowIso();
       const saved: ParkedLocation = {
         id: crypto.randomUUID(),
@@ -233,8 +226,6 @@ export function useSaveParkedLocation(options: MutationHookOptions = {}) {
         savedAt: at,
         updatedAt: at,
       };
-      // writeLocalParked keeps the newest record per vehicle, which is the
-      // local equivalent of the server's NULLS NOT DISTINCT constraint.
       writeLocalParked([...readLocalParked(), saved]);
       return saved;
     },
@@ -243,23 +234,16 @@ export function useSaveParkedLocation(options: MutationHookOptions = {}) {
 }
 
 export function useUpdateParkedLocation(options: MutationHookOptions = {}) {
-  const identity = useGarageIdentity();
-  const invalidate = useInvalidateGarage();
+  const invalidate = useInvalidateGarage([GARAGE_QUERY_KEY, "parked"]);
   return useMutation({
     ...options,
-    ...garageWrite(identity),
+    networkMode: "always",
     mutationFn: async ({
       id,
       ...patch
     }: { id: string } & Partial<
       Pick<ParkedLocation, "lat" | "lng" | "address" | "note" | "expiresAt">
     >) => {
-      const owner = await writeIdentity(identity);
-      if (owner !== "local") {
-        return sdk
-          .updateGarageParking(id, patch, expectedOwner(owner))
-          .then(sdk.unwrapGarageResponse);
-      }
       writeLocalParked(
         readLocalParked().map((record) =>
           record.id === id
@@ -274,16 +258,11 @@ export function useUpdateParkedLocation(options: MutationHookOptions = {}) {
 }
 
 export function useClearParkedLocation(options: MutationHookOptions = {}) {
-  const identity = useGarageIdentity();
-  const invalidate = useInvalidateGarage();
+  const invalidate = useInvalidateGarage([GARAGE_QUERY_KEY, "parked"]);
   return useMutation({
     ...options,
-    ...garageWrite(identity),
+    networkMode: "always",
     mutationFn: async (id: string) => {
-      const owner = await writeIdentity(identity);
-      if (owner !== "local") {
-        return sdk.deleteGarageParking(id, expectedOwner(owner)).then(sdk.unwrapGarageResponse);
-      }
       writeLocalParked(readLocalParked().filter((record) => record.id !== id));
       return { ok: true } as const;
     },

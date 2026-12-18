@@ -43,7 +43,7 @@ function withSingleDefault(vehicles: PersonalVehicle[]): PersonalVehicle[] {
   });
 }
 
-/** The newest record per vehicle, mirroring the server's unique constraint. */
+/** The newest record per vehicle. */
 function oneRecordPerVehicle(parked: ParkedLocation[]): ParkedLocation[] {
   const byVehicle = new Map<string, ParkedLocation>();
   for (const record of parked) {
@@ -53,7 +53,7 @@ function oneRecordPerVehicle(parked: ParkedLocation[]): ParkedLocation[] {
       byVehicle.set(key, record);
     }
   }
-  return [...byVehicle.values()];
+  return [...byVehicle.values()].sort((a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt));
 }
 
 function parseVehicles(rows: unknown[]): PersonalVehicle[] {
@@ -109,10 +109,18 @@ export function takeLocalGarage(): { vehicles: PersonalVehicle[]; parked: Parked
   return { vehicles: readLocalVehicles(), parked: readLocalParked() };
 }
 
-/** Drops the browser-local garage once its rows live on an account. */
-export function clearLocalGarage(): void {
+/** Keep local pins attached when an imported vehicle gets its account ID. */
+export function clearImportedVehicles(vehicleIds: ReadonlyMap<string, string>): void {
+  const parked = readLocalParked();
+  if (parked.some((pin) => pin.vehicleId && vehicleIds.has(pin.vehicleId))) {
+    writeLocalParked(
+      parked.map((pin) => ({
+        ...pin,
+        vehicleId: pin.vehicleId ? (vehicleIds.get(pin.vehicleId) ?? pin.vehicleId) : null,
+      })),
+    );
+  }
   getStorage().remove(LOCAL_VEHICLES_KEY);
-  getStorage().remove(LOCAL_PARKED_KEY);
 }
 
 export function hasImportedGarageFor(userId: string): boolean {
@@ -130,8 +138,7 @@ export function markGarageImported(userId: string): void {
 /**
  * Whose garage this browser last knew it was showing: an account id, or
  * `"local"` for the signed-out garage. While the session cannot be read (at
- * startup, or offline) the garage keeps to that store, so a signed-in user's
- * parking is never written into the browser-local garage, which nothing syncs.
+ * startup, or offline) only a known local vehicle list can be read.
  */
 export function readGarageOwner(): string | null {
   const owner = getStorage().getString(GARAGE_OWNER_KEY);

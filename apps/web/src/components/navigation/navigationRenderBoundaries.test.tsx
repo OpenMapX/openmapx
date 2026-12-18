@@ -332,6 +332,7 @@ function openDesktopMenu() {
 
 function buildSessionSnapshot(route: Route): NavigationSessionSnapshot {
   return createNavigationSessionSnapshot({
+    ownerId: null,
     route,
     routes: [route],
     activeRouteIndex: 0,

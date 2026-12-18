@@ -173,6 +173,14 @@ describe("VehiclesDialog", () => {
     expect(screen.getByText(/vehicles.limitReached/)).toBeInTheDocument();
   });
 
+  it("reports a pin cleanup failure separately after vehicle deletion", async () => {
+    state.remove.mockResolvedValue({ ok: true, parkingCleanupFailed: true });
+    renderDialog();
+    await userEvent.click(screen.getByRole("button", { name: "vehicles.delete" }));
+    await userEvent.click(nth(screen.getAllByRole("button", { name: "vehicles.delete" }), 1));
+    expect(await screen.findByText("vehicles.parkingCleanupFailed")).toBeVisible();
+  });
+
   it("warns that deleting clears the parked position and waits for confirmation", async () => {
     renderDialog();
     await userEvent.click(screen.getByRole("button", { name: "vehicles.delete" }));

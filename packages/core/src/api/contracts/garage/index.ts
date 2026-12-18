@@ -58,31 +58,4 @@ export const garageOperations = {
     request: { params: s.garageIdParamsSchema },
     responses: ok,
   },
-  listGarageParking: {
-    method: "GET",
-    path: "/api/parking",
-    auth: "session",
-    responses: { ...common, 200: json(s.garageParkingSchema, s.garageNoStoreHeadersSchema) },
-  },
-  saveGarageParking: {
-    method: "PUT",
-    path: "/api/parking",
-    auth: "session",
-    request: { body: s.garageSaveParkedSchema },
-    responses: { ...common, 200: json(s.garageParkedSchema, s.garageNoStoreHeadersSchema) },
-  },
-  updateGarageParking: {
-    method: "PATCH",
-    path: "/api/parking/:id",
-    auth: "session",
-    request: { params: s.garageIdParamsSchema, body: s.garageUpdateParkedSchema },
-    responses: ok,
-  },
-  deleteGarageParking: {
-    method: "DELETE",
-    path: "/api/parking/:id",
-    auth: "session",
-    request: { params: s.garageIdParamsSchema },
-    responses: ok,
-  },
 } as const satisfies Record<string, ApiOperation>;

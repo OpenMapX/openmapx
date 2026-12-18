@@ -1,12 +1,15 @@
 "use client";
 
 import {
+  authClient,
   createNavigationSessionSnapshot,
   isNavigationSessionExpired,
   type LngLat,
   type NavigationSessionSnapshot,
   type Route,
+  sessionOwner,
   useNavigationStore,
+  useSession,
 } from "@openmapx/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { shellFeatureBoundary } from "../mobile/mobileShellEnvironment";
@@ -23,6 +26,12 @@ import {
   type OfflineRouteCoverage,
   sameOfflineRouteCoverage,
 } from "./offlineRouteCoverage";
+
+// Better Auth retains the previous account while refreshing and after a failed lookup.
+function resumeOwner(session: ReturnType<typeof useSession> | undefined) {
+  if (!session || session.isPending || session.isRefetching || session.error) return undefined;
+  return sessionOwner(session);
+}
 
 const CHECKPOINT_TIME_MS = 15_000;
 const CHECKPOINT_DISTANCE_M = 1_000;
@@ -86,10 +95,11 @@ function createSnapshotForState(
   packageIds: readonly string[],
   nowMs: number,
 ): NavigationSessionSnapshot | null {
-  if (!isGroundActive(state) || !state.route) return null;
+  if (!isGroundActive(state) || !state.route || state.navigationOwnerId === undefined) return null;
   const routeList = routeListForState(state);
   try {
     return createNavigationSessionSnapshot({
+      ownerId: state.navigationOwnerId,
       route: state.route,
       routes: routeList.routes,
       activeRouteIndex: routeList.activeRouteIndex,
@@ -139,9 +149,10 @@ export function useNavigationSessionPersistence(
     () => resolver ?? discoveredResolver ?? getDefaultOfflinePackageResolver(),
     [discoveredResolver, resolver],
   );
-  const [pending, setPending] = useState<NavigationSessionSnapshot | null>(null);
+  const owner = resumeOwner(useSession());
+  const [saved, setPending] = useState<NavigationSessionSnapshot | null>(null);
+  const pending = saved?.ownerId === owner ? saved : null;
   const [coverage, setCoverage] = useState<OfflineRouteCoverage>(NO_COVERAGE);
-  const readRef = useRef(false);
   // Two checkpoint marks. `scheduled` advances synchronously when a snapshot is
   // handed to the write queue, so fixes arriving while a write is still in
   // flight cannot open a second checkpoint in the same window. `written` only
@@ -267,13 +278,17 @@ export function useNavigationSessionPersistence(
   }, [adoptResolver, resolver]);
 
   useEffect(() => {
-    if (!persistenceAllowed) return;
-    if (readRef.current) return;
-    readRef.current = true;
+    if (
+      !persistenceAllowed ||
+      owner === undefined ||
+      useNavigationStore.getState().status !== "idle"
+    )
+      return;
     let cancelled = false;
     void storageRef.read().then((snapshot) => {
       if (cancelled || !snapshot || useNavigationStore.getState().status !== "idle") return;
-      if (isNavigationSessionExpired(snapshot, now())) {
+      if (snapshot.ownerId !== owner || isNavigationSessionExpired(snapshot, now())) {
+        setPending(null);
         void storageRef.clear();
         return;
       }
@@ -291,7 +306,7 @@ export function useNavigationSessionPersistence(
     return () => {
       cancelled = true;
     };
-  }, [now, persistenceAllowed, publishCoverage, resolveResolver, storageRef]);
+  }, [now, owner, persistenceAllowed, publishCoverage, resolveResolver, storageRef]);
 
   useEffect(() => {
     if (!persistenceAllowed) return;
@@ -393,6 +408,8 @@ export function useNavigationSessionPersistence(
   const accept = useCallback(() => {
     const snapshot = pending;
     if (!snapshot || useNavigationStore.getState().status !== "idle") return;
+    // A cross-tab change can reach the session atom before React redraws the prompt.
+    if (resumeOwner(authClient.$store.atoms.session?.get()) !== snapshot.ownerId) return;
     useNavigationStore.getState().restoreGroundNavigation(snapshot);
     setPending(null);
   }, [pending]);

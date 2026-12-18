@@ -14,13 +14,14 @@ import type { ManeuverLane, ManeuverSign, Route, RouteLeg, RouteStep } from "../
 import type { NavProgress } from "./types";
 
 /** Hard compatibility gate for route sessions stored by the browser. */
-export const NAVIGATION_SESSION_SCHEMA_VERSION = 2 as const;
+export const NAVIGATION_SESSION_SCHEMA_VERSION = 3 as const;
 export const NAVIGATION_SESSION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 const GROUND_MODES = new Set<Route["mode"]>(["driving", "walking", "cycling", "motorcycle"]);
 
 export interface NavigationSessionSnapshot {
   schemaVersion: typeof NAVIGATION_SESSION_SCHEMA_VERSION;
+  ownerId: string | null;
   journey: JourneyIntent | null;
   parkingLeg: boolean;
   kind: "ground";
@@ -393,6 +394,8 @@ function validateSnapshot(value: unknown): value is NavigationSessionSnapshot {
   const snapshot = value as NavigationSessionSnapshot;
   if (
     snapshot.schemaVersion !== NAVIGATION_SESSION_SCHEMA_VERSION ||
+    (snapshot.ownerId !== null &&
+      (typeof snapshot.ownerId !== "string" || !snapshot.ownerId.trim())) ||
     snapshot.kind !== "ground" ||
     (snapshot.journey !== null && !journeyIntentSchema.safeParse(snapshot.journey).success) ||
     typeof snapshot.parkingLeg !== "boolean" ||
@@ -464,6 +467,7 @@ export function navigationSessionFingerprint(
 }
 
 export function createNavigationSessionSnapshot(input: {
+  ownerId: string | null;
   journey?: JourneyIntent | null;
   parkingLeg?: boolean;
   route: Route;
@@ -502,6 +506,7 @@ function buildSnapshot(input: Parameters<typeof createNavigationSessionSnapshot>
 function copySnapshotFields(input: Parameters<typeof createNavigationSessionSnapshot>[0]) {
   return {
     schemaVersion: NAVIGATION_SESSION_SCHEMA_VERSION,
+    ownerId: input.ownerId,
     kind: "ground" as const,
     journey: input.journey ? journeyIntentSchema.parse(input.journey) : null,
     parkingLeg: input.parkingLeg ?? false,

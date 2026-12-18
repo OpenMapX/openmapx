@@ -313,8 +313,8 @@ export default function PrivacyContentDe({
               <strong>Passkeys (WebAuthn)</strong> &mdash; wenn Sie einen Passkey registrieren, wird
               ein öffentlicher Schlüssel auf unserem Server gespeichert; der private Schlüssel
               verlässt niemals Ihr Gerät. Ein Passkey authentifiziert Sie, verschlüsselt jedoch
-              nicht Ihre gespeicherten Orte, Routen, Fahrzeuge, Parkpositionen oder Daten des
-              persönlichen Zeitstrahls
+              nicht Ihre gespeicherten Orte, Routen, Fahrzeuge oder Daten des persönlichen
+              Zeitstrahls
             </Typography>
           </li>
           <li>
@@ -334,12 +334,11 @@ export default function PrivacyContentDe({
           </li>
           <li>
             <Typography>
-              <strong>Fahrzeuge und Parkposition</strong> &mdash; wenn Sie ein Fahrzeug anlegen oder
-              Ihre Parkposition speichern, während Sie angemeldet sind, werden das Fahrzeugprofil
-              sowie die von Ihnen eingegebenen Koordinaten, Adresse, Notiz und Parkzeit in unserer
-              Datenbank gespeichert, damit sie geräteübergreifend synchronisiert werden. Nichts wird
-              automatisch erfasst; jeder Eintrag stammt von Ihnen. Pro Fahrzeug wird nur die
-              aktuelle Parkposition aufbewahrt &mdash; es gibt keinen Parkverlauf
+              <strong>Fahrzeuge und Parkposition</strong> — wir synchronisieren Fahrzeugprofile mit
+              Ihrem Konto. Parkpositionen, Notizen und Parkzeiten bleiben im jeweiligen Browser. Wer
+              dasselbe Browserprofil nutzt, kann sie auch nach Ihrer Abmeldung sehen. Wenn Sie eine
+              Parkposition teilen oder eine Route dorthin planen, erhält der Empfänger oder der
+              Routendienst die Koordinaten.
             </Typography>
           </li>
           <li>
@@ -1091,9 +1090,9 @@ export default function PrivacyContentDe({
         </Typography>
         <Typography sx={{ mt: 1 }}>
           Wir betreiben außerdem eine PostgreSQL-Datenbank für Benutzerkonten, gespeicherte Orte,
-          Fahrzeuge und Parkpositionen, Freigabeinhalte sowie gecachte Ortsanreicherungsdaten
-          (z.&nbsp;B. Wikidata-Fakten, Wikipedia-Zusammenfassungen). Die Konto- und synchronisierten
-          Inhalte sind personenbezogene und serverseitig lesbare Daten. Wenn GTFS-Nahverkehrs-Feeds
+          Fahrzeuge, Freigabeinhalte sowie gecachte Ortsanreicherungsdaten (z.&nbsp;B.
+          Wikidata-Fakten, Wikipedia-Zusammenfassungen). Die Konto- und synchronisierten Inhalte
+          sind personenbezogene und serverseitig lesbare Daten. Wenn GTFS-Nahverkehrs-Feeds
           importiert werden, werden Fahrplandaten (Haltestellennamen, Linien, Abfahrtszeiten) in
           separaten Datenbank-Schemas gespeichert; gecachte öffentliche Ortsinformationen und
           Fahrpläne sind keine Kontodaten.
@@ -1255,10 +1254,10 @@ export default function PrivacyContentDe({
           </li>
           <li>
             <Typography>
-              <strong>Fahrzeuge und Parkposition</strong> &mdash; werden aufbewahrt, bis Sie die
-              Parkposition löschen, das Fahrzeug entfernen oder Ihr Konto löschen. Beim Löschen
-              eines Fahrzeugs wird auch dessen Parkposition entfernt. Eine Parkposition mit
-              Parkzeitbegrenzung wird 30&nbsp;Tage nach deren Ablauf gelöscht.
+              <strong>Fahrzeuge und Parkposition</strong> — wir speichern Fahrzeugprofile, bis Sie
+              das Fahrzeug oder Ihr Konto löschen. Ihr Browser behält pro Fahrzeug eine
+              Parkposition, bis Sie diese ersetzen oder löschen, das Fahrzeug hier entfernen oder
+              die Websitedaten löschen. Der Ablauf der Parkzeit löscht die Position nicht.
             </Typography>
           </li>
           <li>
@@ -1403,9 +1402,8 @@ export default function PrivacyContentDe({
         </ul>
         <Typography sx={{ mt: 1 }}>
           Solange eine Datenschutzanfrage zu Ihrer Person offen ist, werden Ihre Sitzungen, Tokens,
-          Freigabelinks, Parkpositionen, Belege und Aufzeichnungen über Offenlegungen, die bei der
-          Anfrage bereits bestanden, bis zum Abschluss der Anfrage aufbewahrt, auch wenn ihre Frist
-          früher endet.
+          Freigabelinks, Belege und Aufzeichnungen über Offenlegungen, die bei der Anfrage bereits
+          bestanden, bis zum Abschluss der Anfrage aufbewahrt, auch wenn ihre Frist früher endet.
         </Typography>
       </Section>
       <Section title={T.security}>
@@ -1420,12 +1418,12 @@ export default function PrivacyContentDe({
           <strong>
             Gewöhnliche synchronisierte Inhalte sind nicht Ende-zu-Ende-verschlüsselt.
           </strong>{" "}
-          Gespeicherte Orte, geteilte Routen- oder Listenschnappschüsse, Fahrzeugprofile,
-          Parkpositionen und Verbindungsmetadaten des persönlichen Zeitstrahls müssen dem
-          OpenMapX-Server zur Synchronisierung, Freigabe oder Verarbeitung zugänglich sein. Sie
-          können daher vom Betreiber dieser Installation und von einem kompromittierten
-          Anwendungsserver eingesehen werden. Die Verschlüsselung ausgewählter Zugangsdaten im
-          Ruhezustand und TLS beim Transport ändern diese Grenze nicht.
+          Gespeicherte Orte, geteilte Routen- oder Listenschnappschüsse, Fahrzeugprofile und
+          Verbindungsmetadaten des persönlichen Zeitstrahls müssen dem OpenMapX-Server zur
+          Synchronisierung, Freigabe oder Verarbeitung zugänglich sein. Sie können daher vom
+          Betreiber dieser Installation und von einem kompromittierten Anwendungsserver eingesehen
+          werden. Die Verschlüsselung ausgewählter Zugangsdaten im Ruhezustand und TLS beim
+          Transport ändern diese Grenze nicht.
         </Typography>
         <Typography sx={{ mt: 1 }}>
           <strong>Vertrauensmodell für Mangrove-Signaturen (Abschnitt&nbsp;5).</strong> Beim

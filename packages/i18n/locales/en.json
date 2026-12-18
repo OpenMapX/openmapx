@@ -2271,7 +2271,7 @@
     "failedRemovePasskey": "Failed to remove passkey",
     "dangerZone": "Danger zone",
     "deleteAccount": "Delete account",
-    "deleteAccountWarning": "This cannot be undone. OpenMapX deletes your account, sign-in data, saved places, shares, vehicles, parking state, Timeline connection, settings and review signing key. Delete any Mangrove reviews first while you still control that key. A connected Dawarich account and its location history must be deleted separately.",
+    "deleteAccountWarning": "This cannot be undone. OpenMapX deletes your account, sign-in data, saved places, shares, vehicles, Timeline connection, settings and review signing key. Delete any Mangrove reviews first while you still control that key. A connected Dawarich account and its location history must be deleted separately.",
     "confirmDeletion": "Confirm deletion",
     "failedDeleteAccount": "Failed to delete account",
     "deletionBlockedByExtension": "An extension installed on this OpenMapX instance keeps your account from being deleted. The administrator has been told; try again later.",
@@ -2521,7 +2521,7 @@
     "deleteAccountSignedOut": "Sign in below, then choose Delete account. You will be asked to confirm, because this cannot be undone.",
     "deleteAccountInApp": "You can also do this in the app: open Settings, then Account, then Delete account.",
     "deleteAccountWhatHeading": "What is deleted",
-    "deleteAccountWhatBody": "Your account and sign-in details; saved places, labels and shares; vehicles and parking state; your Timeline connection; app settings; and your review signing key. After the server confirms deletion, this browser also clears its OpenMapX query data, offline packages, caches and local storage.",
+    "deleteAccountWhatBody": "Your account and sign-in details; saved places, labels and shares; vehicles; your Timeline connection; app settings; and your review signing key. After the server confirms deletion, this browser also clears its OpenMapX query data, offline packages, caches and local storage.",
     "deleteAccountKeptHeading": "What is not deleted",
     "deleteAccountKeptBody": "Public reviews remain at Mangrove.reviews unless you delete them there before deleting your signing key. A connected Dawarich account and its location history remain in Dawarich and require separate deletion. Minimized security and audit events may be retained for the operator's stated period without your account identifier.",
     "deleteAccountTimingHeading": "How long it takes",
@@ -3219,7 +3219,7 @@
     "terms": "Terms",
     "imprint": "Imprint",
     "parking": "Parking",
-    "signInHint": "Sign in to save places, keep your parking spot and see your timeline."
+    "signInHint": "Sign in to save places, sync vehicles and see your timeline."
   },
   "timeline": {
     "onboardingTitle": "Your timeline",
@@ -3787,7 +3787,8 @@
     "add": "Add vehicle",
     "edit": "Edit",
     "delete": "Delete",
-    "deleteWarning": "Deleting this vehicle also clears where it is parked.",
+    "deleteWarning": "Deleting this vehicle also clears its parking pin on this device.",
+    "parkingCleanupFailed": "Vehicle deleted. The parking pin could not be removed from this device. Clear it manually.",
     "save": "Save",
     "saveFailed": "Could not save the vehicle. Your changes are still here. Try again.",
     "cancel": "Cancel",
@@ -3915,7 +3916,6 @@
         "link-expiry": "revocation or deletion of the published link; a link with an expiry date is deleted 30 days after it expires",
         "log-retention": "creation of the operational log record",
         "offline-package-retention": "removal of the package or account closure; records of a deleted account that a backup restore brings back are deleted 30 days after they were recorded",
-        "parking-expiry": "clearing of the parked location; a location with a parking time limit is deleted 30 days after the limit passes",
         "processor-retention": "termination of the connected processor service",
         "public-dataset": "publication of the public dataset version",
         "recipient-accountability": "recording of the recipient event",
@@ -4046,9 +4046,6 @@
         },
         "share-links": {
           "retention": "Until you revoke the link or delete your account; a link with an expiry date is deleted 30 days after it expires"
-        },
-        "parked-locations": {
-          "retention": "Until you clear it or delete your account; a parked location with a parking time limit is deleted 30 days after the limit passes"
         },
         "disclosure-events": {
           "retention": "Deleted three years after the disclosure"

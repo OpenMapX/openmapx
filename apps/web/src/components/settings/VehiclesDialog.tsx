@@ -240,6 +240,11 @@ export function VehiclesDialog({ open, onClose }: { open: boolean; onClose: () =
         </IconButton>
       </DialogTitle>
       <DialogContent dividers>
+        {remove.data?.parkingCleanupFailed && (
+          <Alert severity="warning" onClose={() => remove.reset()}>
+            {t("parkingCleanupFailed")}
+          </Alert>
+        )}
         {rows.length === 0 && !draft && (
           <Typography variant="body2" sx={{ color: "text.secondary" }}>
             {t("empty")}

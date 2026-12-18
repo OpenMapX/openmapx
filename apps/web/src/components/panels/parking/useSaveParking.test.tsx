@@ -1,13 +1,11 @@
-import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { renderHook as renderBareHook, waitFor } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   save: vi.fn(async () => ({ id: "p1" })),
+  local: [] as { id: string }[],
   defaultVehicle: null as { id: string } | null,
   fix: { status: "ok", fix: { lat: 51.55, lng: 6.6, accuracy: 8 } } as unknown,
-  update: vi.fn(async () => ({})),
   reverse: vi.fn(async () => ({ address: "Unter den Linden 37" }) as { address: string } | null),
 }));
 
@@ -15,22 +13,10 @@ vi.mock("@openmapx/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@openmapx/core")>()),
   useSaveParkedLocation: () => ({ mutateAsync: state.save, isPending: false }),
   useDefaultVehicle: () => state.defaultVehicle,
-  useUpdateParkedLocation: () => ({ mutateAsync: state.update }),
+  useGarageIdentity: () => (state.local.length ? "local" : "account"),
+  readLocalVehicles: () => state.local,
   apiClient: { get: state.reverse },
 }));
-
-vi.mock("next-intl", () => ({ useLocale: () => "en" }));
-
-function renderHook<T>(
-  hook: () => T,
-  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
-) {
-  return renderBareHook(hook, {
-    wrapper: ({ children }: { children: ReactNode }) => (
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
-    ),
-  });
-}
 
 vi.mock("@/lib/mobile/useForegroundLocation", () => ({
   useForegroundLocation: () => async () => state.fix,
@@ -40,9 +26,9 @@ import { useSaveParking } from "./useSaveParking";
 
 beforeEach(() => {
   state.save.mockClear();
-  state.update.mockClear();
   state.reverse.mockClear();
   state.defaultVehicle = null;
+  state.local = [];
   state.fix = { status: "ok", fix: { lat: 51.55, lng: 6.6, accuracy: 8 } };
 });
 
@@ -78,6 +64,21 @@ describe("useSaveParking", () => {
     expect(state.save).toHaveBeenCalledWith(expect.objectContaining({ vehicleId: "v1" }));
   });
 
+  it("cancels a GPS save if sign-in retired the local vehicle while waiting for the fix", async () => {
+    state.defaultVehicle = { id: "local-car" };
+    state.local = [state.defaultVehicle];
+    const fix = Promise.withResolvers<unknown>();
+    state.fix = fix.promise;
+    const { result, rerender } = renderHook(() => useSaveParking());
+    const saving = result.current.saveHere();
+    state.local = [];
+    state.defaultVehicle = { id: "imported-car" };
+    rerender();
+    fix.resolve({ status: "ok", fix: { lat: 51.55, lng: 6.6, accuracy: 8 } });
+    await expect(saving).resolves.toBe("failed");
+    expect(state.save).not.toHaveBeenCalled();
+  });
+
   it("reports an unavailable fix without calling the mutation", async () => {
     state.fix = { status: "denied" };
     const { result } = renderHook(() => useSaveParking());
@@ -97,52 +98,10 @@ describe("useSaveParking", () => {
     expect(state.save).toHaveBeenCalledWith(expect.objectContaining({ source: "arrival" }));
   });
 
-  it("stores the address of a spot saved without one, after saving", async () => {
+  it("does not send a parking fix to the geocoder", async () => {
     const { result } = renderHook(() => useSaveParking());
     await expect(result.current.saveHere()).resolves.toBe("saved");
-    await waitFor(() =>
-      expect(state.update).toHaveBeenCalledWith({ id: "p1", address: "Unter den Linden 37" }),
-    );
-  });
-
-  it("does not look up an address the save already carries", async () => {
-    const { result } = renderHook(() => useSaveParking());
-    await result.current.saveAt([6.6, 51.55], { address: "Am Kuhteich 42" });
     expect(state.reverse).not.toHaveBeenCalled();
-    expect(state.update).not.toHaveBeenCalled();
-  });
-
-  it("still stores the address when it joined a map lookup that the closing panel cancels", async () => {
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    // The map's lookup of the same spot, under the shared key, cancelled on abort.
-    const mapLookup = renderHook(
-      () =>
-        useQuery({
-          queryKey: ["reverse-geocode", 6.6, 51.55, "en"],
-          queryFn: ({ signal }) =>
-            new Promise<null>((_, reject) => {
-              signal.addEventListener("abort", () => reject(signal.reason));
-            }),
-        }),
-      client,
-    );
-    await waitFor(() => expect(mapLookup.result.current.fetchStatus).toBe("fetching"));
-
-    const { result } = renderHook(() => useSaveParking(), client);
-    await expect(result.current.saveAt([6.6, 51.55], {})).resolves.toBe("saved");
-    mapLookup.unmount();
-
-    await waitFor(() =>
-      expect(state.update).toHaveBeenCalledWith({ id: "p1", address: "Unter den Linden 37" }),
-    );
-    expect(state.reverse).toHaveBeenCalledTimes(1);
-  });
-
-  it("keeps the spot when the lookup fails", async () => {
-    state.reverse.mockRejectedValueOnce(new Error("offline"));
-    const { result } = renderHook(() => useSaveParking());
-    await expect(result.current.saveHere()).resolves.toBe("saved");
-    await waitFor(() => expect(state.reverse).toHaveBeenCalled());
-    expect(state.update).not.toHaveBeenCalled();
+    expect(state.save).toHaveBeenCalledWith(expect.objectContaining({ address: null }));
   });
 });

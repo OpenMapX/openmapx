@@ -4,29 +4,14 @@ impacts: [breaking]
 
 ## What changes
 
-All eight personal-vehicle and parking operations now share validated contracts
-and generated SDK callers. Vehicle creation returns its actual creation receipt;
-read records include persisted timestamps. Vehicle and parking replies expose
-public record fields without the owning account ID. Invalid successful replies
-are rejected before entering account caches or completing local-to-account sync.
+All four personal-vehicle operations share validated contracts and generated SDK callers. Vehicle creation returns a creation receipt. Read records include persisted timestamps. Vehicle replies omit the owning account ID. The client rejects invalid successful replies before updating account caches or completing local vehicle import.
 
-Request objects reject unknown fields and incorrect JSON primitives. EV inputs
-use the existing connector vocabulary, at most ten connector entries, and explicit numeric constraints. Parking
-PATCH accepts only the fields it actually updates. Existing domain normalization,
-account locking, ownership, vehicle cap, default promotion, parking uniqueness,
-cascading deletion, and no-store policy remain authoritative. Signed-out local
-storage and first-sign-in synchronization remain supported product behavior.
+Request objects reject unknown fields and incorrect JSON primitives. EV inputs use the existing connector vocabulary, at most ten connector entries and explicit numeric constraints. Existing domain normalization, account locking, ownership, the vehicle cap, default promotion, cascading deletion and no-store policy remain in effect. Signed-out vehicle storage and first-sign-in synchronization remain available.
 
 ## Who is affected
 
-Direct callers of `/api/vehicles` and `/api/parking`, and separately deployed
-OpenMapX web/API components. Current application callers migrate together. The
-obsolete handwritten vehicle/parking URL constants are removed from the internal
-endpoint map; application HTTP callers use the generated garage SDK.
+Direct callers of `/api/vehicles` and separately deployed OpenMapX web and API components. Application HTTP callers use the generated garage SDK. The internal endpoint map no longer includes handwritten vehicle URL constants.
 
 ## Required action
 
-Upgrade API and application clients together. Send the documented request fields
-with correct types and use the creation receipt rather than assuming timestamps
-are present. Fetch the read record when persisted metadata is needed. No database
-migration, compatibility layer or cache versioning is required.
+Upgrade API and application clients together. Send the documented request fields with correct types and use the creation receipt. Fetch the read record when persisted metadata is needed. See the [device parking change](./device-parking.md) for the separate removal of the parking API and its database migration.

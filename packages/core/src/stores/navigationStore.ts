@@ -130,6 +130,7 @@ export interface NavigationRouteOptions extends BikeRoutingOptions {
 
 /** Optional context captured when a ground navigation session starts. */
 export interface NavigationStartOptions {
+  ownerId?: string | null;
   journey?: JourneyIntent;
   parkingLeg?: boolean;
   routeIntent?: RouteSelectionIntent;
@@ -303,6 +304,8 @@ interface NavigationState {
   rerouteRetryNonce: number;
   /** Start time for the bounded local route-session snapshot. */
   navigationStartedAtMs: number | null;
+  /** Fixed for this run, even across sign-in changes. Unknown owners cannot persist a route. */
+  navigationOwnerId: string | null | undefined;
 
   /** Who is running navigation; `"browser"` everywhere but the installed shell. */
   navigationAuthority: NavigationAuthority;
@@ -573,6 +576,7 @@ const INITIAL = {
   transitRefreshUnavailable: false,
   rerouteRetryNonce: 0,
   navigationStartedAtMs: null as number | null,
+  navigationOwnerId: undefined as string | null | undefined,
 };
 
 /**
@@ -688,6 +692,7 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
       activeRouteIndex: 0,
       destinationWaypoints: waypoints,
       navigationStartedAtMs: Date.now(),
+      navigationOwnerId: options?.ownerId,
       connectivity: current.connectivity,
       rerouteUnavailable: current.connectivity === "offline",
       liveDataUnavailable:
@@ -933,6 +938,7 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
       throw new Error("only a ground navigation snapshot can be restored");
     }
     const restored = createNavigationSessionSnapshot({
+      ownerId: snapshot.ownerId,
       route: snapshot.route,
       routes: snapshot.routes,
       activeRouteIndex: snapshot.activeRouteIndex,
@@ -964,6 +970,7 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
       destinationWaypoints: restored.destinationWaypoints,
       progress: restored.progress,
       navigationStartedAtMs: restored.startedAtMs,
+      navigationOwnerId: restored.ownerId,
       connectivity: current.connectivity,
       rerouteUnavailable: current.connectivity === "offline",
       liveDataUnavailable: current.connectivity === "offline",

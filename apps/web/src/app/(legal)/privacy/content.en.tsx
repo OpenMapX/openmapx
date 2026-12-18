@@ -302,8 +302,8 @@ export default function PrivacyContent({
             <Typography>
               <strong>Passkeys (WebAuthn)</strong> — if you register a passkey, a public-key
               credential is stored on our server; the private key never leaves your device. A
-              passkey authenticates you but does not encrypt your saved places, routes, vehicle,
-              parking, or Personal Timeline data
+              passkey authenticates you but does not encrypt your saved places, routes, vehicle, or
+              Personal Timeline data
             </Typography>
           </li>
           <li>
@@ -321,11 +321,11 @@ export default function PrivacyContent({
           </li>
           <li>
             <Typography>
-              <strong>Vehicles and parked location</strong> — if you add a vehicle or save where you
-              parked while signed in, the vehicle profile and the coordinates, address, note and
-              expiry you entered are stored in our database so they synchronize across your devices.
-              Nothing is recorded automatically; every entry is one you made. Only the current
-              parked position per vehicle is kept — there is no parking history
+              <strong>Vehicles and parking</strong> — we synchronize vehicle profiles with your
+              account. Parking pins, notes and timers stay in the browser where you save them.
+              Anyone using the same browser profile can see them, even after you sign out. Sharing a
+              pin or asking for directions to it sends the coordinates to the recipient or routing
+              service.
             </Typography>
           </li>
           <li>
@@ -1016,12 +1016,12 @@ export default function PrivacyContent({
           credential, hostname or request-date data.
         </Typography>
         <Typography sx={{ mt: 1 }}>
-          We also operate a PostgreSQL database for user accounts, saved places, vehicles and
-          parking positions, share payloads, and cached place knowledge data (e.g., Wikidata facts,
-          Wikipedia summaries). The account and synchronized content is personal data and is
-          server-readable. If GTFS transit feeds are imported, schedule data (stop names, routes,
-          departure times) is stored in separate database schemas; cached public place knowledge and
-          transit schedules are not account data.
+          We also operate a PostgreSQL database for user accounts, saved places, vehicles, share
+          payloads, and cached place knowledge data (e.g., Wikidata facts, Wikipedia summaries). The
+          account and synchronized content is personal data and is server-readable. If GTFS transit
+          feeds are imported, schedule data (stop names, routes, departure times) is stored in
+          separate database schemas; cached public place knowledge and transit schedules are not
+          account data.
         </Typography>
         <Typography sx={{ mt: 1 }}>
           If you use the OpenStreetMap contribution feature, a short-lived submission lock and
@@ -1167,10 +1167,10 @@ export default function PrivacyContent({
           </li>
           <li>
             <Typography>
-              <strong>Vehicles and parked location</strong> — retained until you clear the parked
-              location, delete the vehicle, or delete your account. Deleting a vehicle also deletes
-              where it was parked. A parked location with a parking time limit is deleted 30 days
-              after the limit passes.
+              <strong>Vehicles and parking</strong> — we keep vehicle profiles until you delete the
+              vehicle or your account. Your browser keeps one pin per vehicle until you replace or
+              clear it, remove the vehicle here or clear site data. A countdown does not delete the
+              pin.
             </Typography>
           </li>
           <li>
@@ -1303,8 +1303,8 @@ export default function PrivacyContent({
         </ul>
         <Typography sx={{ mt: 1 }}>
           While a data-protection request about you is open, your sessions, tokens, share links,
-          parked locations, receipts and disclosure records that existed when you made it are kept
-          until the request is closed, even if their period ends sooner.
+          receipts and disclosure records that existed when you made it are kept until the request
+          is closed, even if their period ends sooner.
         </Typography>
       </Section>
       <Section title={T.security}>
@@ -1316,9 +1316,9 @@ export default function PrivacyContent({
         </Typography>
         <Typography sx={{ mt: 1 }}>
           <strong>Ordinary synchronized content is not end-to-end encrypted.</strong> Saved places,
-          shared route or list snapshots, vehicle profiles, parking positions, and Personal Timeline
-          connection metadata must be available to the OpenMapX server for synchronization, sharing,
-          or processing. They can therefore be accessed by the operator of this deployment and by a
+          shared route or list snapshots, vehicle profiles, and Personal Timeline connection
+          metadata must be available to the OpenMapX server for synchronization, sharing, or
+          processing. They can therefore be accessed by the operator of this deployment and by a
           compromised application server. Encryption at rest for selected credentials and TLS in
           transit do not change that boundary.
         </Typography>
