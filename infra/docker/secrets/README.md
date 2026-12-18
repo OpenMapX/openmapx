@@ -77,49 +77,20 @@ disaster-recovery set: copy it alongside off-host database backups, like
 database. A lost or changed key makes every stored secret unreadable; there is
 no rotation command yet, so do not edit, replace, or delete it.
 
-### `ops-agent-api-token` and `ops-agent-data-manager-token` (generated)
+### `data-manager-api-token` and `data-manager-host-cli-token` (generated)
 
-Every CLI compose render creates the two ops-agent caller credentials when they
-are absent. Each credential is an independent 32-byte CSPRNG value encoded as
-exactly 43 base64url characters, with no padding or trailing newline. Existing
-canonical credentials are reused, never silently rotated or trimmed, and a
-render fails closed if the two files contain the same value. Their protected
-directory, ownership, single-link, and `0444` file requirements are the same as
-for the generated Redis credential below.
+Every CLI compose render creates missing Data Manager tokens. Each token is an independent 32-byte random value encoded as exactly 43 base64url characters without padding or a trailing newline. Rendering reuses existing canonical values and refuses equal tokens. The protected directory, ownership, single-link and `0444` file requirements match the Redis credential below.
 
-Only `api` and `ops-agent` mount the API credential. Only `ops-agent` mounts the Data Manager credential for verification. Data Manager reads host status directly. Keep raw bearer values out of Compose environment entries, URLs, labels, commands, logs and images.
+Data Manager mounts both tokens. It limits the API token to the routes the API uses and presents it on callbacks. The API mounts only that token. The host CLI reads its full-access token from this directory. Keep raw tokens out of environment values, URLs, labels, commands, logs and images.
 
-There is not yet a live or single-caller rotation protocol. Rotation must stop
-both credential holders, replace both files as one coordinated maintenance
-event, and recreate `ops-agent` and `api` before any caller
-resumes. Ordinary compose rendering does not perform that rotation. Until the
-coordinated rotation command lands, do not delete, edit, or move either token
-while any of those containers is running.
-
-### `data-manager-api-token`, `data-manager-ops-agent-token` and `data-manager-host-cli-token` (generated)
-
-Every CLI compose render creates one data-manager bearer token per caller when
-it is absent: the API, the operations agent (whose fixed CLI commands use the
-same token), and the CLI on the host. They follow the same format, reuse and
-file rules as the ops-agent tokens above, and a render fails closed if any two
-hold the same value.
-
-`data-manager` mounts all three, admits the API's token only to the routes the
-API uses, and admits the other two everywhere. `api` mounts only the API token and `ops-agent` only the agent token,
-each receiving the path as `DATA_MANAGER_TOKEN_FILE`; data-manager also presents
-the API token when it calls back into the API. The host CLI reads its token
-from this directory. No raw token belongs in Compose environment values, URLs,
-labels, commands or logs.
-
-To rotate them, stop `api`, `ops-agent` and `data-manager`, delete the
-files, run `openmapx compose render`, then start the three services.
+To rotate them, stop the API and Data Manager and pause host commands and timers. Delete both files, run `openmapx compose render`, restart both services and resume the timers.
 
 ### `postgres-api-password` and `postgres-data-manager-password` (generated)
 
 Every CLI compose render creates the database passwords of the API's and
 data-manager's own PostgreSQL roles, `openmapx_api` and
 `openmapx_data_manager`, when they are absent. They follow the same format,
-reuse and file rules as the ops-agent tokens above, and a render fails closed if
+reuse and file rules as the Data Manager tokens above, and a render fails closed if
 the two files hold the same value. PostGIS mounts both and creates or updates
 the roles from them on every start, before it reports healthy; `api` and
 `data-manager` each mount only their own file and receive its path as

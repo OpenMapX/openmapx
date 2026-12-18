@@ -62,7 +62,7 @@ describe("collectToolchainPinViolations", () => {
   });
 
   it("rejects an operations agent image whose Compose version is not pinned", () => {
-    const rel = "apps/ops-agent/Dockerfile";
+    const rel = "packages/cli/Dockerfile";
     expect(
       violationsFor(
         rel,
@@ -71,12 +71,12 @@ describe("collectToolchainPinViolations", () => {
         ),
       ),
     ).toEqual([
-      "apps/ops-agent/Dockerfile: docker-cli-compose must be installed as docker-cli-compose~<major.minor.patch>",
+      "packages/cli/Dockerfile: docker-cli-compose must be installed as docker-cli-compose~<major.minor.patch>",
     ]);
   });
 
   it("rejects an operations agent image that does not check the Compose version it installed", () => {
-    const rel = "apps/ops-agent/Dockerfile";
+    const rel = "packages/cli/Dockerfile";
     const [, pin] = read(rel).match(/docker-cli-compose~([\d.]+) /) ?? [];
     expect(
       violationsFor(
@@ -84,7 +84,7 @@ describe("collectToolchainPinViolations", () => {
         withChange(rel, (contents) => contents.replace(`= ${pin} `, "= 0.0.0 ")),
       ),
     ).toEqual([
-      `apps/ops-agent/Dockerfile: the installed docker-cli-compose is not checked against ${pin}`,
+      `packages/cli/Dockerfile: the installed docker-cli-compose is not checked against ${pin}`,
     ]);
   });
 
@@ -140,7 +140,7 @@ describe("collectToolchainPinViolations", () => {
   });
 
   it("exempts exactly the release image names, not similarly named repositories", () => {
-    for (const name of services.RELEASE_IMAGE_NAMES) {
+    for (const name of services.RELEASE_PINNED_SERVICE_IDS) {
       const rel = `services/${name}/service.json`;
       const image = `ghcr.io/openmapx/${name}`;
       expect(violationsFor(rel, JSON.stringify({ container: { image } }))).toEqual([]);

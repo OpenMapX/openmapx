@@ -2,22 +2,19 @@ import type { dataManagerOperations } from "@openmapx/core/data-manager-contract
 import type { DataJobTrigger } from "@openmapx/core/jobs";
 
 /** The callers that hold a data-manager token, each its own. */
-export const DATA_MANAGER_PRINCIPALS = ["api", "ops-agent", "host-cli"] as const;
+export const DATA_MANAGER_PRINCIPALS = ["api", "host-cli"] as const;
 export type DataManagerPrincipal = (typeof DATA_MANAGER_PRINCIPALS)[number];
 
 /** The trigger recorded on a job a caller starts. */
 export const PRINCIPAL_TRIGGER: { readonly [P in DataManagerPrincipal]: DataJobTrigger } = {
   api: "api",
-  "ops-agent": "agent",
   "host-cli": "cli",
 };
 
 /**
  * Whether the API's token reaches each route. The API faces the network and
  * reaches only the routes behind the admin panel, the map and the offline
- * packages. The operations agent and the host CLI reach every route: each
- * can read every token file anyway, the agent through the secrets directory it
- * mounts and the host CLI on the host. Routes reached without a bearer token
+ * packages. The host CLI reaches every route. Routes reached without a bearer token
  * are listed as false; the auth hook lets them through before it asks.
  */
 export const DATA_MANAGER_API_ROUTES: {

@@ -70,7 +70,9 @@ export function applyServiceSelection(
   const requested = requestedIdsFromInputs(opts);
   // A selection written before an upgrade may name services of an installed
   // extension this release cannot run; they are left out, not refused.
-  const retired = registry.retiredServiceIds();
+  const retired = new Set(registry.retiredServiceIds());
+  // An older installation can have the removed built-in in its saved roots.
+  if (requested.source === "file") retired.add("ops-agent");
   const unrunnable = requested.ids.filter((id) => retired.has(id));
   if (unrunnable.length > 0)
     log.warn(`Not selected, because this release cannot run them: ${unrunnable.join(", ")}`);
@@ -127,7 +129,7 @@ export function selectedRootsForEdit(rootDir?: string): string[] {
 
 /**
  * Read, change and write the selection under the configuration writer lock, so
- * an edit never interleaves with a render or the agent's apply, which read and
+ * an edit never interleaves with a render or an update, which read and
  * write the same file.
  */
 async function editSelectedServices(

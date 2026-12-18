@@ -170,7 +170,7 @@ export const transitScopeRejectedSchema = z.strictObject({
 /** A MOTIS restart refused because no durable receiver can admit the maintenance. */
 export const transitRestartUnavailableSchema = z.strictObject({
   error: z.string(),
-  code: z.literal("OPS_AGENT_UNAVAILABLE"),
+  code: z.literal("DATA_RECEIVER_UNAVAILABLE"),
 });
 export const transitSyncRequestSchema = z
   .strictObject({

@@ -5,7 +5,7 @@ import { createDataManagerTransport } from "@openmapx/core/data-manager-sdk";
 import * as ops from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { expect, it, vi } from "vitest";
-import { ownedServiceHost } from "../../../apps/ops-agent/src/__fixtures__/owned-service-host";
+import { ownedServiceHost } from "../../../packages/core/src/build-artifacts/__fixtures__/owned-service-host";
 
 const io = vi.hoisted(() => ({
   start: vi.fn(async (_args: string[]) => 0),

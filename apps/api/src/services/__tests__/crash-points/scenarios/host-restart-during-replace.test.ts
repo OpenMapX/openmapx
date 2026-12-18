@@ -53,7 +53,6 @@ crashScenario({
     expect(finished).toMatchObject({ open: false, outcome: "committed" });
     expect(host.currentRevision()).toBe(finished?.committedRevisionId);
     expect(host.runningImages().api).toBe(host.releaseImageId("next", "api"));
-    expect(host.runningImages()["ops-agent"]).toBe(host.releaseImageId("next", "ops-agent"));
     expect(host.dockerEffects({ command: "helper launch", since: start })).toEqual([]);
     expect(host.hostReleaseLeases()).toEqual([]);
   },

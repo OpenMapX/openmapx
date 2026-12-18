@@ -24,11 +24,11 @@ import { assertReleaseClearable } from "../src/lib/release";
 import { commitGeneration, emptyInstance, releaseWith } from "./helpers/release-helper-instance";
 
 const SCRIPT = resolve(import.meta.dirname, "../launcher/openmapx");
-const IMG = `ghcr.io/openmapx/ops-agent@sha256:${"a".repeat(64)}`;
-const BOOTSTRAP_IMG = `ghcr.io/openmapx/ops-agent@sha256:${"9".repeat(64)}`;
+const IMG = `ghcr.io/openmapx/cli@sha256:${"a".repeat(64)}`;
+const BOOTSTRAP_IMG = `ghcr.io/openmapx/cli@sha256:${"9".repeat(64)}`;
 const BOOTSTRAP = `OPENMAPX_LAUNCHER_IMAGE=${BOOTSTRAP_IMG}`;
 const SOCKET = "/var/run/docker.sock";
-const ENTRY = "/app/apps/ops-agent/dist/cli.mjs";
+const ENTRY = "/app/packages/cli/dist/cli.mjs";
 const REPLACE_COMMAND =
   "openmapx launcher print > openmapx.new && sudo install -m 0755 openmapx.new /usr/local/bin/openmapx";
 
@@ -269,7 +269,7 @@ describe("launcher interface version 1", () => {
       IMG,
       "--",
       "node",
-      "/app/apps/ops-agent/dist/cli.mjs",
+      "/app/packages/cli/dist/cli.mjs",
       "control",
       "status",
     ]);
@@ -303,7 +303,7 @@ describe("launcher interface version 1", () => {
     ["/", "/", null],
     ["/root", "/root", "pwd"],
     ["/usr/local/bin", "/usr/local/bin", "pwd"],
-    ["/app/apps/ops-agent", "/app/apps/ops-agent", "pwd"],
+    ["/app/packages/cli", "/app/packages/cli", "pwd"],
     ["/etc", "/etc", "pwd"],
     ["/home/node", "/home/node", "pwd"],
     ["/home", "/home", "pwd"],
@@ -454,10 +454,20 @@ describe("launcher interface version 1", () => {
         callerUid: ownerOf(dir),
       });
       expect(result.status).toBe(0);
-      expect(dockerArgv()).toContain(release.images["ops-agent"]);
+      expect(dockerArgv()).toContain(release.images.cli);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("uses the new bootstrap image when upgrading a generation with an agent pin", () => {
+    const old = IMG.replace("/cli@", "/ops-agent@");
+    writeCliImage(instance, old);
+    writeFileSync(launcher, launcherScriptFor(BOOTSTRAP_IMG));
+    const result = runLauncher(["update", "check"], { cwd: instance, callerUid: 1000 });
+    expect(result.status, result.stderr).toBe(0);
+    expect(dockerArgv()).toContain(BOOTSTRAP_IMG);
+    expect(dockerArgv()).not.toContain(old);
   });
 
   it("falls back to the working directory as instance and uses BOOTSTRAP_IMAGE before any generation exists", () => {
@@ -629,7 +639,7 @@ describe("launcher interface version 1", () => {
 
   // Frozen once released: a change here is a launcher interface change.
   it("runs an exact release through release cli-image without -t and passes OPENMAPX_LAUNCHER_RELEASE", () => {
-    const releaseImage = `ghcr.io/openmapx/ops-agent@sha256:${"b".repeat(64)}`;
+    const releaseImage = `ghcr.io/openmapx/cli@sha256:${"b".repeat(64)}`;
     const releaseDigest = `sha256:${"c".repeat(64)}`;
     fakeDockerAnswers({
       "release cli-image v1.0.0": `progress\n${releaseImage} ${releaseDigest}`,

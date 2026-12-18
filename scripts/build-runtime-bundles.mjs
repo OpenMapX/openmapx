@@ -39,16 +39,15 @@ import { analyzeModule } from "./module-specifiers.mjs";
  * its bundle instead of by every source file the bundle might include.
  */
 export const RUNTIME_BUNDLES = {
-  "ops-agent": {
-    tsconfig: "apps/ops-agent/tsconfig.json",
-    outdir: "apps/ops-agent/dist",
+  cli: {
+    tsconfig: "packages/cli/tsconfig.json",
+    outdir: "packages/cli/dist",
     entries: {
-      agent: "apps/ops-agent/src/index.ts",
       cli: "packages/cli/src/index.ts",
       // A candidate's release helper, which an installed release runs from this image.
       "release-helper": "packages/cli/src/release-helper/main.ts",
     },
-    // The agent and its fixed CLI take built-in service manifests, and the
+    // The CLI takes built-in service manifests, and the
     // files those services mount, from copies this bundle embeds, not from
     // the host checkout.
     replaceModules: {

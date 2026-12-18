@@ -7,7 +7,9 @@ description: Check and apply an OpenMapX release, recover an interrupted update 
 
 **Moving from pre-beta to beta requires a [fresh installation](./getting-started.md).** Start with an empty database and new instance storage. There is no upgrade or data migration path from pre-beta. Keep the old instance separate.
 
-Review the release under **Admin → System → Updates**. Run the update and any recovery commands on the host as the instance owner. An application update coordinates the API, web app, Data Manager, operations agent and Transitous runner. Update [community extensions](../administration/community-extensions.md) and [refresh engine data](./preparing-data.md) separately.
+Review the release under **Admin → System → Updates**. Run the update and any recovery commands on the host as the instance owner. An application update coordinates the API, web app, Data Manager and Transitous runner. Update [community extensions](../administration/community-extensions.md) and [refresh engine data](./preparing-data.md) separately.
+
+If your instance runs `openmapx-ops-agent`, finish any open update with your installed launcher first. Install the target release’s launcher before running `openmapx update check`. Use the release asset or [print the launcher from its CLI image](./getting-started.md#1-install-the-launcher) using the target tag in your existing instance directory. Remove `ops-agent` from an explicit `OPENMAPX_ENABLED_SERVICES` list. The update stops and removes the old container. Leave `infra/docker/state/ops-agent` in place. It holds configuration, backup checks and update records.
 
 If an update already stopped partway through, [recover the original update](#when-an-update-did-not-complete) before making any other changes.
 
@@ -36,7 +38,7 @@ The host timer checks about once a day. **System → Updates** shows recent resu
 
 Named releases report incompatible extensions before you apply. A development build can show compatibility as unknown. Incompatibility does not block the application update. After the update, the API leaves the integrations of an incompatible extension unloaded and raises a critical item under **Needs attention**. Its services keep running and its data, configuration and repositories stay.
 
-Review **Extensions → Installed** after updating. Run `openmapx ext disable <id>` on the host, then install a compatible version or uninstall the extension. See [extensions this version cannot run](../administration/community-extensions.md#extensions-this-version-cannot-run). If `OPENMAPX_ENABLED_SERVICES` includes a disabled service, remove the ID or return control to the saved selection, then run `openmapx compose up` to recreate the operations agent.
+Review **Extensions → Installed** after updating. Run `openmapx ext disable <id>` on the host, then install a compatible version or uninstall the extension. See [extensions this version cannot run](../administration/community-extensions.md#extensions-this-version-cannot-run). If `OPENMAPX_ENABLED_SERVICES` includes a disabled service, remove the ID or return control to the saved selection, then run `openmapx compose up`.
 
 ## 2. Apply the release
 
@@ -97,16 +99,16 @@ Keep previous images, configuration and backups until the rollback window closes
 
 Run `openmapx update status`. It works without the API and shows the release, phase, failed service and backup time. It withholds recovery commands while the launcher is running or Docker cannot confirm it stopped. If the attempt recorded a new outcome during that check, read the status again and follow the choices it now offers. Correct the reported cause before continuing. A disconnected terminal or unchanged pins cannot tell you whether the update applied.
 
-| Situation                                                | Action                                                                                                                |
-| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| The update is still running                              | Follow the `update apply` output. `openmapx update status` shows its phase.                                           |
-| It stopped before applying and ended with no open update | If the launcher still holds the services, follow the takeover steps below. Then check the release again.              |
-| An update is open and you want to proceed                | Run `openmapx update finish`. This can migrate the database and replace services.                                     |
-| An update is open and you need the previous release      | Run `openmapx update revert`. Check the backup time and any changes to `.env` before confirming.                      |
-| A revert has already started                             | Run `openmapx update revert` again. Once database recovery is recorded, retrying skips the restore.                   |
-| The state is unreadable or an operation is held          | Restore access to the agent, Docker and database, then [inspect the operation](#operations-whose-outcome-is-unknown). |
+| Situation                                                | Action                                                                                                                     |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| The update is still running                              | Follow the `update apply` output. `openmapx update status` shows its phase.                                                |
+| It stopped before applying and ended with no open update | If the launcher still holds the services, follow the takeover steps below. Then check the release again.                   |
+| An update is open and you want to proceed                | Run `openmapx update finish`. This can migrate the database and replace services.                                          |
+| An update is open and you need the previous release      | Run `openmapx update revert`. Check the backup time and any changes to `.env` before confirming.                           |
+| A revert has already started                             | Run `openmapx update revert` again. Once database recovery is recorded, retrying skips the restore.                        |
+| The state is unreadable or an operation is held          | Restore access to the host state, Docker and database, then [inspect the operation](#operations-whose-outcome-is-unknown). |
 
-Recovery can begin with both the API and operations agent down. If an update is open, choose how to proceed from the table above. Both recovery commands can take over from a stopped launcher. Finishing an open update can commit the new release and rule out a revert.
+Recovery can begin with the API down. If an update is open, choose how to proceed from the table above. Both recovery commands can take over from a stopped launcher. Finishing an open update can commit the new release and rule out a revert.
 
 If `update status` says **no update is open** and a stopped launcher still holds the services, run `openmapx update finish`. If preparation or backup stopped before the update began, this releases the services and reports any backup left behind. Review that backup before starting a new update. If the release was already committed, the command releases the services and tells you whether to run `openmapx data link`. If Docker cannot confirm the launcher stopped, restore Docker access and check again. Never release a running operation.
 
@@ -118,7 +120,7 @@ An open update blocks other host changes. If you skipped the pre-update backup, 
 
 ### Operations whose outcome is unknown
 
-Run `openmapx control status` to identify the operation holding a service. Check **Activity**, the live containers, configuration, logs and any running helper before intervening. Wait for Data Manager to settle its own interrupted jobs. If it cannot reach the agent, restore communication first.
+Run `openmapx control status` to identify the operation holding a service. Check **Activity**, the live containers, configuration, logs and any running helper before intervening. Wait for Data Manager to settle its own interrupted jobs.
 
 For a stopped operation whose effect you have verified, record the actual outcome against the **owning** operation key. Use `openmapx control resolve --op OPERATION_KEY --as committed` if it completed or `--as failed` if it did not. Resolving a configuration operation also releases Data Manager's block on new work. If the result is still uncertain, preserve the records and investigate.
 

@@ -1,7 +1,6 @@
 import type { ReleaseProgress, ReleaseUpdateRecord } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import type { Command } from "commander";
-import { runsInAgent } from "./agent-integrations";
 import { repoPaths } from "./paths";
 
 /**
@@ -151,7 +150,7 @@ export function openUpdateRefusal(infraDir: string, action: string): string | nu
  */
 export function installOpenUpdateGuard(program: Command): void {
   program.hook("preAction", (_command, action) => {
-    if (runsInAgent() || !refusedWhileUpdateOpen(action)) return;
+    if (!refusedWhileUpdateOpen(action)) return;
     const refusal = openUpdateRefusal(repoPaths().infraDir, commandPath(action));
     if (refusal) action.error(refusal);
   });

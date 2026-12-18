@@ -2,7 +2,7 @@
 import type { EmbeddedServiceFiles } from "./embedded-service-files";
 
 /**
- * The ops-agent runtime bundle's variant of `embedded-service-files.ts`.
+ * The cli runtime bundle's variant of `embedded-service-files.ts`.
  *
  * The bundler copies every literal URL below into the bundle's `assets/`, so
  * the bundle digest, which the release build checks, covers each file. Run

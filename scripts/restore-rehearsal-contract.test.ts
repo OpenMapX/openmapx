@@ -770,7 +770,7 @@ describe("restore rehearsal image recording", () => {
 work="$2"
 mode="$3"
 publish_release() { :; }
-release_image() { echo 'registry/ops-agent@sha256:r2'; }
+release_image() { echo "registry/cli@sha256:\${1##*-}"; }
 install_launcher() { :; }
 step() {
   if [[ "$1" == 'Destroy the old instance' ]]; then
@@ -783,7 +783,11 @@ sudo() {
 }
 docker() {
   case "$*" in
-    "image inspect --format {{.Id}} registry/ops-agent@sha256:r2") echo sha256:r2 ;;
+    "image inspect --format {{.Id}} registry/cli@sha256:r2") echo sha256:r2 ;;
+    "image inspect --format {{.Id}} registry/cli@sha256:r1") echo sha256:r1 ;;
+    "image inspect --format {{.Id}} {{range .RepoDigests}}{{.}} {{end}}{{range .RepoTags}}{{.}} {{end}} sha256:r1")
+      echo 'sha256:r1 registry/cli@sha256:r1'
+      ;;
     ps*)
       [[ "$mode" != list-failure ]] || return 1
       [[ "$*" == 'ps --quiet --filter label=com.docker.compose.project=openmapx --filter status=running' ]] || {
@@ -834,6 +838,7 @@ rehearsal_destroy_old_instance`,
       "sha256:api registry/api@sha256:api registry/api:r1",
       "sha256:data registry/data-manager@sha256:data",
       "sha256:extension registry/extension@sha256:extension registry/extension:v1",
+      "sha256:r1 registry/cli@sha256:r1",
     ]);
   });
 

@@ -306,9 +306,9 @@ async function hashAndCheckArchive(
 
 /**
  * Each archive has a dedicated helper, never a service-container identity.
- * The helper (the pinned agent image, as root so it reads every file, without
+ * The helper (the pinned CLI image, as root so it reads every file, without
  * network) only writes the archive to its standard output; this process
- * creates the file as its own user, so the agent's readers that require the
+ * creates the file as its own user, so the CLI's readers that require the
  * backups directory owner accept it.
  */
 export async function tarVolumeToFile(

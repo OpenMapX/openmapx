@@ -5,7 +5,6 @@ import { OPS_MAX_BACKUP_ID_LENGTH } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { execa } from "execa";
 import { z } from "zod";
-import { runsInAgent } from "./agent-integrations";
 import { databaseClientExec } from "./database-session";
 import { cliProcessOptions } from "./execution-deadline";
 import { repoPaths } from "./paths";
@@ -13,9 +12,8 @@ import { cliComposeRunner } from "./rollback";
 
 export type BackupVolumeMode = "tar" | "pg_dump";
 
-/** Match Compose on the host. The fixed agent CLI uses the running container's limit. */
+/** Match Compose on the host. */
 export function backupRetentionDays(infraDir: string): number {
-  if (runsInAgent()) return coreServices.hostBackupRetentionDays();
   return coreServices.hostBackupRetentionDays({
     RETENTION_BACKUP_DAYS: coreServices.readDeploymentSetting(
       infraDir,

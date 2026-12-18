@@ -20,10 +20,6 @@ import {
 } from "../src/lib/service-selection";
 
 // A start's lifecycle needs Docker; here only the guard in front of it runs.
-vi.mock("../src/lib/agent-integrations", async (original) => ({
-  ...(await original<typeof import("../src/lib/agent-integrations")>()),
-  runsInAgent: vi.fn(() => false),
-}));
 vi.mock("../src/lib/service-lifecycle", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/service-lifecycle")>()),
   runCliServiceLifecycle: vi.fn(async () => undefined),
@@ -184,14 +180,6 @@ describe("services start", () => {
     });
     expect((await runCli(["services", "start", "valhalla"])).code).toBe(0);
     expect(runCliServiceLifecycle).toHaveBeenCalledOnce();
-  });
-
-  it("does not run the watchdog inside the agent", async () => {
-    const { runsInAgent } = await import("../src/lib/agent-integrations");
-    vi.mocked(runsInAgent).mockReturnValueOnce(true);
-    const refused = await runCli(["services", "recover-due"]);
-    expect(refused.code).toBe(1);
-    expect(refused.errors.join("\n")).toContain("runs on the host only");
   });
 });
 

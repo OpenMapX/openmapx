@@ -65,7 +65,7 @@ it("reports the overrides in use without comparing the checkout to the release",
   vi.mocked(selectedReleaseServiceFiles).mockResolvedValue({
     files: { ...checkout, origin: "release", manifests: new Map([["martin", "0".repeat(64)]]) },
     release: "r1",
-    image: "ghcr.io/openmapx/ops-agent@sha256:1",
+    image: "ghcr.io/openmapx/cli@sha256:1",
     revision: "a".repeat(40),
   });
   const errors = vi.spyOn(console, "error").mockImplementation(() => {});

@@ -30,7 +30,7 @@ afterEach(() => {
 it("applies enabled engines synchronously over an empty seed", async () => {
   vi.stubEnv("OPENMAPX_OSM_QUERY_ENGINES", "");
   vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "api");
-  vi.stubEnv("OPS_AGENT_URL", "");
+  vi.stubEnv("OPENMAPX_APPLIED_SERVICES", undefined);
   await initServiceRegistry();
   getServiceRegistry().applyEnabledIds(new Set(["regol-server"]));
   expect(resolvePlatformEndpoint("overpass")).toEqual({
@@ -40,7 +40,7 @@ it("applies enabled engines synchronously over an empty seed", async () => {
 });
 
 it("an older read completing last cannot restore public access or reorder engines", async () => {
-  vi.stubEnv("OPS_AGENT_URL", "");
+  vi.stubEnv("OPENMAPX_APPLIED_SERVICES", undefined);
   vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "overpass,regol-server");
   await initServiceRegistry();
   getServiceRegistry().applyEnabledIds(new Set(["overpass", "regol-server"]));
@@ -68,7 +68,7 @@ it("forwards the OSM query overrides into the API container", () => {
 });
 
 it("updates the Photon integration probe on apply despite stale activation requirements", async () => {
-  vi.stubEnv("OPS_AGENT_URL", "");
+  vi.stubEnv("OPENMAPX_APPLIED_SERVICES", undefined);
   vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "api");
   vi.stubEnv("PHOTON_URL", "https://geo.test");
   await initServiceRegistry();
@@ -120,7 +120,7 @@ const france = extract("europe/france", 4_400, FRANCE);
 const current = <T extends object>(dataset: T) => ({ ...dataset, current: true });
 
 it("gives regol-server the boundary of the extract data-manager marks current, and Overpass none", async () => {
-  vi.stubEnv("OPS_AGENT_URL", "");
+  vi.stubEnv("OPENMAPX_APPLIED_SERVICES", undefined);
   vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "overpass,regol-server");
   await initServiceRegistry();
   getServiceRegistry().applyEnabledIds(new Set(["overpass", "regol-server"]));

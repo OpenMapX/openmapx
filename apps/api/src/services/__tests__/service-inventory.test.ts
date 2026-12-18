@@ -14,7 +14,7 @@ vi.mock("../host-services", () => ({
   },
 }));
 const { readServiceInventory } = await import("../service-inventory");
-const { hostControlConfigured, isSelfHostedDeployment } = await import("../deployment-mode");
+const { isSelfHostedDeployment } = await import("../deployment-mode");
 afterEach(() => vi.unstubAllEnvs());
 it("keeps known rows unknown and every action unavailable on acquisition failure", async () => {
   list.mockReturnValue([serviceFixture("motis"), serviceFixture("valhalla")]);
@@ -78,13 +78,11 @@ it("takes a running container's health from the service inspection, and unknown 
   expect(inspect.mock.calls.length).toBeGreaterThan(0);
 });
 it("reports configured deployment intent independently of live agent acquisition or host paths", () => {
-  vi.stubEnv("OPS_AGENT_URL", "");
-  vi.stubEnv("OPS_AGENT_TOKEN_FILE", "");
-  vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "");
-  expect(hostControlConfigured()).toBe(false);
-  vi.stubEnv("OPS_AGENT_URL", "http://ops-agent:3000");
-  vi.stubEnv("OPS_AGENT_TOKEN_FILE", "/unavailable/token");
-  expect(hostControlConfigured()).toBe(true);
+  vi.stubEnv("OPENMAPX_APPLIED_SERVICES", undefined);
+  vi.stubEnv("OPENMAPX_APPLIED_SERVICES", undefined);
+  expect(isSelfHostedDeployment()).toBe(false);
+  vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "api,data-manager");
+  expect(isSelfHostedDeployment()).toBe(true);
   expect(isSelfHostedDeployment()).toBe(true);
 });
 

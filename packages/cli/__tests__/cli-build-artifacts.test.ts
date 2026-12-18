@@ -220,7 +220,7 @@ describe("build provenance", () => {
       api: `ghcr.io/openmapx/api@${digest("a")}`,
       web: `ghcr.io/openmapx/web@${digest("b")}`,
       "data-manager": `ghcr.io/openmapx/data-manager@${digest("c")}`,
-      "ops-agent": `ghcr.io/openmapx/ops-agent@${digest("d")}`,
+      cli: `ghcr.io/openmapx/cli@${digest("d")}`,
       "transitous-runner": `ghcr.io/openmapx/transitous-runner@${digest("e")}`,
     },
     ...releaseProvenance(),

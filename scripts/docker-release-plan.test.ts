@@ -149,13 +149,13 @@ describe("Dockerfile build input coverage", () => {
         readFileSync(resolve(import.meta.dirname, "..", path), "utf8"),
     });
 
-    expect(selected).toEqual(["api", "web", "data-manager", "ops-agent", "transitous-runner"]);
+    expect(selected).toEqual(["api", "web", "data-manager", "cli", "transitous-runner"]);
   });
   it.each([
     ["packages/brands/src/index.ts", ["api", "web"]],
     ["packages/brands/package.json", ["api", "web"]],
     ["services/data-manager/src/jobs/example.ts", ["api", "data-manager"]],
-    ["infra/docker/transitous.lock.json", ["data-manager", "ops-agent"]],
+    ["infra/docker/transitous.lock.json", ["data-manager", "cli"]],
   ])("rebuilds only the images that copy %s", (changed, expected) => {
     expect(
       selectChangedTargets({
@@ -267,7 +267,7 @@ describe("selective release planning", () => {
         "api",
         "web",
         "data-manager",
-        "ops-agent",
+        "cli",
         "transitous-runner",
       ]);
     },

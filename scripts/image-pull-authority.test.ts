@@ -33,7 +33,6 @@ import { describe, expect, it } from "vitest";
 
 const REPO_ROOT = join(__dirname, "..");
 const SOURCE_ROOTS = [
-  "apps/ops-agent/src",
   "apps/api/src",
   "packages/cli/src",
   "packages/core/src",

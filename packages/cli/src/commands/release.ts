@@ -8,15 +8,15 @@ export function registerReleaseCommands(program: Command): void {
   release
     .command("cli-image <selector>")
     .description(
-      "Resolve a release, pull its ops-agent image by digest and print it with the release's canonical manifest digest",
+      "Resolve a release, pull its CLI image by digest and print it with the release's canonical manifest digest",
     )
     .action(async (selector: string) => {
       try {
         process.stderr.write(`Resolving the release ${selector}\n`);
         const resolved = await resolveConfiguredRelease(selector);
-        const image = resolved.manifest.images["ops-agent"];
+        const image = resolved.manifest.images.cli;
         if (!isDigestImage(image))
-          throw new Error(`The release's ops-agent image is not named by its digest: ${image}`);
+          throw new Error(`The release's CLI image is not named by its digest: ${image}`);
         process.stderr.write(`Pulling ${image}\n`);
         await pullReleaseImage(image);
         // The launcher reads this last line; its form is part of launcher interface version 1.

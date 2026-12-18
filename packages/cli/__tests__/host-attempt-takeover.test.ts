@@ -10,6 +10,7 @@ import {
   executionFingerprint,
 } from "@openmapx/core/ops";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { releaseLeaseTree } from "../../core/src/build-artifacts/__fixtures__/release-lease-tree";
 import {
   HostAttemptStillRunning,
   ownContainerId,
@@ -289,7 +290,7 @@ describe("taking over a dead host attempt", () => {
       fingerprint: "b".repeat(64),
       deadlineAt: Date.now() + 26 * 3_600_000,
     };
-    const tree = control.releaseLeaseTree({
+    const tree = releaseLeaseTree({
       root: { owner: agentRoot, ownerKind: "release.revert", targets: ["api", "web"] },
       step: null,
       attempt: {

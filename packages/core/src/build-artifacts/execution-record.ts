@@ -2,7 +2,7 @@
  * lifecycle, its effect start and settlement, and the children it reserved.
  * The record is one row in the role's store (`ExecutionRows`). */
 import { randomUUID } from "node:crypto";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import { z } from "zod";
 import { artifactPublicationResultSchema } from "../ops/artifact-transfer";
 import {
@@ -84,14 +84,9 @@ import {
   parseMaintenanceFile,
 } from "./maintenance-file";
 import {
-  agentStoreLeases,
   assertControlStorageAvailable,
-  controlPrivateRoot,
   installationState,
   readPrivateRecord,
-  registerControlInstallation,
-  roleExecutionRows,
-  writePrivateRecord,
 } from "./private-records";
 
 export type { ControlExecutionOrigin } from "../ops/control-root-key";
@@ -520,25 +515,6 @@ export function verifyLocalControlPeer(
     role: "ops-agent",
     local: true,
     recipient: "ops-agent",
-    execution: executionRefSchema.parse(input.execution),
-    kind: input.kind,
-    leaseChild: leaseChildRefSchema.parse(input.leaseChild),
-  });
-  return peer;
-}
-/** The agent's fixed CLI child, which the agent recorded before spawning it. */
-export function verifyFixedCliControlPeer(
-  installation: ControlInstallation,
-  input: { leaseChild: LeaseChildRef; execution: ExecutionRef; kind: string },
-): VerifiedControlPeer {
-  const state = installationState(installation);
-  if (installation.role !== "ops-agent" || state.fixedChildId !== input.leaseChild.childKey)
-    throw Error("Invalid fixed CLI installation");
-  const peer = Object.freeze({}) as VerifiedControlPeer;
-  peers.set(peer, {
-    installation: state,
-    role: "ops-agent",
-    recipient: "fixed-cli",
     execution: executionRefSchema.parse(input.execution),
     kind: input.kind,
     leaseChild: leaseChildRefSchema.parse(input.leaseChild),
@@ -1013,41 +989,6 @@ export function verifyDeadlineEdge(
     return;
   throw Error("Unauthorized deadline-only child kind");
 }
-/** A fixed child shares the agent's private records and is known by its spawn record. */
-export function openFixedChildInstallation(options: {
-  infraDir: string;
-  child: { leaseId: string | null; childKey: string };
-}): ControlInstallation {
-  const childKey = uuid.parse(options.child.childKey);
-  let recovery: AnchoredDirectory | undefined;
-  try {
-    recovery = new AnchoredDirectory(
-      controlPrivateRoot(options.infraDir, "ops-agent"),
-      undefined,
-      true,
-    );
-    const installation = Object.freeze({ role: "ops-agent" }) as ControlInstallation;
-    const state: InstallationState = {
-      installation,
-      privateRoot: recovery,
-      dataRoot: join(options.infraDir, "data"),
-      registeredTargets: new Set(),
-      // Fixed children run in the agent's container or its helper: both use the store.
-      leases: agentStoreLeases(options.infraDir, "ops-agent"),
-      // Its own row is a file; its parent's, when the agent journals it, is there.
-      rows: roleExecutionRows("ops-agent", options.infraDir, recovery),
-      fixedChildId: childKey,
-    };
-    const spawn = fixedChildSpawn(state, childKey);
-    // A child of a parent that holds no lease follows its parent's lifecycle.
-    if (options.child.leaseId === null) state.fixedParent = spawn.parent;
-    registerControlInstallation(state);
-    recovery = undefined;
-    return installation;
-  } finally {
-    recovery?.close();
-  }
-}
 const spawnIntentSchema = z.strictObject({
   parent: executionRefSchema,
   plan: z.array(plannedChildAdmitSchema).max(64),
@@ -1071,100 +1012,6 @@ export function fixedChildSpawn(
     throw Error("Fixed child spawn identity mismatch");
   return { ...saved, childKey };
 }
-export async function retainFixedCliSpawnIntent(
-  handle: ExecutionHandle,
-  input: {
-    childKey: string;
-    execution: ExecutionRef;
-    operation: unknown;
-    args: readonly string[];
-    plan?: readonly ControlPlannedChild[];
-    reservations?: readonly ControlChildReservation[];
-  },
-): Promise<void> {
-  if (handle.installation.installation.role !== "ops-agent" || handle.installation.fixedChildId)
-    throw Error("Only the agent spawns fixed children");
-  const id = uuid.parse(input.childKey);
-  const operation = hostServiceStartOperationSchema.parse(input.operation);
-  const slot = [...handle.plan, ...handle.reservations].find(
-    (p) => p.execution.executionId === input.execution.executionId && p.recipient === "fixed-cli",
-  );
-  const plan = slot
-    ? await resolveControlChildPlan(handle, {
-        phase: slot.phase,
-        execution: input.execution,
-        recipient: "fixed-cli",
-      })
-    : undefined;
-  if (
-    !plan ||
-    hostServiceLifecycleFingerprint(operation) !== input.execution.operationFingerprint ||
-    operation.kind !== plan.kind ||
-    canonicalJson(fixedCliArguments(operation)) !== canonicalJson(input.args)
-  )
-    throw Error("Fixed command does not match retained child plan");
-  writePrivateRecord(
-    handle.installation,
-    "spawns",
-    `${id}.json`,
-    spawnIntentSchema.parse({
-      parent: handle.execution,
-      execution: input.execution,
-      operation,
-      args: input.args,
-      serviceIds: plan.serviceIds,
-      admittedAt: Date.now(),
-      plan: input.plan ?? [],
-      ...(input.reservations === undefined ? {} : { reservations: input.reservations }),
-    }),
-    true,
-  );
-}
-export function fixedCliArguments(
-  operation: import("../ops/service-operation-records").HostServiceStartOperation,
-): string[] {
-  switch (operation.kind) {
-    case "service.start":
-      return [
-        "services",
-        "start",
-        operation.serviceId,
-        "--expected-configuration-revision",
-        operation.expectedConfigurationRevisionId,
-      ];
-    default:
-      throw Error("This fixed CLI control consumer is unavailable");
-  }
-}
-export function readFixedCliSpawnIntent(
-  installation: ControlInstallation,
-  execution: ExecutionRef,
-  args: readonly string[],
-) {
-  const s = installationState(installation);
-  if (!s.fixedChildId) throw Error("Fixed child authority required");
-  const saved = fixedChildSpawn(s, s.fixedChildId);
-  if (
-    controlDigest(execution) !== controlDigest(saved.execution) ||
-    canonicalJson(args) !== canonicalJson(saved.args) ||
-    canonicalJson(fixedCliArguments(saved.operation)) !== canonicalJson(saved.args) ||
-    hostServiceLifecycleFingerprint(saved.operation) !== execution.operationFingerprint
-  )
-    throw Error("Fixed CLI spawn identity/command mismatch");
-  s.registeredTargets = new Set(saved.serviceIds);
-  return saved;
-}
-export async function beginFixedCliExecution(
-  installation: ControlInstallation,
-  execution: ExecutionRef,
-): Promise<void> {
-  const s = installationState(installation);
-  if (!s.fixedChildId) throw Error("Fixed CLI authority required");
-  if (!(await fixedParentForward(s)))
-    throw Error("Canceled/terminal parent prevents fixed CLI start");
-  writePrivateRecord(s, "spawn-started", `${s.fixedChildId}.json`, { execution }, true);
-}
-
 /** The original admission only; this grants no permission to dispatch again. */
 export async function restoreAdmittedControlExecution(
   installation: ControlInstallation,

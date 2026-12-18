@@ -44,7 +44,6 @@ crashScenario({
     expect(host.update()).toMatchObject({ open: false, outcome: "reverted" });
     expect(host.currentRevision()).toBe(update?.fromRevisionId);
     expect(host.runningImages().api).toBe(host.releaseImageId("current", "api"));
-    expect(host.runningImages()["ops-agent"]).toBe(host.releaseImageId("current", "ops-agent"));
     expect(host.hostReleaseLeases()).toEqual([]);
     expect(await host.releaseFence(update?.updateId)).toEqual({
       status: "settled",

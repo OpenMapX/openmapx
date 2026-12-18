@@ -21,7 +21,7 @@ import {
   type GitShallowCloneOptions,
   gitShallowCloneSnapshot,
 } from "@openmapx/core/server";
-import { boundedProblems, OpsAgentBusyError, retireChild, syncDirectory } from "./extension-store";
+import { boundedProblems, ExtensionBusyError, retireChild, syncDirectory } from "./extension-store";
 import { readCommunityRepository } from "./read-community-repository";
 
 /**
@@ -455,7 +455,7 @@ export class CommunityRepositoryStore {
       if (canonical !== operation.url) throw new Error(PUBLISH_REJECTED);
       const repository = communityRepositoryId(canonical);
       const record = this.readRecord(repository);
-      if (record?.pending) throw new OpsAgentBusyError();
+      if (record?.pending) throw new ExtensionBusyError();
       this.assertOwner(repository, record, operation.extensionId);
       const staged = await this.stage(
         canonical,
@@ -619,7 +619,7 @@ export class CommunityRepositoryStore {
     return this.serialize(async () => {
       const { repository, extensionId } = operation;
       const record = this.readRecord(repository);
-      if (record?.pending) throw new OpsAgentBusyError();
+      if (record?.pending) throw new ExtensionBusyError();
       this.assertOwner(repository, record, extensionId);
       const checkout = this.checkout(repository);
       const existed = existsSync(checkout) || record !== null;

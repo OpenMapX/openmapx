@@ -13,7 +13,7 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -60,12 +60,11 @@ import {
 import {
   currentHostLease,
   guidedSettlementFailure,
-  leasedHostEffect,
   registeredServiceIds,
   withHostTargets,
 } from "./host-effect";
 import type { HostReleaseFence } from "./host-release-fence";
-import { ensureComposeImages, ensureReferencedImages, imagePullRunner } from "./image-acquisition";
+import { ensureReferencedImages, imagePullRunner } from "./image-acquisition";
 import {
   type LauncherContext,
   launcherContext,
@@ -92,12 +91,6 @@ type Mode = "finish" | "revert";
 /** How often a wait for another attempt names what it waits for. */
 const WAIT_LOG_MS = 5 * 60_000;
 const WAIT_POLL_MS = 5_000;
-/**
- * How long a lease of the update may stay held while no helper of the update
- * runs: the agent settles it within moments of running, so a longer hold
- * means the agent is not working.
- */
-export const AGENT_SETTLE_WAIT_MS = 10 * 60_000;
 /** How long past its attempt's deadline a running helper is still waited for. */
 export const HELPER_OVERRUN_WAIT_MS = 10 * 60_000;
 /** Every image of a generation is pulled within this. */
@@ -118,11 +111,6 @@ export interface HostReleaseAttemptDeps extends ReleaseImageDeps {
   reexecInRelease: typeof reexecInRelease;
   /** The attempt ids that release helper containers counting as running name in their label. */
   runningHelperAttempts(): Promise<string[]>;
-  agentContainerExists(): Promise<boolean>;
-  /** Whether the stack's ops-agent container runs. */
-  agentContainerRunning(): Promise<boolean>;
-  /** Starts the agent from the current generation under a lease on it; its exit code. */
-  startAgent(infraDir: string): Promise<number>;
   fence: HostReleaseFence;
   restorePostgis: typeof restoreInterruptedPostgis;
   serviceIds(): Promise<string[]>;
@@ -135,7 +123,7 @@ export interface HostReleaseAttemptDeps extends ReleaseImageDeps {
   revertRefusal: typeof revertRefusal;
   /** Whether the launcher container of a killed attempt still runs; Docker's answer by default. */
   containerRunning?: (id: string) => Promise<boolean>;
-  /** The release part of the agent's record of a maintenance; undefined without one. */
+  /** The release part of a retained maintenance record; undefined without one. */
   maintenanceRelease(
     infraDir: string,
     maintenanceId: string,
@@ -166,7 +154,7 @@ async function dockerOutput(args: readonly string[], timeout = DOCKER_READ_MS): 
   return typeof result.stdout === "string" ? result.stdout : "";
 }
 
-/** The attempt ids running release helper containers name, as the agent reads them. */
+/** The attempt ids running release helper containers name. */
 export async function runningReleaseHelperAttempts(): Promise<string[]> {
   const listed = await dockerOutput([
     "container",
@@ -185,72 +173,6 @@ export async function runningReleaseHelperAttempts(): Promise<string[]> {
       ([attemptId, state]) => attemptId && services.releaseHelperContainerRunning(state ?? ""),
     )
     .map(([attemptId]) => attemptId as string);
-}
-
-/** Whether the stack has an ops-agent container, in any state. */
-export async function agentContainerExists(): Promise<boolean> {
-  const listed = await dockerOutput([
-    "container",
-    "ls",
-    "--all",
-    "--quiet",
-    "--filter",
-    `label=com.docker.compose.project=${services.STACK_PROJECT}`,
-    "--filter",
-    "label=com.docker.compose.service=ops-agent",
-  ]);
-  return listed.trim().length > 0;
-}
-
-/** Whether the stack's ops-agent container runs; a stopped or restarting one does not. */
-export async function agentContainerRunning(): Promise<boolean> {
-  const listed = await dockerOutput([
-    "container",
-    "ls",
-    "--quiet",
-    "--filter",
-    `label=com.docker.compose.project=${services.STACK_PROJECT}`,
-    "--filter",
-    "label=com.docker.compose.service=ops-agent",
-    "--filter",
-    "status=running",
-  ]);
-  return listed.trim().length > 0;
-}
-
-/**
- * Starts the agent from the current generation's compose file, under a host
- * lease on `ops-agent`, so the agent observes and resolves what it launched.
- */
-export async function startAgentContainer(infraDir: string): Promise<number> {
-  const current = services.currentConfigurationGeneration(infraDir);
-  if (current === null) throw new Error("No configuration generation is current");
-  const composePath = services.configurationGenerationComposeFile(infraDir, current);
-  return leasedHostEffect("release.agent-start", ["ops-agent"], async () => {
-    await ensureComposeImages(["ops-agent"], {
-      withDependencies: false,
-      paths: { root: resolve(infraDir, "..", ".."), infraDir, composePath },
-    });
-    const result = await execa(
-      "docker",
-      [
-        ...services.stackComposeArgs({ infraDir, composePath }),
-        "up",
-        "-d",
-        "--no-deps",
-        "ops-agent",
-      ],
-      {
-        ...cliProcessOptions(),
-        cwd: infraDir,
-        env: services.composeEnvironment(),
-        extendEnv: false,
-        stdio: "inherit",
-        reject: false,
-      },
-    );
-    return result.exitCode ?? 1;
-  });
 }
 
 /** The host's release platform, as Docker reports it, for a pull by digest. */
@@ -316,9 +238,6 @@ const defaultDeps: HostReleaseAttemptDeps = {
     (await dockerOutput(["image", "inspect", "--format", "{{.Id}}", reference])).trim(),
   reexecInRelease,
   runningHelperAttempts: runningReleaseHelperAttempts,
-  agentContainerExists,
-  agentContainerRunning,
-  startAgent: startAgentContainer,
   serviceIds: registeredServiceIds,
   generationImages,
   generationRelease: (infraDir, id) =>
@@ -391,16 +310,10 @@ function heldAttemptLeases(infraDir: string, updateId: string): StoredLeaseRecor
 
 /** What an operator does about a lease of the update that stays held. */
 function leaseHint(lease: StoredLeaseRecord): string {
-  return `Check it with openmapx update status and openmapx control status; once the operations agent runs and the lease is still held, end it with openmapx control resolve --op ${lease.owner.operationKey} --as committed|failed.`;
+  return `Check it with openmapx update status and openmapx control status. After verifying the outcome, end the lease with openmapx control resolve --op ${lease.owner.operationKey} --as committed|failed.`;
 }
 
-/**
- * Waits until no lease an agent or a maintenance took for the update is held
- * and no helper of the update runs. Gives up, naming what holds and what to
- * do, once a lease stays held for {@link AGENT_SETTLE_WAIT_MS} while no helper
- * runs, or a helper runs {@link HELPER_OVERRUN_WAIT_MS} past its attempt's
- * deadline.
- */
+/** Wait for a running helper, but refuse unresolved legacy leases. */
 async function waitForOtherAttempts(
   infraDir: string,
   updateId: string,
@@ -408,7 +321,6 @@ async function waitForOtherAttempts(
   deps: HostReleaseAttemptDeps,
 ): Promise<void> {
   let namedAt: number | null = null;
-  let heldWithoutHelperSince: number | null = null;
   for (;;) {
     signal.throwIfAborted();
     const leases = heldAttemptLeases(infraDir, updateId);
@@ -420,7 +332,6 @@ async function waitForOtherAttempts(
     if (leases.length === 0 && !helper) return;
     const now = deps.now();
     if (helper) {
-      heldWithoutHelperSince = null;
       const newest = services.newestReleaseAttempt(infraDir, updateId);
       const deadline = newest ? Date.parse(newest.deadlineAt) : Number.NaN;
       if (Number.isFinite(deadline) && now - deadline >= HELPER_OVERRUN_WAIT_MS)
@@ -428,11 +339,10 @@ async function waitForOtherAttempts(
           `A release helper of update ${updateId} still runs, past its deadline ${newest?.deadlineAt}. Check it with openmapx update status; once it has ended, run this command again.`,
         );
     } else {
-      heldWithoutHelperSince ??= now;
       const [lease] = leases;
-      if (lease && now - heldWithoutHelperSince >= AGENT_SETTLE_WAIT_MS)
+      if (lease)
         throw new Error(
-          `${lease.ownerKind} ${lease.owner.operationKey} of update ${updateId} is still held, ${Math.round(AGENT_SETTLE_WAIT_MS / 60_000)} minutes after the last release helper of the update ended, so the operations agent did not settle it. ${leaseHint(lease)} Then run this command again.`,
+          `${lease.ownerKind} ${lease.owner.operationKey} of update ${updateId} is still held. ${leaseHint(lease)} Then run this command again.`,
         );
     }
     if (namedAt === null || now - namedAt >= WAIT_LOG_MS) {
@@ -582,7 +492,7 @@ async function prepareRevert(
 
 /**
  * Finishes or reverts the open update `updateId` in this process. Waits for
- * the agent's attempts first, takes over the lease of a killed host attempt,
+ * earlier attempts first, takes over the lease of a killed host attempt,
  * makes the target generation's images present, then runs the attempt under
  * a 24-hour host lease on every registered service. Returns the outcome; an
  * update that closed while this waited returns the outcome it closed with.
@@ -607,24 +517,10 @@ export async function runHostReleaseAttempt(
   services.openReleaseUpdate(infraDir);
   const newest = services.listReleaseUpdates(infraDir)[0];
   if (newest?.updateId !== updateId) throw new Error(`Update ${updateId} is not the newest update`);
-  // A killed host attempt holds every service, the agent's included, until
-  // its lease is taken over: first, so that the agent can start.
   const killedOutcome = newestOutcome(infraDir, updateId);
   const killed = deadHostAttempt(infraDir, updateId, killedOutcome);
   const tookOver =
     killed !== null && (await takeOverDeadAttempt(infraDir, newest, killed, killedOutcome, deps));
-  // A stopped agent settles nothing: start it, as a missing one is created,
-  // so it releases the maintenance this attempt would otherwise wait for. An
-  // update that only host commands ran has neither, so nothing waits for it.
-  if (!hostOnlyUpdate(infraDir, newest) && !(await deps.agentContainerRunning())) {
-    deps.print(
-      (await deps.agentContainerExists())
-        ? "The operations agent is not running; starting it from the current configuration."
-        : "No operations agent container exists; starting it from the current configuration.",
-    );
-    if ((await deps.startAgent(infraDir)) !== 0)
-      throw new Error("The operations agent could not be started; nothing else was changed.");
-  }
   await waitForOtherAttempts(infraDir, updateId, signal, deps);
   const open = services.openReleaseUpdate(infraDir, { helperRunning: await helperRunning() });
   const recorded = newestOutcome(infraDir, updateId);
@@ -771,9 +667,7 @@ export async function runHostReleaseAttempt(
         attempt,
       );
       const outcome = await deps.runMode(attempt.mode, { rootDir, attempt, update, signal });
-      // An update `update apply` started has no maintenance whose data links
-      // the agent or converge apply: the finish that commits it applies them
-      // under its lease, as the apply does when it commits.
+      // Finish applies the committed generation’s data links under the host lease.
       const links =
         mode === "finish" && outcome === "committed" && update.maintenanceId === null
           ? await applyChangedDataLinks(rootDir, update, deps.applyLinks)
@@ -808,21 +702,6 @@ function linksOwed(
     release?.updateId === update.updateId &&
     (release.outcome === "partial" || release.outcome === "unknown") &&
     release.hardlinks === null
-  );
-}
-
-/**
- * Whether only host commands ran the update: `update apply` started it, with
- * no maintenance, and no agent launched an attempt of it. Nothing of such an
- * update waits for the agent. Throws when an attempt cannot be read.
- */
-function hostOnlyUpdate(infraDir: string, update: ReleaseUpdateRecord): boolean {
-  return (
-    update.maintenanceId === null &&
-    update.apiJobId === null &&
-    services
-      .listReleaseAttempts(infraDir, update.updateId)
-      .every((attempt) => attempt.launchedBy === "host-cli")
   );
 }
 
@@ -1147,8 +1026,7 @@ async function hostAttemptLines(
  * What `update status` prints: the update's releases, its outcome and phase,
  * whether a host attempt that still holds its lease runs, the failed service
  * with the helper's message, the backup a revert returns to, every lease of
- * another operation that would make finish or revert wait or refuse, whether
- * an agent container exists, and the commands that may end it: none while a
+ * another operation that would make finish or revert wait or refuse, and the commands that may end it: none while a
  * host launcher may still run, only revert once a revert was interrupted, revert
  * only with a pre-update backup. Without an open update,
  * the last update and whether the host attempt that closed it still holds
@@ -1157,12 +1035,7 @@ async function hostAttemptLines(
  */
 export async function describeOpenUpdate(
   infraDir: string,
-  partial: Partial<
-    Pick<
-      HostReleaseAttemptDeps,
-      "runningHelperAttempts" | "agentContainerExists" | "containerRunning"
-    >
-  > = {},
+  partial: Partial<Pick<HostReleaseAttemptDeps, "runningHelperAttempts" | "containerRunning">> = {},
 ): Promise<string[]> {
   const deps = withDefaults(partial);
   const open = services.openReleaseUpdate(infraDir);
@@ -1221,19 +1094,6 @@ export async function describeOpenUpdate(
     for (const lease of others) lines.push(`  ${describeLease(lease)}`);
   }
   lines.push(...(await staged()));
-  let hostOnly: boolean;
-  try {
-    hostOnly = hostOnlyUpdate(infraDir, update);
-  } catch {
-    hostOnly = false;
-  }
-  lines.push(
-    (await deps.agentContainerExists())
-      ? "The operations agent container exists."
-      : hostOnly
-        ? "No operations agent container exists; nothing of this update waits for it."
-        : "No operations agent container exists; update finish and update revert start it from the current configuration.",
-  );
   if (host.deferRecovery) return lines;
   const exits = openUpdateExits(infraDir, open);
   if (exits.revertRequired)

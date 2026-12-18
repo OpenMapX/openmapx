@@ -38,9 +38,7 @@ describe("generation files, version 1", () => {
     });
     roots.push(dirname(render.composeFile));
     const compose = parseYaml(readFileSync(render.composeFile, "utf8"));
-    expect(compose.services["ops-agent"].environment.OPENMAPX_RELEASE).toBe(
-      "${OPENMAPX_RELEASE:-stable}",
-    );
+    expect(compose.services).not.toHaveProperty("ops-agent");
     generation.platform.unrecognized = { source: "host" };
     writeFileSync(file, JSON.stringify(generation));
     expect(() => coreServices.readAppliedPlatformConfiguration(infraDir)).toThrow(/unrecognized/i);
@@ -53,6 +51,15 @@ describe("generation files, version 1", () => {
     );
     const rootDir = instanceFrom(GENERATION_FIXTURE);
     roots.push(rootDir);
+    const infraDir = join(rootDir, "infra", "docker");
+    const previous = coreServices.readAppliedRelease(infraDir);
+    if (!previous) throw new Error("Missing version-1 release");
+    expect(previous.manifest.images.cli).toContain("/ops-agent@sha256:");
+    expect(coreServices.canonicalReleaseManifest(previous.manifest)).toBe(
+      readFileSync(join(GENERATION_FIXTURE, "release-manifest.json"), "utf8"),
+    );
+    const selected = coreServices.readServiceSelectionFile(infraDir) ?? [];
+    coreServices.writeServiceSelectionFile(infraDir, [...selected, "ops-agent"]);
     const candidate = candidateOf(
       releaseWith({ api: `ghcr.io/openmapx/api@sha256:${"9".repeat(64)}` }, "v1.0.2"),
     );
@@ -64,6 +71,7 @@ describe("generation files, version 1", () => {
       enabledServiceIds: expect.arrayContaining(["api", "postgis", "brouter"]),
       held: {},
     });
+    expect(render.enabledServiceIds).not.toContain("ops-agent");
     expect(render.imageReferences[render.enabledServiceIds.indexOf("api")]).toBe(
       `ghcr.io/openmapx/api@sha256:${"9".repeat(64)}`,
     );
@@ -79,11 +87,9 @@ describe("generation files, version 1", () => {
     });
     expect(environment("brouter")).toMatchObject({ REGION: "europe/austria", MAXTHREADS: "4" });
     // The platform section.
-    for (const id of ["api", "ops-agent"]) {
-      expect(environment(id)).toMatchObject({
-        RETENTION_BACKUP_DAYS: "${RETENTION_BACKUP_DAYS:-30}",
-      });
-    }
+    expect(environment("api")).toMatchObject({
+      RETENTION_BACKUP_DAYS: "${RETENTION_BACKUP_DAYS:-30}",
+    });
     expect(environment("data-manager")).toMatchObject({ OPENMAPX_REGION: "europe/germany" });
   });
 });

@@ -33,7 +33,7 @@ function manifests(
     });
 }
 
-describe("ops-agent trusted configuration schema", () => {
+describe("trusted configuration schema", () => {
   it.each([
     ["unknown", { unknown: true }],
     ["type", { type: "null" }],

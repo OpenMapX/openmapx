@@ -1055,7 +1055,7 @@ export function registerApi(app: FastifyInstance, opts: ApiOptions = {}): void {
     if (!opts.executionReceiver)
       return reply.code(503).send({
         error: "Durable data receiver is unavailable",
-        code: "OPS_AGENT_UNAVAILABLE",
+        code: "DATA_RECEIVER_UNAVAILABLE",
       });
     const admitted = await opts.executionReceiver.admitMaintenance(
       "restart-primary",

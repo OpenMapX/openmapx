@@ -28,7 +28,7 @@ import {
 } from "../services/backup-targets/target-view";
 import { inspectServiceConfiguration } from "../services/configuration-ownership-view";
 import { dataManagerOptions } from "../services/data-manager-options";
-import { hostControlConfigured, isSelfHostedDeployment } from "../services/deployment-mode";
+import { isSelfHostedDeployment } from "../services/deployment-mode";
 import {
   DIRECT_OPS_IDEMPOTENCY_HEADER,
   parseDirectOpsIdempotency,
@@ -219,7 +219,7 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
     return {
       selfHosted: isSelfHostedDeployment(),
       dockerAvailable,
-      hostControlConfigured: hostControlConfigured(),
+      hostControlConfigured: isSelfHostedDeployment(),
       hostDir: hostDir ?? null,
       // True once a configuration generation is applied: its render bakes the
       // applied services into the API container; a host-run API sees the generation.

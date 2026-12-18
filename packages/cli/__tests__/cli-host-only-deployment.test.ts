@@ -6,7 +6,6 @@ import { execa } from "execa";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerComposeCommands } from "../src/commands/compose";
 import { registerServicesCommands } from "../src/commands/services";
-import { runsInAgent } from "../src/lib/agent-integrations";
 import { dockerComposeStream } from "../src/lib/docker";
 import { ensureComposeImages, pullComposeImages } from "../src/lib/image-acquisition";
 import { releaseForStart } from "../src/lib/release";
@@ -24,10 +23,6 @@ vi.mock("execa", () => ({
   execa: vi.fn(() => {
     throw Error("Docker was called");
   }),
-}));
-vi.mock("../src/lib/agent-integrations", async (original) => ({
-  ...(await original<typeof import("../src/lib/agent-integrations")>()),
-  runsInAgent: vi.fn(() => false),
 }));
 vi.mock("../src/lib/service-selection", async (original) => ({
   ...(await original<typeof import("../src/lib/service-selection")>()),
@@ -62,8 +57,6 @@ vi.mock("../src/lib/docker", async (original) => ({
   dockerComposeStream: vi.fn(async () => 0),
 }));
 
-const HOST_ONLY = "runs on the host only, never in the operations agent";
-
 let root: string;
 let infraDir: string;
 let printed: string[];
@@ -83,7 +76,6 @@ beforeEach(() => {
   vi.spyOn(process, "exit").mockImplementation((code) => {
     throw Error(`exit:${code ?? 0}`);
   });
-  vi.mocked(runsInAgent).mockReturnValue(false);
   for (const spy of [
     enableSelectedServices,
     disableSelectedServices,
@@ -128,82 +120,12 @@ function expectNoDeploymentEffect(): void {
   expect(readdirSync(infraDir)).toEqual([]);
 }
 
-describe("service deployment commands inside the operations agent", () => {
-  beforeEach(() => {
-    // As the agent's fixed CLI runner starts a command: inside its lease.
-    vi.mocked(runsInAgent).mockReturnValue(true);
-    vi.stubEnv("OPENMAPX_CONTROL_EXECUTION", "{}");
-  });
-
-  it.each([
-    [["services", "enable", "photon"], "services enable"],
-    [["services", "disable", "photon"], "services disable"],
-    [["services", "update", "martin"], "services update"],
-    [["services", "update", "martin", "--no-deps"], "services update"],
-    [["services", "update", "--preset", "no-such-preset"], "services update"],
-    [["compose", "render", "--services", "photon"], "compose render --services"],
-    [["compose", "render", "--preset", "no-such-preset"], "compose render --preset"],
-    [["compose", "up"], "compose up"],
-    [["compose", "up", "--services", "photon"], "compose up"],
-    [["compose", "pull"], "compose pull"],
-    [["compose", "pull", "martin"], "compose pull"],
-  ])("refuses %j before any selection change or host effect", async (args, command) => {
-    const result = await run(args);
-    expect(result.error).toBe("exit:1");
-    expect(printed.join("\n")).toContain(`openmapx ${command} ${HOST_ONLY}`);
-    expectNoDeploymentEffect();
-  });
-
-  it("keeps showing the selection", async () => {
-    const result = await run(["services", "selected"]);
-    expect(result.error).toBeNull();
-    expect(getServiceSelectionSummary).toHaveBeenCalledOnce();
-    expect(printed.join("\n")).not.toContain(HOST_ONLY);
-  });
-
-  it("keeps the agent's fixed Start", async () => {
-    const result = await run([
-      "services",
-      "start",
-      "martin",
-      "--expected-configuration-revision",
-      "r1",
-    ]);
-    expect(result.error).toBe("exit:0");
-    expect(runCliServiceLifecycle).toHaveBeenCalledWith({
-      action: "start",
-      serviceIds: ["martin"],
-      expectedConfigurationRevisionId: "r1",
-    });
-    expect(printed.join("\n")).not.toContain(HOST_ONLY);
-  });
-
-  it("keeps the agent's fixed Build", async () => {
-    const result = await run(["services", "build", "valhalla"]);
-    expect(result.error).toBeNull();
-    expect(buildServices).toHaveBeenCalledOnce();
-    expect(printed.join("\n")).not.toContain(HOST_ONLY);
-  });
-
-  it("does not refuse Generate configuration or the release-files helper", async () => {
-    // Both reach their own checks: the fixture has no .env and no embedded bundle.
-    const render = await run(["compose", "render"]);
-    expect(render.error).toBe("exit:1");
-    expect(printed.join("\n")).toContain("Render failed:");
-    const files = await run(["compose", "release-files"]);
-    expect(files.error).toBe("exit:1");
-    expect(printed.join("\n")).toContain("embeds its service files");
-    expect(printed.join("\n")).not.toContain(HOST_ONLY);
-  });
-});
-
-describe("the same commands on the host", () => {
+describe("service deployment commands on the host", () => {
   it("enables and disables the selection", async () => {
     await run(["services", "enable", "photon"]);
     expect(enableSelectedServices).toHaveBeenCalledWith(["photon"]);
     await run(["services", "disable", "photon"]);
     expect(disableSelectedServices).toHaveBeenCalledWith(["photon"]);
-    expect(printed.join("\n")).not.toContain(HOST_ONLY);
   });
 
   it("updates services", async () => {
@@ -227,7 +149,6 @@ describe("the same commands on the host", () => {
     const result = await run(["compose", "render", "--services", "photon"]);
     expect(result.error).toBe("exit:1");
     expect(printed.join("\n")).toContain("Render failed:");
-    expect(printed.join("\n")).not.toContain(HOST_ONLY);
   });
 
   it("starts the stack through the render", async () => {
@@ -236,6 +157,5 @@ describe("the same commands on the host", () => {
     expect(result.error).toBe("exit:1");
     expect(releaseForStart).toHaveBeenCalledOnce();
     expect(printed.join("\n")).toContain("Render failed:");
-    expect(printed.join("\n")).not.toContain(HOST_ONLY);
   });
 });

@@ -296,7 +296,7 @@ describe("update smoke script", () => {
     );
   });
 
-  it("reads the update status through a launcher the updated ops-agent image prints", () => {
+  it("reads the update status through a launcher the updated cli image prints", () => {
     expect(caseBody(script, "definition_change")).toContain(
       "assert_launcher_update_status committed",
     );
@@ -304,9 +304,9 @@ describe("update smoke script", () => {
       "ops-agent/configuration/current/cli-image",
     );
     const print = functionBody(script, "print_launcher");
-    expect(print).toContain(
-      'docker run --rm --entrypoint /sbin/tini "$image" -- node /app/apps/ops-agent/dist/cli.mjs',
-    );
+    expect(print).toContain("entry=/app/packages/cli/dist/cli.mjs");
+    expect(print).toContain("entry=/app/apps/ops-agent/dist/cli.mjs");
+    expect(print).toContain('docker run --rm --entrypoint /sbin/tini "$image" -- node "$entry"');
     expect(print).toContain('launcher print --image "$image"');
     expect(print).toContain(`grep -qxF "BOOTSTRAP_IMAGE='$image'"`);
     const check = functionBody(script, "assert_launcher_update_status");
@@ -322,8 +322,10 @@ describe("update smoke script", () => {
         command,
         prelude: `
           docker() {
-            if [[ "$1" == cp ]]; then echo '{"sourceSequence":1}' >"$3"; fi
+            if [[ "$1" == cp ]]; then echo '{"sourceSequence":1,"images":{"ops-agent":"ghcr.io/openmapx/ops-agent@sha256:${"a".repeat(64)}"}}' >"$3"; fi
           }
+          stat() { echo 999; }
+          service_containers() { echo old; }
           reset_project() { :; }
           configure_environment() { :; }
           set_env() { :; }
@@ -339,7 +341,9 @@ describe("update smoke script", () => {
       });
       expect(status).toBe(0);
       expect(read("calls").trim().split("\n")).toEqual([
-        "checkout compose release",
+        ...(command === "case_real_previous_release"
+          ? ["install launcher", "launcher compose release"]
+          : ["checkout compose release"]),
         "install launcher",
         "launcher compose render",
         "launcher services start postgis redis traefik api data-manager",
@@ -353,7 +357,7 @@ describe("update smoke script", () => {
   it("runs the installed release's launcher as the state's owner", () => {
     const install = functionBody(script, "install_operator_launcher");
     expect(install).toContain("set_state_runner");
-    expect(install).toContain('print_launcher "$(current_cli_image)" "$operator_launcher"');
+    expect(install).toContain('print_launcher "${1:-$(current_cli_image)}" "$operator_launcher"');
     expect(install).toContain(
       // biome-ignore lint/suspicious/noTemplateCurlyInString: Literal shell variables.
       'launcher_argv=(${state_runner[@]+"${state_runner[@]}"} env OPENMAPX_ROOT_DIR="$root" "$operator_launcher")',
@@ -600,9 +604,9 @@ describe("update smoke script", () => {
   const release = "update-smoke-r2";
   const digest = "a".repeat(64);
   const updateId = "0d3c2b1a-4f5e-4a6b-8c7d-9e0f1a2b3c4d";
-  /** The installed release's ops-agent image, which its launcher runs, and the candidate's. */
-  const cliImage = `localhost:5000/openmapx/ops-agent@sha256:${"9".repeat(64)}`;
-  const candidateImage = `localhost:5000/openmapx/ops-agent@sha256:${"8".repeat(64)}`;
+  /** The installed release's cli image, which its launcher runs, and the candidate's. */
+  const cliImage = `localhost:5000/openmapx/cli@sha256:${"9".repeat(64)}`;
+  const candidateImage = `localhost:5000/openmapx/cli@sha256:${"8".repeat(64)}`;
   const runningImageId = `sha256:${"1".repeat(64)}`;
   const helperImageId = `sha256:${"f".repeat(64)}`;
   /** The fake clock's start, 2026-12-13T12:00:00Z, in seconds since the epoch. */
@@ -644,7 +648,7 @@ describe("update smoke script", () => {
       },
       Config: {
         Entrypoint: spec.entrypoint ?? ["/sbin/tini"],
-        Cmd: ["--", "node", "/app/apps/ops-agent/dist/cli.mjs", ...spec.argv],
+        Cmd: ["--", "node", "/app/packages/cli/dist/cli.mjs", ...spec.argv],
         WorkingDir: spec.workdir ?? dir,
         Env: [
           "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
@@ -823,7 +827,7 @@ exit "$CODE"
         "images.json": JSON.stringify({
           [cliImage]: runningImageId,
           [candidateImage]: helperImageId,
-          [`localhost:5000/openmapx/ops-agent:${release}`]: helperImageId,
+          [`localhost:5000/openmapx/cli:${release}`]: helperImageId,
         }),
         "state/ops-agent/configuration/current/cli-image": `${cliImage}\n`,
         ...fixture.files,
@@ -1242,14 +1246,14 @@ exit "$CODE"
   });
 
   describe("the records of a host apply", () => {
-    function records(change: RecordChange, expected = "committed", backup = false) {
+    function records(change: RecordChange, expected = "committed", backup = false, previous = "") {
       return withFakes({
         files: {
           ...recordFiles(change, expected, backup),
           "update-happy.log": change.log ?? output(expected === "killed" ? null : expected),
           "launchers-happy": `${(change.observed ?? [observedLine(outer), observedLine(candidate)]).join("\n")}\n`,
         },
-        command: `assert_host_update_records happy ${updateId} ${release} ${digest} ${now} ${expected}${backup ? " backup" : ""}`,
+        command: `assert_host_update_records happy ${updateId} ${release} ${digest} ${now} ${expected} "${backup ? "backup" : ""}" "${previous}"`,
       }).stdout;
     }
 
@@ -1276,7 +1280,7 @@ exit "$CODE"
       ["an API job", { update: { apiJobId: "job-1" } }],
       ["a maintenance", { update: { maintenanceId: "m-1" } }],
       ["a backup not asked for", { update: { backupId: `pre-update-${updateId}` } }],
-      ["an attempt the agent launched", { attempt: { launchedBy: "ops-agent" } }],
+      ["an attempt the agent launched", { attempt: { launchedBy: "cli" } }],
       ["an attempt outside a launcher container", { attempt: { launcherContainerId: null } }],
       [
         "an attempt in a container the apply did not start",
@@ -1329,6 +1333,16 @@ exit "$CODE"
       expect(records(change, expected)).toContain(
         `fail: the records of the update ${updateId} to ${release} are not those of a host apply`,
       );
+    });
+
+    it("requires the candidate bootstrap container when replacing an old launcher", () => {
+      const previous = `ghcr.io/openmapx/ops-agent@sha256:${"a".repeat(64)}`;
+      const log = output("committed").replace(`Running the update in release ${release}.\n`, "");
+      const observed = [observedLine(candidate).replace(`sha256:${digest}`, "-")];
+      expect(records({ log, observed }, "committed", false, previous)).toContain("status 0");
+      expect(
+        records({ log, observed: [observedLine(outer)] }, "committed", false, previous),
+      ).toContain("fail: the records");
     });
 
     it("refuses an apply that did not run in the candidate's release", () => {
@@ -1448,7 +1462,7 @@ exit "$CODE"
       ],
       [
         "the container of an attempt the agent launched",
-        { attempt: { launchedBy: "ops-agent" } },
+        { attempt: { launchedBy: "cli" } },
         "is not the first attempt of a host apply",
       ],
       [
@@ -1487,7 +1501,7 @@ exit "$CODE"
     leaseId: attemptRecord.leaseId,
     owner: { executor: "host-cli", principal: "host", operationKey },
     ownerKind: "release.apply",
-    targets: ["api", "ops-agent"],
+    targets: ["api", "cli"],
     state: "held",
     children: [],
     ...change,

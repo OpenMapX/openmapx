@@ -78,11 +78,9 @@ Only in a source checkout, `pnpm openmapx compose release --clear` renders witho
 
 `OPENMAPX_REGION` sets the default for subsequent data operations, for example `europe/monaco`. An explicit command argument overrides it. Individual builds can use `OSRM_REGION`, `OTP_REGION`, `MOTIS_REGION`, `PELIAS_REGION`, `TILESERVER_REGION` or `OVERPASS_REGION`. Check `PHOTON_REGION` before enabling Photon. Its default is `planet`.
 
-The operations agent limits administrative resource selection separately. `OPENMAPX_ALLOWED_REGIONS` and `OPENMAPX_ALLOWED_COUNTRIES` default to Germany. Set both lists as needed (for example `europe/germany,europe/france` and `DE,FR`) and recreate `ops-agent`. Transit country filters and the default region do not expand those lists.
-
 ## Data paths
 
-All paths below are relative to the instance directory. `openmapx init` sets `OPENMAPX_HOST_DIR` to its absolute host path, `UID` and `GID` to its owner's IDs and `DOCKER_GID` to the Docker socket group. Run stack commands as that [non-root owner](./requirements.md#host-access).
+All paths below are relative to the instance directory. `openmapx init` sets `OPENMAPX_HOST_DIR` to its absolute host path and `UID` and `GID` to its owner's IDs. Run stack commands as that [non-root owner](./requirements.md#host-access).
 
 | Path                                                  | Contents                                                                             |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------ |
@@ -102,7 +100,7 @@ For service-specific credentials, set the variables listed under [**Credentials*
 
 ### Data-manager caller tokens
 
-The files `data-manager-api-token`, `data-manager-ops-agent-token` and `data-manager-host-cli-token` must contain different values. The API token has limited permissions. A `403` on a host-only operation can indicate the wrong caller. The operations agent and host CLI have distinct tokens with full access. Check file ownership and mounts before considering rotation. Keep Data Manager's loopback port private.
+The files `data-manager-api-token` and `data-manager-host-cli-token` must contain different values. The API token has limited permissions. A `403` on a host-only operation can indicate the wrong caller. The host CLI token has full access. Check file ownership and mounts before considering rotation. Keep Data Manager's loopback port private.
 
 ### Database roles
 
@@ -123,7 +121,6 @@ Only the API searches `public`. The superuser owns `extensions`, which contains 
 - For an existing Traefik, set `OPENMAPX_PROXY_NETWORK`, `OPENMAPX_PROXY_ENTRYPOINT` and `OPENMAPX_PROXY_CERT_RESOLVER` as described in [reverse proxy setup](./managing-services.md#behind-an-existing-reverse-proxy). Limit `TRUST_PROXY_RANGES` to actual proxies. Forwarded addresses affect rate limits and audit records.
 - To move a loopback port, use `<SERVICE>_HOST_PORT`, for example `DATA_MANAGER_HOST_PORT=14000`. For multiple ports use `<SERVICE>_HOST_PORT_<CONTAINER_PORT>`. Leave the API's internal `DATA_MANAGER_URL` alone.
 - `OPENMAPX_EXTENSIONS_SUBNET` defaults to `10.231.0.0/24`. On collision choose a private IPv4 network address from `/16` to `/28` outside `172.17.0.0/16`. The API never trusts forwarding headers from this network. Keep it out of the trusted ranges. Applying the change recreates the network and attached services.
-- `OPENMAPX_DOCKER_CONFIG_DIR` points to registry credentials readable by the operations agent, default `/root/.docker`. Community images must be publicly pullable.
 
 For HTTP `429` errors, check the client IP at the proxy before raising budgets. `RATE_LIMIT_<TIER>_MAX` and `RATE_LIMIT_<TIER>_WINDOW_MS` set requests per client per window. The standard windows are one minute for `PUBLIC`, `TILE`, `EXPENSIVE`, `ROUTING`, `TYPEAHEAD`, `AUTH`, `UNMATCHED` and `INTEGRATION_INGRESS`. Image proxy and offline archive limits also count bytes and concurrent streams. Each process has its own counters. Set site-wide traffic limits at the proxy.
 

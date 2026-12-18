@@ -20,7 +20,6 @@ import { appendControlAudit } from "./control-audit";
 import { cliProcessOptions } from "./execution-deadline";
 import { dockerHostPathProbe } from "./extension-resources";
 import { assertDormantRecipient, DormantSecretError } from "./extension-values";
-import { hostOnlyRefusal } from "./host-only";
 import {
   installedCommandContainer,
   withInstalledCommandSignals,
@@ -72,8 +71,6 @@ async function installedApi(infraDir: string): Promise<string> {
 }
 
 export async function sendHostExtension(request: HostExtensionRequest) {
-  const refusal = hostOnlyRefusal(`ext ${request.action}`);
-  if (refusal) throw new HostExtensionError(refusal);
   const parsed = hostExtensionRequestSchema.safeParse(request);
   if (!parsed.success) throw new HostExtensionError(REFUSALS.invalid);
   const input = JSON.stringify(parsed.data);

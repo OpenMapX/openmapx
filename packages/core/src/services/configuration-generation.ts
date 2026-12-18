@@ -159,7 +159,7 @@ const RELEASE_MANIFEST_FILE = "release-manifest.json";
 const RELEASE_OCI_DIGEST_FILE = "release-oci-digest";
 const OCI_DIGEST = /^sha256:[a-f0-9]{64}$/;
 const GENERATION_IMAGES_FILE = "images.json";
-/** The pinned `ops-agent` image whose bundled CLI belongs to the generation, or `local`. */
+/** The pinned CLI image for the generation, or `local`. */
 export const GENERATION_CLI_IMAGE_FILE = "cli-image";
 /** Deployment environment fingerprint and effective backup age at commit time. */
 export const GENERATION_ENV_RECORD_FILE = "env.json";
@@ -1368,7 +1368,7 @@ export function readRecoveryRelease(infraDir: string) {
   return null;
 }
 
-/** The `ops-agent` CLI image recorded for a retained generation, or `"local"`. */
+/** The CLI image recorded for a retained generation, or `"local"`. */
 export function readGenerationCliImage(infraDir: string, revisionId: string): string {
   const directory = dirname(configurationGenerationComposeFile(infraDir, revisionId));
   const raw = readOwnGenerationFile(join(directory, GENERATION_CLI_IMAGE_FILE), [0o400n, 0o600n]);
@@ -1975,10 +1975,10 @@ function releaseReportedVersion(release: ReleaseManifest): string | undefined {
 
 /**
  * The stored secrets with each enabled service's provisioned connection
- * strings, read from the agent's state. A role whose provisioning did not
+ * strings, read from host state. A role whose provisioning did not
  * finish fails the commit: the service would start without its database.
  *
- * A state file the agent's checks refuse to read (an operator who copied it
+ * A state file the ownership checks refuse to read (an operator who copied it
  * back with another owner or mode) affects only the services of its
  * extension: they are omitted from the generation,
  * and a warning names the file, while every other service is committed.
@@ -1996,7 +1996,7 @@ function withProvisionedSecrets(
     const entries = unreadable.filter((entry) => entry.extensionId === extensionId);
     const files = [...new Set(entries.map((entry) => `role ${entry.role}, ${entry.file}`))];
     const ids = [...new Set(entries.map((entry) => entry.serviceId))];
-    return `The database role state of extension "${extensionId}" cannot be read (${files.join("; ")}), so ${ids.length === 1 ? "service" : "services"} ${ids.join(", ")} ${ids.length === 1 ? "is" : "are"} omitted from Compose; give the file back to the operations agent's user with mode 0600, or provision the extension's roles again`;
+    return `The database role state of extension "${extensionId}" cannot be read (${files.join("; ")}), so ${ids.length === 1 ? "service" : "services"} ${ids.join(", ")} ${ids.length === 1 ? "is" : "are"} omitted from Compose; give the file back to the instance owner with mode 0600, or provision the extension's roles again`;
   });
   for (const service of enabled) {
     const id = service.manifest.id;
@@ -2061,8 +2061,7 @@ export function renderConfiguration(options: RenderConfigurationOptions) {
       ? (readAppliedRelease(infraDir)?.manifest ?? null)
       : options.release;
   // Read from `.env` on every render, not from this process's environment:
-  // the agent's environment is fixed when its container is created, and the
-  // network and the API's proxy exclusion must come from this one render.
+  // the network and the API's proxy exclusion must come from this one render.
   const extensionsSubnet =
     options.extensionsSubnet ?? readDeploymentSetting(infraDir, EXTENSIONS_SUBNET_ENV);
   const deploymentSetting = (key: string) =>
@@ -2126,8 +2125,7 @@ export function renderConfiguration(options: RenderConfigurationOptions) {
 
 /**
  * Render a generation from the manifests and `input`, make it the applied one
- * and bring the files that follow it up to date. The CLI and the ops-agent
- * both apply configuration through here.
+ * and bring the files that follow it up to date.
  */
 export async function commitConfigurationGeneration(
   options: CommitConfigurationOptions,
@@ -2322,7 +2320,7 @@ async function commitOwnedConfigurationGeneration(
   ensureTraefikDynamicDirectory(infraDir);
   const release = options.releaseServiceFiles ?? releaseServiceFiles(options.services);
   const rendered = renderConfiguration({ ...options, releaseServiceFiles: release });
-  // Compose reads the deployment file even if the agent predates an edit.
+  // Compose reads the deployment file on each invocation.
   // Resolve only retention here. The render already validated any overrides.
   const { sha256, names, hostRetention } = rendered.environment;
   const newDays = hostBackupRetentionDays(
@@ -2455,7 +2453,7 @@ async function commitOwnedConfigurationFiles(
         await writeDurable(join(temporary, RELEASE_OCI_DIGEST_FILE), `${ociDigest}\n`, 0o400);
       }
     }
-    const cliImage = pinned ? releaseServiceImages(pinned)[CORE_SERVICE_ID.opsAgent] : "local";
+    const cliImage = pinned ? pinned.images.cli : "local";
     await writeDurable(join(temporary, GENERATION_CLI_IMAGE_FILE), `${cliImage}\n`, 0o400);
     await writeDurable(
       join(temporary, GENERATION_ENV_RECORD_FILE),

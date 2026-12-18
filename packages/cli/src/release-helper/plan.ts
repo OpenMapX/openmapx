@@ -217,7 +217,7 @@ export async function buildReleasePlan(input: {
   }
 }
 
-/** Return the result to the agent that launched this helper. */
+/** Return the plan to the caller. */
 export async function runPlanMode(input: {
   rootDir: string;
   attempt: ReleasePlanAttempt;

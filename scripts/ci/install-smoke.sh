@@ -60,10 +60,10 @@ blocker="openmapx-install-smoke-port-80-$$"
 current_step="starting"
 
 # First-party images needed for the default selection.
-built_services=(api web ops-agent data-manager)
+built_services=(api web cli data-manager)
 # The default selection and its dependencies; store-extension runs also enable
 # Martin so flow-tile providers are exercised against the live tile server.
-expected_services=(traefik well-known api web postgis redis data-manager ops-agent)
+expected_services=(traefik well-known api web postgis redis data-manager)
 if [[ -n "${INSTALL_SMOKE_STORE_EXTENSION:-}" ]]; then
   expected_services+=(martin)
 fi
@@ -83,7 +83,7 @@ dockerfile_of() {
   case "$1" in
     api) echo apps/api/Dockerfile ;;
     web) echo apps/web/Dockerfile ;;
-    ops-agent) echo apps/ops-agent/Dockerfile ;;
+    cli) echo packages/cli/Dockerfile ;;
     data-manager) echo services/data-manager/Dockerfile ;;
     transitous-runner) echo apps/transitous-runner/Dockerfile ;;
     *) fail "no Dockerfile is known for $1" ;;
@@ -178,7 +178,7 @@ print_diagnostics() {
     [[ -n "$container" ]] || continue
     name="$(docker inspect --format '{{.Name}}' "$container" 2>/dev/null || echo "$container")"
     service="$(docker inspect --format '{{index .Config.Labels "com.docker.compose.service"}}' "$container" 2>/dev/null || true)"
-    if [[ "$service" == "ops-agent" || "$service" == "api" ]]; then
+    if [[ "$service" == "api" ]]; then
       echo "--- last 200 log lines of $name ---" >&2
       docker logs --timestamps --tail 200 "$container" >&2 2>&1 || true
     else
@@ -593,14 +593,13 @@ download_acceptance_program() {
 }
 
 # Copies the active generation's compose file (mode 0600, owned by the
-# operations agent's user) into $1 (mode 0600) so the acceptance program can
-# read it. Falls back to sudo or the running ops-agent container if another
+# deployment user) into $1 (mode 0600) so the acceptance program can
+# read it. Falls back to sudo if another
 # user owns the file.
 copy_active_compose_file() {
   local destination="$1"
   local relative="state/ops-agent/configuration/current/docker-compose.generated.yml"
   local source="$root/$infra/$relative"
-  local agent
   (
     umask 077
     rm -f -- "$destination"
@@ -608,10 +607,6 @@ copy_active_compose_file() {
       exit 0
     fi
     if { sudo -n cat -- "$source"; } >"$destination" 2>/dev/null; then
-      exit 0
-    fi
-    agent="$(service_containers ops-agent | head -1)"
-    if [[ -n "$agent" ]] && docker exec "$agent" cat -- "$source" >"$destination" 2>/dev/null; then
       exit 0
     fi
     rm -f -- "$destination"
@@ -644,6 +639,7 @@ assert_extension_volumes_kept() {
 }
 
 manifest_image() {
+  if [[ "$1" == cli ]]; then echo openmapx-cli:local; return; fi
   node -e '
     const { container: c } = require(process.argv[1]);
     console.log(`${c.image}:${c.tag}${c.digest ? `@${c.digest}` : ""}`);
@@ -686,10 +682,6 @@ set_env_secret() {
   set_env "$1" "$secret"
 }
 
-docker_socket_gid() {
-  stat -c %g /var/run/docker.sock 2>/dev/null || stat -f %g /var/run/docker.sock
-}
-
 # Pulled up front so the start steps stay readable and a slow registry does not
 # count against their waits.
 pull_third_party_images() {
@@ -729,7 +721,6 @@ configure_environment() {
   set_env_secret POSTGRES_PASSWORD
   set_env_secret BETTER_AUTH_SECRET
   set_env OPENMAPX_HOST_DIR "$root"
-  set_env DOCKER_GID "$(docker_socket_gid)"
   set_env NOTABLE_PLACES_REFRESH_CRON off
   set_env OPENMAPX_RELEASE local
   local override
@@ -828,26 +819,23 @@ assert_stack_healthy() {
   done
 }
 
-# The operations agent mounts only what its manifest declares, infra/docker
-# and directories below it: no mount's source or destination is the checkout.
-assert_agent_without_checkout() {
-  step "Check the operations agent does not mount the checkout"
-  local physical containers container mounts source destination path
+assert_unprivileged_stack() {
+  step "Check every service for host control mounts and listeners"
+  local physical containers container mounts source destination path config
   physical="$(cd "$root" && pwd -P)"
-  containers="$(docker ps --quiet --filter "label=com.docker.compose.project=$project" \
-    --filter "label=com.docker.compose.service=ops-agent")" ||
-    fail "docker ps could not list the ops-agent containers"
-  [[ -n "$containers" ]] || fail "no ops-agent container is running"
+  containers="$(project_containers)" || fail "cannot list project containers"
+  [[ -n "$containers" ]] || fail "no project containers"
   while IFS= read -r container; do
-    [[ -n "$container" ]] || continue
+    config="$(docker inspect --format '{{.Name}} {{json .Config.ExposedPorts}}' "$container")" || fail "cannot inspect service"
+    [[ "$config" != *openmapx-ops-agent* && "$config" != *4300/tcp* ]] || fail "host control exposed by $container"
     # Captured first: a failing inspect must fail the check, not read as no mounts.
     mounts="$(docker inspect --format '{{range .Mounts}}{{.Source}}{{"\t"}}{{.Destination}}{{"\n"}}{{end}}' "$container")" ||
-      fail "docker inspect could not read the mounts of ops-agent container $container"
+      fail "docker inspect could not read the mounts of container $container"
     while IFS=$'\t' read -r source destination; do
       [[ -n "$source$destination" ]] || continue
       for path in "$source" "$destination"; do
-        if [[ "$path" == "$root" || "$path" == "$physical" ]]; then
-          fail "the ops-agent container mounts the checkout: $source -> $destination"
+        if [[ "$path" == "$root" || "$path" == "$physical" || "$path" == */docker.sock || "$path" == */.docker || "$path" == */.docker/* ]]; then
+          fail "a service mounts host control files: $source -> $destination"
         fi
       done
     done <<<"$mounts"
@@ -893,7 +881,7 @@ case_install() {
   step "Bring up the full stack"
   logged up openmapx compose up || fail "compose up failed"
   assert_stack_healthy
-  assert_agent_without_checkout
+  assert_unprivileged_stack
   assert_installed_code_loading
   assert_check_clean
 }

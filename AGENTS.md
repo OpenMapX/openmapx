@@ -48,8 +48,7 @@ routes, authentication declarations or request/response schemas.
 
 ## Host operations
 
-Keep application services' Docker and host operations behind typed ops-agent operations.
-Docker sockets and registry credentials belong to that service, as enforced by the
+Run Docker and host operations through the host CLI and host timers. No application service may mount the Docker socket or registry credentials or expose a host control listener. See the
 [host-authority gate](scripts/check-ops-authority.ts). For service definitions and
 configuration changes, follow the [service manifest contract](docs/docs/developer/service-manifest.md).
 

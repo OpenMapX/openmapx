@@ -5,7 +5,7 @@
  * through `compose exec`; a release plan, a candidate's helper
  * the agent starts in plan mode and removes once it wrote its plan; and an
  * operator's launch of the OpenMapX CLI, the launcher's `docker run` of an
- * ops-agent image, whose own commands are counted instead. */
+ * CLI image, whose own commands are counted instead. */
 import { basename, dirname } from "node:path";
 import { itemAt } from "@openmapx/core/item-at";
 import { RELEASE_HELPER_ENTRY } from "@openmapx/core/ops";
@@ -129,9 +129,9 @@ export function releaseHelperLaunch(args: readonly string[]): boolean {
   return name?.startsWith("openmapx-release-helper-") ?? false;
 }
 
-/** The CLI the launcher runs in an ops-agent image, by its absolute path in
+/** The CLI the launcher runs in a CLI image, by its absolute path in
  * the image (`packages/cli/launcher/openmapx` and `launcher-reexec.ts`). */
-export const OPERATOR_CLI_ENTRY = "/app/apps/ops-agent/dist/cli.mjs";
+export const OPERATOR_CLI_ENTRY = "/app/packages/cli/dist/cli.mjs";
 
 /**
  * Whether `args` are the launcher's `docker run` of the OpenMapX CLI: the

@@ -5,7 +5,6 @@ import { describe, expect, it } from "vitest";
 import { configurationReleaseServiceImagesSchema } from "../../ops/configuration-release-downloads";
 import { releaseProvenance } from "../__fixtures__/release-provenance";
 import {
-  CONTROL_PLANE_SERVICE_IDS,
   CORE_SERVICE_ID,
   PROTECTED_CONFIGURATION_SERVICE_IDS,
   RELEASE_PINNED_SERVICE_IDS,
@@ -26,7 +25,7 @@ const manifest: ReleaseManifest = {
     api: `ghcr.io/openmapx/api@${digest("a")}`,
     web: `ghcr.io/openmapx/web@${digest("b")}`,
     "data-manager": `ghcr.io/openmapx/data-manager@${digest("c")}`,
-    "ops-agent": `ghcr.io/openmapx/ops-agent@${digest("d")}`,
+    cli: `ghcr.io/openmapx/cli@${digest("d")}`,
     "transitous-runner": `ghcr.io/openmapx/transitous-runner@${digest("e")}`,
   },
   ...releaseProvenance(),
@@ -64,6 +63,6 @@ describe("core service IDs", () => {
     expect(
       selfUpdateServiceOrder(["martin", ...[...PROTECTED_CONFIGURATION_SERVICE_IDS].reverse()]),
     ).toEqual(["martin", ...PROTECTED_CONFIGURATION_SERVICE_IDS]);
-    expect(PROTECTED_CONFIGURATION_SERVICE_IDS.at(-1)).toBe(CORE_SERVICE_ID.opsAgent);
+    expect(PROTECTED_CONFIGURATION_SERVICE_IDS.at(-1)).toBe(CORE_SERVICE_ID.traefik);
   });
 });

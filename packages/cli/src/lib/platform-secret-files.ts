@@ -138,9 +138,6 @@ function ensureSecureParent(path: string): Stats {
 
 /**
  * Prepares a confidential host-owned handoff directory before Compose starts.
- * Both the API (currently root) and ops-agent (`${UID}:${GID}`) use this exact
- * host uid/gid boundary, so startup never depends on a root-owned named volume
- * being initialized by either container.
  */
 export function ensurePlatformPrivateDirectory(path: string): PlatformPrivateDirectoryMetadata {
   const uid = process.geteuid?.();

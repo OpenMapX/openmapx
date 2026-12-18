@@ -233,7 +233,6 @@ describe.skipIf(
       installLocalDataExecutions(receiver);
       registerAuth(app, {
         api: "guard-fixture-token-api",
-        "ops-agent": "guard-fixture-token",
         "host-cli": "guard-fixture-token-cli",
       });
       registerApi(app, {

@@ -7,7 +7,7 @@ import { helperDocker } from "../release-helper/render";
  * installation's exact applied image and return the full ID for docker exec. */
 export async function installedCommandContainer(
   infraDir: string,
-  serviceId: "api" | "ops-agent",
+  serviceId: "api",
 ): Promise<string | null> {
   const revision = services.currentConfigurationGeneration(infraDir);
   if (!revision) return null;

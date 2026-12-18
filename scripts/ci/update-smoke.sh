@@ -7,14 +7,14 @@
 # Release N is built from this checkout and pushed to a registry:2 container at
 # localhost:5000/openmapx, with a throwaway certificate. Every update is checked
 # and applied from the host as an operator does it: the launcher the installed
-# release's ops-agent image prints runs `openmapx update check` and then
+# release's CLI image prints runs `openmapx update check` and then
 # `openmapx update apply`, without an administrator session, a receipt or the
 # API. The apply runs itself again in the candidate's release, whose CLI runs
 # the release helper in its own process; its images and its manifest are
 # pulled through the host's Docker daemon, which accepts the certificate for
 # localhost. Each apply must name the checked release by its manifest digest
 # and by the registry digest its manifest was pushed under, run in a launcher
-# container of the candidate's ops-agent image, write the host's control audit
+# container of the candidate's CLI image, write the host's control audit
 # and leave the API and the operations agent without part in it: no API job,
 # no maintenance and no agent-launched release helper. Each apply must end with
 # the exit status, the reported end, the terminal message and the audited end
@@ -35,18 +35,9 @@
 # down:
 #
 #   happy      with the API stopped, `update apply` to N+1 succeeds, every role
-#              runs the N+1 image and the operations agent is recreated last.
-#              The agent's journal also holds two rows in an operation shape no
-#              release accepts, as rows of a release with another operation
-#              schema are: one finished configuration apply with the
-#              settlement every release reads, one the agent was stopped in.
-#              Both agents start on them, the finished row is kept as written
-#              and the other fails as needing recovery
-#   unhealthy  with the API stopped, N+1's API image fails its health check:
-#              the update does not succeed, nothing after the API and not the
-#              agent is recreated, `openmapx update status` reports
-#              rolled_back, and agent N, started again, leaves `openmapx
-#              control status` settled
+#              runs the N+1 image.
+#   unhealthy  N+1's API fails its health check. Replacement stops there,
+#              the update rolls back and control status is settled.
 #
 # UPDATE_SMOKE_LIFECYCLE=1 adds these cases, which take long enough that only
 # the nightly and manually dispatched runs set it:
@@ -73,7 +64,7 @@
 #                              release-pinned service's definition and an
 #                              engine's image pin: both run afterwards and
 #                              nothing is drifted; `openmapx update status`,
-#                              run through the launcher N+1's ops-agent image
+#                              run through the launcher N+1's CLI image
 #                              prints, reports the update committed
 #   postgres_major             with the API stopped, N+1 pins a PostGIS image of
 #                              the next PostgreSQL major against the 18 volume:
@@ -126,7 +117,7 @@ update_timeout_seconds="${UPDATE_SMOKE_UPDATE_TIMEOUT_SECONDS:-1200}"
 # Update and restore publish a complete release, including the optional runner.
 built_services+=(transitous-runner)
 api_migrations_dir="/app/apps/api/dist/db/migrations"
-ops_agent_assets_dir="/app/apps/ops-agent/dist/assets"
+cli_assets_dir="/app/packages/cli/dist/assets"
 default_cases="happy unhealthy"
 if [[ "${UPDATE_SMOKE_LIFECYCLE:-}" == 1 ]]; then
   default_cases+=" migration failing_migration slow_migration unhealthy_after_migration"
@@ -150,7 +141,7 @@ start_registry() {
     fail "could not create the registry certificate"
   # The registry runs as root and reads the key through its mount.
   chmod 644 "$registry_certs/registry.key"
-  # Host networking, so the agent's network gateway reaches it on port 5000.
+  # Host networking, so the launcher's network gateway reaches it on port 5000.
   docker run --detach --name "$registry_name" --network host \
     --volume "$registry_certs:/certs:ro" \
     --env REGISTRY_HTTP_TLS_CERTIFICATE=/certs/registry.crt \
@@ -219,12 +210,6 @@ derive_engine_image() {
   [[ -n "$engine_digest" ]] || fail "the derived image of $service has no digest"
   engine_id="$(docker image inspect --format '{{.Id}}' "$engine_image@$engine_digest")" ||
     fail "the derived image of $service is not on the host by its digest"
-}
-
-# The operations agent's container as it runs now; an update replaces it.
-agent_container() {
-  docker ps --quiet --filter "label=com.docker.compose.project=$project" \
-    --filter "label=com.docker.compose.service=ops-agent" | head -1
 }
 
 # Pushes an image under a tag and prints its repository digest reference.
@@ -373,7 +358,7 @@ COPY _journal.json $api_migrations_dir/meta/_journal.json
 ${EXTRA_api:-}" publish_release
 }
 
-# Publishes the next release with the built-in service manifests its agent and
+# Publishes the next release with the built-in service manifests its CLI and
 # release helper carry changed:
 #   publish_release_with_services '<JSON>'
 # The JSON maps service ids to fields replaced in their manifest's container
@@ -406,8 +391,8 @@ const missing = Object.keys(patches).filter((id) => !patched.has(id));
 if (missing.length > 0) throw Error(`no built-in manifest of ${missing.join(", ")}`);
 SCRIPT
   chmod 644 "$context"/*
-  CONTEXT_ops_agent="$context" EXTRA_ops_agent="COPY service-patches.json rewrite-services.cjs /tmp/update-smoke/
-RUN node /tmp/update-smoke/rewrite-services.cjs $ops_agent_assets_dir" publish_release
+  CONTEXT_cli="$context" EXTRA_cli="COPY service-patches.json rewrite-services.cjs /tmp/update-smoke/
+RUN node /tmp/update-smoke/rewrite-services.cjs $cli_assets_dir" publish_release
 }
 
 image_id_of() {
@@ -479,14 +464,14 @@ check_release() {
 state_runner=()
 set_state_runner() {
   state_runner=()
-  [[ "$(stat -c %u "$root/$infra/state")" == "$(id -u)" ]] || state_runner=(sudo -n)
+  [[ ! -d "$root/$infra/state" || "$(stat -c %u "$root/$infra/state")" == "$(id -u)" ]] || state_runner=(sudo -n)
 }
 
 # Prints a file under infra/docker/state, read as its owner:
 #   state_cat <path below infra/docker/state>
 state_cat() { ${state_runner[@]+"${state_runner[@]}"} cat "$root/$infra/state/$1"; }
 
-# The ops-agent image the current configuration generation names for the CLI,
+# The CLI image the current configuration generation names for the CLI,
 # as the launcher reads it.
 current_cli_image() {
   local image
@@ -497,12 +482,13 @@ current_cli_image() {
   echo "$image"
 }
 
-# Writes the launcher an ops-agent image prints for itself, as an operator
+# Writes the launcher a CLI image prints for itself, as an operator
 # installs a release's launcher asset, and makes it executable:
-#   print_launcher <ops-agent image by digest> <path>
+#   print_launcher <CLI image by digest> <path>
 print_launcher() {
-  local image="$1" path="$2"
-  docker run --rm --entrypoint /sbin/tini "$image" -- node /app/apps/ops-agent/dist/cli.mjs \
+  local image="$1" path="$2" entry=/app/packages/cli/dist/cli.mjs
+  if [[ "$image" == */ops-agent@sha256:* ]]; then entry=/app/apps/ops-agent/dist/cli.mjs; fi
+  docker run --rm --entrypoint /sbin/tini "$image" -- node "$entry" \
     launcher print --image "$image" >"$path" || fail "$image printed no launcher"
   grep -qxF "BOOTSTRAP_IMAGE='$image'" "$path" || fail "the launcher $image printed does not bootstrap it"
   chmod 755 "$path"
@@ -519,7 +505,7 @@ install_operator_launcher() {
   step "Install the launcher of the installed release"
   set_state_runner
   operator_launcher="$work/openmapx"
-  print_launcher "$(current_cli_image)" "$operator_launcher"
+  print_launcher "${1:-$(current_cli_image)}" "$operator_launcher"
   launcher_argv=(${state_runner[@]+"${state_runner[@]}"} env OPENMAPX_ROOT_DIR="$root" "$operator_launcher")
 }
 
@@ -584,8 +570,8 @@ update_apply() {
   cli_image="$(current_cli_image)" || fail "the current configuration generation names no CLI image"
   outer="$(docker image inspect --format '{{.Id}}' "$cli_image")" ||
     fail "the image $cli_image the launcher runs is not on the host"
-  candidate="$(expected_image_id ops-agent "$release")" ||
-    fail "the operations-agent image of $release is not on the host"
+  candidate="$(expected_image_id cli "$release")" ||
+    fail "the CLI image of $release is not on the host"
   since="$(date +%s)"
   launcher_attempt "update-$name" "$name" "$outer $candidate" \
     update apply --release-id "$release" --digest "$digest" ${options[@]+"${options[@]}"}
@@ -593,7 +579,7 @@ update_apply() {
     fail "openmapx update apply to $release exited $launcher_status, not $code, the status of an apply that ends $expected: $(tail -5 "$work/update-$name.log" | tr '\n' ' ')"
   update_id="$(sed -nE "s/^.*Applying $release as update ([0-9a-f-]{36})$/\1/p" "$work/update-$name.log" | tail -1)"
   [[ -n "$update_id" ]] || fail "the apply to $release recorded no update"
-  assert_host_update_records "$name" "$update_id" "$release" "$digest" "$since" "$expected" "$backup"
+  assert_host_update_records "$name" "$update_id" "$release" "$digest" "$since" "$expected" "$backup" "$cli_image"
 }
 
 # Runs `openmapx <arguments>` through the installed launcher, as an operator
@@ -641,7 +627,7 @@ launcher_attempt() {
 }
 
 # The running launcher containers of this instance that run `openmapx
-# <words>` (any command without words): the CLI of an ops-agent image the
+# <words>` (any command without words): the CLI of a CLI image the
 # launcher started, with the launcher's interface variable, outside any
 # Compose project, with this instance as its working directory and in
 # OPENMAPX_ROOT_DIR, as the launcher resolves it. <images> is "any" or the
@@ -662,7 +648,7 @@ launcher_containers() {
   docker inspect $ids 2>/dev/null | LISTED="$ids" INSTANCE="$instance" IMAGES="$images" node -e '
     const { INSTANCE: instance, IMAGES: images } = process.env;
     const words = process.argv.slice(1);
-    const cli = ["--", "node", "/app/apps/ops-agent/dist/cli.mjs"];
+    const cli = ["--", "node", "/app/packages/cli/dist/cli.mjs"];
     const containers = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
     const listed = new Set(process.env.LISTED.split(/\s+/));
     if (!Array.isArray(containers) || containers.length !== listed.size ||
@@ -788,8 +774,8 @@ revert_after_migration() {
   cli_image="$(current_cli_image)" || fail "the current generation names no CLI image"
   outer="$(docker image inspect --format '{{.Id}}' "$cli_image")" ||
     fail "the launcher image $cli_image is unavailable"
-  candidate="$(expected_image_id ops-agent "$release")" ||
-    fail "the operations-agent image of $release is unavailable"
+  candidate="$(expected_image_id cli "$release")" ||
+    fail "the CLI image of $release is unavailable"
   launcher_attempt revert-after-migration revert-after-migration "$outer $candidate" update revert --yes
   ((launcher_status == 0)) || fail "openmapx update revert exited $launcher_status"
 }
@@ -799,7 +785,7 @@ release_oci_digest() { cat "$work/manifest-oci-$1"; }
 
 # Checks the records of an update applied from the host: the update names the
 # checked release by its manifest digest and by the registry digest its
-# manifest was pushed under, and the candidate's operations-agent image as its
+# manifest was pushed under, and the candidate's CLI image as its
 # helper; it has no API job and no maintenance; its first attempt was launched
 # by the host CLI in the candidate's launcher container this apply started and
 # followed (the candidate's image, naming the checked release, started since
@@ -808,20 +794,24 @@ release_oci_digest() { cat "$work/manifest-oci-$1"; }
 # apply that ended <expected> printed that end once with its terminal message,
 # and the control audit holds its start and that end, once each. A killed
 # apply printed no end and the audit holds only its start.
-#   assert_host_update_records <name> <update id> <release> <digest> <since> <expected> [backup]
+#   assert_host_update_records <name> <update id> <release> <digest> <since> <expected> [backup] [previous CLI]
 assert_host_update_records() {
   local name="$1" id="$2" release="$3" digest="$4" since="$5" expected="$6" backup="${7:-}" log
   local update attempt audit helpers
   log="$work/update-$name.log"
-  grep -qF "Running the update in release $release." "$log" ||
-    fail "the apply did not run itself again in the release $release"
+  # An old pin makes the replacement launcher start in the candidate directly.
+  local previous_cli="${8:-}"
+  if [[ "$previous_cli" != */ops-agent@sha256:* ]]; then
+    grep -qF "Running the update in release $release." "$log" ||
+      fail "the apply did not run itself again in the release $release"
+  fi
   update="$(state_cat "ops-agent/release-updates/$id/update.json")" ||
     fail "the update $id has no readable update record"
   attempt="$(state_cat "ops-agent/release-updates/$id/attempt-1.json")" ||
     fail "the update $id has no readable first attempt"
   audit="$(state_cat ops-agent/control-audit.jsonl)" || fail "the control audit cannot be read"
   UPDATE="$update" ATTEMPT="$attempt" AUDIT="$audit" ID="$id" RELEASE="$release" DIGEST="$digest" \
-    OCI="$(release_oci_digest "$release")" HELPER="$(expected_image_id ops-agent "$release")" \
+    PREVIOUS_CLI="$previous_cli" OCI="$(release_oci_digest "$release")" HELPER="$(expected_image_id cli "$release")" \
     BACKUP="$backup" EXPECTED="$expected" SINCE="$since" LOG="$log" \
     OBSERVED="$work/launchers-$name" node -e '
     const fs = require("node:fs");
@@ -837,7 +827,7 @@ assert_host_update_records() {
     if (!hex(env.OCI) || hex(update.to?.ociDigest) !== hex(env.OCI))
       problems.push(`its registry digest is ${update.to?.ociDigest}, not the pushed ${env.OCI}`);
     if (update.to?.helperImageId !== env.HELPER)
-      problems.push(`its helper image is ${update.to?.helperImageId}, not the candidate ops-agent ${env.HELPER}`);
+      problems.push(`its helper image is ${update.to?.helperImageId}, not the candidate CLI ${env.HELPER}`);
     if (update.apiJobId !== null) problems.push(`it names the API job ${update.apiJobId}`);
     if (update.maintenanceId !== null) problems.push(`it names the maintenance ${update.maintenanceId}`);
     if ((update.backupId !== null) !== (env.BACKUP === "backup"))
@@ -851,7 +841,7 @@ assert_host_update_records() {
       return { id, image, release, started: Number(started) };
     });
     const launcher = observed.find((entry) => entry.id === attempt.launcherContainerId);
-    if (!launcher || launcher.image !== env.HELPER || launcher.release !== `sha256:${hex(env.DIGEST)}` ||
+    if (!launcher || launcher.image !== env.HELPER || launcher.release !== (env.PREVIOUS_CLI.includes("/ops-agent@") ? "-" : `sha256:${hex(env.DIGEST)}`) ||
         !(launcher.started >= Number(env.SINCE)))
       problems.push(`its first attempt names the launcher container ${attempt.launcherContainerId}, not the candidate one this apply started: ${JSON.stringify(launcher ?? null)}`);
     const entries = env.AUDIT.split("\n").filter(Boolean).map((line) => JSON.parse(line));
@@ -900,105 +890,9 @@ recreate_order() {
     --format '{{index .Actor.Attributes "com.docker.compose.service"}}'
 }
 
-agent_journal_dir="$root/$infra/state/ops-agent"
-
-# Runs a Node script on the agent's journal directory, mounted at /journal, as
-# the journal's owner, on the image of the agent that runs now, or of the agent
-# container given as the second argument when it is stopped.
-with_agent_journal() {
-  local agent="${2:-}" image owner
-  [[ -n "$agent" ]] || agent="$(agent_container)"
-  [[ -n "$agent" ]] || fail "no operations agent runs"
-  image="$(docker inspect --format '{{.Image}}' "$agent")"
-  [[ -f "$agent_journal_dir/jobs.json" ]] || fail "the agent journal does not exist"
-  owner="$(stat -c %u:%g "$agent_journal_dir/jobs.json")"
-  docker run --rm --network none --user "$owner" --volume "$agent_journal_dir:/journal" \
-    --entrypoint node "$image" -e "$1"
-}
-
-# Adds two rows another release could have written: their identity is valid,
-# their operation is a shape the running release refuses. One finished, and one
-# was running when its agent stopped. The agent is stopped while they are
-# added and started again, so it starts on them.
-add_foreign_journal_rows() {
-  step "Add journal rows another release wrote"
-  local agent
-  agent="$(agent_container)"
-  [[ -n "$agent" ]] || fail "no operations agent runs"
-  docker stop --time 30 "$agent" >/dev/null || fail "could not stop the operations agent"
-  with_agent_journal '
-    const fs = require("node:fs");
-    const path = "/journal/jobs.json";
-    const file = JSON.parse(fs.readFileSync(path, "utf8"));
-    if (file.version !== 1) throw Error(`unexpected journal version ${file.version}`);
-    const at = new Date(Date.now() - 60_000).toISOString();
-    const row = (label, state, extra) => ({
-      executionVersion: 1,
-      requestVersion: 1,
-      admittedAt: Date.parse(at),
-      deadlineAt: Date.parse(at) + 3_600_000,
-      operationFingerprint: "e".repeat(64),
-      deploymentBudgetMs: 3_600_000,
-      role: "api",
-      operation: { kind: "service.pull", serviceId: "redis", pullPolicy: "always" },
-      operationId: `job1_updateSmokeForeign${label}`,
-      operationKey: `opk1_updateSmokeForeign${label}`,
-      fingerprint: "f".repeat(64),
-      resourceId: "redis",
-      state,
-      submittedAt: at,
-      updatedAt: at,
-      ...extra,
-    });
-    // The finished row is a configuration apply whose result no release reads;
-    // its settlement is in the form every release reads.
-    file.jobs.push(
-      row("Done", "succeeded", {
-        operation: { kind: "configurationMaintenance.apply", maintenanceId: "m", pullPolicy: "always" },
-        resourceId: "m",
-        result: { changed: true },
-        settlement: {
-          outcome: "not_committed",
-          summary: { reason: "failed", cleanupFailed: false },
-        },
-        terminalAt: at,
-      }),
-      row("Open", "running", {}),
-    );
-    fs.writeFileSync(`${path}.update-smoke`, JSON.stringify(file), { mode: 0o600 });
-    fs.renameSync(`${path}.update-smoke`, path);
-  ' "$agent" || fail "could not add the foreign journal rows"
-  docker start "$agent" >/dev/null || fail "could not start the operations agent again"
-  assert_stack_healthy
-  assert_foreign_journal_rows "release N"
-}
-
-# The rows add_foreign_journal_rows added are still in the journal: the
-# finished one as written, the other failed as needing recovery. The running
-# agent reported both at its start.
-assert_foreign_journal_rows() {
-  local when="$1" agent
-  with_agent_journal '
-    const file = JSON.parse(require("node:fs").readFileSync("/journal/jobs.json", "utf8"));
-    const find = (label) => file.jobs.find((job) => job.operationId === `job1_updateSmokeForeign${label}`);
-    const done = find("Done"), open = find("Open");
-    if (!done || done.state !== "succeeded" || done.operation.pullPolicy !== "always" ||
-        done.settlement?.outcome !== "not_committed")
-      throw Error(`the finished foreign row is not kept as written: ${JSON.stringify(done)}`);
-    if (!open || open.state !== "failed" || open.errorClass !== "recovery_required" || open.interrupted !== true)
-      throw Error(`the unfinished foreign row did not fail as needing recovery: ${JSON.stringify(open)}`);
-  ' || fail "the journal lost the foreign rows after $when"
-  agent="$(agent_container)"
-  # grep reads the whole log: an early exit (-q) would end docker logs with
-  # SIGPIPE, which pipefail turns into a failure once the log is long.
-  docker logs "$agent" 2>&1 | grep -F "Kept 2 job journal row(s) that another release recorded" >/dev/null ||
-    fail "the operations agent of $when did not report the foreign journal rows"
-}
-
 case_happy() {
   step "Case: self-update to N+1"
   install_release_one
-  add_foreign_journal_rows
   publish_release
   stop_api
   read -r release digest < <(check_update)
@@ -1007,9 +901,7 @@ case_happy() {
   update_apply happy "$release" "$digest" committed
   assert_stack_healthy
   assert_release_images "$release"
-  [[ "$(recreate_order "$since" | tail -1)" == ops-agent ]] ||
-    fail "the operations agent was not recreated last: $(recreate_order "$since" | tr '\n' ' ')"
-  assert_foreign_journal_rows "the update to $release"
+  assert_unprivileged_stack
 }
 
 case_unhealthy() {
@@ -1020,22 +912,13 @@ case_unhealthy() {
   EXTRA_api=$'ENTRYPOINT ["node", "-e", "setInterval(() => {}, 1e9)"]\nCMD []' publish_release
   stop_api
   read -r release digest < <(check_update)
-  local agent_before
-  agent_before="$(image_id_of ops-agent)"
   # Ten minutes cover the helper's wait for the API's health. The rollback
   # recreates the replaced services from the original generation, API N among
   # them, although it was stopped before the update.
   update_timeout_seconds=600 update_apply unhealthy "$release" "$digest" rolled_back
-  # The agent is the only release service recreated after the API.
-  [[ "$(image_id_of ops-agent)" == "$agent_before" ]] || fail "the agent was replaced"
   assert_last_update_outcome rolled_back
   assert_release_images update-smoke-r1
 
-  # Agent N starts again on the state the attempt left, as it would after a
-  # host restart, and the host CLI finds nothing held: no lease, no open
-  # update, no lock and no agent operation without an outcome.
-  step "Start agent N again and read the control status"
-  docker restart --time 30 "$(agent_container)" >/dev/null || fail "could not restart the operations agent"
   assert_stack_healthy
   local deadline=$((SECONDS + 120)) control
   until control="$(launcher_cli control status 2>&1)" &&
@@ -1049,7 +932,7 @@ case_unhealthy() {
 # Every release-pinned service in the default selection runs the release's image.
 assert_release_images() {
   local release="$1" name
-  for name in api data-manager ops-agent web; do
+  for name in api data-manager web; do
     [[ "$(image_id_of "$name")" == "$(expected_image_id "$name" "$release")" ]] ||
       fail "$name does not run $release"
   done
@@ -1128,7 +1011,7 @@ apply_soak_state() {
 # no longer than update_timeout_seconds, and fails when the apply ends
 # first. Only the launcher container the update's first attempt names is
 # killed, and only once it is proven to be this run's: a running launcher
-# container of this instance, on the candidate's operations-agent image and
+# container of this instance, on the candidate's CLI image and
 # naming the checked release, running `openmapx update apply` of that release,
 # started since <since> and followed by this apply. It removes itself. Sets
 # killed_update_id.
@@ -1139,8 +1022,8 @@ kill_apply_while_soaking() {
   local deadline=$((SECONDS + update_timeout_seconds)) id="" state="waiting for the update" status
   local candidate container line image named started
   step "Kill the apply of $release while it soaks"
-  candidate="$(expected_image_id ops-agent "$release")" ||
-    fail "the operations-agent image of $release is not on the host"
+  candidate="$(expected_image_id cli "$release")" ||
+    fail "the CLI image of $release is not on the host"
   while true; do
     [[ -n "$id" ]] ||
       id="$(sed -nE "s/^.*Applying $release as update ([0-9a-f-]{36})$/\1/p" "$log" 2>/dev/null | tail -1)"
@@ -1228,8 +1111,8 @@ finish_killed_apply() {
   cli_image="$(current_cli_image)" || fail "the current configuration generation names no CLI image"
   outer="$(docker image inspect --format '{{.Id}}' "$cli_image")" ||
     fail "the image $cli_image the launcher runs is not on the host"
-  candidate="$(expected_image_id ops-agent "$release")" ||
-    fail "the operations-agent image of $release is not on the host"
+  candidate="$(expected_image_id cli "$release")" ||
+    fail "the CLI image of $release is not on the host"
   first="$(state_cat "ops-agent/release-updates/$id/attempt-1.json")" ||
     fail "the update $id has no readable first attempt"
   launcher_attempt "finish-$name" "finish-$name" "$outer $candidate" update finish
@@ -1408,7 +1291,7 @@ case_unhealthy_after_migration() {
   assert_attention backup-restored
 }
 
-# The next release's agent and helper carry a changed definition of a
+# The next release's CLI and helper carry a changed definition of a
 # release-pinned service (web gains a variable) and a new image pin for an
 # engine (well-known). The update applies both in its window, and nothing is
 # drifted afterwards.
@@ -1448,7 +1331,7 @@ case_definition_change() {
   assert_launcher_update_status committed
 }
 
-# Prints the launcher from the ops-agent image the current generation names for
+# Prints the launcher from the CLI image the current generation names for
 # the CLI, now the updated release's, as an operator installs a new release's
 # launcher, and runs `openmapx update status` through it: the CLI then runs in
 # that image, not from the checkout. The newest update must have ended with the
@@ -1527,17 +1410,17 @@ case_postgres_major() {
   done
 }
 
-# Installs N from the published stable release and updates it to this
-# checkout's build through the stable release's launcher, so the first real
-# upgrade is rehearsed every night once a stable release exists. The API keeps
-# running, as on an instance updated in the ordinary way.
+# Install the published baseline through its own launcher. For a release
+# that includes the operations service, switch launchers before updating.
 case_real_previous_release() {
   step "Case: update from the published stable release"
-  local stable="ghcr.io/openmapx/release-manifest:stable" container manifest_dir sequence inspect_error
+  local tag="${UPDATE_SMOKE_BASELINE:-stable}"
+  [[ "$tag" == stable || "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]] || fail "invalid baseline release tag"
+  local stable="ghcr.io/openmapx/release-manifest:$tag" container manifest_dir sequence inspect_error
   # Only a manifest the registry does not know is skipped; a rate limit, an
   # authentication or a network error fails the case.
   if ! inspect_error="$(docker manifest inspect "$stable" 2>&1 >/dev/null)"; then
-    if [[ "${UPDATE_SMOKE_PRELAUNCH:-}" == 1 &&
+    if [[ -z "${UPDATE_SMOKE_BASELINE:-}" && "${UPDATE_SMOKE_PRELAUNCH:-}" == 1 &&
       ( "$inspect_error" == "no such manifest: $stable" || "$inspect_error" == "manifest unknown" ) ]]; then
       echo "::notice title=update-smoke::Skipped the published-release case: $stable does not resolve yet"
       return 0
@@ -1564,11 +1447,25 @@ case_real_previous_release() {
   # Older stable releases require a transit selection even for a basic map.
   set_env TRANSITOUS_COUNTRIES de
   set_env TRANSITOUS_SYNC_CRON disabled
-  set_env OPENMAPX_RELEASE stable
+  set_env OPENMAPX_RELEASE "$tag"
   set_env OPENMAPX_RELEASE_MANIFEST_REPOSITORY ghcr.io/openmapx/release-manifest
   disable_background_maintenance
-  logged release-stable openmapx compose release || fail "compose release of $stable failed"
+  local baseline candidate
+  baseline="$(node -p 'const { images } = require(process.argv[1]); images.cli ?? images["ops-agent"]' "$manifest_dir/release-manifest.json")"
+  [[ "$baseline" =~ ^ghcr.io/openmapx/(ops-agent|cli)@sha256:[0-9a-f]{64}$ ]] || fail "invalid baseline launcher image"
+  docker pull --quiet "$baseline" >/dev/null || fail "cannot pull the baseline launcher"
+  if [[ "$baseline" == */ops-agent@* ]]; then
+    # The published service's Compose file still needs its socket group.
+    local gid
+    gid="$(stat -c %g /var/run/docker.sock)" || fail "cannot read baseline Docker group"
+    set_env DOCKER_GID "$gid"
+  fi
+  install_operator_launcher "$baseline"
+  logged release-stable launcher_cli compose release || fail "compose release of $stable failed"
   start_pinned_release -stable
+  if [[ "$baseline" == */ops-agent@* ]]; then
+    [[ -n "$(service_containers ops-agent)" ]] || fail "baseline did not start its agent"
+  fi
   create_admin_session
 
   # This checkout's build, newer than the stable release, on the main channel
@@ -1579,8 +1476,14 @@ case_real_previous_release() {
   release_sequence_base="$sequence"
   publish_release
   release_sequence_base=1000
+  if [[ "$baseline" == */ops-agent@* ]]; then
+    # The old launcher cannot select images.cli. Install the new release asset first.
+    candidate="$(node -p 'require(process.argv[1]).images.cli' "$work/manifest-update-smoke-r1/release-manifest.json")"
+    install_operator_launcher "$candidate"
+  fi
   read -r release digest < <(check_update)
   update_apply real-previous "$release" "$digest" committed
+  assert_unprivileged_stack
   assert_stack_healthy
   assert_release_images "$release"
   assert_last_update_outcome committed
@@ -1591,17 +1494,13 @@ case_real_previous_release() {
 # requirement changes, with the old containers deliberately left running.
 retire_extension_services() {
   step "Make the extension one the next release cannot run"
-  local agent
-  agent="$(agent_container)"
-  [[ -n "$agent" ]] || fail "no operations agent runs"
-  docker stop --time 30 "$agent" >/dev/null || fail "could not stop the operations agent"
-  with_agent_journal '
+  ${state_runner[@]+"${state_runner[@]}"} node -e '
     const fs = require("node:fs");
     const path = require("node:path");
     const { createHash } = require("node:crypto");
     const extension = "'"$extension_id"'";
-    const store = "/journal/community";
-    const parentFile = path.join("/journal/extensions", extension + ".json");
+    const store = "infra/docker/state/ops-agent/community";
+    const parentFile = path.join("infra/docker/state/ops-agent/extensions", extension + ".json");
     const parent = JSON.parse(fs.readFileSync(parentFile,"utf8"));
     if(parent.pending) throw Error("extension change pending");
     let rewritten = 0;
@@ -1630,8 +1529,7 @@ retire_extension_services() {
     }
     fs.writeFileSync(parentFile, JSON.stringify(parent));
     if (rewritten === 0) throw Error(`no recorded service manifest of ${extension}`);
-  ' "$agent" || fail "could not rewrite the recorded manifests of $extension_id"
-  docker start "$agent" >/dev/null || fail "could not start the operations agent again"
+  ' || fail "could not rewrite the recorded manifests of $extension_id"
   assert_stack_healthy
 }
 
@@ -1730,8 +1628,7 @@ case_upgrade_with_incompatible_extension() {
   grep -qF "cannot check your installed extensions in advance" "$work/update-incompatible.log" ||
     fail "the apply did not say that it could not check the installed extensions"
   assert_stack_healthy
-  [[ "$(image_id_of ops-agent)" == "$(expected_image_id ops-agent "$release")" ]] ||
-    fail "the operations agent does not run $release"
+  assert_release_images "$release"
   step "Check the hold before the operator disables the extension"
   # If the replacement API starts during an open update, it defers the
   # compatibility warning until its next reconciliation five minutes later.
@@ -1822,8 +1719,6 @@ dump_diagnostics() {
     name="$(docker inspect --format '{{.Name}}' "$container" 2>/dev/null | tr -d /)"
     docker logs --tail 400 "$container" >"$diagnostics_dir/logs-${name:-$container}.txt" 2>&1 || true
   done < <(
-    docker ps --all --quiet --filter "label=com.docker.compose.project=$project" \
-      --filter "label=com.docker.compose.service=ops-agent"
     docker ps --all --quiet --filter "label=com.docker.compose.project=$project" \
       --filter "label=com.docker.compose.service=api"
     docker ps --all --quiet --filter "label=com.docker.compose.project=$project" \

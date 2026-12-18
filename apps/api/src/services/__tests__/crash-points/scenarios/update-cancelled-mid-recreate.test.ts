@@ -34,11 +34,10 @@ crashScenario({
       .map((call) => call.args.at(-1));
     // Forward, then back.
     expect(recreated.filter((service) => service === "api")).toHaveLength(2);
-    expect(recreated).not.toContain("ops-agent");
+    expect(recreated).not.toContain("cli");
     const images = host.runningImages();
     expect(images.api).toBe(host.releaseImageId("current", "api"));
     expect(images["data-manager"]).toBe(host.releaseImageId("current", "data-manager"));
-    expect(images["ops-agent"]).toBe(host.releaseImageId("current", "ops-agent"));
     // A rolled-back update is closed: its lease is released and data jobs are admitted.
     expect(host.hostReleaseLeases()).toEqual([]);
     await host.waitUntil(

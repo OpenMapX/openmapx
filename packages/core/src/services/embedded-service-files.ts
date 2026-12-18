@@ -15,7 +15,7 @@ export interface EmbeddedServiceFiles {
  * The release's built-in service files embedded in this process's runtime
  * bundle, or `null` when it runs from source, where they are the checkout's.
  *
- * The ops-agent's runtime bundle replaces this module with
+ * The CLI's runtime bundle replaces this module with
  * `embedded-service-files.bundle.ts`, which `pnpm generate:service-files`
  * writes from the manifests (scripts/build-runtime-bundles.mjs).
  */

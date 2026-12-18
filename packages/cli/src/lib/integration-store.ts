@@ -22,7 +22,7 @@ import {
   extractIntegrationArchive,
   validateStagedIntegration,
 } from "@openmapx/integration-framework/installer";
-import { boundedProblems, OpsAgentBusyError, retireChild, syncDirectory } from "./extension-store";
+import { boundedProblems, ExtensionBusyError, retireChild, syncDirectory } from "./extension-store";
 
 /**
  * The host's installed integrations.
@@ -461,7 +461,7 @@ export class IntegrationStore {
       const extensionId = operation.extensionId ?? null;
       const target = this.target(integrationId);
       const record = this.readRecord(integrationId);
-      if (record?.pending) throw new OpsAgentBusyError();
+      if (record?.pending) throw new ExtensionBusyError();
       this.assertOwner(integrationId, record, extensionId);
       const staged = await this.stage(source, signal);
       signal.throwIfAborted();
@@ -581,7 +581,7 @@ export class IntegrationStore {
       const extensionId = operation.extensionId ?? null;
       const target = this.target(integrationId);
       const record = this.readRecord(integrationId);
-      if (record?.pending) throw new OpsAgentBusyError();
+      if (record?.pending) throw new ExtensionBusyError();
       this.assertOwner(integrationId, record, extensionId);
       const existed = existsSync(target) || record !== null;
       retireChild(target, retiredTransaction);

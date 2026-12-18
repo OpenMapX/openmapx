@@ -5,6 +5,6 @@ import { services as coreServices } from "@openmapx/core/server";
  * carries its release's manifests and must not take code, build contexts or
  * provenance from the host checkout, which is not the release it runs.
  */
-export function runsFromAgentBundle(): boolean {
+export function runsFromCliBundle(): boolean {
   return coreServices.embeddedBuiltInServiceManifests() !== null;
 }

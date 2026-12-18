@@ -74,7 +74,6 @@ describe.skipIf(
     root = await mkdtemp(join(tmpdir(), "task022-fix1-"));
     const tokenFile = join(root, "api-token");
     await writeFile(tokenFile, Buffer.alloc(32, 7).toString("base64url"), { mode: 0o600 });
-    vi.stubEnv("OPS_AGENT_TOKEN_FILE", tokenFile);
   });
   afterEach(async () => {
     vi.restoreAllMocks();

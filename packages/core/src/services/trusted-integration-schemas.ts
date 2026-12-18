@@ -54,7 +54,7 @@ export function assertTrustedIntegrationDirectory(directory: string, id: string)
 export interface LoadTrustedIntegrationSchemasOptions {
   /**
    * The built-in integration manifests. Defaults to the release's copies in
-   * the ops-agent bundle, or to the checkout's `integrations/` from source.
+   * the CLI bundle, or to the checkout's `integrations/` from source.
    */
   builtIns?: BuiltInManifestSource;
   /** Owner of the agent's records. Defaults to the effective uid. */

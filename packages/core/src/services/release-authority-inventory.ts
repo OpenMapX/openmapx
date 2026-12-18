@@ -26,7 +26,6 @@ export const RELEASE_BUILT_IN_SERVICE_IDS = Object.freeze([
   "motis-feed-proxy",
   "motis-staging",
   "nominatim",
-  "ops-agent",
   "osrm",
   "otp",
   "overpass",
@@ -68,7 +67,7 @@ export interface BuiltInServiceReadOptions {
 
 /**
  * The built-in manifests this process runs: the release's own copies in the
- * ops-agent's runtime bundle, otherwise the checkout's (source, tests and the
+ * CLI's runtime bundle, otherwise the checkout's (source, tests and the
  * host CLI, where the running code comes from that same checkout).
  */
 export function builtInServiceManifestSource(rootDir: string): BuiltInServiceManifestSource {

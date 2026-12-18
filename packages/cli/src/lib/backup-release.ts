@@ -10,9 +10,7 @@ export function readAppliedRelease(rootDir?: string): services.GenerationRelease
   return revisionId ? services.readGenerationRelease(infraDir, revisionId) : null;
 }
 
-/** The API migration journal this CLI was built with. The runtime bundle
- * carries it as an asset, so the operations agent, which has no checkout of the
- * API source, knows it too. */
+/** The CLI image embeds the migration journal for installations without a checkout. */
 const BUILT_MIGRATION_JOURNAL = new URL(
   "../../../../apps/api/src/db/migrations/meta/_journal.json",
   import.meta.url,
@@ -31,8 +29,7 @@ function parseMigrationJournal(raw: string): services.ReleaseDatabaseMigrationHe
 
 /**
  * The API migration journal of the code this installation runs when it pins
- * no release: the checkout's, or, where there is no checkout of the API source
- * (the operations agent), the one this CLI was built with from the same tree.
+ * no release: the checkout's, or, where there is no checkout of the API source, the one this CLI was built with from the same tree.
  */
 function readMigrationJournal(rootDir?: string): services.ReleaseDatabaseMigrationHead[] {
   try {

@@ -40,5 +40,5 @@ export type PostApiDataManagerTransitRestartMotis503 =
     }
   | {
       error: string;
-      code: "OPS_AGENT_UNAVAILABLE";
+      code: "DATA_RECEIVER_UNAVAILABLE";
     };

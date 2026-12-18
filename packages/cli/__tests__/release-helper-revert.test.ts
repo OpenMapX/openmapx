@@ -378,14 +378,12 @@ it("runs the six steps in order with the restore leaving clients stopped, under 
   expect(docker.recreatedFrom(open.G0)).toEqual([
     "postgis",
     "martin",
-    "ops-agent",
     "api",
     "web",
     "transitous-runner",
     "data-manager",
   ]);
-  expect(docker.recreatedFrom(open.G0).slice(-5)).toEqual([
-    "ops-agent",
+  expect(docker.recreatedFrom(open.G0).slice(-4)).toEqual([
     "api",
     "web",
     "transitous-runner",

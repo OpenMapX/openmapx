@@ -311,12 +311,12 @@ describe("Docker release trust gate", () => {
     try {
       const bin = join(temp, "bin");
       mkdirSync(bin);
-      for (const app of ["api", "web", "data-manager", "ops-agent", "transitous-runner"]) {
+      for (const app of ["api", "web", "data-manager", "cli", "transitous-runner"]) {
         const digestDir = join(temp, "digests", `docker-digest-${app}-1`);
         mkdirSync(digestDir, { recursive: true });
         writeFileSync(join(digestDir, "a".repeat(64)), "");
       }
-      const apps = ["api", "web", "data-manager", "ops-agent", "transitous-runner"];
+      const apps = ["api", "web", "data-manager", "cli", "transitous-runner"];
       const buildMetadata = {
         version: 1,
         images: Object.fromEntries(
@@ -415,7 +415,7 @@ describe("Docker release trust gate", () => {
           api: `example.invalid/openmapx/api@sha256:${"a".repeat(64)}`,
           web: `example.invalid/openmapx/web@sha256:${"a".repeat(64)}`,
           "data-manager": `example.invalid/openmapx/data-manager@sha256:${"a".repeat(64)}`,
-          "ops-agent": `example.invalid/openmapx/ops-agent@sha256:${"a".repeat(64)}`,
+          cli: `example.invalid/openmapx/cli@sha256:${"a".repeat(64)}`,
           "transitous-runner": `example.invalid/openmapx/transitous-runner@sha256:${"a".repeat(64)}`,
         },
       });
@@ -476,7 +476,7 @@ describe("Docker release trust gate", () => {
     // Bundled images install only the packages their bundles load, which
     // leaves out the mobile toolchain's image-size with everything else.
     for (const dockerfile of [
-      "apps/ops-agent/Dockerfile",
+      "packages/cli/Dockerfile",
       "apps/transitous-runner/Dockerfile",
       "services/data-manager/Dockerfile",
     ]) {
@@ -494,9 +494,9 @@ describe("Docker release trust gate", () => {
 
   it("builds and promotes only the five application images without privacy evidence", () => {
     const matrixApps = [...release.matchAll(/^ {10}- app: (\S+)$/gm)].map((match) => match[1]);
-    expect(matrixApps).toEqual(["api", "web", "data-manager", "ops-agent", "transitous-runner"]);
+    expect(matrixApps).toEqual(["api", "web", "data-manager", "cli", "transitous-runner"]);
     expect(release).not.toMatch(/validate-privacy|privacyReleaseValidation/);
-    expect(release).toContain("for app in api web data-manager ops-agent transitous-runner; do");
+    expect(release).toContain("for app in api web data-manager cli transitous-runner; do");
     expect(release).toContain(
       "RELEASE_ID: $" + "{{ github.sha }}-$" + "{{ github.run_id }}-$" + "{{ github.run_attempt }}",
     );
@@ -531,7 +531,7 @@ describe("Docker release trust gate", () => {
       try {
         const bin = join(temp, "bin");
         mkdirSync(bin);
-        const apps = ["api", "web", "data-manager", "ops-agent", "transitous-runner"];
+        const apps = ["api", "web", "data-manager", "cli", "transitous-runner"];
         for (const app of apps) {
           const digestDir = join(temp, "digests", `docker-digest-${app}-1`);
           mkdirSync(digestDir, { recursive: true });
@@ -663,9 +663,9 @@ describe("Docker release trust gate", () => {
   });
 });
 
-describe("the operations agent image labels", () => {
-  it("labels the agent image with the release-helper interface versions", () => {
-    const dockerfile = read("apps/ops-agent/Dockerfile");
+describe("the CLI image labels", () => {
+  it("labels the CLI image with the release-helper interface versions", () => {
+    const dockerfile = read("packages/cli/Dockerfile");
     const runner = dockerfile.slice(dockerfile.lastIndexOf("\nFROM "));
     expect(runner).toContain(" AS runner\n");
     expect(runner).toContain('LABEL openmapx.release-helper.versions="1"\n');
@@ -676,12 +676,12 @@ describe("the operations agent image labels", () => {
     const { RELEASE_HELPER_ENTRY } = await import(
       "../packages/core/src/ops/release-helper-records"
     );
-    const agent = RUNTIME_BUNDLES["ops-agent"];
+    const cli = RUNTIME_BUNDLES.cli;
     expect(RELEASE_HELPER_ENTRY).toBe("dist/release-helper.mjs");
-    expect(agent.outdir).toBe("apps/ops-agent/dist");
-    expect(agent.entries["release-helper"]).toBe("packages/cli/src/release-helper/main.ts");
-    expect(read("apps/ops-agent/Dockerfile")).toContain(
-      "COPY --chown=node:node --from=bundle /app/apps/ops-agent/dist ./apps/ops-agent/dist\n",
+    expect(cli.outdir).toBe("packages/cli/dist");
+    expect(cli.entries["release-helper"]).toBe("packages/cli/src/release-helper/main.ts");
+    expect(read("packages/cli/Dockerfile")).toContain(
+      "COPY --chown=node:node --from=bundle /app/packages/cli/dist ./packages/cli/dist\n",
     );
   });
 
@@ -691,7 +691,7 @@ describe("the operations agent image labels", () => {
     expect(dockerIgnoreExcludes("infra/docker/.env.example", rules)).toBe(false);
     for (const path of ["infra/docker/.env", "infra/docker/.env.local", "apps/api/.env"])
       expect(dockerIgnoreExcludes(path, rules)).toBe(true);
-    const dockerfile = read("apps/ops-agent/Dockerfile");
+    const dockerfile = read("packages/cli/Dockerfile");
     const bundle = dockerfile.slice(
       dockerfile.indexOf(" AS bundle\n"),
       dockerfile.indexOf(" AS runtime-packages\n"),

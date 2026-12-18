@@ -30,6 +30,5 @@ crashScenario({
     const applied = await host.applyUpdate();
     expect(applied.code, `${applied.stdout}\n${applied.stderr}`).toBe(0);
     expect(applied.outcome).toBe("committed");
-    expect(host.runningImages()["ops-agent"]).toBe(host.releaseImageId("next", "ops-agent"));
   },
 });

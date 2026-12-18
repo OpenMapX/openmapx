@@ -167,7 +167,6 @@ const audit = () =>
 function deps(overrides: Partial<HostConvergeDeps> = {}): Partial<HostConvergeDeps> {
   let reads = 0;
   return {
-    inAgent: () => false,
     serviceIds: async () => REGISTERED,
     inventory: async () => containers,
     drift: async (_infraDir, revision, read) => {
@@ -378,15 +377,6 @@ describe("system converge on the host", () => {
     expect(store().list()).toEqual([]);
     expect(errors).toEqual([
       `The image ${imageOf("web")} of web, which the applied configuration names, is not on this host, so nothing was recreated. Pull it with docker pull ${imageOf("web")}, then run openmapx system converge again.`,
-    ]);
-  });
-
-  it("refuses inside the operations agent", async () => {
-    typicalInstance();
-    expect(await converge({ inAgent: () => true })).toBe(1);
-    expect(recreated).toEqual([]);
-    expect(errors).toEqual([
-      "openmapx system converge runs on the host only, never in the operations agent.",
     ]);
   });
 

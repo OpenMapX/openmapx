@@ -61,14 +61,12 @@ const {
 const MANIFEST_DIGEST = "a".repeat(64);
 const OCI_DIGEST = "d".repeat(64);
 const CONTAINER_ID = "f".repeat(64);
-const SOCKET_GID = 4242;
 const ARGV = ["backup", "restore-instance", "b1"];
 const KIT_ENV = [
   "DOMAIN=backup.example.test",
   "POSTGRES_PASSWORD=kit-database-password-0123456789",
   "UID=1",
   "GID=1",
-  "DOCKER_GID=1",
   "OPENMAPX_HOST_DIR=/srv/old-host",
   "RETENTION_BACKUP_DAYS=90",
   "",
@@ -281,7 +279,6 @@ function deps(overrides: Partial<RestoreInstanceDeps> = {}): Partial<RestoreInst
     },
     ownContainerId: async () => CONTAINER_ID,
     euid: () => statSync(join(root, "instance")).uid,
-    dockerSocketGroup: () => SOCKET_GID,
     loadEnv,
     print: (line) => lines.push(line),
     error: (line) => lines.push(line),
@@ -817,15 +814,9 @@ describe("the release switch", () => {
 describe("step 1", () => {
   it("records the backup, its manifest digest and the release, and creates the progress file once", async () => {
     await addBackup("b1");
-    // Stops in step 2, so the file is as step 1 created it.
-    await run(
-      {},
-      {
-        dockerSocketGroup: () => {
-          throw new Error("ENOENT");
-        },
-      },
-    );
+    // A conflicting file stops step 2 before it changes the host.
+    writeFileSync(join(infra, ".env"), "existing=value\n", { mode: 0o600 });
+    await run({});
     const manifest = readFileSync(join(infra, "backups", "b1", "manifest.json"));
     expect(state()).toMatchObject({
       version: 1,
@@ -1489,10 +1480,9 @@ describe("step 2", () => {
       DOMAIN: "backup.example.test",
       UID: String(owner.uid),
       GID: String(owner.gid),
-      DOCKER_GID: String(SOCKET_GID),
       OPENMAPX_HOST_DIR: join(root, "instance"),
     });
-    for (const key of ["UID", "GID", "DOCKER_GID", "OPENMAPX_HOST_DIR"]) {
+    for (const key of ["UID", "GID", "OPENMAPX_HOST_DIR"]) {
       expect(printed()).toContain(`Rewrote ${key} in infra/docker/.env`);
     }
     expect(printed()).not.toContain("kit-database-password");
@@ -1609,25 +1599,6 @@ describe("step 2", () => {
     expect(printed()).not.toContain("kit-secret-value");
     expectUnfenced();
     expect(existsSync(join(infra, RESTORE_INSTANCE_CONFIGURATION_FILE))).toBe(false);
-  });
-
-  it("refuses when the Docker socket's group cannot be read, before writing", async () => {
-    await addBackup("b1");
-    await expect(
-      run(
-        {},
-        {
-          dockerSocketGroup: () => {
-            throw new Error("ENOENT");
-          },
-        },
-      ),
-    ).resolves.toBe(1);
-    expect(printed()).toContain(
-      "The group of the Docker socket /var/run/docker.sock cannot be read (ENOENT), so DOCKER_GID cannot be set",
-    );
-    expect(stepsDone()).toEqual(["1"]);
-    expectNoKitFiles();
   });
 
   it("removes temporary copies an interrupted write left, and nothing else", async () => {
@@ -2642,7 +2613,7 @@ describe("reexecuteInBackupRelease", () => {
       api: `${prefix}/api@${sha("a")}`,
       web: `${prefix}/web@${sha("b")}`,
       "data-manager": `${prefix}/data-manager@${sha("c")}`,
-      "ops-agent": `${prefix}/ops-agent@${sha("d")}`,
+      cli: `${prefix}/cli@${sha("d")}`,
       "transitous-runner": `${prefix}/transitous-runner@${sha("e")}`,
     },
     ...releaseProvenance(),
@@ -2687,9 +2658,9 @@ describe("reexecuteInBackupRelease", () => {
       "pull",
       `registry.example.org/fork/release-manifest@${sha("1")}`,
     ]);
-    expect(pull).toHaveBeenCalledWith(`registry.example.org/fork/ops-agent@${sha("d")}`);
+    expect(pull).toHaveBeenCalledWith(`registry.example.org/fork/cli@${sha("d")}`);
     expect(runImage).toHaveBeenCalledWith({
-      image: `registry.example.org/fork/ops-agent@${sha("d")}`,
+      image: `registry.example.org/fork/cli@${sha("d")}`,
       release: canonical(manifest, "registry.example.org/fork"),
       argv: ARGV,
     });

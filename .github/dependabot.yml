@@ -159,7 +159,7 @@ updates:
     directories:
       - "/infra/docker"
       - "/apps/api"
-      - "/apps/ops-agent"
+      - "/packages/cli"
       - "/apps/transitous-runner"
       - "/apps/web"
       - "/docs"

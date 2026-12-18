@@ -12,8 +12,8 @@ import postgres from "postgres";
 import { expect, it } from "vitest";
 import { handleDataOperationJob } from "../../../../../apps/api/src/services/admin-job-handlers";
 import { dataManagerOptions } from "../../../../../apps/api/src/services/data-manager-options";
-import { ownedServiceHost } from "../../../../../apps/ops-agent/src/__fixtures__/owned-service-host";
 import { heldTargets } from "../../../../../packages/core/src/build-artifacts/__fixtures__/held-targets";
+import { ownedServiceHost } from "../../../../../packages/core/src/build-artifacts/__fixtures__/owned-service-host";
 import { dataJobsSince } from "../../../__tests__/helpers/job-rows";
 import { registerApi } from "../../api";
 import { registerAuth } from "../../auth";
@@ -134,7 +134,6 @@ it.skipIf(
     });
     registerAuth(app, {
       api: `${agentToken}-api`,
-      "ops-agent": agentToken,
       "host-cli": `${agentToken}-cli`,
     });
     registerApi(app, {

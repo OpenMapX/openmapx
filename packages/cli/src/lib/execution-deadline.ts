@@ -1,7 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { DataManagerTransport } from "@openmapx/core/data-manager-sdk";
-import { executionRefSchema, opsExecutionBudget } from "@openmapx/core/ops";
-import { withCliControlContext } from "./control-context";
+import { opsExecutionBudget } from "@openmapx/core/ops";
 
 // Restriction only. These values authenticate no principal, parent, role or lease.
 const deadlines = new AsyncLocalStorage<{ deadlineAt: number; signal: AbortSignal }>();
@@ -55,24 +54,15 @@ export async function withCliExecutionDeadline<T>(
   args: readonly string[],
   run: () => Promise<T>,
 ): Promise<T> {
-  const encoded = process.env.OPENMAPX_CONTROL_EXECUTION;
   const inherited = process.env.OPENMAPX_CLI_DEADLINE_AT;
-  if (process.env.OPENMAPX_CONTROL_CHILD && encoded === undefined)
-    throw Error("Missing bounded fixed CLI execution");
-
-  if (encoded === undefined && inherited === undefined) return run();
-  if (encoded !== undefined && Buffer.byteLength(encoded) > 2048)
-    throw Error("Invalid execution deadline");
-  const requested =
-    encoded === undefined ? Infinity : executionRefSchema.parse(JSON.parse(encoded)).deadlineAt;
+  if (inherited === undefined) return run();
   if (
     inherited !== undefined &&
     (!/^\d{1,16}$/.test(inherited) || !Number.isSafeInteger(Number(inherited)))
   )
     throw Error("Invalid execution deadline");
   const deadlineAt = Math.min(
-    requested,
-    inherited === undefined ? Infinity : Number(inherited),
+    Number(inherited),
     Date.now() + localBudget(args),
     deadlines.getStore()?.deadlineAt ?? Infinity,
   );
@@ -84,9 +74,7 @@ export async function withCliExecutionDeadline<T>(
   );
   timer.unref();
   try {
-    return await deadlines.run({ deadlineAt, signal: controller.signal }, () =>
-      withCliControlContext(args, run),
-    );
+    return await deadlines.run({ deadlineAt, signal: controller.signal }, run);
   } finally {
     clearTimeout(timer);
   }

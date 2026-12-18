@@ -27,7 +27,7 @@ Built-ins use `quality: "built-in"`. Community services use `quality: "community
 
 ## `container`
 
-Set `image` to the lowercase repository name and `tag` to the image tag. Pin `digest` to the OCI manifest digest (`sha256:` followed by 64 lowercase hex characters). A digest is mandatory for installed community services. The host pulls their images without registry credentials, so they must be publicly accessible. Compose uses `pull_policy: never` after the CLI or agent fetches the images.
+Set `image` to the lowercase repository name and `tag` to the image tag. Pin `digest` to the OCI manifest digest (`sha256:` followed by 64 lowercase hex characters). A digest is mandatory for installed community services. The host pulls their images without registry credentials, so they must be publicly accessible. Compose uses `pull_policy: never` after the CLI fetches the images.
 
 - Set `command`, `entrypoint`, `workingDir`, `user` and `environment` only where the image needs overrides. Community values preserve literal dollar signs. Never rely on deployment environment interpolation there.
 - Use `dependsOn` for startup conditions (`service_started` or `service_healthy`). Set `stopGracePeriod` long enough for a clean shutdown.
@@ -134,7 +134,7 @@ The validator rejects duplicate IDs and self-reference. Service selection expand
 
 Use persistent named `volumes` for service state. A community volume must use `openmapx-<serviceId>-<suffix>`. Use `consumes` to request a prepared data type and target path. The producer's `produces` maps the type to a relative `sourceDir`. Mark missing inputs `required` if startup cannot proceed safely. Community consumers get read-only mounts. A fixed `filename` requires exactly one input file.
 
-Only built-ins may use `bindMounts`. Relative sources resolve from the service directory. Keep them within their approved roots. Use `@service:<slug>:<relative-path>` or `@infra:<relative-path>` for reviewed shared files. Keep the Docker socket confined to the operations agent. External services use explicit host path grants.
+Only built-ins may use `bindMounts`. Relative sources resolve from the service directory. Keep them within their approved roots. Use `@service:<slug>:<relative-path>` or `@infra:<relative-path>` for reviewed shared files. Never mount the Docker socket. External services use explicit host path grants.
 
 ## `exposure`
 
@@ -164,6 +164,6 @@ A deployment generation stores service settings, service secrets and platform se
 
 The API owns the choice of which enabled service an integration uses. Changing a binding does not render a deployment or start a service. A [configuration transfer](../administration/integrations-administration.md#portable-configuration-and-protected-credentials) excludes service settings and secrets. The API validates the proposed integration values at preview and again when applying the transfer. It saves the selected rows, consumes the encrypted preview and records the audit event in one transaction. If an integration fails to load, its changes remain saved and the transfer reports that step as pending.
 
-Both CLI rendering and operations-agent apply use the same writer. Read the current revision before preparing a complete snapshot and submit it as `expectedCurrentRevisionId`. A stale revision must conflict. A committed pointer can coexist with failed follow-up or cleanup. After a lost reply, reconcile the original operation before deciding whether to retry. See [operation recovery](./build-artifacts-control.md).
+Use the configuration writer for host changes. Read the current revision before preparing a complete snapshot and submit it as `expectedCurrentRevisionId`. A stale revision must conflict. A committed pointer can coexist with failed follow-up or cleanup. After a lost reply, reconcile the original operation before deciding whether to retry. See [operation recovery](./build-artifacts-control.md).
 
 Run `pnpm check-service-files`, `pnpm check-ops-authority` and the relevant renderer and validator tests. Check actual connectivity, resource limits, health, persistence and uninstall behavior on a disposable instance.

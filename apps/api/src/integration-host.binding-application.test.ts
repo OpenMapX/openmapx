@@ -58,7 +58,7 @@ let root: string, app: ReturnType<typeof Fastify>;
 beforeEach(async () => {
   state.selected = "engine-a";
   state.failBindings = false;
-  vi.stubEnv("OPS_AGENT_URL", "");
+  vi.stubEnv("OPENMAPX_APPLIED_SERVICES", undefined);
   vi.stubEnv(services.APPLIED_SERVICES_ENV, "engine-a,engine-b");
   root = mkdtempSync(join(tmpdir(), "openmapx-binding-runtime-"));
   state.root = root;

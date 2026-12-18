@@ -79,7 +79,7 @@ function makeGroupWritable(root: string): void {
 }
 
 describe("built-in service manifests", () => {
-  it("embeds exactly the release's built-in services in the ops-agent bundle", () => {
+  it("embeds exactly the release's built-in services in the CLI bundle", () => {
     const bundled = bundledBuiltInServiceManifests();
     expect(RELEASE_BUILT_IN_SERVICE_IDS).toContain("regol-server");
     expect(bundled?.embedded).toBe(true);

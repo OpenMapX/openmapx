@@ -25,9 +25,9 @@
           "status": "up-to-date"
         },
         {
-          "id": "ops-agent",
-          "name": "Operations agent",
-          "image": "ghcr.io/openmapx/ops-agent:2026.11.1",
+          "id": "data-manager",
+          "name": "Data manager",
+          "image": "ghcr.io/openmapx/data-manager:2026.11.1",
           "containerState": "running",
           "runningImageId": "sha256:4d5e6f7a8b9c",
           "localImageId": "sha256:4d5e6f7a8b9c",

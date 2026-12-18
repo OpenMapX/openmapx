@@ -20,7 +20,7 @@ const manifestObject = (prefix = "ghcr.io/openmapx", extra: Record<string, unkno
     api: `${prefix}/api@${digest("a")}`,
     web: `${prefix}/web@${digest("b")}`,
     "data-manager": `${prefix}/data-manager@${digest("c")}`,
-    "ops-agent": `${prefix}/ops-agent@${digest("d")}`,
+    cli: `${prefix}/cli@${digest("d")}`,
     "transitous-runner": `${prefix}/transitous-runner@${digest("e")}`,
   },
   ...releaseProvenance(),

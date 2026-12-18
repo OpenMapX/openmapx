@@ -231,7 +231,7 @@ if (command === "gh") {
       image,
       "--",
       "node",
-      "/app/apps/ops-agent/dist/cli.mjs",
+      "/app/packages/cli/dist/cli.mjs",
       "launcher",
       "print",
       "--image",

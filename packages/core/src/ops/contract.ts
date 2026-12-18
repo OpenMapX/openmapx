@@ -3,11 +3,7 @@ import { backupLabelsSchema } from "../services/backup-labels";
 import { backupRecipientsSchema } from "../services/backup-recipients";
 import { RELEASE_PINNED_SERVICE_IDS } from "../services/core-service-ids";
 
-import {
-  RELEASE_REFUSAL_CODES,
-  RELEASE_RELATIONS,
-  STABLE_RELEASE_UNPUBLISHED_MESSAGE,
-} from "../services/release-selection";
+import { RELEASE_REFUSAL_CODES, RELEASE_RELATIONS } from "../services/release-selection";
 import { MAX_STACK_SERVICES } from "../services/service-limits";
 import { storageStatusSchema } from "../storage/storage-schema";
 import {
@@ -22,7 +18,6 @@ import {
   receivedBackupRestoreTestReasonSchema,
   receivedBackupRestoreTestSkipSchema,
 } from "./backup-prune";
-import { parseBusyHolder } from "./busy-holder";
 import { serviceIdSchema, stableIdSchema } from "./configuration-operation-records";
 import {
   DIAGNOSTIC_CHECK_ID_PATTERN,
@@ -33,7 +28,6 @@ import {
   diagnosticCheckSchema,
 } from "./diagnostic-checks";
 import { ignoringUnknownKeys } from "./ignore-unknown-keys";
-import { type OpsSettlement, opsSettlementSchema } from "./journal-settlement";
 import { releaseProgressStatusSchema, releaseUpdateStatusSchema } from "./release-helper-records";
 import { engineHoldSchema, releaseRootHoldSchema } from "./release-holds";
 
@@ -56,17 +50,13 @@ const serviceIdListSchema = z.array(serviceIdSchema).max(256);
 export const OPS_PROTOCOL_VERSION = 1 as const;
 export const OPS_MAX_LOG_TAIL = 1_000;
 export const OPS_MAX_EVENT_MESSAGE_BYTES = 4_096;
-export const OPS_MAX_EVENT_BATCH = 100;
 export const OPS_MAX_FOLLOW_LOG_EVENTS = 2_000;
 export const OPS_MAX_RESULT_BYTES = 1024 * 1024;
-export const OPS_MAX_HTTP_RESPONSE_BYTES = OPS_MAX_RESULT_BYTES + 32 * 1024;
-export const OPS_MAX_REQUEST_TTL_MS = 30_000;
-export const OPS_MAX_CLOCK_SKEW_MS = 5_000;
 export const OPS_MAX_BACKUP_ID_LENGTH = 128;
 export const OPS_MAX_BACKUP_INVENTORY_ENTRIES = BACKUP_INVENTORY_MAX_ENTRIES;
 /**
  * The bytes a `backup.list` page keeps free of entries for everything else it
- * carries: the store-wide fields and its cursor. The agent adds an entry only
+ * carries: the store-wide fields and its cursor. The inventory adds an entry only
  * while the page and this reserve fit the result budget.
  */
 export const OPS_BACKUP_LIST_ENVELOPE_RESERVE_BYTES = 80 * 1024;
@@ -92,64 +82,36 @@ export const OPS_OPERATION_KINDS = [
 
 export type OpsOperationKind = (typeof OPS_OPERATION_KINDS)[number];
 
-export type OpsRole = "api" | "data-manager";
-export type OpsExecutionMode = "sync" | "async";
-
-export interface OpsKindPolicy {
-  role: OpsRole;
-  execution: OpsExecutionMode;
-  timeoutMs: number;
-  maxResultBytes: number;
-  emitsEvents: boolean;
-}
-
-const sync = (role: OpsRole, timeoutMs: number, maxResultBytes = 64 * 1024): OpsKindPolicy => ({
-  role,
-  execution: "sync",
-  timeoutMs,
-  maxResultBytes,
-  emitsEvents: false,
-});
-const asyncEffect = (
-  role: OpsRole,
-  timeoutMs: number,
-  maxResultBytes = 64 * 1024,
-  emitsEvents = true,
-): OpsKindPolicy => ({ role, execution: "async", timeoutMs, maxResultBytes, emitsEvents });
+// Time and size limits also apply when reading recorded operations.
+const budget = (timeoutMs: number, maxResultBytes = 64 * 1024) => ({ timeoutMs, maxResultBytes });
 
 export const OPS_KIND_POLICIES = {
-  "docker.status": sync("api", 5_000),
-  "stack.status": sync("api", 15_000, 256 * 1024),
-  "services.inspect": sync("api", 15_000, 512 * 1024),
+  "docker.status": budget(5_000),
+  "stack.status": budget(15_000, 256 * 1024),
+  "services.inspect": budget(15_000, 512 * 1024),
   // `docker stats --no-stream` samples for about two seconds before it answers.
-  "configuration.sources.inspect": sync("api", 15_000, 128 * 1024),
-  "services.stats": sync("api", 20_000, 64 * 1024),
-  "service.logs": sync("api", 30_000, 1024 * 1024),
-  "service.logs.follow": asyncEffect("api", 15 * 60_000, 64 * 1024),
+  "configuration.sources.inspect": budget(15_000, 128 * 1024),
+  "services.stats": budget(20_000, 64 * 1024),
+  "service.logs": budget(30_000, 1024 * 1024),
+  "service.logs.follow": budget(15 * 60_000, 64 * 1024),
   // Checking for a release and reading updates. Downloading, applying,
   // finishing and reverting a release are the host operator's CLI commands.
-  "release.resolve": asyncEffect("api", 2 * 60_000),
-  "release.inspect": sync("api", 30_000, 256 * 1024),
-  "release.status": sync("api", 15_000, 256 * 1024),
+  "release.resolve": budget(2 * 60_000),
+  "release.inspect": budget(30_000, 256 * 1024),
+  "release.status": budget(15_000, 256 * 1024),
   // A full store of backups with their components and labels; never lowered.
-  "backup.list": sync("api", 30_000, OPS_MAX_RESULT_BYTES),
-  // A large instance's dump and archives take hours. Only the host operator's
-  // CLI restores a backup; the agent never does.
-  // Opens the stream and returns; the bytes travel on the stream route.
-  "backup.export.open": sync("api", 30_000),
+  "backup.list": budget(30_000, OPS_MAX_RESULT_BYTES),
+  "backup.export.open": budget(30_000),
   // Up to 1,024 checks of 500 characters each; never lowered.
-  "system.diagnostics": asyncEffect("api", 10 * 60_000, 1024 * 1024),
-  "system.inspect": sync("api", 30_000, 256 * 1024),
-  "host.storage.inspect": sync("api", 15_000, 16 * 1024),
-  "postgis.capacity.inspect": sync("data-manager", 30_000),
-} as const satisfies Record<OpsOperationKind, OpsKindPolicy>;
+  "system.diagnostics": budget(10 * 60_000, 1024 * 1024),
+  "system.inspect": budget(30_000, 256 * 1024),
+  "host.storage.inspect": budget(15_000, 16 * 1024),
+  "postgis.capacity.inspect": budget(30_000),
+} as const satisfies Record<OpsOperationKind, ReturnType<typeof budget>>;
 
 /** Read streams/diagnostics do not acquire control-root authority or a retention dependency. */
 export function opsKindRequiresControlAuthority(kind: OpsOperationKind): boolean {
-  return (
-    OPS_KIND_POLICIES[kind].execution === "async" &&
-    !["service.logs.follow", "system.diagnostics"].includes(kind)
-  );
+  return kind === "release.resolve";
 }
 const operationKindSchema = z.enum(OPS_OPERATION_KINDS);
 const backupIdSchema = z
@@ -163,7 +125,6 @@ const regionIdSchema = z
   .max(128)
   .regex(/^[a-z0-9][a-z0-9_-]*(?:\/[a-z0-9][a-z0-9_-]*)*$/);
 const resourceIdSchema = z.union([stableIdSchema, regionIdSchema]);
-const requestIdSchema = z.string().regex(/^ops1_[A-Za-z0-9_-]{16,64}$/);
 const operationKeySchema = z.string().regex(/^opk1_[A-Za-z0-9_-]{16,64}$/);
 const operationIdSchema = z.string().regex(/^job1_[A-Za-z0-9_-]{16,64}$/);
 const timestampSchema = z.string().datetime({ offset: true });
@@ -205,125 +166,29 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
   kindOnly("postgis.capacity.inspect"),
 ]);
 export type OpsOperation = z.infer<typeof opsOperationSchema>;
-const opsRequestSchema = z.strictObject({
-  version: z.literal(OPS_PROTOCOL_VERSION),
-  requestId: requestIdSchema,
-  operationKey: operationKeySchema,
-  issuedAt: timestampSchema,
-  expiresAt: timestampSchema,
-  operation: opsOperationSchema,
-  execution: z
-    .strictObject({ requestedDeadlineAt: z.number().int().nonnegative().safe() })
-    .optional(),
-});
-export type OpsRequest = z.infer<typeof opsRequestSchema>;
-
-export function authorizeOpsOperation(role: OpsRole, kind: OpsOperationKind): boolean {
-  // Decode retained historical records, but never admit a new remote file writer.
-  return OPS_KIND_POLICIES[kind].role === role;
-}
-
-export type OpsErrorClass =
-  | "authentication"
-  | "authorization"
-  | "validation"
-  | "replay"
-  | "stale"
-  | "future"
-  | "timeout"
-  | "busy"
-  | "conflict"
-  | "not_found"
-  | "not_wired"
-  | "recovery_required"
-  | "host_update_required"
-  | "configuration_prerequisite"
-  | "unsupported_peer"
-  | "other_release"
-  | "release_state_epoch"
-  | "release_refused"
-  | "release_unpublished"
-  | "runtime";
-export const OPS_PUBLIC_ERROR_MESSAGES: Record<OpsErrorClass, string> = {
-  authentication: "Request authentication failed",
-  authorization: "Operation is not permitted",
-  validation: "Request validation failed",
-  replay: "Request was already used",
-  stale: "Request has expired",
-  future: "Request timestamp is invalid",
-  timeout: "Operation timed out",
-  busy: "Operations service is busy",
-  conflict: "Operation key conflicts with an existing operation",
-  configuration_prerequisite:
-    "Apply or update Data Manager before changing instance configuration.",
-  not_found: "Operation was not found",
-  not_wired: "Operation is not available",
-  recovery_required: "Operation requires an explicit retry",
-  host_update_required:
-    "Host update required: the operations agent or its backup helper could not be verified or updated. Inspect Activity and host diagnostics, then follow the upgrading guide to resolve the prerequisite. Retrying the candidate through the CLI does not repair the host. Preserve the current release selection.",
-  unsupported_peer:
-    "The operations agent and its caller use different protocol versions. Run both from the same release.",
-  other_release:
-    "Another release recorded this operation in a form this release cannot read. Its outcome is unknown here; inspect the host before retrying with a new operation.",
-  release_state_epoch:
-    "This release uses another installation state epoch and cannot be applied in place. Follow its release notes to install it fresh.",
-  release_refused:
-    "This release cannot be applied to the instance. The Updates page names the reason.",
-  release_unpublished: STABLE_RELEASE_UNPUBLISHED_MESSAGE,
-  runtime: "Operation failed",
-};
-export class OpsContractError extends Error {
-  constructor(
-    readonly errorClass: Extract<OpsErrorClass, "authorization" | "validation">,
-    message: string,
-  ) {
-    super(message);
-    this.name = "OpsContractError";
-  }
-}
-
-export function parseOpsRequest(input: unknown, options: { role: OpsRole }): OpsRequest {
-  const rawOperation =
-    input && typeof input === "object" && !Array.isArray(input)
-      ? (input as { operation?: unknown }).operation
-      : undefined;
-  const rawKind =
-    rawOperation && typeof rawOperation === "object" && !Array.isArray(rawOperation)
-      ? (rawOperation as { kind?: unknown }).kind
-      : undefined;
-  const recognizedKind = operationKindSchema.safeParse(rawKind);
-  if (recognizedKind.success && !authorizeOpsOperation(options.role, recognizedKind.data))
-    throw new OpsContractError("authorization", "Operation is not permitted for this role");
-  const parsed = opsRequestSchema.safeParse(input);
-  if (!parsed.success) throw new OpsContractError("validation", "Invalid operations request");
-  return parsed.data;
-}
-
-type PolicyResult = boolean | Promise<boolean>;
-export interface OpsResourcePolicy {
-  allowGlobal?: (kind: OpsOperationKind) => PolicyResult;
-  allowService?: (kind: OpsOperationKind, serviceId: string) => PolicyResult;
-  allowBackup?: (kind: "backup.export.open", backupId: string) => PolicyResult;
-}
-async function allowed(value: PolicyResult | undefined): Promise<boolean> {
-  return value === undefined ? false : await value;
-}
-
-export async function authorizeOpsResources(
-  operation: OpsOperation,
-  policy: OpsResourcePolicy = {},
-): Promise<boolean> {
-  if ("serviceId" in operation) {
-    if (!(await allowed(policy.allowService?.(operation.kind, operation.serviceId)))) return false;
-  }
-  switch (operation.kind) {
-    case "backup.export.open":
-      return allowed(policy.allowBackup?.(operation.kind, operation.backupId));
-    default:
-      return "serviceId" in operation ? true : allowed(policy.allowGlobal?.(operation.kind));
-  }
-}
-
+const errorClass = z.enum([
+  "authentication",
+  "authorization",
+  "validation",
+  "replay",
+  "stale",
+  "future",
+  "timeout",
+  "busy",
+  "conflict",
+  "not_found",
+  "not_wired",
+  "recovery_required",
+  "host_update_required",
+  "configuration_prerequisite",
+  "unsupported_peer",
+  "other_release",
+  "release_state_epoch",
+  "release_refused",
+  "release_unpublished",
+  "runtime",
+]);
+export type OpsErrorClass = z.infer<typeof errorClass>;
 const serviceRuntimeState = z.enum([
   "running",
   "stopped",
@@ -801,33 +666,7 @@ export function parseOpsResult<K extends OpsOperationKind>(
   return OPS_RESULT_SCHEMAS[kind].parse(value) as OpsResultFor<K>;
 }
 
-/**
- * Results as a caller of the agent reads them. A field a release adds to a
- * result must not make the other release's reader fail: during an update the
- * new API talks to the old agent, which is replaced last; after a rollback the
- * old API talks to the newer agent until that agent is replaced too.
- *
- * - A field this release added and an older agent does not send: the agent
- *   still validates what it sends with `OPS_RESULT_SCHEMAS`, so it always sends
- *   it; only a reader accepts its absence, and then reads a value that grants
- *   nothing. A missing `missingHostPaths` stays absent: the agent did not look,
- *   which is not the same as every path existing.
- * - A key a later release added: every object of every result drops keys it
- *   does not declare, so the key is never read and cannot widen anything. A new
- *   value of a closed set (an enum) is still refused, so a later release that
- *   needs one adds a new field instead, or makes the field optional.
- *
- * The same holds for the job status, the admission, the event pages and the
- * failure evidence (`OPS_RECEIVED_STATUS_SCHEMAS`, `receivedOpsFailureResultSchema`).
- *
- * The rule for every later release: a refusal, denial or restriction is never
- * moved into a new field while the old field still reads as permissive, because
- * an older reader does not see the new field. It reuses the existing field, or a
- * new value of a closed set, which an older reader refuses. A new field only
- * adds information whose absence reads as the safer case.
- *
- * The agent's own output check and its journal keep the strict schemas.
- */
+// Older saved results can omit fields. Ignore additional keys but reject unknown enum values.
 const receivedReleaseRootHold = ignoringUnknownKeys(releaseRootHoldSchema);
 const receivedEngineHold = ignoringUnknownKeys(engineHoldSchema);
 const receivedResultSchemas = {
@@ -919,9 +758,6 @@ const jobState = z.enum([
   "termination_pending",
   "timed_out",
 ]);
-const errorClass = z.enum(
-  Object.keys(OPS_PUBLIC_ERROR_MESSAGES) as [OpsErrorClass, ...OpsErrorClass[]],
-);
 const jobStatus = z.strictObject({
   version: z.literal(OPS_PROTOCOL_VERSION),
   admittedAt: z.number().int().nonnegative().safe(),
@@ -972,213 +808,6 @@ export function parseOpsJobStatus(input: unknown): OpsJobStatus {
   }
   return status;
 }
-type OpsJobStatusBase<K extends OpsOperationKind> = Omit<
-  OpsJobStatus,
-  "kind" | "state" | "result" | "errorClass"
-> & { kind: K };
-export type OpsJobStatusFor<K extends OpsOperationKind> =
-  | (OpsJobStatusBase<K> & {
-      state: "queued" | "running" | "termination_pending";
-      result?: never;
-      errorClass?: never;
-    })
-  | (OpsJobStatusBase<K> & {
-      state: "succeeded";
-      result: ReceivedOpsResultFor<K>;
-      errorClass?: never;
-    })
-  | (OpsJobStatusBase<K> & {
-      state: "failed" | "timed_out";
-      result?: never;
-      errorClass: OpsErrorClass;
-    });
-export function parseOpsJobStatusForKind<K extends OpsOperationKind>(
-  kind: K,
-  input: unknown,
-  options: { operationId?: string } = {},
-): OpsJobStatusFor<K> {
-  const status = parseOpsJobStatus(input);
-  if (status.kind !== kind) throw new Error("Operation status kind mismatch");
-  if (options.operationId !== undefined && status.operationId !== options.operationId) {
-    throw new Error("Operation status ID mismatch");
-  }
-  return {
-    ...status,
-    ...(status.result === undefined
-      ? {}
-      : { result: parseBoundedReceivedOpsResult(kind, status.result) }),
-  } as OpsJobStatusFor<K>;
-}
-const stateEvent = z.strictObject({
-  cursor: z.number().int().positive(),
-  type: z.literal("state"),
-  state: jobState,
-});
-const logEvent = z.strictObject({
-  cursor: z.number().int().positive(),
-  type: z.literal("log"),
-  stream: z.enum(["stdout", "stderr"]),
-  message: z
-    .string()
-    .refine((value) => new TextEncoder().encode(value).byteLength <= OPS_MAX_EVENT_MESSAGE_BYTES),
-});
-const eventBatch = z.strictObject({
-  version: z.literal(1),
-  operationId: operationIdSchema,
-  nextCursor: z.number().int().nonnegative(),
-  terminal: z.boolean(),
-  truncated: z.boolean(),
-  events: z.array(z.discriminatedUnion("type", [stateEvent, logEvent])).max(OPS_MAX_EVENT_BATCH),
-});
-const receivedEventBatch = ignoringUnknownKeys(eventBatch);
-export type OpsEventBatch = z.infer<typeof eventBatch>;
-export function parseOpsEventBatch(
-  input: unknown,
-  options: { operationId?: string; after?: number } = {},
-): OpsEventBatch {
-  const batch = receivedEventBatch.parse(input);
-  if (options.operationId !== undefined && batch.operationId !== options.operationId) {
-    throw new Error("Operation event ID mismatch");
-  }
-  const after = options.after ?? 0;
-  let cursor = after;
-  for (const [index, event] of batch.events.entries()) {
-    const initialTruncatedGap = index === 0 && batch.truncated && event.cursor > cursor + 1;
-    if (event.cursor !== cursor + 1 && !initialTruncatedGap) {
-      throw new Error("Operation event cursors are invalid");
-    }
-    cursor = event.cursor;
-  }
-  if (batch.nextCursor !== cursor) throw new Error("Operation next cursor is invalid");
-  return batch;
-}
-
-export interface OpsAdmission {
-  version: typeof OPS_PROTOCOL_VERSION;
-  admittedAt: number;
-  deadlineAt: number;
-  fingerprint: string;
-  execution: "async";
-  operationId: string;
-  operationKey: string;
-  kind: OpsOperationKind;
-  state: OpsJobState;
-}
-const admission = z
-  .strictObject({
-    version: z.literal(OPS_PROTOCOL_VERSION),
-    execution: z.literal("async"),
-    operationId: operationIdSchema,
-    operationKey: operationKeySchema,
-    kind: operationKindSchema,
-    state: jobState,
-    admittedAt: z.number().int().nonnegative().safe(),
-    deadlineAt: z.number().int().nonnegative().safe(),
-    fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
-  })
-  .refine((value) => value.deadlineAt > value.admittedAt);
-const receivedAdmission = ignoringUnknownKeys(admission);
-export function parseOpsAdmission(input: unknown): OpsAdmission {
-  return receivedAdmission.parse(input);
-}
-/**
- * The envelopes of an asynchronous operation as the agent forms them, and as a
- * caller reads them: unknown keys dropped, for the reasons given at
- * `OPS_RECEIVED_RESULT_SCHEMAS`. The protocol version stays a literal, so an
- * incompatible envelope is still a protocol change.
- */
-export const OPS_STATUS_SCHEMAS = { jobStatus, admission, eventBatch } as const;
-export const OPS_RECEIVED_STATUS_SCHEMAS = {
-  jobStatus: receivedJobStatus,
-  admission: receivedAdmission,
-  eventBatch: receivedEventBatch,
-} as const;
-export interface OpsSyncResult<K extends OpsOperationKind = OpsOperationKind> {
-  execution: "sync";
-  kind: K;
-  value: ReceivedOpsResultFor<K>;
-}
-export type OpsSubmitResult<K extends OpsOperationKind = OpsOperationKind> =
-  | OpsAdmission
-  | OpsSyncResult<K>;
-export interface OpsSuccessEnvelope<TResult = unknown> {
-  version: 1;
-  requestId: string;
-  ok: true;
-  result: TResult;
-}
-export interface OpsErrorEnvelope {
-  version: 1;
-  requestId: string;
-  ok: false;
-  /** An `other_release` refusal of a finished row carries the row's settlement. */
-  error: { class: OpsErrorClass; message: string; settlement?: OpsSettlement };
-}
-export type OpsResponseEnvelope<TResult = unknown> = OpsSuccessEnvelope<TResult> | OpsErrorEnvelope;
-
-const MAX_OFFERED_PROTOCOL_VERSIONS = 16;
-const successEnvelope = z.strictObject({
-  version: z.literal(OPS_PROTOCOL_VERSION),
-  requestId: z.string(),
-  ok: z.literal(true),
-  result: z.unknown(),
-});
-// The settlement is checked whole with its own schema, whose shape never
-// changes; the error object only says where it may appear. A settlement on any
-// class but `other_release` is a known combination and stays refused.
-//
-// The class is what a caller acts on. The message is text for a person: the
-// agent sends the fixed text of the class, or the holder of a busy target, and
-// its own output is held to that. A caller reads the class of any message, so
-// a later agent that words a refusal differently is still understood.
-const receivedErrorObject = z
-  .strictObject({
-    class: errorClass,
-    message: z.string(),
-    settlement: z.unknown().optional(),
-  })
-  .refine(
-    (error) =>
-      error.settlement === undefined ||
-      (error.class === "other_release" && opsSettlementSchema.safeParse(error.settlement).success),
-  );
-const errorObject = receivedErrorObject.refine(
-  (error) =>
-    error.message === OPS_PUBLIC_ERROR_MESSAGES[error.class] ||
-    (error.class === "busy" && isOpsBusyHolderMessage(error.message)),
-);
-const errorEnvelopeOf = <T extends z.ZodType>(error: T) =>
-  z.strictObject({
-    version: z.literal(OPS_PROTOCOL_VERSION),
-    requestId: z.string(),
-    ok: z.literal(false),
-    error,
-  });
-const errorEnvelope = errorEnvelopeOf(errorObject);
-const protocolOffer = z.strictObject({
-  versions: z.array(z.number().int().safe()).min(1).max(MAX_OFFERED_PROTOCOL_VERSIONS),
-});
-/**
- * The answer envelopes and the `/v1/protocol` offer as the agent forms them,
- * and as a caller reads them: unknown keys dropped, for the reasons given at
- * `OPS_RECEIVED_RESULT_SCHEMAS`. A later agent may offer several protocol
- * versions; a caller accepts the offer when it includes the version it speaks,
- * and the agent answers each request in the version the request names: the
- * `version` of an operation request, or the `x-ops-protocol-version` header.
- * An offer without that version still means the host needs an update.
- */
-export const OPS_ENVELOPE_SCHEMAS = { successEnvelope, errorEnvelope, protocolOffer } as const;
-export const OPS_RECEIVED_ENVELOPE_SCHEMAS = {
-  successEnvelope: ignoringUnknownKeys(successEnvelope),
-  errorEnvelope: ignoringUnknownKeys(errorEnvelopeOf(receivedErrorObject)),
-  protocolOffer: ignoringUnknownKeys(protocolOffer),
-} as const;
-export function opsSuccess<TResult>(
-  requestId: string,
-  result: TResult,
-): OpsSuccessEnvelope<TResult> {
-  return { version: 1, requestId, ok: true, result };
-}
 /**
  * The message of a busy refusal caused by a target lease: it names the holding
  * operation, which is not secret to any caller, and where an operator looks.
@@ -1191,39 +820,4 @@ export function opsBusyHolderMessage(holder: {
   state: string;
 }): string {
   return `Target ${holder.target} is busy: held by ${holder.executor} operation ${holder.operationKey} (${holder.ownerKind}, ${holder.state}). See \`openmapx control status\`.`;
-}
-/** Whether `message` is a holder message a busy error may carry instead of the fixed text. */
-export function isOpsBusyHolderMessage(message: unknown): message is string {
-  return parseBusyHolder(message) !== undefined;
-}
-
-export function redactedOpsError(
-  requestId: string,
-  errorClassValue: OpsErrorClass,
-  cause?: unknown,
-): OpsErrorEnvelope {
-  const holder = (cause as { busyHolder?: unknown } | undefined)?.busyHolder;
-  const settlement =
-    errorClassValue === "other_release"
-      ? opsSettlementSchema.safeParse((cause as { settlement?: unknown } | undefined)?.settlement)
-      : undefined;
-  return {
-    version: 1,
-    requestId,
-    ok: false,
-    error: {
-      class: errorClassValue,
-      message:
-        errorClassValue === "busy" && isOpsBusyHolderMessage(holder)
-          ? holder
-          : OPS_PUBLIC_ERROR_MESSAGES[errorClassValue],
-      ...(settlement?.success ? { settlement: settlement.data } : {}),
-    },
-  };
-}
-
-export function opsResourceId(operation: OpsOperation): string {
-  if ("serviceId" in operation) return operation.serviceId;
-  if ("backupId" in operation && operation.backupId) return operation.backupId;
-  return operation.kind;
 }

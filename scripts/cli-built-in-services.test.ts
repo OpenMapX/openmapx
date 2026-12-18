@@ -27,11 +27,11 @@ let outdir = "";
 
 beforeAll(async () => {
   // A private output directory inside the repository, so the bundle's pinned
-  // dependency paths resolve exactly as they do from apps/ops-agent/dist.
-  mkdirSync(join(ROOT, "apps", "ops-agent", "dist-temp"), { recursive: true });
-  outdir = mkdtempSync(join(ROOT, "apps", "ops-agent", "dist-temp", "built-in-"));
-  const bundle = await buildRuntimeBundle(ROOT, "ops-agent", {
-    ...RUNTIME_BUNDLES["ops-agent"],
+  // dependency paths resolve exactly as they do from packages/cli/dist.
+  mkdirSync(join(ROOT, "packages", "cli", "dist-temp"), { recursive: true });
+  outdir = mkdtempSync(join(ROOT, "packages", "cli", "dist-temp", "built-in-"));
+  const bundle = await buildRuntimeBundle(ROOT, "cli", {
+    ...RUNTIME_BUNDLES["cli"],
     outdir: relative(ROOT, outdir),
   });
   writeRuntimeBundle(bundle);
@@ -96,7 +96,7 @@ async function cli(checkout: string, ...args: string[]) {
   }).catch((error: { stdout: string; stderr: string; code: number }) => error);
 }
 
-describe("the ops-agent's fixed CLI", () => {
+describe("the bundled CLI", () => {
   it("runs the release's built-in manifests, whatever the checkout holds", async () => {
     const checkout = hostileCheckout();
     const listed = await cli(checkout, "services", "list", "--quality", "built-in");
@@ -114,7 +114,7 @@ describe("the ops-agent's fixed CLI", () => {
     const checkout = hostileCheckout();
     const checked = await cli(checkout, "check", "--no-probe");
     const output = `${checked.stdout}\n${checked.stderr}`;
-    // The checkout's manifests and service files don't matter to the agent.
+    // The checkout's manifests and service files don't matter to the bundled CLI.
     expect(output).not.toContain("missing brouter");
     expect(output).not.toContain("services/valhalla/service.json");
 

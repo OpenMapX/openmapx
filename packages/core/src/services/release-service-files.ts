@@ -22,12 +22,12 @@ import type { LoadedService, ServiceManifest } from "./types";
  * The files built-in services mount from their own directories (and from
  * another built-in's, through `@service:`), which the release supplies.
  *
- * The ops-agent's runtime bundle embeds them, so the agent and its fixed CLI
+ * The CLI's runtime bundle embeds them, so the CLI
  * render the bytes of their image. Run from source (tests, the host CLI),
  * they are the checkout's.
  */
 
-/** Traefik's files, which its mounts no longer name (they come through the agent's state). */
+/** Traefik's files, which its mounts no longer name (they come through host state). */
 export const TRAEFIK_RELEASE_PATHS = Object.freeze(["config/traefik.yml", "config/dynamic"]);
 export const MAX_SERVICE_FILE_BYTES = 1024 * 1024;
 const MAX_MANIFEST_BYTES = 1024 * 1024;
@@ -106,7 +106,7 @@ export interface ReleaseServiceFile {
 export interface ReleaseServiceFiles {
   /**
    * The release's own files (its bundle or its image), or the checkout's:
-   * read from it, or, under `OPENMAPX_RELEASE=local`, from the agent's
+   * read from it, or, under `OPENMAPX_RELEASE=local`, from the CLI's
    * bundle, which its image took from the checkout when it was built.
    */
   readonly origin: "release" | "checkout";
@@ -117,7 +117,7 @@ export interface ReleaseServiceFiles {
   /** Referenced paths the checkout lacks; always empty for a release. */
   readonly missing: readonly string[];
   /**
-   * The checkout's files as the agent's image holds them, under
+   * The checkout's files as the CLI's image holds them, under
    * `OPENMAPX_RELEASE=local`: an edit made in `services/` since the image was
    * built is not among them.
    */
@@ -285,8 +285,8 @@ export function renderedEmbeddedReleaseServiceFiles(): ReleaseServiceFiles | nul
 
 /**
  * The service files this process renders: those its bundle embeds when
- * bundled (the operations agent and its fixed CLI), otherwise the checkout's.
- * Under `OPENMAPX_RELEASE=local` the agent's image was built from the
+ * bundled (the CLI), otherwise the checkout's.
+ * Under `OPENMAPX_RELEASE=local` the CLI's image was built from the
  * checkout, so its bundle holds the checkout's files as of that build, and
  * they count as the checkout's.
  */

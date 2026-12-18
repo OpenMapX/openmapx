@@ -18,7 +18,6 @@ import { registerSystemCommands } from "./commands/system";
 import { registerTransitousCommands } from "./commands/transitous-bump";
 import { registerUpdateCommands } from "./commands/update";
 import { registerUsersCommands } from "./commands/users";
-import { fixedCliCommandExitCode } from "./lib/control-context";
 import { assertCliExecutionAvailable, withCliExecutionDeadline } from "./lib/execution-deadline";
 import { loadInfraEnv } from "./lib/infra-env";
 import { assertSupportedLauncherVersion } from "./lib/launcher-reexec";
@@ -83,6 +82,6 @@ try {
     // The control context has already retained its actual disposition and closed
     // local handles. Avoid forwarding exception paths/stacks to public job logs.
     process.stderr.write("Fixed CLI command failed; inspect the original operation status.\n");
-    process.exitCode = fixedCliCommandExitCode(error) ?? 1;
+    process.exitCode = 1;
   }
 }

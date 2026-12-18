@@ -25,7 +25,6 @@ import { ExtensionChangeError, executeExtensionChange } from "../lib/extension-e
 import { HostExtensionError, previewHostExtension, sendHostExtension } from "../lib/extension-host";
 import { ExtensionSelectionError } from "../lib/extension-runtime";
 import { DormantSecretError } from "../lib/extension-values";
-import { refuseInAgent } from "../lib/host-only";
 import { withInstalledCommandSignals } from "../lib/installed-command-container";
 import { log, table } from "../lib/output";
 import { repoPaths } from "../lib/paths";
@@ -55,7 +54,6 @@ function hostRefusal(error: unknown) {
 }
 
 function change(input: Parameters<typeof executeExtensionChange>[0]) {
-  refuseInAgent(`ext ${input.action}`);
   return runHostExtensionAction(async () => {
     if (input.action === "install" && input.manifestUrl) {
       // A retry can recover a published direct install even if the source is down.
@@ -275,7 +273,6 @@ export function registerExtCommands(program: Command): void {
       "Review the current extension snapshot on this host: grants, host ports, required settings, changes and the confirmation fingerprint",
     )
     .action(async (idOrUrl: string) => {
-      refuseInAgent("ext preview");
       await runHostExtensionAction(async () => {
         printExtensionPreview(validatedPreview(await previewHostExtension(selector(idOrUrl))));
       }, hostRefusal);
@@ -312,7 +309,6 @@ export function registerExtCommands(program: Command): void {
     )
     .option("--yes", "Confirm without the interactive prompt")
     .action(async (id: string, opts: { yes?: boolean }) => {
-      refuseInAgent("ext purge");
       if (!(await confirmDeletion(`Delete the kept data of ${id}?`, opts.yes))) {
         process.exitCode = 1;
         return;

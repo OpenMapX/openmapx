@@ -39,15 +39,11 @@ function generations(instance: string): string[] {
 }
 
 /** The group id the tests give the Docker socket. */
-const SOCKET_GID = 4242;
 
-async function runCli(
-  args: string[],
-  dockerGid: () => number = () => SOCKET_GID,
-): Promise<{ code: number; stderr: string }> {
+async function runCli(args: string[]): Promise<{ code: number; stderr: string }> {
   const program = new Command();
   program.exitOverride();
-  registerInitCommand(program, { dockerGid });
+  registerInitCommand(program);
   await program.parseAsync(args, { from: "user" });
   return { code: Number(process.exitCode ?? 0), stderr };
 }
@@ -88,36 +84,14 @@ describe("openmapx init", () => {
     const owner = statSync(dir);
     expect(env).toMatch(new RegExp(`^UID=${owner.uid}$`, "m"));
     expect(env).toMatch(new RegExp(`^GID=${owner.gid}$`, "m"));
-    expect(env).toMatch(new RegExp(`^DOCKER_GID=${SOCKET_GID}$`, "m"));
     // Everything else is the example's text.
     expect(
       env
         .replace(`OPENMAPX_HOST_DIR=${dir}\n`, "OPENMAPX_HOST_DIR=\n")
         .replace(`\nUID=${owner.uid}\n`, "\n# UID=\n")
-        .replace(`\nGID=${owner.gid}\n`, "\n# GID=\n")
-        .replace(`\nDOCKER_GID=${SOCKET_GID}\n`, "\nDOCKER_GID=999\n"),
+        .replace(`\nGID=${owner.gid}\n`, "\n# GID=\n"),
     ).toBe(EXAMPLE);
     expect(generations(dir)).toEqual([]);
-  });
-
-  it("refuses to write .env when the Docker socket's group cannot be read, writing nothing", async () => {
-    const unreadable = () => {
-      throw Object.assign(new Error("ENOENT: no such file or directory"), { code: "ENOENT" });
-    };
-    const result = await runCli(["init", dir], unreadable);
-    expect(result.code).toBe(1);
-    expect(result.stderr).toContain(
-      "The group of the Docker socket /var/run/docker.sock cannot be read",
-    );
-    expect(result.stderr).toContain("DOCKER_GID");
-    expect(result.stderr).toContain("stat -f %g /var/run/docker.sock");
-    expect(result.stderr).toContain("stat -c %g /var/run/docker.sock");
-    expect(result.stderr).toContain("--no-env");
-    expect(existsSync(join(dir, "infra"))).toBe(false);
-    // The layout alone needs no socket.
-    process.exitCode = undefined;
-    expect((await runCli(["init", dir, "--no-env"], unreadable)).code).toBe(0);
-    expect(existsSync(join(dir, "infra/docker/.env"))).toBe(false);
   });
 
   it("records the canonical directory when it is named through a symlink", async () => {
@@ -160,7 +134,7 @@ describe("openmapx init", () => {
     (env) => {
       const previous = process.umask(0o002);
       try {
-        initInstance(dir, { env, dockerGid: () => SOCKET_GID });
+        initInstance(dir, { env });
       } finally {
         process.umask(previous);
       }

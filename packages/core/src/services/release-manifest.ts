@@ -42,7 +42,7 @@ export const RELEASE_IMAGE_NAMES = [
   "api",
   "web",
   "data-manager",
-  "ops-agent",
+  "cli",
   "transitous-runner",
 ] as const;
 const DIGEST = "sha256:[a-f0-9]{64}";
@@ -267,7 +267,10 @@ export function parseReleaseManifest(
     throw new Error("Release lockfile images must be an object");
   }
   const images = candidate.images as Record<string, unknown>;
-  for (const name of RELEASE_IMAGE_NAMES) {
+  // Retained generations and cache entries must keep their original canonical digest.
+  const legacy = !("cli" in images) && "ops-agent" in images;
+  for (const key of RELEASE_IMAGE_NAMES) {
+    const name = key === "cli" && legacy ? "ops-agent" : key;
     const pattern = new RegExp(`^${escapeRegExp(imagePrefix)}/${escapeRegExp(name)}@${DIGEST}$`);
     const image = images[name];
     if (typeof image !== "string" || !pattern.test(image)) {
@@ -305,7 +308,12 @@ export function parseReleaseManifest(
     throw new Error("Release product version does not match the release id");
   return {
     ...candidate,
-    images: Object.fromEntries(RELEASE_IMAGE_NAMES.map((name) => [name, images[name]])),
+    images: Object.fromEntries(
+      RELEASE_IMAGE_NAMES.map((name) => [
+        name,
+        images[legacy && name === "cli" ? "ops-agent" : name],
+      ]),
+    ),
   } as ReleaseManifest;
 }
 
@@ -391,7 +399,7 @@ export function canonicalReleaseManifest(manifest: ReleaseManifest): string {
       api: manifest.images.api,
       web: manifest.images.web,
       "data-manager": manifest.images["data-manager"],
-      "ops-agent": manifest.images["ops-agent"],
+      [manifest.images.cli.includes("/ops-agent@") ? "ops-agent" : "cli"]: manifest.images.cli,
       "transitous-runner": manifest.images["transitous-runner"],
     },
     producer: stableObject(manifest.producer),
@@ -419,7 +427,6 @@ export function releaseServiceImages(
     [CORE_SERVICE_ID.api]: manifest.images.api,
     [CORE_SERVICE_ID.web]: manifest.images.web,
     [CORE_SERVICE_ID.dataManager]: manifest.images["data-manager"],
-    [CORE_SERVICE_ID.opsAgent]: manifest.images["ops-agent"],
     [CORE_SERVICE_ID.transitousRunner]: manifest.images["transitous-runner"],
   };
 }

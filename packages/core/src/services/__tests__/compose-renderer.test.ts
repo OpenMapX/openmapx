@@ -77,14 +77,8 @@ function makeService(container: LoadedService["manifest"]["container"]): LoadedS
 }
 
 describe("renderServiceSnippet platform slots", () => {
-  it("keeps host retention and release interpolation without forwarding export keys to the agent", () => {
-    const snippet = renderServiceSnippet(builtIn("ops-agent"), { existsSync: () => true });
-    expect(snippet.environment?.OPENMAPX_RELEASE).toBe("${OPENMAPX_RELEASE:-stable}");
-    expect(snippet.environment?.RETENTION_BACKUP_DAYS).toBe("${RETENTION_BACKUP_DAYS:-30}");
-    expect(snippet.environment).not.toHaveProperty("BACKUP_RECIPIENTS");
-  });
-
-  it.each(["api", "ops-agent"])("keeps the host age on %s even with stale platform data", (id) => {
+  it("keeps the host age on the API even with stale platform data", () => {
+    const id = "api";
     const platform = {
       version: 1 as const,
       backupRetentionDays: { source: "database" as const, value: 14 },

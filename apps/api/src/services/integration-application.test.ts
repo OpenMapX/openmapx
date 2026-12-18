@@ -23,7 +23,7 @@ import {
   test,
   vi,
 } from "vitest";
-import { ownedServiceHost } from "../../../ops-agent/src/__fixtures__/owned-service-host";
+import { ownedServiceHost } from "../../../../packages/core/src/build-artifacts/__fixtures__/owned-service-host";
 import { TEST_ADMIN_COOKIE } from "../test/admin-session";
 import { mockAdminSession } from "../test/auth";
 import { createConfigurationPostgresFixture } from "../test/configuration-postgres-fixture";
@@ -191,8 +191,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       vi.stubEnv("OPENMAPX_SECRETS_KEY", Buffer.alloc(32, 0x71).toString("base64url"));
       vi.stubEnv(services.APPLIED_SERVICES_ENV, PROVIDERS.join(","));
       // No operations agent is configured, and any attempt to reach one fails the test.
-      vi.stubEnv("OPS_AGENT_URL", "");
-      vi.stubEnv("OPS_AGENT_TOKEN_FILE", "");
+      vi.stubEnv("OPENMAPX_APPLIED_SERVICES", undefined);
       state.fixture = await createConfigurationPostgresFixture();
       state.root = mkdtempSync(join(tmpdir(), "omx-binding-"));
       for (const id of PROVIDERS) writeService(state.root, id);

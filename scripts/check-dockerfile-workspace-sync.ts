@@ -15,7 +15,7 @@
  * Adding a workspace package is a repo-level act with obligations in every
  * baking Dockerfile, and it belongs to no single feature task.
  *
- * The data-manager, ops-agent and transitous-runner images run a bundle of
+ * The data-manager, cli and transitous-runner images run a bundle of
  * their code instead (scripts/build-runtime-bundles.mjs). Their installs must
  * stage their manifest closure, so the bundle's pinned npm dependencies are
  * installed. Their bundles must build, their runners must not copy workspace
@@ -160,13 +160,9 @@ const IMAGES: { path: string; stagesSource: boolean; required: Set<string> }[] =
     ),
   },
   {
-    path: "apps/ops-agent/Dockerfile",
+    path: "packages/cli/Dockerfile",
     stagesSource: false,
-    // The agent's image bundles its fixed CLI, so it installs the CLI's closure too.
-    required: requiredPackages([
-      ...Object.keys(readJson("apps/ops-agent/package.json").dependencies ?? {}),
-      "@openmapx/cli",
-    ]),
+    required: requiredPackages(["@openmapx/cli"]),
   },
   {
     path: "apps/transitous-runner/Dockerfile",
@@ -217,7 +213,7 @@ for (const { path: dockerfile, stagesSource, required } of IMAGES) {
 /** The Dockerfile of each bundled image, by bundle name. */
 const BUNDLED_DOCKERFILES: Record<string, string> = {
   "data-manager": "services/data-manager/Dockerfile",
-  "ops-agent": "apps/ops-agent/Dockerfile",
+  cli: "packages/cli/Dockerfile",
   "transitous-runner": "apps/transitous-runner/Dockerfile",
 };
 const SOURCE_PREFIXES = [

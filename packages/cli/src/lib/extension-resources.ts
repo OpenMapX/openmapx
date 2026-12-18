@@ -369,7 +369,7 @@ const PROBE_LABEL = "org.openmapx.probe=host-path";
 export function dockerHostPathProbe(
   execFile: ExtensionResourcesOptions["execFile"],
   control: string,
-  container = services.serviceContainerName("ops-agent"),
+  container = services.serviceContainerName("api"),
 ): (source: string, signal: AbortSignal) => Promise<boolean> {
   const docker = async (args: string[], signal: AbortSignal) =>
     (await execFile("docker", args, { signal, timeout: DOCKER_TIMEOUT_MS, maxBuffer: 64 * 1024 }))

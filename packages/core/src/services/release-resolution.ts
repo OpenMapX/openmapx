@@ -175,6 +175,8 @@ export async function resolveReleaseManifest(
   try {
     await docker(["cp", `${containerId}:${RELEASE_MANIFEST_CONTAINER_PATH}`, copied]);
     const manifest = parseReleaseManifest(readCopiedManifest(copied), selection.imagePrefix);
+    if (manifest.images.cli.includes("/ops-agent@"))
+      throw new Error("Select a release with a dedicated CLI image.");
     validateResolvedSelection(selection, manifest, ociDigest);
     return { manifest, manifestDigest: `sha256:${releaseManifestDigest(manifest)}`, ociDigest };
   } finally {

@@ -127,7 +127,7 @@ export async function openUpdate(
       manifestDigest: `sha256:${coreServices.releaseManifestDigest(current)}`,
       ociDigest: null,
       revisionId: G0,
-      agentImageId: imageIdOf(current.images["ops-agent"]),
+      agentImageId: imageIdOf(current.images.cli),
     },
     to: candidate,
     backupId: input.backupId === undefined ? BACKUP_ID : input.backupId,

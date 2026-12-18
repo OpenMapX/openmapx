@@ -16,15 +16,6 @@ it("fix1 actual CLI entry refuses an expired retained deadline before its nested
     `#!${process.execPath}\nrequire('node:fs').writeFileSync(${JSON.stringify(marker)},'started');\n`,
     { mode: 0o755 },
   );
-  const execution = {
-    executor: "ops-agent",
-    principal: "api",
-    executionId: "job1_0123456789abcdef",
-    operationKey: "opk1_0123456789abcdef",
-    operationFingerprint: "a".repeat(64),
-    fingerprint: "b".repeat(64),
-    deadlineAt: Date.now() - 1000,
-  };
   try {
     let failure: unknown;
     try {
@@ -42,7 +33,7 @@ it("fix1 actual CLI entry refuses an expired retained deadline before its nested
           env: {
             ...process.env,
             OPENMAPX_ROOT_DIR: root,
-            OPENMAPX_CONTROL_EXECUTION: JSON.stringify(execution),
+            OPENMAPX_CLI_DEADLINE_AT: String(Date.now() - 1000),
             PATH: `${join(root, "bin")}:${process.env.PATH}`,
           },
           timeout: 10000,
@@ -64,7 +55,7 @@ it("fix1 nested default build runner spends the stored remaining budget across p
   const { readFileSync } = await import("node:fs");
   const root = mkdtempSync(join(tmpdir(), "openmapx-nested-deadline-"));
   const previousPath = process.env.PATH,
-    previousExecution = process.env.OPENMAPX_CONTROL_EXECUTION;
+    previousExecution = process.env.OPENMAPX_CLI_DEADLINE_AT;
   const marker = join(root, "phases");
   writeFileSync(join(root, "pnpm-workspace.yaml"), "packages: []\n");
   mkdirSync(join(root, "services"));
@@ -80,15 +71,7 @@ it("fix1 nested default build runner spends the stored remaining budget across p
   );
   try {
     process.env.PATH = `${join(root, "bin")}:${previousPath}`;
-    process.env.OPENMAPX_CONTROL_EXECUTION = JSON.stringify({
-      executor: "ops-agent",
-      principal: "api",
-      executionId: "job1_0123456789abcdef",
-      operationKey: "opk1_0123456789abcdef",
-      operationFingerprint: "a".repeat(64),
-      fingerprint: "b".repeat(64),
-      deadlineAt: Date.now() + 650,
-    });
+    process.env.OPENMAPX_CLI_DEADLINE_AT = String(Date.now() + 650);
     await expect(
       withCliExecutionDeadline(["services", "build", "osrm"], () =>
         buildOsrmGraph({ rootDir: root, image: "synthetic/image:1" }),
@@ -102,8 +85,8 @@ it("fix1 nested default build runner spends the stored remaining budget across p
       "previous-live",
     );
   } finally {
-    if (previousExecution === undefined) delete process.env.OPENMAPX_CONTROL_EXECUTION;
-    else process.env.OPENMAPX_CONTROL_EXECUTION = previousExecution;
+    if (previousExecution === undefined) delete process.env.OPENMAPX_CLI_DEADLINE_AT;
+    else process.env.OPENMAPX_CLI_DEADLINE_AT = previousExecution;
     process.env.PATH = previousPath;
     rmSync(root, { recursive: true, force: true });
   }
@@ -141,7 +124,7 @@ it("fix1 unsigned metadata can only clamp policy and cannot authorize a remote m
       vi.setSystemTime(Date.now() + 6);
       expect(() => cliProcessOptions()).toThrow("Execution deadline elapsed");
     });
-    vi.stubEnv("OPENMAPX_CONTROL_CHILD", "unsigned-child");
+    vi.stubEnv("OPENMAPX_CLI_DEADLINE_AT", "invalid");
     await expect(
       withCliExecutionDeadline(["services", "build"], async () => undefined),
     ).rejects.toThrow();

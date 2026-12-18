@@ -6,7 +6,6 @@ import { Command } from "commander";
 import { execa } from "execa";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerBackupCommands } from "../src/commands/backup";
-import { runsInAgent } from "../src/lib/agent-integrations";
 import { restoreBackup } from "../src/lib/backup-restore";
 import {
   RestoreTestBusyError,
@@ -23,10 +22,6 @@ vi.mock("execa", () => ({
     throw Error("Docker was called");
   }),
 }));
-vi.mock("../src/lib/agent-integrations", async (original) => ({
-  ...(await original<typeof import("../src/lib/agent-integrations")>()),
-  runsInAgent: vi.fn(() => false),
-}));
 vi.mock("../src/lib/backup-restore", async (original) => ({
   ...(await original<typeof import("../src/lib/backup-restore")>()),
   restoreBackup: vi.fn(async () => ({ stopped: [] })),
@@ -39,8 +34,6 @@ vi.mock("../src/lib/host-effect", async (original) => ({
   ...(await original<typeof import("../src/lib/host-effect")>()),
   withHostTargets: vi.fn(async (_input: unknown, run: () => Promise<unknown>) => run()),
 }));
-
-const HOST_ONLY = "runs on the host only, never in the operations agent";
 
 let root: string;
 let infraDir: string;
@@ -68,7 +61,6 @@ beforeEach(() => {
   vi.spyOn(process, "exit").mockImplementation((code) => {
     throw Error(`exit:${code}`);
   });
-  vi.mocked(runsInAgent).mockReturnValue(false);
   vi.mocked(restoreBackup).mockReset();
   vi.mocked(restoreBackup).mockResolvedValue({ stopped: [] });
   vi.mocked(replayErasuresCommand).mockClear();
@@ -99,47 +91,6 @@ function startRestoreTest(docker = vi.fn()) {
     signal: new AbortController().signal,
   });
 }
-
-describe("destructive backup commands inside the operations agent", () => {
-  beforeEach(() => {
-    // As the agent's fixed CLI runner starts them: inside the agent's lease
-    // and its hold of the store lock, so no host fence would stop them.
-    vi.mocked(runsInAgent).mockReturnValue(true);
-    vi.stubEnv("OPENMAPX_CONTROL_EXECUTION", "{}");
-    vi.stubEnv("OPENMAPX_BACKUP_STORE_LOCK_HELD", "1");
-  });
-
-  it("refuses backup restore before leases, locks or the restore", async () => {
-    const result = await run(["backup", "restore", "weekly", "--stop-running"]);
-    expect(result.error).toBe("exit:1");
-    expect(printed.join("\n")).toContain(`openmapx backup restore ${HOST_ONLY}`);
-    expect(withHostTargets).not.toHaveBeenCalled();
-    expect(restoreBackup).not.toHaveBeenCalled();
-    expect(execa).not.toHaveBeenCalled();
-    expect(existsSync(restoreTestLock())).toBe(false);
-    expect(existsSync(storeLock())).toBe(false);
-  });
-
-  it("refuses backup replay-erasures before it starts the database or replays", async () => {
-    const result = await run(["backup", "replay-erasures"]);
-    expect(result.error).toBe("exit:1");
-    expect(printed.join("\n")).toContain(`openmapx backup replay-erasures ${HOST_ONLY}`);
-    expect(replayErasuresCommand).not.toHaveBeenCalled();
-    expect(withHostTargets).not.toHaveBeenCalled();
-    expect(execa).not.toHaveBeenCalled();
-  });
-
-  it("refuses backup restore-instance before it reads the backup or calls Docker", async () => {
-    const result = await run(["backup", "restore-instance", "weekly", "--yes"]);
-    expect(result.error).toBe("exit:1");
-    expect(printed.join("\n")).toContain(`openmapx backup restore-instance ${HOST_ONLY}`);
-    // The backup does not exist: a command that looked would have said so.
-    expect(printed.join("\n")).not.toMatch(/weekly/);
-    expect(withHostTargets).not.toHaveBeenCalled();
-    expect(execa).not.toHaveBeenCalled();
-    expect(existsSync(join(infraDir, "state", "restore-instance.json"))).toBe(false);
-  });
-});
 
 describe("backup restore on the host", () => {
   it("names the holder's container in both busy messages without advising a clear", async () => {

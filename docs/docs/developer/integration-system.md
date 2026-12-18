@@ -182,7 +182,7 @@ Separate geometry, label, icon, fill and popup ownership when they differ. Keep 
 
 ## Load and reload integrations {/* #lifecycle-discovery-loading-and-hosting */}
 
-The [API host](https://github.com/OpenMapX/openmapx/blob/main/apps/api/src/integration-host.ts) discovers and validates manifests, orders dependencies, resolves settings and service bindings, then imports enabled code. Installed files must match the agent's recorded digests. A checkout copied into the store by hand cannot substitute for an installation.
+The [API host](https://github.com/OpenMapX/openmapx/blob/main/apps/api/src/integration-host.ts) discovers and validates manifests, orders dependencies, resolves settings and service bindings, then imports enabled code. Installed files must match the digests recorded by the host CLI. A checkout copied into the store by hand cannot substitute for an installation.
 
 A disabled integration skips setup. It remains visible in Admin and `/api/capabilities` but drops out of `/api/integrations`. A built-in setup failure stops staging. An installed failure can exclude that integration from the next generation and fail the corresponding installation job.
 

@@ -65,7 +65,6 @@ export async function generateDocument(): Promise<string> {
     });
     registerAuth(app, {
       api: "openapi-collection-only",
-      "ops-agent": "openapi-collection-only-agent",
       "host-cli": "openapi-collection-only-cli",
     });
     // Registration only stores this collaborator; invoking a generator while

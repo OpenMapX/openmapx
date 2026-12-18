@@ -93,8 +93,6 @@
       "LEGAL_EMAIL_PROVIDER_COUNTRY": "${LEGAL_EMAIL_PROVIDER_COUNTRY:-}",
       "LEGAL_EMAIL_PROVIDER_PRIVACY_URL": "${LEGAL_EMAIL_PROVIDER_PRIVACY_URL:-}",
       "LEGAL_EMAIL_PROVIDER_TRANSFER": "${LEGAL_EMAIL_PROVIDER_TRANSFER:-}",
-      "OPS_AGENT_URL": "${OPS_AGENT_URL:-http://openmapx-ops-agent:4300}",
-      "OPS_AGENT_TOKEN_FILE": "/run/secrets/ops-agent-api-token",
       "DATA_MANAGER_URL": "${DATA_MANAGER_URL:-http://openmapx-data-manager:4000}",
       "DATA_MANAGER_TOKEN_FILE": "/run/secrets/data-manager-api-token",
       "MOTIS_LICENSE_FILE": "/var/lib/openmapx/motis/live/license.json",
@@ -192,10 +190,6 @@
       {
         "service": "redis",
         "condition": "service_healthy"
-      },
-      {
-        "service": "ops-agent",
-        "condition": "service_healthy"
       }
     ],
     "healthcheck": {
@@ -223,11 +217,6 @@
       "source": "@infra:data/api-runtime",
       "target": "/var/lib/openmapx/runtime",
       "readOnly": false
-    },
-    {
-      "source": "@infra:secrets/ops-agent-api-token",
-      "target": "/run/secrets/ops-agent-api-token",
-      "readOnly": true
     },
     {
       "source": "@infra:secrets/data-manager-api-token",

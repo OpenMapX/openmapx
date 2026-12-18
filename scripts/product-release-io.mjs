@@ -417,8 +417,8 @@ export function createReleasePorts() {
     },
     async launcher(image) {
       assert(
-        image.startsWith(`${prefix}/ops-agent@`) && digestPattern.test(image.split("@")[1]),
-        "Unapproved ops-agent image",
+        image.startsWith(`${prefix}/cli@`) && digestPattern.test(image.split("@")[1]),
+        "Unapproved cli image",
       );
       // The image's own CLI prints its launcher; the bytes are kept exactly, final newline included.
       // It is pulled by digest first and then run as it is, without network and read-only, with
@@ -439,7 +439,7 @@ export function createReleasePorts() {
           image,
           "--",
           "node",
-          "/app/apps/ops-agent/dist/cli.mjs",
+          "/app/packages/cli/dist/cli.mjs",
           "launcher",
           "print",
           "--image",

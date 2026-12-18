@@ -108,7 +108,7 @@ plans/
 infra/docker/.maintenance/
 # Service runtime-recovery journal written by apps/api on every boot
 infra/docker/.runtime-recovery/
-# Backups and ops-agent state written on the deployment host
+# Backups and host state written on the deployment host
 infra/docker/backups/
 
 # Expo CNG outputs and local mobile credentials.

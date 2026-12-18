@@ -43,6 +43,5 @@ crashScenario({
     expect(applied.outcome).toBe("committed");
     expect(host.update()?.attempts.map((attempt) => attempt.mode)).toEqual(["apply"]);
     expect(host.runningImages().api).toBe(host.releaseImageId("next", "api"));
-    expect(host.runningImages()["ops-agent"]).toBe(host.releaseImageId("next", "ops-agent"));
   },
 });

@@ -63,9 +63,7 @@ crashScenario({
     // What the killed attempt replaced is not replaced again.
     expect(new Set(recreated).size).toBe(recreated.length);
     expect(recreated).toContain("api");
-    expect(recreated.at(-1)).toBe("ops-agent");
     expect(host.runningImages().api).toBe(host.releaseImageId("next", "api"));
-    expect(host.runningImages()["ops-agent"]).toBe(host.releaseImageId("next", "ops-agent"));
     expect(host.hostReleaseLeases()).toEqual([]);
     await host.waitUntil(() => host.answers("api"), 180_000, "release N+1's API to answer");
     await host.waitUntil(

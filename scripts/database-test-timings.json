@@ -11,7 +11,6 @@
   "services/data-manager/__tests__/ambient-places/germany-postgres.test.ts": 67.26,
   "services/data-manager/__tests__/ambient-places/planet-postgres.test.ts": 38.18,
   "apps/api/src/services/__tests__/crash-points/scenarios/agent-killed-before-effect.test.ts": 45.09,
-  "apps/api/src/services/__tests__/crash-points/scenarios/agent-restart-during-helper.test.ts": 108,
   "apps/api/src/services/__tests__/crash-points/scenarios/concurrent-admission.test.ts": 30,
   "apps/api/src/services/__tests__/crash-points/scenarios/data-job-blocks-update.test.ts": 254,
   "apps/api/src/services/__tests__/crash-points/scenarios/extension-backup.test.ts": 44.23,
@@ -21,7 +20,6 @@
   "apps/api/src/services/__tests__/crash-points/scenarios/lost-fence-settle-reply.test.ts": 48.93,
   "apps/api/src/services/__tests__/crash-points/scenarios/maintenance-holds-admission.test.ts": 54,
   "apps/api/src/services/__tests__/crash-points/scenarios/registry-outage.test.ts": 30,
-  "apps/api/src/services/__tests__/crash-points/scenarios/same-key-conflict.test.ts": 32,
   "apps/api/src/services/__tests__/crash-points/scenarios/self-update.test.ts": 105,
   "apps/api/src/services/__tests__/crash-points/scenarios/state-filesystem-full.test.ts": 64.68,
   "apps/api/src/services/__tests__/crash-points/scenarios/unhealthy-api-image.test.ts": 105,
@@ -42,7 +40,6 @@
   "apps/api/src/services/__tests__/crash-points/scenarios/revert-image-removed.test.ts": 540,
   "apps/api/src/services/__tests__/crash-points/scenarios/rollback-fails.test.ts": 115.2,
   "apps/api/src/services/__tests__/crash-points/scenarios/soak-probe-failure.test.ts": 300,
-  "apps/api/src/services/__tests__/crash-points/scenarios/unhealthy-agent.test.ts": 360,
   "apps/api/src/services/__tests__/crash-points/scenarios/unhealthy-api-after-migration-finish.test.ts": 117.19,
   "apps/api/src/services/__tests__/crash-points/scenarios/unhealthy-api-after-migration-revert.test.ts": 540
 }

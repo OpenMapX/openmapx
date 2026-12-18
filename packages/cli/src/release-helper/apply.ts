@@ -4,8 +4,7 @@
  * generation, migrate, replace the affected services and soak them. Success
  * is `committed`. A failure ends by the fingerprint: `contained` restores,
  * `rolled_back` restores and recreates the replaced services from the
- * original generation, `partial` keeps the committed generation (and brings
- * back a working agent), `unknown` does nothing more. A restore that finds
+ * original generation, `partial` keeps the committed generation, `unknown` does nothing more. A restore that finds
  * another generation current ends `unknown`, and so does an apply that finds
  * this update's own commit current.
  *
@@ -44,9 +43,7 @@ import { ProgressWriter } from "./progress";
 import { candidateEngineHolds, helperDocker, renderCandidate } from "./render";
 import {
   affectedServices,
-  agentHealthy,
   observeVerified,
-  recreateAgentFromGeneration,
   replaceServices,
   rollbackServices,
   soakServices,
@@ -54,7 +51,6 @@ import {
 
 const IMAGE_ID = /^sha256:[a-f0-9]{64}$/;
 const API = coreServices.CORE_SERVICE_ID.api;
-const AGENT = coreServices.CORE_SERVICE_ID.opsAgent;
 /** The service phases of a replacement that a rollback undoes. */
 const REPLACEMENT_PHASES = new Set(["recreate_attempted", "verified"]);
 /**
@@ -118,7 +114,7 @@ async function verify(
       throw Error(`Image ${reference} is not on the host`);
     }
     if (!IMAGE_ID.test(id)) throw Error(`Image ${reference} has no readable id`);
-    if (reference === release.images["ops-agent"] && id !== update.to.helperImageId)
+    if (reference === release.images.cli && id !== update.to.helperImageId)
       throw Error(`Image ${reference} is not the helper image the update names`);
   }
   if (coreServices.currentConfigurationGeneration(infraDir) !== update.from.revisionId)
@@ -537,6 +533,17 @@ export async function continueFromVerify(run: AttemptRun): Promise<ReleaseOutcom
   try {
     forward(run);
     engineHolds = await candidateEngineHolds({ rootDir: run.rootDir, update: run.update });
+    // Retire only containers proven to belong to this installation. A stopped
+    // container also retains the socket mount and could be restarted later.
+    for (const container of await stackContainers(run.infraDir)) {
+      if (container.serviceId !== "ops-agent") continue;
+      if (!container.containerId)
+        throw new Error("Cannot identify the legacy operations container");
+      forward(run);
+      await helperDocker(["stop", container.containerId]);
+      forward(run);
+      await helperDocker(["rm", container.containerId]);
+    }
     forward(run);
   } catch (error) {
     return endAttempt(run, "contained", messageOf(error));
@@ -586,8 +593,7 @@ export function continueRestore(
 
 /**
  * Ends the attempt: a decided outcome stands, a failure is decided by the
- * fingerprint. `contained` and `rolled_back` restore (and roll back), a
- * `partial` that attempted the agent brings back a working one. Services an
+ * fingerprint. A partial update keeps the committed generation. Services an
  * interrupted rollback left behind count as replaced: one it was rolling back
  * or failed to roll back is rolled back again.
  */
@@ -693,22 +699,6 @@ async function conclude(
         messageOf(
           `${message ?? "The update failed"}; the API could not be started again: ${messageOf(error)}`,
         ),
-      );
-    }
-  }
-  if (outcome === "partial" && touched.includes(AGENT) && !(await agentHealthy())) {
-    try {
-      await recreateAgentFromGeneration({
-        infraDir,
-        revisionId: update.from.revisionId,
-        lease,
-        clock,
-      });
-    } catch (error) {
-      return endAttempt(
-        run,
-        "unknown",
-        messageOf(`${message}; the agent could not be recreated: ${messageOf(error)}`),
       );
     }
   }

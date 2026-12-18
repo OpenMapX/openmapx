@@ -11,15 +11,12 @@ import {
   previewAdminCredentialTransfer,
   unwrapAdminResponse,
 } from "@openmapx/core/api-admin-sdk";
-import { closeControlInstallation, openControlInstallation } from "@openmapx/core/build-artifacts";
 import { itemAt } from "@openmapx/core/item-at";
 import { services } from "@openmapx/core/server";
 import Fastify from "fastify";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { IntegrationStore } from "../../../../../packages/cli/src/lib/integration-store";
-import { ownedServiceHost } from "../../../../ops-agent/src/__fixtures__/owned-service-host";
-import { openOpsJobJournal } from "../../../../ops-agent/src/journal";
-import { buildOpsAgentServer } from "../../../../ops-agent/src/server";
+import { ownedServiceHost } from "../../../../../packages/core/src/build-artifacts/__fixtures__/owned-service-host";
 import { createMigratedPostgresFixture } from "../../test/postgres-fixture";
 
 const state = vi.hoisted(() => ({
@@ -50,12 +47,9 @@ import { integrationConfig, systemSetting, user } from "../../db/schema";
 import { createDurableOpsKey } from "../operation-key";
 
 describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
-  "application configuration transfer / actual agent / owned PostgreSQL",
+  "application configuration transfer / owned PostgreSQL",
   () => {
-    let host: Awaited<ReturnType<typeof ownedServiceHost>>,
-      agent: ReturnType<typeof buildOpsAgentServer>,
-      api: ReturnType<typeof Fastify>,
-      installation: ReturnType<typeof openControlInstallation>;
+    let host: Awaited<ReturnType<typeof ownedServiceHost>>, api: ReturnType<typeof Fastify>;
     const password = "synthetic-migration-password-1234";
     let credentialed = false;
     /** Signs in the migration administrator, as the host CLI's session file holds one. */
@@ -135,28 +129,8 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         builtInIds: () => new Set(["alpha", "beta"]),
       });
       await store.recover();
-      installation = openControlInstallation({
-        infraDir: host.infraDir,
-        role: "ops-agent",
-        serviceIds: host.loaded.map((s) => s.manifest.id),
-      });
-      agent = buildOpsAgentServer({
-        tokens: {
-          api: host.token,
-          "data-manager": Buffer.alloc(32, 23).toString("base64url"),
-        },
-        runtime: host.runtime,
-        resourceClaimer: host.claimer,
-        journal: await openOpsJobJournal(join(host.infraDir, "state/ops-agent/jobs.json")),
-        controlInstallation: installation,
-      });
-      const baseUrl = await agent.listen({ host: "127.0.0.1", port: 0 }),
-        tokenFile = join(host.root, "api-token");
-      writeFileSync(tokenFile, host.token, { mode: 0o600 });
       for (const [key, value] of Object.entries({
         OPENMAPX_ROOT_DIR: host.root,
-        OPS_AGENT_URL: baseUrl,
-        OPS_AGENT_TOKEN_FILE: tokenFile,
         OPENMAPX_SECRETS_KEY: Buffer.alloc(32, 0x71).toString("base64url"),
         BETTER_AUTH_SECRET: "migration-owned-synthetic-auth-secret",
         BETTER_AUTH_URL: "http://localhost:3001",
@@ -180,8 +154,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
     afterAll(async () => {
       await (await import("../../integration-host")).shutdownIntegrations();
       await api?.close();
-      await agent?.close();
-      if (installation) closeControlInstallation(installation);
       await state.fixture?.stop();
       if (host) rmSync(host.root, { recursive: true, force: true });
       vi.unstubAllEnvs();

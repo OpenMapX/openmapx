@@ -22,10 +22,6 @@ const hostTransport = vi.hoisted(() => ({
   executeExtensionChange: vi.fn(),
 }));
 vi.mock("../src/lib/extension-host", () => hostTransport);
-vi.mock("../src/lib/agent-integrations", async (original) => ({
-  ...(await original<typeof import("../src/lib/agent-integrations")>()),
-  runsInAgent: vi.fn(() => false),
-}));
 
 const terminal = vi.hoisted(() => ({ answer: "", questions: [] as string[] }));
 vi.mock("node:readline/promises", () => ({
@@ -39,7 +35,6 @@ vi.mock("node:readline/promises", () => ({
 }));
 
 import { registerExtCommands } from "../src/commands/ext";
-import { runsInAgent } from "../src/lib/agent-integrations";
 
 const {
   setAdminExtensionPrereleases,
@@ -123,7 +118,6 @@ beforeEach(() => {
 
   terminal.questions = [];
   terminal.answer = "";
-  vi.mocked(runsInAgent).mockReset().mockReturnValue(false);
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(process, "exit").mockImplementation((code) => {
@@ -176,32 +170,6 @@ describe("extension commands on the host", () => {
       expect(fetchMock).not.toHaveBeenCalled();
     },
   );
-
-  describe("inside the operations agent", () => {
-    beforeEach(() => {
-      vi.mocked(runsInAgent).mockReturnValue(true);
-      setTerminal(true);
-      terminal.answer = "yes";
-    });
-
-    it.each([
-      ["ext enable", ["ext", "enable", "maps"]],
-      ["ext disable", ["ext", "disable", "maps"]],
-      ["ext disable", ["ext", "disable", "maps", "--offline"]],
-      ["ext remove", ["ext", "remove", "maps"]],
-      ["ext purge", ["ext", "purge", "maps"]],
-    ])("%s refuses before it asks, disables offline or calls the host", async (command, args) => {
-      await expect(host(args)).rejects.toThrow("exit:1");
-      expect(stderr()).toContain(
-        `openmapx ${command} runs on the host only, never in the operations agent.`,
-      );
-      expect(stderr()).not.toContain("Choose --keep-data");
-      expect(terminal.questions).toEqual([]);
-
-      expect(executeExtensionChange).not.toHaveBeenCalled();
-      expect(fetchMock).not.toHaveBeenCalled();
-    });
-  });
 
   it("never prompts for a data deletion without a terminal and says how to confirm it", async () => {
     await host(["ext", "purge", "maps"]);

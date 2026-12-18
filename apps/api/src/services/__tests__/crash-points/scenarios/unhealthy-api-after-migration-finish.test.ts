@@ -34,9 +34,6 @@ crashScenario({
     expect(update?.committedRevisionId).not.toBe(update?.fromRevisionId);
     expect(host.currentRevision()).toBe(update?.committedRevisionId);
     expect(await host.migrationHead()).toBe(host.releaseMigrationHead("next"));
-    // The agent is recreated last, so release N's agent still runs.
-    expect(host.serviceContainer("ops-agent")?.status).toBe("running");
-    expect(host.runningImages()["ops-agent"]).toBe(host.releaseImageId("current", "ops-agent"));
 
     fault.remove();
     const finish = await host.operator(["update", "finish"], { timeoutMs: 600_000 });

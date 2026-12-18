@@ -1,6 +1,6 @@
 /**
  * Launcher interface version 1: the host's `openmapx` script runs this CLI in
- * an ops-agent image and tells it so through `OPENMAPX_LAUNCHER_*`. From those
+ * a CLI image and tells it so through `OPENMAPX_LAUNCHER_*`. From those
  * variables the CLI rebuilds the script's own `docker run` and re-runs itself,
  * with the same user, mounts and arguments, in another verified image. The
  * arguments, the variables and the rule that a run naming its release never
@@ -35,8 +35,8 @@ export interface LauncherContext {
 }
 
 const DOCKER_SOCKET = "/var/run/docker.sock";
-/** The bundled CLI in the ops-agent image, by its absolute path: the run's working directory is the instance's. */
-const CLI_ENTRY = "/app/apps/ops-agent/dist/cli.mjs";
+/** The bundled CLI in the CLI image, by its absolute path: the run's working directory is the instance's. */
+const CLI_ENTRY = "/app/packages/cli/dist/cli.mjs";
 /**
  * Directories the image itself uses. A working directory at or below one is
  * not mounted, since the mount would hide it, and not passed in `INIT_CWD`.
@@ -216,7 +216,7 @@ export function launcherRunArgs(
 /**
  * Runs this CLI again in `image`, in the foreground, and returns its exit
  * code. The run never pulls: the image is made present first, a release's
- * ops-agent image pulled by its digest with the host's configuration.
+ * CLI image pulled by its digest with the host's configuration.
  *
  * `signal` stops it: aborted before the run, nothing runs and its reason is
  * thrown; aborted during a run without a terminal, the `docker run` client
@@ -287,7 +287,7 @@ export async function resolveConfiguredRelease(
 }
 
 /**
- * Re-runs this CLI in the ops-agent image of the release `selector` names
+ * Re-runs this CLI in the CLI image of the release `selector` names
  * (by registry digest for an update), with that release named in
  * `OPENMAPX_LAUNCHER_RELEASE`. A manifest whose canonical digest is not
  * `manifestDigest` is refused before anything is pulled. `signal` stops the
@@ -312,9 +312,9 @@ export async function reexecInRelease(
     throw new Error(
       `The release manifest of ${selector} has the canonical digest ${resolved.manifestDigest}, not ${options.manifestDigest}; nothing was re-executed.`,
     );
-  const image = resolved.manifest.images["ops-agent"];
+  const image = resolved.manifest.images.cli;
   if (!isDigestImage(image))
-    throw new Error(`The release's ops-agent image is not named by its digest: ${image}`);
+    throw new Error(`The release's CLI image is not named by its digest: ${image}`);
   const pull = options.pull ?? pullReleaseImage;
   await (signal ? pull(image, signal) : pull(image));
   signal?.throwIfAborted();

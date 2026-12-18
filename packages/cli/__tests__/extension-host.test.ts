@@ -46,7 +46,6 @@ vi.mock("../src/lib/integration-store", () => ({
 vi.mock("../src/lib/paths", () => ({
   repoPaths: () => ({ root: "/installation", infraDir: "/installation/infra/docker" }),
 }));
-vi.mock("../src/lib/agent-integrations", () => ({ runsInAgent: mocks.agent }));
 vi.mock("../src/lib/control-audit", () => ({ appendControlAudit: mocks.audit }));
 vi.mock("../src/release-helper/plan", () => ({ stackContainers: mocks.list }));
 vi.mock("../src/release-helper/render", () => ({ helperDocker: mocks.docker }));
@@ -105,7 +104,6 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.current.mockReturnValue("applied");
   mocks.open.mockReturnValue(null);
-  mocks.agent.mockReturnValue(false);
   mocks.pin.mockReturnValue({ imageReference: "api:local" });
   mocks.list.mockResolvedValue([api]);
   mocks.docker.mockImplementation(async (args: string[]) =>
@@ -558,7 +556,6 @@ describe("operator admission through the installed API", () => {
     expect(JSON.parse(mocks.run.mock.calls[0]?.[2].input)).toEqual({ action: "reconcile", target });
   });
   it.each([
-    ["in the agent", () => mocks.agent.mockReturnValue(true)],
     ["open update", () => mocks.open.mockReturnValue({})],
     [
       "unreadable state",

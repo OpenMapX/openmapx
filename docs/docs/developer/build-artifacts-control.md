@@ -5,64 +5,31 @@ description: "Understand which process owns each operation, when to release reso
 
 # Recover interrupted host operations
 
-Use this guide when changing service operations in the API, CLI, operations agent or data-manager. For an incident on an installation, start with [service management](../install/managing-services.md) or [update recovery](../install/upgrading.md#operations-whose-outcome-is-unknown).
+Use this guide when changing service operations in the API, CLI or Data Manager. For an incident on an installation, start with [service management](../install/managing-services.md) or [update recovery](../install/upgrading.md#operations-whose-outcome-is-unknown).
 
 ## Who owns the work
 
 | Owner                | Durable record                                     | Decision                                                       |
 | -------------------- | -------------------------------------------------- | -------------------------------------------------------------- |
 | API                  | Administrative job and `protocol`                  | Which request was accepted, who owns it and which work remains |
-| Operations agent     | Journal, execution record and target leases        | Which typed operation may affect each service                  |
+| Host CLI             | Execution record and target leases                 | Which typed operation may affect each service                  |
 | Configuration writer | Staged generation and applied pointer              | Which configuration has committed                              |
 | Data-manager         | Job records and `data_manager.configuration_fence` | Whether data preparation can proceed during maintenance        |
-| Update helper        | Handoff and progress records                       | Which recreation steps completed while replacing the agent     |
+| Update helper        | Handoff and progress records                       | Which recreation steps completed during the update             |
 
-Target leases are one shared record in `infra/docker/state/leases`. The host CLI, the agent and data-manager each open it and claim their targets before changing a service or the data it serves. Data Manager mounts the lease directory for writing and the host configuration directory read-only. It takes leases for its own data jobs on the services it prepares data for, never a release or maintenance lease, and changes only leases it owns.
+Target leases are one shared record in `infra/docker/state/leases`. The host CLI and Data Manager both open it and claim their targets before changing a service or the data it serves. Data Manager mounts the lease directory for writing and the host configuration directory read-only. It takes leases for its own data jobs on the services it prepares data for, never a release or maintenance lease, and changes only leases it owns.
 
-Keep Docker operations and registry credentials in the agent. Authenticate requests by role and bind each operation to its permitted resources. Derive the target set from the actual effects, including dependencies and helper processes. A child's key, deadline, body and target grant must agree with the parent's record.
+Keep Docker operations and registry credentials on the host. Bind each operation to its permitted resources. Derive the target set from the actual effects, including dependencies and helper processes. A child's key, deadline, body and target grant must agree with the parent's record.
 
-## Agent operations
-
-1. Authenticate and validate the request. Reuse an existing operation only for the same key and body. Reject a conflicting body or expired key.
-2. Acquire the required leases and persist the journal and execution record before starting work. Persist the attempt before the first host effect.
-3. Observe the existing operation after a lost reply. A failed transport cannot prove that the effect never happened. Never dispatch a recorded host effect again on startup.
-4. Release targets only after every attempted child has a known terminal outcome. Keep unresolved leases and fences until recovery determines the result.
-
-### Agent job states
-
-`OpsJobState` in `@openmapx/core/ops/contract`, journaled by `apps/ops-agent`. Terminal states carry `errorClass` when they are not `succeeded`.
-
-| From                                       | Event                                                       | To                                                              |
-| ------------------------------------------ | ----------------------------------------------------------- | --------------------------------------------------------------- |
-| (none)                                     | Operation admitted and journaled                            | `queued`                                                        |
-| (none)                                     | Admission planning refuses it before any lease              | `failed` with the refusal's `errorClass`; nothing ran           |
-| `queued`                                   | Worker starts                                               | `running`                                                       |
-| `running`                                  | Typed result                                                | `succeeded`                                                     |
-| `running`                                  | Classified failure                                          | `failed` with its `errorClass`                                  |
-| `queued`, `running`                        | Cancellation request or deadline while the worker is active | `termination_pending`                                           |
-| `termination_pending`                      | Deadline passed and the worker stopped                      | `timed_out` (`errorClass: timeout`)                             |
-| `termination_pending`                      | Cancellation completed                                      | `failed` (`errorClass: runtime`)                                |
-| `termination_pending`                      | A fixed leaf handler had already committed its host call    | `succeeded`                                                     |
-| `queued`, `running`, `termination_pending` | Agent restart finds the entry unfinished                    | `failed` (`errorClass: recovery_required`); never re-dispatched |
-| Any non-terminal                           | Recovery forced while the worker is active                  | `termination_pending`, then `failed` (`recovery_required`)      |
-
-A restart marks unfinished agent work interrupted. A successful child can still have committed despite a later cancellation or cleanup failure. Test interruption before admission, before the first effect, after commit and before the reply. The [crash tests](https://github.com/OpenMapX/openmapx/tree/main/apps/api/src/services/__tests__/crash-points) describe covered scenarios.
+Test interruption before admission, before the first effect, after commit and before the reply. The [crash tests](https://github.com/OpenMapX/openmapx/tree/main/apps/api/src/services/__tests__/crash-points) describe covered scenarios.
 
 ## Configuration changes
 
-The API prepares an immutable candidate under `admin_job.protocol.candidate`. Preserve these phases during recovery.
-
-| Phase                | Recovery rule                                                                                                                                |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `candidate_prepared` | Recheck the retained candidate, source fingerprint and ownership before saving desired rows. Abandon canceled or invalid work.               |
-| `rows_saved`         | Desired rows and their versions committed together. Continue with the original operation identity. Hold unknown outcomes for reconciliation. |
-| `generation_applied` | Observe the actual commit result, complete outstanding follow-up work and retire the candidate.                                              |
-
-Serialize CLI and agent writes to the same local infrastructure directory. Hold the writer across input reads, staging, activation, follow-up and cleanup. The expected current revision and candidate revision are independent. Compare the former before changes and again at activation. Bind the request payload by digest. Never rebuild a different snapshot under the same key.
+Serialize host writes to the same local infrastructure directory. Hold the writer across input reads, staging, activation, follow-up and cleanup. The expected current revision and candidate revision are independent. Compare the former before changes and again at activation. Bind the request payload by digest. Never rebuild a different snapshot under the same key.
 
 The applied pointer rename is the commit point. Preserve `committed` even if `followUp` failed, cleanup failed or cancellation arrived afterward. Report a known `not_committed` reason for conflict, contention or failure. Record missing evidence as unknown.
 
-A maintenance operation prepares its lease and data fence before changes. Commit configuration before applying hardlinks and recreating services. For release updates, drain active work before self-replacement and recreate the agent last. The restarted agent must observe the helper's recorded progress before deciding whether a step completed.
+A maintenance operation prepares its lease and data fence before changes. Commit configuration before applying hardlinks and recreating services. Drain active work before updating. Check the recorded progress before deciding whether a step completed.
 
 ## Data-manager admission
 
@@ -72,7 +39,7 @@ The host selects services and renders configuration. For an Admin sync or the la
 
 Fence preparation shares the advisory lock used to admit jobs. An outstanding or unknown publication blocks preparation. A prepared fence blocks new jobs. An exact repeated prepare or settle returns the recorded answer. A different body or settlement outcome must conflict.
 
-A restarted data-manager can determine that its own old in-process worker is gone. It still checks agent work before settling the job. A partially written publication can count as committed because data may have changed. Link plans must therefore be repeatable and confined to their intended data roots.
+A restarted data-manager can determine that its own old in-process worker is gone. A partially written publication can count as committed because data may have changed. Link plans must therefore be repeatable and confined to their intended data roots.
 
 ## Release pins and rollback
 

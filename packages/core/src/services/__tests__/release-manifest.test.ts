@@ -20,7 +20,7 @@ const manifest: ReleaseManifest = {
     api: `ghcr.io/openmapx/api@${digest("a")}`,
     web: `ghcr.io/openmapx/web@${digest("b")}`,
     "data-manager": `ghcr.io/openmapx/data-manager@${digest("c")}`,
-    "ops-agent": `ghcr.io/openmapx/ops-agent@${digest("d")}`,
+    cli: `ghcr.io/openmapx/cli@${digest("d")}`,
     "transitous-runner": `ghcr.io/openmapx/transitous-runner@${digest("e")}`,
   },
   ...releaseProvenance(),
@@ -79,7 +79,7 @@ describe("shared release manifest", () => {
     const parsed = parseReleaseManifest(JSON.stringify(mixed));
     expect(parsed).toEqual(mixed);
     expect(releaseServiceImages(parsed).api).toBe(manifest.images.api);
-    expect(releaseServiceImages(parsed)["ops-agent"]).toBe(manifest.images["ops-agent"]);
+    expect(releaseServiceImages(parsed)).not.toHaveProperty("cli");
   });
 
   it("requires the release's database migration head and carries it into canonical bytes", () => {
@@ -200,7 +200,7 @@ describe("shared release manifest", () => {
 
   it("pins only the five release images and no privacy collector or validation evidence", () => {
     expect(Object.keys(manifest.images)).toHaveLength(5);
-    expect(Object.keys(releaseServiceImages(manifest))).toHaveLength(5);
+    expect(Object.keys(releaseServiceImages(manifest))).toHaveLength(4);
     expect(canonicalReleaseManifest(manifest)).not.toMatch(/privacy/i);
   });
 });

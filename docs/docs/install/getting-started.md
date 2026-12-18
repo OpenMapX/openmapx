@@ -22,17 +22,17 @@ The `openmapx` launcher runs the command-line tools from an OpenMapX image. It g
 ```bash
 mkdir -m 700 "$HOME/openmapx"
 cd "$HOME/openmapx"
-tag=ghcr.io/openmapx/ops-agent:main
+tag=ghcr.io/openmapx/cli:main
 docker pull "$tag"
 image=$(docker image inspect --format '{{index .RepoDigests 0}}' "$tag")
 docker run --rm --entrypoint /sbin/tini "$image" -- \
-  node /app/apps/ops-agent/dist/cli.mjs \
+  node /app/packages/cli/dist/cli.mjs \
   launcher print --image "$image" > openmapx.new &&
   grep -Fx "BOOTSTRAP_IMAGE='$image'" openmapx.new &&
   sudo install -m 0755 openmapx.new /usr/local/bin/openmapx
 ```
 
-The printed image should start with `ghcr.io/openmapx/ops-agent@sha256:`. The digest selects the image you just pulled. Check the registry and your access to it if pulling fails.
+The printed image should start with `ghcr.io/openmapx/cli@sha256:`. The digest selects the image you just pulled. Check the registry and your access to it if pulling fails.
 
 <details>
 <summary>Install a named release instead, when one is available</summary>
@@ -69,7 +69,7 @@ Replace the hostname and certificate contact with your own.
 
 By default, Data Manager downloads notable places from Wikidata through QLever on first startup and refreshes the index monthly. To skip these requests, [turn off the refresh](./configuration.md#notable-places-for-search) before the first start.
 
-`init` sets the host path, owner and Docker group. If it refuses the directory, check [ownership and permissions](./requirements.md#host-access). Keep the generated `.env` and `secrets/` files together with your protected [recovery material](../administration/backup-and-restore.md).
+`init` sets the host path and owner. If it refuses the directory, check [ownership and permissions](./requirements.md#host-access). Keep the generated `.env` and `secrets/` files together with your protected [recovery material](../administration/backup-and-restore.md).
 
 ## 3. Start the map
 
@@ -79,7 +79,7 @@ openmapx compose release
 openmapx compose release --status
 ```
 
-Keep the default services. The effective list includes the API, web app, PostgreSQL, Valkey (`redis`), Traefik, `well-known`, Data Manager and the operations agent. You can [configure transit](../guides/transit-engines.md) later.
+Keep the default services. The effective list includes the API, web app, PostgreSQL, Valkey (`redis`), Traefik, `well-known` and Data Manager. You can [configure transit](../guides/transit-engines.md) later.
 
 `compose release` pins the application images and generates the configuration. If the launcher and selected release differ, run the exact `openmapx --release sha256:… compose release` command it prints. Check that `--status` lists the selected images before proceeding. Use [Updates](./upgrading.md) for subsequent upgrades.
 

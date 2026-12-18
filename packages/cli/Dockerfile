@@ -12,7 +12,7 @@ ENV HUSKY=0
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 # pnpm checks every patched dependency's file hash, installed here or not.
 COPY patches/ patches/
-# Only the workspace packages the agent and its fixed CLI reach. Manifests stay
+# Only the workspace packages the CLI reaches. Manifests stay
 # separate from source, so a source edit keeps the dependency install cached.
 COPY --parents \
     packages/air-quality/package.json \
@@ -28,10 +28,9 @@ COPY --parents \
     packages/place-ids/package.json \
     packages/transitous-core/package.json \
     ./
-COPY apps/ops-agent/package.json apps/ops-agent/
 RUN pnpm install --frozen-lockfile
 
-# Bundles the agent, its release helper and its fixed CLI, with the workspace
+# Bundles the CLI and its release helper, with the workspace
 # code they reach, into dist/. The release planner fingerprints this bundle;
 # release builds pass its digest so a different bundle fails the build.
 FROM deps AS bundle
@@ -50,11 +49,9 @@ COPY --parents \
     packages/place-ids/ \
     packages/transitous-core/ \
     ./
-COPY apps/ops-agent/ apps/ops-agent/
 # The bundle embeds every built-in service and integration manifest, the files
 # those services mount (scripts/service-files.mjs lists them), the release's
-# catalog pins and the .env.example openmapx init copies: the agent and its
-# CLI run the release's, not the host checkout's.
+# catalog pins and the .env.example openmapx init copies: the CLI runs the release's, not the host checkout's.
 COPY --parents \
     services/data-manager/src/jobs/transitous-feeds-overlay.ts \
     services/data-manager/src/utils/atomic-write.ts \
@@ -86,7 +83,7 @@ COPY --parents \
 COPY apps/api/src/db/migrations/meta/_journal.json apps/api/src/db/migrations/meta/_journal.json
 COPY scripts/build-runtime-bundles.mjs scripts/module-specifiers.mjs scripts/
 ARG EXPECTED_BUNDLE_DIGEST=
-RUN node scripts/build-runtime-bundles.mjs ops-agent --expect "$EXPECTED_BUNDLE_DIGEST"
+RUN node scripts/build-runtime-bundles.mjs cli --expect "$EXPECTED_BUNDLE_DIGEST"
 
 # Only the installed package directories the bundles load, with the
 # node_modules links between them. The bundle build lists them from this same
@@ -94,7 +91,7 @@ RUN node scripts/build-runtime-bundles.mjs ops-agent --expect "$EXPECTED_BUNDLE_
 # not matter here.
 FROM deps AS runtime-packages
 COPY scripts/copy-runtime-packages.mjs scripts/
-COPY --from=bundle /app/apps/ops-agent/dist/runtime-packages.json /tmp/runtime-packages.json
+COPY --from=bundle /app/packages/cli/dist/runtime-packages.json /tmp/runtime-packages.json
 RUN node scripts/copy-runtime-packages.mjs /tmp/runtime-packages.json /app /runtime
 
 # The runner needs no package manager: starting from the plain Node image keeps
@@ -105,7 +102,7 @@ LABEL openmapx.release-helper.versions="1"
 WORKDIR /app
 # The pinned base predates Alpine's OpenSSL fix for CVE-2026-14456. curl and
 # libcurl 8.23.0-r0 fix CVE-2026-92392.
-# git fetches community service repositories into the agent's community store.
+# git fetches community service repositories into the host's community store.
 # git 2.54.1-r0 fixes CVE-2026-105437, CVE-2026-111760 and CVE-2026-114466.
 # It pulls in libexpat; 2.10.0-r0 fixes CVE-2026-117610 and CVE-2026-118370.
 # Docker CLI 29.9.3-r0 fixes CVE-2026-116587 and CVE-2026-116591.
@@ -142,7 +139,6 @@ RUN apk add --no-cache ca-certificates curl docker-cli docker-cli-compose~5.7.2 
 
 ENV NODE_ENV=production
 ENV HOME=/home/node
-ENV PORT=4300
 
 # The bundles import their npm dependencies by path from the pnpm store, so the
 # runner needs the bundles and the store packages they load, and no workspace
@@ -150,21 +146,19 @@ ENV PORT=4300
 # Assign ownership while copying: a recursive chown afterwards would store a
 # second copy of every file in its own layer.
 COPY --chown=node:node --from=runtime-packages /runtime/node_modules ./node_modules
-COPY --chown=node:node --from=bundle /app/apps/ops-agent/dist ./apps/ops-agent/dist
+COPY --chown=node:node --from=bundle /app/packages/cli/dist ./packages/cli/dist
 # Every dependency file the bundles pin must exist among the copied packages.
-RUN node -e 'const fs=require("node:fs"),p=require("node:path");const d="/app/apps/ops-agent/dist";const missing=JSON.parse(fs.readFileSync(p.join(d,"runtime-externals.json"),"utf8")).filter((f)=>!fs.existsSync(p.join(d,f)));if(missing.length){console.error("Missing bundle dependencies:",missing);process.exit(1)}'
+RUN node -e 'const fs=require("node:fs"),p=require("node:path");const d="/app/packages/cli/dist";const missing=JSON.parse(fs.readFileSync(p.join(d,"runtime-externals.json"),"utf8")).filter((f)=>!fs.existsSync(p.join(d,f)));if(missing.length){console.error("Missing bundle dependencies:",missing);process.exit(1)}'
 
 RUN chown node:node /app && chown -R node:node /home/node
 USER node:node
 
-WORKDIR /app/apps/ops-agent
-# The fixed CLI must boot without the host's integration source tree. Catch
+WORKDIR /app/packages/cli
+# The CLI must boot without the host's integration source tree. Catch
 # eager imports of optional command implementations in the actual runtime image.
 RUN node dist/cli.mjs --help > /dev/null
-EXPOSE 4300
-HEALTHCHECK --interval=15s --timeout=3s --retries=5 CMD ["curl", "-fsS", "http://127.0.0.1:4300/health"]
 # A command's helper that outlives it is reparented to PID 1. tini reaps it:
 # Node would leave it a zombie in the command's process group, and the
 # contained-process runner waits for that group to empty.
 ENTRYPOINT ["/sbin/tini", "--"]
-CMD ["node", "dist/agent.mjs"]
+CMD ["node", "dist/cli.mjs"]

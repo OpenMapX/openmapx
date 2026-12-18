@@ -4,12 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ExecutionRef } from "../ops/execution-ref";
-import {
-  releaseLeaseSettlement,
-  releaseLeaseTree,
-  releaseStepKey,
-} from "../ops/release-helper-launch";
+import { releaseLeaseSettlement } from "../ops/release-helper-launch";
 import { heldTargets } from "./__fixtures__/held-targets";
+import { releaseLeaseTree, releaseStepKey } from "./__fixtures__/release-lease-tree";
 import { controlDigest } from "./control-records";
 import { fixedChildAddress } from "./fixed-configuration-maintenance";
 import {

@@ -52,16 +52,16 @@ function releaseOf(state: SyntheticState) {
   return state.release;
 }
 const sha256 = (bytes: string) => createHash("sha256").update(bytes).digest("hex");
-/** The release's launcher asset names the release's ops-agent image and is covered by SHA256SUMS. */
-function expectLauncherAsset(release: SyntheticRelease, opsAgentImage: string) {
+/** The release's launcher asset names the release's cli image and is covered by SHA256SUMS. */
+function expectLauncherAsset(release: SyntheticRelease, cliImage: string) {
   const launcher = release.assets.openmapx;
   expect(launcher).toBeDefined();
   expect(launcher?.startsWith("#!/bin/sh\n")).toBe(true);
-  expect(launcher).toContain(`\nBOOTSTRAP_IMAGE='${opsAgentImage}'\n`);
+  expect(launcher).toContain(`\nBOOTSTRAP_IMAGE='${cliImage}'\n`);
   expect(release.assets.SHA256SUMS?.split("\n")).toContain(`${sha256(launcher ?? "")}  openmapx`);
 }
 /** The release workflow ran the image's own CLI as the launcher runs it. */
-function expectLauncherPrintRun(calls: ExternalCall[], opsAgentImage: string) {
+function expectLauncherPrintRun(calls: ExternalCall[], cliImage: string) {
   expect(calls).toContainEqual({
     command: "docker",
     args: [
@@ -74,14 +74,14 @@ function expectLauncherPrintRun(calls: ExternalCall[], opsAgentImage: string) {
       "--read-only",
       "--entrypoint",
       "/sbin/tini",
-      opsAgentImage,
+      cliImage,
       "--",
       "node",
-      "/app/apps/ops-agent/dist/cli.mjs",
+      "/app/packages/cli/dist/cli.mjs",
       "launcher",
       "print",
       "--image",
-      opsAgentImage,
+      cliImage,
     ],
   });
 }
@@ -189,9 +189,9 @@ it("creates, uploads, discovers and retries a tagless draft by exact release ID"
   expect(result.draftId).toBe(42);
   expect(t.read().tag).toBeUndefined();
   expect(releaseOf(t.read()).assets["candidate.json"]).toBeTruthy();
-  const opsAgentImage = t.candidate.manifest.images["ops-agent"];
-  expectLauncherAsset(releaseOf(t.read()), opsAgentImage);
-  expectLauncherPrintRun(t.read().calls, opsAgentImage);
+  const cliImage = t.candidate.manifest.images["cli"];
+  expectLauncherAsset(releaseOf(t.read()), cliImage);
+  expectLauncherPrintRun(t.read().calls, cliImage);
   expect(t.prepare()).toEqual(result);
   expect(
     t
@@ -325,7 +325,7 @@ it("promotes a published prerelease to stable with prerelease=false, make_latest
     target_commitish: t.candidate.sourceRevision,
   });
   if (!stableRelease) throw new Error("No stable release was created");
-  expectLauncherAsset(stableRelease, t.candidate.manifest.images["ops-agent"]);
+  expectLauncherAsset(stableRelease, t.candidate.manifest.images["cli"]);
   expect(state.registry["ghcr.io/openmapx/release-manifest:v0.1.0"]).toBe(promoted.manifestDigest);
   expect(state.registry["ghcr.io/openmapx/release-manifest:stable"]).toBe(promoted.manifestDigest);
   expect(state.registry["ghcr.io/openmapx/release-manifest:preview"]).toBe(promoted.manifestDigest);

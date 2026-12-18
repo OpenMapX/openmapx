@@ -1,4 +1,4 @@
-// The API and the ops-agent reach the published extension contracts only
+// The API and the CLI reach the published extension contracts only
 // through this package, so they share one grammar with extension authors.
 export type {
   ExtensionConfigEntry,

@@ -1382,8 +1382,8 @@
       {
         "id": 1204,
         "level": "info",
-        "source": "ops-agent",
-        "message": "Service valhalla restarted",
+        "source": "api",
+        "message": "Service valhalla is healthy",
         "time": 1795075930551
       },
       {
@@ -1412,7 +1412,7 @@
       }
     ],
     "total": 6,
-    "sources": ["api", "data-manager", "ops-agent"]
+    "sources": ["api", "data-manager"]
   },
   "/api/admin/system": {
     "deployment": {
@@ -1451,17 +1451,6 @@
         "containerState": "running",
         "runningImageId": "sha256:3c4d5e6f7a8b",
         "localImageId": "sha256:3c4d5e6f7a8b",
-        "updateAvailable": false,
-        "releaseMember": true,
-        "status": "up-to-date"
-      },
-      {
-        "id": "ops-agent",
-        "name": "Operations agent",
-        "image": "ghcr.io/openmapx/ops-agent:2026.11.1",
-        "containerState": "running",
-        "runningImageId": "sha256:4d5e6f7a8b9c",
-        "localImageId": "sha256:4d5e6f7a8b9c",
         "updateAvailable": false,
         "releaseMember": true,
         "status": "up-to-date"

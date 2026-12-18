@@ -460,7 +460,7 @@ describe.skipIf(
     });
     installLocalDataExecutions(receiver);
     const token = "link-fixture-host-cli-token-0123456789abcdef",
-      tokens = { api: `${token}-api`, "ops-agent": `${token}-agent`, "host-cli": token },
+      tokens = { api: `${token}-api`, "host-cli": token },
       tokenFile = join(repo, "data-manager-token"),
       previousToken = process.env.DATA_MANAGER_TOKEN_FILE;
     writeFileSync(tokenFile, token, { mode: 0o600 });
@@ -477,7 +477,7 @@ describe.skipIf(
       await h.sql`DELETE FROM data_manager.configuration_fence`;
     });
     const send = (
-      caller: "host-cli" | "ops-agent",
+      caller: "host-cli",
       leaseId: string | null,
       operationKey = createControlRootOperationKey({
         notAfter: Date.now() + 60_000,
@@ -638,16 +638,8 @@ describe.skipIf(
     await leases.giveBack(released);
     await refused(released.leaseId);
     await refused(randomUUID());
-    // Another sender's lease is refused; its own sender is accepted under it.
     const agents = await leases.take("ops-agent", ["data-manager"]);
     await refused(agents.leaseId);
-    expect(await send("ops-agent", agents.leaseId)).toMatchObject({ linked: 1 });
-    expect((await linkRows(h)).map((row) => [row.status, row.lease_id])).toEqual([
-      ["succeeded", agents.leaseId],
-    ]);
-    expect(statSync(join(data, "valhalla", "osm-pbf", "planet.osm.pbf")).ino).toBe(
-      statSync(join(data, "osm", "planet.osm.pbf")).ino,
-    );
     await leases.giveBack(agents);
   }, 60_000);
 
@@ -693,17 +685,13 @@ describe.skipIf(
         })}, 'prepared')`;
     const own = control.rootLeaseId(ownerPrepare);
     // No other job, sender or lease gets past the prepared fence.
-    await expect(send("ops-agent", null)).rejects.toMatchObject({ reason: "busy" });
+    await expect(send("host-cli", null)).rejects.toMatchObject({ reason: "busy" });
     await expect(send("host-cli", own)).rejects.toMatchObject({ reason: "busy" });
-    await expect(send("ops-agent", randomUUID())).rejects.toMatchObject({ reason: "busy" });
+    await expect(send("host-cli", randomUUID())).rejects.toMatchObject({ reason: "busy" });
     await expect(h.admit(runtime, { kind: "download-fonts" })).rejects.toThrow(
       "configuration_maintenance_busy",
     );
-    // The maintenance's own step, sent by the agent under the maintenance's lease.
-    expect(await send("ops-agent", own)).toMatchObject({ linked: 1 });
-    expect((await linkRows(h)).map((row) => [row.status, row.lease_id])).toEqual([
-      ["succeeded", own],
-    ]);
+    expect(await linkRows(h)).toEqual([]);
     expect(await h.leases()).toEqual([]);
   }, 60_000);
 

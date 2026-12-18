@@ -13,7 +13,7 @@ const readMock = vi.mocked(readCommunityServices);
 
 let tmp: string;
 let originalCwd: string;
-let originalAgentUrl: string | undefined;
+let originalServices: string | undefined;
 
 function communityService(id: string, repository: string) {
   return {
@@ -54,8 +54,9 @@ async function loadRegistry() {
 beforeEach(() => {
   vi.useFakeTimers();
   delete process.env.OPENMAPX_ENABLED_SERVICES;
-  delete process.env.OPENMAPX_APPLIED_SERVICES;
-  originalAgentUrl = process.env.OPS_AGENT_URL;
+  originalServices = process.env.OPENMAPX_APPLIED_SERVICES;
+  // Read the mounted inventory without seeding a baked service selection.
+  process.env.OPENMAPX_APPLIED_SERVICES = "";
   originalCwd = process.cwd();
   tmp = mkdtempSync(join(tmpdir(), "openmapx-api-community-registry-"));
   mkdirSync(join(tmp, "apps", "api"), { recursive: true });
@@ -70,13 +71,12 @@ afterEach(() => {
   readMock.mockReset();
   process.chdir(originalCwd);
   rmSync(tmp, { recursive: true, force: true });
-  if (originalAgentUrl === undefined) delete process.env.OPS_AGENT_URL;
-  else process.env.OPS_AGENT_URL = originalAgentUrl;
+  if (originalServices === undefined) delete process.env.OPENMAPX_APPLIED_SERVICES;
+  else process.env.OPENMAPX_APPLIED_SERVICES = originalServices;
 });
 
 describe("community services in the API registry", () => {
   it("lists the recorded services, with their repository", async () => {
-    process.env.OPS_AGENT_URL = "http://ops-agent:8787";
     readMock.mockResolvedValueOnce(snapshot([communityService("svc-one", "1".repeat(16))]));
     const registry = await loadRegistry();
 
@@ -92,7 +92,6 @@ describe("community services in the API registry", () => {
   });
 
   it("keeps the last reported services while the mount is unavailable and retries", async () => {
-    process.env.OPS_AGENT_URL = "http://ops-agent:8787";
     readMock.mockResolvedValueOnce(snapshot([communityService("svc-one", "1".repeat(16))]));
     const registry = await loadRegistry();
     await registry.initServiceRegistry();
@@ -114,9 +113,8 @@ describe("community services in the API registry", () => {
   });
 
   it("does not overwrite a newer registry with a late retry snapshot", async () => {
-    process.env.OPS_AGENT_URL = "http://ops-agent:8787";
     const registry = await loadRegistry();
-    readMock.mockRejectedValueOnce(new Error("agent unavailable"));
+    readMock.mockRejectedValueOnce(new Error("mount unavailable"));
     await registry.initServiceRegistry();
     const delayed = Promise.withResolvers<Awaited<ReturnType<typeof readCommunityServices>>>();
     readMock.mockReturnValueOnce(delayed.promise);
@@ -134,7 +132,6 @@ describe("community services in the API registry", () => {
   it.each([true, false])(
     "retries after a failed strict init supersedes recovery (missing registry: %s)",
     async (missing) => {
-      process.env.OPS_AGENT_URL = "http://ops-agent:8787";
       const registry = await loadRegistry();
       if (missing) {
         const core = await import("@openmapx/core/server");
@@ -145,7 +142,7 @@ describe("community services in the API registry", () => {
         await registry.initServiceRegistryAtBoot({ info: vi.fn(), warn: vi.fn() });
         vi.restoreAllMocks();
       } else {
-        readMock.mockRejectedValueOnce(new Error("agent unavailable"));
+        readMock.mockRejectedValueOnce(new Error("mount unavailable"));
         await registry.initServiceRegistry();
       }
       const delayed = Promise.withResolvers<Awaited<ReturnType<typeof readCommunityServices>>>();
@@ -167,7 +164,6 @@ describe("community services in the API registry", () => {
   );
 
   it("fails a strict read instead of using the last reported services", async () => {
-    process.env.OPS_AGENT_URL = "http://ops-agent:8787";
     readMock.mockResolvedValueOnce(snapshot([communityService("svc-one", "1".repeat(16))]));
     const registry = await loadRegistry();
     await registry.initServiceRegistry();
@@ -179,7 +175,6 @@ describe("community services in the API registry", () => {
   });
 
   it("keeps the enabled set applied since startup when a retry reloads", async () => {
-    process.env.OPS_AGENT_URL = "http://ops-agent:8787";
     readMock.mockRejectedValueOnce(new Error("unreachable"));
     const registry = await loadRegistry();
     await registry.initServiceRegistry();
@@ -196,7 +191,6 @@ describe("community services in the API registry", () => {
   });
 
   it("keeps the enabled set applied since startup when strict init reloads in a container", async () => {
-    process.env.OPS_AGENT_URL = "http://ops-agent:8787";
     process.env.OPENMAPX_APPLIED_SERVICES = "api,postgis";
     readMock.mockResolvedValueOnce(snapshot([communityService("svc-one", "1".repeat(16))]));
     const registry = await loadRegistry();
@@ -233,9 +227,7 @@ describe("community services in the API registry", () => {
     expect(registry.getServiceRegistry().get("svc-one")).toMatchObject({ enabled: true });
   });
 
-  it("reads the updated on-disk selection on strict init when OPENMAPX_APPLIED_SERVICES is unset", async () => {
-    process.env.OPS_AGENT_URL = "http://ops-agent:8787";
-    delete process.env.OPENMAPX_APPLIED_SERVICES;
+  it("reads the updated on-disk selection on strict init without a baked selection", async () => {
     const selectionPath = services.serviceSelectionPath(join(tmp, "infra", "docker"));
     mkdirSync(dirname(selectionPath), { recursive: true, mode: 0o700 });
     writeFileSync(selectionPath, JSON.stringify({ selected: ["svc-one"] }), {
@@ -267,8 +259,8 @@ describe("community services in the API registry", () => {
     expect(registry.getServiceRegistry().get("svc-two")).toMatchObject({ enabled: true });
   });
 
-  it("reads the agent's community records itself when no operations agent is configured", async () => {
-    delete process.env.OPS_AGENT_URL;
+  it("reads community records directly in a development checkout", async () => {
+    delete process.env.OPENMAPX_APPLIED_SERVICES;
     writeRecordedRepository(tmp, {
       extensionId: "local-ext",
       services: [
@@ -288,7 +280,6 @@ describe("community services in the API registry", () => {
 });
 
 it("refuses a new extension owner at the same network address", async () => {
-  process.env.OPS_AGENT_URL = "http://ops-agent:8787";
   process.env.OPENMAPX_ENABLED_SERVICES = "svc-one";
   const service = communityService("svc-one", "1".repeat(16));
   const pinned = {

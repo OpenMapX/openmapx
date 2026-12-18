@@ -26,19 +26,19 @@ const promotedFixedAssets = ["release-manifest.json", "notes.md", "openmapx"];
 function main(ports) {
   assert(ports.ref === "refs/heads/main", "Named release orchestration must run on main");
 }
-/** The host launcher the release's own ops-agent image prints, with that image as its bootstrap image. */
+/** The host launcher the release's own cli image prints, with that image as its bootstrap image. */
 async function launcherFor(manifest, ports) {
-  const image = manifest.images["ops-agent"];
+  const image = manifest.images["cli"];
   assert(
     typeof image === "string" && /^[^\s@]+@sha256:[a-f0-9]{64}$/.test(image),
-    "The release's ops-agent image is not named by its digest",
+    "The release's cli image is not named by its digest",
   );
   const script = await ports.launcher(image);
   assert(
     typeof script === "string" &&
       script.startsWith("#!/bin/sh\n") &&
       script.includes(`\nBOOTSTRAP_IMAGE='${image}'\n`),
-    "The ops-agent image printed no launcher for itself",
+    "The cli image printed no launcher for itself",
   );
   return script;
 }
@@ -53,7 +53,7 @@ function assetsFor(candidate, digest, notes, launcher) {
     "release-manifest.json": `${canonicalCandidate(candidate.manifest)}\n`,
     "notes.md": notes,
     openmapx: launcher,
-    "INSTALL.md": `# Candidate ${candidate.version}\n\nNot published until the owner approves the protected publishing job.\n\nFor a clean installation, download this release's openmapx launcher asset, check it against SHA256SUMS, install it with sudo install -m 0755 openmapx /usr/local/bin/openmapx, create the instance directory for the account that runs the stack (sudo install -d -o <account> -g <group> <instance directory>; a service account cannot create a directory under /srv itself), and run openmapx init <instance directory> as that account, which needs access to the Docker socket, or with sudo openmapx init <instance directory> (the launcher runs it as the directory's owner). In the instance's infra/docker/.env fill in POSTGRES_PASSWORD and BETTER_AUTH_SECRET and check DOCKER_GID, which init sets to the group of /var/run/docker.sock; set OPENMAPX_RELEASE=${digest} and OPENMAPX_RELEASE_MANIFEST_REPOSITORY=ghcr.io/${candidate.repository.toLowerCase().split("/")[0]}/release-manifest, then run openmapx compose release in the instance directory. For an existing installation, install this release's openmapx launcher asset after checking it against SHA256SUMS, then run openmapx update check and follow the host update apply instructions in the upgrading guide. Keep the running Data Manager pin until the update replaces it. Both resolve the exact staged candidate; no preview fallback is permitted.\n\nRehearse clean installation${candidate.manifest.product.upgradeOrigins.length > 0 ? ` and ${candidate.manifest.product.upgradeOrigins.join(", ")} upgrade` : ""}, selected service health and critical flows. openmapx control rollback refuses to return to a release older than the database's newest migration; restore a backup for that. Record actual recovery limits and evidence in readiness.json; no backups are created automatically by these instructions.\n`,
+    "INSTALL.md": `# Candidate ${candidate.version}\n\nNot published until the owner approves the protected publishing job.\n\nFor a clean installation, download this release's openmapx launcher asset, check it against SHA256SUMS, install it with sudo install -m 0755 openmapx /usr/local/bin/openmapx, create the instance directory for the account that runs the stack (sudo install -d -o <account> -g <group> <instance directory>; a service account cannot create a directory under /srv itself), and run openmapx init <instance directory> as that account, which needs access to the Docker socket, or with sudo openmapx init <instance directory> (the launcher runs it as the directory's owner). In the instance's infra/docker/.env fill in POSTGRES_PASSWORD and BETTER_AUTH_SECRET and set OPENMAPX_RELEASE=${digest} and OPENMAPX_RELEASE_MANIFEST_REPOSITORY=ghcr.io/${candidate.repository.toLowerCase().split("/")[0]}/release-manifest, then run openmapx compose release in the instance directory. For an existing installation, install this release's openmapx launcher asset after checking it against SHA256SUMS, then run openmapx update check and follow the host update apply instructions in the upgrading guide. Keep the running Data Manager pin until the update replaces it. Both resolve the exact staged candidate; no preview fallback is permitted.\n\nRehearse clean installation${candidate.manifest.product.upgradeOrigins.length > 0 ? ` and ${candidate.manifest.product.upgradeOrigins.join(", ")} upgrade` : ""}, selected service health and critical flows. openmapx control rollback refuses to return to a release older than the database's newest migration; restore a backup for that. Record actual recovery limits and evidence in readiness.json; no backups are created automatically by these instructions.\n`,
   };
   assets.SHA256SUMS = fixedAssets.map((name) => `${sha256(assets[name])}  ${name}\n`).join("");
   return assets;

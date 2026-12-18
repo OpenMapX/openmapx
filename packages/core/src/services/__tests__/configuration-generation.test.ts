@@ -1054,20 +1054,17 @@ it("renders the same configuration regardless of deployment or supplied export k
   }
 });
 
-it("refuses export keys in a generation or an ops-agent service setting", () => {
+it("refuses export keys in a generation or an API service setting", () => {
   const { infraDir } = checkout();
-  const agent = service("ops-agent");
+  const agent = service("api");
   agent.manifest = JSON.parse(
-    readFileSync(
-      join(import.meta.dirname, "../../../../../services/ops-agent/service.json"),
-      "utf8",
-    ),
+    readFileSync(join(import.meta.dirname, "../../../../../services/api/service.json"), "utf8"),
   );
   const options = { infraDir, services: [agent] };
   const render = (overrides: Partial<ConfigurationInput>) =>
     renderConfiguration({
       ...options,
-      input: input({ selectedRoots: ["ops-agent"], ...overrides }),
+      input: input({ selectedRoots: ["api"], ...overrides }),
     });
   for (const backupRecipients of [{ source: "host" }, { source: "database", value: [] }]) {
     const platform = { version: 1 as const, backupRecipients };
@@ -1075,12 +1072,12 @@ it("refuses export keys in a generation or an ops-agent service setting", () => 
   }
   expect(() =>
     render({
-      serviceConfigs: [{ serviceId: "ops-agent", values: { BACKUP_RECIPIENTS: "override" } }],
+      serviceConfigs: [{ serviceId: "api", values: { BACKUP_RECIPIENTS: "override" } }],
     }),
-  ).toThrow(/Configuration of ops-agent does not match/);
+  ).toThrow(/Configuration of api does not match/);
   expect(() =>
     render({
-      serviceConfigs: [{ serviceId: "ops-agent", values: {}, envKeys: ["BACKUP_RECIPIENTS"] }],
+      serviceConfigs: [{ serviceId: "api", values: {}, envKeys: ["BACKUP_RECIPIENTS"] }],
     }),
   ).toThrow(/bad env reference/);
 });
@@ -1766,10 +1763,10 @@ describe("release pins in the generation", () => {
     const { revisionId } = await commit(infraDir, release);
     const generationDir = join(infraDir, CONFIGURATION_GENERATIONS, revisionId);
     expect(readFileSync(join(generationDir, GENERATION_CLI_IMAGE_FILE), "utf8")).toBe(
-      `${release.images["ops-agent"]}\n`,
+      `${release.images.cli}\n`,
     );
     expect(readGenerationCliImage(infraDir, revisionId)).toMatch(
-      /^[a-z0-9./-]+\/ops-agent@sha256:[a-f0-9]{64}$/,
+      /^[a-z0-9./-]+\/cli@sha256:[a-f0-9]{64}$/,
     );
     expect(readGenerationEnvironmentRecord(infraDir, revisionId)).toEqual({
       version: 1,
@@ -1941,7 +1938,7 @@ describe("release pins in the generation", () => {
     it("pins the cli-image grammar to one reference and one trailing newline", async () => {
       const { infraDir } = checkout();
       const { revisionId } = await commit(infraDir, manifest("release-1", "1"));
-      const digest = `ghcr.io/openmapx/ops-agent@sha256:${"a1".repeat(32)}`;
+      const digest = `ghcr.io/openmapx/cli@sha256:${"a1".repeat(32)}`;
       for (const contents of [
         "local",
         digest,

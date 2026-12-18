@@ -24,7 +24,6 @@ import { services as coreServices } from "@openmapx/core/server";
 import { filesystemFor, measureStorage, storageLevel } from "@openmapx/core/storage";
 import type { Command } from "commander";
 import kleur from "kleur";
-import { runsInAgent } from "../lib/agent-integrations";
 import {
   assertRecoveryKitMatches,
   assertValidBackupName,
@@ -76,7 +75,6 @@ import {
 import { completeCliCommand } from "../lib/control-context";
 import { assertCliExecutionAvailable, cliProcessOptions } from "../lib/execution-deadline";
 import { currentHostLease, withHostTargets, withServiceLease } from "../lib/host-effect";
-import { hostOnlyRefusal } from "../lib/host-only";
 import { openUpdateRefusal } from "../lib/open-update-guard";
 import { formatBytes, log, table } from "../lib/output";
 import { repoPaths } from "../lib/paths";
@@ -1368,29 +1366,8 @@ export function deleteBackup(opts: DeleteBackupOptions): void {
 
 // ─── Command registration ──────────────────────────────────────────────────
 
-/**
- * Whether the operations agent runs this command inside its own hold of the
- * store lock, as its scheduled prune does. Only the agent's fixed CLI runner
- * sets the flag, and only then;
- * a host run never counts as held, whatever it inherited. The flag is removed
- * once read, so no process the command starts inherits it.
- *
- * The flag counts only inside the agent's image. An agent run from source
- * (`pnpm dev` in `apps/ops-agent`) runs this CLI under tsx, where it is
- * ignored: the command then waits a minute for the lock its own agent holds
- * and fails busy, so such an agent cannot prune backups.
- * The bundled agent of a deployment is unaffected. No agent restores a
- * backup: `backup restore` refuses inside the agent.
- */
-function storeLockHeldByAgent(): boolean {
-  const flagged = process.env.OPENMAPX_BACKUP_STORE_LOCK_HELD === "1";
-  delete process.env.OPENMAPX_BACKUP_STORE_LOCK_HELD;
-  return flagged && runsInAgent();
-}
-
 /** Runs a command's whole effect on the backup store under the store lock. */
 async function withStoreLock<T>(run: () => Promise<T> | T): Promise<T> {
-  if (storeLockHeldByAgent()) return run();
   const infraDir = repoPaths().infraDir;
   mkdirSync(join(infraDir, "backups"), { recursive: true, mode: 0o700 });
   return coreServices.withBackupStoreLock(infraDir, run);
@@ -1406,14 +1383,7 @@ async function withStoreLock<T>(run: () => Promise<T> | T): Promise<T> {
  * refuse as the guard does. The operations agent fences its own commands.
  */
 function refuseUnderLockWhileUpdateOpen(action: string): void {
-  if (runsInAgent()) return;
   const refusal = openUpdateRefusal(repoPaths().infraDir, action);
-  if (refusal) throw new Error(refusal);
-}
-
-/** Throws when `command` runs inside the operations agent, before it changes or reads anything. */
-function assertRunsOnHost(command: string): void {
-  const refusal = hostOnlyRefusal(command);
   if (refusal) throw new Error(refusal);
 }
 
@@ -1535,7 +1505,6 @@ export function registerBackupCommands(program: Command): void {
     )
     .action(async () => {
       try {
-        assertRunsOnHost("backup run-due");
         const { root, infraDir } = repoPaths();
         const result = await runDueBackup(root, {
           create: createBackup,
@@ -1643,7 +1612,6 @@ export function registerBackupCommands(program: Command): void {
         options: { services?: string[]; stopRunning?: boolean; leaveStopped?: boolean },
       ) => {
         try {
-          assertRunsOnHost("backup restore");
           const infraDir = repoPaths().infraDir;
           const run = () =>
             restoreBackup(infraDir, {
@@ -1676,7 +1644,6 @@ export function registerBackupCommands(program: Command): void {
     )
     .action(async () => {
       try {
-        assertRunsOnHost("backup replay-erasures");
         await replayErasuresCommand();
       } catch (err) {
         log.err((err as Error).message);

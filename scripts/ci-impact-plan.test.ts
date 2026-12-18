@@ -64,7 +64,7 @@ describe("CI applicability and required result enforcement", () => {
       types: false,
       "test-node": true,
       "test-linux-user": false,
-      "test-agent-image": false,
+      "test-cli-image": false,
       "test-web": false,
       mobile: false,
       database: false,
@@ -99,7 +99,7 @@ describe("CI applicability and required result enforcement", () => {
     expect(plan.jobs["test-web"]).toBe(false);
   });
   it("runs client source, translations and docs prose without the database and host jobs", () => {
-    const skipped = ["database", "test-linux-user", "test-agent-image"];
+    const skipped = ["database", "test-linux-user", "test-cli-image"];
     for (const paths of [
       ["apps/web/src/lib/navigation/useNavigationVoice.ts", "apps/web/src/app/page.tsx"],
       ["apps/web/src/components/search/VoiceSearchButton.tsx"],
@@ -149,7 +149,7 @@ describe("CI applicability and required result enforcement", () => {
         database: true,
         build: true,
         "test-linux-user": false,
-        "test-agent-image": false,
+        "test-cli-image": false,
       });
     }
     for (const extra of [

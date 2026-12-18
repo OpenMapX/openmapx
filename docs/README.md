@@ -46,7 +46,7 @@ docker compose -f docs/deploy/docker-compose.yml -p openmapx-docs pull || exit 1
 docker compose -f docs/deploy/docker-compose.yml -p openmapx-docs up -d
 ```
 
-For rollback, resolve a previously published docs image to its immutable digest and set `OPENMAPX_DOCS_IMAGE` to that digest. SHA aliases can move on a refresh of the same source commit. Application release lockfiles contain only the five application images: API, web, data-manager, ops-agent and transitous-runner. Deploy the documentation website through its independent image channel above.
+For rollback, resolve a previously published docs image to its immutable digest and set `OPENMAPX_DOCS_IMAGE` to that digest. SHA aliases can move on a refresh of the same source commit. Application release lockfiles contain only the five application images: API, web, data-manager, CLI and transitous-runner. Deploy the documentation website through its independent image channel above.
 
 Point the docs hostname's DNS at the proxy and configure its ACME challenge before deployment. See `Dockerfile`, `nginx.conf`, and `deploy/docker-compose.yml`.
 

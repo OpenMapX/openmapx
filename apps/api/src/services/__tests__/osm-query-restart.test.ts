@@ -20,8 +20,6 @@ async function restart(applied: string, seed: string, infraDir?: string) {
       OPENMAPX_APPLIED_SERVICES: applied,
       OPENMAPX_OSM_QUERY_ENGINES: seed,
       OVERPASS_URL: seed ? overpass : "https://overpass-api.de",
-      OPS_AGENT_URL: "http://openmapx-ops-agent:4300",
-      OPS_AGENT_TOKEN_FILE: "/unused",
       OSM_QUERY_PRIMARY_ENGINE: "auto",
       OSM_QUERY_ALLOW_PUBLIC_OVERPASS: "false",
     },

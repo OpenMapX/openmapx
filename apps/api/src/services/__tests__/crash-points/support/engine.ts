@@ -179,7 +179,7 @@ export const DUMP_MARKER = "OPENMAPX-CRASH-POINT-DUMP";
 /** The Compose service whose `psql` a `compose exec` reaches. */
 const DATABASE_SERVICE = "postgis";
 
-export const ROLE_SERVICES = new Set(["api", "data-manager", "ops-agent"]);
+export const ROLE_SERVICES = new Set(["api", "data-manager"]);
 const PROJECT = "openmapx";
 const COMPOSE_VERSION = "2.40.3";
 

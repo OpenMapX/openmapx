@@ -126,8 +126,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       vi.stubEnv("OPENMAPX_ADMIN_JOB_TEST_DATABASE_URL", migrated.connectionUri);
       vi.stubEnv("OPENMAPX_SECRETS_KEY", Buffer.alloc(32, 0x52).toString("base64url"));
       // No operations agent is configured, and any attempt to reach one fails the test.
-      vi.stubEnv("OPS_AGENT_URL", "");
-      vi.stubEnv("OPS_AGENT_TOKEN_FILE", "");
+      vi.stubEnv("OPENMAPX_APPLIED_SERVICES", undefined);
       state.fixture = await createConfigurationPostgresFixture();
       state.root = mkdtempSync(join(tmpdir(), "omx-integration-settings-"));
       mkdirSync(join(state.root, "services"));

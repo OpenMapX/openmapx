@@ -223,7 +223,7 @@ describe("data-manager API", () => {
     expect(response.statusCode).toBe(503);
     expect(response.json()).toEqual({
       error: "Durable data receiver is unavailable",
-      code: "OPS_AGENT_UNAVAILABLE",
+      code: "DATA_RECEIVER_UNAVAILABLE",
     });
   });
 

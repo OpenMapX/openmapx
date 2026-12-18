@@ -18,7 +18,6 @@ import {
   MAINTENANCE_NAMESPACE,
   maintenanceFileSchema,
   openLeaseStore,
-  releaseLeaseTree,
   rootLeaseId,
 } from "@openmapx/core/build-artifacts";
 import {
@@ -32,6 +31,7 @@ import {
 } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { releaseLeaseTree } from "../../core/src/build-artifacts/__fixtures__/release-lease-tree";
 import { leaseStoreRecordSchema } from "../../core/src/ops/lease-records";
 import { pendingServices, runApplyMode } from "../src/release-helper/apply";
 import { commitRevisionId, HELPER_FORWARD_MARGIN_MS } from "../src/release-helper/attempt";
@@ -174,7 +174,7 @@ beforeEach(async () => {
       manifestDigest: `sha256:${coreServices.releaseManifestDigest(current)}`,
       ociDigest: null,
       revisionId: G0,
-      agentImageId: imageIdOf(current.images["ops-agent"]),
+      agentImageId: imageIdOf(current.images.cli),
     },
     to: candidate,
     backupId: null,
@@ -803,24 +803,6 @@ it("ends partial without rollback when the migration committed, keeping G1", asy
   expect(readUpdateStatus()).toMatchObject({ state: "failed", outcome: "partial" });
 });
 
-it("recreates the agent from G0 when it was attempted and is unhealthy in a partial update", async () => {
-  installed();
-  docker.unhealthyAfterRecreate("ops-agent");
-  await expect(runApply({ migrates: true })).resolves.toBe("partial");
-  expect(docker.composeCalls().at(-1)).toEqual(
-    expect.arrayContaining([
-      "-f",
-      expect.stringContaining(`generations/${G0}/docker-compose.generated.yml`),
-      "up",
-      "-d",
-      "--force-recreate",
-      "--no-deps",
-      "ops-agent",
-    ]),
-  );
-  expect(docker.recreatedFrom(G0)).toEqual(["ops-agent"]);
-});
-
 it("ends unknown when a rollback recreate fails", async () => {
   installed();
   definitionChanges("postgis");
@@ -943,8 +925,40 @@ it("commits, settles the child and exits 0 when everything is healthy", async ()
   expect(readProgress()).toMatchObject({ outcome: "committed", failedService: null });
   expect(currentGeneration()).toBe(committedGeneration());
   expect(committedGeneration()).toBe(commitRevisionId(U, A));
-  expect(docker.recreated().at(-1)).toBe("ops-agent");
+  expect(docker.recreated().at(-1)).toBe("api");
   expect(clock.t - T0).toBeGreaterThanOrEqual(60_000);
+});
+
+it.each([true, false])(
+  "removes the previous installation's operations service (running=%s)",
+  async (running) => {
+    installed();
+    const prior = serviceContainer(
+      "ops-agent",
+      realpathSync(coreServices.configurationGenerationComposeFile(infraDir, G0)),
+    );
+    prior.running = running;
+    docker.containers.push(prior);
+    await expect(runApply()).resolves.toBe("committed");
+    expect(
+      docker.calls.filter(
+        (args) => args.includes(prior.id) && ["stop", "rm"].includes(args[0] ?? ""),
+      ),
+    ).toEqual([
+      ["stop", prior.id],
+      ["rm", prior.id],
+    ]);
+    expect(docker.containers.some((container) => container.serviceId === "ops-agent")).toBe(false);
+  },
+);
+
+it("leaves a container from another installation alone", async () => {
+  installed();
+  const foreign = serviceContainer("ops-agent", "/other/infra/docker/compose.yml");
+  docker.containers.push(foreign);
+  await expect(runApply()).resolves.toBe("contained");
+  expect(docker.containers).toContain(foreign);
+  expect(foreign.running).toBe(true);
 });
 
 it("commits when a container listed for an observation is removed before Docker inspects it", async () => {
@@ -1097,7 +1111,7 @@ it("fails the soak and rolls back when a replaced service restarts", async () =>
   };
   await expect(runApply()).resolves.toBe("rolled_back");
   expect(readProgress()).toMatchObject({ failedService: "api" });
-  expect(docker.recreatedFrom(G0).at(0)).toBe("ops-agent");
+  expect(docker.recreatedFrom(G0).at(0)).toBe("api");
 });
 
 it("writes no agent state file in a form the previous release cannot read before it commits", async () => {

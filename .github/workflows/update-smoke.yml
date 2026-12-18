@@ -11,17 +11,21 @@ name: Update smoke
 # in a job of their own, so no pull request or main run takes longer for them.
 on:
   workflow_dispatch:
+    inputs:
+      baseline:
+        description: Published release tag for the previous-release case (blank uses stable)
+        type: string
+        required: false
   push:
     branches: [main]
   schedule:
     - cron: "17 4 * * *"
   pull_request:
     paths:
-      - packages/cli/**
       - packages/core/src/services/**
       - packages/core/src/build-artifacts/**
       - packages/core/src/ops/**
-      - apps/ops-agent/**
+      - packages/cli/**
       - apps/api/src/services/**
       - services/**
       - infra/docker/**
@@ -119,6 +123,7 @@ jobs:
           UPDATE_SMOKE_LIFECYCLE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '1' || '' }}
           # Remove this exception at the first stable release. A missing stable tag must then fail.
           UPDATE_SMOKE_PRELAUNCH: "1"
+          UPDATE_SMOKE_BASELINE: ${{ inputs.baseline }}
           UPDATE_SMOKE_CASES: ${{ matrix.cases }}
         run: bash scripts/ci/update-smoke.sh
 

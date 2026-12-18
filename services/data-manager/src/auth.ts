@@ -15,7 +15,6 @@ export type DataManagerCallerTokens = Readonly<Record<DataManagerPrincipal, stri
 /** The environment variable naming each caller's token file. */
 const TOKEN_FILE_VARIABLES: Readonly<Record<DataManagerPrincipal, string>> = {
   api: "DATA_MANAGER_API_TOKEN_FILE",
-  "ops-agent": "DATA_MANAGER_OPS_AGENT_TOKEN_FILE",
   "host-cli": "DATA_MANAGER_HOST_CLI_TOKEN_FILE",
 };
 
@@ -90,7 +89,7 @@ export function requestActor(req: FastifyRequest, triggeredByUserId?: string): D
 
 /**
  * Reads each caller's token from the file its variable names. `openmapx
- * compose render` writes the three files and the deployment mounts them.
+ * compose render` writes the files and the deployment mounts them.
  *
  * Production refuses a missing, weak or shared token. In development a caller
  * without a configured file gets a random token for this run, which no other
@@ -125,11 +124,14 @@ export function resolveCallerTokens(
 }
 
 function assertDistinct(tokens: DataManagerCallerTokens): void {
-  if (new Set(DATA_MANAGER_PRINCIPALS.map((principal) => tokens[principal])).size !== 3)
+  if (
+    new Set(DATA_MANAGER_PRINCIPALS.map((principal) => tokens[principal])).size !==
+    DATA_MANAGER_PRINCIPALS.length
+  )
     throw new Error("Each data-manager caller needs its own token");
 }
 
-/** Whether a route admits the API's token; the agent and host CLI reach every route. */
+/** Whether a route admits the API's token; the host CLI reaches every route. */
 function admitsApi(req: FastifyRequest): boolean {
   const schema = req.routeOptions.schema as { "x-openmapx-api-caller"?: unknown } | undefined;
   return schema?.["x-openmapx-api-caller"] === true;

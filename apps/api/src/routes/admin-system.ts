@@ -12,7 +12,7 @@ import {
   cachedBackupInventory,
   readBackupInventory,
 } from "../services/backup-status";
-import { hostControlConfigured } from "../services/deployment-mode";
+import { isSelfHostedDeployment } from "../services/deployment-mode";
 import { extensionManifestIncompatibilities } from "../services/extension-compatibility";
 import { jobRunner } from "../services/job-runner";
 import { readReleaseStatus } from "../services/release-status";
@@ -35,7 +35,7 @@ async function deploymentState() {
       deployment: {
         dockerAvailable: inspection.dockerReachable,
         composeRendered: inspection.composeReady,
-        hostControlConfigured: hostControlConfigured(),
+        hostControlConfigured: isSelfHostedDeployment(),
         maintenanceReady: inspection.maintenanceReady,
       },
       inspection,
@@ -45,7 +45,7 @@ async function deploymentState() {
       deployment: {
         dockerAvailable: false,
         composeRendered: false,
-        hostControlConfigured: hostControlConfigured(),
+        hostControlConfigured: isSelfHostedDeployment(),
         maintenanceReady: false,
       },
       inspection: { release: {} as CheckedRelease, services: [] },

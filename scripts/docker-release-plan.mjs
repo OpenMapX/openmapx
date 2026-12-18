@@ -21,7 +21,7 @@ export const targets = [
   { app: "api", context: ".", dockerfile: "apps/api/Dockerfile" },
   { app: "web", context: ".", dockerfile: "apps/web/Dockerfile" },
   { app: "data-manager", context: ".", dockerfile: "services/data-manager/Dockerfile" },
-  { app: "ops-agent", context: ".", dockerfile: "apps/ops-agent/Dockerfile" },
+  { app: "cli", context: ".", dockerfile: "packages/cli/Dockerfile" },
   { app: "transitous-runner", context: ".", dockerfile: "apps/transitous-runner/Dockerfile" },
 ];
 export const pullRequestTargets = [

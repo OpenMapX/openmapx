@@ -20,6 +20,8 @@ Local backups are unencrypted. An instance backup contains user data **and** the
 
 ## Creating a backup
 
+The launcher supplies the CLI image for volume archives. If you run from a source checkout with `OPENMAPX_RELEASE=local`, build the helper from that checkout with `docker build -f packages/cli/Dockerfile -t openmapx-cli:local .` before creating or restoring a volume archive.
+
 Databases stay online during a dump. Services with archived volumes stop and restart one at a time. Schedule an interruption and pause writes across related applications if you need their snapshots to agree. Wait for any update or configuration change to finish before starting.
 
 An open update blocks new backups, including a backup that was waiting for the store. Run `openmapx update status` and follow the [update recovery steps](../install/upgrading.md#when-an-update-did-not-complete) if the update was interrupted. Retry the backup once the update has ended.

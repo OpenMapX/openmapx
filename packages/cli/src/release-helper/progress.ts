@@ -1,7 +1,6 @@
 /**
  * The helper's `progress.json`, rewritten atomically at every phase and every
- * change of a service's phase, so an agent that comes up after the helper
- * stopped sees how far it got.
+ * change of a service's phase, so the CLI can resume an interrupted update.
  */
 import { join } from "node:path";
 import type { ReleaseAttemptRecord, ReleaseProgress } from "@openmapx/core/ops";

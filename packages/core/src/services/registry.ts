@@ -16,8 +16,7 @@ export interface ServiceRegistryOptions {
   servicesDir?: string;
   /**
    * Built-in services supplied by the caller instead of scanning
-   * `servicesDir`. Code running from the ops-agent's runtime bundle (the agent
-   * and the fixed CLI it runs) defaults to the release's embedded manifests,
+   * `servicesDir`. Code running from the CLI image defaults to the release's embedded manifests,
    * so the checkout's `services/*` never decide which built-ins exist or what
    * they run.
    */
@@ -63,10 +62,9 @@ export class ServiceRegistry {
   }
 
   /**
-   * Only the community manifests the agent recorded when it installed them,
+   * Only the community manifests the host recorded at installation,
    * by digest, with the grants the administrator approved; never whatever
-   * else sits in its store. The ops-agent bundle (the agent and its fixed
-   * CLI) refuses to run on records it cannot trust; a run from a checkout
+   * else sits in its store. The bundled CLI refuses to run on records it cannot trust; a run from a checkout
    * reports them and carries on without community services.
    */
   private loadRecordedCommunityServices(warnings: string[]): void {

@@ -303,7 +303,7 @@ async function assertRoomToRestore(infraDir: string, targets: RestoreTarget[]): 
 }
 
 /**
- * The extensions the operations agent's records hold: its community
+ * The extensions the installation records hold: its community
  * repositories' and its integrations'. `complete` is false when a record, or
  * a directory holding them, could not be read, so a missing id may be one
  * whose record this process cannot read.
@@ -420,7 +420,7 @@ async function roleClaimant(
 /**
  * The refusal that names the uninstalled extension whose data needs the
  * missing role: the one that claimed the role, else the first extension the
- * backup names that the agent's records lack. Null when the records cannot
+ * backup names that the installation records lack. Null when the records cannot
  * all be read or every extension in question is installed.
  */
 async function missingExtensionRefusal(
@@ -472,7 +472,7 @@ function backupExtensions(manifest: BackupManifest): Array<{ id: string; version
  * How the installed extensions differ from a backup's list, one line each:
  * `<id> <version in backup> → <installed version or "not installed">`, then
  * the installed extensions the backup does not list. An extension is
- * installed when the agent's records or the live database hold it; its
+ * installed when the installation records or the live database hold it; its
  * version is the live database's.
  */
 function extensionDriftLines(
@@ -529,7 +529,7 @@ export function preflightRestore(
     const head = runningMigrationHead(release, rootDir);
     if (hasMigrationsNewerThan(backedUp.when, head))
       versionError =
-        `The backup's database has migrations newer than the running ${release ? `release ${release.manifest.release}` : "checkout (no release is pinned, so this compares with the checkout's migrations, or where there is no checkout, as in the operations agent, with the ones this tool was built with)"} ` +
+        `The backup's database has migrations newer than the running ${release ? `release ${release.manifest.release}` : "checkout (no release is pinned, so this compares with the checkout's migrations, or where there is no checkout, in the CLI image, with the ones this tool was built with)"} ` +
         `(backup ${backedUp.tag ?? `created_at ${backedUp.when}`}, running ${head.tag}). Apply the backup's release${manifest.release ? ` (${manifest.release.release})` : ""} first, then restore.`;
   }
 

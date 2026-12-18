@@ -2,12 +2,10 @@ import { fileURLToPath } from "node:url";
 import type { BuiltInManifestSource } from "./built-in-service-source";
 
 /**
- * The ops-agent runtime bundle's variant of `embedded-built-in-services.ts`.
+ * The CLI runtime bundle's variant of `embedded-built-in-services.ts`.
  *
  * The bundler copies every literal URL below into the bundle's `assets/`, so
- * the bundle digest, which the release build checks, covers each manifest. The
- * agent and the fixed CLI it runs ship in the same bundle directory and read
- * the same copies. Run from source, the URLs name the repository's own
+ * the bundle digest, which the release build checks, covers each manifest. Run from source, the URLs name the repository's own
  * manifests.
  */
 export function embeddedBuiltInServiceManifests(): BuiltInManifestSource | null {
@@ -35,7 +33,6 @@ export function embeddedBuiltInServiceManifests(): BuiltInManifestSource | null 
     ),
     "motis-staging": new URL("../../../../services/motis-staging/service.json", import.meta.url),
     nominatim: new URL("../../../../services/nominatim/service.json", import.meta.url),
-    "ops-agent": new URL("../../../../services/ops-agent/service.json", import.meta.url),
     osrm: new URL("../../../../services/osrm/service.json", import.meta.url),
     otp: new URL("../../../../services/otp/service.json", import.meta.url),
     overpass: new URL("../../../../services/overpass/service.json", import.meta.url),

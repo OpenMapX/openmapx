@@ -12,7 +12,7 @@ describe("production supply-chain policy", () => {
   it("primes pnpm before the offline build stages of every Node image", () => {
     for (const dockerfile of [
       "apps/api/Dockerfile",
-      "apps/ops-agent/Dockerfile",
+      "packages/cli/Dockerfile",
       "apps/transitous-runner/Dockerfile",
       "apps/web/Dockerfile",
       "docs/Dockerfile",
@@ -103,7 +103,7 @@ describe("production supply-chain policy", () => {
         ".",
         [
           "apps/api/Dockerfile",
-          "apps/ops-agent/Dockerfile",
+          "packages/cli/Dockerfile",
           "apps/transitous-runner/Dockerfile",
           "apps/web/Dockerfile",
           "services/data-manager/Dockerfile",

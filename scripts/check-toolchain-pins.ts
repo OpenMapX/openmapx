@@ -102,7 +102,7 @@ export function collectToolchainPinViolations(
   }
   for (const rel of [
     "apps/api/Dockerfile",
-    "apps/ops-agent/Dockerfile",
+    "packages/cli/Dockerfile",
     "apps/transitous-runner/Dockerfile",
     "apps/web/Dockerfile",
     "docs/Dockerfile",
@@ -130,25 +130,25 @@ export function collectToolchainPinViolations(
   }
 
   // Service drift compares Compose config hashes, which another Compose version
-  // may compute differently: the operations agent installs one upstream
+  // may compute differently: the CLI image installs one upstream
   // version and checks it after the install.
-  const opsAgentDockerfile = read("apps/ops-agent/Dockerfile");
-  const install = opsAgentDockerfile.match(/^RUN apk add .*$/m)?.[0] ?? "";
+  const cliDockerfile = read("packages/cli/Dockerfile");
+  const install = cliDockerfile.match(/^RUN apk add .*$/m)?.[0] ?? "";
   const composePin = install.match(/\sdocker-cli-compose~(\d+\.\d+\.\d+)\s/)?.[1];
   if (!composePin) {
     errors.push(
-      "apps/ops-agent/Dockerfile: docker-cli-compose must be installed as docker-cli-compose~<major.minor.patch>",
+      "packages/cli/Dockerfile: docker-cli-compose must be installed as docker-cli-compose~<major.minor.patch>",
     );
-  } else if (!opsAgentDockerfile.includes(`test "\${compose%-r*}" = ${composePin} `)) {
+  } else if (!cliDockerfile.includes(`test "\${compose%-r*}" = ${composePin} `)) {
     errors.push(
-      `apps/ops-agent/Dockerfile: the installed docker-cli-compose is not checked against ${composePin}`,
+      `packages/cli/Dockerfile: the installed docker-cli-compose is not checked against ${composePin}`,
     );
   }
 
   // Only release-manifest images get their digest during promotion. Other
   // OpenMapX repositories (including regol-server) publish independently.
   const releaseImages = new Set(
-    services.RELEASE_IMAGE_NAMES.map((name) => `ghcr.io/openmapx/${name}`),
+    services.RELEASE_PINNED_SERVICE_IDS.map((name) => `ghcr.io/openmapx/${name}`),
   );
   for (const entry of readdirSync(join(ROOT, "services"), { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;

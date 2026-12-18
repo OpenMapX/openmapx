@@ -305,12 +305,12 @@ release_image() {
   ' "$work/manifest-$1/release-manifest.json" "$2"
 }
 
-# Installs the launcher an ops-agent image prints for itself, as an operator
+# Installs the launcher a CLI image prints for itself, as an operator
 # installs a release's launcher asset.
-#   install_launcher <ops-agent image by digest> <path>
+#   install_launcher <CLI image by digest> <path>
 install_launcher() {
   local image="$1" launcher="$work/launcher"
-  docker run --rm --entrypoint /sbin/tini "$image" -- node /app/apps/ops-agent/dist/cli.mjs \
+  docker run --rm --entrypoint /sbin/tini "$image" -- node /app/packages/cli/dist/cli.mjs \
     launcher print --image "$image" >"$launcher" || fail "$image printed no launcher"
   grep -qxF "BOOTSTRAP_IMAGE='$image'" "$launcher" || fail "the launcher $image printed does not bootstrap it"
   sudo -n install -m 0755 "$launcher" "$2"
@@ -502,7 +502,7 @@ rehearsal_install_old_instance() {
 
   release_counter=0
   publish_release
-  install_launcher "$(release_image update-smoke-r1 ops-agent)" "$old_launcher"
+  install_launcher "$(release_image update-smoke-r1 cli)" "$old_launcher"
   select_old_instance
 
   step "Install release R1 through its launcher"
@@ -916,9 +916,9 @@ rehearsal_destroy_old_instance() {
   step "Publish release R2 and install its launcher"
   publish_release
   local r2_image r2_id containers container id
-  r2_image="$(release_image update-smoke-r2 ops-agent)" || fail "R2 has no ops-agent image"
+  r2_image="$(release_image update-smoke-r2 cli)" || fail "R2 has no CLI image"
   install_launcher "$r2_image" "$new_launcher"
-  r2_id="$(docker image inspect --format '{{.Id}}' "$r2_image")" || fail "R2's ops-agent image is missing"
+  r2_id="$(docker image inspect --format '{{.Id}}' "$r2_image")" || fail "R2's CLI image is missing"
 
   step "Record the images the old instance runs"
   # Include extension containers, but not services that are not running. The
@@ -936,6 +936,15 @@ rehearsal_destroy_old_instance() {
       >>"$removed_images" || fail "the image $id of container $container is missing"
   done <<<"$containers"
   [[ -s "$removed_images" ]] || fail "the old instance ran no images"
+
+  # The launcher exits after each command, so no running service pins R1's CLI.
+  local r1_image r1_id
+  r1_image="$(release_image update-smoke-r1 cli)" || fail "R1 has no CLI image"
+  r1_id="$(docker image inspect --format '{{.Id}}' "$r1_image")" || fail "R1's CLI image is missing"
+  if [[ "$r1_id" != "$r2_id" ]] && ! grep -qF "$r1_id " "$removed_images"; then
+    docker image inspect --format '{{.Id}} {{range .RepoDigests}}{{.}} {{end}}{{range .RepoTags}}{{.}} {{end}}' "$r1_id" \
+      >>"$removed_images" || fail "cannot record R1's CLI image"
+  fi
 
   step "Destroy the old instance"
   reset_compose_project
@@ -1044,7 +1053,7 @@ rehearsal_fetch_and_import() {
 }
 
 # Runs Compose on the generation the restored postgis container was started
-# from, as the agent does.
+# from.
 #   restored_compose <compose arguments>...
 restored_compose() {
   local postgis directory files
@@ -1155,8 +1164,6 @@ rehearsal_assert_restored() {
   [[ "$(id -u)" != "$old_uid" ]] || fail "the runner's uid is the old instance's"
   [[ "$(sed -n 's/^GID=//p' "$new_dir/infra/docker/.env")" == "$(stat -c %g "$new_dir")" ]] ||
     fail "GID in .env is not the instance directory's group"
-  [[ "$(sed -n 's/^DOCKER_GID=//p' "$new_dir/infra/docker/.env")" == "$(docker_socket_gid)" ]] ||
-    fail "DOCKER_GID in .env is not the Docker socket's group"
 
   step "Check the extension's records, settings, role, data and services"
   extension_snapshot >"$work/extension-after" || fail "Restored extension does not match the inventory"

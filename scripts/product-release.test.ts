@@ -20,7 +20,7 @@ import {
   sha256,
 } from "./product-release-plan.mjs";
 
-/** What `launcher print --image <image>` of the release's ops-agent image writes. */
+/** What `launcher print --image <image>` of the release's cli image writes. */
 const launcherFor = (image: string) => `#!/bin/sh\nBOOTSTRAP_IMAGE='${image}'\n`;
 
 type Draft = {
@@ -168,10 +168,10 @@ describe("publication state machine (synthetic registries only)", () => {
     expect(t.state.draft.assets.SHA256SUMS).toContain("candidate.json");
     expect(t.state.draft.target).toBe(t.candidate.sourceRevision);
   });
-  it("attaches the launcher of the release's ops-agent image, covered by SHA256SUMS", async () => {
+  it("attaches the launcher of the release's cli image, covered by SHA256SUMS", async () => {
     const t = setup();
     await t.stage();
-    const launcher = launcherFor(t.candidate.manifest.images["ops-agent"]);
+    const launcher = launcherFor(t.candidate.manifest.images["cli"]);
     expect(t.state.draft.assets.openmapx).toBe(launcher);
     expect(t.state.draft.assets.SHA256SUMS).toContain(`${sha256(launcher)}  openmapx\n`);
   });
@@ -186,9 +186,7 @@ describe("publication state machine (synthetic registries only)", () => {
     );
     expect(install).toContain("needs access to the Docker socket");
     expect(install).toContain("or with sudo openmapx init <instance directory>");
-    expect(install).toContain(
-      "fill in POSTGRES_PASSWORD and BETTER_AUTH_SECRET and check DOCKER_GID",
-    );
+    expect(install).toContain("fill in POSTGRES_PASSWORD and BETTER_AUTH_SECRET");
     expect(install).not.toMatch(/Check out|pnpm openmapx/);
   });
   it("refuses a staged launcher that differs from what the image prints now", async () => {
@@ -199,10 +197,9 @@ describe("publication state machine (synthetic registries only)", () => {
       /Conflicting draft asset/,
     );
   });
-  it("refuses a launcher that does not name the release's ops-agent image", async () => {
+  it("refuses a launcher that does not name the release's cli image", async () => {
     const t = setup();
-    t.ports.launcher = async () =>
-      launcherFor(`ghcr.io/openmapx/ops-agent@sha256:${"0".repeat(64)}`);
+    t.ports.launcher = async () => launcherFor(`ghcr.io/openmapx/cli@sha256:${"0".repeat(64)}`);
     await expect(prepareProductRelease({ sourceRunId: 123 }, t.ports)).rejects.toThrow(
       /printed no launcher/,
     );
@@ -228,7 +225,7 @@ describe("publication state machine (synthetic registries only)", () => {
     "environment",
     "scan",
     "tag-target",
-    "ghcr.io/openmapx/ops-agent:v0.1.0-alpha.1",
+    "ghcr.io/openmapx/cli:v0.1.0-alpha.1",
     "publish",
     "attestation",
     "preview",
@@ -377,7 +374,7 @@ it("requires every published version alias without repairing missing or changed 
     "api",
     "web",
     "data-manager",
-    "ops-agent",
+    "cli",
     "transitous-runner",
     "release-manifest",
   ]) {
@@ -700,7 +697,7 @@ describe("prerelease promotion to stable", () => {
         "api:v1.4.0",
         "web:v1.4.0",
         "data-manager:v1.4.0",
-        "ops-agent:v1.4.0",
+        "cli:v1.4.0",
         "transitous-runner:v1.4.0",
         "release-manifest:stable",
         "release-manifest:preview",
@@ -734,8 +731,8 @@ describe("prerelease promotion to stable", () => {
     await promoteProductRelease({ from: "1.4.0-rc.2", version: "1.4.0" }, ports);
     const promoted = releases.get("v1.4.0");
     const image = ports.manifest("v1.4.0").images as Record<string, string>;
-    const launcher = launcherFor(image["ops-agent"] ?? "");
-    expect(ports.launcherImages).toEqual([image["ops-agent"]]);
+    const launcher = launcherFor(image["cli"] ?? "");
+    expect(ports.launcherImages).toEqual([image["cli"]]);
     expect(Object.keys(promoted?.assets ?? {})).toContain("openmapx");
     expect(promoted?.assets.openmapx).toBe(launcher);
     expect(promoted?.assets.SHA256SUMS).toMatch(/ openmapx$/m);

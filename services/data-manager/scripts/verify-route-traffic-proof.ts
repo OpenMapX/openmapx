@@ -163,7 +163,7 @@ const token = randomUUID();
 const tokenDirectory = mkdtempSync(join(tmpdir(), "openmapx-route-proof-"));
 process.env.DATA_MANAGER_TOKEN_FILE = join(tokenDirectory, "data-manager-api-token");
 writeFileSync(process.env.DATA_MANAGER_TOKEN_FILE, token, { mode: 0o600 });
-registerAuth(app, { api: token, "ops-agent": `${token}-agent`, "host-cli": `${token}-cli` });
+registerAuth(app, { api: token, "host-cli": `${token}-cli` });
 registerApi(app, { getTrafficConditionsApplied: () => snapshot });
 const dmUrl = await app.listen({ host: "127.0.0.1", port: 0 });
 let events: RoadConditionEvent[] = [event];
