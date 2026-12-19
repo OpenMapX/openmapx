@@ -36,6 +36,11 @@ const ALLOWED = new Set([
   "reactnative.dev",
   "github.com",
   "openmapx.org",
+  // Map credit links on the bundled offline page. The app never contacts them;
+  // a tap hands the link to the system browser.
+  "www.openstreetmap.org",
+  "openmaptiles.org",
+  "openfreemap.org",
   // Localhost forms used by development configuration.
   "localhost",
   "127.0.0.1",
