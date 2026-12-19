@@ -16,6 +16,7 @@ import type { ShellState } from "./ShellState";
 export type ShellEvent =
   | { type: "document-load-started" }
   | { type: "document-load-succeeded" }
+  | { type: "hosted-bridge-ready" }
   | { type: "document-load-failed"; offline: boolean }
   | { type: "connectivity-changed"; online: boolean }
   | { type: "session-started" }
@@ -40,6 +41,7 @@ export interface ShellContext {
   /** Whether native guidance is currently running. */
   navigating: boolean;
   page: PageState;
+  hostedReady: boolean;
   online: boolean;
 }
 
@@ -50,7 +52,7 @@ export interface ShellSnapshot {
 
 export const INITIAL_SHELL: ShellSnapshot = {
   state: { kind: "loading" },
-  context: { navigating: false, page: "initial", online: true },
+  context: { navigating: false, page: "initial", hostedReady: false, online: true },
 };
 
 /** States a routine page or connectivity event must not overwrite. */
@@ -64,7 +66,10 @@ const STICKY = new Set<ShellState["kind"]>([
 function settle(context: ShellContext, current: ShellState): ShellState {
   if (STICKY.has(current.kind)) return current;
 
-  if (context.page === "loaded") return { kind: "web" };
+  // A successful HTTP load may be a login page or a cached fallback.
+  // Only a negotiated hosted document can take over the trip controls.
+  if (context.page === "loaded" && (!context.navigating || context.hostedReady))
+    return { kind: "web" };
   // Guidance running behind a page that will not load is the case the user most
   // needs explained, and the one a generic error screen gets wrong.
   if (context.navigating) return { kind: "offline-navigating" };
@@ -83,9 +88,14 @@ export function shellReducer(snapshot: ShellSnapshot, event: ShellEvent): ShellS
 
   switch (event.type) {
     case "document-load-started": {
-      const next: ShellContext = { ...context, page: "loading" };
+      const next: ShellContext = { ...context, page: "loading", hostedReady: false };
       if (STICKY.has(state.kind)) return { state, context: next };
       return { state: settle(next, { kind: "loading" }), context: next };
+    }
+
+    case "hosted-bridge-ready": {
+      const next = { ...context, hostedReady: true };
+      return { state: settle(next, state), context: next };
     }
 
     case "document-load-succeeded": {

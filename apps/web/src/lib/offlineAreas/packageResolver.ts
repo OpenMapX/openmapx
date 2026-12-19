@@ -13,6 +13,7 @@ import type { OfflinePackageRecord, OfflinePackageStorage } from "./types";
 
 export interface OfflinePackageResolver {
   refresh(): Promise<void>;
+  exclude(packageId: string): void;
   packageForCoordinate(
     coordinate: [number, number],
     allowedPackageIds?: readonly string[],
@@ -315,6 +316,16 @@ export function createOfflinePackageResolver(
           );
         }
       }
+    },
+
+    // A read-only client can discover damage while opening an archive.
+    // Drop it from this snapshot only. A later refresh will check storage anew.
+    exclude(packageId) {
+      if (!records.delete(packageId)) return;
+      snapshot = buildResolverSnapshot(records, compatibility);
+      const reader = readers.get(packageId);
+      readers.delete(packageId);
+      void reader?.then((value) => value.close()).catch(() => {});
     },
 
     packageForCoordinate(coordinate, allowedPackageIds) {

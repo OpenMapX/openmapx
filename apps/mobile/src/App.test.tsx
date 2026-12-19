@@ -292,6 +292,60 @@ describe("App bridge channel", () => {
     },
   );
 
+  it("keeps End available after a successful hosted load until this document negotiates", async () => {
+    mockCreateForegroundNavigation.mockResolvedValue(mockNavigation);
+    mockRecoveryController.reconcile.mockResolvedValue("session-started");
+    const view = await renderApp();
+    const nonce = nonceIn(bootstrap());
+    await emitAsync(mockWebViewProps.onLoadStart);
+    await emitAsync(mockWebViewProps.onLoadEnd);
+    expect(view.getByTestId("shell-action-end")).toBeTruthy();
+    await post(nonce, {
+      type: "web.hello",
+      payload: { webBuildId: "hosted", minProtocolVersion: 3, maxProtocolVersion: 3 },
+    });
+    expect(view.queryByTestId("shell-action-end")).toBeNull();
+    await emitAsync(mockWebViewProps.onLoadStart);
+    await emitAsync(mockWebViewProps.onLoadEnd);
+    expect(view.getByTestId("shell-action-end")).toBeTruthy();
+  });
+
+  it("ignores subframe and popup requests for the hosted offline page", async () => {
+    await renderApp();
+    const url = "https://openmapx.com/offline";
+    const hosted = mockWebViewProps;
+    await emitAsync(hosted.onShouldStartLoadWithRequest, { url, isTopFrame: false });
+    await emitAsync(hosted.onOpenWindow, { nativeEvent: { targetUrl: url } });
+    expect(mockWebViewProps.source).toEqual({ uri: "https://openmapx.com/" });
+  });
+
+  it.each([false, true])(
+    "stops remounting a crashing renderer until retry (bundled=%s)",
+    async (local) => {
+      mockCreateForegroundNavigation.mockResolvedValue(mockNavigation);
+      mockRecoveryController.reconcile.mockResolvedValue("session-started");
+      const view = await renderApp();
+      if (local) await emitAsync(mockWebViewProps.onError);
+      for (let i = 0; i < 3; i++) {
+        expect(view.getByTestId("product-webview")).toBeTruthy();
+        await emitAsync(mockWebViewProps.onLoadStart, {
+          nativeEvent: { url: local ? "about:blank" : "https://openmapx.com/" },
+        });
+        await emitAsync(mockWebViewProps.onLoadEnd);
+        await emitAsync(mockWebViewProps.onRenderProcessGone);
+      }
+      await emitAsync(mockWebViewProps.onError);
+      expect(view.queryByTestId("product-webview")).toBeNull();
+      expect(view.getByTestId("shell-action-end")).toBeTruthy();
+      await fireEvent.press(view.getByTestId("shell-action-retry"));
+      expect(mockWebViewProps.source).toEqual({ uri: "https://openmapx.com/" });
+      await emitAsync(mockWebViewProps.onRenderProcessGone);
+      expect(view.getByTestId("product-webview")).toBeTruthy();
+      expect(mockNavigation.dispose).not.toHaveBeenCalled();
+      expect(mockRecoveryController.reconcile).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it("keeps End native across a cached fallback, local reload, and explicit hosted retry", async () => {
     mockCreateForegroundNavigation.mockResolvedValue(mockNavigation);
     mockRecoveryController.reconcile.mockResolvedValue("session-started");
@@ -302,7 +356,11 @@ describe("App bridge channel", () => {
     expect(
       mockInjectedScripts.some((script) => script.includes("main[data-openmapx-offline]")),
     ).toBe(true);
-    await emitAsync(hosted.onShouldStartLoadWithRequest, { url: "https://openmapx.com/offline" });
+    expect(view.getByTestId("shell-action-end")).toBeTruthy();
+    await emitAsync(hosted.onShouldStartLoadWithRequest, {
+      url: "https://openmapx.com/offline",
+      isTopFrame: true,
+    });
     expect(mockWebViewProps.source).toMatchObject({
       baseUrl: "about:blank",
       html: expect.any(String),

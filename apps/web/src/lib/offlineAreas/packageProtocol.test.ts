@@ -5,6 +5,7 @@ import type { OfflinePackageResolver } from "./packageResolver";
 function resolver(tile: Uint8Array | undefined): OfflinePackageResolver {
   return {
     refresh: async () => {},
+    exclude: () => {},
     packageForCoordinate: () => undefined,
     packageIdsForGeometry: () => [],
     compatiblePackageIds: () => [],

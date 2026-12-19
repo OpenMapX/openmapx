@@ -66,8 +66,7 @@ function drawRoute() {
 function showGuidance() {
   drawRoute();
   const view = current && projectionOf(current, "full");
-  const point =
-    view?.progress?.snapped ?? view?.transitProgress?.position ?? view?.transitProgress?.snapped;
+  const point = view?.progress?.snapped ?? view?.transitProgress?.position;
   banner.hidden = !view;
   recenter.hidden = !point || !map;
   recenter.ariaLabel = navigation.recenter;
@@ -89,7 +88,7 @@ function showGuidance() {
     );
     if (step)
       cue = `${value.toLocaleString(locale, { maximumFractionDigits: decimals })} ${unit} · ${step.instruction}`;
-  } else if (view.transitProgress) {
+  } else if (view.transitProgress?.position) {
     const leg = view.itinerary?.legs[view.transitProgress.currentLegIndex];
     if (leg) cue = [leg.route?.shortName, leg.from.name, leg.to.name].filter(Boolean).join(" → ");
   }
@@ -146,7 +145,15 @@ async function start() {
     onCorrupt: (id) => {
       corrupt = true;
       unavailable();
+      // During the initial listing the resolver already skips damaged records.
+      if (!map) return;
+      const selected = areas.value === id;
+      resolver.exclude(id);
       areas.options.namedItem(id)?.remove();
+      areas.hidden = !areas.length;
+      map.setStyle(mapStyle(), { diff: false });
+      if (selected && areas.length) frame(areas.value);
+      updateCoverage();
     },
   });
   const resolver = createOfflinePackageResolver(storage, { tileSchema: "openmaptiles" });
@@ -159,24 +166,30 @@ async function start() {
   if (!packages.length) return;
   libre.setWorkerUrl(URL.createObjectURL(new Blob([OFFLINE_WORKER], { type: "text/javascript" })));
   registerOfflinePmtilesProtocol(libre, resolver);
-  const style = resolveOfflinePackageStyle(
-    {
-      ...(matchMedia("(prefers-color-scheme: dark)").matches ? dark : light),
-      sprite: "bundled://styles/sprite",
-      "font-faces": buildScriptFontFaces("https://offline.invalid"),
-    },
-    packages.map(({ id, manifest }) => ({ packageId: id, manifest })),
-  ) as libre.StyleSpecification;
-  for (const faces of Object.values(style["font-faces"] ?? {})) {
-    if (Array.isArray(faces)) faces.push({ url: OFFLINE_LATIN, "unicode-range": ["U+0000-00FF"] });
+  function mapStyle(): libre.StyleSpecification {
+    const usable = packages.filter((area) => resolver.get(area.id));
+    if (!usable.length) return { version: 8, sources: {}, layers: [] };
+    const style = resolveOfflinePackageStyle(
+      {
+        ...(matchMedia("(prefers-color-scheme: dark)").matches ? dark : light),
+        sprite: "bundled://styles/sprite",
+        "font-faces": buildScriptFontFaces("https://offline.invalid"),
+      },
+      usable.map(({ id, manifest }) => ({ packageId: id, manifest })),
+    ) as libre.StyleSpecification;
+    for (const faces of Object.values(style["font-faces"] ?? {})) {
+      if (Array.isArray(faces))
+        faces.push({ url: OFFLINE_LATIN, "unicode-range": ["U+0000-00FF"] });
+    }
+    return style;
   }
   map = new libre.Map({
     container: document.querySelector("main") as HTMLElement,
-    style,
+    style: mapStyle(),
     attributionControl: false,
     transformRequest: (url) => ({ url: OFFLINE_SPRITES[url] ?? url }),
   });
-  map.once("load", () => {
+  map.on("style.load", () => {
     if (!map) return;
     map.addSource("guidance", {
       type: "geojson",
@@ -188,14 +201,16 @@ async function start() {
       source: "guidance",
       paint: { "line-color": "#3176de", "line-width": 5 },
     });
+    drawnRoute = undefined;
     drawRoute();
   });
-  map.on("moveend", () => {
+  function updateCoverage() {
     if (!map) return;
     coverage.textContent = resolver.packageForCoordinate(map.getCenter().toArray())
       ? ""
       : navigation.offlineMapNotDownloaded;
-  });
+  }
+  map.on("moveend", updateCoverage);
   for (const credit of offlineMapCredits(packages)) {
     const link = document.createElement("a");
     link.textContent = credit.name;

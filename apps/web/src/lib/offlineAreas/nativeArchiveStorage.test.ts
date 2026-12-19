@@ -427,15 +427,22 @@ describe("NativeOfflinePackageStorage", () => {
 
   it("reports damaged areas without trying to repair records on the bundled channel", async () => {
     const { fake, record } = await downloadedArea();
-    const onCorrupt = vi.fn();
+    const onCorrupt = vi.fn((id: string) => resolver.exclude(id));
     const storage = new NativeOfflinePackageStorage({
       readOnly: true,
       getClient: async () => fake.client,
       onCorrupt,
     });
+    const resolver = createOfflinePackageResolver(storage, { tileSchema: "openmaptiles" });
+    await resolver.refresh();
+    expect(resolver.packageForCoordinate([0, 0])?.id).toBe(PACKAGE_ID);
     const requests = vi.spyOn(fake.client, "request");
     fake.ready.set(PACKAGE_ID, new Uint8Array(record.bytesTotal));
-    await expect(storage.openReady(PACKAGE_ID)).rejects.toThrow(ARCHIVE_CORRUPT_MESSAGE);
+    await expect(resolver.openReader(PACKAGE_ID)).rejects.toThrow(ARCHIVE_CORRUPT_MESSAGE);
+    expect(resolver.packageForCoordinate([0, 0])).toBeUndefined();
+    expect(resolver.compatiblePackageIds()).toEqual([]);
+    await expect(resolver.openReader(PACKAGE_ID)).rejects.toThrow("not ready");
+    expect(requests.mock.calls.filter(([type]) => type === "archive.verify")).toHaveLength(1);
     fake.ready.delete(PACKAGE_ID);
     expect(await storage.list()).toMatchObject([{ status: "error" }]);
     expect(onCorrupt).toHaveBeenCalledWith(PACKAGE_ID);

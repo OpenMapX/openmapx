@@ -3,6 +3,7 @@ const { createHash } = require("node:crypto");
 const { readFileSync, writeFileSync } = require("node:fs");
 const { resolve } = require("node:path");
 const { buildSync } = require("esbuild");
+const mapAssetNotices = require("../../web/scripts/map-asset-notices.cjs");
 
 const web = resolve(__dirname, "../../web");
 const read = (file) => readFileSync(resolve(web, file), "utf8");
@@ -85,7 +86,8 @@ ${read("src/lib/mobile/offlineEntry.css")}
 <strong hidden></strong><div role="status"></div><main></main><footer></footer>
 <script>${inlineScript}</script>
 <!-- ${read(`${font}/LICENSE`)}
-${read("node_modules/maplibre-gl/LICENSE.txt")} -->`;
+${read("node_modules/maplibre-gl/LICENSE.txt")}
+${mapAssetNotices.map(({ name, licenseText }) => `${name}\n${licenseText}`).join("\n")} -->`;
 writeFileSync(
   resolve(__dirname, "../assets/offline.generated.js"),
   `export const offlineHtml = ${JSON.stringify(html)};\n`,

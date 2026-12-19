@@ -64,5 +64,6 @@ Run these when the protocol changes. Use **Servers** to add a second HTTPS serve
 ## Bundled document
 
 - [ ] On both platforms, test a failed document and a successful service-worker fallback with networking disabled. Confirm protocol 3 negotiates on the new inline channel. Verify only snapshots and the selected server’s archive reads work. Reject writes, partial reads, location, sign-in and session commands.
+- [ ] From a hosted page, request the server’s `/offline` page in a subframe and a popup. Check that the hosted view stays open. Load the same address in the main frame and check that the built-in map opens.
 - [ ] Try a remote link, popup, redirect and back gesture. No remote page should appear inside the local view. Follow a credit in the system browser. Retry the server while a read is pending and check that the new document receives no late reply.
 - [ ] Complete the [cold start and renderer loss checks](./storage-checklist.md#cold-start-and-renderer-loss-on-a-physical-pixel-and-iphone) on both phones.

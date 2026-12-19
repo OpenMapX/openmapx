@@ -101,7 +101,7 @@ const TEST_IDS: Record<ShellAction, string> = {
 };
 
 export interface NativeRecoveryOverlayProps {
-  offlineReady?: boolean;
+  compact?: boolean;
   locale: MobileLocale;
   state: ShellState;
   onAction: (action: Exclude<ShellAction, "review-diagnostics">) => void;
@@ -109,7 +109,7 @@ export interface NativeRecoveryOverlayProps {
 
 export function NativeRecoveryOverlay({
   locale,
-  offlineReady,
+  compact,
   state,
   onAction,
 }: NativeRecoveryOverlayProps): ReactElement | null {
@@ -120,9 +120,8 @@ export function NativeRecoveryOverlay({
   if (!copy) return null;
 
   const actions = actionsFor(state);
-  const showMap =
-    offlineReady && (state.kind === "load-error" || state.kind === "offline-navigating");
-  if (showMap && !expanded) {
+  const showPage = compact && (state.kind === "load-error" || state.kind === "offline-navigating");
+  if (showPage && !expanded) {
     return (
       <View
         style={{
@@ -183,7 +182,7 @@ export function NativeRecoveryOverlay({
           )}
         </Text>
         <Text style={[styles.body, { color: palette.body }]}>{offlineHint}</Text>
-        {showMap && (
+        {showPage && (
           <RecoveryButton
             label={shellCopy(locale, "backToMap")}
             testID="shell-action-map"

@@ -54,6 +54,8 @@ import { useShellRuntime } from "./shell/useShellRuntime";
 import { getDatabase } from "./storage/database";
 import { HAS_TRIP } from "./storage/sql";
 
+const MAX_RENDERER_RESTARTS = 2;
+
 const styles = StyleSheet.create({
   root: { flex: 1 },
   webView: { flex: 1 },
@@ -200,6 +202,7 @@ function ProductShell({
   // before any document existed; `reload()` on a blank view is a no-op.
   const [loadAttempt, setLoadAttempt] = useState(0);
   const currentAttempt = useRef(0);
+  const [rendererLosses, setRendererLosses] = useState(0);
   const [bundled, setBundled] = useState(false);
   const [offlineReady, setOfflineReady] = useState(false);
   const visibility = useAppVisibility();
@@ -288,7 +291,7 @@ function ProductShell({
   // Retire the old view synchronously. An error is often followed by a finish,
   // and a renderer can die before the next bootstrap nonce was prepared.
   const replaceDocument = useCallback(
-    (local: boolean) => {
+    (local: boolean, losses = 0) => {
       if (loadAttempt !== currentAttempt.current) return;
       documentInFlight.current = false;
       voice.cancel();
@@ -298,9 +301,10 @@ function ProductShell({
       setPublishedNonce(shell.registry.mintNonce());
       setOfflineReady(false);
       setBundled(local);
+      setRendererLosses(losses);
       setLoadAttempt(++currentAttempt.current);
       dispatchShell(
-        local
+        local || losses > MAX_RENDERER_RESTARTS
           ? { type: "document-load-failed", offline: connectivity.displayed === "offline" }
           : { type: "document-load-started" },
       );
@@ -321,7 +325,12 @@ function ProductShell({
     setOfflineReady(false);
   }, [bundled, loadAttempt, replaceDocument, shell]);
 
-  const rendererLost = useCallback(() => replaceDocument(bundled), [replaceDocument, bundled]);
+  // Only an explicit retry or a change of mode starts a new recovery budget.
+  // A crash can happen even after a successful load and handshake.
+  const rendererLost = useCallback(
+    () => replaceDocument(bundled, rendererLosses + 1),
+    [replaceDocument, bundled, rendererLosses],
+  );
 
   const isOfflinePage = useCallback(
     (url?: string) =>
@@ -369,7 +378,8 @@ function ProductShell({
       incomingLinks.documentStarted();
       shell.registry.adoptDocument(publishedNonce, Date.now(), bundled);
       shell.bridge.discardQueue();
-      if (!bundled) dispatchShell({ type: "document-load-started" });
+      if (bundled) setOfflineReady(false);
+      else dispatchShell({ type: "document-load-started" });
     },
     [
       publishedNonce,
@@ -451,6 +461,7 @@ function ProductShell({
               setOfflineReady(true);
               return;
             }
+            dispatchShell({ type: "hosted-bridge-ready" });
             incomingLinks.bridgeReady();
             void announceIntake();
           }
@@ -468,7 +479,7 @@ function ProductShell({
   }, []);
 
   const handleNavigationRequest = useCallback(
-    (request: { url: string }): boolean => {
+    (request: { url: string; isTopFrame: boolean }): boolean => {
       if (loadAttempt !== currentAttempt.current) return false;
       if (bundled) {
         // Only the bundled style's fixed credit links can leave via the OS.
@@ -482,7 +493,7 @@ function ProductShell({
           openExternally(request.url);
         return request.url === "about:blank";
       }
-      if (isOfflinePage(request.url)) {
+      if (request.isTopFrame && isOfflinePage(request.url)) {
         handleLoadFailure();
         return false;
       }
@@ -578,7 +589,7 @@ function ProductShell({
         onTouchStart={voiceIntent.touched}
         testID="product-shell"
       >
-        {!detached && (
+        {!detached && rendererLosses <= MAX_RENDERER_RESTARTS && (
           <WebView
             key={loadAttempt}
             ref={webViewRef}
@@ -610,7 +621,7 @@ function ProductShell({
             onOpenWindow={(event) => {
               // Popups get the same structural policy as ordinary navigation; they
               // never open a second in-app browser.
-              handleNavigationRequest({ url: event.nativeEvent.targetUrl });
+              handleNavigationRequest({ url: event.nativeEvent.targetUrl, isTopFrame: false });
             }}
             // The nonce goes in before any page script runs, and only into the main
             // frame — an iframe never receives it, so it cannot address the channel.
@@ -639,7 +650,7 @@ function ProductShell({
         <NativeRecoveryOverlay
           key={`recovery-${loadAttempt}`}
           locale={locale}
-          offlineReady={offlineReady}
+          compact={offlineReady || shellState.context.page === "loaded"}
           state={shellState.state}
           onAction={handleShellAction}
         />
