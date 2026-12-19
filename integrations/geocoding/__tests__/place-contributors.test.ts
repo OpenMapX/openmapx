@@ -64,7 +64,7 @@ it("captures the OSM supplier with the acquired boundary and bounding box", asyn
         ),
     ),
   );
-  const result = await fetchOsmBoundary("relation/42");
+  const result = await fetchOsmBoundary({ ids: { osm: "relation/42" } });
   expect(result).toMatchObject({
     boundary,
     boundingBox: [6, 50, 7, 51],

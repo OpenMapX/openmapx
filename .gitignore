@@ -143,3 +143,4 @@ infra/docker/control-private/
 
 # Generated SDK pack staging directories
 packages/*/.publish/
+services/geors/engine/target/

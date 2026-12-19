@@ -36,7 +36,7 @@ struct Service {
 impl Service {
     fn refresh(&self, inputs: &Inputs) -> Result<()> {
         let current = self.current.load_full();
-        if let Some(snapshot) = inputs.refresh(current.as_deref())? {
+        if let Some(snapshot) = inputs.refresh(current.as_deref(), &self.stale)? {
             eprintln!("Serving geors with {}", snapshot.name());
             let next = Arc::new(snapshot);
             self.current.store(Some(next.clone()));

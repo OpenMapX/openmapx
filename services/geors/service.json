@@ -3,7 +3,7 @@
   "name": "geors",
   "version": "1.0.0",
   "description": "Regional address search and OSM place details using geors and the local regol database. Replaces Nominatim lookups while enabled.",
-  "license": "MIT/Apache-2.0",
+  "license": "AGPL-3.0-or-later",
   "quality": "built-in",
   "homepage": "https://github.com/Fanna1119/geors",
   "subjectData": {
@@ -40,8 +40,23 @@
   "provides": ["geocoder"],
   "bindMounts": [
     {
-      "source": "engine",
-      "target": "/engine",
+      "source": "engine/start.sh",
+      "target": "/engine/start.sh",
+      "readOnly": true
+    },
+    {
+      "source": "engine/Cargo.toml",
+      "target": "/engine/Cargo.toml",
+      "readOnly": true
+    },
+    {
+      "source": "engine/Cargo.lock",
+      "target": "/engine/Cargo.lock",
+      "readOnly": true
+    },
+    {
+      "source": "engine/src",
+      "target": "/engine/src",
       "readOnly": true
     },
     {

@@ -195,7 +195,11 @@ function nominatimAddressEvidence(
   };
 }
 
+// Survives place spreads during enrichment without entering the public JSON response.
+const georsDatabase = Symbol("georsDatabase");
+
 interface NominatimDetailResult {
+  gol?: string;
   interpolated?: boolean;
   place_id: number;
   osm_type: string;
@@ -285,7 +289,7 @@ function toPlace(
     components.municipality ??
     components.county;
 
-  return createPlace({
+  const place = createPlace({
     primaryScheme: r.interpolated ? "coordinate" : "osm",
     contributors: snapshotContributors([OPENSTREETMAP_ATTRIBUTION]),
     ids: buildIds(r, id),
@@ -304,6 +308,8 @@ function toPlace(
     // tag is the local one.
     ...(r.namedetails?.name?.trim() ? { localName: r.namedetails.name.trim() } : {}),
   });
+  const resolved = geors && r.gol ? { ...place, [georsDatabase]: r.gol } : place;
+  return resolved;
 }
 
 async function fetchNominatim<T>(url: URL, lang?: string, signal?: AbortSignal): Promise<T> {
@@ -356,6 +362,7 @@ export async function lookupByOsmRef(
 }
 
 interface NominatimBoundaryResult {
+  gol?: string;
   osm_type: string;
   osm_id: number;
   /** [minlat, maxlat, minlon, maxlon] as strings. */
@@ -369,23 +376,24 @@ interface NominatimBoundaryResult {
  * or null when the element has no area geometry (e.g. a point/way that isn't a
  * boundary, or Nominatim is unreachable).
  *
- * `osmRef` is the canonical `${osm_type}/${osm_id}` string carried on
- * `place.ids.osm`. `polygon_threshold` applies a small Douglas-Peucker
+ * `polygon_threshold` applies a small Douglas-Peucker
  * simplification (~50 m) to keep city/region payloads reasonable.
  */
 export async function fetchOsmBoundary(
-  osmRef: string,
+  place: Pick<Place, "ids"> & { [georsDatabase]?: string },
   lang?: string,
   signal?: AbortSignal,
   /** Told when the lookup failed, as opposed to finding no boundary. */
   onError?: (error: unknown) => void,
 ): Promise<{ boundary: AreaGeometry; boundingBox?: BBox; contributors: Attribution[] } | null> {
-  const [osmType, osmId] = osmRef.split("/");
+  const [osmType, osmId] = place.ids?.osm?.split("/") ?? [];
   const prefix = osmType === undefined ? undefined : OSM_TYPE_PREFIX[osmType];
   if (!prefix || !osmId) return null;
 
   const endpoint = lookupUrl();
   if (!endpoint) return null;
+  const expected = place[georsDatabase];
+  if (expected && endpoint !== GEORS_URL) return null;
   const url = new URL(`${endpoint}/lookup`);
   url.searchParams.set("osm_ids", `${prefix}${osmId}`);
   url.searchParams.set("format", "jsonv2");
@@ -395,6 +403,7 @@ export async function fetchOsmBoundary(
   try {
     const data = await fetchNominatim<NominatimBoundaryResult[]>(url, lang, signal);
     const result = data[0];
+    if (expected && result?.gol !== expected) return null;
     if (
       url.origin === GEORS_URL &&
       (result?.osm_type !== osmType || String(result?.osm_id) !== osmId)

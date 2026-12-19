@@ -177,13 +177,9 @@ pub fn answer(snapshot: &Snapshot, path: &str, params: &Params, language: &str) 
             let hit = hits
                 .first()
                 .map(|hit| (&hit.place, hit.address(Some(&lang))));
-            Ok(Value::Array(vec![project(
-                id,
-                Some(object),
-                hit,
-                &lang,
-                true,
-            )]))
+            let mut row = project(id, Some(object), hit, &lang, true);
+            row["gol"] = json!(snapshot.name());
+            Ok(Value::Array(vec![row]))
         }
         _ => Err(BadRequest.into()),
     }
@@ -206,13 +202,15 @@ fn geocoded(snapshot: &Snapshot, hit: &Hit, lang: &str) -> Result<Value> {
     let place = &hit.place;
     let id = feature_id(place.osm_type, place.osm_id);
     let object = snapshot.index.lookup(&snapshot.gol, id, false)?;
-    Ok(project(
+    let mut row = project(
         id,
         object,
         Some((place, hit.address(Some(lang)))),
         lang,
         false,
-    ))
+    );
+    row["gol"] = json!(snapshot.name());
+    Ok(row)
 }
 
 type Tags = BTreeMap<String, String>;

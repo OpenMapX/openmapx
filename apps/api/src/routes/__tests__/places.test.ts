@@ -1775,7 +1775,7 @@ describe("GET /places/:id", () => {
     try {
       await vi.waitFor(() => expect(mockGetPlaceKnowledge).toHaveBeenCalledTimes(1));
       expect(mockFetchOsmBoundary).toHaveBeenCalledWith(
-        "relation/62422",
+        expect.objectContaining({ ids: expect.objectContaining({ osm: "relation/62422" }) }),
         undefined,
         expect.any(AbortSignal),
         expect.any(Function),

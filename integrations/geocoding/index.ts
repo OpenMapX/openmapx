@@ -73,6 +73,7 @@ export function setup(ctx: HostIntegrationContext): void {
   registerPlaceResolver("osm", async (value, resolverCtx) => {
     const [, osmType, osmId] = value.match(/^(node|way|relation)\/(\d+)/) ?? [];
     if (osmType === undefined || osmId === undefined) return null;
+    if (isGeorsActive() && (value !== `${osmType}/${osmId}` || osmId.startsWith("0"))) return null;
     return lookupByOsmRef(osmType, osmId, `osm:${value}`, resolverCtx.lang);
   });
 

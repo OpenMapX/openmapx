@@ -10,6 +10,7 @@ use std::{
         unix::fs::{MetadataExt, symlink},
     },
     path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
 };
 
 #[derive(Deserialize, Serialize, PartialEq, Debug)]
@@ -108,7 +109,20 @@ impl Inputs {
 
     fn open(&self, generation: Generation, dir: &Path, gol: Gol) -> Result<Snapshot> {
         let geo = geors::Geocoder::open(dir.join("places"), Default::default())?;
-        ensure!(!geo.status().partitions.is_empty(), "no country indexed");
+        // geors skips a partition if its metadata has gone missing.
+        let expected: Vec<String> =
+            serde_json::from_slice(&fs::read(dir.join("partitions.json"))?)?;
+        let mut loaded: Vec<_> = geo
+            .status()
+            .partitions
+            .into_iter()
+            .map(|p| p.name)
+            .collect();
+        loaded.sort_unstable();
+        ensure!(
+            !loaded.is_empty() && loaded == expected,
+            "incomplete geors index"
+        );
         let index = index::Index::open(dir)?;
         ensure!(
             generation == self.read()?,
@@ -123,11 +137,17 @@ impl Inputs {
         })
     }
 
-    pub fn refresh(&self, current: Option<&Snapshot>) -> Result<Option<Snapshot>> {
+    pub fn refresh(
+        &self,
+        current: Option<&Snapshot>,
+        stale: &AtomicBool,
+    ) -> Result<Option<Snapshot>> {
         let generation = self.read()?;
         if current.is_some_and(|s| s.generation == generation) {
             return Ok(None);
         }
+        // A refresh may take hours while requests still use the previous pair.
+        stale.store(true, Ordering::Release);
         let file = regular(&self.regol.join(&generation.published.gol))?;
         // SAFETY: regol-server publishes immutable files by replacement. Open mappings
         // survive unlink and the container has only a read-only mount of the directory.
@@ -147,7 +167,7 @@ impl Inputs {
                     Err(err) => {
                         eprintln!("Rebuilding unreadable geors data: {err:#}");
                         fs::remove_file(pointer)?;
-                        return self.refresh(None);
+                        return self.refresh(None, stale);
                     }
                 }
             }
@@ -172,13 +192,18 @@ impl Inputs {
             default_country: self.country.clone(),
             ..Default::default()
         };
-        let report = geors::import::import(&input, dir.join("places"), &options)
+        let mut report = geors::import::import(&input, dir.join("places"), &options)
             .context("importing geors")?;
         ensure!(
             !report.partitions.is_empty(),
             "empty geors import, check the extract and default country"
         );
         index::build(&gol, &input, dir)?;
+        report.partitions.sort_unstable();
+        fs::write(
+            dir.join("partitions.json"),
+            serde_json::to_vec(&report.partitions)?,
+        )?;
         fs::remove_file(input)?;
         generation.published.source.check(&pbf)?;
         fs::write(

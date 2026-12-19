@@ -13,6 +13,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { createAddressOnlyResolver, createDataSourceResolver } from "../../data-source/resolver.js";
 import { setup } from "../../geocoding-nominatim/index.js";
 import {
+  fetchOsmBoundary,
   lookupByCoords,
   lookupByOsmFilters,
   lookupByOsmRef,
@@ -24,6 +25,40 @@ import {
 const local = "http://openmapx-geors:2322";
 const enabled = { geors: "enabled", nominatim: "http://old" } as const;
 afterEach(() => setNominatimServices(null));
+
+it("does not attach a newer boundary to place details from a retired database", async () => {
+  let gol = "first.gol";
+  const http = fakeHttpClient(() => [
+    {
+      gol,
+      osm_type: "relation",
+      osm_id: 123,
+      lat: "47",
+      lon: "9",
+      name: "Vaduz",
+      address: {},
+      display_name: "Vaduz",
+      extratags: { boundary: "administrative" },
+      geojson: {
+        type: "Polygon",
+        coordinates: [
+          [
+            [9, 47],
+            [10, 47],
+            [10, 48],
+            [9, 47],
+          ],
+        ],
+      },
+    },
+  ]);
+  setNominatimServices(enabled);
+  setPlaceLookupNominatimUrl(local, http);
+  const place = await lookupByOsmRef("relation", "123", "osm:relation/123");
+  expect((await fetchOsmBoundary(place))?.boundary.type).toBe("Polygon");
+  gol = "second.gol";
+  expect(await fetchOsmBoundary(place)).toBeNull();
+});
 const houses = [12, 14].map((n) => ({
   interpolated: true,
   osm_type: "way",
