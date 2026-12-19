@@ -383,9 +383,7 @@ describe("host and dispatcher request tier ownership", () => {
   );
 });
 
-// ---------------------------------------------------------------------------
 // Step 2: Loader tests
-// ---------------------------------------------------------------------------
 
 describe("initIntegrations — loader", () => {
   it.each(["built-in-first", "community-first"] as const)(
@@ -3214,9 +3212,7 @@ describe("initIntegrations — loader", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 // Step 3: Route dispatch tests
-// ---------------------------------------------------------------------------
 
 describe("initIntegrations — route dispatch", () => {
   let app: FastifyInstance;
@@ -3420,9 +3416,7 @@ describe("integration layer previews", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 // Step 4: Reload and shutdown tests
-// ---------------------------------------------------------------------------
 
 describe("resolved service cache identity", () => {
   it("rejects a service binding lost between setup and activation without replacing the live graph", async () => {

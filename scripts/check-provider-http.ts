@@ -97,6 +97,82 @@ function integrationServerModules(): string[] {
   return serverModuleGraph(entries, SKIPPED_DIRECTORIES);
 }
 
+export const API_RAW_FETCH_EXCEPTIONS: ProviderHttpExceptions = {
+  "raw-fetch": {
+    "apps/api/src/privacy/errors.ts": {
+      count: 1,
+      reason: "Imports only `STATUS_CODES` from `node:http` for HTTP status text formatting.",
+    },
+    "apps/api/src/routes/contract-route.ts": {
+      count: 1,
+      reason: "Imports only `STATUS_CODES` from `node:http` for error response titles.",
+    },
+    "apps/api/src/routes/mapterhorn.ts": {
+      count: 1,
+      reason:
+        "Fixed-origin terrain tile proxy to Mapterhorn with explicit timeout and status checks.",
+    },
+    "apps/api/src/routes/maptiler.ts": {
+      count: 1,
+      reason: "Fixed-origin MapTiler proxy with host allowlist and explicit abort signal.",
+    },
+    "apps/api/src/routes/status.ts": {
+      count: 1,
+      reason: "Fixed-origin connectivity probe (`https://api.github.com/zen`) with short timeout.",
+    },
+    "apps/api/src/routes/tiles.ts": {
+      count: 3,
+      reason:
+        "Fixed-origin basemap/Thunderforest/local tile proxies with explicit timeout and origin validation.",
+    },
+    "apps/api/src/services/dawarich/managed-resolver.ts": {
+      count: 1,
+      reason: "Health probe against the deployment's resolved managed Dawarich service URL.",
+    },
+    "apps/api/src/services/elevation.service.ts": {
+      count: 1,
+      reason: "Operator-configured elevation service request with explicit abort timeout.",
+    },
+    "apps/api/src/services/osm-contributions/osm-client.ts": {
+      count: 1,
+      reason:
+        "Fixed-origin OpenStreetMap OAuth API client with injected fetchImpl fallback and timeout.",
+    },
+    "apps/api/src/services/tileserver-datasets.ts": {
+      count: 1,
+      reason:
+        "Internal tileserver dataset metadata fetch against the deployment's configured tileserver.",
+    },
+    "apps/api/src/services/tomtom-traffic.service.ts": {
+      count: 1,
+      reason: "Fixed-origin TomTom traffic flow tile request with configured API key.",
+    },
+    "apps/api/src/utils/email.ts": {
+      count: 1,
+      reason: "Fixed-origin EmailLabs transactional mail API request.",
+    },
+  },
+  "credentialed-fetch-json": {},
+  "null-island": {},
+};
+
+const API_SKIPPED_DIRECTORIES = new Set([
+  "node_modules",
+  "dist",
+  "__tests__",
+  "__fixtures__",
+  "test",
+  "scripts",
+]);
+
+function apiServerModules(): Map<string, string> {
+  const modules = new Map<string, string>();
+  for (const path of listModules(join(ROOT, "apps/api/src"), API_SKIPPED_DIRECTORIES)) {
+    modules.set(relative(ROOT, path).split(sep).join("/"), readFileSync(path, "utf8"));
+  }
+  return modules;
+}
+
 function main(): void {
   const paths = [
     ...integrationServerModules(),
@@ -106,18 +182,30 @@ function main(): void {
   for (const path of paths) {
     modules.set(relative(ROOT, path).split(sep).join("/"), readFileSync(path, "utf8"));
   }
-  const failures = checkProviderHttp(modules, EXCEPTIONS);
+  const providerFailures = checkProviderHttp(modules, EXCEPTIONS);
+  const apiModules = apiServerModules();
+  const apiFailures = checkProviderHttp(apiModules, API_RAW_FETCH_EXCEPTIONS).filter(
+    (failure) => failure.includes("raw-fetch") || failure.includes("exception"),
+  );
+  const failures = [...providerFailures, ...apiFailures];
   if (failures.length > 0) {
     console.error("Provider HTTP check failed:");
     for (const failure of failures) console.error(`- ${failure}`);
+    console.error(
+      "Fix: Use ctx.http (or an injected HttpClient) for credentialed, quota-bound, or binary/tile requests, fetchJson for public fixed-host JSON, or safeFetch* for data/config URLs (see docs/docs/developer/integration-system.md). Only add a scoped exception in scripts/check-provider-http.ts when a host-level transport truly requires it.",
+    );
     process.exitCode = 1;
     return;
   }
-  const listed = Object.values(EXCEPTIONS).reduce(
-    (total, entries) => total + Object.keys(entries).length,
-    0,
+  const listed =
+    Object.values(EXCEPTIONS).reduce((total, entries) => total + Object.keys(entries).length, 0) +
+    Object.values(API_RAW_FETCH_EXCEPTIONS).reduce(
+      (total, entries) => total + Object.keys(entries).length,
+      0,
+    );
+  console.log(
+    `Provider HTTP check passed: ${modules.size + apiModules.size} modules, ${listed} listed exceptions.`,
   );
-  console.log(`Provider HTTP check passed: ${modules.size} modules, ${listed} listed exceptions.`);
 }
 
 const entrypoint = process.argv[1] ? resolve(process.argv[1]) : undefined;

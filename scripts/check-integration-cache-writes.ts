@@ -83,6 +83,9 @@ function main(): void {
   if (failures.length > 0) {
     console.error("Integration cache-write check failed:");
     for (const failure of failures) console.error(`- ${failure}`);
+    console.error(
+      "Fix: Replace direct `ctx.cache.set(...)` calls after upstream fetches with `withCache(...)` or a writer from `captureCacheWriter(...)` so admin cache clears fence in-flight writes (see docs/docs/developer/integration-system.md).",
+    );
     process.exitCode = 1;
     return;
   }

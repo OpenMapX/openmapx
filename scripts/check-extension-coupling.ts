@@ -130,6 +130,9 @@ function main(): void {
     for (const finding of findings) {
       console.error(`  ${finding.file}:${finding.line}: ${finding.match}`);
     }
+    console.error(
+      "Fix: Remove hard-coded OpenConditions / crowd-reports identifiers, routes, schemas, or imports from OpenMapX core. Interact only through generic capability contracts and extension manifests (see docs/docs/developer/integration-system.md).",
+    );
     process.exitCode = 1;
     return;
   }

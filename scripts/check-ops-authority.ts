@@ -443,7 +443,9 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/^.*[/\\
     for (const violation of violations) {
       console.error(`  ${violation.file}: ${violation.detail}`);
     }
-    console.error("Use the host CLI for Docker operations.");
+    console.error(
+      "Fix: Move Docker, registry, or host-control operations into the host CLI (`packages/cli`) and host timers; application services must never mount the Docker socket, read registry credentials, or expose a host control listener.",
+    );
     process.exit(1);
   }
   console.log("Application services have no Docker authority.");
