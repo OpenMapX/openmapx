@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { getOsmQueryEngineState } from "@openmapx/core";
 import {
   type HostIntegrationContext,
+  isGeorsActive,
   resolvePhotonEndpoints,
 } from "@openmapx/integration-framework";
 
@@ -61,4 +62,10 @@ export function geocodingCacheIdentity(ctx: HostIntegrationContext): string {
       ),
     )
     .digest("hex");
+}
+
+// Local imports swap independently of the integration configuration. Do not
+// replay a previous generation, or disable caches for unrelated search chains.
+export function usesGeorsSearch(ctx: HostIntegrationContext) {
+  return isGeorsActive() && ctx.getProviderOrder("geocoding").includes("geocoding-nominatim");
 }

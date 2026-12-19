@@ -1,0 +1,90 @@
+{
+  "id": "geors",
+  "name": "geors",
+  "version": "1.0.0",
+  "description": "Regional address search and OSM place details using geors and the local regol database. Replaces Nominatim lookups while enabled.",
+  "license": "MIT/Apache-2.0",
+  "quality": "built-in",
+  "homepage": "https://github.com/Fanna1119/geors",
+  "subjectData": {
+    "storesPersonalData": false,
+    "strategy": "not_personal",
+    "registrationIds": [],
+    "operatorInstructions": null
+  },
+  "container": {
+    "image": "rust",
+    "tag": "1.100.1-slim-bookworm",
+    "digest": "sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a",
+    "expose": [2322],
+    "user": "${UID:?UID must be set, run openmapx compose render}:${GID:?GID must be set, run openmapx compose render}",
+    "entrypoint": ["/bin/bash", "/engine/start.sh"],
+    "memory": "6g",
+    "restart": "unless-stopped",
+    "capDrop": ["ALL"],
+    "dependsOn": [
+      {
+        "service": "regol-server",
+        "condition": "service_healthy"
+      }
+    ],
+    "healthcheck": {
+      "type": "exec",
+      "command": ["/bin/bash", "/engine/start.sh", "health"],
+      "interval": "30s",
+      "timeout": "5s",
+      "retries": 3,
+      "startPeriod": "6h"
+    }
+  },
+  "provides": ["geocoder"],
+  "bindMounts": [
+    {
+      "source": "engine",
+      "target": "/engine",
+      "readOnly": true
+    },
+    {
+      "source": "@infra:data/.inputs/regol-server/osm-pbf",
+      "target": "/osm",
+      "readOnly": true
+    },
+    {
+      "source": "@infra:data/regol-server",
+      "target": "/regol",
+      "readOnly": true
+    },
+    {
+      "source": "@infra:data/geors/state",
+      "target": "/data",
+      "readOnly": false
+    }
+  ],
+  "ui": {
+    "category": "geocoding"
+  },
+  "configSchema": {
+    "type": "object",
+    "properties": {
+      "OPENMAPX_MEMORY_MIB": {
+        "type": "integer",
+        "title": "Container memory limit (MiB)",
+        "minimum": 16,
+        "maximum": 1048576,
+        "description": "Optional Docker resource limit. Remove the variable from infra/docker/.env to restore the manifest limit."
+      },
+      "OPENMAPX_CPU_LIMIT": {
+        "type": "number",
+        "title": "Container CPU limit",
+        "minimum": 0.125,
+        "maximum": 256,
+        "description": "Optional Docker resource limit. Remove the variable from infra/docker/.env to restore the manifest limit."
+      },
+      "GEORS_DEFAULT_COUNTRY": {
+        "type": "string",
+        "title": "Default country for clipped extracts",
+        "description": "Two-letter country code for addresses outside all complete country boundaries, for example DE for Berlin."
+      }
+    }
+  }
+}

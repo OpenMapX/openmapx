@@ -60,6 +60,7 @@ export const DEEP_PROBES: Record<string, DeepProbe | null> = {
   osrm: { port: 5000, path: "/nearest/v1/driving/13.405,52.52", expect: "waypoints" },
   motis: { port: 8080, path: "/api/v1/geocode?text=test", expect: "name" },
   otp: { port: 8080, path: "/otp/routers" },
+  geors: { port: 2322, path: "/status" },
   nominatim: { port: 8080, path: "/status" },
   tachyon: { port: 8789, path: "/health", expect: "index" },
   photon: { port: 2322, path: "/api?q=test", expect: "features" },
@@ -233,6 +234,24 @@ async function runDeepProbe(
   }
   if (serviceId === "tachyon") return tachyonProbe(result.stdout);
   if (serviceId === "regol-server") return regolProbe(result.stdout);
+  if (serviceId === "geors") {
+    try {
+      const { gol, stale } = z
+        .object({
+          gol: z.string().regex(/^osm-\d{8}T\d{6}Z(?:-\d+)?\.gol$/),
+          stale: z.boolean(),
+        })
+        .parse(JSON.parse(result.stdout));
+      return {
+        status: stale ? "warn" : "ok",
+        detail: stale
+          ? `Serving ${gol}. Check the input link and rebuild logs.`
+          : `Serving ${gol}.`,
+      };
+    } catch {
+      return { status: "fail", detail: "invalid geors status response" };
+    }
+  }
   return { status: "ok", detail: "" };
 }
 

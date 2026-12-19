@@ -1,9 +1,14 @@
 {
-  "name": "Nominatim Geocoding",
-  "description": "Forward and reverse geocoding",
+  "name": "Nominatim and geors Geocoding",
+  "description": "Search and reverse geocoding with local geors when enabled, otherwise Nominatim",
   "dataSources": {
+    "geors": {
+      "purpose": "Local search, autocomplete and reverse geocoding when geors is enabled. These requests stay on this installation.",
+      "dataSent": "Search text or coordinates, optional map area, language and result limit",
+      "dataReceived": "Place names, addresses, coordinates and OpenStreetMap identifiers where available"
+    },
     "nominatim": {
-      "purpose": "Forward geocoding, autocomplete, and reverse geocoding using OpenStreetMap data",
+      "purpose": "Search, autocomplete and reverse geocoding when geors is off. Requests go to the local, configured or public Nominatim server.",
       "dataSent": "Search query text or coordinates (latitude, longitude), result limit, language",
       "dataReceived": "Results with OSM type/id, display name, coordinates, class/type, importance score; structured address for reverse"
     }

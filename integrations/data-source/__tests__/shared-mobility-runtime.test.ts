@@ -1,4 +1,5 @@
 import { mobilityHttpTransport } from "@openmapx/core/mobility-http-transport";
+import { setNominatimServices } from "@openmapx/integration-framework";
 import {
   createMockIntegrationContext,
   fakeHttpClient,
@@ -9,6 +10,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { createBuiltInSharingRuntime } from "../shared-mobility-runtime.js";
 
 afterEach(() => {
+  setNominatimServices(null);
   vi.restoreAllMocks();
 });
 
@@ -113,4 +115,30 @@ it("uses the host endpoints, exact contributor receipts and per-category decisio
   expect(unsubscribe).not.toHaveBeenCalled();
   await Promise.all(shutdown.map((handler) => handler()));
   expect(unsubscribe).toHaveBeenCalledOnce();
+});
+
+it("moves an existing GBFS client to geors and bypasses the old rounded city cache", async () => {
+  const geocode = vi
+    .spyOn(mobilityHttpTransport, "fetchJson")
+    .mockResolvedValue({ address: { city: "Before" } });
+  const http = fakeHttpClient(({ url }) =>
+    new URL(url).searchParams.get("lat") === "52.50001"
+      ? { address: { city: "Local" } }
+      : httpStatus(503),
+  );
+  const ctx = createMockIntegrationContext({ id: "bike-sharing", http });
+  const { runtime } = createBuiltInSharingRuntime(ctx);
+  expect(await runtime.reverseGeocodeCity(52.5, 13)).toBe("Before");
+  setNominatimServices({ geors: "enabled", nominatim: null });
+  expect(await runtime.reverseGeocodeCity(52.50001, 13)).toBe("Local");
+  expect(await runtime.reverseGeocodeCity(52.50002, 13)).toBeNull();
+  setNominatimServices({ geors: "blocked", nominatim: null });
+  expect(await runtime.reverseGeocodeCity(52.5, 13)).toBeNull();
+  expect(http.calls).toHaveLength(2);
+  expect(http.calls[0]).toMatchObject({
+    url: expect.stringMatching(/^http:\/\/openmapx-geors:2322\/reverse/),
+    options: { redirect: "error" },
+  });
+  expect(geocode).toHaveBeenCalledOnce();
+  runtime.dispose();
 });

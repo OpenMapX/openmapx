@@ -20,6 +20,7 @@ export const RELEASE_BUILT_IN_SERVICE_IDS = Object.freeze([
   "dawarich-redis",
   "dawarich-sidekiq",
   "elasticsearch",
+  "geors",
   "local-ai",
   "martin",
   "motis",

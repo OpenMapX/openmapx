@@ -63,6 +63,7 @@ describe("Nominatim geocoding provider", () => {
 
     expect(results).toEqual([
       {
+        sourceIds: ["nominatim"],
         id: "osm:node/240095639",
         addressEvidence: {
           components: {},
@@ -77,6 +78,7 @@ describe("Nominatim geocoding provider", () => {
         rawCategory: "railway/station",
       },
       {
+        sourceIds: ["nominatim"],
         id: "osm:way/12345",
         addressEvidence: {
           components: {},
@@ -91,6 +93,7 @@ describe("Nominatim geocoding provider", () => {
         rawCategory: "highway/residential",
       },
       {
+        sourceIds: ["nominatim"],
         id: "osm:relation/62578",
         addressEvidence: {
           components: {},

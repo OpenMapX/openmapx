@@ -7,6 +7,7 @@ import {
 import {
   defaultGeocodingOrder,
   resolveIntegrationPlatformEndpoint,
+  setNominatimServices,
   setPhotonServices,
 } from "@openmapx/integration-framework";
 import { afterEach, expect, it, vi } from "vitest";
@@ -23,6 +24,7 @@ import { getServiceRegistry, initServiceRegistry } from "../service-registry";
 
 afterEach(() => {
   setOsmQueryEngineState(null);
+  setNominatimServices(null);
   setPhotonServices(null);
   vi.unstubAllEnvs();
 });
@@ -169,4 +171,33 @@ it("tracks the managed road and active transit extracts separately without regol
   await refreshOsmQueryEngineCoverage(log, async () => [current(germany)]);
   expect(getOsmQueryEngineState().motisCoverage).toBeUndefined();
   await refreshOsmQueryEngineCoverage(log, async () => []);
+});
+
+it("blocks the Nominatim slot until selection is verified, then follows live apply", async () => {
+  vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "api,nominatim");
+  const probe = () =>
+    resolveIntegrationPlatformEndpoint(
+      {
+        manifest: { id: "geocoding-nominatim", endpointConfigKeys: { nominatim: "endpoint" } },
+        config: { endpoint: "https://operator.test" },
+      },
+      () => ({ enabled: true, url: "http://stale" }),
+      "nominatim",
+    );
+  await initServiceRegistry();
+  expect(probe()).toBeNull();
+  const registry = getServiceRegistry();
+  const get = registry.get.bind(registry);
+  const missing = vi
+    .spyOn(registry, "get")
+    .mockImplementation((id) => (id === "geors" ? undefined : get(id)));
+  registry.applyEnabledIds(new Set(["geors", "nominatim"]));
+  expect(probe()).toBeNull();
+  missing.mockRestore();
+  registry.applyEnabledIds(new Set(["geors", "nominatim"]));
+  expect(probe()).toEqual({ url: "http://openmapx-geors:2322", source: "service" });
+  registry.applyEnabledIds(new Set(["nominatim"]));
+  expect(probe()?.url).toBe("http://openmapx-nominatim:8080");
+  registry.applyEnabledIds(new Set());
+  expect(probe()?.url).toBe("https://operator.test");
 });

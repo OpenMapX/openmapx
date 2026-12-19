@@ -1,10 +1,15 @@
-import type { ResolvedPlatformEndpoint } from "@openmapx/core";
+import {
+  configuredJsonMaxBytes,
+  FetchJsonHttpError,
+  type ResolvedPlatformEndpoint,
+} from "@openmapx/core";
 import {
   PLATFORM_ENDPOINTS,
   platformEndpointServiceId,
   resolvePlatformEndpoint,
 } from "@openmapx/core/utils/platform-endpoints";
 import type { PlatformEndpointId } from "@openmapx/extension-contracts";
+import type { HttpClient, HttpClientOptions } from "./context";
 import { isStadiaValhalla } from "./stadia";
 
 export interface PlatformEndpointIntegration {
@@ -24,6 +29,43 @@ let appliedPhotonServices: { photon: string | null; tachyon: string | null } | n
 
 export function setPhotonServices(services: typeof appliedPhotonServices): void {
   appliedPhotonServices = services;
+}
+
+export const GEORS_URL = "http://openmapx-geors:2322";
+
+interface NominatimServices {
+  geors: "enabled" | "blocked" | "off";
+  nominatim: string | null;
+}
+
+let appliedNominatimServices: NominatimServices | null = null;
+
+export function setNominatimServices(services: NominatimServices | null): void {
+  appliedNominatimServices = services;
+}
+
+/** Bypass legacy caches and public fallback even while selection cannot be verified. */
+export function isGeorsActive(): boolean {
+  return appliedNominatimServices !== null && appliedNominatimServices.geors !== "off";
+}
+
+/** Local JSONv2 requests cannot redirect, including to a public address. */
+export async function getGeorsJson<T>(
+  http: HttpClient,
+  url: string,
+  options: HttpClientOptions,
+): Promise<T> {
+  if (appliedNominatimServices?.geors !== "enabled" || new URL(url).origin !== GEORS_URL)
+    throw new Error("geors service unavailable");
+  const response = await http.getResponse<T>(url, {
+    ...options,
+    redirect: "error",
+    maxBytes: configuredJsonMaxBytes(),
+    contentTypes: ["application/json"],
+  });
+  if (response.status < 200 || response.status >= 300)
+    throw new FetchJsonHttpError("geors lookup failed", response.status);
+  return response.body;
 }
 
 /** Only applied local services select Photon Geocoding automatically. An
@@ -96,6 +138,17 @@ export function resolveIntegrationPlatformEndpoint(
   if (id === "photon" && integration.manifest.id === "geocoding-photon") {
     const [{ url, source }] = resolvePhotonEndpoints(integration.config, requiredService, env);
     return { url, source };
+  }
+  if (id === "nominatim" && appliedNominatimServices) {
+    const { geors, nominatim } = appliedNominatimServices;
+    if (geors === "blocked") return null;
+    if (geors === "enabled") return { url: GEORS_URL, source: "service" };
+    const key = integration.manifest.endpointConfigKeys?.nominatim;
+    return resolvePlatformEndpoint(
+      id,
+      { selfHostedUrl: nominatim, configuredUrl: key ? integration.config[key] : undefined },
+      env,
+    );
   }
   const serviceId = platformEndpointServiceId(id);
   const service =

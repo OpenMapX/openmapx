@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { setPhotonServices } from "@openmapx/integration-framework";
+import { setNominatimServices, setPhotonServices } from "@openmapx/integration-framework";
 import { describe, expect, it, vi } from "vitest";
 import {
   endpointSources,
@@ -412,4 +412,75 @@ describe("remote engine configuration", () => {
       vi.unstubAllEnvs();
     }
   });
+});
+
+it("switches private geocoding authority without sending operator credentials to geors", () => {
+  const policy = integrationHttpPolicy(
+    {
+      id: "geocoding-nominatim",
+      isBuiltIn: true,
+      manifest: manifest("geocoding-nominatim"),
+      config: { endpoint: "https://operator.test", endpointAuthorization: "Bearer secret" },
+    },
+    new Map(),
+  );
+  try {
+    expect(policy.authorization?.value).toBe("Bearer secret");
+    setNominatimServices({ geors: "enabled", nominatim: "http://other" });
+    expect(policy.authorization).toBeUndefined();
+    expect(policy.engineOrigins).toEqual(["http://openmapx-geors:2322"]);
+    expect(policy.allowPrivateHosts).toEqual([]);
+    setNominatimServices({ geors: "blocked", nominatim: null });
+    expect(policy.engineOrigins).toEqual([]);
+    expect(policy.authorization).toBeUndefined();
+    setNominatimServices({ geors: "off", nominatim: null });
+    expect(policy.authorization?.value).toBe("Bearer secret");
+  } finally {
+    setNominatimServices(null);
+  }
+});
+
+it("cannot grant private geors access through a stale or forged service binding", () => {
+  const services = new Map([
+    ["geors", { serviceId: "geors", enabled: true, url: "http://old-host" }],
+  ]);
+  const geocoding = {
+    id: "geocoding",
+    isBuiltIn: true,
+    manifest: manifest("geocoding"),
+    config: {},
+  };
+  const policy = integrationHttpPolicy(geocoding, services);
+  const untrusted = integrationHttpPolicy({ ...geocoding, isBuiltIn: false }, services);
+  try {
+    expect(policy.allowPrivateHosts).toEqual([]);
+    setNominatimServices({ geors: "enabled", nominatim: null });
+    expect(policy.allowPrivateHosts).toEqual([]);
+    expect(policy.engineOrigins).toEqual(["http://openmapx-geors:2322"]);
+    expect(untrusted.engineOrigins).toEqual([]);
+    expect(untrusted.allowPrivateHosts).toEqual([]);
+  } finally {
+    setNominatimServices(null);
+  }
+});
+
+it("ignores unusable Nominatim settings while local and validates them again on opt-out", () => {
+  try {
+    setNominatimServices({ geors: "enabled", nominatim: null });
+    const policy = integrationHttpPolicy(
+      {
+        id: "geocoding",
+        isBuiltIn: true,
+        manifest: manifest("geocoding"),
+        config: { nominatimUrl: "https://operator.test", endpointAuthorization: "line\nbreak" },
+      },
+      new Map(),
+    );
+    expect(policy.configurationError).toBeUndefined();
+    expect(policy.engineOrigins).toEqual(["http://openmapx-geors:2322"]);
+    setNominatimServices({ geors: "off", nominatim: null });
+    expect(policy.configurationError).toMatch(/authorization/);
+  } finally {
+    setNominatimServices(null);
+  }
 });

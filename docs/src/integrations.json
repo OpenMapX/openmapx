@@ -127,6 +127,10 @@
         "optional": true
       },
       {
+        "name": "geors",
+        "optional": true
+      },
+      {
         "name": "nominatim",
         "optional": true
       }
@@ -144,6 +148,29 @@
       }
     ],
     "sources": [
+      {
+        "name": "geors and regol (OpenStreetMap)",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://www.openstreetmap.org/copyright"
+          },
+          {
+            "text": "geors (MIT)",
+            "url": "https://github.com/Fanna1119/geors"
+          },
+          {
+            "text": "regol (Apache-2.0)",
+            "url": "https://github.com/OpenMapX/regol"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "Map center coordinates and language",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://github.com/Fanna1119/geors",
+        "terms": null
+      },
       {
         "name": "OpenStreetMap (Overpass)",
         "licenses": [
@@ -317,12 +344,39 @@
         "optional": true
       },
       {
+        "name": "geors",
+        "optional": true
+      },
+      {
         "name": "nominatim",
         "optional": true
       }
     ],
     "credentials": [],
     "sources": [
+      {
+        "name": "geors and regol (OpenStreetMap)",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://www.openstreetmap.org/copyright"
+          },
+          {
+            "text": "geors (MIT)",
+            "url": "https://github.com/Fanna1119/geors"
+          },
+          {
+            "text": "regol (Apache-2.0)",
+            "url": "https://github.com/OpenMapX/regol"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "Map center coordinates and language",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://github.com/Fanna1119/geors",
+        "terms": null
+      },
       {
         "name": "OpenStreetMap (Overpass)",
         "licenses": [
@@ -1030,6 +1084,10 @@
         "optional": true
       },
       {
+        "name": "geors",
+        "optional": true
+      },
+      {
         "name": "nominatim",
         "optional": true
       },
@@ -1046,6 +1104,29 @@
       }
     ],
     "sources": [
+      {
+        "name": "geors and regol (OpenStreetMap)",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://www.openstreetmap.org/copyright"
+          },
+          {
+            "text": "geors (MIT)",
+            "url": "https://github.com/Fanna1119/geors"
+          },
+          {
+            "text": "regol (Apache-2.0)",
+            "url": "https://github.com/OpenMapX/regol"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "Coordinates, place names, search area, OpenStreetMap identifiers, tag filters and language",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://github.com/Fanna1119/geors",
+        "terms": null
+      },
       {
         "name": "OpenStreetMap (Overpass)",
         "licenses": [
@@ -1330,8 +1411,8 @@
   },
   {
     "id": "geocoding-nominatim",
-    "name": "Nominatim Geocoding",
-    "description": "Forward and reverse geocoding",
+    "name": "Nominatim and geors Geocoding",
+    "description": "Search and reverse geocoding with local geors when enabled, otherwise Nominatim",
     "domains": [
       "geocoding"
     ],
@@ -1340,6 +1421,10 @@
       "geocoding"
     ],
     "requires": [
+      {
+        "name": "geors",
+        "optional": true
+      },
       {
         "name": "nominatim",
         "optional": true
@@ -1353,6 +1438,29 @@
       }
     ],
     "sources": [
+      {
+        "name": "geors and regol (OpenStreetMap)",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://www.openstreetmap.org/copyright"
+          },
+          {
+            "text": "geors (MIT)",
+            "url": "https://github.com/Fanna1119/geors"
+          },
+          {
+            "text": "regol (Apache-2.0)",
+            "url": "https://github.com/OpenMapX/regol"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "Search text or coordinates, optional map area, language and result limit",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://github.com/Fanna1119/geors",
+        "terms": null
+      },
       {
         "name": "Nominatim (OpenStreetMap)",
         "licenses": [
@@ -4611,6 +4719,10 @@
         "optional": true
       },
       {
+        "name": "geors",
+        "optional": true
+      },
+      {
         "name": "nominatim",
         "optional": true
       }
@@ -4632,6 +4744,29 @@
       }
     ],
     "sources": [
+      {
+        "name": "geors and regol (OpenStreetMap)",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://www.openstreetmap.org/copyright"
+          },
+          {
+            "text": "geors (MIT)",
+            "url": "https://github.com/Fanna1119/geors"
+          },
+          {
+            "text": "regol (Apache-2.0)",
+            "url": "https://github.com/OpenMapX/regol"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "Map center coordinates and language",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://github.com/Fanna1119/geors",
+        "terms": null
+      },
       {
         "name": "GBFS Catalog (MobilityData)",
         "licenses": [

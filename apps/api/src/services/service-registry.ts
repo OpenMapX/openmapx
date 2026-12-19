@@ -1,7 +1,11 @@
 import { join } from "node:path";
 import { findRepoRoot, services } from "@openmapx/core/server";
 import { parseOsmQueryEngineSeed } from "@openmapx/core/utils/platform-endpoints";
-import { setPhotonServices } from "@openmapx/integration-framework";
+import {
+  GEORS_URL,
+  setNominatimServices,
+  setPhotonServices,
+} from "@openmapx/integration-framework";
 import { readCommunityServices } from "./community-service-inventory";
 
 import {
@@ -200,6 +204,13 @@ class ApiServiceRegistry extends ServiceRegistry {
     const ids = new Set(enabledIds);
     appliedIds = ids;
     super.applyEnabledIds(ids);
+    const selected = ids.has("geors");
+    const verified = selectionSource !== "seed" && !selectionWarning;
+    const available = this.get("geors")?.isBuiltIn && serviceUrl("geors") === GEORS_URL;
+    setNominatimServices({
+      geors: !verified || (selected && !available) ? "blocked" : selected ? "enabled" : "off",
+      nominatim: serviceUrl("nominatim"),
+    });
     setPhotonServices({ photon: serviceUrl("photon"), tachyon: serviceUrl("tachyon") });
     recomputeOsmQueryEngineState();
   }
@@ -211,6 +222,7 @@ class ApiServiceRegistry extends ServiceRegistry {
  */
 export async function initServiceRegistry(options: { strict?: boolean } = {}): Promise<void> {
   // Reset warnings on each init so a hot-reload path doesn't accumulate stale entries.
+  if (!registry) setNominatimServices({ geors: "blocked", nominatim: null });
   warnings.length = 0;
   const generation = ++registryGeneration;
   try {

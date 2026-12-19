@@ -1,6 +1,6 @@
 ---
 title: Configure address search
-description: Choose a geocoder, configure search order, prepare local Photon, Tachyon, Nominatim or Pelias and test a known address.
+description: Choose a geocoder, configure search order, prepare local Photon, Tachyon, geors, Nominatim or Pelias and test a known address.
 ---
 
 # Configure address search
@@ -12,14 +12,15 @@ A geocoder turns names and addresses into coordinates and can look up an address
 
 A key saved under **Settings → Map** does not configure search. MapTiler geocoding uses its own credential or the shared `MAPTILER_API_KEY` environment variable.
 
-| Choose                  | When you need                                       | Setup                                          |
-| ----------------------- | --------------------------------------------------- | ---------------------------------------------- |
-| MapTiler                | Hosted address search                               | Obtain a key with geocoding access             |
-| [Photon](#photon)       | Local search as you type                            | Download a prebuilt index                      |
-| [Tachyon](#tachyon)     | Worldwide or regional address search                | Download indexes or build from a Photon dump   |
-| [Nominatim](#nominatim) | Local OpenStreetMap lookup and reverse geocoding    | Import an extract into a dedicated database    |
-| [Pelias](#pelias)       | Addresses and places with Who's On First boundaries | Build an index and run four services           |
-| [Entur](#entur)         | Norwegian place and transit-stop search             | Identify your application and choose a country |
+| Choose                  | When you need                                          | Setup                                          |
+| ----------------------- | ------------------------------------------------------ | ---------------------------------------------- |
+| MapTiler                | Hosted address search                                  | Obtain a key with geocoding access             |
+| [Photon](#photon)       | Local search as you type                               | Download a prebuilt index                      |
+| [Tachyon](#tachyon)     | Worldwide or regional address search                   | Download indexes or build from a Photon dump   |
+| [geors](#geors)         | Regional addresses and place details without Nominatim | Share an extract with regol-server             |
+| [Nominatim](#nominatim) | Local OpenStreetMap lookup and reverse geocoding       | Import an extract into a dedicated database    |
+| [Pelias](#pelias)       | Addresses and places with Who's On First boundaries    | Build an index and run four services           |
+| [Entur](#entur)         | Norwegian place and transit-stop search                | Identify your application and choose a country |
 
 The search box also asks [suggestion providers](./integration-directory.mdx#search-suggestions) independently. Even when all your geocoders run locally, transit suggestions can send text to Transitous, Entur or a configured DB RIS service. In the directory, select **Search suggestions** under **Function** to identify providers. Disable unwanted integrations before entering private queries.
 
@@ -34,7 +35,7 @@ For a local service, follow its setup section below and check its response. For 
 3. Open **Geocoding → Configuration → Provider order**. Check the current order. To override it, add a provider from **Available** and move it up. A saved order, even an empty one, takes precedence over automatic selection. Remove providers that should never receive fallback queries. For host-managed configuration, set `INTEGRATION_GEOCODING_PROVIDER_ORDER` to a comma-separated list such as `geocoding-photon,geocoding-maptiler` and apply the API environment.
 4. Type a known street name inside your coverage and check the credits under the suggestions. Select a result and check its position. Test a point on the map for reverse lookup.
 
-For more detailed OpenStreetMap coverage, add **local** Nominatim after Photon Geocoding. For a hybrid setup, add MapTiler last only if it may receive queries that local engines cannot answer. For Norway, you can select Entur first.
+For more detailed OpenStreetMap coverage, add **Nominatim and geors Geocoding** (`geocoding-nominatim`) after Photon Geocoding. Set up [geors](#geors) or [local Nominatim](#nominatim) first. For a hybrid setup, add MapTiler last only if it may receive queries that local engines cannot answer. For Norway, you can select Entur first.
 
 For reverse lookup, managed Nominatim and Pelias use the recorded boundary of the current OSM extract. Test one point inside and one outside. Inside, a successful lookup with no address ends the search. Outside, OpenMapX skips that geocoder. A failure lets the next listed provider try. If no provider can answer, the map gets no address.
 
@@ -46,7 +47,7 @@ After a timeout, a connection outage or a server error, the [provider circuit br
 
 If the results come from another provider, check the selected order, the provider's **Health** tab and the local query examples below. During a switch, keep the previous index until you have verified the replacement.
 
-The order governs general geocoding. Separate lookups for OpenStreetMap references, place details and specialist codes can still use other sources. Check Geocoding's `nominatimUrl` and [OSM query settings](./osm-data-queries.md) for those requests. The optional `geocoding-motis` can send lookups to [Transitous](./transit-engines.md) when local MOTIS is unavailable or returns no match.
+The order governs general geocoding. Separate lookups for OpenStreetMap references, place details and specialist codes can still use other sources. Check whether [geors](#geors) is selected, Geocoding's `nominatimUrl` and [OSM query settings](./osm-data-queries.md) for those requests. The optional `geocoding-motis` can send lookups to [Transitous](./transit-engines.md) when local MOTIS is unavailable or returns no match.
 
 :::caution[Public geocoders have usage restrictions]
 
@@ -217,6 +218,35 @@ openmapx data tachyon rollback de
 Rollback consumes the saved copy and pauses automatic updates for that file until you run `download` for it again. For a manual build, use `mv -f "$stage/previous.idx" "$live/$country.idx"` instead. For a first download with no previous copy, move the unwanted file out of `infra/docker/data/tachyon`. Keep at least one working country file. Repeat the checks. If an interrupted command left `infra/docker/data/tachyon/.update`, confirm no download or rollback is running, move that directory outside the index directory and inspect it before retrying. If it contains a `<code>.idx.previous` without a matching `<code>.idx`, the replacement may have succeeded before the CLI saved the backup. Keep that previous file for recovery.
 
 **Before downgrading** to Tachyon 0.1.29, restore v3 files and move any remaining v4 files outside the index directory. The current version reads existing v3 files. Keep a separate copy of them if you might downgrade after multiple refreshes.
+
+## geors
+
+Choose [geors](https://github.com/Fanna1119/geors) to look up places and addresses in a local OpenStreetMap extract without running Nominatim. It reads the same extract and database as [regol-server](./osm-data-queries.md#enabling-regol-server). Use a Linux amd64 host with a local filesystem. Leave room for the current and replacement indexes, temporary sort files and the Rust build cache. The default container limit is 6 GiB. Large imports can require more. Set `SERVICE_GEORS_OPENMAPX_MEMORY_MIB` in `infra/docker/.env` to change it.
+
+1. [Prepare the extract and start regol-server](./osm-data-queries.md#enabling-regol-server). Confirm it serves the expected data. If a single-country extract lacks complete country boundaries, set `SERVICE_GEORS_GEORS_DEFAULT_COUNTRY` to the two-letter country code, for example `DE` for Berlin. This helps import addresses. It cannot supply missing country polygons.
+2. Run the following in the instance directory. The first start downloads locked Rust dependencies from GitHub and crates.io and compiles the service. Changes to the embedded source or compiler can require another build. Leave the service on its private network.
+
+   ```bash
+   openmapx services enable geors
+   openmapx services start geors
+   openmapx services logs geors --tail 100
+   openmapx check
+   ```
+
+3. Wait for the log line beginning with `Serving geors with`. Compare the `.gol` filename with `regol: gol` at `http://127.0.0.1:8084/api/status`. Run `openmapx services start api` to apply the selection. Check **Admin → System → Deployment**. Until the API uses the new selection, its previous endpoints can still receive requests.
+4. Open a known place inside the extract. Check its address and contact information. To include geors in general search, enable **Nominatim and geors Geocoding** and [add it to the provider order](#pointing-the-app-at-your-geocoder). Use it alone to test a local address and a point outside the extract.
+
+### Coverage and privacy
+
+Selecting geors takes precedence over local, configured and public Nominatim for the geocoder, place details, country and shared mobility city lookups. A missing result or failed request never retries on Nominatim. When the API cannot verify the applied service selection, these lookups can be unavailable until it recovers. General searches still follow the provider order. A miss can go to the next listed provider, including a hosted service. Other OSM queries follow [their own public access setting](./osm-data-queries.md). Review photo, knowledge and other integrations separately.
+
+Worldwide Tachyon can find places outside the local extract. Details there may be missing. Inside the extract, a town search can return a label node without the boundary highlight of a relation. OpenMapX omits incomplete shapes. Country and city lookups use containment in simplified polygons, so points very close to a border can be ambiguous.
+
+### Refresh or switch back
+
+[Refresh the regol extract](./osm-data-queries.md#enabling-regol-server) with a replacement file and run `openmapx data link`. Never overwrite a linked file in place. After regol publishes the new database, geors checks for changes every 30 seconds. It keeps serving the previous pair during preparation. If `openmapx check` reports stale data, check both services' logs, file permissions and free space. Restore a valid extract and relink it. A restart while the database and input disagree can leave geors unavailable until they match.
+
+Before switching back, check the Nominatim endpoint and provider order. The public default may receive coordinates and searches again. Stop geors while it is still selected, then run `openmapx services disable geors` and `openmapx services start api`. Keep regol-server explicitly selected if you use it independently.
 
 ## Nominatim
 

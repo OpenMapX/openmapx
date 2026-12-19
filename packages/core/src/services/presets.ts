@@ -17,6 +17,7 @@ export const PRESETS: Record<string, readonly string[]> = {
   routing: ["osrm", "valhalla"],
   transit: ["motis", "motis-feed-proxy", "otp"],
   pelias: ["pelias", "pelias-pip", "pelias-placeholder", "elasticsearch"],
+  geors: ["geors"],
   nominatim: ["nominatim"],
   photon: ["photon"],
   tachyon: ["tachyon"],

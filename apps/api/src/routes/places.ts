@@ -12,6 +12,7 @@ import {
 import { ambientPlaceToCategoryPlace } from "@openmapx/core/ambient-places";
 import { readAmbientPlaceByGers } from "@openmapx/core/ambient-places-server";
 import { currentOpeningHoursInfo } from "@openmapx/core/server";
+import { isGeorsActive } from "@openmapx/integration-framework";
 import { getPlaceResolver, type PlaceResolverContext } from "@openmapx/place-ids";
 import type { FastifyPluginAsync } from "fastify";
 import { sql } from "../db/index.js";
@@ -149,8 +150,11 @@ export const placesRoute: FastifyPluginAsync = async (fastify) => {
         // The enriched place holds hero photos, so a photo integration the
         // policy now disallows must not be replayed from the cached place.
         const disallowedPhotoIntegrations = await disallowedPhotoIntegrationIds(photoProviderHost);
+        // The local pair can change without an API restart. Still coalesce
+        // concurrent work, but never replay unversioned details across imports.
+        const local = isGeorsActive();
         const cacheKey = hashKey(
-          "cache:place-v4-photo-metadata",
+          local ? "local:geors:place" : "cache:place-v4-photo-metadata",
           published
             ? {
                 ...placeRequest.identity,
@@ -166,8 +170,9 @@ export const placesRoute: FastifyPluginAsync = async (fastify) => {
         const onIncomplete = () => {
           complete = false;
         };
+        const cached: typeof withCache = local ? (_key, _ttl, load) => load() : withCache;
         const resolveAndEnrich = (signal: AbortSignal) =>
-          withCache(
+          cached(
             cacheKey,
             TTL.places.detail,
             async () => {
@@ -299,7 +304,7 @@ export const placesRoute: FastifyPluginAsync = async (fastify) => {
         // Cached details never enter the queue. A miss is admitted against the
         // global and per-network budget, and equal requests share one execution.
         const result =
-          (await cacheGet<Place>(cacheKey)) ??
+          (local ? null : await cacheGet<Place>(cacheKey)) ??
           (await placeEnrichQueue.run(
             {
               key: cacheKey,

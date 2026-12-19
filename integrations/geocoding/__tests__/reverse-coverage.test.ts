@@ -4,6 +4,7 @@ import {
   type HostIntegrationContext,
   integrationManifestSchema,
   type ProviderHealthHandle,
+  setNominatimServices,
 } from "@openmapx/integration-framework";
 import {
   createFencedMemoryCache,
@@ -46,6 +47,7 @@ function coverage(polygon?: CoveragePolygon) {
 }
 
 afterEach(() => {
+  setNominatimServices(null);
   setOsmQueryEngineState(null);
   vi.unstubAllGlobals();
 });
@@ -311,4 +313,19 @@ it("keeps the hosted-only cache when an unlisted regional geocoder is loaded", a
   expect(await reverse(...berlin)).toMatchObject({ provider: "geocoding-maptiler" });
   expect(hosted.calls).toHaveLength(1);
   expect(local).not.toHaveBeenCalled();
+});
+
+it("treats geors coverage as unknown even when the previous managed service covered the point", async () => {
+  const { provider, local, hosted } = harness(nominatimAdapter);
+  setNominatimServices({ geors: "enabled", nominatim: "http://nominatim.test" });
+  for (const point of [berlin, tokyo]) {
+    expect(await provider.reverseGeocode(...point)).toMatchObject({
+      provider: "geocoding-maptiler",
+    });
+  }
+  expect(local).toHaveBeenCalledTimes(2);
+  expect(hosted.calls).toHaveLength(2);
+  setNominatimServices({ geors: "off", nominatim: "http://nominatim.test" });
+  expect(await provider.reverseGeocode(...berlin)).toBeNull();
+  expect(hosted.calls).toHaveLength(2);
 });

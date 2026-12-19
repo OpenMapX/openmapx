@@ -1,13 +1,17 @@
 import { createHash } from "node:crypto";
 import type { AutocompleteResult } from "@openmapx/core";
-import { type HostIntegrationContext, scalarQueries } from "@openmapx/integration-framework";
+import {
+  type HostIntegrationContext,
+  isGeorsActive,
+  scalarQueries,
+} from "@openmapx/integration-framework";
 import { registerPlaceResolver } from "@openmapx/place-ids";
 import {
   expandSearchQuery,
   fetchWithVariants,
   type GeocodingBias,
 } from "@openmapx/provider-kit/geocoding";
-import { geocodingCacheIdentity } from "./cache-identity.js";
+import { geocodingCacheIdentity, usesGeorsSearch } from "./cache-identity.js";
 import { isStationQuery, mergeForwardEvidence, rankForwardResults } from "./forward-ranking.js";
 import { MemCache } from "./mem-cache.js";
 import { getGeocodingProvider, prepareReverseLookup } from "./orchestrator.js";
@@ -61,7 +65,7 @@ export function setup(ctx: HostIntegrationContext): void {
   ctx.onActivate(() => {
     active = true;
     clearPlaceLookupCaches(cacheAvailable);
-    setPlaceLookupNominatimUrl(ctx.resolvePlatformEndpoint("nominatim")?.url, ctx.http);
+    setPlaceLookupNominatimUrl(() => ctx.resolvePlatformEndpoint("nominatim")?.url, ctx.http);
   });
 
   // OSM primary-id dispatch: when a Place.id arrives as `osm:node/123`,
@@ -98,27 +102,31 @@ export function setup(ctx: HostIntegrationContext): void {
 
       try {
         const provider = getGeocodingProvider(ctx);
-        const result = await ctx.cache.withCache(
-          hashKey("cache:geocode", {
-            identity: geocodingCacheIdentity(ctx),
-            q: normalizedQ,
-            lang: effectiveLang,
-            prox: proxKey,
-          }),
-          TTL_FORWARD,
-          async () => {
-            // Equivalent station queries must fetch/deduplicate in the same order,
-            // whichever spelling first populates their shared cache slot.
-            const stationQuery = isStationQuery(q);
-            const candidates = await fetchWithVariants(
-              stationQuery ? normalizedQ : q,
-              (v) => provider.geocode(v, effectiveLang, proximity),
-              stationQuery ? mergeForwardEvidence : undefined,
+        const local = usesGeorsSearch(ctx);
+        const load = async () => {
+          // Equivalent station queries must fetch/deduplicate in the same order,
+          // whichever spelling first populates their shared cache slot.
+          const stationQuery = isStationQuery(q);
+          const candidates = await fetchWithVariants(
+            stationQuery ? normalizedQ : q,
+            (v) => provider.geocode(v, effectiveLang, proximity),
+            stationQuery ? mergeForwardEvidence : undefined,
+          );
+          return rankForwardResults(q, candidates);
+        };
+        const result = local
+          ? await load()
+          : await ctx.cache.withCache(
+              hashKey("cache:geocode", {
+                identity: geocodingCacheIdentity(ctx),
+                q: normalizedQ,
+                lang: effectiveLang,
+                prox: proxKey,
+              }),
+              TTL_FORWARD,
+              load,
             );
-            return rankForwardResults(q, candidates);
-          },
-        );
-        reply.header("Cache-Control", "public, max-age=86400");
+        reply.header("Cache-Control", local ? "no-store" : "public, max-age=86400");
         reply.send(result);
       } catch (err) {
         ctx.log.error("geocode upstream failed", err);
@@ -144,23 +152,23 @@ export function setup(ctx: HostIntegrationContext): void {
       }
 
       const effectiveLang = lang ?? "en";
-      let classificationFailed = false;
+      let uncacheable = false;
       try {
         const lookup = prepareReverseLookup(ctx, lat, lng, effectiveLang);
         // Nearby points in one rounded cache cell may straddle an extract edge.
-        classificationFailed = lookup.coverageKey === null;
-        const result = classificationFailed
+        uncacheable = lookup.coverageKey === null || usesGeorsSearch(ctx);
+        const result = uncacheable
           ? await lookup.run()
           : await ctx.cache.withCache(
               `cache:geocode:rev:${geocodingCacheIdentity(ctx)}${lookup.coverageKey}:${round(lat, 4)}:${round(lng, 4)}:${effectiveLang}`,
               TTL_REVERSE,
               lookup.run,
             );
-        reply.header("Cache-Control", classificationFailed ? "no-store" : "public, max-age=86400");
+        reply.header("Cache-Control", uncacheable ? "no-store" : "public, max-age=86400");
         reply.send(result);
       } catch (err) {
         ctx.log.error("reverse geocode upstream failed", err);
-        reply.header("Cache-Control", classificationFailed ? "no-store" : "no-cache");
+        reply.header("Cache-Control", uncacheable ? "no-store" : "no-cache");
         reply.send(null);
       }
     },
@@ -186,7 +194,11 @@ export function setup(ctx: HostIntegrationContext): void {
       // day by browsers or shared caches.
       reply.header(
         "Cache-Control",
-        countryCode === undefined ? "no-cache" : "public, max-age=86400",
+        isGeorsActive()
+          ? "no-store"
+          : countryCode === undefined
+            ? "no-cache"
+            : "public, max-age=86400",
       );
       reply.send({ countryCode: countryCode ?? null });
     },
@@ -218,6 +230,8 @@ export function setup(ctx: HostIntegrationContext): void {
         signal.throwIfAborted();
         return provider.autocomplete(v, effectiveLang, bias, { signal });
       });
+    if (usesGeorsSearch(ctx))
+      return { rows: await load(caller ?? new AbortController().signal), stale: false };
     const remember = (data: AutocompleteResult[]) => {
       if (cacheAvailable && requestGeneration === generation) {
         memCache.set(key, data, MEM_SOFT_MS, MEM_HARD_MS);
@@ -315,7 +329,10 @@ export function setup(ctx: HostIntegrationContext): void {
       const effectiveLang = lang ?? "en";
       try {
         const { rows, stale } = await autocomplete(q, effectiveLang, bias, req.signal);
-        reply.header("Cache-Control", stale ? "public, max-age=60" : "public, max-age=3600");
+        reply.header(
+          "Cache-Control",
+          usesGeorsSearch(ctx) ? "no-store" : stale ? "public, max-age=60" : "public, max-age=3600",
+        );
         reply.send(rows);
       } catch (err) {
         ctx.log.error("autocomplete upstream failed", err);

@@ -111,6 +111,11 @@
     "stationArea": "Stationsbereich"
   },
   "dataSources": {
+    "geors": {
+      "purpose": "Bei aktiviertem geors werden nahegelegene Sharing-Angebote anhand der lokal ermittelten Stadt priorisiert.",
+      "dataSent": "Koordinaten des Kartenmittelpunkts und Sprache",
+      "dataReceived": "Stadtname"
+    },
     "gbfs": {
       "purpose": "GBFS-kompatible Shared-Mobility-Systeme weltweit entdecken",
       "dataSent": "Keine Nutzerdaten (statischer Katalog)",
