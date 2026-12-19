@@ -1,6 +1,7 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { type OfflineMapPackageManifest, validateOfflineMapPackageManifest } from "@openmapx/core";
+import { BridgeError, NativeCommandError } from "../mobile/bridgeClient";
 import { type OfflinePackageApi, OfflinePackageApiError } from "./packageApi";
 import { type OfflinePackageMetric, recordOfflinePackageMetric } from "./packageMetrics";
 import { validateLocalPmtilesArchive } from "./pmtilesReader";
@@ -214,6 +215,7 @@ async function downloadOfflinePackageImpl(
       return record;
     } catch (error) {
       await readyFile?.close().catch(() => {});
+      if (error instanceof BridgeError || error instanceof NativeCommandError) throw error;
       if (archiveValid) {
         record.status = "error";
         record.lastError = {

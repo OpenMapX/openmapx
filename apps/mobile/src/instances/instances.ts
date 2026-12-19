@@ -135,10 +135,9 @@ export async function removeInstance(
 /** Deletes the native offline archive and glyph directory for a removed server. */
 export async function deleteInstanceArchives(
   origin: string,
-  port: Pick<NativeArchivePort, "available" | "deleteInstance"> = createNativeArchivePort(),
+  port: Pick<NativeArchivePort, "deleteInstance"> = createNativeArchivePort(),
   resolveKey: (origin: string) => Promise<string> = instanceArchiveKey,
 ): Promise<void> {
-  if (!(await port.available())) return;
   const key = await resolveKey(origin);
   await port.deleteInstance(key);
 }

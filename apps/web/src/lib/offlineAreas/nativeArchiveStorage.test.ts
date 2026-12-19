@@ -8,12 +8,13 @@ import {
   type WebToNativeType,
 } from "@openmapx/core/navigation";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type BridgeClient, NativeCommandError } from "../mobile/bridgeClient";
+import { type BridgeClient, BridgeError, NativeCommandError } from "../mobile/bridgeClient";
 import { CHANNEL_GLOBAL } from "../mobile/mobileShellEnvironment";
 import {
   beginShellArchiveBridge,
   clearShellArchiveBridge,
   resolveShellArchiveBridge,
+  waitForShellArchiveBridge,
 } from "../mobile/nativeArchiveBridge";
 import {
   ARCHIVE_CORRUPT_MESSAGE,
@@ -365,6 +366,20 @@ function createFakeArchiveBridge() {
   return { client, records, partial, ready, glyphs };
 }
 
+async function downloadedArea() {
+  const fake = createFakeArchiveBridge();
+  const storage = new NativeOfflinePackageStorage({ getClient: async () => fake.client });
+  const bytes = buildValidPmtiles();
+  const manifest = makeManifest(bytes);
+  const api = {
+    openArchive: vi.fn(
+      async () => new Response(bytes.slice(), { headers: { etag: manifest.archive.etag } }),
+    ),
+  } as unknown as OfflinePackageApi;
+  const record = await downloadOfflinePackage(api, storage, manifest);
+  return { fake, storage, manifest, api, record };
+}
+
 afterEach(() => {
   clearShellArchiveBridge();
   resetOfflinePackageStorageForTests();
@@ -373,6 +388,72 @@ afterEach(() => {
 });
 
 describe("NativeOfflinePackageStorage", () => {
+  it("keeps a request made before the shell begins its handshake", async () => {
+    const { client } = createFakeArchiveBridge();
+    const waiting = waitForShellArchiveBridge(100);
+    beginShellArchiveBridge();
+    resolveShellArchiveBridge(client as BridgeClient);
+    await expect(waiting).resolves.toBe(client);
+  });
+
+  it("shares concurrent reader opens and retries after a failed validation read", async () => {
+    const { fake, storage, api, manifest } = await downloadedArea();
+    const resolver = createOfflinePackageResolver(storage, { tileSchema: "openmaptiles" });
+    await resolver.refresh();
+    const open = vi.spyOn(storage, "openReady");
+    const request = fake.client.request;
+    fake.client.request = (type, payload, options) => {
+      if (type === "archive.read") throw new BridgeError("timeout");
+      return request(type, payload, options);
+    };
+    const readers = () =>
+      Promise.all([resolver.openReader(PACKAGE_ID), resolver.openReader(PACKAGE_ID)]);
+    await expect(readers()).rejects.toThrow("timeout");
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(fake.records.get(PACKAGE_ID)?.status).toBe("ready");
+
+    // Retrying through the download flow must also leave the ready file alone.
+    await expect(downloadOfflinePackage(api, storage, manifest)).rejects.toThrow("timeout");
+    expect(api.openArchive).toHaveBeenCalledTimes(1);
+    expect(fake.records.get(PACKAGE_ID)?.status).toBe("ready");
+
+    fake.client.request = request;
+    open.mockClear();
+    const [first, second] = await readers();
+    expect(second).toBe(first);
+    expect(open).toHaveBeenCalledTimes(1);
+    await resolver.close();
+  });
+
+  it("recovers a native rename interrupted before the ready record was written", async () => {
+    const { fake, storage, api, manifest, record } = await downloadedArea();
+    fake.records.set(PACKAGE_ID, { ...record, status: "verifying", downloadedAt: undefined });
+    await expect(downloadOfflinePackage(api, storage, manifest)).resolves.toMatchObject({
+      status: "ready",
+    });
+    expect(api.openArchive).toHaveBeenCalledTimes(1);
+    expect(fake.records.get(PACKAGE_ID)?.status).toBe("ready");
+  });
+
+  it("checks the finalized bytes before recovering a verifying record on startup", async () => {
+    const { fake, storage, record } = await downloadedArea();
+    fake.records.set(PACKAGE_ID, { ...record, status: "verifying", downloadedAt: undefined });
+    fake.ready.set(PACKAGE_ID, new Uint8Array(record.bytesTotal));
+    expect(await storage.list()).toMatchObject([
+      { status: "error", lastError: { code: "ARCHIVE_CORRUPT" } },
+    ]);
+  });
+
+  it("propagates a glyph probe timeout instead of reporting missing assets", async () => {
+    const { client } = createFakeArchiveBridge();
+    (globalThis as Record<string, unknown>)[CHANNEL_GLOBAL] = { nonce: "shell-nonce" };
+    resolveShellArchiveBridge(client as BridgeClient);
+    vi.spyOn(client, "request").mockRejectedValueOnce(new BridgeError("timeout"));
+    await expect(hasOfflineGlyphAssets(makeManifest(buildValidPmtiles()))).rejects.toThrow(
+      "timeout",
+    );
+  });
+
   it("selects NativeOfflinePackageStorage inside the installed shell only", () => {
     resetOfflinePackageStorageForTests();
     expect(createOfflinePackageStorage()).not.toBeInstanceOf(NativeOfflinePackageStorage);
@@ -382,7 +463,7 @@ describe("NativeOfflinePackageStorage", () => {
     expect(createOfflinePackageStorage()).toBeInstanceOf(NativeOfflinePackageStorage);
   });
 
-  it("downloads through unchanged packageDownload.ts, reads tiles across chunks, and excludes corrupt archives", async () => {
+  it("downloads through packageDownload.ts, reads tiles across chunks, and excludes corrupt archives", async () => {
     const fake = createFakeArchiveBridge();
     // Payload larger than one 24 KiB chunk so chunked append and read are both exercised.
     const tilePayload = new Uint8Array(30_000).fill(0x2a);
@@ -488,6 +569,13 @@ describe("NativeOfflinePackageStorage", () => {
 
     expect(await hasOfflineGlyphAssets(manifest)).toBe(false);
     await validateOfflineStyleAssets(manifest, { light: configuredStyle, dark: configuredStyle });
+    expect(await hasOfflineGlyphAssets(manifest)).toBe(true);
+
+    // A second area can fail sprite validation while the first still uses these glyphs.
+    vi.mocked(fetch).mockRejectedValueOnce(new Error("offline"));
+    await expect(
+      validateOfflineStyleAssets(manifest, { light: configuredStyle, dark: configuredStyle }),
+    ).rejects.toThrow("offline");
     expect(await hasOfflineGlyphAssets(manifest)).toBe(true);
 
     // Style uses native pmtiles:// glyph and font URLs

@@ -514,17 +514,41 @@
     },
     {
       "id": "webview-storage",
-      "dataType": "Cookies, local storage, IndexedDB, service-worker caches and offline archives used by the web app",
+      "dataType": "Cookies, local storage, IndexedDB and service-worker caches used by the web app",
       "source": "derived",
       "leavesDevice": false,
-      "purpose": "Retaining browser state and local copies for the web UI on the server you choose. Switching servers keeps website data on the device. This row describes local storage: session cookies are also sent with authenticated requests, and cached/offline data comes from network-backed features covered separately.",
+      "purpose": "Retaining browser state and local copies for the web UI on the server you choose. Switching servers keeps website data on the device. This row describes local storage: session cookies are also sent with authenticated requests, and cached data comes from network-backed features covered separately.",
       "linkedToAccount": true,
       "retention": {
         "kind": "account-lifetime",
-        "note": "Sign-out invalidates the account session and clears the active review key and its query envelope; saved-data mirroring also handles observed sign-out. It does not clear all local storage, caches or downloaded offline areas. Each store has its own expiry, eviction or explicit removal behavior."
+        "note": "Sign-out invalidates the account session and clears the active review key and its query envelope; saved-data mirroring also handles observed sign-out. It does not clear all local storage or caches. Each store has its own expiry, eviction or explicit removal behavior."
       },
       "shared": "none",
       "userControl": "Sign out to end the account session. Remove server requests deletion of that server’s website data and cookies on this phone. iOS can clear other sites under the same registrable domain. Verify storage removal on each platform. Removing a server does not delete the account or server records.",
+      "appleLabel": {
+        "collected": false,
+        "category": "Other Data",
+        "usedForTracking": false
+      },
+      "googleDataSafety": {
+        "collected": false,
+        "shared": false
+      },
+      "legalSection": "account"
+    },
+    {
+      "id": "native-offline-maps",
+      "dataType": "Downloaded maps, area names and fonts",
+      "source": "derived",
+      "leavesDevice": false,
+      "purpose": "Show saved maps offline. The app keeps downloads in native storage on this phone, separately for each server.",
+      "linkedToAccount": false,
+      "retention": {
+        "kind": "until-deleted",
+        "note": "Downloads stay on the phone when you sign out, switch servers or clear website data."
+      },
+      "shared": "none",
+      "userControl": "Delete individual maps in Offline maps. Removing a server deletes all its downloaded maps and fonts from this phone.",
       "appleLabel": {
         "collected": false,
         "category": "Other Data",

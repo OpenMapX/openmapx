@@ -30,8 +30,8 @@ function ensurePending(): PendingBridge {
 export function beginShellArchiveBridge(): void {
   activeClient = null;
   failure = null;
-  pending = null;
-  ensurePending();
+  // Child effects may already be waiting before the provider starts.
+  if (pending?.settled) pending = null;
 }
 
 /** Publishes the negotiated bridge once the shell advertises `nativeArchiveStore`. */

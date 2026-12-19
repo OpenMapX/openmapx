@@ -2,7 +2,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { validateOfflineMapPackageManifest } from "@openmapx/core";
 import { ARCHIVE_CHUNK_BYTES, type ArchiveStage } from "@openmapx/core/navigation";
-import { type BridgeClient, NativeCommandError } from "../mobile/bridgeClient";
+import { type BridgeClient, BridgeError, NativeCommandError } from "../mobile/bridgeClient";
 import { waitForShellArchiveBridge } from "../mobile/nativeArchiveBridge";
 import { validateLocalPmtilesArchive } from "./pmtilesReader";
 import type {
@@ -61,7 +61,7 @@ function mapArchiveError(error: unknown): Error {
       case "not-found":
         return new Error("offline package archive is not ready");
       default:
-        return new Error(`native offline archive error: ${error.code}`);
+        return error;
     }
   }
   return error instanceof Error ? error : new Error(String(error));
@@ -238,6 +238,7 @@ export class NativeOfflinePackageStorage implements OfflinePackageStorage {
       } catch {
         continue;
       }
+      record = await this.recoverFinalized(record, entry);
       if (record.status === "ready") {
         if (entry.readyBytes === null || entry.readyBytes === 0) {
           const partialSize = entry.partialBytes ?? 0;
@@ -282,10 +283,38 @@ export class NativeOfflinePackageStorage implements OfflinePackageStorage {
     if (!result.record) return undefined;
     try {
       validateOfflineMapPackageManifest(result.record.manifest);
-      return result.record.id === result.record.manifest.packageId ? result.record : undefined;
+      if (result.record.id !== result.record.manifest.packageId) return undefined;
     } catch {
       return undefined;
     }
+    return this.recoverFinalized(result.record, result);
+  }
+
+  // Finalize renames the file after PMTiles and style validation, before the ready write.
+  private async recoverFinalized(
+    record: OfflinePackageRecord,
+    entry: { readyBytes: number | null; partialBytes: number | null },
+  ): Promise<OfflinePackageRecord> {
+    if (record.status !== "verifying" || entry.readyBytes === null || entry.partialBytes !== null)
+      return record;
+    const verification = await this.verify(record.id);
+    if (!verification.ok) {
+      return this.markCorruptOrMissing(
+        record,
+        verification.reason === "missing" ? "ARCHIVE_MISSING" : "ARCHIVE_CORRUPT",
+      );
+    }
+    const now = Date.now();
+    const ready: OfflinePackageRecord = {
+      ...record,
+      status: "ready",
+      bytesReceived: verification.byteLength,
+      verifiedPrefixBytes: verification.byteLength,
+      downloadedAt: now,
+      updatedAt: now,
+    };
+    await this.put(ready);
+    return ready;
   }
 
   async put(record: OfflinePackageRecord): Promise<void> {
@@ -333,12 +362,8 @@ export class NativeOfflinePackageStorage implements OfflinePackageStorage {
     });
   }
 
-  async openReady(packageId: string): Promise<OfflineArchiveFile> {
-    assertPackageId(packageId);
-    const record = await this.get(packageId);
-    if (!record) throw new Error("offline package archive is not ready");
-
-    const verification = await archiveRequest(this.getClient, async (client) => {
+  private verify(packageId: string) {
+    return archiveRequest(this.getClient, async (client) => {
       const reply = await client.request(
         "archive.verify",
         { packageId },
@@ -347,7 +372,14 @@ export class NativeOfflinePackageStorage implements OfflinePackageStorage {
       if (reply.type !== "archive.verified") throw new Error("unexpected native archive reply");
       return reply.payload;
     });
+  }
 
+  async openReady(packageId: string): Promise<OfflineArchiveFile> {
+    assertPackageId(packageId);
+    const record = await this.get(packageId);
+    if (!record) throw new Error("offline package archive is not ready");
+
+    const verification = await this.verify(packageId);
     if (!verification.ok) {
       const missing = verification.reason === "missing";
       await this.markCorruptOrMissing(record, missing ? "ARCHIVE_MISSING" : "ARCHIVE_CORRUPT");
@@ -368,6 +400,7 @@ export class NativeOfflinePackageStorage implements OfflinePackageStorage {
       });
     } catch (error) {
       await file.close().catch(() => {});
+      if (error instanceof BridgeError || error instanceof NativeCommandError) throw error;
       await this.markCorruptOrMissing(record, "ARCHIVE_CORRUPT");
       throw error;
     }
@@ -388,7 +421,7 @@ export class NativeOfflinePackageStorage implements OfflinePackageStorage {
   private async markCorruptOrMissing(
     record: OfflinePackageRecord,
     code: "ARCHIVE_MISSING" | "ARCHIVE_CORRUPT",
-  ): Promise<void> {
+  ): Promise<OfflinePackageRecord> {
     const next: OfflinePackageRecord = {
       ...record,
       status: "error",
@@ -402,6 +435,7 @@ export class NativeOfflinePackageStorage implements OfflinePackageStorage {
     };
     await this.put(next).catch(() => {});
     this.onCorrupt(record.id);
+    return next;
   }
 }
 
@@ -470,16 +504,11 @@ export async function hasNativeGlyphAsset(
   getClient: ClientProvider = () => waitForShellArchiveBridge(),
 ): Promise<boolean> {
   if (!GLYPH_VERSION_PATTERN.test(version) || !SHA256_HEX_PATTERN.test(assetKey)) return false;
-  try {
-    const chunk = await archiveRequest(getClient, async (client) => {
-      const reply = await client.request("archive.glyph-read", { version, assetKey, offset: 0 });
-      if (reply.type !== "archive.glyph-chunk") throw new Error("unexpected native archive reply");
-      return reply.payload;
-    });
-    return chunk.exists;
-  } catch {
-    return false;
-  }
+  return await archiveRequest(getClient, async (client) => {
+    const reply = await client.request("archive.glyph-read", { version, assetKey, offset: 0 });
+    if (reply.type !== "archive.glyph-chunk") throw new Error("unexpected native archive reply");
+    return reply.payload.exists;
+  });
 }
 
 export async function writeNativeGlyphAsset(
@@ -523,22 +552,6 @@ export async function writeNativeGlyphAsset(
       if (reply.type !== "archive.ok") throw new Error("unexpected native archive reply");
     });
   }
-}
-
-export async function deleteNativeGlyphAsset(
-  version: string,
-  assetKey: string,
-  getClient: ClientProvider = () => waitForShellArchiveBridge(),
-): Promise<void> {
-  if (!GLYPH_VERSION_PATTERN.test(version) || !SHA256_HEX_PATTERN.test(assetKey)) return;
-  await archiveRequest(getClient, async (client) => {
-    const reply = await client.request(
-      "archive.glyph-delete",
-      { version, assetKey },
-      { timeoutMs: WRITE_TIMEOUT_MS },
-    );
-    if (reply.type !== "archive.ok") throw new Error("unexpected native archive reply");
-  });
 }
 
 export async function deleteNativeGlyphVersion(

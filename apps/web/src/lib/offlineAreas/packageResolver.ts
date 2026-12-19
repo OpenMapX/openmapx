@@ -294,7 +294,7 @@ export function createOfflinePackageResolver(
   compatibility: OfflinePackageCompatibility,
 ): OfflinePackageResolver {
   let records = new Map<string, OfflinePackageRecord>();
-  const readers = new Map<string, LocalPmtilesReader>();
+  const readers = new Map<string, Promise<LocalPmtilesReader>>();
   // Compatible records, their selection rank and the bbox index are prepared
   // once per refresh. Coordinate and geometry lookups then only read this
   // snapshot; they never rebuild, filter or sort the full record set.
@@ -306,10 +306,13 @@ export function createOfflinePackageResolver(
       for (const record of await storage.list()) next.set(record.id, record);
       records = next;
       snapshot = buildResolverSnapshot(records, compatibility);
-      for (const packageId of readers.keys()) {
+      for (const [packageId, reader] of readers) {
         if (!records.has(packageId) || records.get(packageId)?.status !== "ready") {
-          await readers.get(packageId)?.close();
           readers.delete(packageId);
+          await reader.then(
+            (value) => value.close(),
+            () => {},
+          );
         }
       }
     },
@@ -376,14 +379,27 @@ export function createOfflinePackageResolver(
       }
       const existing = readers.get(packageId);
       if (existing) return existing;
-      const reader = new LocalPmtilesReader(await storage.openReady(packageId));
-      readers.set(packageId, reader);
-      return reader;
+      const opening = storage.openReady(packageId).then((file) => new LocalPmtilesReader(file));
+      readers.set(packageId, opening);
+      try {
+        return await opening;
+      } catch (error) {
+        if (readers.get(packageId) === opening) readers.delete(packageId);
+        throw error;
+      }
     },
 
     async close() {
-      await Promise.all([...readers.values()].map((reader) => reader.close()));
+      const pending = [...readers.values()];
       readers.clear();
+      await Promise.all(
+        pending.map((reader) =>
+          reader.then(
+            (value) => value.close(),
+            () => {},
+          ),
+        ),
+      );
     },
   };
 }

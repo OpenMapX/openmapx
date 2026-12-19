@@ -136,7 +136,7 @@ it("persists selection, refuses port aliases and blocks switching until the trip
   }
 });
 
-it("rolls back the selection and all local records on a purge failure, then removes only the target", async () => {
+it("rolls back the selection and all local records on an archive purge failure, then removes only the target", async () => {
   const db = openTestDatabase();
   const added = "https://other.example";
   try {
@@ -148,10 +148,14 @@ it("rolls back the selection and all local records on a purge failure, then remo
       await db.runAsync(INSERT_SCHEDULED_ALERT, [server, "s", 1, 2, 1, server]);
     }
     await db.runAsync(UPSERT_CAR_DESTINATIONS, [added, "{}"]);
-    const clear = jest
-      .fn()
-      .mockRejectedValueOnce(new Error("unavailable"))
-      .mockResolvedValue(undefined);
+    const port = {
+      available: async () => false,
+      deleteInstance: jest
+        .fn()
+        .mockRejectedValueOnce(new Error("unavailable"))
+        .mockResolvedValue(undefined),
+    };
+    const clear = () => deleteInstanceArchives(added, port, async () => "f".repeat(64));
     const remove = () => removeInstance(db, added, added, origin, clear);
     await expect(remove()).rejects.toThrow("unavailable");
     expect(await db.getFirstAsync(CURRENT_INSTANCE)).toEqual({ origin: added });
@@ -166,6 +170,8 @@ it("rolls back the selection and all local records on a purge failure, then remo
       instance: added,
     });
     expect(await remove()).toBe("removed");
+    expect(port.deleteInstance).toHaveBeenCalledWith("f".repeat(64));
+    expect(port.deleteInstance).toHaveBeenCalledTimes(2);
     expect(await db.getFirstAsync(CURRENT_INSTANCE)).toEqual({ origin });
     expect(await listInstances(db)).toEqual([{ origin, label: defaults.webHost }]);
     for (const query of queries)
@@ -203,22 +209,4 @@ it("protects the default and trip owner while allowing removal of an idle server
   } finally {
     await db.closeAsync();
   }
-});
-
-it("deletes a removed server's native archive directory when the module is available", async () => {
-  const deleteInstance = jest.fn().mockResolvedValue(undefined);
-  await deleteInstanceArchives(
-    "https://second.example.org",
-    { available: async () => true, deleteInstance },
-    async () => "f".repeat(64),
-  );
-  expect(deleteInstance).toHaveBeenCalledWith("f".repeat(64));
-
-  const skipped = jest.fn().mockResolvedValue(undefined);
-  await deleteInstanceArchives(
-    "https://second.example.org",
-    { available: async () => false, deleteInstance: skipped },
-    async () => "f".repeat(64),
-  );
-  expect(skipped).not.toHaveBeenCalled();
 });

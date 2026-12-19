@@ -4,7 +4,6 @@ import { collectStyleFontFaceUrls, rewriteStyleFontFaces } from "../scriptFontFa
 import { offlineGlyphCacheNameForVersion } from "../swCaches";
 import { isLocallyRenderedGlyphRange } from "./localGlyphRanges";
 import {
-  deleteNativeGlyphAsset,
   deleteNativeGlyphVersion,
   hasNativeGlyphAsset,
   nativeGlyphAssetKey,
@@ -286,7 +285,6 @@ async function validateOfflineStyleAssetsNative(
 ): Promise<void> {
   const version = manifest.glyphs.version;
   const completeKey = nativeGlyphAssetKey("complete");
-  await deleteNativeGlyphAsset(version, completeKey);
   await validateOnlineStyleAssets(typedStyles);
 
   const catalogBytes = await fetchPinnedNativeAsset(

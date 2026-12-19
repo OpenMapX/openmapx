@@ -16,7 +16,7 @@ import { describe, expect, it } from "vitest";
  */
 
 interface Retention {
-  kind: "ephemeral" | "bounded" | "account-lifetime";
+  kind: "ephemeral" | "bounded" | "account-lifetime" | "until-deleted";
   maxHours?: number;
   note?: string;
 }
@@ -81,6 +81,7 @@ const REQUIRED_PRACTICES = [
   "diagnostics-export",
   "system-auth-handoff",
   "webview-storage",
+  "native-offline-maps",
   "map-and-media-providers",
   "store-operational-data",
 ];
