@@ -3,12 +3,12 @@
 import Typography from "@mui/material/Typography";
 import type { RoadConditionRouteImpact, Route } from "@openmapx/core";
 import { useTranslations } from "next-intl";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { TrafficInfo } from "@/integration-api/components/TrafficInfo";
 import { type RoutingEngineLabels, routeTrafficStatus } from "@/lib/route-traffic-status";
-import { createManagedTimeout } from "@/lib/timers";
 import { useRouteTrafficPresentation } from "@/lib/useRouteTrafficPresentation";
 import { useRoutingEngineCatalog } from "@/lib/useRoutingEngines";
+import { useDeadlineRefresh } from "./useDeadlineRefresh";
 
 export function RouteTrafficStatus({
   route,
@@ -20,8 +20,6 @@ export function RouteTrafficStatus({
   provider?: string;
 }) {
   const t = useTranslations("trafficStatus");
-  const [revision, setRevision] = useState(0);
-  void revision;
   const { engines, state: catalog } = useRoutingEngineCatalog();
   const labels = useMemo<RoutingEngineLabels>(
     () =>
@@ -33,19 +31,7 @@ export function RouteTrafficStatus({
   // call a provable route unverified, and the note would be wrong. The
   // server's own assessment (expired, limited, unavailable) still holds.
   const enginesKnown = catalog === "ready";
-  const deadline = status?.deadline;
-  useEffect(() => {
-    if (deadline == null) return;
-    const timer = createManagedTimeout();
-    const expire = () => {
-      const remaining = deadline - Date.now();
-      // A wall-clock correction can make a monotonic timeout fire early.
-      if (remaining > 0) timer.schedule(expire, remaining);
-      else setRevision((v) => v + 1);
-    };
-    expire();
-    return () => timer.cancel();
-  }, [deadline]);
+  useDeadlineRefresh(status?.deadline);
   const traffic = useRouteTrafficPresentation(route);
   if (!status) return null;
   return (

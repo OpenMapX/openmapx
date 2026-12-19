@@ -31,8 +31,9 @@ import {
   useTimelineConnection,
 } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
-import { forwardRef, useEffect, useRef, useState } from "react";
+import { forwardRef, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
+import { useMountedOwner } from "./useMountedOwner";
 
 const DAWARICH_API_KEY_HELP = "https://dawarich.app/docs/api/dawarich-api/";
 
@@ -94,60 +95,52 @@ export const TimelineConnectionSection = forwardRef<
   const disconnectMutation = useDisconnectTimeline(ownerId, CALLER_SHOWS_ERRORS);
   const view = connectionQuery.data ?? null;
   const current = view?.connection ?? null;
+  const managedReady = hasHealthyManagedSetup(view);
   const [mode, setMode] = useState<TimelineConnectionMode>(() =>
-    hasHealthyManagedSetup(view) ? "managed" : "external",
+    view?.connected ? (view.connection?.mode ?? "external") : managedReady ? "managed" : "external",
   );
   const [editing, setEditing] = useState(() => !view?.connected);
   const [instanceUrl, setInstanceUrl] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [apiKey, setApiKey] = useState("");
-  const keyRef = useRef(apiKey);
   const [validationKey, setValidationKey] = useState<string | null>(null);
   const [connectErrorKey, setConnectErrorKey] = useState<string | null>(null);
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
-  const activeOwnerId = useRef<string | null>(ownerId);
-  const initializedFromView = useRef(Boolean(view));
-  const previouslyConnected = useRef(Boolean(view?.connected));
+  const [syncedView, setSyncedView] = useState(() => ({
+    initialized: Boolean(view),
+    connected: Boolean(view?.connected),
+  }));
+  const captureOwner = useMountedOwner(ownerId);
 
-  keyRef.current = apiKey;
+  if (view) {
+    let nextEditing = editing;
+    let nextMode = mode;
+    let shouldClearSecret = false;
 
-  useEffect(() => {
-    if (!view) return;
-    if (!initializedFromView.current) {
-      initializedFromView.current = true;
-      setEditing(!view.connected);
-      setMode(
-        view.connected
-          ? (view.connection?.mode ?? "external")
-          : hasHealthyManagedSetup(view)
-            ? "managed"
-            : "external",
-      );
-    } else if (!previouslyConnected.current && view.connected) {
-      setEditing(false);
-      setApiKey("");
+    if (!syncedView.initialized) {
+      nextEditing = !view.connected;
+      nextMode = view.connected
+        ? (view.connection?.mode ?? "external")
+        : managedReady
+          ? "managed"
+          : "external";
+    } else if (!syncedView.connected && view.connected) {
+      nextEditing = false;
+      shouldClearSecret = true;
     }
-    if (editing && mode === "managed" && !hasHealthyManagedSetup(view)) {
-      keyRef.current = "";
-      setApiKey("");
-      setMode("external");
+
+    if (nextEditing && nextMode === "managed" && !managedReady) {
+      nextMode = "external";
+      shouldClearSecret = true;
     }
-    previouslyConnected.current = view.connected;
-  }, [editing, mode, view]);
 
-  useEffect(
-    () => () => {
-      keyRef.current = "";
-    },
-    [],
-  );
-
-  useEffect(() => {
-    activeOwnerId.current = ownerId;
-    return () => {
-      activeOwnerId.current = null;
-    };
-  }, [ownerId]);
+    if (!syncedView.initialized || syncedView.connected !== view.connected) {
+      setSyncedView({ initialized: true, connected: view.connected });
+    }
+    if (nextEditing !== editing) setEditing(nextEditing);
+    if (nextMode !== mode) setMode(nextMode);
+    if (shouldClearSecret && apiKey !== "") setApiKey("");
+  }
 
   const mutationError =
     connectMutation.error ?? testMutation.error ?? disconnectMutation.error ?? null;
@@ -155,7 +148,6 @@ export const TimelineConnectionSection = forwardRef<
   const displayedErrorKey = connectErrorKey ?? errorMessageKey(displayedError);
 
   const clearSecret = () => {
-    keyRef.current = "";
     setApiKey("");
   };
 
@@ -249,9 +241,10 @@ export const TimelineConnectionSection = forwardRef<
   };
 
   const runDisconnect = async () => {
+    const isStillOwner = captureOwner();
     try {
       await disconnectMutation.mutateAsync();
-      if (activeOwnerId.current !== ownerId) return;
+      if (!isStillOwner()) return;
       usePersonalTimelineStore.getState().resetForSession();
       clearSecret();
       setConfirmDisconnect(false);
@@ -269,7 +262,6 @@ export const TimelineConnectionSection = forwardRef<
       )
     : null;
   const settingsUrl = view ? managedSettingsUrl(view) : null;
-  const managedReady = hasHealthyManagedSetup(view);
   const busy = connectMutation.isPending || disconnectMutation.isPending;
 
   return (

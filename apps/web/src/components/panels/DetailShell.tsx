@@ -5,12 +5,13 @@ import { useTheme } from "@mui/material/styles";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { PANEL, useNavigationStore, useSidebarStore } from "@openmapx/core";
 import { useTranslations } from "next-intl";
-import { lazy, type ReactNode, Suspense, useContext, useEffect, useState } from "react";
+import { lazy, type ReactNode, Suspense, useState } from "react";
 import { NAV_CHROME_TOP, NAV_LANDSCAPE_PANEL_WIDTH, PANEL_WIDTH } from "@/lib/layout";
 import { useMapObstruction } from "@/lib/mapObstructions";
 import { useMobilePanelHeightTracker } from "@/lib/mobilePanelHeight";
 import { PLACE_DETENTS } from "./sheet/detents";
 import { DetailChromeContext } from "./sheet/mobileSheetShared";
+import { useDetailChrome } from "./useDetailChrome";
 
 const MobileBottomSheet = lazy(() =>
   import("./sheet/MobileBottomSheet").then((m) => ({ default: m.MobileBottomSheet })),
@@ -20,22 +21,9 @@ const CARD_GAP = 24;
 const NAV_OVERLAY_Z_INDEX = 1300;
 const DETAIL_CARD_WIDTH = 376;
 
-// Re-exported so existing imports of `DetailChromeContext` from this module
-// (tests included) keep working now that MobileBottomSheet owns the provider.
-export { DetailChromeContext };
-
-/** Registers a pinned header and/or docked footer for the mobile sheet host. */
-export function useDetailChrome(header: ReactNode, footer: ReactNode) {
-  const api = useContext(DetailChromeContext);
-  useEffect(() => {
-    api?.setHeader(header);
-    return () => api?.setHeader(null);
-  }, [api, header]);
-  useEffect(() => {
-    api?.setFooter(footer);
-    return () => api?.setFooter(null);
-  }, [api, footer]);
-}
+// Re-exported so existing imports of `DetailChromeContext` and `useDetailChrome`
+// from this module (tests included) keep working.
+export { DetailChromeContext, useDetailChrome };
 
 export function DetailShell({
   children,

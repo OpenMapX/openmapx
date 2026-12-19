@@ -15,7 +15,7 @@ import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { DEFAULT_CATALOG_BRANCH } from "@openmapx/core/data-manager-contracts";
 import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { AdminJobLink } from "@/components/admin/activity/AdminJobLink";
 import { TransitCredentialsSection } from "@/components/admin/services/TransitCredentialsSection";
 import { useAdminToast } from "@/components/admin/shared/AdminToast";
@@ -33,6 +33,7 @@ import {
   useTransitPins,
   useValidateTransitPins,
 } from "@/lib/admin/transitPinHooks";
+import { useCatalogPinAnnouncement, useMountedRef } from "./useCatalogPinEffects";
 export function LockfileCard(_props: { state?: TransitStateSummary } = {}) {
   const { apiUrl, actorId } = useAccountAdmin();
   return <CatalogPinView key={JSON.stringify([apiUrl, actorId])} />;
@@ -46,13 +47,11 @@ function CatalogPinView() {
     [offset, setOffset] = useState(0),
     [diffOffset, setDiffOffset] = useState(0),
     [history, setHistory] = useState<number[]>([]),
-    [countries, setCountries] = useState(""),
+    [editedCountries, setEditedCountries] = useState<string | null>(null),
     [ackScope, setAckScope] = useState<string | null>(null),
     [confirmScope, setConfirmScope] = useState<string | null>(null),
     [ownedJobId, setOwnedJobId] = useState<string | null>(null);
-  const touched = useRef(false),
-    alive = useRef(true),
-    announced = useRef<string | null>(null);
+  const alive = useMountedRef();
   const query = useTransitPins({ proposalId, offset, diffOffset }),
     propose = useProposeTransitPins(),
     validate = useValidateTransitPins(),
@@ -60,17 +59,9 @@ function CatalogPinView() {
     cancel = useCancelTransitPinExecution(),
     own = useTransitPinExecution(ownedJobId),
     toast = useAdminToast();
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
   const data = query.data,
-    configuredCountries = data?.allowedCountries.join(",") ?? "";
-  useEffect(() => {
-    if (!touched.current) setCountries(configuredCountries);
-  }, [configuredCountries]);
+    configuredCountries = data?.allowedCountries.join(",") ?? "",
+    countries = editedCountries ?? configuredCountries;
   const reviewScope = JSON.stringify([
     proposalId,
     data?.diff?.digest,
@@ -81,23 +72,11 @@ function CatalogPinView() {
     confirm = confirmScope === reviewScope && ack;
   const setAck = (value: boolean) => setAckScope(value ? reviewScope : null);
   const setConfirm = (value: boolean) => setConfirmScope(value ? reviewScope : null);
-  useEffect(() => {
-    const result = own.data;
-    if (!result || transitPinExecutionPending(result) || announced.current === result.id) return;
-    announced.current = result.id;
-    if (
-      result.status === "succeeded" &&
-      result.result?.kind === "catalog.activate" &&
-      result.result.outcome === "activated"
-    )
-      toast(t("validatedCatalogPairActivated"), "success");
-    else if (
-      result.status === "succeeded" &&
-      result.result?.kind === "catalog.validate" &&
-      result.result.status === "passed"
-    )
-      toast(t("validationPassedReviewAndAcknowledge"), "success");
-  }, [own.data, toast, t]);
+  useCatalogPinAnnouncement(
+    own.data,
+    () => toast(t("validatedCatalogPairActivated"), "success"),
+    () => toast(t("validationPassedReviewAndAcknowledge"), "success"),
+  );
   const execution = ownedJobId ? own.data : data?.execution,
     observing = Boolean(ownedJobId && !own.data),
     busy =
@@ -381,8 +360,7 @@ function CatalogPinView() {
                     error={invalidCountries}
                     helperText={t("commaSeparatedCountryCodesEmpty")}
                     onChange={(event) => {
-                      touched.current = true;
-                      setCountries(event.target.value);
+                      setEditedCountries(event.target.value);
                       setAck(false);
                     }}
                   />

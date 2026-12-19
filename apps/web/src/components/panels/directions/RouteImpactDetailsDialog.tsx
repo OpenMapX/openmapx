@@ -20,7 +20,7 @@ import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { formatMeasurementDistance, type RouteImpact, useSettingsStore } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
 import { formatCo2Emission } from "@/lib/formatCo2";
 import { RouteImpactProvenance } from "./RouteImpactProvenance";
@@ -88,11 +88,19 @@ export function RouteImpactDetailsDialog({
   const [fuelPrice, setFuelPrice] = useState<number | null>(null);
   const [electricityPrice, setElectricityPrice] = useState<number | null>(null);
   const [vehicleId, setVehicleId] = useState(impact.vehicleId ?? "");
+  const [prevImpactDefaults, setPrevImpactDefaults] = useState({
+    occupancy: impact.occupancy,
+    vehicleId: impact.vehicleId,
+  });
 
-  useEffect(() => {
+  if (
+    prevImpactDefaults.occupancy !== impact.occupancy ||
+    prevImpactDefaults.vehicleId !== impact.vehicleId
+  ) {
+    setPrevImpactDefaults({ occupancy: impact.occupancy, vehicleId: impact.vehicleId });
     setOccupancy(impact.occupancy);
     setVehicleId(impact.vehicleId ?? "");
-  }, [impact.occupancy, impact.vehicleId]);
+  }
 
   const currencyFormatter = useMemo(() => {
     try {

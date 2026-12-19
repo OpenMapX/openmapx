@@ -25,14 +25,13 @@ import {
   useVehicles,
 } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { DateTimeField } from "@/components/ui/DateTimeField";
-import { useInterval, useManagedTimeout } from "@/hooks/useTimers";
+import { useInterval } from "@/hooks/useTimers";
 import { buildLocationShareUrl, shareUrl } from "@/lib/deepLink";
 import { LocationCardAction } from "../locationCard";
+import { useParkingNoteDraft, useParkingPanelSync } from "./useParkingPanelEffects";
 
-/** Quiet period before a typed note is stored. */
-const NOTE_COMMIT_DEBOUNCE_MS = 600;
 /** How often the countdown re-renders. A parking meter does not need seconds. */
 const COUNTDOWN_TICK_MS = 30_000;
 
@@ -85,60 +84,25 @@ export function ParkingPanelContent() {
     [parked, selectedId],
   );
 
-  const [noteDraft, setNoteDraft] = useState(record?.note ?? "");
   const [toast, setToast] = useState<string | null>(null);
   const [tick, setTick] = useState(() => Date.now());
-  const noteTimer = useManagedTimeout();
-  // A typed note waiting to be stored, with the record it belongs to.
-  const pendingNote = useRef<{ id: string; note: string | null } | null>(null);
-  const updateRef = useRef(update.mutate);
-  updateRef.current = update.mutate;
   const recordId = record?.id ?? null;
-  // While the field has focus or a typed note is still queued, a refetch can
-  // only carry text the user has already typed past, so it must not replace
-  // the draft. A different record always replaces it.
-  const noteFocused = useRef(false);
-  const syncedRecordId = useRef(recordId);
   const storedNote = record?.note ?? "";
 
-  const cancelPendingNote = useCallback(() => {
-    noteTimer.cancel();
-    pendingNote.current = null;
-  }, [noteTimer]);
-  // Clear the pending note first so the timer and unmount cannot both save it.
-  const flushPendingNote = useCallback(() => {
-    const pending = pendingNote.current;
-    cancelPendingNote();
-    if (pending) updateRef.current(pending);
-  }, [cancelPendingNote]);
-
-  useEffect(() => {
-    const switched = syncedRecordId.current !== recordId;
-    syncedRecordId.current = recordId;
-    const editing = noteFocused.current || pendingNote.current?.id === recordId;
-    if (!switched && editing) return;
-    setNoteDraft(storedNote);
-  }, [recordId, storedNote]);
-
-  // Closing the panel inside the debounce window must not drop the note.
-  useEffect(() => flushPendingNote, [flushPendingNote]);
+  const { noteDraft, commitNote, cancelPendingNote, onNoteFocus, onNoteBlur } = useParkingNoteDraft(
+    recordId,
+    storedNote,
+    update.mutate,
+  );
 
   useInterval(() => setTick(Date.now()), COUNTDOWN_TICK_MS);
 
-  // A pin cleared in another tab can disappear while the panel is open.
-  useEffect(() => {
-    if (parked !== undefined && recordId === null) useSidebarStore.getState().closeAll();
-  }, [parked, recordId]);
-
-  const updateMutate = update.mutate;
-  useEffect(() => {
-    if (!pickedCoords || !recordId) return;
-    const [lng, lat] = pickedCoords;
-    // The stored address described the old position, so it is dropped rather
-    // than left pointing somewhere the car no longer is.
-    updateMutate({ id: recordId, lat, lng, address: null });
-    useParkingStore.getState().setPickedCoords(null);
-  }, [pickedCoords, recordId, updateMutate]);
+  useParkingPanelSync({
+    hasLoadedParked: parked !== undefined,
+    recordId,
+    pickedCoords,
+    onUpdateLocation: update.mutate,
+  });
 
   if (!record) return null;
   const address = record.address;
@@ -146,13 +110,6 @@ export function ParkingPanelContent() {
   const vehicle = vehicles?.find((v) => v.id === record.vehicleId) ?? null;
   const expiresMs = record.expiresAt ? Date.parse(record.expiresAt) : null;
   const remaining = expiresMs === null ? null : expiresMs - tick;
-
-  const commitNote = (value: string) => {
-    setNoteDraft(value);
-    if (pendingNote.current && pendingNote.current.id !== record.id) flushPendingNote();
-    pendingNote.current = { id: record.id, note: value.trim() === "" ? null : value };
-    noteTimer.schedule(flushPendingNote, NOTE_COMMIT_DEBOUNCE_MS);
-  };
 
   const handleReturnToVehicle = () => {
     // An empty origin asks the planner for a fresh fix when it opens.
@@ -241,13 +198,9 @@ export function ParkingPanelContent() {
           label={t("note")}
           placeholder={t("notePlaceholder")}
           value={noteDraft}
-          onChange={(e) => commitNote(e.target.value)}
-          onFocus={() => {
-            noteFocused.current = true;
-          }}
-          onBlur={() => {
-            noteFocused.current = false;
-          }}
+          onChange={(e) => commitNote(record.id, e.target.value)}
+          onFocus={onNoteFocus}
+          onBlur={onNoteBlur}
         />
       </DetailRow>
 

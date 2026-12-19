@@ -12,9 +12,9 @@ import Box from "@mui/material/Box";
 import Divider from "@mui/material/Divider";
 import Typography from "@mui/material/Typography";
 import type { ContributingRecord } from "@openmapx/mobility-core/contributors";
+import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import type { ReactElement } from "react";
-import { useEffect, useState } from "react";
 import { SectionAttribution } from "@/components/ui/SectionAttribution";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
 
@@ -112,39 +112,24 @@ function summarizeFacilityTags(
 export function PlaceHarborFacilities({ harbourId, lat, lng, name, category }: Props) {
   const t = useTranslations("nautical");
   const env = useEnv();
-  const [data, setData] = useState<HarborDetail | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    const params = new URLSearchParams({
-      lat: String(lat),
-      lng: String(lng),
-      name,
-    });
-    if (typeof category === "number") {
-      params.set("category", String(category));
-    }
-    const url = `${env.apiUrl.replace(/\/$/, "")}/api/integrations/overlay-nautical/harbor/${encodeURIComponent(harbourId)}?${params.toString()}`;
-    fetch(url)
-      .then(async (r) => {
-        if (!r.ok) throw new Error("harbor fetch failed");
-        return (await r.json()) as HarborDetail;
-      })
-      .then((d) => {
-        if (!cancelled) setData(d);
-      })
-      .catch(() => {
-        if (!cancelled) setData(null);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
+  const { data = null, isPending: loading } = useQuery<HarborDetail>({
+    queryKey: ["harbor-facilities", env.apiUrl, harbourId, lat, lng, name, category],
+    queryFn: async ({ signal }) => {
+      const params = new URLSearchParams({
+        lat: String(lat),
+        lng: String(lng),
+        name,
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [harbourId, lat, lng, name, category, env.apiUrl]);
+      if (typeof category === "number") {
+        params.set("category", String(category));
+      }
+      const url = `${env.apiUrl.replace(/\/$/, "")}/api/integrations/overlay-nautical/harbor/${encodeURIComponent(harbourId)}?${params.toString()}`;
+      const r = await fetch(url, { signal });
+      if (!r.ok) throw new Error("harbor fetch failed");
+      return (await r.json()) as HarborDetail;
+    },
+    retry: false,
+  });
 
   const typeLabel = (() => {
     const type = data?.harbor.type ?? "harbour";

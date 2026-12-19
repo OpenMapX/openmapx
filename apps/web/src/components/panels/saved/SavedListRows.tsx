@@ -3,7 +3,6 @@
 import Box from "@mui/material/Box";
 import {
   type CategoryPlace,
-  directPlaceDetailsId,
   type Place,
   type PlaceSelection,
   presentOpeningHoursInfo,
@@ -11,7 +10,6 @@ import {
   type SavedPlace,
   useMapStore,
   useOpeningHoursClock,
-  usePlaceDetails,
 } from "@openmapx/core";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import { captureFieldContributors } from "@openmapx/mobility-core/contributors";
@@ -19,7 +17,6 @@ import { onlineManager } from "@tanstack/react-query";
 import {
   type ReactNode,
   useCallback,
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -28,6 +25,7 @@ import {
 import { PlaceResultRow } from "@/components/ui/PlaceResultRow";
 import { ResultList } from "@/components/ui/ResultListItem";
 import { savedPlaceToPlace } from "@/lib/openSavedPlace";
+import { useNearbySavedRows, useSavedPlaceResolution } from "./useSavedListRowsEnrichment";
 
 const MAX_CONCURRENT_DETAILS = 3;
 
@@ -73,7 +71,6 @@ export function SavedListRows({
   renderNote: (place: SavedPlace) => ReactNode;
 }) {
   const root = useRef<HTMLDivElement>(null);
-  const [nearby, setNearby] = useState<Set<string>>(() => new Set());
   const [settled, setSettled] = useState<Map<string, Place | null | undefined>>(() => new Map());
   const online = useSyncExternalStore(
     onlineManager.subscribe,
@@ -81,11 +78,14 @@ export function SavedListRows({
     () => true,
   );
   const now = useOpeningHoursClock();
-  useEffect(() => {
+  const [prevOnline, setPrevOnline] = useState(online);
+  if (prevOnline !== online) {
+    setPrevOnline(online);
     // Undefined marks paused acquisition; retry it on reconnect without polling completed rows.
-    if (online)
+    if (online) {
       setSettled((previous) => new Map([...previous].filter(([, value]) => value !== undefined)));
-  }, [online]);
+    }
+  }
   const userLocation = useMapStore((s) => s.userLocation);
   const distanceReference = resolveDistanceReference({
     anchor: null,
@@ -104,29 +104,7 @@ export function SavedListRows({
       }),
     [places],
   );
-
-  useEffect(() => {
-    if (rows.length === 0 || !root.current || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        setNearby((previous) => {
-          const next = new Set(previous);
-          for (const entry of entries) {
-            const key = (entry.target as HTMLElement).dataset.savedPlaceKey;
-            if (key) {
-              if (entry.isIntersecting) next.add(key);
-              else next.delete(key);
-            }
-          }
-          return next;
-        });
-      },
-      { rootMargin: "120px 0px" },
-    );
-    for (const row of root.current.querySelectorAll("[data-saved-place-key]"))
-      observer.observe(row);
-    return () => observer.disconnect();
-  }, [rows]);
+  const nearby = useNearbySavedRows(root, rows);
 
   const complete = useCallback((key: string, place: Place | null | undefined) => {
     setSettled((previous) => new Map(previous).set(key, place));
@@ -184,28 +162,6 @@ function SavedPlaceResolver({
   identity: string;
   onComplete: (key: string, place: Place | null | undefined) => void;
 }) {
-  // Match useMergedPlace's inputs so opening the card reuses this query.
-  const detailsId = directPlaceDetailsId(place, false);
-  const details = usePlaceDetails(
-    detailsId,
-    place.coordinates,
-    place.name,
-    undefined,
-    Boolean(place.address),
-    place.savedReference,
-  );
-  useEffect(() => {
-    if (details.isFetching) return;
-    if (detailsId === null || details.isError) onComplete(identity, null);
-    else if (details.data !== undefined || details.isPaused) onComplete(identity, details.data);
-  }, [
-    detailsId,
-    details.data,
-    details.isError,
-    details.isFetching,
-    details.isPaused,
-    identity,
-    onComplete,
-  ]);
+  useSavedPlaceResolution(place, identity, onComplete);
   return null;
 }

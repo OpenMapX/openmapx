@@ -13,7 +13,7 @@ import Typography from "@mui/material/Typography";
 import type { LngLat, WaypointSchedule } from "@openmapx/core";
 import { timeZoneAt, tzOffsetLabel } from "@openmapx/core";
 import { useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { DateTimeField } from "@/components/ui/DateTimeField";
 import Dialog from "@/components/ui/Dialog";
 import { BRAND } from "@/integration-api/runtime/theme";
@@ -83,14 +83,17 @@ export function WaypointScheduleDialog({
   const [dwellError, setDwellError] = useState<string | null>(null);
 
   // Reopening on a different stop must not show the previous stop's values.
-  useEffect(() => {
-    if (!open) return;
-    setKind(kindOf(schedule));
-    setWallClock(schedule?.fixedAt ?? schedule?.arriveBy ?? schedule?.departAfter ?? "");
-    setDwellMinutes(schedule?.dwellSeconds ? String(Math.round(schedule.dwellSeconds / 60)) : "");
-    setTimeError(null);
-    setDwellError(null);
-  }, [open, schedule]);
+  const [prevSync, setPrevSync] = useState({ open, schedule });
+  if (prevSync.open !== open || prevSync.schedule !== schedule) {
+    setPrevSync({ open, schedule });
+    if (open) {
+      setKind(kindOf(schedule));
+      setWallClock(schedule?.fixedAt ?? schedule?.arriveBy ?? schedule?.departAfter ?? "");
+      setDwellMinutes(schedule?.dwellSeconds ? String(Math.round(schedule.dwellSeconds / 60)) : "");
+      setTimeError(null);
+      setDwellError(null);
+    }
+  }
 
   const timeZone = timeZoneAt(coords[1], coords[0]) ?? "UTC";
   const offset = tzOffsetLabel(new Date(), timeZone) ?? "UTC";

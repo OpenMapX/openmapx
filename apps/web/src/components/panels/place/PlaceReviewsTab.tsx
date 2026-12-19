@@ -12,7 +12,7 @@ import { usePlaceReviews, useReviewAggregate, useReviewIdentity } from "@openmap
 import { contributorsForRecords } from "@openmapx/mobility-core/contributors";
 import type { ReviewAggregate as ReviewAggregateType } from "@openmapx/provider-kit/reviews";
 import { useTranslations } from "next-intl";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { AuthDialog } from "@/components/auth/AuthDialog";
 import { MangroveConnectDialog } from "@/components/auth/MangroveConnectDialog";
 import { MangroveSetupWizard } from "@/components/auth/MangroveSetupWizard";
@@ -126,24 +126,22 @@ export function PlaceReviewsTab({ place }: Props) {
   }
 
   // Replay the pending action once the keypair becomes ready (post-setup/unlock).
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional trigger
-  useEffect(() => {
-    if (!pending) return;
-    if (isLoading) return;
-    if (needsConnection) return;
-    if (needsSetup) {
-      setSetupOpen(true);
-      return;
+  const identityKey = `${isLoading}:${needsConnection}:${needsSetup}:${needsUnlock}:${canSign}`;
+  const [prevIdentityKey, setPrevIdentityKey] = useState(identityKey);
+  if (prevIdentityKey !== identityKey) {
+    setPrevIdentityKey(identityKey);
+    if (pending && !isLoading && !needsConnection) {
+      if (needsSetup) {
+        setSetupOpen(true);
+      } else if (needsUnlock) {
+        setUnlockOpen(true);
+      } else if (canSign) {
+        const action = pending;
+        setPending(null);
+        runAction(action);
+      }
     }
-    if (needsUnlock) {
-      setUnlockOpen(true);
-      return;
-    }
-    if (!canSign) return;
-    const action = pending;
-    setPending(null);
-    runAction(action);
-  }, [canSign, needsSetup, needsUnlock, needsConnection, isLoading]);
+  }
 
   return (
     <Box sx={{ px: 2, pt: 2, pb: 2 }}>

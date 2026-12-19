@@ -14,7 +14,7 @@ import {
 import { adminJobEvidenceSchema } from "@openmapx/core/api-contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { AdminJobLink } from "@/components/admin/activity/AdminJobLink";
 import { AdminPageHeader } from "@/components/admin/shared/AdminPageHeader";
 import { ErrorState } from "@/components/admin/shared/ErrorState";
@@ -27,6 +27,7 @@ import { browserAdminApiBase } from "@/lib/admin/browserAdminApiBase";
 import { SERVICE_READ_TIMEOUT_MS, serviceOrThrow } from "@/lib/admin/serviceAdmin";
 import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
 import { StorageCard } from "./StorageCard";
+import { useDiagnosticsJobCompletion } from "./useDiagnosticsJobCompletion";
 
 const DIAGNOSTICS_TYPE = "system.diagnostics.collect";
 const REPORT_PAGE_SIZE = 50;
@@ -110,12 +111,15 @@ function HealthContent() {
   });
   const busy = Boolean(activeId && (!running.data || !terminal.has(running.data.status)));
 
-  useEffect(() => {
-    if (!activeId || !running.data || !terminal.has(running.data.status)) return;
-    setLastOutcome({ status: running.data.status, error: running.data.error });
-    setAcceptedId(undefined);
-    void queryClient.invalidateQueries({ queryKey: ["admin", "system", "health", apiUrl] });
-  }, [activeId, running.data, queryClient, apiUrl]);
+  useDiagnosticsJobCompletion({
+    activeId,
+    job: running.data,
+    apiUrl,
+    onSettled: (outcome) => {
+      setLastOutcome(outcome);
+      setAcceptedId(undefined);
+    },
+  });
 
   const create = useMutation({
     retry: false,

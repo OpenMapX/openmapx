@@ -3,9 +3,10 @@ import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
 import { useHotelSearchStore } from "@openmapx/core";
 import { useTranslations } from "next-intl";
-import { type ChangeEvent, useEffect } from "react";
+import type { ChangeEvent } from "react";
 import { Stepper } from "@/components/ui/Stepper";
 import { BRAND } from "@/integration-api/runtime/theme";
+import { useEnsureHotelSearchDefaults } from "./useEnsureHotelSearchDefaults";
 
 const inputSx = {
   border: "1px solid",
@@ -31,12 +32,7 @@ export function HotelSearchControls() {
   const { checkIn, checkOut, adults, rooms, setCheckIn, setCheckOut, setAdults, setRooms } =
     useHotelSearchStore();
 
-  // Initialise default dates once on mount. Call via getState() so the effect
-  // does not subscribe to the store / re-fire on later state changes and
-  // overwrite a user edit (the codebase's idiom for one-shot init calls).
-  useEffect(() => {
-    useHotelSearchStore.getState().ensureDefaults();
-  }, []);
+  useEnsureHotelSearchDefaults();
 
   // "Today" floor for the date pickers, computed in LOCAL time to match the
   // store's defaultHotelDates/ymd. (toISOString() is UTC, which would set min to

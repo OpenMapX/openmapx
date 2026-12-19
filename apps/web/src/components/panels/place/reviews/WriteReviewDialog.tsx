@@ -25,7 +25,7 @@ import {
 } from "@openmapx/mangrove-client";
 import { useReviewIdentity, useSubmitReview, useUploadReviewImage } from "@openmapx/mangrove-react";
 import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { MangroveConnectDialog } from "@/components/auth/MangroveConnectDialog";
 import { MangroveSetupWizard } from "@/components/auth/MangroveSetupWizard";
 import { MangroveUnlockDialog } from "@/components/auth/MangroveUnlockDialog";
@@ -34,7 +34,8 @@ import {
   mobileFullScreenDialogPaperSx,
   useFullScreenOnMobile,
 } from "@/integration-api/runtime/useFullScreenOnMobile";
-import { saveReviewDraft, takeReviewDraft } from "./reviewDraft";
+import { saveReviewDraft } from "./reviewDraft";
+import { useWriteReviewDialogEffects } from "./useWriteReviewDialogEffects";
 
 type Experience = GeoExperienceContext;
 
@@ -161,17 +162,21 @@ export function WriteReviewDialog({ open, onClose, subject, initial }: Props) {
     }
   }
 
-  useEffect(() => {
-    if (!open) return;
-    const draft = takeReviewDraft(window.sessionStorage, draftKey);
-    if (!draft) return;
-    setStars(draft.stars);
-    setOpinion(draft.opinion);
-    setImages(draft.images);
-    setExperience(draft.experience as Experience | null);
-    setIsAffiliated(draft.isAffiliated);
-    setLicense(draft.license);
-  }, [open, draftKey]);
+  useWriteReviewDialogEffects({
+    open,
+    draftKey,
+    onRestoreDraft: (draft) => {
+      setStars(draft.stars);
+      setOpinion(draft.opinion);
+      setImages(draft.images);
+      setExperience(draft.experience as Experience | null);
+      setIsAffiliated(draft.isAffiliated);
+      setLicense(draft.license);
+    },
+    resetSubmit: submit.reset,
+    resetUpload: upload.reset,
+  });
+
   function saveBeforeReconnect() {
     saveReviewDraft(window.sessionStorage, draftKey, {
       stars,
@@ -182,15 +187,6 @@ export function WriteReviewDialog({ open, onClose, subject, initial }: Props) {
       license,
     });
   }
-
-  // Closing the dialog clears both mutations. TanStack binds `reset` once per
-  // mutation observer, so it is a stable dependency.
-  useEffect(() => {
-    if (!open) {
-      submit.reset();
-      upload.reset();
-    }
-  }, [open, submit.reset, upload.reset]);
 
   async function handleFiles(files: FileList | null) {
     if (!files) return;

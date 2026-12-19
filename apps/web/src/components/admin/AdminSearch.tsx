@@ -21,7 +21,7 @@ import {
 } from "@openmapx/core/api-admin-sdk";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
 import { useActivityClient } from "@/lib/admin/activityQueries";
 import { useAdminDraftAuthority } from "@/lib/admin/adminDraftContext";
@@ -34,6 +34,7 @@ import {
 import { useAdminTranslations } from "@/lib/admin/adminTranslator";
 import { BACKUP_RETENTION_HREF, focusBackupRetention } from "@/lib/admin/backupRetentionLink";
 import { useSettingText } from "@/lib/admin/useSettingText";
+import { useAdminSearchScrollSelected, useAdminSearchShortcut } from "./useAdminSearchEffects";
 
 export function AdminSearch({
   role,
@@ -59,35 +60,19 @@ export function AdminSearch({
   const input = useRef<HTMLInputElement>(null);
   const focusAgeOnExit = useRef(false);
   const enabled = open && fullAdmin;
-  useEffect(() => {
-    const key = (event: KeyboardEvent) => {
-      if (
-        fullAdmin &&
-        (event.ctrlKey || event.metaKey) &&
-        !event.altKey &&
-        event.key.toLowerCase() === "k"
-      ) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        // Keep the focus trap and dismissal history of an open drawer or confirmation intact.
-        if (!open && document.querySelector('[aria-modal="true"]')) return;
-        setQuery("");
-        setSelected(0);
-        setOpen((value) => !value);
-      }
-    };
-    window.addEventListener("keydown", key, true);
-    return () => window.removeEventListener("keydown", key, true);
-  }, [fullAdmin, open]);
+  useAdminSearchShortcut(fullAdmin, open, () => {
+    setQuery("");
+    setSelected(0);
+    setOpen((value) => !value);
+  });
   const scope = JSON.stringify([apiUrl, actorId, role, authority.generation]);
-  const lastScope = useRef(scope);
-  useEffect(() => {
-    if (lastScope.current === scope) return;
-    lastScope.current = scope;
+  const [prevScope, setPrevScope] = useState(scope);
+  if (prevScope !== scope) {
+    setPrevScope(scope);
     setOpen(false);
     setQuery("");
     setSelected(0);
-  }, [scope]);
+  }
   const metadata = useQuery({
     queryKey: ["admin", "search", apiUrl, actorId, role, selfHosted, authority.generation],
     enabled,
@@ -155,10 +140,7 @@ export function AdminSearch({
     [role, selfHosted, metadata.data, t, ts, settingText],
   );
   const results = searchAdminEntries(entries, query);
-  useEffect(() => {
-    if (open)
-      document.getElementById(`admin-search-${selected}`)?.scrollIntoView?.({ block: "nearest" });
-  }, [open, selected]);
+  useAdminSearchScrollSelected(open, selected);
   const choose = (index: number) => {
     const entry = results[index];
     if (!entry) return;

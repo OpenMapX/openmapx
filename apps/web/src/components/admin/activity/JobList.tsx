@@ -29,7 +29,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { ACTIVITY_READ_TIMEOUT_MS, useActivityClient } from "@/lib/admin/activityQueries";
 import { parseAdminJobSelection } from "@/lib/admin/adminJobNavigation";
@@ -43,6 +43,7 @@ import { TableEmptyState } from "../shared/TableEmptyState";
 import { ActorCell } from "./ActorCell";
 import { useActivityJobLabel } from "./activityJobLabel";
 import { JobDetail } from "./JobDetail";
+import { revealJob, useJobSelectionFocus } from "./useJobSelectionFocus";
 
 type StatusFilter = "all" | "active" | "completed" | "failed";
 
@@ -198,11 +199,6 @@ function JobRow({
   );
 }
 
-function revealJob(element: HTMLElement | null) {
-  element?.focus({ preventScroll: true });
-  element?.scrollIntoView?.({ block: "start" });
-}
-
 export function JobList() {
   const t = useTranslations("adminActivity");
   const { apiUrl, client } = useActivityClient();
@@ -212,15 +208,7 @@ export function JobList() {
   const detail = useRef<HTMLElement>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
   const selectedKey = selection && `${selection.source}:${selection.id}`;
-  useEffect(() => {
-    if (!opener.current) return;
-    if (selectedKey) {
-      revealJob(detail.current);
-    } else {
-      opener.current.focus();
-      opener.current = null;
-    }
-  }, [selectedKey]);
+  useJobSelectionFocus(selectedKey, detail, opener);
   const legacySelection = selection !== null && params.get("jobSource") === null;
   const parsedSource = adminActivityJobSourceSchema.safeParse(params.get("source"));
   const sourceFilter = !legacySelection && parsedSource.success ? parsedSource.data : undefined;

@@ -14,7 +14,7 @@ import Typography from "@mui/material/Typography";
 import { authClient } from "@openmapx/core";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
 import { useManagedTimeout } from "@/hooks/useTimers";
 
@@ -32,52 +32,51 @@ function ResetPasswordDialogInner() {
 
   // Only open for password-reset related params
   const isResetFlow = !!(token || errorParam === "INVALID_TOKEN");
+  const flowKey = isResetFlow ? `${token ?? ""}\0${errorParam ?? ""}` : null;
 
-  const [open, setOpen] = useState(false);
+  const [dismissedFlowKey, setDismissedFlowKey] = useState<string | null>(null);
   const [newPassword, setNewPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
-  const initialized = useRef(false);
   const closeTimer = useManagedTimeout();
 
-  useEffect(() => {
-    if (isResetFlow && !initialized.current) {
-      initialized.current = true;
-      setOpen(true);
-      if (errorParam) setError(errorParam);
-    }
-  }, [isResetFlow, errorParam]);
+  const open = flowKey !== null && dismissedFlowKey !== flowKey;
+  const displayedError = submitError ?? errorParam;
 
   const handleClose = useCallback(() => {
     closeTimer.cancel();
-    setOpen(false);
+    setDismissedFlowKey(flowKey);
+    setNewPassword("");
+    setShowPassword(false);
+    setSubmitError(null);
+    setSuccess(false);
     const params = new URLSearchParams(searchParams.toString());
     params.delete("token");
     params.delete("error");
     const remaining = params.toString();
     router.replace(remaining ? `/?${remaining}` : "/", { scroll: false });
-  }, [closeTimer, router, searchParams]);
+  }, [closeTimer, flowKey, router, searchParams]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token) return;
     setLoading(true);
-    setError(null);
+    setSubmitError(null);
     try {
       const { error: resetError } = await authClient.resetPassword({
         newPassword,
         token,
       });
       if (resetError) {
-        setError(resetError.message ?? t("failedResetPassword"));
+        setSubmitError(resetError.message ?? t("failedResetPassword"));
         return;
       }
       setSuccess(true);
       closeTimer.schedule(handleClose, 2000);
     } catch {
-      setError(t("failedResetPassword"));
+      setSubmitError(t("failedResetPassword"));
     } finally {
       setLoading(false);
     }
@@ -102,10 +101,10 @@ function ResetPasswordDialogInner() {
 
         {success ? (
           <Alert severity="success">{t("passwordResetSuccess")}</Alert>
-        ) : error || !token ? (
+        ) : displayedError || !token ? (
           <>
             <Alert severity="error" sx={{ mb: 2 }}>
-              {error ?? t("invalidResetLink")}
+              {displayedError ?? t("invalidResetLink")}
             </Alert>
             <Button variant="contained" fullWidth onClick={handleClose}>
               {t("backToSignIn")}

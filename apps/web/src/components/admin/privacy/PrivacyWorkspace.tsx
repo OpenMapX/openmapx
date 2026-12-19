@@ -18,7 +18,7 @@ import {
 import * as sdk from "@openmapx/core/api-admin-sdk";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import Dialog from "@/components/ui/Dialog";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { parseAdminCaseSelection } from "@/lib/admin/adminNavigationState";
@@ -31,6 +31,7 @@ import {
 import { useAdminQueryState } from "@/lib/admin/useAdminQueryState";
 import { AdminPageHeader } from "../shared/AdminPageHeader";
 import { PrivacyCaseView } from "./PrivacyCaseView";
+import { usePrivacyCaseSelection } from "./usePrivacyCaseSelection";
 export function PrivacyWorkspace() {
   const binding = usePrivacyAdmin();
   return <Workspace key={`${binding.apiOrigin}\0${binding.actorId}`} binding={binding} />;
@@ -42,23 +43,14 @@ function Workspace({ binding }: { binding: PrivacyAdminBinding }) {
   const queue = useQuery(binding.queries.queue());
   const { params, update } = useAdminQueryState();
   const { caseId, section } = parseAdminCaseSelection(params);
-  const initialized = useRef(false),
-    previous = useRef<string | null>(null);
-  const [ready, setReady] = useState(false),
-    [intake, setIntake] = useState(false);
-  useEffect(() => {
-    if (initialized.current || !binding.actorId) return;
-    if (!caseId) {
-      if (!queue.data) return;
-      if (queue.data.requests[0]) update({ case: queue.data.requests[0].id }, "replace");
-    }
-    initialized.current = true;
-    setReady(true);
-  }, [caseId, queue.data, binding.actorId, update]);
-  useEffect(() => {
-    if (ready && caseId) previous.current = caseId;
-  }, [ready, caseId]);
-  const selected = caseId ?? previous.current;
+  const [intake, setIntake] = useState(false);
+  const { ready, selected } = usePrivacyCaseSelection(
+    binding.actorId,
+    caseId,
+    queue.data?.requests[0]?.id,
+    Boolean(queue.data),
+    (id) => update({ case: id }, "replace"),
+  );
   const choose = (id: string) => update({ case: id, section: "identity" });
   return (
     <Stack spacing={3} sx={{ maxWidth: 1500, mx: "auto", width: "100%" }}>

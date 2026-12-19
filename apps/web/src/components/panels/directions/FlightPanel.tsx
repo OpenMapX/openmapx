@@ -23,15 +23,15 @@ import {
   useDebounce,
   useDirectionsStore,
   useFlightProviders,
-  useFlightStore,
   useNearestAirports,
 } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
-import { type ChangeEvent, type ReactNode, useEffect, useId, useMemo, useState } from "react";
+import { type ChangeEvent, type ReactNode, useId, useMemo, useState } from "react";
 import { ClickableRow } from "@/components/ui/ClickableRow";
 import { Stepper } from "@/components/ui/Stepper";
 import { useManagedTimeout } from "@/hooks/useTimers";
 import { BRAND } from "@/integration-api/runtime/theme";
+import { useFlightEndpointsSync } from "./useFlightEndpointsSync";
 
 type T = ReturnType<typeof useTranslations>;
 
@@ -273,8 +273,6 @@ export function FlightPanel() {
   const locale = useLocale();
   const origin = useDirectionsStore((s) => s.waypoints[0]?.coords ?? null);
   const destination = useDirectionsStore((s) => s.waypoints.at(-1)?.coords ?? null);
-  const setFlightEndpoints = useFlightStore((s) => s.setEndpoints);
-  const clearFlightEndpoints = useFlightStore((s) => s.clear);
   const cabinSelectId = useId();
 
   const [roundTrip, setRoundTrip] = useState(true);
@@ -285,7 +283,7 @@ export function FlightPanel() {
   const [infants, setInfants] = useState(0);
   const [cabin, setCabin] = useState<CabinClass>("economy");
   const [directOnly, setDirectOnly] = useState(false);
-  const [providerId, setProviderId] = useState<string | null>(null);
+  const [selectedProviderId, setProviderId] = useState<string | null>(null);
 
   const todayStr = useMemo(() => ymd(new Date()), []);
 
@@ -293,6 +291,7 @@ export function FlightPanel() {
   const nearestTo = useNearestAirports(destination);
   const providersQuery = useFlightProviders();
   const providers: FlightProviderInfo[] = providersQuery.data?.providers ?? [];
+  const providerId = selectedProviderId ?? providersQuery.data?.defaultProvider ?? null;
   const provider = providers.find((p) => p.id === providerId);
   const caps = provider?.capabilities;
   const supports = (key: keyof NonNullable<typeof caps>) => !caps || caps[key];
@@ -336,11 +335,6 @@ export function FlightPanel() {
   const setToAirport = (airport: FlightEndpoint | null) =>
     setToChoice(airport ? { pointKey: destKey, airport } : null);
 
-  // Default the provider to the backend-configured default.
-  useEffect(() => {
-    if (!providerId && providersQuery.data) setProviderId(providersQuery.data.defaultProvider);
-  }, [providerId, providersQuery.data]);
-
   const handleRoundTripChange = (next: boolean) => {
     setRoundTrip(next);
     if (next && returnDate < departDate) setReturnDate(departDate);
@@ -356,10 +350,7 @@ export function FlightPanel() {
   };
 
   // Publish resolved airports to the map arc layer; clear on unmount.
-  useEffect(() => {
-    setFlightEndpoints(fromAirport, toAirport);
-  }, [fromAirport, toAirport, setFlightEndpoints]);
-  useEffect(() => () => clearFlightEndpoints(), [clearFlightEndpoints]);
+  useFlightEndpointsSync(fromAirport, toAirport);
 
   const distanceKm = useMemo(() => {
     if (!fromAirport || !toAirport) return null;

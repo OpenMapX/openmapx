@@ -20,14 +20,9 @@ import type { CoverageDomain, CoverageSourceRow, UsageAssessment } from "@openma
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
-import {
-  type CoverageRequestError,
-  useCoverageRegions,
-  useCoverageReport,
-} from "@/lib/admin/coverageHooks";
-import { createManagedTimeout } from "@/lib/timers";
+import { useCoverageRegions, useCoverageReport } from "@/lib/admin/coverageHooks";
 import { VISUALLY_HIDDEN } from "@/lib/visuallyHidden";
 import { AdminPageHeader } from "../shared/AdminPageHeader";
 import { CompactAlert } from "../shared/CompactAlert";
@@ -36,6 +31,7 @@ import { CoverageStatus } from "./CoverageStatus";
 import { RegionCapabilities } from "./RegionCapabilities";
 import { RegionCoverageMatrix } from "./RegionCoverageMatrix";
 import { SourceEvidenceDrawer } from "./SourceEvidenceDrawer";
+import { useCoveragePageEffects } from "./useCoveragePageEffects";
 
 const DOMAINS: readonly CoverageDomain[] = [
   "addresses",
@@ -69,7 +65,6 @@ export function CoveragePage() {
   const searchParams = useSearchParams();
   const [announcement, setAnnouncement] = useState("");
   const [refreshNonce, setRefreshNonce] = useState(0);
-  const handledExpiry = useRef<unknown>(null);
 
   const regionParam = searchParams.get("regionId") ?? "";
   const snapshotId = searchParams.get("snapshotId") ?? undefined;
@@ -137,48 +132,20 @@ export function CoveragePage() {
     updateParams({ snapshotId: null, source: null, offset: "0", regionOffset: "0" });
   }, [updateParams]);
 
-  useEffect(() => {
-    if (!regionParam && regionsQuery.data?.regions[0]) {
-      const preferred =
-        regionsQuery.data.regions.find((row) => row.region.kind !== "unassigned") ??
-        regionsQuery.data.regions[0];
-      updateParams({ regionId: preferred.region.key, offset: "0" });
-    }
-  }, [regionParam, regionsQuery.data, updateParams]);
-
-  useEffect(() => {
-    if (
-      reportQuery.data &&
-      !reportQuery.isFetching &&
-      !reportQuery.isError &&
-      reportQuery.data.snapshotId !== snapshotId
-    ) {
-      updateParams({ snapshotId: reportQuery.data.snapshotId });
-    }
-  }, [reportQuery.data, reportQuery.isFetching, reportQuery.isError, snapshotId, updateParams]);
-
-  useEffect(() => {
-    const error = (reportQuery.error ?? regionsQuery.error) as CoverageRequestError | null;
-    if (error?.status === 409 && handledExpiry.current !== error) {
-      handledExpiry.current = error;
-      resetRevision();
-      setAnnouncement(t("snapshot.expired"));
-    }
-  }, [reportQuery.error, regionsQuery.error, resetRevision, t]);
-
-  useEffect(() => {
-    const deadline = reportQuery.data?.nextDeadlineAt;
-    if (!deadline) return;
-    const timestamp = Date.parse(deadline);
-    if (!Number.isFinite(timestamp)) return;
-    const delay = Math.min(2_147_483_647, Math.max(1000, timestamp - Date.now()));
-    const timer = createManagedTimeout();
-    timer.schedule(() => {
-      setAnnouncement(t("refresh.deadline"));
-      resetRevision();
-    }, delay);
-    return () => timer.cancel();
-  }, [reportQuery.data?.nextDeadlineAt, resetRevision, t]);
+  useCoveragePageEffects({
+    regionParam,
+    snapshotId,
+    regionsData: regionsQuery.data,
+    regionsError: regionsQuery.error,
+    reportData: reportQuery.data,
+    reportFetching: reportQuery.isFetching,
+    reportIsError: reportQuery.isError,
+    reportError: reportQuery.error,
+    updateParams,
+    resetRevision,
+    onSnapshotExpired: () => setAnnouncement(t("snapshot.expired")),
+    onDeadlineReached: () => setAnnouncement(t("refresh.deadline")),
+  });
 
   const refresh = () => {
     setAnnouncement(t("refresh.started"));

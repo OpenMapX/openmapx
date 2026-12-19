@@ -17,7 +17,7 @@ import type { IntegrationApplyReceipt } from "@openmapx/core/api-contracts";
 import type { CredentialSetup } from "@openmapx/integration-framework";
 import { useMutation } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
 import { AdminDisplayError, adminErrorText } from "@/lib/admin/adminRequestError";
 import { useIntegrationAdmin } from "@/lib/admin/integrationAdmin";
@@ -64,14 +64,14 @@ export function SetCredentialDialog({
   const [value, setValue] = useState("");
   const [showValue, setShowValue] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (draft.current?.scope !== scope) return;
+  const [prevScope, setPrevScope] = useState(scope);
+  if (prevScope !== scope) {
+    setPrevScope(scope);
     setReceipt(null);
     setValue("");
     setError(null);
     setShowValue(false);
-  }, [scope]);
+  }
 
   const mutation = useMutation({
     mutationKey: ["integration-credential", admin.apiUrl, integrationId, credentialKey, open],

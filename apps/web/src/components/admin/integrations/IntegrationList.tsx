@@ -17,7 +17,7 @@ import Typography from "@mui/material/Typography";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { useIntegrationAdmin, useIntegrationReload } from "@/lib/admin/integrationAdmin";
 import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
@@ -110,15 +110,20 @@ export function IntegrationList() {
   const { filters, updateFilters, resetFilters } = useCatalogFilters();
   const { search, domain: domainFilter, status: statusFilter, origin: originFilter } = filters;
   const showToast = useAdminToast();
-  const [togglingIds, setTogglingIds] = useState<Set<string>>(new Set());
-  useEffect(() => {
-    if (owner.active) setTogglingIds(new Set());
-  }, [owner]);
+  const [togglingState, setTogglingState] = useState<{
+    owner: typeof owner;
+    ids: Set<string>;
+  }>(() => ({ owner, ids: new Set() }));
+  const togglingIds = togglingState.owner === owner ? togglingState.ids : new Set<string>();
 
   const { data: integrations = [], isLoading, isError, refetch } = useQuery(admin.queries.list());
 
   async function toggleIntegration(integrationId: string, enable: boolean) {
-    setTogglingIds((prev) => new Set(prev).add(integrationId));
+    setTogglingState((prev) => {
+      const next = new Set(prev.owner === owner ? prev.ids : undefined);
+      next.add(integrationId);
+      return { owner, ids: next };
+    });
     try {
       await admin.toggle(integrationId, enable);
       void admin.refresh();
@@ -127,10 +132,11 @@ export function IntegrationList() {
       if (owner.active) showToast(t("operationFailed"), "error");
     } finally {
       if (owner.active)
-        setTogglingIds((prev) => {
-          const next = new Set(prev);
+        setTogglingState((prev) => {
+          if (prev.owner !== owner) return prev;
+          const next = new Set(prev.ids);
           next.delete(integrationId);
-          return next;
+          return { owner, ids: next };
         });
     }
   }

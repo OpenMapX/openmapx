@@ -11,16 +11,15 @@ import {
   type PropsWithChildren,
   useCallback,
   useContext,
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
 import Dialog from "@/components/ui/Dialog";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
-import { consumeAdminDocumentExitAllowance } from "@/lib/admin/adminDocumentExit";
 import { AdminDraftContext, AdminDraftExitContext } from "@/lib/admin/adminDraftContext";
 import { type AdminDraftDiscardReason, AdminDraftStore } from "@/lib/admin/adminDraftStore";
+import { useBeforeUnloadGuard } from "./useBeforeUnloadGuard";
 
 export function AdminDraftProvider({ children }: PropsWithChildren) {
   const t = useTranslations("adminDrafts");
@@ -47,18 +46,7 @@ export function AdminDraftProvider({ children }: PropsWithChildren) {
     pending.current = null;
     setReason(null);
   };
-  useEffect(() => {
-    const beforeUnload = (event: BeforeUnloadEvent) => {
-      if (consumeAdminDocumentExitAllowance() || !store.dirty) return;
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", beforeUnload);
-    return () => {
-      window.removeEventListener("beforeunload", beforeUnload);
-      pending.current?.resolve(false);
-    };
-  }, [store]);
+  useBeforeUnloadGuard(store, pending);
   return (
     <AdminDraftContext.Provider value={store}>
       <AdminDraftExitContext.Provider value={requestExit}>

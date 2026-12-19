@@ -17,12 +17,12 @@ import type {
   UsageAssessment,
 } from "@openmapx/core/coverage";
 import { useTranslations } from "next-intl";
-import { useEffect, useRef } from "react";
 import { AttributionText } from "@/components/ui/AttributionText";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { type CoverageRequestError, useCoverageSource } from "@/lib/admin/coverageHooks";
 import { CompactAlert } from "../shared/CompactAlert";
 import { CoverageStatus } from "./CoverageStatus";
+import { useSnapshotExpiryHandler } from "./useSnapshotExpiryHandler";
 
 export function SourceEvidenceDrawer({
   source,
@@ -46,19 +46,10 @@ export function SourceEvidenceDrawer({
   const query = useCoverageSource(key ? { key, regionId, snapshotId, assessment } : null);
   const data = query.data;
   const displayedSource = data?.source ?? source;
-  const handledSnapshotExpiry = useRef(false);
   const snapshotExpired =
     query.isError && (query.error as CoverageRequestError).code === "SNAPSHOT_EXPIRED";
 
-  useEffect(() => {
-    if (!snapshotExpired) {
-      handledSnapshotExpiry.current = false;
-      return;
-    }
-    if (handledSnapshotExpiry.current) return;
-    handledSnapshotExpiry.current = true;
-    (onSnapshotExpired ?? onClose)();
-  }, [onClose, onSnapshotExpired, snapshotExpired]);
+  useSnapshotExpiryHandler(snapshotExpired, onSnapshotExpired ?? onClose);
   return (
     <Drawer
       anchor="right"

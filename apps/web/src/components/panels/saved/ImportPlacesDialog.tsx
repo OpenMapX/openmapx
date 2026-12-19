@@ -33,19 +33,18 @@ import {
 } from "@openmapx/core/saved-place-contributors";
 import { contributorsForRecords } from "@openmapx/mobility-core/contributors";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import Dialog from "@/components/ui/Dialog";
-import type { ImportList, ImportPlace, ParsedImport } from "@/lib/savedPlacesImport/types";
+import type { ImportPlace } from "@/lib/savedPlacesImport/types";
 import { waitForRetry } from "@/lib/savedPlacesImport/waitForRetry";
 import { type SavedWriteError, savedWriteError } from "@/lib/savedWriteError";
+import {
+  type ImportPhase,
+  type ReviewList,
+  usePrepareImportPlaces,
+} from "./usePrepareImportPlaces";
 
-interface ReviewList extends ImportList {
-  id: string;
-  included: boolean;
-  target: string;
-  includeApproximate: boolean;
-}
 interface ImportOutcome {
   id: string;
   name: string;
@@ -102,67 +101,19 @@ export function ImportPlacesDialog({
   const { data: savedLists } = useSavedLists();
   const mutation = useImportPlaces(CALLER_SHOWS_ERRORS);
   const selectList = useSavedPlacesStore((state) => state.selectList);
-  const [phase, setPhase] = useState<"parsing" | "locating" | "review" | "importing" | "done">(
-    "parsing",
-  );
+  const [phase, setPhase] = useState<ImportPhase>("parsing");
   const [progress, setProgress] = useState({ done: 0, total: files.length });
-  const [lists, setLists] = useState<ReviewList[]>([]);
-  const [errors, setErrors] = useState<ParsedImport["errors"]>([]);
-  const [skippedLists, setSkippedLists] = useState<string[]>([]);
   const [outcomes, setOutcomes] = useState<ImportOutcome[]>([]);
-  // Capture the initial target catalogue; refetches while importing must not restart parsing.
-  const [initialLists] = useState(savedLists || []);
-  useEffect(() => {
-    const controller = new AbortController();
-    const onProgress = (done: number, total: number) => {
-      if (!controller.signal.aborted) setProgress({ done, total });
-    };
-    async function prepare() {
-      try {
-        const { parseImportFiles } = await import("@/lib/savedPlacesImport");
-        controller.signal.throwIfAborted();
-        const parsed = await parseImportFiles(files, {
-          signal: controller.signal,
-          onProgress,
-          droppedPin: t("importDroppedPin"),
-          tagsLabel: t("importTags"),
-        });
-        controller.signal.throwIfAborted();
-        setErrors(parsed.errors);
-        setSkippedLists(parsed.skippedLists);
-        setPhase("locating");
-        const { resolveImportPlaces } = await import("@/lib/savedPlacesImport/resolve");
-        controller.signal.throwIfAborted();
-        const resolved = await resolveImportPlaces(parsed.lists, {
-          lang,
-          signal: controller.signal,
-          onProgress,
-        });
-        controller.signal.throwIfAborted();
-        setLists(
-          resolved.map((list) => ({
-            ...list,
-            id: crypto.randomUUID(),
-            included: true,
-            includeApproximate: false,
-            target:
-              targetListId ||
-              initialLists.find(
-                (existing) => isSystemSavedList(existing.name) && existing.name === list.systemList,
-              )?.id ||
-              "",
-          })),
-        );
-        setPhase("review");
-      } catch {
-        if (controller.signal.aborted) return;
-        setErrors([{ file: files.map((file) => file.name).join(", "), code: "malformed" }]);
-        setPhase("review");
-      }
-    }
-    void prepare();
-    return () => controller.abort();
-  }, [files, initialLists, lang, t, targetListId]);
+  const { lists, setLists, errors, skippedLists } = usePrepareImportPlaces({
+    files,
+    savedLists,
+    targetListId,
+    lang,
+    droppedPinLabel: t("importDroppedPin"),
+    tagsLabel: t("importTags"),
+    setPhase,
+    setProgress,
+  });
   const attributions = useMemo(
     () =>
       contributorsForRecords(

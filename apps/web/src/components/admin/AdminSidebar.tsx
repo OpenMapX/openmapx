@@ -21,7 +21,7 @@ import { attentionBadge } from "@openmapx/core/api-contracts";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import {
   type AdminWorkspace,
   adminDestinationForPath,
@@ -30,6 +30,7 @@ import {
 import { useBackDismiss } from "@/lib/useBackDismiss";
 import { useAttentionItems } from "./attention/useAttention";
 import { SIDEBAR_WIDTH, TOPBAR_HEIGHT } from "./layoutConstants";
+import { useAdminSidebarScroll } from "./useAdminSidebarScroll";
 
 const ICONS: Record<AdminWorkspace, React.ElementType> = {
   overview: OverviewIcon,
@@ -179,16 +180,7 @@ function AdminMenu({
   );
   const nav = useRef<HTMLElement>(null);
   const expandedByUser = useRef(false);
-  useEffect(() => {
-    if (expandedByUser.current && expanded) {
-      nav.current
-        ?.querySelector('[aria-expanded="true"]')
-        ?.parentElement?.scrollIntoView?.({ block: "nearest" });
-    }
-  }, [expanded]);
-  useEffect(() => {
-    if (open) nav.current?.querySelector("[aria-current]")?.scrollIntoView?.({ block: "nearest" });
-  }, [open]);
+  useAdminSidebarScroll(nav, expandedByUser, expanded, open);
   return (
     <Box
       component="nav"

@@ -4,6 +4,7 @@ import { useNavigationStore } from "@openmapx/core";
 import type * as maplibregl from "maplibre-gl";
 import { useEffect, useState } from "react";
 import { useMap } from "@/integration-api/map/MapContext";
+import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import {
   activeCameraRequest,
   clearCameraRequest,
@@ -77,7 +78,7 @@ function useSafeAreaObstructions(probe: HTMLDivElement | null) {
  * the camera.
  */
 export function MapPaddingSync() {
-  const { mapRef, mapReady, styleVersion } = useMap();
+  const mapContext = useMap();
   const [probe, setProbe] = useState<HTMLDivElement | null>(null);
   useSafeAreaObstructions(probe);
 
@@ -85,11 +86,7 @@ export function MapPaddingSync() {
   // rebuilt map neither clears `mapReady` nor re-runs anything else here, so
   // without it the listeners below stay bound to the removed one and every
   // later panel change silently frames nothing.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: styleVersion is the trigger for re-binding, not a value the body reads.
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
-
+  useMapStyleEffect(mapContext, (map) => {
     const frame = createManagedAnimationFrame();
     let scheduled = false;
     let userMoving = false;
@@ -222,7 +219,7 @@ export function MapPaddingSync() {
       map.off("resize", onResize);
       if (scheduled) frame.cancel();
     };
-  }, [mapRef, mapReady, styleVersion]);
+  });
 
   return (
     <div

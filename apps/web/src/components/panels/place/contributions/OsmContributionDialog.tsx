@@ -29,7 +29,7 @@ import {
   usePublishOsmContribution,
 } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
-import { useCallback, useEffect, useReducer } from "react";
+import { useCallback, useReducer } from "react";
 import Dialog from "@/components/ui/Dialog";
 import {
   mobileFullScreenDialogPaperSx,
@@ -124,21 +124,17 @@ export function OsmContributionDialog({ open, ref_, onClose }: Props) {
   const gateIntent =
     account?.directEditingEnabled === false || (!canEdit && canNote) ? "note" : "edit";
 
-  useEffect(() => {
-    if (!open) return;
+  if (open) {
     if (state.step === "closed") {
       dispatch({ type: "open", intent: gateIntent });
-      return;
+    } else if (state.step === "gate") {
+      if (state.intent !== gateIntent) {
+        dispatch({ type: "open", intent: gateIntent });
+      } else if (context.data && (canEdit || canNote)) {
+        dispatch({ type: "contextLoaded", context: context.data });
+      }
     }
-    if (state.step !== "gate") return;
-    if (state.intent !== gateIntent) {
-      dispatch({ type: "open", intent: gateIntent });
-      return;
-    }
-    if (context.data && (canEdit || canNote)) {
-      dispatch({ type: "contextLoaded", context: context.data });
-    }
-  }, [open, state, gateIntent, context.data, canEdit, canNote]);
+  }
 
   const close = useCallback(() => {
     invalidate(ref_);
