@@ -1,3 +1,8 @@
+import {
+  createNativeArchivePort,
+  instanceArchiveKey,
+  type NativeArchivePort,
+} from "../archive/nativeArchiveModule";
 import { getRuntimeConfig, type MobileRuntimeConfig } from "../config/runtimeConfig";
 import { navigationExecutor } from "../navigation/serialExecutor";
 import { type Database, getDatabase } from "../storage/database";
@@ -96,7 +101,7 @@ export async function selectInstance(
   return result;
 }
 
-/** Called on the navigation executor. A failed website purge rolls back every native change. */
+/** Called on the navigation executor. A failed website or archive purge rolls back every native change. */
 export async function removeInstance(
   db: Database,
   origin: string,
@@ -125,4 +130,14 @@ export async function removeInstance(
     result = "removed";
   });
   return result;
+}
+
+/** Deletes the native offline archive and glyph directory for a removed server. */
+export async function deleteInstanceArchives(
+  origin: string,
+  port: Pick<NativeArchivePort, "deleteInstance"> = createNativeArchivePort(),
+  resolveKey: (origin: string) => Promise<string> = instanceArchiveKey,
+): Promise<void> {
+  const key = await resolveKey(origin);
+  await port.deleteInstance(key);
 }

@@ -14,6 +14,12 @@ import {
 import { DEEPLINK_OPEN_EVENT } from "@/lib/deepLink";
 import { BridgeClient, type HandshakeResult } from "./bridgeClient";
 import { isInstalledShell, shellFeatureBoundary } from "./mobileShellEnvironment";
+import {
+  beginShellArchiveBridge,
+  clearShellArchiveBridge,
+  rejectShellArchiveBridge,
+  resolveShellArchiveBridge,
+} from "./nativeArchiveBridge";
 import { applyNativeDeepLink, readNativeDeepLink } from "./nativeDeepLink";
 import {
   applyNativeSnapshot,
@@ -116,6 +122,7 @@ export function MobileRuntimeProvider({ children, webBuildId, scope }: MobileRun
 
     const client = new BridgeClient({ webBuildId, scope: scope ?? globalThis });
     clientRef.current = client;
+    beginShellArchiveBridge();
     const nativeCommands = new NativeNavigationCommands(client, () => {
       const store = useNavigationStore.getState();
       return { sessionId: store.nativeSessionId, revision: store.nativeRevision };
@@ -124,6 +131,7 @@ export function MobileRuntimeProvider({ children, webBuildId, scope }: MobileRun
 
     if (!client.attach()) {
       // A descriptor with no transport is a broken shell, never a browser.
+      rejectShellArchiveBridge(new Error("native archive bridge unavailable"));
       setState("native-error");
       return;
     }
@@ -188,15 +196,24 @@ export function MobileRuntimeProvider({ children, webBuildId, scope }: MobileRun
         setState(
           result.selectedProtocolVersion === null ? "native-incompatible" : "native-compatible",
         );
+        if (result.selectedProtocolVersion !== null && result.capabilities.nativeArchiveStore) {
+          resolveShellArchiveBridge(client);
+        } else {
+          rejectShellArchiveBridge(new Error("native archive store unavailable"));
+        }
         // A session that survived a reload is discovered here, not assumed.
         if (result.activeSession) void nativeCommands.requestSnapshot();
       })
       .catch(() => {
-        if (!cancelled) setState("native-error");
+        if (!cancelled) {
+          rejectShellArchiveBridge(new Error("native archive handshake failed"));
+          setState("native-error");
+        }
       });
 
     return () => {
       cancelled = true;
+      clearShellArchiveBridge();
       unsubscribe();
       client.close();
       clientRef.current = null;

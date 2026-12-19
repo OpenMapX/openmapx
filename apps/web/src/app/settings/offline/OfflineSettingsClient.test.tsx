@@ -71,6 +71,7 @@ vi.mock("@/lib/offlineAreas", () => ({
   downloadOfflinePackage: mocks.downloadOfflinePackage,
   getDefaultOfflinePackageResolver: () => null,
   notifyOfflinePackageChanged: vi.fn(),
+  OFFLINE_PACKAGE_CHANGED_EVENT: "openmapx:offline-package-changed",
   validateOfflineStyleAssets: vi.fn(),
 }));
 

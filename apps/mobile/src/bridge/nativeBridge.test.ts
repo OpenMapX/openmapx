@@ -2,8 +2,10 @@ import {
   MAX_MESSAGE_BYTES,
   MOBILE_PROTOCOL_MAX,
   MOBILE_PROTOCOL_MIN,
+  nativeToWebSchema,
   type WebToNativeMessage,
 } from "@openmapx/core/navigation";
+import { z } from "zod";
 import { IntakeController } from "../intake/IntakeController";
 import type { NativeIntakePort } from "../intake/nativeIntakeModule";
 import { ChannelRegistry } from "./channel";
@@ -308,6 +310,42 @@ describe("NativeBridge.receive", () => {
 
       expect(rejection(outcome)).toBe("handshake-required");
       expect(dispatched).toEqual([]);
+    });
+
+    it("returns an incompatible hello that the strict v2 page can parse", async () => {
+      const { bridge, registry, injected } = harness({
+        describeShell: () => ({
+          ...SHELL,
+          capabilities: { ...SHELL.capabilities, nativeIntake: true, nativeArchiveStore: true },
+        }),
+      });
+      const { nonce } = registry.beginDocumentLoad(NOW);
+      await bridge.receive({
+        url: WEB_ORIGIN,
+        data: command(nonce, {
+          protocolVersion: 2,
+          type: "web.hello",
+          payload: { webBuildId: "v2", minProtocolVersion: 2, maxProtocolVersion: 2 },
+        }),
+      });
+
+      // The only hello schema change since v2 is the additional capability.
+      const reply = nativeToWebSchema.parse(decodePayload(injected[0]));
+      if (reply.type !== "native.hello") throw new Error("expected native.hello");
+      const v2Capabilities = z.strictObject({
+        groundNavigation: z.boolean(),
+        transitNavigation: z.boolean(),
+        transitActions: z.boolean().optional(),
+        backgroundLocation: z.boolean(),
+        localNotifications: z.boolean(),
+        speech: z.boolean(),
+        nativeIntake: z.boolean().optional(),
+        carDestinations: z.boolean().optional(),
+      });
+      expect(v2Capabilities.parse(reply.payload.capabilities)).toMatchObject({
+        nativeIntake: true,
+      });
+      expect(reply.payload.selectedProtocolVersion).toBeNull();
     });
 
     it("answers an incompatible range without selecting a version", async () => {

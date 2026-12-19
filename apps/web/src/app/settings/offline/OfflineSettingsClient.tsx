@@ -53,6 +53,7 @@ import {
   deleteOfflineGlyphCacheIfUnused,
   downloadOfflinePackage,
   notifyOfflinePackageChanged,
+  OFFLINE_PACKAGE_CHANGED_EVENT,
   type OfflinePackageApi,
   type OfflinePackageDownloadProgress,
   type OfflinePackageRecord,
@@ -76,7 +77,9 @@ const DEFAULT_MIN_ZOOM = 10;
 const DEFAULT_MAX_ZOOM = 14;
 const FALLBACK_REGION_HALF_DEG = 0.15;
 
-const storage = createOfflinePackageStorage();
+function getStorage() {
+  return createOfflinePackageStorage();
+}
 async function validateConfiguredOfflineStyleAssets(
   manifest: OfflineMapPackageManifest,
   env: ClientEnv,
@@ -91,7 +94,7 @@ async function validateConfiguredOfflineStyleAssets(
 async function refreshPackageRecords(
   setRecords: (records: OfflinePackageRecord[]) => void,
 ): Promise<void> {
-  setRecords(await storage.list());
+  setRecords(await getStorage().list());
 }
 
 async function waitForManifest(
@@ -154,6 +157,7 @@ export function OfflineSettingsClient() {
 
   useEffect(() => {
     refresh();
+    window.addEventListener(OFFLINE_PACKAGE_CHANGED_EVENT, refresh);
     void api
       .capability()
       .then((next) => {
@@ -171,6 +175,7 @@ export function OfflineSettingsClient() {
           reason: "source-unavailable",
         });
       });
+    return () => window.removeEventListener(OFFLINE_PACKAGE_CHANGED_EVENT, refresh);
   }, [api, refresh]);
 
   useEffect(() => {
@@ -180,6 +185,7 @@ export function OfflineSettingsClient() {
   }, [session.isPending, signedIn]);
 
   const deletePackage = async (record: OfflinePackageRecord) => {
+    const storage = getStorage();
     await storage.delete(record.id);
     await deleteOfflineGlyphCacheIfUnused(record.manifest, await storage.list());
     notifyOfflinePackageChanged(record.id);
@@ -584,7 +590,7 @@ function DownloadAreaDialog({
     downloadName: string,
     signal: AbortSignal,
   ): Promise<OfflinePackageRecord> =>
-    await downloadOfflinePackage(api, storage, manifest, {
+    await downloadOfflinePackage(api, getStorage(), manifest, {
       name: downloadName,
       signal,
       onProgress: setProgress,
@@ -695,7 +701,7 @@ function DownloadAreaDialog({
         initialRecord && initialRecord.id === packageId
           ? initialRecord
           : packageId && packageId !== "pending"
-            ? await storage.get(packageId)
+            ? await getStorage().get(packageId)
             : undefined;
       return record
         ? await downloadManifest(record.manifest, record.name, signal)

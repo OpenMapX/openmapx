@@ -101,6 +101,7 @@ describe("native client contract", () => {
       expect(digest).toMatch(/^[a-f0-9]{64}$/);
     }
     expect(NATIVE_CLIENT_CONTRACT_DIGESTS[2]).toBe(NATIVE_CLIENT_CONTRACT_DIGESTS[1]);
+    expect(NATIVE_CLIENT_CONTRACT_DIGESTS[3]).toBe(NATIVE_CLIENT_CONTRACT_DIGESTS[1]);
     expect(MOBILE_PROTOCOL_MIN).toBe(MOBILE_PROTOCOL_MAX);
   });
 

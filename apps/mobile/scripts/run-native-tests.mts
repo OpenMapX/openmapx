@@ -42,6 +42,7 @@ function runSwiftTests(): void {
   run("swift", ["test"], audioModule);
   run("swift", ["test"], join(mobileRoot, "modules/openmapx-navigation-surfaces"));
   run("swift", ["test"], join(mobileRoot, "modules/openmapx-intake"));
+  run("swift", ["test"], join(mobileRoot, "modules/openmapx-offline-archive"));
 }
 
 /**
@@ -90,6 +91,7 @@ function runKotlinTests(): void {
       ":openmapx-navigation-surfaces:testDebugUnitTest",
       ":openmapx-intake:testDebugUnitTest",
       ":openmapx-website-data:testDebugUnitTest",
+      ":openmapx-offline-archive:testDebugUnitTest",
       ":openmapx-android-auto:testDebugUnitTest",
       "--no-daemon",
     ],

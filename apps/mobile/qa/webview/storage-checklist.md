@@ -97,6 +97,18 @@ This is the part that must hold. Run it for ground and for transit.
       receives a full snapshot, and shows the session at its current revision,
       rather than the revision it had when the page died.
 
+## Native offline archive store (physical Pixel and iPhone)
+
+Run these checks on both a physical Pixel (Android) and a physical iPhone (iOS) with a real prepared offline area package.
+
+- [ ] **Download and bridge throughput.** Download a real offline package (at least ~20–50 MiB, multi-zoom city area) on the phone. Record total download time, finalize SHA-256 duration, tile-read latency, and map pan/zoom render frame times (p50/p95 frame time or frame-drop count via platform GPU/frame profiler) while offline. Flag if base64 bridge reads cause visible jank or missed frames (which determines whether a native request handler is needed).
+- [ ] **Survival of "Clear all website data".** With a ready offline package downloaded, clear WebView website data (on iOS via OS/WebKit website-data removal; on Android via the in-app website-data clear action so app-private files are not wiped by Android’s OS storage clear). Reload the app, open **Offline maps**, and confirm the package remains ready and renders offline with labels (glyphs loaded from native storage, not Cache Storage).
+- [ ] **Survival of in-place reinstall / upgrade.** Install a rebuilt app binary over the existing install (without uninstalling). Launch the app and confirm downloaded packages and glyphs remain listed and render offline, and verify the offline directory stays excluded from iCloud/Android backup.
+- [ ] **Truncated and bit-flipped exclusion.**
+  - Truncate a finalized `.pmtiles` file on disk (or corrupt bytes before finalize) and relaunch / open **Offline maps** and the map view. Confirm verification fails at finalize or open, the corrupt package is excluded from map rendering, and the **Offline maps** list displays the error message so the user can re-download.
+  - Flip a single byte inside a finalized `.pmtiles` file on disk (keeping exact byte length unchanged) and open the package on the map or preview. Confirm native SHA-256 verification catches the bit-flip at open, excludes the package, removes the corrupt ready file, and shows the error state in **Offline maps**.
+- [ ] **Per-server isolation.** Download an area on server A, switch to server B, and confirm server B lists no areas from A and cannot read A’s archives or glyphs.
+
 ## Pending volunteer-beta cases
 
 - [ ] **Real OS suspension.** A simulator does not suspend or terminate an app

@@ -58,6 +58,7 @@ export interface ShellDescription {
     localNotifications: boolean;
     speech: boolean;
     nativeIntake?: boolean;
+    nativeArchiveStore?: boolean;
     carDestinations?: boolean;
   };
   permission: "not-determined" | "foreground" | "background" | "denied" | "limited";
@@ -216,11 +217,14 @@ export class NativeBridge {
         protocolVersion: selected,
       });
     }
+    // Older pages validate capabilities strictly, even when negotiation fails.
+    const { nativeArchiveStore: _archive, ...legacyCapabilities } = shell.capabilities;
     this.emit(
       {
         type: "native.hello",
         payload: {
           ...shell,
+          capabilities: selected === null ? legacyCapabilities : shell.capabilities,
           selectedProtocolVersion: selected,
           minProtocolVersion: MOBILE_PROTOCOL_MIN,
           maxProtocolVersion: MOBILE_PROTOCOL_MAX,
