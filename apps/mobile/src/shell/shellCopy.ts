@@ -56,6 +56,8 @@ export type ShellCopyKey =
   | "closeDiagnostics"
   | "diagnosticsReadError"
   | "diagnosticsShareError"
+  | "offlineOptions"
+  | "backToMap"
   | "offlineTitle"
   | "offlineBody"
   | "fatalConfigTitle"

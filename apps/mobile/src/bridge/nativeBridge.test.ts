@@ -130,6 +130,30 @@ function rejection(outcome: ReceiveOutcome): string {
 }
 
 describe("NativeBridge.receive", () => {
+  it.each(["about:blank", "null"])("restricts the inline channel (%s) to reads", async (url) => {
+    const { bridge, registry, dispatched } = harness();
+    const nonce = registry.mintNonce();
+    registry.adoptDocument(nonce, NOW, true);
+    expect(rejection(await bridge.receive({ url: WEB_ORIGIN, data: hello(nonce) }))).toBe(
+      "wrong-origin",
+    );
+    expect(await bridge.receive({ url, data: hello(nonce) })).toMatchObject({ status: "handled" });
+    const packageId = `omp2-${"a".repeat(64)}`;
+    const send = (type: string, payload: unknown = {}) =>
+      bridge.receive({ url, data: command(nonce, { messageId: type, type, payload }) });
+    expect(rejection(await send("archive.delete", { packageId }))).toBe("unsupported-capability");
+    expect(
+      rejection(await send("archive.read", { packageId, stage: "partial", offset: 0, length: 1 })),
+    ).toBe("unsupported-capability");
+    expect(rejection(await send("voice.probe"))).toBe("unsupported-capability");
+    expect(bridge.send("intake.changed", { pendingCount: 1 })).toBe("dropped");
+    await send("snapshot.request");
+    await send("archive.list");
+    expect(dispatched.map((message) => message.type)).toEqual(["snapshot.request", "archive.list"]);
+    registry.beginDocumentLoad(NOW);
+    expect(rejection(await send("archive.get", { packageId }))).toBe("wrong-origin");
+  });
+
   describe("origin", () => {
     const cases: Array<[string, string]> = [
       ["a subdomain", "https://maps.openmapx.com/"],

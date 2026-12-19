@@ -26,6 +26,24 @@ import { buildOutboundScript } from "./outboundScript";
 
 const WEB_TO_NATIVE = new Set<string>(WEB_TO_NATIVE_TYPES);
 
+// Resume and End stay native even when the offline renderer is unavailable.
+function canReadOffline(message: WebToNativeMessage): boolean {
+  switch (message.type) {
+    case "web.hello":
+    case "snapshot.request":
+    case "archive.list":
+    case "archive.get":
+    case "archive.verify":
+    case "archive.glyph-read":
+      return true;
+    case "archive.stat":
+    case "archive.read":
+      return message.payload.stage === "ready";
+    default:
+      return false;
+  }
+}
+
 export type BridgeRejectionCode =
   | ParseErrorCode
   | "wrong-origin"
@@ -67,7 +85,7 @@ export interface ShellDescription {
 }
 
 export interface NativeBridgeDeps {
-  /** The compiled product origin. Nothing else may address the bridge. */
+  /** The selected origin for hosted documents. */
   webOrigin: string;
   registry: ChannelRegistry;
   now: () => number;
@@ -117,12 +135,15 @@ export class NativeBridge {
     // The reporting URL is a necessary check, not a sufficient one: a subframe's
     // message can be reported under the main document's URL. It is the channel
     // nonce that establishes *which document* is speaking.
-    const fromProductDocument =
-      typeof event.url === "string" &&
-      classifyNavigation(event.url, { webOrigin }) === "allow-in-webview";
+    const channel = registry.current();
+    // Android WebMessageListener reports the opaque origin as "null".
+    // Only the native-mounted inline document may use that transport.
+    const fromProductDocument = channel?.bundled
+      ? event.url === "about:blank" || event.url === "null"
+      : typeof event.url === "string" &&
+        classifyNavigation(event.url, { webOrigin }) === "allow-in-webview";
     if (!fromProductDocument) return { status: "rejected", code: "wrong-origin" };
 
-    const channel = registry.current();
     if (!channel) return { status: "rejected", code: "no-channel" };
 
     const parsed = parseMobileBridgeMessage(event.data ?? "", {
@@ -141,6 +162,9 @@ export class NativeBridge {
     }
 
     const message = parsed.message as WebToNativeMessage;
+    if (channel.bundled && !canReadOffline(message)) {
+      return { status: "rejected", code: "unsupported-capability" };
+    }
     if (message.type === "web.hello") registry.beginHandshake();
     const command = { ...message, channelGeneration: registry.currentGeneration() };
     if (command.type === "web.hello") {
@@ -260,6 +284,15 @@ export class NativeBridge {
     const { registry } = this.deps;
     const channel = registry.current();
     if (!channel) return "dropped";
+    if (
+      channel.bundled &&
+      !draft.type.startsWith("archive.") &&
+      draft.type !== "native.hello" &&
+      draft.type !== "native.error" &&
+      draft.type !== "snapshot.update" &&
+      draft.type !== "session.stopped"
+    )
+      return "dropped";
     if (
       draft.channelNonce !== undefined &&
       !registry.isCurrent(draft.channelNonce, draft.channelGeneration)

@@ -130,6 +130,7 @@
       "entry": [
         "src/app/**/page.tsx!",
         "src/sw.ts!",
+        "src/lib/mobile/offlineEntry.ts!",
         "scripts/**/*.{mjs,ts}",
         "e2e/fixture-server.mts"
       ],

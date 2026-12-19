@@ -1,0 +1,234 @@
+import { measurementDistanceParts, upcomingManeuverIndex } from "@openmapx/core/navigation";
+import { contributorsForRecordFields } from "@openmapx/mobility-core/contributors";
+import * as libre from "maplibre-gl";
+import dark from "../../../public/styles/openmapx-dark.json";
+import light from "../../../public/styles/openmapx-streets.json";
+import { fitPackageBbox } from "../../app/settings/offline/fitPackageBbox";
+import { routeGeometryFeatures } from "../../components/map/layers/routeGeometryFeatures";
+import { offlineMapCredits } from "../map";
+import { NativeOfflinePackageStorage } from "../offlineAreas/nativeArchiveStorage";
+import { registerOfflinePmtilesProtocol } from "../offlineAreas/packageProtocol";
+import { createOfflinePackageResolver } from "../offlineAreas/packageResolver";
+import { resolveOfflinePackageStyle } from "../offlineAreas/packageStyle";
+import { buildScriptFontFaces } from "../scriptFontFaces";
+import { BridgeClient } from "./bridgeClient";
+import { resolveShellArchiveBridge } from "./nativeArchiveBridge";
+import {
+  applyNativeSnapshot,
+  envelopeOf,
+  type NativeReadModel,
+  projectionOf,
+} from "./nativeSnapshotReducer";
+
+declare const OFFLINE_WORKER: string;
+declare const OFFLINE_SPRITES: Record<string, string>;
+declare const OFFLINE_LATIN: string;
+declare const OFFLINE_COPY: Record<
+  "de" | "en",
+  Pick<typeof import("@openmapx/i18n").en, "navigation" | "settings" | "mobileShell">
+>;
+
+const locale = navigator.language.startsWith("de") ? "de" : "en";
+const { navigation, settings, mobileShell } = OFFLINE_COPY[locale];
+document.documentElement.lang = locale;
+const status = document.querySelector('[role="status"]') as HTMLElement;
+const banner = document.querySelector("strong") as HTMLElement;
+const recenter = document.querySelector("button") as HTMLButtonElement;
+const areas = document.querySelector("select") as HTMLSelectElement;
+const footer = document.querySelector("footer") as HTMLElement;
+const client = new BridgeClient({ webBuildId: "bundled-offline" });
+let map: libre.Map | undefined;
+let marker: libre.Marker | undefined;
+let current: NativeReadModel | null = null;
+let following = true;
+let drawnRoute: string | undefined;
+const routeCredits = document.createElement("span");
+const coverage = document.createElement("div");
+banner.after(coverage);
+
+function drawRoute() {
+  const route = current?.kind === "ground" ? projectionOf(current, "full").route : undefined;
+  const source = map?.getSource<libre.GeoJSONSource>("guidance");
+  const fingerprint = route ? current?.fingerprint : undefined;
+  if (!source || drawnRoute === fingerprint) return;
+  drawnRoute = fingerprint;
+  source.setData({
+    type: "FeatureCollection",
+    features: route?.geometry?.length ? routeGeometryFeatures(route, {}) : [],
+  });
+  routeCredits.textContent = route
+    ? contributorsForRecordFields(route, ["geometry", "steps"])
+        .map((credit) => credit.name)
+        .join(" · ")
+    : "";
+}
+
+function showGuidance() {
+  drawRoute();
+  const view = current && projectionOf(current, "full");
+  const point =
+    view?.progress?.snapped ?? view?.transitProgress?.position ?? view?.transitProgress?.snapped;
+  banner.hidden = !view;
+  recenter.hidden = !point || !map;
+  recenter.ariaLabel = navigation.recenter;
+  if (!point) {
+    marker?.remove();
+    marker = undefined;
+  }
+  if (!view || !current) return;
+  let cue = navigation.waitingForGps;
+  if (view.status === "arrived") cue = navigation.arrived;
+  else if (view.weakGps) cue = navigation.weakGps;
+  else if (view.offRoute) cue = navigation.offlineRerouteUnavailable;
+  else if (view.progress && view.route?.steps) {
+    const { currentStepIndex, distanceToNextManeuver } = view.progress;
+    const step = view.route.steps[upcomingManeuverIndex(currentStepIndex, view.route.steps.length)];
+    const { value, unit, decimals } = measurementDistanceParts(
+      distanceToNextManeuver,
+      current.snapshot.units === "imperial" ? "imperial" : "metric",
+    );
+    if (step)
+      cue = `${value.toLocaleString(locale, { maximumFractionDigits: decimals })} ${unit} · ${step.instruction}`;
+  } else if (view.transitProgress) {
+    const leg = view.itinerary?.legs[view.transitProgress.currentLegIndex];
+    if (leg) cue = [leg.route?.shortName, leg.from.name, leg.to.name].filter(Boolean).join(" → ");
+  }
+  banner.textContent = cue;
+  if (!point || !map) return;
+  if (!marker) marker = new libre.Marker().setLngLat(point).addTo(map);
+  marker.setLngLat(point);
+  if (following) map.jumpTo({ center: point, zoom: Math.max(map.getZoom(), 15) });
+}
+
+function requestSnapshot() {
+  void client.request("snapshot.request", {}).catch(() => {});
+}
+
+function unavailable() {
+  status.textContent = mobileShell.areaUnavailable;
+}
+
+async function start() {
+  if (!client.attach()) return;
+  client.subscribe((message) => {
+    if (message.type === "session.stopped" && message.payload.sessionId === current?.sessionId) {
+      current = null;
+      showGuidance();
+    }
+    if (message.type !== "snapshot.update") return;
+    const incoming = envelopeOf(message.payload.snapshot);
+    if (!incoming) {
+      // An empty reply after suspension means native has already ended the trip.
+      current = null;
+      showGuidance();
+      return;
+    }
+    const result = applyNativeSnapshot(current, incoming);
+    if (!result.ok) {
+      if (result.reason === "need-full-snapshot") requestSnapshot();
+      return;
+    }
+    current = result.model;
+    showGuidance();
+  });
+  const hello = await client.hello();
+  if (hello.selectedProtocolVersion === null) return;
+  if (hello.activeSession) requestSnapshot();
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) requestSnapshot();
+  });
+  if (!hello.capabilities.nativeArchiveStore) return unavailable();
+  resolveShellArchiveBridge(client);
+  status.textContent = settings.offlineVerifying;
+  let corrupt = false;
+  const storage = new NativeOfflinePackageStorage({
+    readOnly: true,
+    onCorrupt: (id) => {
+      corrupt = true;
+      unavailable();
+      areas.options.namedItem(id)?.remove();
+    },
+  });
+  const resolver = createOfflinePackageResolver(storage, { tileSchema: "openmaptiles" });
+  await resolver.refresh();
+  const packages = resolver.compatiblePackageIds().flatMap((packageId) => {
+    const record = resolver.get(packageId);
+    return record ? [record] : [];
+  });
+  if (!corrupt) status.textContent = packages.length ? "" : settings.noAreas;
+  if (!packages.length) return;
+  libre.setWorkerUrl(URL.createObjectURL(new Blob([OFFLINE_WORKER], { type: "text/javascript" })));
+  registerOfflinePmtilesProtocol(libre, resolver);
+  const style = resolveOfflinePackageStyle(
+    {
+      ...(matchMedia("(prefers-color-scheme: dark)").matches ? dark : light),
+      sprite: "bundled://styles/sprite",
+      "font-faces": buildScriptFontFaces("https://offline.invalid"),
+    },
+    packages.map(({ id, manifest }) => ({ packageId: id, manifest })),
+  ) as libre.StyleSpecification;
+  for (const faces of Object.values(style["font-faces"] ?? {})) {
+    if (Array.isArray(faces)) faces.push({ url: OFFLINE_LATIN, "unicode-range": ["U+0000-00FF"] });
+  }
+  map = new libre.Map({
+    container: document.querySelector("main") as HTMLElement,
+    style,
+    attributionControl: false,
+    transformRequest: (url) => ({ url: OFFLINE_SPRITES[url] ?? url }),
+  });
+  map.once("load", () => {
+    if (!map) return;
+    map.addSource("guidance", {
+      type: "geojson",
+      data: { type: "FeatureCollection", features: [] },
+    });
+    map.addLayer({
+      id: "guidance",
+      type: "line",
+      source: "guidance",
+      paint: { "line-color": "#3176de", "line-width": 5 },
+    });
+    drawRoute();
+  });
+  map.on("moveend", () => {
+    if (!map) return;
+    coverage.textContent = resolver.packageForCoordinate(map.getCenter().toArray())
+      ? ""
+      : navigation.offlineMapNotDownloaded;
+  });
+  for (const credit of offlineMapCredits(packages)) {
+    const link = document.createElement("a");
+    link.textContent = credit.name;
+    if (credit.url) link.href = credit.url;
+    footer.append(link, " ");
+  }
+  footer.append(routeCredits);
+  areas.ariaLabel = settings.overviewTitle;
+  for (const area of packages) {
+    const option = new Option(area.name, area.id);
+    option.id = area.id;
+    areas.add(option);
+  }
+  areas.hidden = false;
+  function frame(id: string) {
+    const area = resolver.get(id);
+    if (!area || !map) return;
+    fitPackageBbox(map, area.manifest.coverage.bbox, { padding: 20, duration: 0 });
+    if (map.getZoom() < area.manifest.coverage.minZoom) map.setZoom(area.manifest.coverage.minZoom);
+  }
+  frame(areas.value);
+  areas.onchange = () => {
+    following = false;
+    frame(areas.value);
+  };
+  map.on("dragstart", () => {
+    following = false;
+  });
+  recenter.onclick = () => {
+    following = true;
+    showGuidance();
+  };
+  showGuidance();
+}
+
+window.addEventListener("load", () => void start().catch(unavailable), { once: true });

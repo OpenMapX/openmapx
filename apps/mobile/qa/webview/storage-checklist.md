@@ -1,7 +1,7 @@
 # WebView storage qualification
 
 Record WebView cache and session behavior separately from native navigation
-storage. The remote UI has no guaranteed offline cold start.
+storage. The built-in map must start without a cached web page.
 
 A pass on one WebView build says nothing about another, so record versions.
 
@@ -28,9 +28,7 @@ Repeat on a **physical Pixel** and a **physical iPhone**. Record the model, OS, 
 - [ ] Load the app online. Confirm the map, search and saved places work.
 - [ ] Pan and search, then restart the app while still online. Confirm it loads
       and record cache behavior; a fresh network fetch is not a failure.
-- [ ] Restart the app with all networking disabled. Record what appears: a
-      cached shell or an offline recovery state. Record whether caching worked.
-      A blank page without usable recovery is a failure, not an offline guarantee.
+- [ ] Restart the app with all networking disabled. Expect the built-in map and native recovery controls even without a cached shell.
 - [ ] Install an updated local Release build over the previous one. Confirm the
       app loads and that no stale shell is served indefinitely.
 - [ ] Clear website data through the OS. Confirm the app recovers on next launch
@@ -85,17 +83,12 @@ This is the part that must hold. Run it for ground and for transit.
 - [ ] Confirm a leg whose capture was missing degrades to schedule times and
       says so, without inventing intermediate stops.
 
-### Cold start with nothing cached
+### Cold start and renderer loss on a physical Pixel and iPhone
 
-- [ ] Force-quit, clear website data, disable networking, and launch with an
-      active native session running.
-- [ ] Confirm the app shows an honest "cannot load" state rather than a blank
-      screen or a stale UI.
-- [ ] Confirm the native recovery overlay still offers Retry and End, and that
-      End actually stops the session.
-- [ ] Re-enable networking and retry. Confirm the page loads, sends a handshake,
-      receives a full snapshot, and shows the session at its current revision,
-      rather than the revision it had when the page died.
+- [ ] Download two areas with distinct labels on server A. On server B, download a different area. In the debug app choose **Servers** → **Clear all website data**. Do not clear the app’s OS storage. Enable airplane mode, disable Wi-Fi, terminate the app and reopen it. Check each server’s area picker, labels, icons, attribution, pan and zoom in both themes. Repeat without any downloads and with a damaged archive. Expect an explanation and **Try again**.
+- [ ] Start a trip online. Disable networking and verify the live hosted page stays open. Reload with no service worker, then repeat with a warmed service worker where supported. Verify the cached `/offline` response at the original URL opens the same built-in map. Check the current instruction, position, **Recenter**, **Offline options** and **End navigation**.
+- [ ] Kill only the WebView renderer in both modes (WebContent on iOS, WebView renderer on Android). Check the new document negotiates a fresh channel, native speech and tracking continue once, the trip revision catches up and End remains reachable. Repeat while locked and after backgrounding.
+- [ ] Terminate the app so tracking stops. Relaunch offline with an eligible trip. Verify no tracking starts before **Resume**. Resume, restore connectivity and check that only **Try again** returns to the hosted map. Check the same session and current position with one location stream and one voice. Repeat and choose **End navigation** offline. Verify tracking, audio and alerts stop and the trip stays ended after reconnecting.
 
 ## Native offline archive store (physical Pixel and iPhone)
 

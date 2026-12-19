@@ -119,6 +119,8 @@ The scripts do not enroll an account, accept agreements, upload a build, submit 
 
 Complete `apps/mobile/qa/release/matrix.md` on its required virtual paths. A reproducible functional failure blocks beta upload. Use `pending-physical` only for cases a virtual device cannot establish, never for an unrun virtual case. A changed candidate needs a new build number and the affected plus core checks rerun.
 
+Build the phone app and the hosted offline page from matching sources. Check the [offline start and recovery path](./mobile-architecture.md#offline-behavior) on both phone platforms with website data cleared and again with the service worker’s offline page cached where supported.
+
 A qualifying report permits beta upload only. It does not authorize store submission or public rollout.
 
 ### 2. Upload to a beta track

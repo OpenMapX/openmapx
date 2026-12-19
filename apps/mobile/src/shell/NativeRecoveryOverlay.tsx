@@ -101,6 +101,7 @@ const TEST_IDS: Record<ShellAction, string> = {
 };
 
 export interface NativeRecoveryOverlayProps {
+  offlineReady?: boolean;
   locale: MobileLocale;
   state: ShellState;
   onAction: (action: Exclude<ShellAction, "review-diagnostics">) => void;
@@ -108,15 +109,59 @@ export interface NativeRecoveryOverlayProps {
 
 export function NativeRecoveryOverlay({
   locale,
+  offlineReady,
   state,
   onAction,
 }: NativeRecoveryOverlayProps): ReactElement | null {
   const palette = useNativePalette();
+  const [expanded, setExpanded] = useState(false);
   const copy = COPY[state.kind];
   // `loading` and `web` have nothing to say, and saying nothing is the point.
   if (!copy) return null;
 
   const actions = actionsFor(state);
+  const showMap =
+    offlineReady && (state.kind === "load-error" || state.kind === "offline-navigating");
+  if (showMap && !expanded) {
+    return (
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          paddingHorizontal: 12,
+          paddingVertical: 6,
+          gap: 12,
+          backgroundColor: palette.background,
+        }}
+      >
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setExpanded(true)}
+          style={{ flex: 1, paddingVertical: 12 }}
+        >
+          <Text style={{ color: palette.secondaryLabel }}>
+            {shellCopy(locale, "offlineOptions")}
+          </Text>
+        </Pressable>
+        {actions.map(
+          (action) =>
+            (action === "retry" || action === "end") && (
+              <Pressable
+                key={action}
+                accessibilityRole="button"
+                onPress={() => onAction(action)}
+                testID={TEST_IDS[action]}
+                style={{ flexShrink: 1, paddingVertical: 12 }}
+              >
+                <Text style={{ color: palette.accent, fontWeight: "600" }}>
+                  {shellCopy(locale, ACTION_LABELS[action])}
+                </Text>
+              </Pressable>
+            ),
+        )}
+      </View>
+    );
+  }
   const offlineHint =
     state.kind === "load-error" && state.offline
       ? shellCopy(locale, "offlineBody")
@@ -138,6 +183,13 @@ export function NativeRecoveryOverlay({
           )}
         </Text>
         <Text style={[styles.body, { color: palette.body }]}>{offlineHint}</Text>
+        {showMap && (
+          <RecoveryButton
+            label={shellCopy(locale, "backToMap")}
+            testID="shell-action-map"
+            onPress={() => setExpanded(false)}
+          />
+        )}
         {actions.map((action, index) =>
           action === "review-diagnostics" ? (
             <DiagnosticReview key={state.kind} locale={locale} screen={state.kind} />

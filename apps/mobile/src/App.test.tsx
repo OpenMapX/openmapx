@@ -46,6 +46,10 @@ const mockRecoveryController = {
   end: jest.fn(),
 };
 
+jest.mock("../assets/offline.generated", () => ({ offlineHtml: "<main></main>" }), {
+  virtual: true,
+});
+
 jest.mock("react-native-webview", () => {
   const React = require("react") as typeof import("react");
   const { View } = require("react-native") as typeof import("react-native");
@@ -256,7 +260,7 @@ describe("App bridge channel", () => {
   const post = async (nonce: string, message: Record<string, unknown>) => {
     await emitAsync(mockWebViewProps.onMessage, {
       nativeEvent: {
-        url: (mockWebViewProps.source as { uri: string }).uri,
+        url: (mockWebViewProps.source as { uri?: string }).uri ?? "about:blank",
         data: JSON.stringify({
           protocolVersion: MOBILE_PROTOCOL_MAX,
           messageId: "message-1",
@@ -267,6 +271,63 @@ describe("App bridge channel", () => {
       },
     });
   };
+
+  it.each(["onContentProcessDidTerminate", "onRenderProcessGone"])(
+    "replaces the document on %s and keeps one guidance runtime",
+    async (event) => {
+      mockCreateForegroundNavigation.mockResolvedValue(mockNavigation);
+      mockRecoveryController.reconcile.mockResolvedValue("session-started");
+      const view = await renderApp();
+      const original = view.getByTestId("product-webview");
+      const nonce = nonceIn(bootstrap());
+      const stale = mockWebViewProps;
+      await emitAsync(stale[event]);
+      expect(view.getByTestId("product-webview")).not.toBe(original);
+      expect(nonceIn(bootstrap())).not.toBe(nonce);
+      await emitAsync(stale.onError);
+      expect(mockWebViewProps.source).toEqual({ uri: "https://openmapx.com/" });
+      expect(mockNavigation.dispose).not.toHaveBeenCalled();
+      expect(mockRecoveryController.reconcile).toHaveBeenCalledTimes(1);
+      expect(view.getByTestId("shell-action-end")).toBeTruthy();
+    },
+  );
+
+  it("keeps End native across a cached fallback, local reload, and explicit hosted retry", async () => {
+    mockCreateForegroundNavigation.mockResolvedValue(mockNavigation);
+    mockRecoveryController.reconcile.mockResolvedValue("session-started");
+    const view = await renderApp();
+    const hosted = mockWebViewProps;
+    await emitAsync(hosted.onLoadStart);
+    await emitAsync(hosted.onLoadEnd, { nativeEvent: { url: "https://openmapx.com/" } });
+    expect(
+      mockInjectedScripts.some((script) => script.includes("main[data-openmapx-offline]")),
+    ).toBe(true);
+    await emitAsync(hosted.onShouldStartLoadWithRequest, { url: "https://openmapx.com/offline" });
+    expect(mockWebViewProps.source).toMatchObject({
+      baseUrl: "about:blank",
+      html: expect.any(String),
+    });
+    const localNonce = nonceIn(bootstrap());
+    await emitAsync(mockWebViewProps.onRenderProcessGone);
+    expect(nonceIn(bootstrap())).not.toBe(localNonce);
+    expect(mockWebViewProps.source).toMatchObject({ baseUrl: "about:blank" });
+    const nonce = nonceIn(bootstrap());
+    await emitAsync(mockWebViewProps.onLoadStart, { nativeEvent: { url: "about:blank" } });
+    await emitAsync(mockWebViewProps.onLoadEnd);
+    await post(nonce, {
+      type: "web.hello",
+      payload: { webBuildId: "bundled-offline", minProtocolVersion: 3, maxProtocolVersion: 3 },
+    });
+    expect(view.queryByTestId("shell-state-offline-navigating")).toBeNull();
+    expect(view.getByTestId("shell-action-end")).toBeTruthy();
+    const local = mockWebViewProps;
+    await fireEvent.press(view.getByTestId("shell-action-retry"));
+    expect(nonceIn(bootstrap())).not.toBe(nonce);
+    await emitAsync(local.onError);
+    expect(mockWebViewProps.source).toEqual({ uri: "https://openmapx.com/" });
+    expect(mockRecoveryController.reconcile).toHaveBeenCalledTimes(1);
+    expect(mockNavigation.dispose).not.toHaveBeenCalled();
+  });
 
   it("delivers an initial geo link only after a successful handshake", async () => {
     let receiveUrl!: (event: { url: string }) => void;
@@ -1127,6 +1188,24 @@ describe("App navigation interception", () => {
     expect(canOpen).not.toHaveBeenCalled();
     return load.mock.calls[0]?.[0];
   };
+
+  it("only allows the inline document while showing the bundled map", async () => {
+    await renderApp();
+    await act(async () => (mockWebViewProps.onError as () => void)());
+    expect(decide("about:blank")).toBe(true);
+    for (const url of [
+      "https://openmapx.com/",
+      "https://other.example/",
+      "file:///test",
+      "about:blank#x",
+      "data:text/html,test",
+    ]) {
+      expect(decide(url)).toBe(false);
+    }
+    expect(Linking.openURL).not.toHaveBeenCalled();
+    expect(decide("https://openmaptiles.org/")).toBe(false);
+    expect(Linking.openURL).toHaveBeenCalledWith("https://openmaptiles.org/");
+  });
 
   it("loads a product URL in the WebView without touching the system browser", async () => {
     await renderApp();

@@ -425,6 +425,23 @@ describe("NativeOfflinePackageStorage", () => {
     await resolver.close();
   });
 
+  it("reports damaged areas without trying to repair records on the bundled channel", async () => {
+    const { fake, record } = await downloadedArea();
+    const onCorrupt = vi.fn();
+    const storage = new NativeOfflinePackageStorage({
+      readOnly: true,
+      getClient: async () => fake.client,
+      onCorrupt,
+    });
+    const requests = vi.spyOn(fake.client, "request");
+    fake.ready.set(PACKAGE_ID, new Uint8Array(record.bytesTotal));
+    await expect(storage.openReady(PACKAGE_ID)).rejects.toThrow(ARCHIVE_CORRUPT_MESSAGE);
+    fake.ready.delete(PACKAGE_ID);
+    expect(await storage.list()).toMatchObject([{ status: "error" }]);
+    expect(onCorrupt).toHaveBeenCalledWith(PACKAGE_ID);
+    expect(requests.mock.calls.map(([type]) => type)).not.toContain("archive.put");
+  });
+
   it("recovers a native rename interrupted before the ready record was written", async () => {
     const { fake, storage, api, manifest, record } = await downloadedArea();
     fake.records.set(PACKAGE_ID, { ...record, status: "verifying", downloadedAt: undefined });

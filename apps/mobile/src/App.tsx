@@ -18,6 +18,7 @@ import {
   View,
 } from "react-native";
 import { WebView } from "react-native-webview";
+import { offlineHtml } from "../assets/offline.generated";
 import { buildChannelBootstrapScript } from "./bridge/outboundScript";
 import { carInstanceChanged } from "./car/carRuntime";
 import { getRuntimeConfig, type MobileRuntimeConfig } from "./config/runtimeConfig";
@@ -198,13 +199,22 @@ function ProductShell({
   // Remounting the WebView is the only reliable way to retry a load that failed
   // before any document existed; `reload()` on a blank view is a no-op.
   const [loadAttempt, setLoadAttempt] = useState(0);
+  const currentAttempt = useRef(0);
+  const [bundled, setBundled] = useState(false);
+  const [offlineReady, setOfflineReady] = useState(false);
   const visibility = useAppVisibility();
   const visibilityRef = useRef(visibility);
   visibilityRef.current = visibility;
   const connectivity = useConnectivity();
 
   const webViewRef = useRef<WebView>(null);
-  const webSource = useMemo(() => ({ uri: new URL(config.webOrigin).href }), [config.webOrigin]);
+  const webSource = useMemo(
+    () =>
+      bundled
+        ? { html: offlineHtml, baseUrl: "about:blank" }
+        : { uri: new URL(config.webOrigin).href },
+    [bundled, config.webOrigin],
+  );
   const handleNavigationStateChange = useHardwareBack(webViewRef);
   useEffect(() => {
     webViewRef.current?.injectJavaScript(buildWebVisibilityScript(visibility));
@@ -223,7 +233,7 @@ function ProductShell({
           dispatchShell({ type: navigating ? "session-started" : "session-ended" }),
         onSessionEnded: () => dispatchShell({ type: "session-ended" }),
       },
-      () => setLoadAttempt((attempt) => attempt + 1),
+      () => setLoadAttempt(++currentAttempt.current),
     );
   useEffect(() => {
     if (visibility !== "active") voice.suspend();
@@ -275,8 +285,55 @@ function ProductShell({
   const documentInFlight = useRef(true);
   const missingDocumentTagReported = useRef(false);
 
+  // Retire the old view synchronously. An error is often followed by a finish,
+  // and a renderer can die before the next bootstrap nonce was prepared.
+  const replaceDocument = useCallback(
+    (local: boolean) => {
+      if (loadAttempt !== currentAttempt.current) return;
+      documentInFlight.current = false;
+      voice.cancel();
+      incomingLinks.documentStarted();
+      shell.registry.invalidate();
+      shell.bridge.discardQueue();
+      setPublishedNonce(shell.registry.mintNonce());
+      setOfflineReady(false);
+      setBundled(local);
+      setLoadAttempt(++currentAttempt.current);
+      dispatchShell(
+        local
+          ? { type: "document-load-failed", offline: connectivity.displayed === "offline" }
+          : { type: "document-load-started" },
+      );
+    },
+    [loadAttempt, shell, connectivity.displayed, incomingLinks, voice],
+  );
+
+  const handleLoadFailure = useCallback(() => {
+    if (loadAttempt !== currentAttempt.current) return;
+    if (!bundled) {
+      replaceDocument(true);
+      return;
+    }
+    // Never loop on a broken local page. Keep native recovery and End.
+    documentInFlight.current = false;
+    shell.registry.invalidate();
+    shell.bridge.discardQueue();
+    setOfflineReady(false);
+  }, [bundled, loadAttempt, replaceDocument, shell]);
+
+  const rendererLost = useCallback(() => replaceDocument(bundled), [replaceDocument, bundled]);
+
+  const isOfflinePage = useCallback(
+    (url?: string) =>
+      !!url &&
+      classifyNavigation(url, config) === "allow-in-webview" &&
+      /^\/offline\/?$/.test(new URL(url).pathname),
+    [config],
+  );
+
   const handleLoadStart = useCallback(
     (event?: { nativeEvent?: { url?: string; openmapxDocumentStart?: boolean } }) => {
+      if (loadAttempt !== currentAttempt.current) return;
       // Android history callbacks can report loading=true even after a finish.
       // Only the patched native onPageStarted event identifies a new document.
       // A stale development APK must fail closed, never guess from progress.
@@ -293,6 +350,16 @@ function ProductShell({
         }
         return;
       }
+      const url = event?.nativeEvent?.url;
+      if (bundled && url !== "about:blank") {
+        webViewRef.current?.stopLoading();
+        handleLoadFailure();
+        return;
+      }
+      if (!bundled && isOfflinePage(url)) {
+        handleLoadFailure();
+        return;
+      }
       documentInFlight.current = true;
       // A real top-level navigation or reload.
       //
@@ -300,36 +367,50 @@ function ProductShell({
       // owned by this document and must be cancelled before channel replacement.
       voice.cancel();
       incomingLinks.documentStarted();
-      shell.registry.adoptDocument(publishedNonce, Date.now());
+      shell.registry.adoptDocument(publishedNonce, Date.now(), bundled);
       shell.bridge.discardQueue();
-      dispatchShell({ type: "document-load-started" });
+      if (!bundled) dispatchShell({ type: "document-load-started" });
     },
-    [publishedNonce, shell, incomingLinks, voice],
+    [
+      publishedNonce,
+      shell,
+      incomingLinks,
+      voice,
+      bundled,
+      loadAttempt,
+      handleLoadFailure,
+      isOfflinePage,
+    ],
   );
 
-  const handleLoadEnd = useCallback(() => {
-    // iOS emits load-end for pushState/replaceState too. Only the first end
-    // after an actual start prepares the next document's bootstrap nonce.
-    if (!documentInFlight.current) return;
-    documentInFlight.current = false;
-    // A load can finish while backgrounded; lifecycle delivery to the previous
-    // document must not leave this document thinking the app is visible.
-    webViewRef.current?.injectJavaScript(buildWebVisibilityScript(visibilityRef.current));
-    dispatchShell({ type: "document-load-succeeded" });
-    // Prepare a different nonce for whatever document loads next.
-    setPublishedNonce(shell.registry.mintNonce());
-  }, [shell]);
-
-  const handleLoadFailure = useCallback(() => {
-    documentInFlight.current = false;
-    voice.cancel();
-    dispatchShell({ type: "document-load-failed", offline: connectivity.displayed === "offline" });
-    incomingLinks.documentStarted();
-    shell.registry.invalidate();
-    shell.bridge.discardQueue();
-    // A retry must not reuse the failed document's nonce.
-    setPublishedNonce(shell.registry.mintNonce());
-  }, [shell, connectivity.displayed, incomingLinks, voice]);
+  const handleLoadEnd = useCallback(
+    (event?: { nativeEvent?: { url?: string } }) => {
+      if (loadAttempt !== currentAttempt.current) return;
+      if (!bundled && isOfflinePage(event?.nativeEvent?.url)) {
+        handleLoadFailure();
+        return;
+      }
+      // iOS emits load-end for pushState/replaceState too. Only the first end
+      // after an actual start prepares the next document's bootstrap nonce.
+      if (!documentInFlight.current) return;
+      documentInFlight.current = false;
+      // A load can finish while backgrounded; lifecycle delivery to the previous
+      // document must not leave this document thinking the app is visible.
+      webViewRef.current?.injectJavaScript(buildWebVisibilityScript(visibilityRef.current));
+      if (!bundled) {
+        // A cached service-worker fallback retains the requested document URL.
+        // Route the static marker through the same navigation policy, even when
+        // the offline document's own JS chunks are unavailable.
+        webViewRef.current?.injectJavaScript(
+          'if(document.querySelector("main[data-openmapx-offline]") && location.pathname!=="/offline") location.replace("/offline");true;',
+        );
+        dispatchShell({ type: "document-load-succeeded" });
+      }
+      // Prepare a different nonce for whatever document loads next.
+      setPublishedNonce(shell.registry.mintNonce());
+    },
+    [shell, bundled, loadAttempt, isOfflinePage, handleLoadFailure],
+  );
 
   const announceIntake = useCallback(async () => {
     try {
@@ -354,24 +435,29 @@ function ProductShell({
   }, [visibility, announceIntake]);
   const handleMessage = useCallback(
     (event: { nativeEvent: { url?: string; data?: string } }) => {
-      if (switching.current) return;
+      if (switching.current || loadAttempt !== currentAttempt.current) return;
       // Rejections are silent by design: an error reply to an unauthenticated
       // sender is itself an oracle, and every rejection path is side-effect free.
       void shell.bridge
         .receive(event.nativeEvent)
         .then((outcome) => {
           if (
+            loadAttempt === currentAttempt.current &&
             outcome.status === "handled" &&
             outcome.type === "web.hello" &&
             shell.registry.handshake()
           ) {
+            if (bundled) {
+              setOfflineReady(true);
+              return;
+            }
             incomingLinks.bridgeReady();
             void announceIntake();
           }
         })
         .catch(() => undefined);
     },
-    [shell, incomingLinks, announceIntake],
+    [shell, incomingLinks, announceIntake, bundled, loadAttempt],
   );
 
   const openExternally = useCallback((url: string) => {
@@ -383,12 +469,29 @@ function ProductShell({
 
   const handleNavigationRequest = useCallback(
     (request: { url: string }): boolean => {
+      if (loadAttempt !== currentAttempt.current) return false;
+      if (bundled) {
+        // Only the bundled style's fixed credit links can leave via the OS.
+        if (
+          [
+            "https://www.openstreetmap.org/copyright",
+            "https://openmaptiles.org/",
+            "https://openfreemap.org/",
+          ].includes(request.url)
+        )
+          openExternally(request.url);
+        return request.url === "about:blank";
+      }
+      if (isOfflinePage(request.url)) {
+        handleLoadFailure();
+        return false;
+      }
       const decision = classifyNavigation(request.url, config);
       if (decision === "allow-in-webview") return true;
       if (decision === "open-system") openExternally(request.url);
       return false;
     },
-    [config, openExternally],
+    [config, openExternally, bundled, handleLoadFailure, isOfflinePage, loadAttempt],
   );
 
   // Connectivity is an input to the shell's explanation, never authority over a
@@ -434,8 +537,7 @@ function ProductShell({
     (action: ShellAction) => {
       switch (action) {
         case "retry":
-          setLoadAttempt((attempt) => attempt + 1);
-          dispatchShell({ type: "document-load-started" });
+          replaceDocument(false);
           return;
         case "open-network-settings":
         case "open-app-settings":
@@ -461,7 +563,7 @@ function ProductShell({
           dispatchShell({ type: "dismissed" });
       }
     },
-    [navigation],
+    [navigation, replaceDocument],
   );
 
   return (
@@ -471,7 +573,11 @@ function ProductShell({
         <ServerPicker config={config} locale={locale} select={select} clear={clear} />
       )}
       {/* Touching the server picker must not authorize web voice input. */}
-      <View style={styles.root} onTouchStart={voiceIntent.touched} testID="product-shell">
+      <View
+        style={[styles.root, bundled && { flexDirection: "column-reverse" }]}
+        onTouchStart={voiceIntent.touched}
+        testID="product-shell"
+      >
         {!detached && (
           <WebView
             key={loadAttempt}
@@ -497,7 +603,7 @@ function ProductShell({
             javaScriptCanOpenWindowsAutomatically={false}
             sharedCookiesEnabled
             thirdPartyCookiesEnabled={false}
-            allowsBackForwardNavigationGestures
+            allowsBackForwardNavigationGestures={!bundled}
             onShouldStartLoadWithRequest={handleNavigationRequest}
             // Android's Back button goes back in the page before it leaves the app.
             onNavigationStateChange={handleNavigationStateChange}
@@ -519,6 +625,8 @@ function ProductShell({
             onMessage={handleMessage}
             onLoadStart={handleLoadStart}
             onLoadEnd={handleLoadEnd}
+            onContentProcessDidTerminate={rendererLost}
+            onRenderProcessGone={rendererLost}
             onError={handleLoadFailure}
             onHttpError={handleLoadFailure}
             // Remote inspection only in development builds; a release WebView stays
@@ -529,7 +637,9 @@ function ProductShell({
         )}
         {shellState.state.kind === "loading" ? <LoadingOverlay locale={locale} /> : null}
         <NativeRecoveryOverlay
+          key={`recovery-${loadAttempt}`}
           locale={locale}
+          offlineReady={offlineReady}
           state={shellState.state}
           onAction={handleShellAction}
         />
