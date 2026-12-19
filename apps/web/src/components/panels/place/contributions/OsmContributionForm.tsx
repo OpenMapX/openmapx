@@ -23,7 +23,8 @@ import {
   useOsmContributionCategories,
 } from "@openmapx/core";
 import { useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useDebouncedValue } from "@/hooks/useTimers";
 import { OpeningHoursControl } from "./OpeningHoursControl";
 import type { OsmContributionEvent, OsmDraft } from "./osmContributionDraft";
 
@@ -307,13 +308,8 @@ function CategoryControl({
 }) {
   const t = useTranslations("osmContributions");
   const [input, setInput] = useState("");
-  const [query, setQuery] = useState("");
-
   // Debounced so a bounded server search runs per pause, not per keystroke.
-  useEffect(() => {
-    const timer = setTimeout(() => setQuery(input), 250);
-    return () => clearTimeout(timer);
-  }, [input]);
+  const query = useDebouncedValue(input, 250);
 
   const suggestions = useOsmContributionCategories(
     { ref: context.ref, geometry: context.geometry, locale, query },

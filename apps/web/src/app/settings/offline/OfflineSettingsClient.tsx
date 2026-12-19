@@ -64,6 +64,7 @@ import {
   setRecentMapDataCacheEnabled,
 } from "@/lib/recentMapDataCache";
 import { formatBytes } from "@/lib/storageFormat";
+import { waitMs } from "@/lib/timers";
 import { useHydrated } from "@/lib/useHydrated";
 import { useNetworkStatus } from "@/lib/useNetworkStatus";
 import { AreaPickerMap } from "./AreaPickerMap";
@@ -120,17 +121,7 @@ async function waitForManifest(
     if (job.status === "failed" || job.status === "expired") {
       throw new Error(job.errorMessage ?? "Offline package preparation failed");
     }
-    await new Promise<void>((resolve, reject) => {
-      const timer = window.setTimeout(resolve, delay);
-      signal.addEventListener(
-        "abort",
-        () => {
-          window.clearTimeout(timer);
-          reject(new DOMException("Aborted", "AbortError"));
-        },
-        { once: true },
-      );
-    });
+    await waitMs(delay, signal);
     delay = Math.min(5_000, Math.round(delay * 1.5));
   }
 }

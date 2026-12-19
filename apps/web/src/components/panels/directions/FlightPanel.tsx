@@ -30,6 +30,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { type ChangeEvent, type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import { ClickableRow } from "@/components/ui/ClickableRow";
 import { Stepper } from "@/components/ui/Stepper";
+import { useManagedTimeout } from "@/hooks/useTimers";
 import { BRAND } from "@/integration-api/runtime/theme";
 
 type T = ReturnType<typeof useTranslations>;
@@ -98,6 +99,7 @@ function AirportField({
 }) {
   const [editing, setEditing] = useState(false);
   const [query, setQuery] = useState("");
+  const blurTimer = useManagedTimeout();
   const debounced = useDebounce(query, 250);
   const { data } = useAirportSearch(debounced);
   const matches = (data?.matches ?? []).filter((m) => m.iata);
@@ -118,7 +120,7 @@ function AirportField({
             placeholder={`${label} — ${t("searchAirport")}`}
             value={query}
             onChange={(e: ChangeEvent<HTMLInputElement>) => setQuery(e.target.value)}
-            onBlur={() => setTimeout(() => setEditing(false), 150)}
+            onBlur={() => blurTimer.schedule(() => setEditing(false), 150)}
             sx={inputSx}
           />
         ) : loading ? (
@@ -161,6 +163,7 @@ function AirportField({
               type="button"
               aria-label={t("changeAirport")}
               onClick={() => {
+                blurTimer.cancel();
                 setQuery("");
                 setEditing(true);
               }}
@@ -204,6 +207,7 @@ function AirportField({
             <Box
               key={m.id}
               onMouseDown={() => {
+                blurTimer.cancel();
                 const ep = hitToEndpoint(m);
                 if (ep) onChange(ep);
                 setEditing(false);

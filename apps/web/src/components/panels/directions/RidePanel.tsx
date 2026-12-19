@@ -27,6 +27,7 @@ import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { ClickableRow } from "@/components/ui/ClickableRow";
 import { DateTimeField } from "@/components/ui/DateTimeField";
 import { Stepper } from "@/components/ui/Stepper";
+import { useInterval } from "@/hooks/useTimers";
 import { BRAND } from "@/integration-api/runtime/theme";
 
 /** Stop refreshing quotes once the user has stopped interacting with the panel. */
@@ -157,10 +158,7 @@ export function RidePanel({ route }: { route?: RideQuoteRequest["route"] }) {
     return () => document.removeEventListener("visibilitychange", onVisibility);
   }, []);
 
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
+  useInterval(() => setNow(Date.now()), 1000);
 
   // Default to the backend-configured provider once the list arrives.
   useEffect(() => {

@@ -8,6 +8,7 @@ import { useTranslations } from "next-intl";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
 import { appTheme } from "@/lib/appTheme";
+import { createManagedTimeout } from "@/lib/timers";
 import {
   API_TROUBLE_EVENT,
   apiAnswers,
@@ -50,15 +51,12 @@ export function UpdateMaintenanceGate({
     let cancelled = false;
     let shown = false;
     let checking = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const stop = () => {
-      clearTimeout(timer);
-      timer = undefined;
-    };
+    const timer = createManagedTimeout();
+    const stop = () => timer.cancel();
     const schedule = () => {
       stop();
       if (cancelled || document.visibilityState === "hidden") return;
-      timer = setTimeout(() => void check(), shown ? RECHECK_MS : BACKGROUND_CHECK_MS);
+      timer.schedule(() => void check(), shown ? RECHECK_MS : BACKGROUND_CHECK_MS);
     };
     const check = async () => {
       // Triggers that arrive while a check runs are answered by that check.

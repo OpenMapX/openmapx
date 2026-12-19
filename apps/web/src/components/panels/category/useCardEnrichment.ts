@@ -12,6 +12,7 @@ import {
 } from "@openmapx/core";
 import { snapshotContributors } from "@openmapx/mobility-core/contributors";
 import { type RefObject, useEffect, useRef, useState } from "react";
+import { createManagedTimeout } from "@/lib/timers";
 
 type CardInput = CategoryCardEnrichmentRequest["places"][number];
 type CardSummary = CategoryCardEnrichmentResponse["results"][number];
@@ -137,7 +138,7 @@ export function useCardEnrichment({
     const visible = new Set<string>();
     let alive = true;
     let loading = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
+    const timer = createManagedTimeout();
     let activeRequest: {
       controller: AbortController;
       selections: Array<{ place: CategoryPlace; fields: CardField[] }>;
@@ -169,8 +170,7 @@ export function useCardEnrichment({
     const ready = () => navigator.onLine !== false && document.visibilityState !== "hidden";
 
     const schedule = () => {
-      if (timer !== null) clearTimeout(timer);
-      timer = null;
+      timer.cancel();
       if (!alive || loading || !ready()) return;
       let nextAt = Number.POSITIVE_INFINITY;
       const now = Date.now();
@@ -183,9 +183,8 @@ export function useCardEnrichment({
         }
       }
       if (Number.isFinite(nextAt)) {
-        timer = setTimeout(
+        timer.schedule(
           () => {
-            timer = null;
             void flush();
           },
           Math.min(2_147_483_647, Math.max(40, nextAt - now)),
@@ -373,7 +372,7 @@ export function useCardEnrichment({
       alive = false;
       cancelActive();
       observer.disconnect();
-      if (timer !== null) clearTimeout(timer);
+      timer.cancel();
       window.removeEventListener("online", onAvailability);
       window.removeEventListener("offline", onAvailability);
       document.removeEventListener("visibilitychange", onAvailability);

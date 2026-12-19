@@ -28,6 +28,7 @@ import { acceptsWithdrawal } from "@openmapx/core/privacy";
 import { useFormatter, useTranslations } from "next-intl";
 import { forwardRef, useCallback, useEffect, useRef, useState } from "react";
 import { downloadPrivacyDeviceData } from "@/lib/privacyDeviceData";
+import { scheduleObjectUrlRevoke } from "@/lib/timers";
 
 /** Set before the fresh sign-in so the download continues on return. It holds
  * only a timestamp and whether the one retry has happened, and expires with
@@ -81,7 +82,7 @@ async function saveResponse(response: Response): Promise<void> {
     anchor.click();
     anchor.remove();
   } finally {
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    scheduleObjectUrlRevoke(url);
   }
 }
 

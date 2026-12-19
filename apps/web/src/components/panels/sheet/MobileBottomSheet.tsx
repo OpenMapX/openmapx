@@ -25,6 +25,7 @@ import {
   publishMobilePanelHeight,
   useMobilePanelFollowCap,
 } from "@/lib/mobilePanelHeight";
+import { createManagedAnimationFrame, createManagedTimeout } from "@/lib/timers";
 import { useBackDismiss } from "@/lib/useBackDismiss";
 import { useVisualViewport } from "@/lib/useVisualViewport";
 import { useSidebarFocus } from "../useSidebarFocus";
@@ -222,14 +223,13 @@ export function MobileBottomSheet({
   // lift below only applies when the user is typing in the sheet itself.
   useEffect(() => {
     if (!host) return;
-    let frame = 0;
+    const frame = createManagedAnimationFrame();
     const onFocusIn = () => setFocusInside(host.contains(document.activeElement));
     // Defer: during focusout the next element has not been focused yet, so
     // reading activeElement now would drop the lift whenever focus moves
     // between two fields inside the sheet.
     const onFocusOut = () => {
-      frame = requestAnimationFrame(() => {
-        frame = 0;
+      frame.schedule(() => {
         setFocusInside(host.contains(document.activeElement));
       });
     };
@@ -238,7 +238,7 @@ export function MobileBottomSheet({
     return () => {
       host.removeEventListener("focusin", onFocusIn);
       host.removeEventListener("focusout", onFocusOut);
-      if (frame) cancelAnimationFrame(frame);
+      frame.cancel();
     };
   }, [host]);
 
@@ -297,12 +297,10 @@ export function MobileBottomSheet({
     // the sheet (`scrollend` is missing in older Safari). A finger holding
     // still mid-drag does not count: the library already reports the lower
     // detent as soon as a drag leaves the one above, long before it gets there.
-    let restTimer: ReturnType<typeof setTimeout> | null = null;
+    const restTimer = createManagedTimeout();
     let touching = false;
     const scheduleRest = () => {
-      if (restTimer !== null) clearTimeout(restTimer);
-      restTimer = setTimeout(() => {
-        restTimer = null;
+      restTimer.schedule(() => {
         if (!touching) setRestingAtPeek(detentRef.current === "peek");
       }, SHEET_SETTLE_MS);
     };
@@ -320,7 +318,7 @@ export function MobileBottomSheet({
     host.addEventListener("snap-position-change", onSnap);
     host.addEventListener("scrollend", onScrollEnd);
     return () => {
-      if (restTimer !== null) clearTimeout(restTimer);
+      restTimer.cancel();
       host.removeEventListener("snap-position-change", onSnap);
       host.removeEventListener("scrollend", onScrollEnd);
       host.removeEventListener("scroll", scheduleRest);
@@ -367,16 +365,14 @@ export function MobileBottomSheet({
       publishMapObstruction(id, "bottom", null);
       return;
     }
-    let frame = 0;
-    let settle = 0;
+    const frame = createManagedAnimationFrame();
+    const settle = createManagedTimeout();
     const publish = () => {
-      frame = 0;
       const visible = visibleSheetHeight(host);
       visiblePxRef.current = visible;
       publishMobilePanelHeight(id, visible);
       // The camera only re-frames once the sheet comes to rest, never mid-drag.
-      window.clearTimeout(settle);
-      settle = window.setTimeout(() => {
+      settle.schedule(() => {
         settleControlledTransition();
         publishMapObstruction(
           id,
@@ -386,7 +382,7 @@ export function MobileBottomSheet({
       }, SHEET_SETTLE_MS);
     };
     const onChange = () => {
-      if (!frame) frame = requestAnimationFrame(publish);
+      frame.scheduleIfIdle(publish);
     };
     publish();
     host.addEventListener("scroll", onChange, { passive: true });
@@ -395,8 +391,8 @@ export function MobileBottomSheet({
     return () => {
       host.removeEventListener("scroll", onChange);
       ro.disconnect();
-      if (frame) cancelAnimationFrame(frame);
-      window.clearTimeout(settle);
+      frame.cancel();
+      settle.cancel();
       publishMobilePanelHeight(id, null);
       publishMapObstruction(id, "bottom", null);
     };

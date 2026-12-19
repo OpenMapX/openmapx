@@ -16,6 +16,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
+import { useManagedTimeout } from "@/hooks/useTimers";
 
 function ResetPasswordDialogInner() {
   const t = useTranslations("auth");
@@ -39,6 +40,7 @@ function ResetPasswordDialogInner() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
   const initialized = useRef(false);
+  const closeTimer = useManagedTimeout();
 
   useEffect(() => {
     if (isResetFlow && !initialized.current) {
@@ -49,13 +51,14 @@ function ResetPasswordDialogInner() {
   }, [isResetFlow, errorParam]);
 
   const handleClose = useCallback(() => {
+    closeTimer.cancel();
     setOpen(false);
     const params = new URLSearchParams(searchParams.toString());
     params.delete("token");
     params.delete("error");
     const remaining = params.toString();
     router.replace(remaining ? `/?${remaining}` : "/", { scroll: false });
-  }, [router, searchParams]);
+  }, [closeTimer, router, searchParams]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -72,7 +75,7 @@ function ResetPasswordDialogInner() {
         return;
       }
       setSuccess(true);
-      setTimeout(handleClose, 2000);
+      closeTimer.schedule(handleClose, 2000);
     } catch {
       setError(t("failedResetPassword"));
     } finally {

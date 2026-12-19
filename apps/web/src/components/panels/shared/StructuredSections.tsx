@@ -25,6 +25,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { HlsVideo } from "@/components/ui/HlsVideo";
+import { useInterval } from "@/hooks/useTimers";
 import { BRAND } from "@/integration-api/runtime/theme";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 
@@ -407,12 +408,10 @@ function useRefreshStamp(
     return () => document.removeEventListener("visibilitychange", onChange);
   }, [refreshing]);
 
-  useEffect(() => {
-    if (!refreshing || !onScreen || !shown) return;
-    const every = Math.max(refreshSec, MIN_REFRESH_SEC) * 1000;
-    const timer = setInterval(() => setStamp(Date.now()), every);
-    return () => clearInterval(timer);
-  }, [refreshing, refreshSec, onScreen, shown]);
+  useInterval(
+    () => setStamp(Date.now()),
+    refreshing && onScreen && shown ? Math.max(refreshSec, MIN_REFRESH_SEC) * 1000 : null,
+  );
 
   return [setElement, stamp, setStamp];
 }

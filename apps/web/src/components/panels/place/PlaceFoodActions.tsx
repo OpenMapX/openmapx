@@ -28,6 +28,7 @@ import {
 import { useTranslations } from "next-intl";
 import { type MouseEvent, type ReactNode, useId, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
+import { useTransientFlag } from "@/hooks/useTimers";
 import { BRAND } from "@/integration-api/runtime/theme";
 import { BrandMark } from "../shared/BrandMark";
 
@@ -140,7 +141,7 @@ export function PlaceFoodActions({ place }: { place: Place }) {
   const countryCode = place.countryCode ?? resolvedCountry ?? undefined;
 
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copied, markCopied] = useTransientFlag(2000);
   const dialogTitleId = useId();
 
   const [lng, lat] = place.coordinates;
@@ -177,10 +178,7 @@ export function PlaceFoodActions({ place }: { place: Place }) {
     e.stopPropagation();
     if (!menuUrl) return;
     navigator.clipboard.writeText(menuUrl).then(
-      () => {
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
-      },
+      () => markCopied(),
       () => {},
     );
   };

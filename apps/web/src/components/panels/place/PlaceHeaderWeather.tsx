@@ -3,7 +3,8 @@
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
 import { timeZoneAt, tzOffsetLabel, useCurrentWeather, weatherCodeToInfo } from "@openmapx/core";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { useInterval } from "@/hooks/useTimers";
 import { AttributionStrip } from "@/integration-api/components/AttributionStrip";
 import { WeatherIcon } from "@/integration-api/components/WeatherIcon";
 import { useContributorResolver } from "@/integration-api/overlay/useContributorResolver";
@@ -29,10 +30,7 @@ export function PlaceHeaderWeather({ lat, lng, clearCloseButton = false }: Props
   const [now, setNow] = useState(() => new Date());
 
   // Re-render every minute so the displayed local time stays current.
-  useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 60_000);
-    return () => clearInterval(id);
-  }, []);
+  useInterval(() => setNow(new Date()), 60_000);
 
   // Memoize the offline lookup so it isn't recomputed on
   // every render (notably the once-a-minute clock tick).

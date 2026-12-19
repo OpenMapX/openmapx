@@ -72,6 +72,7 @@ import { ClickableRow } from "@/components/ui/ClickableRow";
 import Dialog from "@/components/ui/Dialog";
 import { SectionAttribution } from "@/components/ui/SectionAttribution";
 import { SectionErrorBoundary } from "@/components/ui/SectionErrorBoundary";
+import { useTransientFlag } from "@/hooks/useTimers";
 import { BRAND } from "@/integration-api/runtime/theme";
 import { resolveListIcon } from "@/lib/listIcon";
 import { openingHoursTone } from "@/lib/openingHoursTone";
@@ -156,15 +157,12 @@ function DetailRow({
   copyLabel?: string;
 }) {
   const tc = useTranslations("common");
-  const [copied, setCopied] = useState(false);
+  const [copied, markCopied] = useTransientFlag(2000);
 
   const handleCopy = () => {
     if (!copyValue) return;
     navigator.clipboard.writeText(copyValue).then(
-      () => {
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
-      },
+      () => markCopied(),
       () => {},
     );
   };

@@ -3,8 +3,9 @@
 import { useColorScheme, useTheme } from "@mui/material/styles";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { useLayerStore } from "@openmapx/core";
-import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useMapCenterWeather } from "@/components/weather/useMapCenterWeather";
+import { useInterval } from "@/hooks/useTimers";
 import { useMap } from "@/integration-api/map/MapContext";
 import {
   computeSceneLight,
@@ -139,18 +140,17 @@ function useMapCenter(): { lat: number; lng: number } | null {
 /** The current time, moved on once a minute while it matters and the page is visible. */
 function useSunClock(running: boolean): number {
   const [now, setNow] = useState(() => Date.now());
+  const tick = useCallback(() => {
+    if (document.visibilityState !== "hidden") setNow(Date.now());
+  }, []);
+  useInterval(tick, running ? SUN_REFRESH_MS : null);
   useEffect(() => {
     if (!running) return;
-    const tick = () => {
-      if (document.visibilityState !== "hidden") setNow(Date.now());
-    };
     tick();
-    const timer = setInterval(tick, SUN_REFRESH_MS);
     document.addEventListener("visibilitychange", tick);
     return () => {
-      clearInterval(timer);
       document.removeEventListener("visibilitychange", tick);
     };
-  }, [running]);
+  }, [running, tick]);
   return now;
 }

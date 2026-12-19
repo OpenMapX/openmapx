@@ -98,6 +98,7 @@ import {
   writePlaceParams,
 } from "@/lib/deepLink";
 import { restoreSavedPlace } from "@/lib/openSavedPlace";
+import { createManagedTimeout } from "@/lib/timers";
 
 type SubscribableStore = {
   subscribe: (listener: () => void) => () => void;
@@ -889,7 +890,6 @@ export function DeepLinkManager() {
   const overlaysReadyRef = useRef(overlaysReady);
   overlaysReadyRef.current = overlaysReady;
   const applyingRef = useRef(false);
-  const timeoutRef = useRef<number | null>(null);
   /** A parsed link whose overlay part is still waiting for the registry. */
   const pendingOverlaysRef = useRef<ParsedDeepLink | null>(null);
   /**
@@ -924,10 +924,11 @@ export function DeepLinkManager() {
     const map = mapRef.current;
     pagePathRef.current = window.location.pathname;
 
+    const writeTimer = createManagedTimeout();
+
     const scheduleWrite = () => {
       if (applyingRef.current) return;
-      if (timeoutRef.current) window.clearTimeout(timeoutRef.current);
-      timeoutRef.current = window.setTimeout(writeUrl, 150);
+      writeTimer.schedule(writeUrl, 150);
     };
 
     const applyFromLocation = () => {
@@ -966,7 +967,7 @@ export function DeepLinkManager() {
     window.addEventListener(DEEPLINK_UPDATE_EVENT, writeUrl);
 
     return () => {
-      if (timeoutRef.current) window.clearTimeout(timeoutRef.current);
+      writeTimer.cancel();
       for (const unsubscribe of unsubscribeStores) unsubscribe();
       unsubscribeHistory();
       map?.off("moveend", scheduleWrite);

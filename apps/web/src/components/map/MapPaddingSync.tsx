@@ -18,6 +18,7 @@ import {
 } from "@/lib/cameraPadding";
 import { type MapEdge, publishMapObstruction } from "@/lib/mapObstructions";
 import { prefersReducedMotion } from "@/lib/reducedMotion";
+import { createManagedAnimationFrame } from "@/lib/timers";
 
 const PADDING_EASE_MS = 250;
 /** A padding change this soon after an instant framing request jumps as well. */
@@ -89,7 +90,7 @@ export function MapPaddingSync() {
     const map = mapRef.current;
     if (!map || !mapReady) return;
 
-    let frame = 0;
+    const frame = createManagedAnimationFrame();
     let scheduled = false;
     let userMoving = false;
     let pointerDown = false;
@@ -157,7 +158,7 @@ export function MapPaddingSync() {
     const schedule = () => {
       if (scheduled) return;
       scheduled = true;
-      frame = requestAnimationFrame(apply);
+      frame.schedule(apply);
     };
 
     const onMoveStart = (event: MoveEvent) => {
@@ -219,7 +220,7 @@ export function MapPaddingSync() {
       map.off("touchend", onPointerUp);
       map.off("touchcancel", onPointerUp);
       map.off("resize", onResize);
-      if (scheduled) cancelAnimationFrame(frame);
+      if (scheduled) frame.cancel();
     };
   }, [mapRef, mapReady, styleVersion]);
 

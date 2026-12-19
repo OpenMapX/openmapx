@@ -9,6 +9,7 @@ import Paper from "@mui/material/Paper";
 import Skeleton from "@mui/material/Skeleton";
 import Typography from "@mui/material/Typography";
 import { useCallback, useEffect, useState } from "react";
+import { useInterval } from "@/hooks/useTimers";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
 
 interface ServiceStatus {
@@ -90,13 +91,12 @@ export default function StatusDashboard() {
     void fetchStatus();
   }, [fetchStatus]);
 
-  useEffect(() => {
-    if (!autoRefresh) return;
-    const interval = setInterval(() => {
+  useInterval(
+    () => {
       if (document.visibilityState === "visible") void fetchStatus();
-    }, 30_000);
-    return () => clearInterval(interval);
-  }, [autoRefresh, fetchStatus]);
+    },
+    autoRefresh ? 30_000 : null,
+  );
 
   const grouped = data
     ? data.services.reduce<Record<string, ServiceStatus[]>>((acc, s) => {

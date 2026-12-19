@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useMap } from "@/integration-api/map/MapContext";
 import type { MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
+import { createManagedAnimationFrame, createManagedTimeout } from "@/lib/timers";
 import { resolveLabelName } from "./localizeTextField";
 import {
   STOP_LABEL_LAYER_ID,
@@ -52,9 +53,9 @@ export function TransitStopLabels() {
     void styleVersion;
     const map = mapRef.current;
     if (!map || !mapReady) return;
-    let frame = 0;
+    const frame = createManagedAnimationFrame();
     let published = "";
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timer = createManagedTimeout();
     let lastUpdate = -Infinity;
     let visible = map.getZoom() >= LABEL_MIN_ZOOM;
 
@@ -66,7 +67,6 @@ export function TransitStopLabels() {
     };
 
     const update = () => {
-      frame = 0;
       lastUpdate = Date.now();
       if (map.getZoom() < LABEL_MIN_ZOOM || !map.getSource(BASEMAP_SOURCE_ID)) {
         clear();
@@ -103,22 +103,14 @@ export function TransitStopLabels() {
       setFeatures(next);
     };
     const schedule = () => {
-      if (timer !== undefined) {
-        clearTimeout(timer);
-        timer = undefined;
-      }
-      if (!frame) frame = requestAnimationFrame(update);
+      timer.cancel();
+      frame.scheduleIfIdle(update);
     };
     const scheduleBounded = () => {
-      if (frame || timer !== undefined || map.getZoom() < LABEL_MIN_ZOOM) return;
+      if (frame.isPending() || timer.isPending() || map.getZoom() < LABEL_MIN_ZOOM) return;
       const delay = Math.max(0, REFRESH_INTERVAL_MS - (Date.now() - lastUpdate));
       if (delay === 0) schedule();
-      else {
-        timer = setTimeout(() => {
-          timer = undefined;
-          schedule();
-        }, delay);
-      }
+      else timer.schedule(schedule, delay);
     };
     const onZoom = () => {
       const nextVisible = map.getZoom() >= LABEL_MIN_ZOOM;
@@ -152,8 +144,8 @@ export function TransitStopLabels() {
     map.on("zoom", onZoom);
     map.on("sourcedata", onSourceData);
     return () => {
-      if (frame) cancelAnimationFrame(frame);
-      if (timer !== undefined) clearTimeout(timer);
+      frame.cancel();
+      timer.cancel();
       map.off("moveend", onMoveEnd);
       map.off("zoom", onZoom);
       map.off("sourcedata", onSourceData);

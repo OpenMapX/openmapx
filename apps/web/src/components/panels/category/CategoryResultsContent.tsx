@@ -44,6 +44,7 @@ import {
 } from "@/components/ui/ResultListItem";
 import { ResultNotice } from "@/components/ui/ResultNotice";
 import { usePlaceEnrichment } from "@/hooks/usePlaceEnrichment";
+import { useTimeout } from "@/hooks/useTimers";
 import { useMap } from "@/integration-api/map/MapContext";
 import { useExploreReachResults } from "@/lib/useExploreReachResults";
 import { BrandHeaderCard } from "./BrandHeaderCard";
@@ -63,11 +64,7 @@ function SearchLoading({ waitingForResponse }: { waitingForResponse: boolean }) 
   const ts = useTranslations("search");
   const [slow, setSlow] = useState(false);
 
-  useEffect(() => {
-    if (!waitingForResponse) return;
-    const timer = window.setTimeout(() => setSlow(true), SLOW_SEARCH_NOTICE_MS);
-    return () => window.clearTimeout(timer);
-  }, [waitingForResponse]);
+  useTimeout(() => setSlow(true), waitingForResponse ? SLOW_SEARCH_NOTICE_MS : null);
 
   return (
     <Box sx={{ px: 2, py: 2 }}>

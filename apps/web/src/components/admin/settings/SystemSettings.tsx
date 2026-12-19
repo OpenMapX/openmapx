@@ -39,6 +39,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useActivityClient } from "@/lib/admin/activityQueries";
 import { useAdminDraft } from "@/lib/admin/useAdminDraft";
 import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
+import { createManagedTimeout } from "@/lib/timers";
 import { AdminPageHeader } from "../shared/AdminPageHeader";
 import { ErrorState } from "../shared/ErrorState";
 import { AuthPolicySettings } from "./AuthPolicySettings";
@@ -483,7 +484,8 @@ function SettingsGroupPanel({
   useEffect(() => {
     if (!focusKey || !hasFocusKey) return;
     setExpanded(true);
-    const timer = setTimeout(() => {
+    const timer = createManagedTimeout();
+    timer.schedule(() => {
       const element = document.getElementById(`setting-${focusKey}`);
       if (!element) return;
       element.scrollIntoView?.({ block: "center" });
@@ -494,7 +496,7 @@ function SettingsGroupPanel({
         )
         ?.focus();
     }, 0);
-    return () => clearTimeout(timer);
+    return () => timer.cancel();
   }, [focusKey, hasFocusKey]);
   const renderedValues = { ...serverValues, ...draft.values, ...secretValues };
   const dirtyKeys = group.settings

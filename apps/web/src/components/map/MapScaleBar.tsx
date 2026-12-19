@@ -9,6 +9,7 @@ import { CHIP_ROW_END } from "@/components/search/floatingChipSx";
 import { useMapOptional } from "@/integration-api/map/MapContext";
 import { SEARCH_BAR_INSET, topInset } from "@/lib/layout";
 import { type MapScale, mapScale } from "@/lib/mapScale";
+import { createManagedAnimationFrame, createManagedTimeout } from "@/lib/timers";
 
 /** Widest the bar may grow, in CSS pixels. */
 const MAX_WIDTH = 64;
@@ -26,21 +27,20 @@ function useMapScale(): MapScale | null {
   useEffect(() => {
     const map = mapRef?.current;
     if (!map || !mapReady) return;
-    let frame = 0;
+    const frame = createManagedAnimationFrame();
     const measure = () => {
-      frame = 0;
       const y = map.getContainer().clientHeight / 2;
       const metres = map.unproject([0, y]).distanceTo(map.unproject([MAX_WIDTH, y]));
       setScale(mapScale(metres, MAX_WIDTH, units));
     };
     const schedule = () => {
-      if (!frame) frame = requestAnimationFrame(measure);
+      frame.scheduleIfIdle(measure);
     };
     measure();
     map.on("move", schedule);
     return () => {
       map.off("move", schedule);
-      cancelAnimationFrame(frame);
+      frame.cancel();
     };
   }, [mapRef, mapReady, units]);
 
@@ -91,19 +91,18 @@ function ZoomScaleOverlay({ scale }: { scale: MapScale }) {
   useEffect(() => {
     const map = mapRef?.current;
     if (!map || !mapReady || !phone) return;
-    let timer: number | undefined;
+    const timer = createManagedTimeout();
     const onZoom = () => {
-      window.clearTimeout(timer);
+      timer.cancel();
       setZooming(true);
     };
     const onZoomEnd = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => setZooming(false), OVERLAY_LINGER_MS);
+      timer.schedule(() => setZooming(false), OVERLAY_LINGER_MS);
     };
     map.on("zoom", onZoom);
     map.on("zoomend", onZoomEnd);
     return () => {
-      window.clearTimeout(timer);
+      timer.cancel();
       map.off("zoom", onZoom);
       map.off("zoomend", onZoomEnd);
     };

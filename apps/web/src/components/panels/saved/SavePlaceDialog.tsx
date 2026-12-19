@@ -31,6 +31,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
+import { useManagedTimeout } from "@/hooks/useTimers";
 import { BRAND, BRAND_LIGHT } from "@/integration-api/runtime/theme";
 import { haptics } from "@/lib/haptics";
 import { resolveListIcon } from "@/lib/listIcon";
@@ -63,6 +64,7 @@ export function SavePlaceDialog({ open, onClose, place }: Props) {
   const [newName, setNewName] = useState("");
   const [writeError, setWriteError] = useState<SavedWriteError | null>(null);
   const createInputRef = useRef<HTMLInputElement>(null);
+  const focusTimer = useManagedTimeout();
 
   const queryClient = useQueryClient();
   const operations = useRef(
@@ -222,7 +224,7 @@ export function SavePlaceDialog({ open, onClose, place }: Props) {
   const handleCreateStart = () => {
     setCreating(true);
     setNewName("");
-    setTimeout(() => createInputRef.current?.focus(), 50);
+    focusTimer.schedule(() => createInputRef.current?.focus(), 50);
   };
 
   const handleCreateSubmit = () => {

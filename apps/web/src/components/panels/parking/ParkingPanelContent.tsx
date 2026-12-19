@@ -27,6 +27,7 @@ import {
 import { useLocale, useTranslations } from "next-intl";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DateTimeField } from "@/components/ui/DateTimeField";
+import { useInterval, useManagedTimeout } from "@/hooks/useTimers";
 import { buildLocationShareUrl, shareUrl } from "@/lib/deepLink";
 import { LocationCardAction } from "../locationCard";
 
@@ -87,7 +88,7 @@ export function ParkingPanelContent() {
   const [noteDraft, setNoteDraft] = useState(record?.note ?? "");
   const [toast, setToast] = useState<string | null>(null);
   const [tick, setTick] = useState(() => Date.now());
-  const noteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const noteTimer = useManagedTimeout();
   // A typed note waiting to be stored, with the record it belongs to.
   const pendingNote = useRef<{ id: string; note: string | null } | null>(null);
   const updateRef = useRef(update.mutate);
@@ -101,10 +102,9 @@ export function ParkingPanelContent() {
   const storedNote = record?.note ?? "";
 
   const cancelPendingNote = useCallback(() => {
-    if (noteTimer.current !== null) clearTimeout(noteTimer.current);
-    noteTimer.current = null;
+    noteTimer.cancel();
     pendingNote.current = null;
-  }, []);
+  }, [noteTimer]);
   // Clear the pending note first so the timer and unmount cannot both save it.
   const flushPendingNote = useCallback(() => {
     const pending = pendingNote.current;
@@ -123,10 +123,7 @@ export function ParkingPanelContent() {
   // Closing the panel inside the debounce window must not drop the note.
   useEffect(() => flushPendingNote, [flushPendingNote]);
 
-  useEffect(() => {
-    const id = setInterval(() => setTick(Date.now()), COUNTDOWN_TICK_MS);
-    return () => clearInterval(id);
-  }, []);
+  useInterval(() => setTick(Date.now()), COUNTDOWN_TICK_MS);
 
   // A pin cleared in another tab can disappear while the panel is open.
   useEffect(() => {
@@ -153,9 +150,8 @@ export function ParkingPanelContent() {
   const commitNote = (value: string) => {
     setNoteDraft(value);
     if (pendingNote.current && pendingNote.current.id !== record.id) flushPendingNote();
-    if (noteTimer.current !== null) clearTimeout(noteTimer.current);
     pendingNote.current = { id: record.id, note: value.trim() === "" ? null : value };
-    noteTimer.current = setTimeout(flushPendingNote, NOTE_COMMIT_DEBOUNCE_MS);
+    noteTimer.schedule(flushPendingNote, NOTE_COMMIT_DEBOUNCE_MS);
   };
 
   const handleReturnToVehicle = () => {

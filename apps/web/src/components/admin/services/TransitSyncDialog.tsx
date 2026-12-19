@@ -18,6 +18,7 @@ import Dialog from "@/components/ui/Dialog";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { AdminDisplayError, adminErrorText } from "@/lib/admin/adminRequestError";
 import { browserAdminApiBase } from "@/lib/admin/browserAdminApiBase";
+import { createManagedTimeout } from "@/lib/timers";
 
 type Preview = Extract<
   Awaited<ReturnType<typeof sdk.postApiDataManagerTransitSyncPreflight>>,
@@ -59,11 +60,9 @@ function TransitSyncView({ apiUrl, onClose, onQueued }: Props) {
   current.current = selectionKey;
   useEffect(() => {
     if (!preview) return;
-    const timer = setTimeout(
-      () => setExpired(true),
-      Math.max(0, Date.parse(preview.expiresAt) - Date.now()),
-    );
-    return () => clearTimeout(timer);
+    const timer = createManagedTimeout();
+    timer.schedule(() => setExpired(true), Math.max(0, Date.parse(preview.expiresAt) - Date.now()));
+    return () => timer.cancel();
   }, [preview]);
   const change = (countries: string[]) => {
     setSelection(countries);

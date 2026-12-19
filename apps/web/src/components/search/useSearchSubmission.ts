@@ -14,6 +14,7 @@ import {
 } from "@openmapx/core";
 import { isPlausibleNlSearch } from "@openmapx/integration-framework";
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useManagedTimeout } from "@/hooks/useTimers";
 import type { NlpSubmissionContext, SearchBarSurface } from "./searchSubmission";
 import { useNlpCloudConsent } from "./useNlpCloudConsent";
 
@@ -47,13 +48,12 @@ export function useSearchSubmission({
   const setIsFocused = useSearchStore((s) => s.setIsFocused);
   const [pendingSubmit, setPendingSubmit] = useState<NlpSubmissionContext | null>(null);
   const pendingSubmitRef = useRef<NlpSubmissionContext | null>(null);
-  const submitTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const submitTimer = useManagedTimeout();
   const cancelPendingSubmit = useCallback(() => {
     pendingSubmitRef.current = null;
-    if (submitTimeoutRef.current !== null) clearTimeout(submitTimeoutRef.current);
-    submitTimeoutRef.current = null;
+    submitTimer.cancel();
     setPendingSubmit(null);
-  }, []);
+  }, [submitTimer]);
   // The natural-language parse is expensive on this deployment (~10-20s CPU
   // inference), so it fires only when the user submits (Enter / search button),
   // never per keystroke. A query edit synchronously invalidates its owner.
@@ -230,20 +230,16 @@ export function useSearchSubmission({
   const completeAtDeadline = useEffectEvent(() => settlePending());
   useEffect(() => {
     if (!pendingSubmit) return;
-    const timer = setTimeout(() => completeAtDeadline(), SUBMIT_SETTLE_TIMEOUT_MS);
-    submitTimeoutRef.current = timer;
-    return () => {
-      clearTimeout(timer);
-      if (submitTimeoutRef.current === timer) submitTimeoutRef.current = null;
-    };
-  }, [pendingSubmit]);
+    submitTimer.schedule(() => completeAtDeadline(), SUBMIT_SETTLE_TIMEOUT_MS);
+    return () => submitTimer.cancel();
+  }, [pendingSubmit, submitTimer]);
   useEffect(
     () => () => {
       pendingSubmitRef.current = null;
       nlpSubmissionRef.current = null;
-      if (submitTimeoutRef.current !== null) clearTimeout(submitTimeoutRef.current);
+      submitTimer.cancel();
     },
-    [],
+    [submitTimer],
   );
 
   const deferSubmission = (context: NlpSubmissionContext) => {

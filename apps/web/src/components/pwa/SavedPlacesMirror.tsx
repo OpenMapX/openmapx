@@ -6,6 +6,7 @@ import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { idbDelete, idbGet, idbSet } from "@/lib/idbStore";
 import { localStorageAdapter } from "@/lib/storage";
+import { createManagedTimeout } from "@/lib/timers";
 import { useMarkMirrorAvailable } from "@/providers/SessionAuthorityBoundary";
 
 export const SAVED_PLACES_MIRROR_KEY = STORAGE_KEYS.savedPlacesMirror.key;
@@ -92,7 +93,7 @@ export function SavedPlacesMirror(): null {
     let cancelled = false;
     const mirror: SavedMirror = {};
     const deletedListIds = new Set<string>();
-    let writeTimer: ReturnType<typeof setTimeout> | null = null;
+    const writeTimer = createManagedTimeout();
 
     const generation = userId ? writerGeneration() : null;
     const current = () =>
@@ -103,15 +104,14 @@ export function SavedPlacesMirror(): null {
     const onStorage = (event: StorageEvent) => {
       if ((event.key === null || (userId && event.key === generationKey)) && !current()) {
         cancelled = true;
-        if (writeTimer) clearTimeout(writeTimer);
+        writeTimer.cancel();
         if (owner !== null) removeSavedQueries(queryClient, owner);
       }
     };
     window.addEventListener("storage", onStorage);
     const scheduleWrite = () => {
-      if (!userId || writeTimer || !current()) return;
-      writeTimer = setTimeout(() => {
-        writeTimer = null;
+      if (!userId || writeTimer.isPending() || !current()) return;
+      writeTimer.schedule(() => {
         if (!current()) return;
         mirror.userId = userId;
         const stored: StoredSavedMirror = { ...mirror, version: SAVED_PLACES_MIRROR_VERSION };
@@ -220,7 +220,7 @@ export function SavedPlacesMirror(): null {
 
     return () => {
       cancelled = true;
-      if (writeTimer) clearTimeout(writeTimer);
+      writeTimer.cancel();
       window.removeEventListener("storage", onStorage);
       unsubscribe();
       // This signed-in owner is ending (sign-out, account switch, impersonation).

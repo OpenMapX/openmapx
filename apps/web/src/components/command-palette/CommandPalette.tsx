@@ -14,6 +14,7 @@ import { useCommandPaletteStore, useSearchStore } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
+import { useAnimationFrame } from "@/hooks/useTimers";
 import { clientLog } from "@/lib/clientLog";
 import { CommandPaletteFooter } from "./CommandPaletteFooter";
 import { CommandPaletteInput } from "./CommandPaletteInput";
@@ -43,6 +44,8 @@ export function CommandPalette({ commands }: Props) {
   const setSearchQuery = useSearchStore((s) => s.setQuery);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const searchFocusFrame = useAnimationFrame();
+  const selectInputFrame = useAnimationFrame();
   const [highlight, setHighlight] = useState(0);
   // Groups the user has expanded via a "+N more" row in this open session.
   // Reset on each palette open so reopening starts collapsed.
@@ -70,12 +73,12 @@ export function CommandPalette({ commands }: Props) {
     const q = query.trim();
     close();
     if (!q) return;
-    requestAnimationFrame(() => {
+    searchFocusFrame.schedule(() => {
       setSearchQuery(q);
       const el = document.getElementById(SEARCH_INPUT_ID) as HTMLInputElement | null;
       el?.focus();
     });
-  }, [close, query, setSearchQuery]);
+  }, [close, query, searchFocusFrame, setSearchQuery]);
 
   // Ranked filtered list when query is present, otherwise the raw command list.
   // When filtering, the synthetic "Search '<q>' on map" row is always appended so
@@ -112,13 +115,13 @@ export function CommandPalette({ commands }: Props) {
 
   // Reset state on open
   useEffect(() => {
-    if (isOpen) {
-      setHighlight(0);
-      setExpandedGroups(new Set());
-      // Auto-select existing text on re-open
-      requestAnimationFrame(() => inputRef.current?.select());
-    }
-  }, [isOpen]);
+    if (!isOpen) return;
+    setHighlight(0);
+    setExpandedGroups(new Set());
+    // Auto-select existing text on re-open
+    selectInputFrame.schedule(() => inputRef.current?.select());
+    return () => selectInputFrame.cancel();
+  }, [isOpen, selectInputFrame]);
 
   // Keep the highlighted row scrolled into view as the user arrow-keys past the
   // visible area.

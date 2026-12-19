@@ -57,6 +57,7 @@ import {
   usePlannedStopDetour,
 } from "@/lib/navigation/usePlannedRouteSearch";
 import { routeSearchQueryFor } from "@/lib/navigation/useRouteSearch";
+import { createManagedAnimationFrame } from "@/lib/timers";
 
 /** Rows shown at first and added by each "Show more". */
 const PAGE_SIZE = 20;
@@ -194,11 +195,12 @@ export function RouteStopSearch({ route, provider, request, units }: RouteStopSe
   useEffect(() => {
     if (scrollRequest === 0 || scrolledFor.current === scrollRequest) return;
     if (inSheet && detent !== "full") return;
-    const frame = requestAnimationFrame(() => {
+    const frame = createManagedAnimationFrame();
+    frame.schedule(() => {
       scrolledFor.current = scrollRequest;
       selectedRowRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
     });
-    return () => cancelAnimationFrame(frame);
+    return () => frame.cancel();
   }, [scrollRequest, inSheet, detent]);
 
   const clearSelection = () => {

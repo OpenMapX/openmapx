@@ -27,6 +27,7 @@ import {
   useCoverageRegions,
   useCoverageReport,
 } from "@/lib/admin/coverageHooks";
+import { createManagedTimeout } from "@/lib/timers";
 import { VISUALLY_HIDDEN } from "@/lib/visuallyHidden";
 import { AdminPageHeader } from "../shared/AdminPageHeader";
 import { CompactAlert } from "../shared/CompactAlert";
@@ -171,11 +172,12 @@ export function CoveragePage() {
     const timestamp = Date.parse(deadline);
     if (!Number.isFinite(timestamp)) return;
     const delay = Math.min(2_147_483_647, Math.max(1000, timestamp - Date.now()));
-    const timer = window.setTimeout(() => {
+    const timer = createManagedTimeout();
+    timer.schedule(() => {
       setAnnouncement(t("refresh.deadline"));
       resetRevision();
     }, delay);
-    return () => window.clearTimeout(timer);
+    return () => timer.cancel();
   }, [reportQuery.data?.nextDeadlineAt, resetRevision, t]);
 
   const refresh = () => {

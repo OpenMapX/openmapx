@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useManagedTimeout } from "@/hooks/useTimers";
 import type { useMap } from "@/integration-api/map/MapContext";
 import { useStopSearchStore } from "@/stores/stopSearchStore";
 
@@ -17,20 +18,14 @@ import { useStopSearchStore } from "@/stores/stopSearchStore";
  * suggestion lands first. Focus coming back within the delay cancels it.
  */
 export function useDelayedBlur(onBlurStart: () => void) {
-  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const cancelBlur = useCallback(() => {
-    if (timeoutRef.current !== null) clearTimeout(timeoutRef.current);
-    timeoutRef.current = null;
-  }, []);
-  useEffect(() => cancelBlur, [cancelBlur]);
+  const blurTimer = useManagedTimeout();
+  const cancelBlur = useCallback(() => blurTimer.cancel(), [blurTimer]);
   const handleBlur = useCallback(() => {
     onBlurStart();
-    cancelBlur();
-    timeoutRef.current = setTimeout(() => {
-      timeoutRef.current = null;
+    blurTimer.schedule(() => {
       useSearchStore.getState().setIsFocused(false);
     }, 150);
-  }, [onBlurStart, cancelBlur]);
+  }, [onBlurStart, blurTimer]);
   return { cancelBlur, handleBlur };
 }
 

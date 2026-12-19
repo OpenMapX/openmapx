@@ -7,6 +7,7 @@ import Typography from "@mui/material/Typography";
 import { formatDuration, useNavigationStore, useSettingsStore } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
+import { useInterval } from "@/hooks/useTimers";
 import { haptics } from "@/lib/haptics";
 import { useNavigationVoice } from "@/lib/navigation/useNavigationVoice";
 
@@ -31,6 +32,7 @@ export function FasterRouteBanner() {
   const autoSwitchSetting = useSettingsStore((s) => s.autoSwitchFasterRoutes);
   const [remaining, setRemaining] = useState(AUTO_ACCEPT_SECONDS);
   const announcedRef = useRef<number | null>(null);
+  const autoAcceptedProposalRef = useRef<number | null>(null);
   const autoSwitch =
     fasterRoutesEnabled && autoSwitchSetting && routeSelectionIntent === "automatic";
 
@@ -53,20 +55,27 @@ export function FasterRouteBanner() {
   // development — and a wall-clock deadline also survives the interval being
   // throttled while the tab is backgrounded, where decrementing would stall.
   useEffect(() => {
-    if (!proposal || !autoSwitch) return;
+    if (!proposal || !autoSwitch) {
+      autoAcceptedProposalRef.current = null;
+      return;
+    }
     const deadline = proposal.proposedAtMs + AUTO_ACCEPT_SECONDS * 1000;
-    const secondsLeft = () => Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
-    setRemaining(secondsLeft());
-    const tick = setInterval(() => {
-      const left = secondsLeft();
+    setRemaining(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
+  }, [proposal, autoSwitch]);
+
+  useInterval(
+    () => {
+      if (!proposal || autoAcceptedProposalRef.current === proposal.proposedAtMs) return;
+      const deadline = proposal.proposedAtMs + AUTO_ACCEPT_SECONDS * 1000;
+      const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
       setRemaining(left);
       if (left <= 0) {
-        clearInterval(tick);
+        autoAcceptedProposalRef.current = proposal.proposedAtMs;
         accept("automatic");
       }
-    }, 1000);
-    return () => clearInterval(tick);
-  }, [proposal, autoSwitch, accept]);
+    },
+    proposal && autoSwitch ? 1000 : null,
+  );
 
   if (!proposal || !fasterRoutesEnabled) return null;
 

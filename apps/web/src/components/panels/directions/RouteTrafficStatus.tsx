@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { useEffect, useMemo, useState } from "react";
 import { TrafficInfo } from "@/integration-api/components/TrafficInfo";
 import { type RoutingEngineLabels, routeTrafficStatus } from "@/lib/route-traffic-status";
+import { createManagedTimeout } from "@/lib/timers";
 import { useRouteTrafficPresentation } from "@/lib/useRouteTrafficPresentation";
 import { useRoutingEngineCatalog } from "@/lib/useRoutingEngines";
 
@@ -35,15 +36,15 @@ export function RouteTrafficStatus({
   const deadline = status?.deadline;
   useEffect(() => {
     if (deadline == null) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timer = createManagedTimeout();
     const expire = () => {
       const remaining = deadline - Date.now();
       // A wall-clock correction can make a monotonic timeout fire early.
-      if (remaining > 0) timer = setTimeout(expire, remaining);
+      if (remaining > 0) timer.schedule(expire, remaining);
       else setRevision((v) => v + 1);
     };
     expire();
-    return () => clearTimeout(timer);
+    return () => timer.cancel();
   }, [deadline]);
   const traffic = useRouteTrafficPresentation(route);
   if (!status) return null;

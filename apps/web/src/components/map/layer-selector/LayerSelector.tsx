@@ -9,10 +9,11 @@ import Typography from "@mui/material/Typography";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { useLayerStore, useNavigationStore, usePlaceStore, useSidebarStore } from "@openmapx/core";
 import { useTranslations } from "next-intl";
-import type { FocusEvent, MouseEvent } from "react";
+import type { FocusEvent } from "react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LAYER_SELECTOR_OPEN_EVENT, SEARCH_INPUT_ID } from "@/components/command-palette/constants";
 import Popover, { type PopoverActions } from "@/components/ui/Popover";
+import { useManagedTimeout } from "@/hooks/useTimers";
 import { isPanelShiftActive, PANEL_WIDTH, shouldHideLayerSelector } from "@/lib/layout";
 import { MAP_FOOTER_OBSTRUCTION_ID } from "@/lib/mapFooterCenter";
 import { useMapObstructionExtent } from "@/lib/mapObstructions";
@@ -37,7 +38,7 @@ export function LayerSelector() {
   const [desktopExpanded, setDesktopExpanded] = useState(false);
   const desktopAnchorRef = useRef<HTMLDivElement | null>(null);
   const popoverActionRef = useRef<PopoverActions | null>(null);
-  const closeTimerRef = useRef<number | undefined>(undefined);
+  const closeTimer = useManagedTimeout();
   const activeSidebarId = useSidebarStore((s) => s.activeSidebarId);
   const activeDetailId = useSidebarStore((s) => s.activeDetailId);
   const collapsed = useSidebarStore((s) => s.collapsed);
@@ -76,18 +77,12 @@ export function LayerSelector() {
   const activeBaseOption =
     BASE_LAYER_OPTIONS.find((option) => option.id === activeLayer) ?? BASE_LAYER_OPTIONS[0];
 
-  const clearDesktopCloseTimer = () => {
-    if (closeTimerRef.current === undefined) return;
-    window.clearTimeout(closeTimerRef.current);
-    closeTimerRef.current = undefined;
-  };
-
   const handleOpen = () => {
     // The "Map Details" panel supersedes the quick selector — collapse it right
     // away. It is usually opened from the quick selector's own "More" tile, so
     // neither the mouse-leave nor the blur heuristic below fires on its own
     // (the pointer stays on the tile, and the popover keeps focus where it is).
-    clearDesktopCloseTimer();
+    closeTimer.cancel();
     setDesktopExpanded(false);
     if (desktopAnchorRef.current) setAnchorEl(desktopPopoverAnchor);
   };
@@ -102,13 +97,12 @@ export function LayerSelector() {
     // underneath an open panel — the popover has no backdrop on desktop, so
     // pointer events still reach the dock behind it.
     if (anchorEl) return;
-    clearDesktopCloseTimer();
+    closeTimer.cancel();
     setDesktopExpanded(true);
   };
 
   const scheduleDesktopClose = () => {
-    clearDesktopCloseTimer();
-    closeTimerRef.current = window.setTimeout(() => {
+    closeTimer.schedule(() => {
       setDesktopExpanded(false);
     }, 130);
   };
@@ -119,14 +113,6 @@ export function LayerSelector() {
     scheduleDesktopClose();
   };
 
-  useEffect(() => {
-    return () => {
-      if (closeTimerRef.current === undefined) return;
-      window.clearTimeout(closeTimerRef.current);
-      closeTimerRef.current = undefined;
-    };
-  }, []);
-
   // Allow the command palette (and other callers) to open the layer selector
   // programmatically by dispatching `LAYER_SELECTOR_OPEN_EVENT`. We only open
   // the full "Map Details" popover, collapsing the desktop quick-selector dock
@@ -134,25 +120,20 @@ export function LayerSelector() {
   useEffect(() => {
     const onOpen = () => {
       if (!desktopAnchorRef.current) return;
-      if (closeTimerRef.current !== undefined) {
-        window.clearTimeout(closeTimerRef.current);
-        closeTimerRef.current = undefined;
-      }
+      closeTimer.cancel();
       setDesktopExpanded(false);
       setAnchorEl(desktopPopoverAnchor);
     };
     window.addEventListener(LAYER_SELECTOR_OPEN_EVENT, onOpen);
     return () => window.removeEventListener(LAYER_SELECTOR_OPEN_EVENT, onOpen);
-  }, [desktopPopoverAnchor]);
+  }, [closeTimer, desktopPopoverAnchor]);
 
   useEffect(() => {
     if (!desktopDock) {
       setDesktopExpanded(false);
-      if (closeTimerRef.current === undefined) return;
-      window.clearTimeout(closeTimerRef.current);
-      closeTimerRef.current = undefined;
+      closeTimer.cancel();
     }
-  }, [desktopDock]);
+  }, [closeTimer, desktopDock]);
 
   const open = Boolean(anchorEl);
 

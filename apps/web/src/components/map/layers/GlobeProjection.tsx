@@ -4,7 +4,8 @@ import { useColorScheme } from "@mui/material/styles";
 import { lerpHex, useLayerStore, useNavigationStore } from "@openmapx/core";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import type * as maplibregl from "maplibre-gl";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useInterval } from "@/hooks/useTimers";
 import { addLayerInSlot, unregisterLayerSlot } from "@/integration-api/map/layerStack";
 import { useMap } from "@/integration-api/map/MapContext";
 import { type SceneLight, useSceneLight } from "@/integration-api/map/sceneLight";
@@ -345,19 +346,21 @@ export function GlobeProjection({ mountainous = false }: { mountainous?: boolean
   // Move the terminator on without an animation loop: one repaint a minute
   // while the lighting is visible, and one when the page becomes visible again.
   const lightingVisible = globeLighting && skyZoom.lighting;
-  useEffect(() => {
+  const sunRefreshActive = Boolean(mapReady && mapRef.current && lightingVisible);
+  const repaintIfVisible = useCallback(() => {
     const map = mapRef.current;
-    if (!map || !mapReady || !lightingVisible) return;
-    const repaint = () => {
-      if (document.visibilityState !== "hidden") map.triggerRepaint();
-    };
-    const timer = setInterval(repaint, SUN_REFRESH_MS);
-    document.addEventListener("visibilitychange", repaint);
+    if (map && document.visibilityState !== "hidden") map.triggerRepaint();
+  }, [mapRef]);
+
+  useInterval(repaintIfVisible, sunRefreshActive ? SUN_REFRESH_MS : null);
+
+  useEffect(() => {
+    if (!sunRefreshActive) return;
+    document.addEventListener("visibilitychange", repaintIfVisible);
     return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", repaint);
+      document.removeEventListener("visibilitychange", repaintIfVisible);
     };
-  }, [lightingVisible, mapReady, mapRef]);
+  }, [sunRefreshActive, repaintIfVisible]);
 
   // Credit what the layer actually drew, not what it was asked to draw.
   const credits = useMemo<Attribution[]>(() => {

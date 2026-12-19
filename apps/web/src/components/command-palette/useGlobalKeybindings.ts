@@ -17,6 +17,7 @@ import {
 } from "@openmapx/core";
 import { useEffect, useRef } from "react";
 import { clientLog } from "@/lib/clientLog";
+import { createManagedTimeout } from "@/lib/timers";
 import { SEARCH_INPUT_ID } from "./constants";
 
 const SEQUENCE_TIMEOUT_MS = 1200;
@@ -57,7 +58,6 @@ export function useGlobalKeybindings(opts: Options) {
   // Refs: avoid re-binding the listener every render; avoid storing in state.
   const commandsRef = useRef(commands);
   const buffer = useRef<KeyChord[]>([]);
-  const timer = useRef<number | null>(null);
   const isShortcutsOpenRef = useRef(isShortcutsDialogOpen);
 
   useEffect(() => {
@@ -71,12 +71,10 @@ export function useGlobalKeybindings(opts: Options) {
   useEffect(() => {
     if (isMobileLike()) return;
 
+    const timer = createManagedTimeout();
     const clearBuffer = () => {
       buffer.current = [];
-      if (timer.current !== null) {
-        window.clearTimeout(timer.current);
-        timer.current = null;
-      }
+      timer.cancel();
     };
 
     const handleEsc = () => {
@@ -188,8 +186,7 @@ export function useGlobalKeybindings(opts: Options) {
 
       if (result.kind === "partial") {
         buffer.current = result.buffered;
-        if (timer.current !== null) window.clearTimeout(timer.current);
-        timer.current = window.setTimeout(clearBuffer, SEQUENCE_TIMEOUT_MS);
+        timer.schedule(clearBuffer, SEQUENCE_TIMEOUT_MS);
         return;
       }
 

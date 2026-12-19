@@ -6,6 +6,7 @@ import { useEffect, useRef } from "react";
 import { useMap } from "@/integration-api/map/MapContext";
 import { useNavigationSceneStore } from "@/integration-api/map/navigationScene";
 import { useOverlayLayerVisible } from "@/integration-api/overlay/useOverlayStoreState";
+import { createManagedTimeout } from "@/lib/timers";
 
 /** How long a lowered pitch limit may wait for the camera to come down to it. */
 const RESTORE_TIMEOUT_MS = 3000;
@@ -47,12 +48,13 @@ export function Navigation3dController(): null {
     }
     const saved = savedRef.current;
     if (!saved || saved.map !== map) return;
+    const timer = createManagedTimeout();
     let done = false;
     const restore = () => {
       if (done) return;
       done = true;
       map.off("move", onMove);
-      clearTimeout(timer);
+      timer.cancel();
       map.setMaxPitch(saved.maxPitch);
       savedRef.current = null;
     };
@@ -62,8 +64,8 @@ export function Navigation3dController(): null {
     // Nothing brought the camera down (the user owns a free camera pitched
     // above the old limit): ease it down rather than letting the limit snap
     // it, and lower the limit once it arrives, or shortly after regardless.
-    let timer = setTimeout(() => {
-      timer = setTimeout(restore, EASE_DOWN_MS + RESTORE_GRACE_MS);
+    timer.schedule(() => {
+      timer.schedule(restore, EASE_DOWN_MS + RESTORE_GRACE_MS);
       map.easeTo({ pitch: saved.maxPitch, duration: EASE_DOWN_MS });
     }, RESTORE_TIMEOUT_MS);
     map.on("move", onMove);
@@ -71,7 +73,7 @@ export function Navigation3dController(): null {
     return () => {
       if (done) return;
       map.off("move", onMove);
-      clearTimeout(timer);
+      timer.cancel();
     };
   }, [active, mapReady, styleVersion, mapRef]);
 

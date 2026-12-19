@@ -21,6 +21,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AuthDialog } from "@/components/auth/AuthDialog";
 import { SavePlaceDialog } from "@/components/panels/saved/SavePlaceDialog";
+import { useManagedTimeout } from "@/hooks/useTimers";
 import { INTERACTIVE_LAYER_IDS } from "@/integration-api/map/interactiveLayers";
 import { useMap } from "@/integration-api/map/MapContext";
 import { getMapClickOwner } from "@/integration-api/map/mapClickOwnership";
@@ -113,16 +114,15 @@ export function MapStylePoiClickHandler() {
   const candidateRef = useRef<string | null>(null);
   const overCardRef = useRef(false);
   const cardShownRef = useRef(false);
-  const showTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lookupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showTimer = useManagedTimeout();
+  const hideTimer = useManagedTimeout();
+  const lookupTimer = useManagedTimeout();
 
   const clearTimers = useCallback(() => {
-    for (const timer of [showTimerRef, hideTimerRef, lookupTimerRef]) {
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = null;
-    }
-  }, []);
+    showTimer.cancel();
+    hideTimer.cancel();
+    lookupTimer.cancel();
+  }, [showTimer, hideTimer, lookupTimer]);
 
   const dismiss = useCallback(() => {
     clearTimers();
@@ -202,14 +202,11 @@ export function MapStylePoiClickHandler() {
       const point = map.project(target.coordinates);
       setHovered({ target, place: stylePoiPlace(target), point: { x: point.x, y: point.y } });
       setLookupReady(false);
-      if (lookupTimerRef.current) clearTimeout(lookupTimerRef.current);
-      lookupTimerRef.current = setTimeout(() => setLookupReady(true), LOOKUP_DELAY_MS);
+      lookupTimer.schedule(() => setLookupReady(true), LOOKUP_DELAY_MS);
     };
 
     const scheduleHide = () => {
-      if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
-      hideTimerRef.current = setTimeout(() => {
-        hideTimerRef.current = null;
+      hideTimer.schedule(() => {
         if (!overCardRef.current && candidateRef.current === null) dismiss();
       }, HIDE_GRACE_MS);
     };
@@ -235,25 +232,22 @@ export function MapStylePoiClickHandler() {
       const key = target?.featureId ?? null;
       if (key === candidateRef.current) return;
       candidateRef.current = key;
-      if (showTimerRef.current) clearTimeout(showTimerRef.current);
-      showTimerRef.current = null;
+      showTimer.cancel();
       if (!target) {
         scheduleHide();
         return;
       }
-      if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
-      hideTimerRef.current = null;
+      hideTimer.cancel();
       // While a card is up, moving to the next POI switches it at once.
       if (cardShownRef.current) show(target);
-      else showTimerRef.current = setTimeout(() => show(target), SHOW_DELAY_MS);
+      else showTimer.schedule(() => show(target), SHOW_DELAY_MS);
     };
 
     const onMouseOut = () => {
       if (ownsCursor) map.getCanvasContainer().style.cursor = "";
       ownsCursor = false;
       candidateRef.current = null;
-      if (showTimerRef.current) clearTimeout(showTimerRef.current);
-      showTimerRef.current = null;
+      showTimer.cancel();
       scheduleHide();
     };
 
@@ -274,9 +268,17 @@ export function MapStylePoiClickHandler() {
       map.off("click", dismiss);
       dismiss();
     };
-  }, [mapRef, mapReady, styleVersion, locale, finePointer, dismiss]);
-
-  useEffect(() => clearTimers, [clearTimers]);
+  }, [
+    mapRef,
+    mapReady,
+    styleVersion,
+    locale,
+    finePointer,
+    dismiss,
+    showTimer,
+    hideTimer,
+    lookupTimer,
+  ]);
 
   // Exactly the lookup the place panel makes for this POI (see useMergedPlace),
   // so its cache entry serves the panel when the hover turns into a click.
@@ -335,13 +337,11 @@ export function MapStylePoiClickHandler() {
         saved={Boolean(savedInListIds && savedInListIds.length > 0)}
         onPointerEnter={() => {
           overCardRef.current = true;
-          if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
-          hideTimerRef.current = null;
+          hideTimer.cancel();
         }}
         onPointerLeave={() => {
           overCardRef.current = false;
-          if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
-          hideTimerRef.current = setTimeout(() => {
+          hideTimer.schedule(() => {
             if (!overCardRef.current && candidateRef.current === null) dismiss();
           }, HIDE_GRACE_MS);
         }}
