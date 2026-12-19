@@ -36,7 +36,9 @@ async function fetchIdentity(
   }
 }
 
-export function createDataSourceResolver(provider: MobilityDataSourceProvider): PlaceResolver {
+export function createDataSourceResolver(
+  provider: MobilityDataSourceProvider,
+): PlaceResolver<Place> {
   const filters = provider.meta.osmFilters;
   if (!filters) return createAddressOnlyResolver(provider);
   return placeResolver(provider.id, async (value, lat, lng, needAddress) => {
@@ -47,14 +49,16 @@ export function createDataSourceResolver(provider: MobilityDataSourceProvider): 
 }
 
 /** Providers without OSM matching never send an Overpass query. */
-export function createAddressOnlyResolver(provider: MobilityDataSourceProvider): PlaceResolver {
+export function createAddressOnlyResolver(
+  provider: MobilityDataSourceProvider,
+): PlaceResolver<Place> {
   return placeResolver(provider.id);
 }
 
 function placeResolver(
   scheme: string,
   match?: (value: string, lat: number, lng: number, needAddress: boolean) => Promise<Place | null>,
-): PlaceResolver {
+): PlaceResolver<Place> {
   return async (value, ctx) => {
     // Resolver needs coordinates to run — the client always has them on
     // hand (the marker it clicked came with lat/lng in its feature props).

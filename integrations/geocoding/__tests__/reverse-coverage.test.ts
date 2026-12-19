@@ -318,8 +318,8 @@ it("keeps the hosted-only cache when an unlisted regional geocoder is loaded", a
 it("treats geors coverage as unknown even when the previous managed service covered the point", async () => {
   const { provider, local, hosted } = harness(nominatimAdapter);
   setNominatimServices({ geors: "enabled", nominatim: "http://nominatim.test" });
-  for (const point of [berlin, tokyo]) {
-    expect(await provider.reverseGeocode(...point)).toMatchObject({
+  for (const [lat, lng] of [berlin, tokyo]) {
+    expect(await provider.reverseGeocode(lat, lng)).toMatchObject({
       provider: "geocoding-maptiler",
     });
   }
