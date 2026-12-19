@@ -153,9 +153,16 @@ function walk(directory: string): string[] {
     return files;
   }
   for (const name of entries) {
+    if (name === "node_modules" || name === "__tests__" || name === "dist" || name === "Pods")
+      continue;
     const path = join(directory, name);
-    if (statSync(path).isDirectory()) {
-      if (name === "node_modules" || name === "__tests__" || name === "dist") continue;
+    let stats: ReturnType<typeof statSync>;
+    try {
+      stats = statSync(path);
+    } catch {
+      continue;
+    }
+    if (stats.isDirectory()) {
       files.push(...walk(path));
     } else if (name.endsWith(".ts") && !name.endsWith(".test.ts")) {
       files.push(path);
