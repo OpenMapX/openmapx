@@ -1571,7 +1571,8 @@
     "seaState-very-rough": "Sehr grobe See",
     "seaState-high": "Hohe See",
     "seaState-very-high": "Sehr hohe See",
-    "seaState-phenomenal": "Phänomenal"
+    "seaState-phenomenal": "Phänomenal",
+    "waveHeightSparkline": "Wellenhöhe — nächste {hours} Std."
   },
   "nautical": {
     "title": "Seekarten",
@@ -3160,7 +3161,9 @@
     "vehiclesFiltered": "{visible} von {total} Fahrzeugen",
     "loading": "Live-Fahrzeuge werden geladen…",
     "noVehicles": "Keine Live-Fahrzeuge im aktuellen Kartenausschnitt",
-    "lastUpdated": "Aktualisiert {time}"
+    "lastUpdated": "Aktualisiert {time}",
+    "codespace": "Codespace {id}",
+    "estimatedPosition": "Geschätzte Position"
   },
   "satelliteImagery": {
     "satelliteImagery": "Satellitenbilder",

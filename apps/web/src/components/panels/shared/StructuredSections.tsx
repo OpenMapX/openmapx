@@ -165,7 +165,7 @@ function FormattedValue({ value }: { value: string | number }) {
       <span style={{ display: "inline-flex", alignItems: "flex-start" }}>
         <span>{match[1]}</span>
         <span style={{ fontSize: "0.65em", marginTop: "0.15em" }}>{match[2]}</span>
-        <span>&nbsp;€</span>
+        <span>{"\u00a0€"}</span>
       </span>
     );
   }

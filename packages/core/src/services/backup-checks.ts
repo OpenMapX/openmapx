@@ -12,6 +12,7 @@ import { lstatSync, mkdirSync, readdirSync, renameSync, unlinkSync } from "node:
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import { BoundedRegularFileSizeError, readBoundedRegularFile } from "../bounded-regular-file";
+import { coreLog } from "../diagnostics/coreLog";
 import {
   BACKUP_PRUNE_MAX_PROBLEMS,
   BACKUP_RESTORE_TEST_MESSAGE_MAX_LENGTH,
@@ -258,7 +259,7 @@ function readFileRecord(infraDir: string, file: string, writing: boolean): Backu
     if (error instanceof BoundedRegularFileSizeError) {
       const message = `The backup check record holds ${error.size} bytes, more than the ${BACKUP_CHECKS_MAX_BYTES} it may; every backup's integrity is unknown until it is removed`;
       if (writing) throw Error(message);
-      if (warnedDirectory !== infraDir) console.warn(message);
+      if (warnedDirectory !== infraDir) coreLog.warn(message);
       warnedDirectory = infraDir;
     }
     return empty();

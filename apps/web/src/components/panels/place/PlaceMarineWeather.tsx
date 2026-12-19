@@ -54,7 +54,7 @@ export function PlaceMarineWeatherContent({ data }: { data: MarineWeatherRespons
 
       {hourly.length > 1 && (
         <Box sx={{ mt: 1.5 }}>
-          <WaveSparkline hourly={hourly} now={Date.now()} />
+          <WaveSparkline hourly={hourly} now={Date.now()} t={t} />
         </Box>
       )}
 
@@ -200,7 +200,15 @@ function Arrow({ direction, flip = false }: { direction: number; flip?: boolean 
   );
 }
 
-function WaveSparkline({ hourly, now }: { hourly: MarineHourlyPoint[]; now: number }) {
+function WaveSparkline({
+  hourly,
+  now,
+  t,
+}: {
+  hourly: MarineHourlyPoint[];
+  now: number;
+  t: ReturnType<typeof useTranslations>;
+}) {
   const points = hourly
     .map((p) => ({ t: new Date(p.time).getTime(), v: p.waveHeightM }))
     .filter((p): p is { t: number; v: number } => p.v !== undefined && Number.isFinite(p.v));
@@ -230,7 +238,7 @@ function WaveSparkline({ hourly, now }: { hourly: MarineHourlyPoint[]; now: numb
 
   return (
     <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`}>
-      <title>Wave height — next {Math.round((maxT - minT) / 3600_000)}h</title>
+      <title>{t("waveHeightSparkline", { hours: Math.round((maxT - minT) / 3600_000) })}</title>
       <path d={path} stroke="#0ea5e9" strokeWidth={1.5} fill="none" />
       <line
         x1={nowX}

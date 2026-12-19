@@ -1,5 +1,6 @@
 import { degreesToRadians, earthRadius, lineString, point, radiansToLength } from "@turf/helpers";
 import nearestPointOnLine from "@turf/nearest-point-on-line";
+import { coreLog } from "../diagnostics/coreLog";
 import type { LngLat } from "../types/geometry";
 import { indexAt } from "../utils/indexAt";
 import { numberAt } from "../utils/numberAt";
@@ -517,7 +518,7 @@ export function reportPreparedMismatch(what: string): void {
   if (typeof process !== "undefined" && process.env?.NODE_ENV === "test") {
     throw new Error(message);
   }
-  if (isDevelopmentLike()) console.warn(`[navigation] ${message}`);
+  if (isDevelopmentLike()) coreLog.warn(`[navigation] ${message}`);
 }
 
 /**

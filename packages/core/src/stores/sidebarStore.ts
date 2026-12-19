@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { coreLog } from "../diagnostics/coreLog";
 import { PANEL } from "../panels/ids";
 import { getPanel } from "../panels/registry";
 
@@ -26,7 +27,7 @@ export const useSidebarStore = create<SidebarState>((set, get) => ({
       try {
         getPanel(current)?.onDeactivate?.();
       } catch (e) {
-        console.error(`[sidebar] onDeactivate failed for panel "${current}":`, e);
+        coreLog.error(`[sidebar] onDeactivate failed for panel "${current}":`, e);
       }
     }
     set({
@@ -42,7 +43,7 @@ export const useSidebarStore = create<SidebarState>((set, get) => ({
       try {
         getPanel(current)?.onDeactivate?.();
       } catch (e) {
-        console.error(`[sidebar] onDeactivate failed for panel "${current}":`, e);
+        coreLog.error(`[sidebar] onDeactivate failed for panel "${current}":`, e);
       }
     }
     set({ activeSidebarId: null, activeDetailId: null, collapsed: false });
@@ -67,7 +68,7 @@ export const useSidebarStore = create<SidebarState>((set, get) => ({
       try {
         getPanel(current)?.onDeactivate?.();
       } catch (e) {
-        console.error(`[sidebar] onDeactivate failed for panel "${current}":`, e);
+        coreLog.error(`[sidebar] onDeactivate failed for panel "${current}":`, e);
       }
     }
     set({ activeSidebarId: null, activeDetailId: null, collapsed: false });

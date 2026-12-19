@@ -31,6 +31,7 @@ import { useDrawnDirectionsRoutes } from "@/integration-api/map/useDrawnDirectio
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
 import { markerMapContributors } from "@/integration-api/overlay/markerMapContribution";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
+import { clientLog } from "@/lib/clientLog";
 import { getMapObstructionInsets, subscribeMapObstructions } from "@/lib/mapObstructions";
 import { EV_CHARGING_SOURCE_ID, openChargerPlace } from "@/lib/openChargerPlace";
 import { positionBounds } from "@/lib/positionBounds";
@@ -335,7 +336,7 @@ export function RouteLayer() {
         })
         .catch((error: unknown) => {
           if (!cancelled)
-            console.error("[map] route pills could not load; retrying on map movement", error);
+            clientLog.error("[map] route pills could not load; retrying on map movement", error);
         })
         .finally(() => {
           loading = false;

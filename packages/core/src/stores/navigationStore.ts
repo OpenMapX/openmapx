@@ -1,5 +1,6 @@
 import type { TripItinerary } from "@openmapx/mobility-core/transit";
 import { create } from "zustand";
+import { coreLog } from "../diagnostics/coreLog";
 import type { TransitLegCapture } from "../navigation/mobileProtocol";
 import {
   createNavigationSessionSnapshot,
@@ -608,7 +609,7 @@ function refuseBrowserStart(authority: NavigationAuthority, action: string): boo
   if (authority !== "native") return false;
   const message = `${action} was called under native navigation authority; use the native command adapter`;
   if (process.env.NODE_ENV !== "production") throw new Error(message);
-  console.error(`[navigationStore] ${message}`);
+  coreLog.error(`[navigationStore] ${message}`);
   return true;
 }
 

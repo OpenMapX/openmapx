@@ -1,3 +1,4 @@
+import { coreLog } from "@openmapx/core";
 /**
  * Unified MOTIS adapter. All functions take a MotisInstance as first param,
  * replacing both the Transitous provider and the self-hosted MOTIS provider.
@@ -226,7 +227,7 @@ export async function getRoutesInBbox(
       try {
         return mapMotisRoute(data, routeIndex, activeEpoch);
       } catch (error) {
-        console.error("MOTIS bbox route mapping failed", { routeIndex, error });
+        coreLog.error("MOTIS bbox route mapping failed", { routeIndex, error });
         return null;
       }
     })
@@ -684,7 +685,7 @@ export async function getRoutesForStop(
     // Rethrow so callers can distinguish "no incident pattern" (empty array)
     // from a failed lookup — the orchestrator only applies its departures
     // fallback to failures, not to legitimate empty answers.
-    console.error("MOTIS routes-for-stop failed", error);
+    coreLog.error("MOTIS routes-for-stop failed", error);
     throw error;
   }
 }
@@ -703,7 +704,7 @@ async function fetchRouteDetails(
     }
     return data;
   } catch (error) {
-    console.error("MOTIS route-details failed", { routeIdx, error });
+    coreLog.error("MOTIS route-details failed", { routeIdx, error });
     return null;
   }
 }
@@ -719,7 +720,7 @@ export async function getRoute(
   if (!response) return null;
   const responseIndex = response.routes.findIndex((route) => route.routeIdx === decoded.i);
   if (responseIndex < 0) {
-    console.error("MOTIS route-details omitted requested pattern", { routeIdx: decoded.i });
+    coreLog.error("MOTIS route-details omitted requested pattern", { routeIdx: decoded.i });
     return null;
   }
   return mapMotisRoute(response, responseIndex, activeEpoch);

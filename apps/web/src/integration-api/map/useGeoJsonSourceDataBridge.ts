@@ -3,6 +3,7 @@
 import type { GeoJsonSourceDataRequest } from "@openmapx/web-sdk";
 import { useCallback, useEffect, useRef } from "react";
 import type { MapContextValue } from "@/integration-api/map/MapContext";
+import { clientLog } from "@/lib/clientLog";
 import {
   createGeoJsonSourceDataBridge,
   type GeoJsonSourceDataApplyResult,
@@ -54,7 +55,7 @@ export function useGeoJsonSourceDataBridge(
     const signature = incompatibleSignature(result);
     if (!signature || reportedIncompatibilitiesRef.current.has(signature)) return;
     reportedIncompatibilitiesRef.current.add(signature);
-    console.error(
+    clientLog.error(
       `GeoJSON data bridge cannot update incompatible MapLibre source(s): ${signature}`,
     );
   }, []);

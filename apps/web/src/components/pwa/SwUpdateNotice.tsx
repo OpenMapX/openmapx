@@ -8,6 +8,7 @@ import type { Serwist } from "@serwist/window";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
+import { clientLog } from "@/lib/clientLog";
 import { useMobileRuntimeContext } from "@/lib/mobile/MobileRuntimeProvider";
 import {
   hasActivePackageDownload,
@@ -101,7 +102,7 @@ export function SwUpdateNotice() {
       });
 
       swRef.current = sw;
-      sw.register().catch((err) => console.warn("SW registration failed:", err));
+      sw.register().catch((err) => clientLog.warn("SW registration failed:", err));
     });
 
     return () => {

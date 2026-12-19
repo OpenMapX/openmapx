@@ -3,6 +3,7 @@ import type {
   CustomRenderMethodInput,
   Map as MapLibreMap,
 } from "maplibre-gl";
+import { clientLog } from "@/lib/clientLog";
 import { galacticRotation } from "./celestialFrame";
 import {
   cameraPosition,
@@ -161,7 +162,7 @@ export class GlobeSkyLayer implements CustomLayerInterface {
       this.disposeGl();
       // The sky is decorative. A shader/allocation failure must leave the map
       // usable with its plain background, including on weaker devices.
-      console.warn("Unable to render the globe sky", error);
+      clientLog.warn("Unable to render the globe sky", error);
       this.events.onUnavailable?.();
     } finally {
       gl.bindVertexArray(null);

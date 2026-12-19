@@ -1,3 +1,4 @@
+import { coreLog } from "../diagnostics/coreLog";
 import { FetchJsonHttpError } from "./fetch-json-error";
 import { parseRetryAfterMs } from "./retry-after";
 import { USER_AGENT } from "./userAgent";
@@ -163,7 +164,7 @@ export function configuredJsonMaxBytes(): number {
   if (!Number.isFinite(parsed) || parsed <= 0) return DEFAULT_FETCH_JSON_MAX_BYTES;
   if (parsed > DEFAULT_FETCH_JSON_MAX_BYTES && !warnedRaisedCeiling) {
     warnedRaisedCeiling = true;
-    console.warn(
+    coreLog.warn(
       `[fetchJson] OPENMAPX_FETCH_JSON_MAX_BYTES=${raw} raises the default JSON response ceiling above ${DEFAULT_FETCH_JSON_MAX_BYTES} bytes for every caller without an explicit maxBytes`,
     );
   }

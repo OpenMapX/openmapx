@@ -1,4 +1,5 @@
 "use client";
+import { clientLog } from "@/lib/clientLog";
 
 const reported = new Set<string>();
 const reportedErrors = new Map<string, string>();
@@ -21,7 +22,7 @@ export function reportMissingLayers(entries: Array<{ key: string; missing: strin
       stillMissing.add(token);
       if (reported.has(token)) continue;
       reported.add(token);
-      console.error(
+      clientLog.error(
         `[map] "${id}" should be on the map and is not. A style change destroys every source and layer the app added; whatever owns this one did not put it back.`,
       );
     }
@@ -41,7 +42,7 @@ export function reportGroupError(key: string, error: unknown): void {
   const message = error instanceof Error ? error.message : String(error);
   if (reportedErrors.get(key) === message) return;
   reportedErrors.set(key, message);
-  console.error(
+  clientLog.error(
     `[map] a layer group could not be applied, so it is drawing nothing: ${message}`,
     error,
   );

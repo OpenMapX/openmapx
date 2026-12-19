@@ -14,6 +14,7 @@ import { useCommandPaletteStore, useSearchStore } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
+import { clientLog } from "@/lib/clientLog";
 import { CommandPaletteFooter } from "./CommandPaletteFooter";
 import { CommandPaletteInput } from "./CommandPaletteInput";
 import { buildDefaultCommandRows, CommandPaletteList } from "./CommandPaletteList";
@@ -138,7 +139,7 @@ export function CommandPalette({ commands }: Props) {
         const result = cmd.run();
         if (!keepOpen && result !== false) close();
       } catch (e) {
-        console.error(`[command-palette] '${cmd.id}' failed:`, e);
+        clientLog.error(`[command-palette] '${cmd.id}' failed:`, e);
       }
     },
     [close],

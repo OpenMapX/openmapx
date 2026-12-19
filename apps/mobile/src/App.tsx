@@ -31,6 +31,7 @@ import {
 } from "./instances/instances";
 import { ServerPicker } from "./instances/ServerPicker";
 import { clearWebsiteData } from "./instances/websiteData";
+import { mobileLog } from "./lib/mobileLog";
 import { useAppVisibility } from "./lifecycle/useAppLifecycle";
 import { buildWebVisibilityScript } from "./lifecycle/webVisibility";
 import type { DeepLinkIntent } from "./links/deepLinkIntent";
@@ -284,7 +285,7 @@ function ProductShell({
           !missingDocumentTagReported.current
         ) {
           missingDocumentTagReported.current = true;
-          console.error(
+          mobileLog.error(
             "OpenMapX document-start tag missing; rebuild the Android development app.",
           );
         }

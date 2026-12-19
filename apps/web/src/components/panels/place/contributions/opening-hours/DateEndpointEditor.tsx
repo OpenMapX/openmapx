@@ -134,9 +134,9 @@ export function DateEndpointEditor({
             </Select>
           </FormControl>
           <FormControl size="small" sx={{ minWidth: 85 }}>
-            <InputLabel>Nth</InputLabel>
+            <InputLabel>{t("ohWeekdayNth")}</InputLabel>
             <Select
-              label="Nth"
+              label={t("ohWeekdayNth")}
               value={endpoint.nth}
               disabled={disabled}
               onChange={(e) =>

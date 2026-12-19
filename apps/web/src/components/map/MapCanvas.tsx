@@ -28,6 +28,7 @@ import { attributedRasterRequestTransform } from "@/integration-api/overlay/rast
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
 import { createBasemapFallback } from "@/lib/basemapFallback";
+import { clientLog } from "@/lib/clientLog";
 import { loadMaptilerStyle, loadOpenMapXStyle, type MapStyleVariant } from "@/lib/map";
 import { initializeMapClickModes } from "@/lib/mapClickModes";
 import { loadMapLibreRuntime, type MapLibreRuntime } from "@/lib/maplibreRuntime";
@@ -232,7 +233,7 @@ export function MapCanvas({
           })
           .catch((err) => {
             if (!isActive() || request !== styleRequestRef.current) return;
-            console.warn(`Unable to switch map style for ${reason}`, err);
+            clientLog.warn(`Unable to switch map style for ${reason}`, err);
           });
       };
 
@@ -310,7 +311,7 @@ export function MapCanvas({
           "sourceId" in event ||
           "tile" in event
         ) {
-          console.error(event.error);
+          clientLog.error(event.error);
           return;
         }
         attemptFailed = true;
@@ -322,7 +323,7 @@ export function MapCanvas({
           if (!isActive()) return;
           dispose();
           containerRef.current?.replaceChildren();
-          console.error("Failed to initialize map", event.error);
+          clientLog.error("Failed to initialize map", event.error);
           setStatus("error");
           onSurfaceError?.("style-load-failed");
         });
@@ -353,7 +354,7 @@ export function MapCanvas({
       dispose();
       // A constructor may append DOM before throwing without returning an instance.
       containerRef.current?.replaceChildren();
-      console.error("Failed to initialize map", err);
+      clientLog.error("Failed to initialize map", err);
       setStatus("error");
       onSurfaceError?.("style-load-failed");
       return undefined;
@@ -474,7 +475,7 @@ export function MapCanvas({
       })
       .catch((err) => {
         if (request !== styleRequestRef.current) return;
-        console.error("Failed to swap map style", err);
+        clientLog.error("Failed to swap map style", err);
       });
   }, [env, fallback, mapStyle, variant, mapRef, mapReady]);
 

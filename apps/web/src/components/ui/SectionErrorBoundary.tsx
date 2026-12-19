@@ -5,6 +5,7 @@ import Typography from "@mui/material/Typography";
 import { catchError, type ErrorInfo } from "next/error";
 import { useTranslations } from "next-intl";
 import { useEffect } from "react";
+import { clientLog } from "@/lib/clientLog";
 
 // `reset` re-renders the section on the client. `retry` would also refresh
 // the route from the server, which a client-rendered section never needs.
@@ -15,7 +16,7 @@ function SectionErrorFallback(_props: object, { error, reset }: ErrorInfo) {
 function SectionErrorNotice({ error, retry }: { error: unknown; retry: () => void }) {
   const t = useTranslations("appError");
   useEffect(() => {
-    console.error("[section] render failed", error);
+    clientLog.error("[section] render failed", error);
   }, [error]);
   return (
     <Typography variant="body2" sx={{ color: "text.secondary", py: 1 }} role="status">

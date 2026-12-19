@@ -1,3 +1,4 @@
+import { coreLog } from "../diagnostics/coreLog";
 import type { LoadedIntegrationMeta } from "../types/integrationMeta";
 import {
   createPlaceholderOverlayStore,
@@ -143,7 +144,7 @@ export function initOverlayRegistry(integrations: LoadedIntegrationMeta[]): void
   for (const conflict of conflicts) {
     const message = `[overlay] ${conflict.overlayId} is already owned by ${conflict.owner}; ${conflict.ignored} is ignored`;
     logged.add(message);
-    if (!loggedConflicts.has(message)) console.error(message);
+    if (!loggedConflicts.has(message)) coreLog.error(message);
   }
   loggedConflicts = logged;
 

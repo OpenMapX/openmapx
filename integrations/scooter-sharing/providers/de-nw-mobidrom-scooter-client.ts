@@ -1,3 +1,4 @@
+import { coreLog } from "@openmapx/core";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import { withContributors } from "@openmapx/mobility-core/contributors";
 /**
@@ -107,7 +108,7 @@ async function getAccessToken(state: ClientState, http: HttpClient): Promise<str
         },
       });
       if (response.status < 200 || response.status >= 300) {
-        console.warn(`[de-nw-mobidrom-scooter] token request failed: HTTP ${response.status}`);
+        coreLog.warn(`[de-nw-mobidrom-scooter] token request failed: HTTP ${response.status}`);
         return null;
       }
       const json = JSON.parse(response.body) as TokenResponse;
@@ -118,7 +119,7 @@ async function getAccessToken(state: ClientState, http: HttpClient): Promise<str
       };
       return json.access_token;
     } catch (err) {
-      console.warn("[de-nw-mobidrom-scooter] token request error:", err);
+      coreLog.warn("[de-nw-mobidrom-scooter] token request error:", err);
       return null;
     } finally {
       state.inflightToken = null;
@@ -158,7 +159,7 @@ async function fetchManifest(token: string, http: HttpClient): Promise<ManifestE
     });
     return json.data?.datasets ?? [];
   } catch (err) {
-    console.warn("[de-nw-mobidrom-scooter] manifest fetch error:", err);
+    coreLog.warn("[de-nw-mobidrom-scooter] manifest fetch error:", err);
     return [];
   }
 }

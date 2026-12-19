@@ -4,6 +4,7 @@ import { useNavigationStore, useSidebarStore } from "@openmapx/core";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import type { PanelControls } from "@openmapx/web-sdk";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
+import { clientLog } from "@/lib/clientLog";
 import { useIntegrationSlot } from "./slotContext";
 import { hasSlotFailed, slotKey } from "./slotFailures";
 
@@ -93,7 +94,7 @@ export function usePanel(): PanelControls {
       if (!declared) {
         if (!undeclaredOpens.has(integrationId)) {
           undeclaredOpens.add(integrationId);
-          console.warn(`[integration] ${integrationId} declares no panel, so none is opened`);
+          clientLog.warn(`[integration] ${integrationId} declares no panel, so none is opened`);
         }
         return;
       }
@@ -101,14 +102,14 @@ export function usePanel(): PanelControls {
       if (hasSlotFailed(key)) {
         if (!refusedOpens.has(key)) {
           refusedOpens.add(key);
-          console.warn(`[integration] ${integrationId} panel failed earlier and stays closed`);
+          clientLog.warn(`[integration] ${integrationId} panel failed earlier and stays closed`);
         }
         return;
       }
       if (useNavigationStore.getState().status !== "idle") {
         if (!navigatingOpens.has(integrationId)) {
           navigatingOpens.add(integrationId);
-          console.warn(`[integration] ${integrationId} panel does not open while navigating`);
+          clientLog.warn(`[integration] ${integrationId} panel does not open while navigating`);
         }
         return;
       }

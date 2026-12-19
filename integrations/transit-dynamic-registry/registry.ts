@@ -1,4 +1,5 @@
 import type { BBox } from "@openmapx/core";
+import { coreLog } from "@openmapx/core";
 import { coverageOverlaps } from "@openmapx/integration-framework";
 import { TRANSPORT_APIS_COMMIT } from "./pin";
 import type { ProtocolType, RegistryEntry } from "./registry-types";
@@ -52,7 +53,7 @@ export class RegistryManager {
     const all = await fetchEntries();
     this.index(all);
     this._initialized = true;
-    console.log(
+    coreLog.info(
       `[transit-registry] Loaded ${this.entries.length} dynamic providers (${all.length} total, ${all.length - this.entries.length} suppressed/unsupported, transport-apis @ ${TRANSPORT_APIS_COMMIT.slice(0, 12)})`,
     );
   }
@@ -72,7 +73,7 @@ export class RegistryManager {
     for (const entry of usable) {
       const existing = seen.get(entry.prefix);
       if (existing) {
-        console.warn(
+        coreLog.warn(
           `[transit-registry] Prefix collision: "${entry.prefix}" used by ${existing} and ${entry.id}, keeping first`,
         );
         continue;
@@ -98,9 +99,9 @@ export class RegistryManager {
           try {
             const all = await this.fetchEntries();
             this.index(all);
-            console.log(`[transit-registry] Refreshed: ${this.entries.length} dynamic providers`);
+            coreLog.info(`[transit-registry] Refreshed: ${this.entries.length} dynamic providers`);
           } catch (err) {
-            console.warn("[transit-registry] Refresh failed:", err);
+            coreLog.warn("[transit-registry] Refresh failed:", err);
           }
         },
         24 * 60 * 60 * 1000,

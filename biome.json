@@ -96,7 +96,21 @@
       }
     },
     {
-      "includes": ["apps/api/src/**", "!**/*.test.ts", "!**/__tests__/**"],
+      "includes": [
+        "apps/api/src/**",
+        "apps/web/src/**",
+        "apps/mobile/src/**",
+        "integrations/**",
+        "packages/core/src/**",
+        "!apps/web/src/lib/clientLog.ts",
+        "!apps/mobile/src/lib/mobileLog.ts",
+        "!packages/core/src/diagnostics/coreLog.ts",
+        "!**/*.test.ts",
+        "!**/*.test.tsx",
+        "!**/__tests__/**",
+        "!**/test/**",
+        "!**/scripts/**"
+      ],
       "linter": {
         "rules": {
           "suspicious": {
@@ -122,7 +136,7 @@
     {
       "includes": [
         "apps/web/src/**",
-        "integrations/**",
+        "!apps/web/src/lib/**",
         "!apps/web/src/components/ui/Dialog.tsx",
         "!apps/web/src/components/ui/Menu.tsx",
         "!apps/web/src/components/ui/Popover.tsx",
@@ -164,6 +178,112 @@
       }
     },
     {
+      "includes": ["apps/web/src/lib/**", "!**/*.test.ts", "!**/*.test.tsx", "!**/__tests__/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@mui/material/Dialog": "Use @/components/ui/Dialog, which the Back gesture closes.",
+                  "@mui/material/Menu": "Use @/components/ui/Menu, which the Back gesture closes.",
+                  "@mui/material/Popover": "Use @/components/ui/Popover, which the Back gesture closes.",
+                  "@mui/material": {
+                    "importNames": ["Dialog", "Menu", "Popover"],
+                    "message": "Use the Back-aware wrappers in @/components/ui (Dialog, Menu, Popover)."
+                  },
+                  "@openmapx/i18n": "This barrel bundles every message catalogue. In client code import @openmapx/i18n/locale (locales, resolveLocale) or @openmapx/i18n/navigationCuesCompact (spoken cues); server-only code may suppress this with a reason."
+                },
+                "patterns": [
+                  {
+                    "group": [
+                      "@openmapx/i18n/index",
+                      "@openmapx/i18n/config",
+                      "@openmapx/i18n/translator",
+                      "@openmapx/i18n/navigationCues",
+                      "@openmapx/i18n/locales/*"
+                    ],
+                    "message": "This module bundles every message catalogue. In client code import @openmapx/i18n/locale or @openmapx/i18n/navigationCuesCompact; server-only code may suppress this with a reason."
+                  },
+                  {
+                    "group": ["@/components/**", "@/app/**"],
+                    "message": "apps/web/src/lib/** is a lower layer and must not import UI components or app routes. Move shared helpers into lib/ or move the UI component into components/."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["integrations/**", "!**/*.test.ts", "!**/*.test.tsx", "!**/__tests__/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@mui/material/Dialog": "Use @/integration-api/components/Dialog, which the Back gesture closes.",
+                  "@mui/material/Menu": "Use @/integration-api/components/Menu or a Back-aware wrapper.",
+                  "@mui/material/Popover": "Use a Back-aware Popover wrapper.",
+                  "@mui/material": {
+                    "importNames": ["Dialog", "Menu", "Popover"],
+                    "message": "Use the Back-aware wrappers from @/integration-api/components instead of raw MUI Dialog/Menu/Popover."
+                  },
+                  "@openmapx/i18n": "This barrel bundles every message catalogue. In client code import @openmapx/i18n/locale (locales, resolveLocale) or @openmapx/i18n/navigationCuesCompact (spoken cues); server-only code may suppress this with a reason."
+                },
+                "patterns": [
+                  {
+                    "group": [
+                      "@openmapx/i18n/index",
+                      "@openmapx/i18n/config",
+                      "@openmapx/i18n/translator",
+                      "@openmapx/i18n/navigationCues",
+                      "@openmapx/i18n/locales/*"
+                    ],
+                    "message": "This module bundles every message catalogue. In client code import @openmapx/i18n/locale or @openmapx/i18n/navigationCuesCompact; server-only code may suppress this with a reason."
+                  },
+                  {
+                    "group": ["@/**", "!@/integration-api/**"],
+                    "message": "Built-in integrations may import web-host modules only through the focused @/integration-api/<group>/<module> surface."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["apps/mobile/src/**", "!**/*.test.ts", "!**/*.test.tsx", "!**/__tests__/**"],
+      "linter": {
+        "domains": {
+          "react": "recommended"
+        },
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@openmapx/web-sdk": "Mobile shell code must not import browser-only web SDK APIs."
+                },
+                "patterns": [
+                  {
+                    "group": ["next/**", "@mui/**"],
+                    "message": "Mobile shell code must not import Next.js or MUI web UI modules."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": ["integrations/**"],
       "linter": {
         "domains": {
@@ -180,8 +300,13 @@
     },
     {
       "includes": [
-        "apps/web/src/components/admin/**",
+        "apps/web/src/components/**",
         "apps/web/src/app/admin/**",
+        "integrations/**/*.tsx",
+        "apps/mobile/src/**/*.tsx",
+        "!apps/web/src/components/navigation/NavPerfControl.tsx",
+        "!apps/web/src/components/navigation/NavSimControl.tsx",
+        "!apps/mobile/src/shell/FeasibilityOverlay.tsx",
         "!**/*.test.ts",
         "!**/*.test.tsx",
         "!**/__tests__/**",
@@ -209,13 +334,35 @@
                   "v",
                   "+",
                   "×",
-                  "→"
+                  "→",
+                  "↑",
+                  "↓",
+                  "*",
+                  "|",
+                  "★",
+                  "€",
+                  "°C",
+                  "km/h",
+                  "hPa",
+                  "OpenMapX",
+                  "Mangrove Reviews"
                 ]
               }
             }
           }
         }
-      },
+      }
+    },
+    {
+      "includes": [
+        "apps/web/src/components/admin/**",
+        "apps/web/src/app/admin/**",
+        "!**/*.test.ts",
+        "!**/*.test.tsx",
+        "!**/__tests__/**",
+        "!**/*.test-support.ts",
+        "!**/*.test-support.tsx"
+      ],
       "plugins": [
         "./scripts/biome-plugins/noLiteralCopy.grit",
         "./scripts/biome-plugins/noRawCodeCopy.grit"

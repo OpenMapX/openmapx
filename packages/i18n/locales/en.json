@@ -1571,7 +1571,8 @@
     "seaState-very-rough": "Very rough",
     "seaState-high": "High",
     "seaState-very-high": "Very high",
-    "seaState-phenomenal": "Phenomenal"
+    "seaState-phenomenal": "Phenomenal",
+    "waveHeightSparkline": "Wave height — next {hours}h"
   },
   "nautical": {
     "title": "Nautical",
@@ -3160,7 +3161,9 @@
     "vehiclesFiltered": "{visible} of {total} vehicles",
     "loading": "Loading live vehicles…",
     "noVehicles": "No live vehicles in view",
-    "lastUpdated": "Updated {time}"
+    "lastUpdated": "Updated {time}",
+    "codespace": "Codespace {id}",
+    "estimatedPosition": "Estimated position"
   },
   "satelliteImagery": {
     "satelliteImagery": "Satellite Imagery",

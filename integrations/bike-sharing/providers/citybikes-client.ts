@@ -1,3 +1,4 @@
+import { coreLog } from "@openmapx/core";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import { snapshotContributors } from "@openmapx/mobility-core/contributors";
 /**
@@ -115,7 +116,7 @@ async function getNetworkIndex(cache: CacheClient): Promise<CityBikesNetwork[]> 
         return usable;
       });
       if (skipped.length > 0) {
-        console.warn(
+        coreLog.warn(
           `[citybikes] skipped ${skipped.length} network(s) with an unusable detail link: ${skipped.slice(0, 20).join(", ")}`,
         );
       }
@@ -155,7 +156,7 @@ export async function fetchNetworkStations(
   // still hold entries that were never validated.
   const detailUrl = cityBikesNetworkUrl(network.href);
   if (!detailUrl) {
-    console.warn(`[citybikes] skipped network ${String(network.id)}: unusable detail link`);
+    coreLog.warn(`[citybikes] skipped network ${String(network.id)}: unusable detail link`);
     return [];
   }
   const cacheKey = `shared-mobility:citybikes:contributors-v1:${network.id}`;

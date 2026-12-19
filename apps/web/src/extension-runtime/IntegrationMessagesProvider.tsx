@@ -19,6 +19,7 @@ import {
   useRef,
 } from "react";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
+import { clientLog } from "@/lib/clientLog";
 import { INTEGRATION_METADATA_REFRESH_MS } from "@/lib/integrationRuntimeQuery";
 import { integrationFilesBase } from "./integrationFiles";
 
@@ -82,14 +83,14 @@ async function loadMessages(
   const describe = (reason: string) =>
     `[integration] ${request.id} messages/${request.locale}.json was not loaded: ${reason}`;
   const drop = (reason: string, error?: unknown): MessageFile => {
-    console.error(describe(reason), ...(error === undefined ? [] : [error]));
+    clientLog.error(describe(reason), ...(error === undefined ? [] : [error]));
     return { messages: null, retryable: false };
   };
   const retryLater = (reason: string, error?: unknown): MessageFile => {
     const logKey = `${request.id}@${request.digest}`;
     if (!loggedRetryableFailures.has(logKey)) {
       loggedRetryableFailures.add(logKey);
-      console.error(describe(`${reason}; retrying`), ...(error === undefined ? [] : [error]));
+      clientLog.error(describe(`${reason}; retrying`), ...(error === undefined ? [] : [error]));
     }
     return { messages: null, retryable: true };
   };

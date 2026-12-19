@@ -16,6 +16,7 @@ import {
   useSidebarStore,
 } from "@openmapx/core";
 import { useEffect, useRef } from "react";
+import { clientLog } from "@/lib/clientLog";
 import { SEARCH_INPUT_ID } from "./constants";
 
 const SEQUENCE_TIMEOUT_MS = 1200;
@@ -178,7 +179,7 @@ export function useGlobalKeybindings(opts: Options) {
           try {
             cmd.run();
           } catch (e) {
-            console.error(`[command-palette] '${cmd.id}' failed:`, e);
+            clientLog.error(`[command-palette] '${cmd.id}' failed:`, e);
           }
         }
         clearBuffer();

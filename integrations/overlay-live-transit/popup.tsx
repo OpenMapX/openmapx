@@ -5,6 +5,7 @@ import {
   snapshotContributors,
 } from "@openmapx/mobility-core/contributors";
 import type { LiveTransitVehicle } from "@openmapx/mobility-core/transit";
+import { useTranslations } from "next-intl";
 import { AttributionStrip } from "@/integration-api/components/AttributionStrip";
 import type { LiveTransitSnapshot } from "./types";
 
@@ -23,6 +24,7 @@ const severityColor = {
 
 /** A mounted popup owns only the vehicle fields and two alert summaries it displays. */
 export function LiveTransitPopup({ vehicle }: { vehicle: ParsedVehicle }) {
+  const t = useTranslations("liveTransit");
   const alerts = vehicle.alerts.slice(0, 2);
   const attributions = snapshotContributors(
     contributorsForRecordFields(vehicle, [
@@ -61,18 +63,24 @@ export function LiveTransitPopup({ vehicle }: { vehicle: ParsedVehicle }) {
         <div style={{ fontSize: 12, color: "#4b5563" }}>{vehicle.secondaryLabel}</div>
       )}
       {vehicle.codespaceId && (
-        <div style={{ fontSize: 12, color: "#4b5563" }}>Codespace {vehicle.codespaceId}</div>
+        <div style={{ fontSize: 12, color: "#4b5563" }}>
+          {t("codespace", { id: vehicle.codespaceId })}
+        </div>
       )}
       {vehicle.speedKmh != null && vehicle.speedKmh > 0 && (
         <div style={{ fontSize: 12, color: "#4b5563" }}>{vehicle.speedKmh} km/h</div>
       )}
       <div style={{ fontSize: 11, color: "#6b7280" }}>
-        Updated{" "}
-        {new Date(vehicle.updatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+        {t("lastUpdated", {
+          time: new Date(vehicle.updatedAt).toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
+        })}
       </div>
       {vehicle.positionKind === "interpolated" && (
         <div style={{ fontSize: 11, color: "#9ca3af", fontStyle: "italic" }}>
-          Estimated position
+          {t("estimatedPosition")}
         </div>
       )}
       {alerts.length > 0 && (

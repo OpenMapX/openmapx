@@ -1,4 +1,5 @@
 import type { CustomLayerInterface, Map as MapLibreMap } from "maplibre-gl";
+import { clientLog } from "@/lib/clientLog";
 import { createProgram } from "./skyProgram";
 
 // At the normal 60° pitch limit the sky lies outside the viewport. MapLibre
@@ -54,7 +55,7 @@ export class MercatorHorizon implements CustomLayerInterface {
         opacity: gl.getUniformLocation(program, "u_opacity"),
       };
     } catch (error) {
-      console.warn("Unable to render the Mercator horizon", error);
+      clientLog.warn("Unable to render the Mercator horizon", error);
     }
   }
 
