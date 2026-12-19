@@ -28,7 +28,7 @@
       "nominatimUrl": {
         "type": "string",
         "title": "Nominatim lookup URL",
-        "description": "Base URL used by the orchestrator's OSM-ref place resolver (independent of the provider chain). Defaults to the public OSM instance.",
+        "description": "Used for place details when neither geors nor Nominatim runs locally. Leave blank for the operator URL or the public OSM instance.",
         "format": "url"
       }
     }
@@ -42,6 +42,10 @@
       "optional": true
     },
     {
+      "service": "geors",
+      "optional": true
+    },
+    {
       "service": "nominatim",
       "optional": true
     },
@@ -51,6 +55,63 @@
     }
   ],
   "dataSources": [
+    {
+      "sourceId": "geors",
+      "name": "geors and regol (OpenStreetMap)",
+      "url": "https://github.com/Fanna1119/geors",
+      "attribution": "© <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap contributors</a>",
+      "commercialUse": "yes",
+      "providerCountry": "XX",
+      "providerPrivacyUrl": "https://github.com/Fanna1119/geors",
+      "endUserExposure": "server-only",
+      "personalData": false,
+      "cookies": false,
+      "dpaAvailable": false,
+      "licensing": {
+        "version": 1,
+        "bindings": [
+          {
+            "scope": "data",
+            "subject": "OpenStreetMap data",
+            "license": {
+              "kind": "spdx",
+              "expression": "ODbL-1.0",
+              "url": "https://opendatacommons.org/licenses/odbl/1-0/"
+            }
+          },
+          {
+            "scope": "software",
+            "subject": "geors",
+            "license": {
+              "kind": "spdx",
+              "expression": "MIT"
+            }
+          },
+          {
+            "scope": "software",
+            "subject": "regol",
+            "license": {
+              "kind": "spdx",
+              "expression": "Apache-2.0"
+            }
+          }
+        ],
+        "declarations": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://www.openstreetmap.org/copyright"
+          },
+          {
+            "text": "geors (MIT)",
+            "url": "https://github.com/Fanna1119/geors"
+          },
+          {
+            "text": "regol (Apache-2.0)",
+            "url": "https://github.com/OpenMapX/regol"
+          }
+        ]
+      }
+    },
     {
       "sourceId": "overpass",
       "name": "OpenStreetMap (Overpass)",

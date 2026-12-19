@@ -104,3 +104,21 @@ it("warns when regol still serves its last index after a failed rebuild", async 
       "Serving osm-20261210T132000Z.gol, data 2026-12-10T12:00:00Z (the PBF's mtime). Build failed.",
   });
 });
+
+it.each([
+  ["false", "ok"],
+  ["true", "warn"],
+  ["null", "fail"],
+])("checks geors generation freshness %s", async (stale, status) => {
+  vi.mocked(dockerRun).mockResolvedValueOnce({
+    exitCode: 0,
+    stdout: JSON.stringify({ gol: "osm-20261210T132000Z.gol", stale: JSON.parse(stale) }),
+    stderr: "",
+  });
+  const result = await probeRunningServices(
+    [{ Service: "geors", State: "running" }],
+    "openmapx_openmapx",
+    async () => {},
+  );
+  expect(result.get("geors")?.status).toBe(status);
+});

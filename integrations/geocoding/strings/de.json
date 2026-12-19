@@ -1,7 +1,12 @@
 {
   "name": "Geocodierung",
-  "description": "Vorwarts-/Ruckwarts-Geocodierung und Autovervollstandigung",
+  "description": "Vorwärts- und Rückwärtsgeokodierung und Autovervollständigung",
   "dataSources": {
+    "geors": {
+      "purpose": "Bei aktiviertem geors werden Ortsdetails und passende OpenStreetMap-Objekte in der Nähe lokal ermittelt.",
+      "dataSent": "Koordinaten, Ortsnamen, Suchgebiet, OpenStreetMap-Kennungen, Tag-Filter und Sprache",
+      "dataReceived": "Namen, Adressen, Tags, Grenzen, Stadt und Land"
+    },
     "overpass": {
       "purpose": "Abgleich einer Station oder eines Ortes aus einer anderen Datenquelle mit dem passenden OpenStreetMap-Element und Auflisten der Stadtteile einer Stadt in den Ortsdetails. Wird verwendet, wenn der Betreiber die öffentliche Overpass-API erlaubt (Standardeinstellung) und keine selbst gehostete OSM-Abfrage-Engine aktiviert ist, das ganze abgefragte Gebiet abdeckt oder antworten kann.",
       "dataSent": "Overpass-QL-Abfragen mit OSM-Tag-Filtern und einem Begrenzungsrahmen von etwa 440 m um den Ort oder dem Begrenzungsrahmen der in den Ortsdetails gezeigten Stadt. Vom OpenMapX-Server ohne Nutzerkennung gesendet.",

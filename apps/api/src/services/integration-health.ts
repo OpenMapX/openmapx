@@ -13,6 +13,7 @@ import {
 } from "@openmapx/core/utils/platform-endpoints";
 import {
   describeThrown,
+  GEORS_URL,
   type LoadedIntegration,
   resolveIntegrationPlatformEndpoint,
   toIntegrationMeta,
@@ -647,7 +648,7 @@ async function executeSingleHealthCheck(
           ...interpolatedHeaders,
         },
         timeoutMs: TIMEOUT,
-        ...(overpassProbe ? { maxRedirects: 0 } : {}),
+        ...(overpassProbe || endpoint?.origin === GEORS_URL ? { maxRedirects: 0 } : {}),
         allowedRedirectOrigin:
           Object.keys(interpolatedHeaders).length > 0 ? new URL(checkUrl).origin : undefined,
         allowPrivateHosts: hostExempt && !engineOrigin ? [new URL(checkUrl).hostname] : [],

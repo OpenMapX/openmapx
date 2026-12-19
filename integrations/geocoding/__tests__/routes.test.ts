@@ -1,4 +1,5 @@
 import type { AutocompleteResult, HostIntegrationContext } from "@openmapx/integration-framework";
+import { setNominatimServices } from "@openmapx/integration-framework";
 import {
   createMockIntegrationContext,
   routeRequest,
@@ -19,7 +20,7 @@ function reply() {
 
 const CAFE: AutocompleteResult = { id: "cafe", label: "Café", type: "poi" };
 
-function harness() {
+function harness(id = "geocoding-maptiler") {
   const autocomplete = vi.fn<GeocodingProvider["autocomplete"]>(async () => [{ ...CAFE }]);
   const provider: GeocodingProvider = {
     geocode: async () => [],
@@ -28,7 +29,7 @@ function harness() {
   };
   const cacheKeys: string[] = [];
   const ctx = createMockIntegrationContext({
-    providerOrder: { geocoding: ["geocoding-maptiler"] },
+    providerOrder: { geocoding: [id] },
     cache: {
       get: async () => null,
       set: async () => undefined,
@@ -40,7 +41,7 @@ function harness() {
     },
   });
   const integrations = [
-    { id: "geocoding-maptiler", providers: new Map([["geocoding", [provider]]]) },
+    { id, providers: new Map([["geocoding", [provider]]]) },
   ] as unknown as ReturnType<HostIntegrationContext["getIntegrationsByDomain"]>;
   ctx.getIntegrationsByDomain = () => integrations;
   setup(ctx);
@@ -124,4 +125,20 @@ describe("geocoding autocomplete route", () => {
       undefined,
     ]);
   });
+});
+
+it("does not replay autocomplete results across local geors rebuilds", async () => {
+  setNominatimServices({ geors: "enabled", nominatim: null });
+  try {
+    const { autocomplete, cacheKeys, call } = harness("geocoding-nominatim");
+    for (const label of ["Old", "New"]) {
+      autocomplete.mockResolvedValueOnce([{ ...CAFE, label }]);
+      const res = await call({ q: "cafe" });
+      expect(res.send).toHaveBeenCalledWith([expect.objectContaining({ label })]);
+      expect(res.header).toHaveBeenCalledWith("Cache-Control", "no-store");
+    }
+    expect(cacheKeys).toEqual([]);
+  } finally {
+    setNominatimServices(null);
+  }
 });

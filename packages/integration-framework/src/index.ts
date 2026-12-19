@@ -392,11 +392,15 @@ export {
 } from "./platform";
 export {
   defaultGeocodingOrder,
+  GEORS_URL,
+  getGeorsJson,
+  isGeorsActive,
   type PhotonEndpoint,
   type PlatformEndpointIntegration,
   type RequiredServiceLookup,
   resolveIntegrationPlatformEndpoint,
   resolvePhotonEndpoints,
+  setNominatimServices,
   setPhotonServices,
 } from "./platform-endpoints";
 export {

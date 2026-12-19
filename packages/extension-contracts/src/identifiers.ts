@@ -41,6 +41,7 @@ const reservedIds = new Set([
   "geocoding-nominatim",
   "geocoding-pelias",
   "geocoding-photon",
+  "geors",
   "hotels",
   "knowledge-marine-weather",
   "knowledge-noaa-tides",

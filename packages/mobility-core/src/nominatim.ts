@@ -9,14 +9,21 @@ export interface NominatimClient {
   reverseGeocodeCity(lat: number, lng: number, lang?: string): Promise<string | null>;
 }
 
+/** Resolve on each call, before consulting a prior instance's cache. */
+export type NominatimEndpoint = () => {
+  url: string;
+  localGet?: MobilityHttpTransport["fetchJson"];
+} | null;
+
 export function createNominatimClient(options: {
   transport: MobilityHttpTransport;
   url?: string;
+  resolveEndpoint?: NominatimEndpoint;
   /** Runtime updates availability and calls clearCache on each invalidation. */
   isCacheAvailable?: () => boolean;
 }): NominatimClient {
   const trimmed = options.url?.trim();
-  const baseUrl = trimmed && trimmed.length > 0 ? trimmed : DEFAULT_NOMINATIM_URL;
+  const defaultUrl = trimmed && trimmed.length > 0 ? trimmed : DEFAULT_NOMINATIM_URL;
   // Entry budget, rather than a memory-byte estimate.
   const cityNameCache = new LRUCache<string, { city: string | null; expiresAt: number }>({
     max: 4096,
@@ -32,10 +39,13 @@ export function createNominatimClient(options: {
       cityNameCache.clear();
     },
     async reverseGeocodeCity(lat, lng, lang) {
+      const endpoint = options.resolveEndpoint ? options.resolveEndpoint() : { url: defaultUrl };
+      if (!endpoint) return null;
+      const { url: baseUrl, localGet } = endpoint;
       const effectiveLang = lang ?? "en";
-      const key = `${Math.round(lat * 10) / 10},${Math.round(lng * 10) / 10}:${effectiveLang}`;
+      const key = `${baseUrl}:${Math.round(lat * 10) / 10},${Math.round(lng * 10) / 10}:${effectiveLang}`;
       const startedGeneration = generation;
-      const cached = isCacheAvailable() ? cityNameCache.get(key) : undefined;
+      const cached = !localGet && isCacheAvailable() ? cityNameCache.get(key) : undefined;
       // Keep the strict deadline: lru-cache may still return an entry at exactly its TTL.
       if (cached && cached.expiresAt > Date.now()) return cached.city;
 
@@ -48,7 +58,8 @@ export function createNominatimClient(options: {
         url.searchParams.set("zoom", "10");
         url.searchParams.set("accept-language", effectiveLang);
 
-        const result = await options.transport.fetchJson<{
+        const get = localGet ?? options.transport.fetchJson.bind(options.transport);
+        const result = await get<{
           address?: { city?: string; town?: string; village?: string };
         }>(url.toString(), {
           headers: { "User-Agent": options.transport.userAgent },
@@ -57,7 +68,7 @@ export function createNominatimClient(options: {
         const city =
           result?.address?.city ?? result?.address?.town ?? result?.address?.village ?? null;
 
-        if (generation === startedGeneration && isCacheAvailable()) {
+        if (!localGet && generation === startedGeneration && isCacheAvailable()) {
           cityNameCache.set(key, { city, expiresAt: Date.now() + CITY_NAME_TTL_MS });
         }
         return city;

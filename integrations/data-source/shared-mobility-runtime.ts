@@ -1,5 +1,9 @@
 import { mobilityHttpTransport } from "@openmapx/core/mobility-http-transport";
-import type { HostIntegrationContext } from "@openmapx/integration-framework";
+import {
+  getGeorsJson,
+  type HostIntegrationContext,
+  isGeorsActive,
+} from "@openmapx/integration-framework";
 import { createSharedMobilityContributorResolver } from "@openmapx/integration-framework/shared-mobility-provider";
 import { createSharedMobilityRuntime } from "@openmapx/mobility-core/shared-mobility-runtime";
 
@@ -14,7 +18,16 @@ export function createBuiltInSharingRuntime(ctx: HostIntegrationContext) {
     http: ctx.http,
     // The instances the deployment uses, as their health checks probe them.
     motisUrl: ctx.resolvePlatformEndpoint("motis")?.url,
-    nominatimUrl: ctx.resolvePlatformEndpoint("nominatim")?.url,
+    resolveNominatim() {
+      const endpoint = ctx.resolvePlatformEndpoint("nominatim");
+      if (!endpoint) return null;
+      return {
+        url: endpoint.url,
+        localGet: isGeorsActive()
+          ? (url, options) => getGeorsJson(ctx.http, url, options ?? {})
+          : undefined,
+      };
+    },
     transitousUrl: ctx.resolvePlatformEndpoint("transitous")?.url,
     onDecision(category, decision) {
       ctx.metricsRecorder?.recordProviderCall(

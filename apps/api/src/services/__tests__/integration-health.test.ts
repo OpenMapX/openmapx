@@ -6,7 +6,7 @@ import {
   markOsmQueryEngineUnavailable,
   setOsmQueryEngineState,
 } from "@openmapx/core/utils/platform-endpoints";
-import type { LoadedIntegration } from "@openmapx/integration-framework";
+import { type LoadedIntegration, setNominatimServices } from "@openmapx/integration-framework";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { callArg } from "../../test/mock-calls";
 
@@ -879,6 +879,26 @@ describe("integration-health ${endpoint:...} placeholders", () => {
     },
   );
 
+  it("uses only the verified geors status URL, with no redirects or credentials", async () => {
+    const integration = manifestIntegration(
+      "geocoding-nominatim",
+      { nominatim: "http://stale" },
+      { endpoint: "https://operator.test", endpointAuthorization: "Bearer secret" },
+    );
+    try {
+      setNominatimServices({ geors: "blocked", nominatim: null });
+      await executeIntegrationHealthCheck(integration);
+      expect(coreServerMocks.safeFetchStatus).not.toHaveBeenCalled();
+      setNominatimServices({ geors: "enabled", nominatim: null });
+      await executeIntegrationHealthCheck(integration);
+      expect(coreServerMocks.safeFetchStatus).toHaveBeenCalledWith(
+        "http://openmapx-geors:2322/status",
+        expect.objectContaining({ maxRedirects: 0, headers: { "User-Agent": expect.any(String) } }),
+      );
+    } finally {
+      setNominatimServices(null);
+    }
+  });
   it.each(["", "https://api-eu.stadiamaps.com"])(
     "does not probe keyless Stadia (%s)",
     async (url) => {

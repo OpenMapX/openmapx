@@ -2,6 +2,11 @@
   "name": "Geocoding",
   "description": "Forward/reverse geocoding and autocomplete",
   "dataSources": {
+    "geors": {
+      "purpose": "Resolve places and match nearby OpenStreetMap features locally when geors is enabled.",
+      "dataSent": "Coordinates, place names, search area, OpenStreetMap identifiers, tag filters and language",
+      "dataReceived": "Names, addresses, tags, boundaries, city and country"
+    },
     "overpass": {
       "purpose": "Matching a station or place from another data source to its OpenStreetMap element, and listing a city's neighbourhoods in the place panel. Used when the operator allows the public Overpass API (the default) and no self-hosted OSM query engine is enabled, covers the whole queried area or can answer.",
       "dataSent": "Overpass QL queries with OSM tag filters and a bounding box of about 440 m around the location, or the bounding box of the city shown in the place panel. Sent from the OpenMapX server without any user identifier.",
