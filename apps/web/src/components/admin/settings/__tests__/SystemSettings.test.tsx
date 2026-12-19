@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
-import { AdminDraftProvider, useBindAdminDraftOwner } from "@/lib/admin/AdminDraftProvider";
+import { AdminDraftProvider } from "@/components/admin/AdminDraftProvider";
+import { useBindAdminDraftOwner } from "@/lib/admin/adminDraftContext";
 import {
   act,
   createQueryWrapper,

@@ -31,6 +31,7 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
+import { ACTIVITY_READ_TIMEOUT_MS, useActivityClient } from "@/lib/admin/activityQueries";
 import { parseAdminJobSelection } from "@/lib/admin/adminJobNavigation";
 import { useAdminQueryState } from "@/lib/admin/useAdminQueryState";
 import { AdminCatalogRow, AdminCatalogTable } from "../shared/AdminCatalogTable";
@@ -41,7 +42,6 @@ import { useJobTypeLabel } from "../shared/jobTypeLabel";
 import { TableEmptyState } from "../shared/TableEmptyState";
 import { ActorCell } from "./ActorCell";
 import { useActivityJobLabel } from "./activityJobLabel";
-import { ACTIVITY_READ_TIMEOUT_MS, useActivityClient } from "./activityQueries";
 import { JobDetail } from "./JobDetail";
 
 type StatusFilter = "all" | "active" | "completed" | "failed";

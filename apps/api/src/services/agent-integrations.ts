@@ -23,9 +23,7 @@ export async function readInstalledIntegrations(
   return coreServices.installedIntegrationInventory(records, custom);
 }
 
-// ---------------------------------------------------------------------------
 // What the integration host loads
-// ---------------------------------------------------------------------------
 
 /** An installed integration the agent recorded intact, with the digest of every file it installed. */
 export interface LoadableIntegration {

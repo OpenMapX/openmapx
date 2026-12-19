@@ -16,13 +16,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { AdminJobLink } from "@/components/admin/activity/AdminJobLink";
-import {
-  activityJobQueryOptions,
-  useActivityClient,
-} from "@/components/admin/activity/activityQueries";
 import { AdminPageHeader } from "@/components/admin/shared/AdminPageHeader";
 import { ErrorState } from "@/components/admin/shared/ErrorState";
-import { useAdminDraftAuthority } from "@/lib/admin/AdminDraftProvider";
+import { activityJobQueryOptions, useActivityClient } from "@/lib/admin/activityQueries";
+import { useAdminDraftAuthority } from "@/lib/admin/adminDraftContext";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { useOptionalAdminJobRegistration } from "@/lib/admin/adminJobEffects";
 import { adminErrorText } from "@/lib/admin/adminRequestError";

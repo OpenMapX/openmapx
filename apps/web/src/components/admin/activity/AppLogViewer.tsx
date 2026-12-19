@@ -23,11 +23,11 @@ import type { AdminLogEntry } from "@openmapx/core/api-contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
+import { useActivityClient } from "@/lib/admin/activityQueries";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { AdminTablePagination } from "../shared/AdminTablePagination";
 import { AdminTableSurface } from "../shared/AdminTableSurface";
 import { useServerPagination } from "../shared/tableHooks";
-import { useActivityClient } from "./activityQueries";
 
 type AppLogEntry = AdminLogEntry;
 

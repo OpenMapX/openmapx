@@ -2744,7 +2744,8 @@
     "viewPhotos": "View photos",
     "viewPhotosAccessible": "View photos of {placeName}",
     "showPhoto": "Show photo {number}",
-    "showOnMap": "Show on map"
+    "showOnMap": "Show on map",
+    "imageLoadFailed": "Image could not be loaded"
   },
   "sidebar": {
     "showSidebar": "Show sidebar",

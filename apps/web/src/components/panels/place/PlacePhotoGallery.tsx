@@ -359,6 +359,7 @@ function PlacePhotoGalleryInner({ open, onClose, placeName, placeId, lat, lng }:
 
 /** Main viewer image with fallback on error. */
 function MainImage({ photo, placeName }: { photo: PlacePhoto; placeName: string }) {
+  const tp = useTranslations("photoGallery");
   const [failed, setFailed] = useState(false);
 
   if (failed) {
@@ -373,7 +374,7 @@ function MainImage({ photo, placeName }: { photo: PlacePhoto; placeName: string 
         }}
       >
         <BrokenImageIcon sx={{ fontSize: 48 }} />
-        <Typography variant="body2">Image could not be loaded</Typography>
+        <Typography variant="body2">{tp("imageLoadFailed")}</Typography>
       </Box>
     );
   }

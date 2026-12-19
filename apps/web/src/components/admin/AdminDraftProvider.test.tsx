@@ -3,14 +3,14 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@/test";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithCatalog());
 
+import { allowAdminDocumentExit } from "@/lib/admin/adminDocumentExit";
 import {
-  AdminDraftProvider,
   useAdminDraftAuthority,
   useAdminDraftCount,
   useAdminDraftExit,
-} from "./AdminDraftProvider";
-import { allowAdminDocumentExit } from "./adminDocumentExit";
-import { useAdminDraft } from "./useAdminDraft";
+} from "@/lib/admin/adminDraftContext";
+import { useAdminDraft } from "@/lib/admin/useAdminDraft";
+import { AdminDraftProvider } from "./AdminDraftProvider";
 
 const baseline = { label: "saved", password: "never" };
 function Form() {

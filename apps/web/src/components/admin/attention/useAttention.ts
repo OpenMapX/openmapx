@@ -7,10 +7,7 @@ import {
 } from "@openmapx/core/api-admin-sdk";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import {
-  ACTIVITY_READ_TIMEOUT_MS,
-  useActivityClient,
-} from "@/components/admin/activity/activityQueries";
+import { ACTIVITY_READ_TIMEOUT_MS, useActivityClient } from "@/lib/admin/activityQueries";
 
 const OPEN_FORM =
   '[role="dialog"] form, [role="dialog"] input, [role="dialog"] textarea, [role="dialog"] select';

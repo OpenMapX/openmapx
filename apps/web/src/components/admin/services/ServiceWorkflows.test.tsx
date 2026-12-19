@@ -9,7 +9,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { Component, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { job } from "@/components/admin/activity/__tests__/fixtures";
-import { useActivityClient } from "@/components/admin/activity/activityQueries";
+import { useActivityClient } from "@/lib/admin/activityQueries";
 import { AdminJobEffectsProvider } from "@/lib/admin/adminJobEffects";
 import { serviceAdminQueries } from "@/lib/admin/serviceAdmin";
 import {

@@ -9,9 +9,9 @@ import type { AdminReauthProofRef } from "@openmapx/core/api-contracts";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import Dialog from "@/components/ui/Dialog";
-import { useAdminDraftExit } from "@/lib/admin/AdminDraftProvider";
 import { useAccountAction, useAccountAdmin } from "@/lib/admin/accountAdmin";
 import { navigateAdminDocument } from "@/lib/admin/adminDocumentExit";
+import { useAdminDraftExit } from "@/lib/admin/adminDraftContext";
 import {
   type AdminReauthIntent,
   adminReauthStorageKey,

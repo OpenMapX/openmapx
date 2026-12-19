@@ -2,11 +2,8 @@ import { en } from "@openmapx/i18n";
 import { NextIntlClientProvider } from "next-intl";
 import { useContext } from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import {
-  AdminDraftContext,
-  AdminDraftProvider,
-  useBindAdminDraftOwner,
-} from "@/lib/admin/AdminDraftProvider";
+import { AdminDraftProvider } from "@/components/admin/AdminDraftProvider";
+import { AdminDraftContext, useBindAdminDraftOwner } from "@/lib/admin/adminDraftContext";
 import { cleanup, createQueryWrapper, fireEvent, render, screen, waitFor } from "@/test";
 import { adminTestHistory } from "@/test/adminNavigation";
 import { AdminSearch } from "./AdminSearch";

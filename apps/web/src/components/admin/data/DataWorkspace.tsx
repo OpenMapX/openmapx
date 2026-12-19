@@ -11,6 +11,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useEffect } from "react";
+import { useActivityClient } from "@/lib/admin/activityQueries";
 import {
   ADVANCED_OPERATION_IDS,
   adminDataOperationHref,
@@ -19,7 +20,6 @@ import {
 import { ADMIN_DESTINATIONS, adminDestinations } from "@/lib/admin/adminNavigation";
 import { serviceAdminQueries } from "@/lib/admin/serviceAdmin";
 import { useAdminQueryState } from "@/lib/admin/useAdminQueryState";
-import { useActivityClient } from "../activity/activityQueries";
 import { DataOperationLauncher } from "../operations/DataOperationLauncher";
 import { AmbientPlacesMaintenance } from "../services/AmbientPlacesMaintenance";
 import { DataInventorySection } from "../services/DataInventorySection";

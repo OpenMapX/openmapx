@@ -19,7 +19,7 @@ import type { AdminSystemImage, AdminSystemUpdate } from "@openmapx/core/api-con
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
-import { useActivityClient } from "../activity/activityQueries";
+import { useActivityClient } from "@/lib/admin/activityQueries";
 import { AdminTableSurface } from "../shared/AdminTableSurface";
 import { ErrorState } from "../shared/ErrorState";
 import {

@@ -8,8 +8,8 @@ import CircularProgress from "@mui/material/CircularProgress";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { useServiceCredentials } from "@/hooks/useServices";
+import { useActivityClient } from "@/lib/admin/activityQueries";
 import { useAdminTranslations } from "@/lib/admin/adminTranslator";
-import { useActivityClient } from "../activity/activityQueries";
 import { CredentialSetupGuide } from "../integrations/CredentialSetupGuide";
 import { ExtensionManagedNote, isExtensionManaged } from "../shared/ExtensionManaged";
 

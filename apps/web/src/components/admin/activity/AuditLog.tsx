@@ -32,6 +32,7 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import Menu from "@/components/ui/Menu";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
+import { useActivityClient } from "@/lib/admin/activityQueries";
 import { browserAdminApiBase } from "@/lib/admin/browserAdminApiBase";
 import { AdminTablePagination } from "../shared/AdminTablePagination";
 import { AdminTableSurface } from "../shared/AdminTableSurface";
@@ -39,7 +40,6 @@ import { useAuditActionLabel } from "../shared/auditActionLabel";
 import { TableSkeleton } from "../shared/TableSkeleton";
 import { useServerPagination } from "../shared/tableHooks";
 import { ActorCell } from "./ActorCell";
-import { useActivityClient } from "./activityQueries";
 import {
   AUDIT_ACTION_GROUPS,
   AUDIT_TARGET_TYPES,

@@ -1,7 +1,7 @@
 import { focusManager, QueryClientProvider } from "@tanstack/react-query";
 import type { PropsWithChildren } from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import { AdminDraftContext } from "@/lib/admin/AdminDraftProvider";
+import { AdminDraftContext } from "@/lib/admin/adminDraftContext";
 import { AdminDraftStore } from "@/lib/admin/adminDraftStore";
 import { act, cleanup, createTestQueryClient, renderHook, waitFor } from "@/test";
 import { useAcknowledgeAttention, useAttentionItems } from "./useAttention";

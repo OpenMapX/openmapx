@@ -4,7 +4,7 @@ import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Tooltip from "@mui/material/Tooltip";
 import { useTranslations } from "next-intl";
-import { useAdminDraftCount, useAdminDraftExit } from "@/lib/admin/AdminDraftProvider";
+import { useAdminDraftCount, useAdminDraftExit } from "@/lib/admin/adminDraftContext";
 export function AdminDraftSummary() {
   const count = useAdminDraftCount();
   const requestExit = useAdminDraftExit();

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { AdminDraftProvider } from "@/lib/admin/AdminDraftProvider";
+import { AdminDraftProvider } from "@/components/admin/AdminDraftProvider";
 import { cleanup, nth, render, screen, userEvent } from "@/test";
 import { SchemaConfigForm } from "../SchemaConfigForm";
 

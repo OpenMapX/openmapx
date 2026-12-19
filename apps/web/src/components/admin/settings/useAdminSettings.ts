@@ -2,8 +2,8 @@
 
 import { getAdminSettings, unwrapAdminResponse } from "@openmapx/core/api-admin-sdk";
 import { useQuery } from "@tanstack/react-query";
-import { useAdminDraftAuthority } from "@/lib/admin/AdminDraftProvider";
-import { useActivityClient } from "../activity/activityQueries";
+import { useActivityClient } from "@/lib/admin/activityQueries";
+import { useAdminDraftAuthority } from "@/lib/admin/adminDraftContext";
 
 /** Read committed settings in the same access scope as the settings editor. */
 export function useAdminSettings() {

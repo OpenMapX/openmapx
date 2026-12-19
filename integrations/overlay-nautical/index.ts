@@ -441,7 +441,7 @@ export function setup(ctx: IntegrationContext): void {
     { rateLimitTier: "tile" },
   );
 
-  // ---- Harbour list (JSONP → GeoJSON) ------------------------------------
+  // Harbour list (JSONP → GeoJSON)
   ctx.registerRoute("GET", "/harbors", async (req, reply) => {
     const south = Number.parseFloat(scalarQueries(req.query).south ?? "");
     const north = Number.parseFloat(scalarQueries(req.query).north ?? "");
@@ -505,7 +505,7 @@ export function setup(ctx: IntegrationContext): void {
     reply.send(collection);
   });
 
-  // ---- Harbour detail (Overpass-enriched) --------------------------------
+  // Harbour detail (Overpass-enriched)
   ctx.registerRoute("GET", "/harbor/:id", async (req, reply) => {
     const id = req.params.id;
     const lat = Number.parseFloat(scalarQueries(req.query).lat ?? "");
@@ -559,7 +559,7 @@ export function setup(ctx: IntegrationContext): void {
     reply.send(detail);
   });
 
-  // ---- Tide / water-level / currents stations (viewport GeoJSON) ---------
+  // Tide / water-level / currents stations (viewport GeoJSON)
   //
   // Merges six networks server-side: NOAA CO-OPS (US), DFO IWLS (Canada),
   // Kartverket Sehavnivå (Norway), WSV Pegelonline (Germany coastal),
@@ -732,7 +732,7 @@ export function setup(ctx: IntegrationContext): void {
     return out.length ? out : undefined;
   }
 
-  // ---- Place resolver for openseamap-harbour: schemes --------------------
+  // Place resolver for openseamap-harbour: schemes
   //
   // Clicking a harbor marker on the frontend uses
   // `createPlace({ primaryScheme: "openseamap-harbour", ... })`; deep links

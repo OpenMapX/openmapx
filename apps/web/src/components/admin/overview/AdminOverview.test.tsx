@@ -1,6 +1,6 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
-import { AdminDraftContext } from "@/lib/admin/AdminDraftProvider";
+import { AdminDraftContext } from "@/lib/admin/adminDraftContext";
 import { AdminDraftStore } from "@/lib/admin/adminDraftStore";
 import type { AdminNavigationAccess } from "@/lib/admin/adminNavigation";
 import { cleanup, createTestQueryClient, render, screen, userEvent } from "@/test";

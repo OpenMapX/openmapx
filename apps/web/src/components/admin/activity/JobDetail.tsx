@@ -19,16 +19,16 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef } from "react";
-import { type AdminFormatters, useAdminFormat } from "@/lib/admin/adminFormat";
-import { jobOriginPage } from "@/lib/admin/jobOriginPages";
-import { DataManagerJobStages } from "../shared/DataManagerJobStages";
-import { JobStatusChip } from "../shared/JobStatusChip";
 import {
   ACTIVITY_READ_TIMEOUT_MS,
   activityJobQueryOptions,
   hasUnresolvedJobObservation,
   useActivityClient,
-} from "./activityQueries";
+} from "@/lib/admin/activityQueries";
+import { type AdminFormatters, useAdminFormat } from "@/lib/admin/adminFormat";
+import { jobOriginPage } from "@/lib/admin/jobOriginPages";
+import { DataManagerJobStages } from "../shared/DataManagerJobStages";
+import { JobStatusChip } from "../shared/JobStatusChip";
 import { type JobStreamConnection, useJobEventStream } from "./useJobEventStream";
 
 /** Poll cadence used only when the event stream is unavailable. */

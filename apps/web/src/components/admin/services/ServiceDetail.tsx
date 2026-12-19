@@ -25,9 +25,9 @@ import {
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useServiceConfig, useServiceDetail } from "@/hooks/useServices";
+import { useActivityClient } from "@/lib/admin/activityQueries";
 import { useAdminTranslations } from "@/lib/admin/adminTranslator";
 import { useAdminTab } from "@/lib/admin/useAdminQueryState";
-import { useActivityClient } from "../activity/activityQueries";
 import { StatusBadge } from "../integrations/StatusBadge";
 import { AdminPageHeader } from "../shared/AdminPageHeader";
 import { CompactAlert } from "../shared/CompactAlert";

@@ -67,7 +67,6 @@ export function useGlobalKeybindings(opts: Options) {
   }, [isShortcutsDialogOpen]);
 
   // listener uses refs intentionally
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (isMobileLike()) return;
 

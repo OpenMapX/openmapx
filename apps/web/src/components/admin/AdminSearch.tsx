@@ -23,7 +23,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
-import { useAdminDraftAuthority } from "@/lib/admin/AdminDraftProvider";
+import { useActivityClient } from "@/lib/admin/activityQueries";
+import { useAdminDraftAuthority } from "@/lib/admin/adminDraftContext";
 import type { AdminNavigationAccess } from "@/lib/admin/adminNavigation";
 import {
   adminSearchCopy,
@@ -33,7 +34,6 @@ import {
 import { useAdminTranslations } from "@/lib/admin/adminTranslator";
 import { BACKUP_RETENTION_HREF, focusBackupRetention } from "@/lib/admin/backupRetentionLink";
 import { useSettingText } from "@/lib/admin/useSettingText";
-import { useActivityClient } from "./activity/activityQueries";
 
 export function AdminSearch({
   role,

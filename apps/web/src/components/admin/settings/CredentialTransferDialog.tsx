@@ -29,7 +29,7 @@ import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
 import { useAccountAdmin } from "@/lib/admin/accountAdmin";
-import { useActivityClient } from "../activity/activityQueries";
+import { useActivityClient } from "@/lib/admin/activityQueries";
 import { AdminReauthenticationDialog } from "../users/AdminReauthenticationDialog";
 import {
   credentialPreviewStorageKey,

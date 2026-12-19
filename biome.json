@@ -291,6 +291,12 @@
       }
     },
     {
+      "includes": ["**/generated/**", "**/*.generated.ts", "**/*.generated.tsx"],
+      "linter": {
+        "enabled": false
+      }
+    },
+    {
       "includes": ["**/__fixtures__/**"],
       "formatter": { "enabled": false },
       "assist": { "enabled": false },

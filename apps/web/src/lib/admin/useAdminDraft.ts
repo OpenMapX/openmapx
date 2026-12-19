@@ -1,6 +1,6 @@
 "use client";
 import { useContext, useLayoutEffect, useState, useSyncExternalStore } from "react";
-import { AdminDraftContext } from "./AdminDraftProvider";
+import { AdminDraftContext } from "./adminDraftContext";
 import { AdminDraftStore } from "./adminDraftStore";
 
 type Values = Record<string, unknown>;

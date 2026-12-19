@@ -3,7 +3,6 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { job } from "@/components/admin/activity/__tests__/fixtures";
 import { AdminJobTray } from "@/components/admin/activity/AdminJobTray";
-import { useActivityClient } from "@/components/admin/activity/activityQueries";
 import {
   act,
   cleanup,
@@ -15,6 +14,7 @@ import {
   waitFor,
 } from "@/test";
 import { adminTestHistory } from "@/test/adminNavigation";
+import { useActivityClient } from "./activityQueries";
 import { AdminJobEffectsProvider } from "./adminJobEffects";
 import { serviceAdminQueries, serviceOrThrow } from "./serviceAdmin";
 import { useServiceJobRegistration } from "./serviceAdminJobs";

@@ -194,7 +194,6 @@ function Arrow({ direction, flip = false }: { direction: number; flip?: boolean 
       }}
     >
       <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
-        <title>direction</title>
         <path d="M12 2 L18 12 L13.5 12 L13.5 22 L10.5 22 L10.5 12 L6 12 Z" fill="currentColor" />
       </svg>
     </Box>

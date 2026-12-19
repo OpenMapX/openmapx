@@ -10,7 +10,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useActivityClient } from "@/components/admin/activity/activityQueries";
+import { useActivityClient } from "@/lib/admin/activityQueries";
 import { useAdminJobRegistration } from "@/lib/admin/adminJobEffects";
 import {
   EXTENSION_RESOLUTION_TIMEOUT_MS,

@@ -8,9 +8,9 @@ import Typography from "@mui/material/Typography";
 import type { AdminServiceData } from "@openmapx/core/api-contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
+import { useActivityClient } from "@/lib/admin/activityQueries";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { serviceAdminQueries } from "@/lib/admin/serviceAdmin";
-import { useActivityClient } from "../activity/activityQueries";
 
 type MotisTransitousStatus = AdminServiceData["motisTransitous"];
 /** ICU select keys cannot hold hyphens, so `self-hosted` is selected as `self_hosted`. */

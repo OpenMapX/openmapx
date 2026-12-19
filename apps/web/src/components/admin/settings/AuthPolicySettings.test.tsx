@@ -1,6 +1,6 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { AdminDraftProvider } from "@/lib/admin/AdminDraftProvider";
+import { AdminDraftProvider } from "@/components/admin/AdminDraftProvider";
 import { cleanup, createTestQueryClient, fireEvent, render, screen, waitFor } from "@/test";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithCatalog());

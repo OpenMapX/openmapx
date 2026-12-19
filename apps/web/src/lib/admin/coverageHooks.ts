@@ -10,7 +10,7 @@ import {
 } from "@openmapx/core/api-admin-sdk";
 import type { CoverageDomain, UsageAssessment } from "@openmapx/core/coverage";
 import { useQuery } from "@tanstack/react-query";
-import { useActivityClient } from "@/components/admin/activity/activityQueries";
+import { useActivityClient } from "./activityQueries";
 
 export interface CoverageRequestError extends Error {
   status: number;

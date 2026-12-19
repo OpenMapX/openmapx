@@ -4,7 +4,7 @@ import * as sdk from "@openmapx/core/api-admin-sdk";
 import type { PrivacyAdminDetail } from "@openmapx/core/api-contracts";
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
-import { useActivityClient } from "@/components/admin/activity/activityQueries";
+import { useActivityClient } from "./activityQueries";
 import { useAdminMutationOwner } from "./useAdminMutationOwner";
 export type PrivacyMutationIntent = {
   key: string;
