@@ -1422,7 +1422,8 @@ case_real_previous_release() {
   step "Case: update from the published stable release"
   local tag="${UPDATE_SMOKE_BASELINE:-stable}"
   [[ "$tag" == stable || "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]] || fail "invalid baseline release tag"
-  local stable="ghcr.io/openmapx/release-manifest:$tag" container manifest_dir sequence inspect_error
+  # Image tags carry the version without the Git tag's leading v.
+  local stable="ghcr.io/openmapx/release-manifest:${tag#v}" container manifest_dir sequence inspect_error
   # Only a manifest the registry does not know is skipped; a rate limit, an
   # authentication or a network error fails the case.
   if ! inspect_error="$(docker manifest inspect "$stable" 2>&1 >/dev/null)"; then
