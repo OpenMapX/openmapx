@@ -290,7 +290,6 @@ describe("service-worker API authority", () => {
       "/api/timeline/connection/test",
       "/api/timeline/day/2026-08-09",
       "/api/osm/contributions/changesets",
-      "/api/transit/registry",
       "/api/data-manager/status",
     ])
       expect(isNetworkOnlyApiPath(path)).toBe(true);

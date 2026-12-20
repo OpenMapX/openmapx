@@ -1,8 +1,6 @@
 import { OFFICIAL_ORIGIN } from "../../config/mobileConfig";
 import type { Database } from "./database";
 import {
-  ADD_INSTANCE_COLUMNS,
-  BIND_TERMINAL_ACK,
   CREATE_ACTIVE_NAVIGATION,
   CREATE_ACTIVE_NAVIGATION_INDEX,
   CREATE_CAR_DESTINATIONS,
@@ -40,6 +38,8 @@ export const SESSION_MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
     statements: [
+      CREATE_INSTANCES,
+      CREATE_SELECTION,
       CREATE_ACTIVE_NAVIGATION,
       CREATE_ACTIVE_NAVIGATION_INDEX,
       CREATE_TERMINAL_ACK,
@@ -53,8 +53,6 @@ export const SESSION_MIGRATIONS: readonly Migration[] = [
       CREATE_CAR_DESTINATIONS,
     ],
   },
-  { version: 2, statements: [CREATE_INSTANCES, CREATE_SELECTION] },
-  { version: 3, statements: [BIND_TERMINAL_ACK] },
 ];
 
 export const LATEST_SCHEMA_VERSION = Math.max(
@@ -89,12 +87,9 @@ export async function migrateSessionSchema(
     if (applied.has(migration.version)) continue;
     await database.withExclusiveTransactionAsync(async (tx) => {
       for (const statement of migration.statements) await tx.execAsync(statement);
-      if (migration.version === 2) {
-        // Every pre-selector row belongs to this build's default web origin.
+      if (migration.version === 1) {
         await tx.runAsync(USE_INSTANCE, [defaultOrigin, new URL(defaultOrigin).host, nowMs, nowMs]);
         await tx.runAsync(SELECT_INSTANCE, [defaultOrigin]);
-        await tx.execAsync(ADD_INSTANCE_COLUMNS);
-        await tx.execAsync(CREATE_PROCESSED_COMMANDS_INDEX);
       }
       await tx.runAsync(INSERT_APPLIED_MIGRATION, [migration.version, nowMs]);
     });

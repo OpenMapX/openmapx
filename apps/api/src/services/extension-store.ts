@@ -221,8 +221,10 @@ export function assertCommitPinnedServices(manifest: ExtensionManifest): void {
       throw new ExtensionStoreError("unpinned_service_ref");
 }
 
+type SourceEntry = ExtensionCatalogEntry & { platform?: string; webPlatform?: string };
+
 interface FetchedCatalog {
-  entries: ExtensionCatalogEntry[];
+  entries: SourceEntry[];
   control: CatalogControl;
 }
 
@@ -244,18 +246,26 @@ function hasSupportedSchemaVersion(document: Record<string, unknown>): boolean {
 // A malformed requirement must remain incompatible, even on an older cache hit.
 // Only an absent requirement permits any protocol.
 const catalogProtocol = platformVersionSchema.optional().catch("");
-const catalogEntries = z.array(
-  z.looseObject({
-    id: z.string(),
-    name: z.string(),
-    // Keep opaque strings for exact manifest binding. They never compare as updates.
-    version: z.string().optional().catch(undefined),
+const catalogEntry = z.looseObject({
+  id: z.string(),
+  name: z.string(),
+  // Keep opaque strings for exact manifest binding. They never compare as updates.
+  version: z.string().optional().catch(undefined),
+  summary: z.string().optional().catch(undefined),
+  author: z.string().optional().catch(undefined),
+  tags: z.array(z.string()).optional().catch(undefined),
+  categories: z.array(z.string()).optional().catch(undefined),
+});
+const sourceEntries = z.array(
+  catalogEntry.extend({
+    platform: catalogProtocol,
+    webPlatform: catalogProtocol,
+  }),
+);
+const cachedEntries = z.array(
+  catalogEntry.extend({
     minPlatform: catalogProtocol,
     minWebPlatform: catalogProtocol,
-    summary: z.string().optional().catch(undefined),
-    author: z.string().optional().catch(undefined),
-    tags: z.array(z.string()).optional().catch(undefined),
-    categories: z.array(z.string()).optional().catch(undefined),
   }),
 );
 
@@ -276,8 +286,8 @@ function normalizedHttpsLink(value: unknown): string | null {
   }
 }
 
-function normalizeCatalogEntry(entry: ExtensionCatalogEntry): ExtensionCatalogEntry {
-  const normalized: ExtensionCatalogEntry = { ...entry };
+function normalizeCatalogEntry(entry: SourceEntry): SourceEntry {
+  const normalized: SourceEntry = { ...entry };
   delete normalized.catalogUrl;
   // A changelog is display data; a link the store would not render is dropped
   // rather than refusing the entry. Clients get the parsed form, never the raw text.
@@ -360,7 +370,7 @@ async function fetchCatalogFromUrl(url: string): Promise<FetchedCatalog> {
   ) {
     throw new ExtensionStoreError("catalog_acquisition_failed");
   }
-  const parsed = catalogEntries.safeParse(Object.hasOwn(data, "extensions") ? data.extensions : []);
+  const parsed = sourceEntries.safeParse(Object.hasOwn(data, "extensions") ? data.extensions : []);
   if (!parsed.success) throw new ExtensionStoreError("catalog_acquisition_failed");
   const obj = data as CatalogControl;
   return {
@@ -529,8 +539,11 @@ async function buildCatalog(
       owners.set(entry.id, source);
       seen.add(slot);
       const resolved = resolveEntryTrust(source, entry);
+      const { platform, webPlatform, ...metadata } = entry;
       entries.push({
-        ...entry,
+        ...metadata,
+        minPlatform: platform,
+        minWebPlatform: webPlatform,
         catalogUrl: normalizeExtensionLocator(source.url),
         trust: resolved.trust,
         // A verified entry's authorized version and digest come from the
@@ -539,8 +552,6 @@ async function buildCatalog(
         ...(resolved.verified
           ? {
               version: resolved.verified.version,
-              minPlatform: resolved.verified.platform,
-              minWebPlatform: resolved.verified.webPlatform,
               manifestSha256: resolved.verified.manifestSha256,
             }
           : {}),
@@ -697,7 +708,7 @@ function cachedCatalogFor(observed: string, key: string): CachedCatalog | null {
   if (!isCatalogRecord(parsed) || parsed.sourcesKey !== key) return null;
   try {
     const cached = parsed as unknown as CachedCatalog;
-    const entries = catalogEntries.safeParse(cached.entries);
+    const entries = cachedEntries.safeParse(cached.entries);
     if (
       !DEFAULT_SOURCE_READS.has(cached.defaultSourceRead) ||
       !entries.success ||
@@ -813,6 +824,7 @@ export async function resolveExtensionManifest(
       name: entry.name,
       version: entry.version,
       platform: entry.minPlatform,
+      webPlatform: entry.minWebPlatform,
       services: entry.services,
       integrations: entry.integrations,
     };

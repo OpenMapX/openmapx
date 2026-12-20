@@ -58,7 +58,8 @@ export const CREATE_ACTIVE_NAVIGATION = `CREATE TABLE active_navigation (
   started_at_ms INTEGER NOT NULL,
   updated_at_ms INTEGER NOT NULL,
   expires_at_ms INTEGER NOT NULL,
-  session_json TEXT NOT NULL
+  session_json TEXT NOT NULL,
+  instance TEXT NOT NULL
 )`;
 
 export const CREATE_ACTIVE_NAVIGATION_INDEX = `CREATE INDEX idx_active_navigation_session
@@ -69,11 +70,13 @@ export const CREATE_ACTIVE_NAVIGATION_INDEX = `CREATE INDEX idx_active_navigatio
  * name, cue text or token, so it is safe to keep after cleanup.
  */
 export const CREATE_TERMINAL_ACK = `CREATE TABLE terminal_ack (
-  session_id TEXT PRIMARY KEY,
+  instance TEXT NOT NULL,
+  session_id TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('ground','transit')),
   final_status TEXT NOT NULL CHECK (final_status IN ('arrived','stopped','expired','error')),
   final_revision INTEGER NOT NULL CHECK (final_revision >= 0),
-  completed_at_ms INTEGER NOT NULL
+  completed_at_ms INTEGER NOT NULL,
+  PRIMARY KEY (instance, session_id)
 )`;
 
 /**
@@ -81,11 +84,13 @@ export const CREATE_TERMINAL_ACK = `CREATE TABLE terminal_ack (
  * expiry — never the command payload, which may carry a route.
  */
 export const CREATE_PROCESSED_COMMANDS = `CREATE TABLE processed_commands (
-  message_id TEXT PRIMARY KEY,
+  instance TEXT NOT NULL,
+  message_id TEXT NOT NULL,
   session_id TEXT,
   response_json TEXT NOT NULL,
   created_at_ms INTEGER NOT NULL,
-  expires_at_ms INTEGER NOT NULL
+  expires_at_ms INTEGER NOT NULL,
+  PRIMARY KEY (instance, message_id)
 )`;
 
 export const CREATE_PROCESSED_COMMANDS_INDEX = `CREATE INDEX idx_processed_commands_expiry
@@ -101,7 +106,8 @@ export const CREATE_SCHEDULED_ALERTS = `CREATE TABLE scheduled_alerts (
   leg_index INTEGER NOT NULL CHECK (leg_index >= 0),
   trigger_at_ms INTEGER NOT NULL,
   state TEXT NOT NULL CHECK (state IN ('scheduled','fired','cancelled')),
-  updated_at_ms INTEGER NOT NULL
+  updated_at_ms INTEGER NOT NULL,
+  instance TEXT NOT NULL
 )`;
 
 export const CREATE_SCHEDULED_ALERTS_INDEX = `CREATE INDEX idx_scheduled_alerts_session
@@ -182,44 +188,6 @@ export const SELECT_INSTANCE = `INSERT INTO selected_instance (id, origin) VALUE
 export const CURRENT_INSTANCE = "SELECT origin FROM selected_instance WHERE id = 1";
 export const LIST_INSTANCES =
   "SELECT origin, label FROM instances ORDER BY last_used_at_ms DESC, origin";
-export const ADD_INSTANCE_COLUMNS = `
-  ALTER TABLE active_navigation ADD COLUMN instance TEXT;
-  ALTER TABLE scheduled_alerts ADD COLUMN instance TEXT;
-  UPDATE active_navigation SET instance = (SELECT origin FROM selected_instance);
-  UPDATE scheduled_alerts SET instance = (SELECT origin FROM selected_instance);
-  CREATE TABLE instance_commands (
-    instance TEXT NOT NULL,
-    message_id TEXT NOT NULL,
-    session_id TEXT,
-    response_json TEXT NOT NULL,
-    created_at_ms INTEGER NOT NULL,
-    expires_at_ms INTEGER NOT NULL,
-    PRIMARY KEY (instance, message_id)
-  );
-  INSERT INTO instance_commands SELECT (SELECT origin FROM selected_instance), * FROM processed_commands;
-  DROP TABLE processed_commands;
-  ALTER TABLE instance_commands RENAME TO processed_commands;
-`;
-
-// Before v3 an acknowledgement had no owner. Only a single saved instance
-// identifies its origin unambiguously. Never guess from the current selection.
-export const BIND_TERMINAL_ACK = `
-  ALTER TABLE terminal_ack RENAME TO unbound_terminal_ack;
-  CREATE TABLE terminal_ack (
-    instance TEXT NOT NULL,
-    session_id TEXT NOT NULL,
-    kind TEXT NOT NULL CHECK (kind IN ('ground','transit')),
-    final_status TEXT NOT NULL CHECK (final_status IN ('arrived','stopped','expired','error')),
-    final_revision INTEGER NOT NULL CHECK (final_revision >= 0),
-    completed_at_ms INTEGER NOT NULL,
-    PRIMARY KEY (instance, session_id)
-  );
-  INSERT INTO terminal_ack SELECT origin, unbound_terminal_ack.*
-    FROM instances CROSS JOIN unbound_terminal_ack WHERE (SELECT COUNT(*) FROM instances) = 1;
-  DROP TABLE unbound_terminal_ack;
-  DELETE FROM processed_commands WHERE (SELECT COUNT(*) FROM instances) <> 1
-    AND CASE WHEN json_valid(response_json) THEN json_extract(response_json, '$.type') = 'session.stopped' ELSE 1 END;
-`;
 
 // Do not silently fall back to another server for an unknown trip owner.
 export const STARTUP_INSTANCE = `SELECT origin, (SELECT origin FROM selected_instance) AS selected
