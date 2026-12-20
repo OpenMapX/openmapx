@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import Fastify from "fastify";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
@@ -446,7 +446,7 @@ dbDescribe("atomic last administrator protection", () => {
       status: "running",
       createdByUserId: owner.id,
       payload: { operationKey },
-      protocol: { immediate: { actorId: owner.id, intentDigest: "0".repeat(64) } },
+      protocol: { immediate: { intentDigest: "0".repeat(64) } },
     });
     const journalBefore = readFileSync(journal, "utf8"),
       response = await app.inject({
@@ -526,5 +526,93 @@ dbDescribe("atomic last administrator protection", () => {
       .where(eq(adminJob.id, id));
     await pruneCompletedJobs(90);
     expect(await read(id)).toEqual([]);
+  }, 30000);
+  it("erases the creator from all retained request shapes without breaking another actor's retries", async () => {
+    const owner = await actor("job-owner"),
+      other = await actor("job-retry");
+    const { jobRunner } = await import("../services/job-runner");
+    const { retainMaintenanceJob, lookupMaintenanceJob } = await import(
+      "../services/retained-maintenance-job"
+    );
+    const { extensionSettingsReloadPayload, findExtensionSettingsReload } = await import(
+      "../services/extension-settings-request"
+    );
+    // Exercise the runner's shared admission and retry path without performing a host change.
+    const runner = jobRunner as unknown as {
+      immediate(
+        options: {
+          type: "configuration.apply";
+          actorId: string | null;
+          operationKey: string;
+          intent: unknown;
+        },
+        run: (ctx: {
+          jobId: string;
+        }) => Promise<{ value: string; result: Record<string, unknown> }>,
+        restore: (result: unknown, jobId: string) => string,
+      ): Promise<string>;
+    };
+    const key = randomUUID(),
+      digest = "a".repeat(64),
+      payload = { backupId: "fixture" };
+    const operationKey = `opk1_${randomUUID().replaceAll("-", "")}`;
+    const run = vi.fn(async ({ jobId }: { jobId: string }) => ({ value: jobId, result: {} }));
+    const immediate = (actorId: string | null) =>
+      runner.immediate(
+        { type: "configuration.apply", actorId, operationKey, intent: {} },
+        run,
+        (_, jobId) => jobId,
+      );
+    jobRunner.stopPumping();
+    const finish = async (actorId: string) => {
+      const result = await immediate(actorId);
+      const copy = await retainMaintenanceJob("backup.copy.run", payload, actorId, key);
+      const reload = await fixture.db.transaction((tx) =>
+        jobRunner.enqueue(
+          "integration.reload",
+          extensionSettingsReloadPayload(key, digest),
+          actorId,
+          tx,
+        ),
+      );
+      await fixture.db
+        .update(adminJob)
+        .set({ status: "succeeded", finishedAt: new Date() })
+        .where(inArray(adminJob.id, [copy, reload]));
+      const jobs = await fixture.db
+        .select()
+        .from(adminJob)
+        .where(eq(adminJob.createdByUserId, actorId));
+      expect(jobs).toHaveLength(3);
+      expect(jobs.every((job) => job.status === "succeeded")).toBe(true);
+      return { result, copy, reload, ids: jobs.map((job) => job.id) };
+    };
+    const erased = await finish(owner.id);
+    const retained = await finish(other.id);
+    const removed = await app.inject({
+      method: "POST",
+      url: "/api/auth/admin/remove-user",
+      headers: headers(other.cookie),
+      payload: { userId: owner.id },
+    });
+    expect(removed.statusCode, removed.body).toBe(200);
+    const rows = await fixture.db.select().from(adminJob).where(inArray(adminJob.id, erased.ids));
+    expect(rows).toHaveLength(3);
+    for (const row of rows) {
+      expect(row.createdByUserId).toBeNull();
+      expect(JSON.stringify(row)).not.toContain(owner.id);
+    }
+    expect(await immediate(other.id)).toEqual(retained.result);
+    const internal = await immediate(null);
+    expect([erased.result, retained.result]).not.toContain(internal);
+    expect(await immediate(null)).toBe(internal);
+    expect(run).toHaveBeenCalledTimes(3);
+    expect(await lookupMaintenanceJob("backup.copy.run", payload, other.id, key)).toBe(
+      retained.copy,
+    );
+    expect(await retainMaintenanceJob("backup.copy.run", payload, other.id, key)).toBe(
+      retained.copy,
+    );
+    expect(await findExtensionSettingsReload(other.id, key, digest)).toBe(retained.reload);
   }, 30000);
 });

@@ -508,7 +508,7 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
             reload ??
               (await jobRunner.enqueue(
                 "integration.reload",
-                extensionSettingsReloadPayload(actorId, idempotencyKey, digest),
+                extensionSettingsReloadPayload(idempotencyKey, digest),
                 actorId,
                 tx,
               )),

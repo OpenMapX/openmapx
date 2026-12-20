@@ -614,7 +614,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         execution: { owner: randomUUID(), version: 1 },
         observationLeaseUntil: "2000-01-01T00:00:00.000Z",
         immediate: {
-          actorId: ADMIN_ID,
           intentDigest: apiKeyedDigest("immediate-configuration-intent", intent),
           producer: "integration-settings",
         },
@@ -627,8 +626,9 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           },
         },
       };
-      await state.fixture.sql`INSERT INTO admin_job(type, status, started_at, payload, protocol)
-        VALUES ('configuration.apply', 'running', now(), ${JSON.stringify({ operationKey })}::jsonb, ${JSON.stringify(protocol)}::jsonb)`;
+      await state.fixture
+        .sql`INSERT INTO admin_job(created_by_user_id, type, status, started_at, payload, protocol)
+        VALUES (${ADMIN_ID}, 'configuration.apply', 'running', now(), ${JSON.stringify({ operationKey })}::jsonb, ${JSON.stringify(protocol)}::jsonb)`;
       const resumed = await credential("PUT", revision, { key });
       expect(resumed.statusCode, resumed.body).toBe(409);
       expect(resumed.json().error).toMatch(/not applied/);
