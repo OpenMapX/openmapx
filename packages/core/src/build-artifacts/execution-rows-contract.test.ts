@@ -14,22 +14,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ZodError } from "zod";
-import { executionRowAdmitSchema, journalExecutionAdmitSchema } from ".";
-import { controlDigest } from "./control-records";
-import { verifyControlEffectSettlement } from "./execution-record";
-import {
-  type ExecutionRow,
-  fileExecutionRows,
-  journalExecutionSchema,
-  journalFileRows,
-} from "./execution-rows";
+import { executionRowAdmitSchema } from ".";
+import { type ExecutionRow, fileExecutionRows } from "./execution-rows";
 import { AnchoredDirectory } from "./filesystem";
-import {
-  closeControlInstallation,
-  openControlInstallation,
-  provisionControlDirectories,
-} from "./private-records";
 
 vi.mock("node:fs", async (original) => {
   const actual = await original<typeof import("node:fs")>();
@@ -37,10 +24,7 @@ vi.mock("node:fs", async (original) => {
 });
 
 const rowsDir = new URL("./__fixtures__/execution-rows-v1/", import.meta.url);
-const journalDir = new URL("./__fixtures__/journal-v1/", import.meta.url);
 const ROW_KEY = "opk1_YwOW-QJO6AWC8DcWyc1QYuMejrXWzclb";
-const PREPARE_KEY = "opk1_t1_0001a236a03a00_BwcHBwcHBwcHBwcHBwcHBw";
-const DRAINING_KEY = "opk1_t1_0001a233a4ad40_CQkJCQkJCQkJCQkJCQkJCQ";
 
 function sha256SumsOf(directory: URL): string {
   return readdirSync(fileURLToPath(directory))
@@ -82,21 +66,10 @@ function privateRootWithText(text: string, key: string) {
 const fixture = (directory: URL, name: string) => readFileSync(new URL(name, directory), "utf8");
 const readRowFile = (root: string, key: string) =>
   JSON.parse(readFileSync(join(root, "executions", `${key}.json`), "utf8"));
-/** An infrastructure directory whose agent journal is the fixture `name`. */
-function infraDirWithJournal(name: string): string {
-  const root = temporary();
-  mkdirSync(join(root, "state", "host"), { recursive: true, mode: 0o700 });
-  writeFileSync(join(root, "state", "host", "jobs.json"), fixture(journalDir, name), {
-    mode: 0o600,
-  });
-  return root;
-}
-
 describe("execution rows version 1", () => {
-  it("keeps the version-1 execution row and journal fixtures byte for byte", () => {
-    // Frozen once released: a change here is an agent state format change.
+  it("keeps the version-1 execution row fixtures byte for byte", () => {
+    // Frozen once released: a change here is an host state format change.
     expect(sha256SumsOf(rowsDir)).toBe(fixture(rowsDir, "SHA256SUMS"));
-    expect(sha256SumsOf(journalDir)).toBe(fixture(journalDir, "SHA256SUMS"));
   });
 
   it("reads the version-1 row of a fixed CLI child", async () => {
@@ -180,84 +153,5 @@ describe("execution rows version 1", () => {
     await expect(
       privateRootWithText(JSON.stringify(recipient), ROW_KEY).rows.read(ROW_KEY),
     ).rejects.toThrow();
-  });
-
-  it("journalFileRows reads the later release's prepare row and leaves the rows it cannot read absent", async () => {
-    const rows = journalFileRows(infraDirWithJournal("jobs-later.json"));
-    const prepare = await rows.read(PREPARE_KEY);
-    expect(prepare?.admission.kind).toBe("configurationMaintenance.prepare");
-    expect(prepare?.admission.reservations.map((slot) => slot.phase)).toEqual(["release-handoff"]);
-    expect(await rows.read(DRAINING_KEY)).toBeUndefined();
-    expect(rows.owns(DRAINING_KEY)).toBe(false);
-  });
-
-  // The agent no longer admits `release.finish` or `release.revert`: the
-  // host operator's CLI finishes and reverts an update. A row an earlier agent
-  // settled with the retired receipt is read, but never as settled.
-  describe("a finish or revert root an earlier agent settled without an attempt", () => {
-    const REVERT_KEY = "opk1_t1_0001a236bbb140_CQkJCQkJCQkJCQkJCQkJCQ";
-    const installations: ReturnType<typeof openControlInstallation>[] = [];
-    afterEach(() => {
-      for (const installation of installations.splice(0)) closeControlInstallation(installation);
-    });
-    /** The agent's control records over a journal holding `text`. */
-    async function agentRecords(text: string) {
-      const root = temporary();
-      mkdirSync(join(root, "data"), { mode: 0o700 });
-      mkdirSync(join(root, "state", "host"), { recursive: true, mode: 0o700 });
-      writeFileSync(join(root, "state", "host", "jobs.json"), text, { mode: 0o600 });
-      await provisionControlDirectories(root);
-      const installation = openControlInstallation({ infraDir: root, role: "ops-agent" });
-      installations.push(installation);
-      const row = await journalFileRows(root).read(REVERT_KEY);
-      if (!row) throw Error("Fixture row missing");
-      return { installation, row };
-    }
-
-    it("refuses the version-1 journal's retired release-attempt-not-written receipt closed", async () => {
-      const { installation, row } = await agentRecords(
-        fixture(journalDir, "jobs-release-not-written.json"),
-      );
-      expect(row.admission.kind).toBe("release.revert");
-      expect(row.progress.settlement?.receipt).toEqual({
-        kind: "release-attempt-not-written",
-        updateId: "8b4a5f6e-7d8c-49ba-8d9e-8f7a6b5c4d32",
-        leaseId: "4b3c2d1e-0f9a-48b7-a6c5-d4e3f2a1b0c9",
-      });
-      const refused = await verifyControlEffectSettlement(
-        installation,
-        row.admission.execution,
-      ).catch((error: unknown) => error);
-      // Its root stays fenced until the operator resolves it on the host.
-      expect(refused).toBeInstanceOf(ZodError);
-      expect((refused as ZodError).issues).toEqual([expect.objectContaining({ path: ["kind"] })]);
-    });
-
-    it("fails a settlement whose receipt kind this release does not know closed", async () => {
-      // An earlier release reads this file's receipt kind the way this
-      // release reads a kind a later one adds: as no settlement at all.
-      const journal = JSON.parse(fixture(journalDir, "jobs-release-not-written.json"));
-      const settlement = journal.jobs[0].execution.progress.settlement;
-      settlement.receipt = { ...settlement.receipt, kind: "release-attempt-later-kind" };
-      settlement.terminalReceiptDigest = controlDigest(settlement.receipt);
-      const { installation, row } = await agentRecords(JSON.stringify(journal));
-      expect(row.progress.settlement?.receipt.kind).toBe("release-attempt-later-kind");
-      const refused = await verifyControlEffectSettlement(
-        installation,
-        row.admission.execution,
-      ).catch((error: unknown) => error);
-      // The receipt's kind is what is refused, not the row or its digest.
-      expect(refused).toBeInstanceOf(ZodError);
-      expect((refused as ZodError).issues).toEqual([expect.objectContaining({ path: ["kind"] })]);
-    });
-  });
-
-  it("reads a journal execution loosely and admits one strictly", () => {
-    const later = JSON.parse(fixture(journalDir, "jobs-later.json"));
-    const execution = later.jobs[0].execution;
-    expect(journalExecutionSchema.parse(execution)).toMatchObject({ laterExecutionField: 1 });
-    expect(journalExecutionAdmitSchema.safeParse(execution).success).toBe(false);
-    const current = JSON.parse(fixture(journalDir, "jobs.json"));
-    expect(journalExecutionAdmitSchema.safeParse(current.jobs[0].execution).success).toBe(true);
   });
 });

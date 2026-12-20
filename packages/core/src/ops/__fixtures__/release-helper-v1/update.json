@@ -1,14 +1,11 @@
 {
   "version": 1,
   "updateId": "c3b53fe4-ec04-4669-af04-3480b1831d83",
-  "apiJobId": "f47d8088-b787-4969-b9ef-b71b6c8bf3b1",
-  "maintenanceId": "63ffd66e-b614-48ed-9549-b87b64cfd4a8",
   "from": {
     "releaseId": "v1.0.0",
     "manifestDigest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
     "ociDigest": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
-    "revisionId": "cfg1_GjT0e_ffh5mp7rw8l38DzMEU-9BH2llLoctVsO79HU8",
-    "agentImageId": "sha256:6666666666666666666666666666666666666666666666666666666666666666"
+    "revisionId": "cfg1_GjT0e_ffh5mp7rw8l38DzMEU-9BH2llLoctVsO79HU8"
   },
   "to": {
     "releaseId": "v1.0.1",

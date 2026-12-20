@@ -13,7 +13,6 @@ import {
   type LeaseRecipient,
   type LeaseRecord,
   type LeaseSettlement,
-  leaseChildIntentSchema,
   leaseRecordSchema,
   leaseSettlementSchema,
   leaseStoreRecordSchema,
@@ -34,7 +33,7 @@ import { type ContainerRunning, withRecoverableLock } from "../services/recovera
 /**
  * Target leases, in their own state directory, `infra/docker/state/leases`.
  * Every writer that changes containers or the data they serve claims its
- * targets here first: the host CLI, the agent and its helpers, and
+ * targets here first: the host CLI and
  * data-manager, which mounts this directory and nothing else of the host's
  * state. Each opens the file itself; data-manager only through
  * {@link dataManagerLeaseBackend}.
@@ -292,7 +291,7 @@ export function leaseNodeForward(
   if (lease.state !== "held" || now >= lease.owner.deadlineAt) return false;
   while (key !== null) {
     const child = lease.children.find((entry) => entry.key === key);
-    if (!child || child.state !== "held" || now >= child.execution.deadlineAt) return false;
+    if (child?.state !== "held" || now >= child.execution.deadlineAt) return false;
     key = child.parentKey;
   }
   return true;
@@ -368,18 +367,12 @@ export type ControlChildReservation = {
   execution: Pick<ExecutionRef, "executor" | "principal" | "executionId" | "operationKey">;
   operationFingerprint: string;
 };
-const address = z
-  .strictObject({
-    executor: executionRefSchema.shape.executor,
-    principal: executionRefSchema.shape.principal,
-    executionId: z.string(),
-    operationKey: executionRefSchema.shape.operationKey,
-  })
-  .refine((v) =>
-    v.executor === "ops-agent"
-      ? /^job1_[A-Za-z0-9_-]{16,64}$/.test(v.executionId)
-      : z.uuid().safeParse(v.executionId).success,
-  );
+const address = z.strictObject({
+  executor: executionRefSchema.shape.executor,
+  principal: executionRefSchema.shape.principal,
+  executionId: z.uuid(),
+  operationKey: executionRefSchema.shape.operationKey,
+});
 export const controlChildReservationSchema: z.ZodType<ControlChildReservation> = z.lazy(() =>
   z.strictObject({
     version: z.literal(1),
@@ -410,10 +403,6 @@ export interface LeaseBackend {
     targets: readonly string[];
   }): Promise<StoredLeaseRecord>;
   read(leaseId: string): Promise<StoredLeaseRecord | undefined>;
-  delegate(input: {
-    leaseId: string;
-    child: Omit<LeaseChild, "state" | "adopted" | "settlement">;
-  }): Promise<StoredLeaseRecord>;
   settle(input: {
     leaseId: string;
     key: string | null;
@@ -442,7 +431,6 @@ export function requireLocalLeases(backend: LeaseBackend): LocalLeaseBackend {
   return local;
 }
 
-const MAX_DESCENDANTS = 64;
 function nodeOf(lease: StoredLeaseRecord, key: string | null) {
   if (key === null) return lease;
   const child = lease.children.find((entry) => entry.key === key);
@@ -472,32 +460,6 @@ export function settledKnown(node: {
 }): boolean {
   return (
     node.state === "settled" && knownSettlement(node.settlement) && recognisedLeaseOrigin(node)
-  );
-}
-
-/**
- * Who issues under `parentKey`, and the kind it runs: that child, or the
- * lease's owner. A role this release does not know matches no edge.
- */
-function issuerOf(lease: StoredLeaseRecord, parentKey: string | null) {
-  if (parentKey === null)
-    return {
-      role: lease.owner.executor as ControlRecipient | "host-cli",
-      kind: lease.ownerKind,
-      parent: undefined,
-    };
-  const parent = lease.children.find((entry) => entry.key === parentKey);
-  if (!parent) throw Error("Missing retained child node");
-  return { role: parent.recipient as ControlRecipient, kind: parent.kind, parent };
-}
-/** The phase a child may issue under itself, if any; a grandchild issues none. */
-export function furtherEdges(lease: StoredLeaseRecord, child: StoredLeaseChild): string[] {
-  if (child.parentKey !== null) return [];
-  return verifyFiniteControlEdge(
-    lease.owner.executor as ControlRecipient | "host-cli",
-    lease.ownerKind,
-    child.phase as ControlChildPhase,
-    child.recipient as ControlRecipient,
   );
 }
 
@@ -551,41 +513,6 @@ export const leaseRules = {
     };
     leases.push(record);
     return record;
-  },
-  delegate(
-    leases: StoredLeaseRecord[],
-    input: Parameters<LeaseBackend["delegate"]>[0],
-    now: number,
-  ): StoredLeaseRecord {
-    const child = leaseChildIntentSchema.parse(input.child);
-    const lease = leases.find((value) => value.leaseId === input.leaseId);
-    if (!lease) throw Error("Target lease is not held");
-    const existing = lease.children.find((entry) => entry.key === child.key);
-    if (existing) {
-      if (!sameExecution(existing.execution, child.execution))
-        throw Error("Attempted child cannot be replayed");
-      return lease;
-    }
-    if (!leaseNodeForward(lease, child.parentKey, now) || now >= child.execution.deadlineAt)
-      throw Error("Lease does not permit forward delegation");
-    if (lease.children.length >= MAX_DESCENDANTS) throw Error("Child intent capacity exhausted");
-    if (
-      lease.children.some((entry) => entry.execution.operationKey === child.execution.operationKey)
-    )
-      throw Error("Attempted child cannot be replayed");
-    const issuer = issuerOf(lease, child.parentKey);
-    const scope = issuer.parent?.targets ?? lease.targets;
-    if (child.targets.some((id) => !scope.includes(id))) throw Error("Widened target subset");
-    if (issuer.parent && !furtherEdges(lease, issuer.parent).includes(child.phase))
-      throw Error("Unauthorized descendant edge");
-    verifyFiniteControlEdge(
-      issuer.role,
-      issuer.kind,
-      child.phase as ControlChildPhase,
-      child.recipient,
-    );
-    lease.children.push({ ...child, adopted: false, state: "held" });
-    return lease;
   },
   adopt(
     leases: StoredLeaseRecord[],
@@ -657,7 +584,7 @@ export const leaseRules = {
   },
 };
 
-/** The lease backend of the host CLI, the agent and its helpers over the store. */
+/** The lease backend of the host CLI over the store. */
 export function localLeaseBackend(
   store: LeaseStore,
   now: () => number = Date.now,
@@ -668,7 +595,6 @@ export function localLeaseBackend(
     read: async (leaseId) => get(leaseId),
     readSync: get,
     listSync: () => store.list(),
-    delegate: (input) => store.update((leases) => leaseRules.delegate(leases, input, now())),
     adopt: (input) => store.update((leases) => leaseRules.adopt(leases, input, now())),
     settle: (input) => store.update((leases) => leaseRules.settle(leases, input)),
     cancel: (input) => store.update((leases) => leaseRules.cancel(leases, input)),
@@ -744,10 +670,6 @@ export function dataManagerLeaseBackend(
       const shown = owned(lease) ?? (lease?.targets.includes(role) ? lease : undefined);
       return shown ? sent(shown) : undefined;
     },
-    async delegate() {
-      // Data-manager runs its work itself and issues no children.
-      throw new LeaseRefused();
-    },
     async settle(input) {
       if (input.key !== null) throw new LeaseRefused();
       const lease = await change(input.leaseId, true, (leases, current) =>
@@ -767,47 +689,6 @@ export function dataManagerLeaseBackend(
       );
     },
   };
-}
-
-export function verifyFiniteControlEdge(
-  role: ControlRecipient | "host-cli",
-  kind: string,
-  phase: ControlChildPhase,
-  recipient: ControlRecipient,
-): string[] {
-  if (phase === "release-handoff" || phase === "release-helper" || recipient === "release-helper") {
-    if (
-      role === "ops-agent" &&
-      phase === "release-handoff" &&
-      recipient === "ops-agent" &&
-      (RELEASE_ROOT_KINDS as readonly string[]).includes(kind)
-    )
-      return ["release-helper"];
-    if (
-      role === "ops-agent" &&
-      kind === "release-helper" &&
-      phase === "release-helper" &&
-      recipient === "release-helper"
-    )
-      return [];
-    throw Error("Unauthorized finite control edge");
-  }
-  if (
-    role === "ops-agent" &&
-    recipient === "fixed-cli" &&
-    ["lifecycle", "data-link"].includes(phase) &&
-    childPhaseKinds[phase].includes(kind)
-  )
-    return [];
-  if (role === "ops-agent" && kind === "configurationMaintenance.prepare") {
-    if (recipient === "data-manager" && phase === "configuration-fence") return [];
-    if (
-      recipient === "ops-agent" &&
-      ["configuration-commit", "maintenance-hardlinks", "maintenance-recreate"].includes(phase)
-    )
-      return [];
-  }
-  throw Error("Unauthorized finite control edge");
 }
 
 /**

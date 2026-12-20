@@ -4,7 +4,7 @@ import z from "zod/v4";
 export interface ControlExecutionOrigin {
   version: 1;
   rootKey: string;
-  issuer: "ops-agent" | "data-manager" | "host-cli";
+  issuer: "data-manager" | "host-cli";
   notAfter: number;
 }
 /** The root an execution descends from; its key carries the root's expiry. */
@@ -12,7 +12,7 @@ export const controlOriginSchema = z
   .strictObject({
     version: z.literal(1),
     rootKey: z.string().max(69),
-    issuer: z.enum(["ops-agent", "data-manager", "host-cli"]),
+    issuer: z.enum(["data-manager", "host-cli"]),
     notAfter: z.number().int().positive().safe(),
   })
   .refine((o) => {

@@ -26,12 +26,11 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 const store = () => openLeaseStore({ directory: leaseStoreDirectory(root), purpose: "test" });
 const dataManager = (): LeaseBackend =>
   dataManagerLeaseBackend(store(), () => ["osrm", "redis", "data-manager"]);
-function owner(executor: "data-manager" | "ops-agent" | "host-cli"): ExecutionRef {
+function owner(executor: "data-manager" | "host-cli"): ExecutionRef {
   return {
     executor,
-    principal: executor === "ops-agent" ? "api" : executor,
-    executionId:
-      executor === "ops-agent" ? `job1_${randomUUID().replaceAll("-", "")}` : randomUUID(),
+    principal: executor,
+    executionId: randomUUID(),
     operationKey: `opk1_${randomUUID().replaceAll("-", "")}`,
     operationFingerprint: "a".repeat(64),
     fingerprint: "b".repeat(64),
@@ -46,7 +45,7 @@ const settled = (identity: ExecutionRef): LeaseSettlement => ({
 });
 const acquire = (execution: ExecutionRef, targets: string[], ownerKind = "transit-sync") =>
   dataManager().acquire({ owner: execution, ownerKind, targets });
-/** A lease the host CLI or the agent took on the same store. */
+/** A lease the host CLI or the host took on the same store. */
 const foreign = (execution: ExecutionRef, ownerKind: string, targets: string[]) =>
   store().update(
     (leases) =>
@@ -68,7 +67,6 @@ describe("data-manager's leases on the shared store", () => {
 
   it("acquires for data-manager's own execution on registered targets only", async () => {
     expect(await acquire(owner("data-manager"), ["osrm"])).toMatchObject({ targets: ["osrm"] });
-    await expect(acquire(owner("ops-agent"), ["redis"])).rejects.toBeInstanceOf(LeaseRefused);
     await expect(acquire(owner("host-cli"), ["redis"])).rejects.toBeInstanceOf(LeaseRefused);
     await expect(acquire(owner("data-manager"), ["unknown"])).rejects.toBeInstanceOf(LeaseRefused);
     expect(store().list()).toHaveLength(1);
@@ -104,15 +102,15 @@ describe("data-manager's leases on the shared store", () => {
     await expect(acquire(owner("data-manager"), ["osrm"])).rejects.toBeInstanceOf(TargetBusyError);
   });
 
-  it("neither shows nor changes a lease of the agent or the host CLI", async () => {
-    const agent = owner("ops-agent");
-    const leaseId = await foreign(agent, "service.restart", ["redis"]);
+  it("neither shows nor changes a lease of the host CLI", async () => {
+    const host = owner("host-cli");
+    const leaseId = await foreign(host, "service.restart", ["redis"]);
     const before = readFileSync(join(leaseStoreDirectory(root), "leases.json"), "utf8");
     expect(await dataManager().read(leaseId)).toBeUndefined();
     await dataManager().release({ leaseId });
     expect(await dataManager().cancel({ leaseId, key: null })).toBeUndefined();
     await expect(
-      dataManager().settle({ leaseId, key: null, settlement: settled(agent) }),
+      dataManager().settle({ leaseId, key: null, settlement: settled(host) }),
     ).rejects.toBeInstanceOf(LeaseRefused);
     expect(readFileSync(join(leaseStoreDirectory(root), "leases.json"), "utf8")).toBe(before);
   });

@@ -65,14 +65,11 @@ function open(): ReleaseUpdateRecord {
   const update: ReleaseUpdateRecord = {
     version: 1,
     updateId: U,
-    apiJobId: null,
-    maintenanceId: null,
     from: {
       releaseId: "v1.0.1",
       manifestDigest: `sha256:${"2".repeat(64)}`,
       ociDigest: null,
       revisionId: G0,
-      agentImageId: `sha256:${"3".repeat(64)}`,
     },
     to: candidateOf(releaseWith({}, "v1.0.2")),
     backupId: "pre-update-0193",
@@ -85,9 +82,8 @@ function open(): ReleaseUpdateRecord {
     attemptId: A1,
     mode: "apply",
     leaseId: randomUUID(),
-    leaseChild: A1,
     deadlineAt: new Date(Date.now() + 86_400_000).toISOString(),
-    launchedBy: "ops-agent",
+    launchedBy: "host-cli",
     launcherContainerId: null,
   });
   write("progress.json", {
@@ -185,7 +181,7 @@ describe("openmapx update status", () => {
     expect(lines).toEqual([
       `Update ${U}: v1.0.1 to v1.0.2`,
       "Outcome: partial, phase replacing",
-      "Newest attempt: apply, launched by ops-agent",
+      "Newest attempt: apply, launched by host-cli",
       "Failed service: api: api did not become healthy",
       "Backup: pre-update-0193, created 2026-12-01T10:00:00.000Z",
       "Finish the update: openmapx update finish",

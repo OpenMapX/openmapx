@@ -823,8 +823,8 @@ assert_host_update_records() {
       problems.push(`its registry digest is ${update.to?.ociDigest}, not the pushed ${env.OCI}`);
     if (update.to?.helperImageId !== env.HELPER)
       problems.push(`its helper image is ${update.to?.helperImageId}, not the candidate CLI ${env.HELPER}`);
-    if (update.apiJobId !== null) problems.push(`it names the API job ${update.apiJobId}`);
-    if (update.maintenanceId !== null) problems.push(`it names the maintenance ${update.maintenanceId}`);
+    if ("apiJobId" in update) problems.push(`it names the API job ${update.apiJobId}`);
+    if ("maintenanceId" in update) problems.push(`it names the maintenance ${update.maintenanceId}`);
     if ((update.backupId !== null) !== (env.BACKUP === "backup"))
       problems.push(`its pre-update backup is ${update.backupId}`);
     if (attempt.updateId !== env.ID || attempt.mode !== "apply" || attempt.launchedBy !== "host-cli")

@@ -32,7 +32,7 @@ const A1 = "8a2b4c6d-1e3f-4a5b-8c7d-9e0f1a2b3c4d";
 const G0 = `cfg1_${"0".repeat(43)}`;
 const G1 = `cfg1_${"1".repeat(43)}`;
 const recordedId = "13c34b8c0880f6d122cdc77dd7b7e0ba2a2999a68a1e9599feee938304796c96";
-const allServices = ["api", "data-manager", "ops-agent", "postgis", "web"];
+const allServices = ["api", "data-manager", "postgis", "web"];
 const otherImage = `ghcr.io/openmapx/cli@sha256:${"9".repeat(64)}`;
 const ociDigest = `sha256:${"4".repeat(64)}`;
 const previous = releaseWith();
@@ -71,14 +71,11 @@ beforeEach(() => {
   update = {
     version: 1,
     updateId: U,
-    apiJobId: null,
-    maintenanceId: null,
     from: {
       releaseId: "v1.0.1",
       manifestDigest: candidateOf(previous).manifestDigest,
       ociDigest: null,
       revisionId: G0,
-      agentImageId: `sha256:${"3".repeat(64)}`,
     },
     to: { ...candidateOf(next), ociDigest },
     backupId: "pre-update-0193",
@@ -91,9 +88,8 @@ beforeEach(() => {
     attemptId: A1,
     mode: "apply",
     leaseId: randomUUID(),
-    leaseChild: A1,
     deadlineAt: new Date(Date.now() + 86_400_000).toISOString(),
-    launchedBy: "ops-agent",
+    launchedBy: "host-cli",
     launcherContainerId: null,
   });
   progress(A1, "partial", "replacing");
@@ -170,7 +166,6 @@ async function deadHostAttempt(input: {
     attemptId: randomUUID(),
     mode: input.mode ?? "revert",
     leaseId: lease.leaseId,
-    leaseChild: null,
     deadlineAt: new Date(lease.owner.deadlineAt).toISOString(),
     launchedBy: "host-cli",
     launcherContainerId: input.launcherContainerId,
@@ -244,7 +239,6 @@ function deps(overrides: Partial<HostReleaseAttemptDeps> = {}) {
     pullImage: vi.fn(async () => {}),
     storage: async () => ({ unavailable: "measurement_failed" }) as const,
     revertRefusal: () => null,
-    maintenanceRelease: () => undefined,
     containerRunning: async () => false,
     confirm: vi.fn(async () => true),
     runMode,
@@ -370,7 +364,6 @@ describe("the in-process host attempt", () => {
     expect(services.newestReleaseAttempt(infraDir, U)).toMatchObject({
       mode: "revert",
       launchedBy: "host-cli",
-      leaseChild: null,
       launcherContainerId: recordedId,
       deadlineAt: new Date(d.observed[0]?.deadlineAt ?? 0).toISOString(),
     });
@@ -598,59 +591,7 @@ describe("the in-process host attempt", () => {
     ]);
   });
 
-  /** The agent's maintenance root of the update, named by the apply attempt, held. */
-  async function heldMaintenance() {
-    const maintenance = await backend().acquire({
-      owner: {
-        executor: "ops-agent",
-        principal: "api",
-        executionId: `job1_${"a".repeat(32)}`,
-        operationKey: `opk1_${"b".repeat(32)}`,
-        operationFingerprint: "a".repeat(64),
-        fingerprint: "b".repeat(64),
-        deadlineAt: Date.now() + 26 * 3_600_000,
-      },
-      ownerKind: "configurationMaintenance.prepare",
-      targets: allServices,
-    });
-    write("attempt-1.json", {
-      version: 1,
-      updateId: U,
-      attemptId: A1,
-      mode: "apply",
-      leaseId: maintenance.leaseId,
-      leaseChild: A1,
-      deadlineAt: new Date(Date.now() + 86_400_000).toISOString(),
-      launchedBy: "ops-agent",
-      launcherContainerId: null,
-    });
-    return maintenance;
-  }
-
-  it("gives up, naming the lease and its resolve command, when the maintenance stays held without a helper", async () => {
-    const maintenance = await heldMaintenance();
-    let now = Date.now();
-    let polls = 0;
-    const d = deps({
-      now: () => now,
-      sleep: async () => {
-        polls += 1;
-        now += 5_000;
-      },
-    });
-    const failure = runHostReleaseAttempt(attemptInput("finish"), d.value);
-    await expect(failure).rejects.toThrow(
-      `configurationMaintenance.prepare ${maintenance.owner.operationKey} of update ${U} is still held.`,
-    );
-    await expect(failure).rejects.toThrow(
-      `openmapx control resolve --op ${maintenance.owner.operationKey} --as committed|failed`,
-    );
-    expect(polls).toBe(0);
-    expect(d.runMode).not.toHaveBeenCalled();
-  });
-
   it("gives up on a helper that runs past its attempt's deadline", async () => {
-    await heldMaintenance();
     let now = Date.now() + 86_400_000;
     const d = deps({
       runningHelperAttempts: async () => [A1],
@@ -667,29 +608,15 @@ describe("the in-process host attempt", () => {
   });
 
   it("waits while a helper is running, then exits when the update closed meanwhile", async () => {
-    const maintenance = await backend().acquire({
-      owner: {
-        executor: "ops-agent",
-        principal: "api",
-        executionId: `job1_${"a".repeat(32)}`,
-        operationKey: `opk1_${"b".repeat(32)}`,
-        operationFingerprint: "a".repeat(64),
-        fingerprint: "b".repeat(64),
-        deadlineAt: Date.now() + 26 * 3_600_000,
-      },
-      ownerKind: "configurationMaintenance.prepare",
-      targets: allServices,
-    });
     const A2 = randomUUID();
     write("attempt-1.json", {
       version: 1,
       updateId: U,
       attemptId: A1,
       mode: "apply",
-      leaseId: maintenance.leaseId,
-      leaseChild: A1,
+      leaseId: randomUUID(),
       deadlineAt: new Date(Date.now() + 86_400_000).toISOString(),
-      launchedBy: "ops-agent",
+      launchedBy: "host-cli",
       launcherContainerId: null,
     });
     write("attempt-2.json", {
@@ -697,10 +624,9 @@ describe("the in-process host attempt", () => {
       updateId: U,
       attemptId: A2,
       mode: "resolve",
-      leaseId: maintenance.leaseId,
-      leaseChild: A2,
+      leaseId: randomUUID(),
       deadlineAt: new Date(Date.now() + 86_400_000).toISOString(),
-      launchedBy: "ops-agent",
+      launchedBy: "host-cli",
       launcherContainerId: null,
     });
     progress(A2, null, "replacing");
@@ -712,7 +638,6 @@ describe("the in-process host attempt", () => {
         if (polls === 2) {
           progress(A2, "committed", "soaking");
         }
-        if (polls === 3) await releaseLease(maintenance.leaseId);
       },
     });
     await expect(runHostReleaseAttempt(attemptInput("finish"), d.value)).resolves.toBe("committed");
@@ -972,69 +897,6 @@ describe("the in-process host attempt", () => {
     expect(d.runMode).not.toHaveBeenCalled();
   });
 
-  const owedLinks =
-    "The update still needs its data links. Run openmapx system converge on this host to apply them.";
-
-  it.each(["partial", "unknown"] as const)(
-    "leaves a finish of a maintenance's %s update committed and points at converge for the owed data links",
-    async (outcome) => {
-      const maintenanceId = randomUUID();
-      write("update.json", { ...update, maintenanceId });
-      const maintenanceRelease = vi.fn(() => ({ updateId: U, outcome, hardlinks: null }));
-      const d = deps({ maintenanceRelease });
-      await expect(runHostReleaseAttempt(attemptInput("finish"), d.value)).resolves.toBe(
-        "committed",
-      );
-      const newest = services.newestReleaseAttempt(infraDir, U);
-      expect(newest).toMatchObject({ mode: "finish", launchedBy: "host-cli" });
-      expect(services.readReleaseProgress(infraDir, U)).toMatchObject({
-        attemptId: newest?.attemptId,
-        outcome: "committed",
-      });
-      expect(store().list()).toEqual([]);
-      expect(maintenanceRelease).toHaveBeenCalledWith(infraDir, maintenanceId);
-      expect(printed).toContain(owedLinks);
-      // The maintenance owes them; the host finish does not apply them itself.
-      expect(d.value.applyLinks).not.toHaveBeenCalled();
-    },
-  );
-
-  it.each([
-    ["the links were applied", { updateId: U, outcome: "partial", hardlinks: "applied" }],
-    ["the links failed", { updateId: U, outcome: "partial", hardlinks: "failed" }],
-    ["the maintenance committed", { updateId: U, outcome: "committed", hardlinks: null }],
-    ["the record names another update", { updateId: A1, outcome: "partial", hardlinks: null }],
-    ["no record exists", undefined],
-  ] as const)("says nothing about data links when %s", async (_case, release) => {
-    write("update.json", { ...update, maintenanceId: randomUUID() });
-    const d = deps({ maintenanceRelease: () => release });
-    await expect(runHostReleaseAttempt(attemptInput("finish"), d.value)).resolves.toBe("committed");
-    expect(printed).not.toContain(owedLinks);
-  });
-
-  it("says nothing about data links when the record cannot be read", async () => {
-    write("update.json", { ...update, maintenanceId: randomUUID() });
-    const maintenanceRelease = vi.fn(() => {
-      throw new Error("unreadable");
-    });
-    await expect(
-      runHostReleaseAttempt(attemptInput("finish"), deps({ maintenanceRelease }).value),
-    ).resolves.toBe("committed");
-    expect(maintenanceRelease).toHaveBeenCalled();
-    expect(printed).not.toContain(owedLinks);
-  });
-
-  it("says nothing about data links for an update without a maintenance", async () => {
-    const maintenanceRelease = vi.fn(() => ({
-      updateId: U,
-      outcome: "partial" as const,
-      hardlinks: null,
-    }));
-    await runHostReleaseAttempt(attemptInput("finish"), deps({ maintenanceRelease }).value);
-    expect(maintenanceRelease).not.toHaveBeenCalled();
-    expect(printed).not.toContain(owedLinks);
-  });
-
   it("settles the lease with an unknown outcome when the attempt throws", async () => {
     const d = deps();
     d.runMode.mockRejectedValueOnce(new Error("helper crashed"));
@@ -1045,7 +907,7 @@ describe("the in-process host attempt", () => {
   });
 });
 
-describe("recovering a killed host attempt that holds the agent", () => {
+describe("recovering a killed host attempt that holds the services", () => {
   /**
    * A host `update apply` killed while it ran: an update without a maintenance,
    * its lease on every service held. With an outcome, it was killed after
@@ -1062,14 +924,12 @@ describe("recovering a killed host attempt that holds the agent", () => {
       targets: allServices,
     });
     const attemptId = randomUUID();
-    write("update.json", { ...update, apiJobId: null, maintenanceId: null });
     write("attempt-1.json", {
       version: 1,
       updateId: U,
       attemptId,
       mode: "apply",
       leaseId: lease.leaseId,
-      leaseChild: null,
       deadlineAt: new Date(lease.owner.deadlineAt).toISOString(),
       launchedBy: "host-cli",
       launcherContainerId,
@@ -1344,9 +1204,8 @@ describe("recovering a killed host attempt that holds the agent", () => {
           attemptId: randomUUID(),
           mode: "finish",
           leaseId: randomUUID(),
-          leaseChild: null,
           deadlineAt: new Date(Date.now() + 86_400_000).toISOString(),
-          launchedBy: "ops-agent",
+          launchedBy: "host-cli",
           launcherContainerId: null,
         });
         return false;
@@ -1410,38 +1269,6 @@ describe("recovering a killed host attempt that holds the agent", () => {
     ]);
     expect(containerRunning).not.toHaveBeenCalled();
     expect(store().get(lease.leaseId)?.state).toBe("held");
-  });
-
-  it("leaves a closed update whose newest attempt the agent launched to the agent", async () => {
-    const maintenance = await backend().acquire({
-      owner: {
-        executor: "ops-agent",
-        principal: "api",
-        executionId: `job1_${"a".repeat(32)}`,
-        operationKey: `opk1_${"b".repeat(32)}`,
-        operationFingerprint: "a".repeat(64),
-        fingerprint: "b".repeat(64),
-        deadlineAt: Date.now() + 26 * 3_600_000,
-      },
-      ownerKind: "configurationMaintenance.prepare",
-      targets: allServices,
-    });
-    write("attempt-1.json", {
-      version: 1,
-      updateId: U,
-      attemptId: A1,
-      mode: "apply",
-      leaseId: maintenance.leaseId,
-      leaseChild: A1,
-      deadlineAt: new Date(maintenance.owner.deadlineAt).toISOString(),
-      launchedBy: "ops-agent",
-      launcherContainerId: null,
-    });
-    progress(A1, "committed", "soaking");
-    const d = deps();
-    await expect(command("finish", d)).resolves.toBe(1);
-    expect(printed).toEqual(["No update is open."]);
-    expect(store().get(maintenance.leaseId)?.state).toBe("held");
   });
 
   const statusOf = (containerRunning: (id: string) => Promise<boolean>) =>

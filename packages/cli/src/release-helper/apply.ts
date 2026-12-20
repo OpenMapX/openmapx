@@ -79,10 +79,7 @@ export function messageOf(error: unknown): string {
 function readPlan(infraDir: string, update: ReleaseUpdateRecord): ReleasePlanRecord {
   // Host updates publish their plan with the update. A later preview of the
   // same release must never change what an apply or its recovery uses.
-  const directory =
-    update.maintenanceId === null
-      ? coreServices.releaseUpdateDirectory(infraDir, update.updateId)
-      : coreServices.releasePlanDirectory(infraDir, update.to.manifestDigest);
+  const directory = coreServices.releaseUpdateDirectory(infraDir, update.updateId);
   const plan = releasePlanRecordSchema.parse(
     coreServices.readReleaseRecord(join(directory, "plan.json")),
   );
@@ -294,7 +291,6 @@ export async function endAttempt(
   }
   run.progress.record({ outcome: final, message: text });
   updateStatus(run, final);
-  await run.lease.settle(final);
   return final;
 }
 

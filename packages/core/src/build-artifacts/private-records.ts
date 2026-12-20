@@ -6,13 +6,7 @@ import { canonicalJson } from "../ops/canonical-json";
 import { parseControlRootOperationKey } from "../ops/control-root-key";
 import type { ControlIssuer } from "../ops/execution-identity";
 import { type ControlInstallation, type InstallationState, targetSchema } from "./control-records";
-import {
-  type ExecutionRows,
-  fileExecutionRows,
-  journalFileRows,
-  layeredExecutionRows,
-  type OwningExecutionRows,
-} from "./execution-rows";
+import { fileExecutionRows } from "./execution-rows";
 import { AnchoredDirectory, identity } from "./filesystem";
 import {
   DATA_MANAGER_CONTAINER_LEASE_DIRECTORY,
@@ -24,11 +18,11 @@ import {
 } from "./lease-store";
 import { localCredentialTemplateFileDigest } from "./local-credential-template";
 
-export const CONTROL_ROLES = ["ops-agent", "data-manager", "host-cli"] as const;
+export const CONTROL_ROLES = ["data-manager", "host-cli"] as const;
 const PRIVATE_RECORD_BYTES = 131072;
 /** Where a role keeps its private control records: its own state directory. */
 export function controlPrivateRoot(infraDir: string, role: ControlIssuer): string {
-  return join(infraDir, "state", role === "ops-agent" ? "host" : role, "control");
+  return join(infraDir, "state", role, "control");
 }
 /** Data-manager's private records, as its container mounts them. */
 export const DATA_MANAGER_CONTAINER_PRIVATE_ROOT = "/var/lib/openmapx/control";
@@ -44,7 +38,7 @@ export function provisionControlDirectories(infraDir: string): void {
     try {
       state.directory("leases", true, true).close();
       for (const role of CONTROL_ROLES) {
-        const roleRoot = state.directory(role === "ops-agent" ? "host" : role, true);
+        const roleRoot = state.directory(role, true);
         try {
           roleRoot.directory("control", true, true).close();
         } finally {
@@ -63,7 +57,7 @@ const installations = new WeakMap<object, InstallationState>();
 export function registerControlInstallation(state: InstallationState): void {
   installations.set(state.installation, state);
 }
-/** The lease store, as the host CLI and the agent's processes see it. */
+/** The local lease store on the host. */
 export function agentStoreLeases(infraDir: string, role: ControlIssuer): LeaseBackend {
   return localLeaseBackend(
     openLeaseStore({ directory: leaseStoreDirectory(infraDir), purpose: role }),
@@ -133,34 +127,13 @@ export function openControlInstallation(options: {
       dataRoot,
       registeredTargets,
       leases,
-      rows: roleExecutionRows(options.role, options.infraDir, privateRoot),
+      rows: fileExecutionRows(privateRoot),
     });
     privateRoot = undefined;
     return installation;
   } finally {
     privateRoot?.close();
   }
-}
-/**
- * A role's execution rows: a file per execution in its private directory.
- * The agent's own operations keep theirs on its journal rows, which any
- * other process opening the agent's records reads but never writes.
- */
-export function roleExecutionRows(
-  role: ControlIssuer,
-  infraDir: string,
-  privateRoot: AnchoredDirectory,
-): ExecutionRows {
-  const files = fileExecutionRows(privateRoot);
-  return role === "ops-agent" ? layeredExecutionRows(journalFileRows(infraDir), files) : files;
-}
-/** The agent keeps its operations' rows in `primary`, its live journal; the rest stay in files. */
-export function keepExecutionRowsIn(
-  installation: ControlInstallation,
-  primary: OwningExecutionRows,
-): void {
-  const state = installationState(installation);
-  state.rows = layeredExecutionRows(primary, fileExecutionRows(state.privateRoot));
 }
 export function closeControlInstallation(installation: ControlInstallation) {
   const s = installationState(installation);
@@ -209,18 +182,6 @@ export function assertControlStorageAvailable(installation: ControlInstallation)
 }
 export function controlInstallationDataRoot(installation: ControlInstallation): string {
   return installationState(installation).dataRoot;
-}
-/** Fixed agent registry refresh after a repository publication/removal. This
- * local admission cache is populated from the literal trusted service loader,
- * never an operation's requested IDs. Retained roots keep their recorded targets. */
-export function replaceControlRegisteredServiceIds(
-  installation: ControlInstallation,
-  serviceIds: readonly string[],
-): void {
-  const state = installationState(installation);
-  if (installation.role !== "ops-agent" || state.fixedChildId)
-    throw Error("Agent registry refresh required");
-  state.registeredTargets = new Set(targetSchema.parse([...new Set(serviceIds)].sort()));
 }
 export function controlRegisteredServiceIds(installation: ControlInstallation): string[] {
   return [...installationState(installation).registeredTargets].sort();

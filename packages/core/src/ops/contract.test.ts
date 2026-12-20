@@ -822,14 +822,11 @@ describe("ops contract", () => {
       const update = {
         version: 1,
         updateId: "11111111-1111-4111-8111-111111111111",
-        apiJobId: null,
-        maintenanceId: null,
         from: {
           releaseId: "1.0.0",
           manifestDigest: `sha256:${"1".repeat(64)}`,
           ociDigest: null,
           revisionId: `cfg1_${"0".repeat(43)}`,
-          agentImageId: `sha256:${"2".repeat(64)}`,
         },
         to: {
           releaseId: "1.1.0",
@@ -1045,14 +1042,11 @@ describe("ops contract", () => {
       const update = {
         version: 1,
         updateId,
-        apiJobId: escaped(128),
-        maintenanceId: "33333333-3333-4333-8333-333333333333",
         from: {
           releaseId: longId("1"),
           manifestDigest: `sha256:${"1".repeat(64)}`,
           ociDigest: `sha256:${"5".repeat(64)}`,
           revisionId: `cfg1_${"0".repeat(43)}`,
-          agentImageId: `sha256:${"2".repeat(64)}`,
         },
         to: {
           releaseId: longId("2"),

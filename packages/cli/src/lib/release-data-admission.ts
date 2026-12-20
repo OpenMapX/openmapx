@@ -183,9 +183,9 @@ export async function resolveReleaseData(infraDir: string, lease: StoredLeaseRec
     return;
   }
   const update = services.listReleaseUpdates(infraDir)[0];
-  if (!update || update.maintenanceId !== null) return;
+  if (!update) return;
   const attempt = services.newestReleaseAttempt(infraDir, update.updateId);
-  if (attempt?.leaseId !== lease.leaseId || attempt.launchedBy !== "host-cli") return;
+  if (attempt?.leaseId !== lease.leaseId) return;
   await settleReleaseData(
     releaseDataAdmission,
     rootDir,

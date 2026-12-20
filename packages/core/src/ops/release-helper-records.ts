@@ -103,18 +103,15 @@ const releaseTarget = z
     { message: "The manifest does not match its canonical digest", path: ["manifest"] },
   );
 
-/** `update.json`, written once by the agent that starts the update. */
+/** `update.json`, written once by the host CLI that starts the update. */
 export const releaseUpdateRecordSchema = z.looseObject({
   version,
   updateId: uuid,
-  apiJobId: z.string().min(1).max(128).nullable(),
-  maintenanceId: uuid.nullable(),
   from: z.looseObject({
     releaseId,
     manifestDigest: prefixedDigest,
     ociDigest: prefixedDigest.nullable(),
     revisionId,
-    agentImageId: imageId,
   }),
   to: releaseTarget,
   backupId: z
@@ -134,10 +131,8 @@ export const releaseAttemptRecordSchema = z.looseObject({
   attemptId: uuid,
   mode: z.enum(["apply", "resolve", "finish", "revert"]),
   leaseId: uuid,
-  /** Null for a host-CLI attempt, which runs under its host lease's root. */
-  leaseChild: uuid.nullable(),
   deadlineAt: isoTime,
-  launchedBy: z.enum(["ops-agent", "host-cli"]),
+  launchedBy: z.literal("host-cli"),
   /** The CLI launcher's container, named by its `/etc/hostname` bind mount. */
   launcherContainerId: containerId.nullable(),
   /** An unpublished apply must be able to withdraw its exact database fence
@@ -271,7 +266,7 @@ export function parseReleaseProgress(raw: unknown): ReleaseProgress {
 const { manifest: _manifest, ...releaseTargetStatusShape } = releaseTarget.shape;
 
 /**
- * `update.json` as the agent reports it in `release.status`: only the fields
+ * `update.json` as the host reports it in `release.status`: only the fields
  * this release knows, and the target without its manifest. A reporter picks
  * these fields with `knownFields` before it sends them.
  */
@@ -283,7 +278,7 @@ export const releaseUpdateStatusSchema = z.strictObject({
 export type ReleaseUpdateStatus = z.infer<typeof releaseUpdateStatusSchema>;
 
 /**
- * `progress.json` as the agent reports it in `release.status`: the fields
+ * `progress.json` as the host reports it in `release.status`: the fields
  * {@link parseReleaseProgress} returns, so a phase it could not read is the
  * empty text.
  */

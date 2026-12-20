@@ -5,7 +5,7 @@ import { crashScenario } from "../scenario";
 // updates from the host with the API stopped, through the installed launcher.
 crashScenario({
   title: "a host update with the API stopped",
-  name: "applies the checked release from the launcher in the candidate's image, recreates the agent last and releases every service",
+  name: "applies the checked release from the launcher in the candidate's image, releases every service",
   enabled: process.env.OPENMAPX_RUN_DATABASE_TESTS === "1",
   timeout: 600_000,
   run: async (host) => {
@@ -47,8 +47,6 @@ crashScenario({
     // The attempt names the candidate's launcher container, which is gone.
     expect(update?.attempts[0]?.launcherContainerId).toBe(candidate?.containerId);
     expect(host.updateRecord()).toMatchObject({
-      apiJobId: null,
-      maintenanceId: null,
       backupId: `pre-update-${applied.updateId}`,
       to: {
         releaseId: host.release.next,

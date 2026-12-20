@@ -161,7 +161,7 @@ export function observeConfigurationSources(options: {
   env?: NodeJS.ProcessEnv;
 }): ConfigurationSourcesInspection {
   const state = installationState(options.installation);
-  if (options.installation.role !== "ops-agent") throw Error("Host sources unavailable");
+  if (options.installation.role !== "host-cli") throw Error("Host sources unavailable");
   for (let attempt = 0; attempt < 3; attempt++) {
     const revisionId = currentConfigurationGeneration(options.infraDir);
     const observed = currentSources(options.infraDir, options.env ?? process.env);

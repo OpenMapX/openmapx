@@ -1007,7 +1007,6 @@ it("checks the lease just before it stops the update's migration, and stops noth
   const lease = (restoring: () => void): AttemptLease => ({
     forward: () => {},
     restoring,
-    settle: async () => {},
   });
   await expect(
     stopUpdateMigration({

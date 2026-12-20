@@ -417,7 +417,7 @@ describe.skipIf(
 
   /** A checkout whose applied generation names a plan with work, and
    * data-manager's `/link` on the durable runtime, both over one data
-   * directory. Requests can be sent as the host CLI or the agent. */
+   * directory. Requests can be sent as the host CLI or Data Manager. */
   async function linkFixture(options: { fence?: boolean; entries?: HardlinkEntry[] } = {}) {
     const repo = mkdtempSync(join(tmpdir(), "omx-link-checkout-")),
       infra = join(repo, "infra", "docker"),
@@ -579,13 +579,13 @@ describe.skipIf(
     await leases.release({ leaseId: held.leaseId });
   }, 60_000);
 
-  /** A root owner for a sender's lease, as the agent or the host CLI records it. */
-  function senderOwner(executor: "host-cli" | "ops-agent") {
+  /** A root owner for a sender's lease, as Data Manager or the host CLI records it. */
+  function senderOwner(executor: "host-cli" | "data-manager") {
     const deadline = Date.now() + 60_000;
     return {
       executor,
-      principal: executor === "ops-agent" ? ("api" as const) : ("host-cli" as const),
-      executionId: executor === "ops-agent" ? `job1_${"s".repeat(32)}` : randomUUID(),
+      principal: executor === "data-manager" ? ("api" as const) : ("host-cli" as const),
+      executionId: randomUUID(),
       operationKey: createControlRootOperationKey({ notAfter: deadline, nonce: randomBytes(16) }),
       operationFingerprint: "a".repeat(64),
       deadlineAt: deadline,
@@ -593,11 +593,11 @@ describe.skipIf(
     };
   }
 
-  /** Leases in the agent's store, taken and given back the way their holders do. */
+  /** Leases in Data Manager's store, taken and given back the way their holders do. */
   function senderLeases(root: string) {
     const leases = control.agentStoreLeases(root, "host-cli");
     return {
-      take: async (executor: "host-cli" | "ops-agent", targets: string[]) => {
+      take: async (executor: "host-cli" | "data-manager", targets: string[]) => {
         const owner = senderOwner(executor);
         const lease = await control.admitRootLease(leases, {
           owner,
@@ -638,9 +638,9 @@ describe.skipIf(
     await leases.giveBack(released);
     await refused(released.leaseId);
     await refused(randomUUID());
-    const agents = await leases.take("ops-agent", ["data-manager"]);
-    await refused(agents.leaseId);
-    await leases.giveBack(agents);
+    const other = await leases.take("data-manager", ["data-manager"]);
+    await refused(other.leaseId);
+    await leases.giveBack(other);
   }, 60_000);
 
   it("refuses without effect a lease it cannot read from the store", async () => {
@@ -657,13 +657,13 @@ describe.skipIf(
     await leases.giveBack(held);
   }, 60_000);
 
-  it("beside a prepared fence admits only its maintenance's own plan, under that maintenance's lease", async () => {
+  it("beside a prepared fence admits only no unrelated plan", async () => {
     const { h, runtime, revisionId, send, planDigest } = await linkFixture({ fence: true });
     const deadline = Date.now() + 60_000,
       ownerPrepare = {
-        executor: "ops-agent" as const,
+        executor: "data-manager" as const,
         principal: "api" as const,
-        executionId: `job1_${"p".repeat(32)}`,
+        executionId: randomUUID(),
         operationKey: createControlRootOperationKey({ notAfter: deadline, nonce: randomBytes(16) }),
         operationFingerprint: "c".repeat(64),
         deadlineAt: deadline,

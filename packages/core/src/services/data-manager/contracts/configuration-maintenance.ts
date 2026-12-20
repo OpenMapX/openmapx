@@ -2,7 +2,6 @@ import z from "zod/v4";
 import { COMPONENT_ID_PATTERN } from "../../../component-id";
 import { executionRefSchema } from "../../../ops/execution-ref";
 import {
-  dataControlDelegationSchema,
   dataCoordinatorModeSchema,
   dataEpochSchema,
   dataFingerprintSchema,
@@ -42,10 +41,7 @@ export const dataConfigurationFenceSettleSchema = z.strictObject({
   planDigest: dataFingerprintSchema,
   outcome: dataConfigurationFenceOutcomeSchema,
 });
-/** Without a delegation the request is the operator's resolution, sent with the host CLI's token. */
-export const dataConfigurationFenceSettleRequestSchema = dataConfigurationFenceSettleSchema.extend({
-  delegation: dataControlDelegationSchema.optional(),
-});
+export const dataConfigurationFenceSettleRequestSchema = dataConfigurationFenceSettleSchema;
 export type DataConfigurationFencePrepare = z.infer<typeof dataConfigurationFencePrepareSchema>;
 export type DataConfigurationFenceReceipt = z.infer<typeof dataConfigurationFenceReceiptSchema>;
 export type DataConfigurationFenceSettle = z.infer<typeof dataConfigurationFenceSettleSchema>;

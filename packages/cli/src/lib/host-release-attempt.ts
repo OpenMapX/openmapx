@@ -26,7 +26,6 @@ import {
   RELEASE_HELPER_BUDGET_MS,
   RELEASE_HELPER_CONTAINER_LABEL,
   type ReleaseAttemptRecord,
-  type ReleaseMaintenance,
   type ReleaseOutcome,
   type ReleaseProgress,
   type ReleaseUpdateRecord,
@@ -45,7 +44,6 @@ import {
   runRevertMode,
 } from "../release-helper/revert";
 import { assertValidBackupName, readBackupManifest, resolveBackupDir } from "./backup-common";
-import { readMaintenanceRelease } from "./control-resolve";
 import { cliProcessOptions } from "./execution-deadline";
 import { stagedApplyLines, takeOverStoppedApplies } from "./host-apply-staging";
 import {
@@ -123,11 +121,6 @@ export interface HostReleaseAttemptDeps extends ReleaseImageDeps {
   revertRefusal: typeof revertRefusal;
   /** Whether the launcher container of a killed attempt still runs; Docker's answer by default. */
   containerRunning?: (id: string) => Promise<boolean>;
-  /** The release part of a retained maintenance record; undefined without one. */
-  maintenanceRelease(
-    infraDir: string,
-    maintenanceId: string,
-  ): Pick<ReleaseMaintenance, "updateId" | "outcome" | "hardlinks"> | null | undefined;
   /** Asks the operator; false without a terminal. */
   confirm(lines: readonly string[]): Promise<boolean>;
   runMode(
@@ -247,7 +240,6 @@ const defaultDeps: HostReleaseAttemptDeps = {
   pullImage: pullGenerationImage,
   storage: measureHelperStorage,
   revertRefusal,
-  maintenanceRelease: readMaintenanceRelease,
   confirm: confirmOnTerminal,
   runMode: (mode, input) =>
     mode === "finish"
@@ -296,24 +288,6 @@ function exitsOf(infraDir: string, update: ReleaseUpdateRecord): OpenUpdateExits
   return openUpdateExits(infraDir, { update, progress });
 }
 
-/** The leases named in the update's attempt files that an earlier host attempt did not take. */
-function heldAttemptLeases(infraDir: string, updateId: string): StoredLeaseRecord[] {
-  const attempts = services.listReleaseAttempts(infraDir, updateId);
-  const named = new Set(
-    attempts
-      .filter((attempt) => attempt.launchedBy !== "host-cli")
-      .map((attempt) => attempt.leaseId),
-  );
-  const store = openLeaseStore({ directory: leaseStoreDirectory(infraDir), purpose: "host-cli" });
-  return store.list().filter((lease) => named.has(lease.leaseId));
-}
-
-/** What an operator does about a lease of the update that stays held. */
-function leaseHint(lease: StoredLeaseRecord): string {
-  return `Check it with openmapx update status and openmapx control status. After verifying the outcome, end the lease with openmapx control resolve --op ${lease.owner.operationKey} --as committed|failed.`;
-}
-
-/** Wait for a running helper, but refuse unresolved legacy leases. */
 async function waitForOtherAttempts(
   infraDir: string,
   updateId: string,
@@ -323,34 +297,21 @@ async function waitForOtherAttempts(
   let namedAt: number | null = null;
   for (;;) {
     signal.throwIfAborted();
-    const leases = heldAttemptLeases(infraDir, updateId);
     const helper = services.releaseHelperRunning(
       infraDir,
       updateId,
       await deps.runningHelperAttempts(),
     );
-    if (leases.length === 0 && !helper) return;
+    if (!helper) return;
     const now = deps.now();
-    if (helper) {
-      const newest = services.newestReleaseAttempt(infraDir, updateId);
-      const deadline = newest ? Date.parse(newest.deadlineAt) : Number.NaN;
-      if (Number.isFinite(deadline) && now - deadline >= HELPER_OVERRUN_WAIT_MS)
-        throw new Error(
-          `A release helper of update ${updateId} still runs, past its deadline ${newest?.deadlineAt}. Check it with openmapx update status; once it has ended, run this command again.`,
-        );
-    } else {
-      const [lease] = leases;
-      if (lease)
-        throw new Error(
-          `${lease.ownerKind} ${lease.owner.operationKey} of update ${updateId} is still held. ${leaseHint(lease)} Then run this command again.`,
-        );
-    }
+    const newest = services.newestReleaseAttempt(infraDir, updateId);
+    const deadline = newest ? Date.parse(newest.deadlineAt) : Number.NaN;
+    if (Number.isFinite(deadline) && now - deadline >= HELPER_OVERRUN_WAIT_MS)
+      throw new Error(
+        `A release helper of update ${updateId} still runs, past its deadline ${newest?.deadlineAt}. Check it with openmapx update status; once it has ended, run this command again.`,
+      );
     if (namedAt === null || now - namedAt >= WAIT_LOG_MS) {
-      if (helper) deps.print(`A release helper of update ${updateId} runs; waiting until it ends.`);
-      for (const lease of leases)
-        deps.print(
-          `Waiting for ${lease.ownerKind} ${lease.owner.operationKey} of update ${updateId} to end. ${leaseHint(lease)}`,
-        );
+      deps.print(`A release helper of update ${updateId} runs; waiting until it ends.`);
       namedAt = now;
     }
     await deps.sleep(WAIT_POLL_MS, signal);
@@ -534,7 +495,7 @@ export async function runHostReleaseAttempt(
     deps.print(`Update ${updateId} is no longer open; it ended ${outcome}.`);
     // Killed between its commit and its data links, a host attempt left
     // them to the operator: no maintenance owes them.
-    if (closedByKilled && outcome === "committed" && newest.maintenanceId === null)
+    if (closedByKilled && outcome === "committed")
       deps.print(
         "The interrupted attempt may not have applied the update's data links: run openmapx data link.",
       );
@@ -583,20 +544,18 @@ export async function runHostReleaseAttempt(
       releaseUpdateId: updateId,
       settlementOf: async (owner, result) => {
         const outcome = result?.outcome ?? recordedAttemptOutcome(infraDir, updateId, attemptId);
-        if (update.maintenanceId === null) {
-          try {
-            await settleReleaseData(deps.fence, rootDir, updateId, outcome);
-          } catch (error) {
-            deps.print(
-              `The update recorded ${outcome}, but data jobs are still paused and this attempt keeps the services. Run openmapx update status; once this launcher has stopped, restore database access and run openmapx update finish. It only releases the services of the closed update.`,
-            );
-            throw guidedSettlementFailure(error);
-          }
-          if (!result && outcome === "committed")
-            deps.print(
-              "The update recorded committed before reporting failed. Run openmapx update status, then openmapx data link.",
-            );
+        try {
+          await settleReleaseData(deps.fence, rootDir, updateId, outcome);
+        } catch (error) {
+          deps.print(
+            `The update recorded ${outcome}, but data jobs are still paused and this attempt keeps the services. Run openmapx update status; once this launcher has stopped, restore database access and run openmapx update finish. It only releases the services of the closed update.`,
+          );
+          throw guidedSettlementFailure(error);
         }
+        if (!result && outcome === "committed")
+          deps.print(
+            "The update recorded committed before reporting failed. Run openmapx update status, then openmapx data link.",
+          );
         return releaseLeaseSettlement(owner, {
           updateId,
           attemptId,
@@ -629,32 +588,29 @@ export async function runHostReleaseAttempt(
             throw new Error(`The image ${reference} cannot be used for recovery: ${mismatch}.`);
         }
       }
-      if (update.maintenanceId === null) {
-        if (
-          progress?.services.some(
-            (entry) =>
-              entry.id === services.CORE_SERVICE_ID.postgis &&
-              ["recreate_attempted", "rollback_attempted", "rollback_failed"].includes(entry.phase),
-          )
-        ) {
-          await deps.restorePostgis(
-            infraDir,
-            update.from.revisionId,
-            progress.committedRevisionId,
-            signal,
-            deps.print,
-          );
-        }
-        signal.throwIfAborted();
-        await deps.fence.verify({ rootDir, updateId, manifestDigest: update.to.manifestDigest });
+      if (
+        progress?.services.some(
+          (entry) =>
+            entry.id === services.CORE_SERVICE_ID.postgis &&
+            ["recreate_attempted", "rollback_attempted", "rollback_failed"].includes(entry.phase),
+        )
+      ) {
+        await deps.restorePostgis(
+          infraDir,
+          update.from.revisionId,
+          progress.committedRevisionId,
+          signal,
+          deps.print,
+        );
       }
+      signal.throwIfAborted();
+      await deps.fence.verify({ rootDir, updateId, manifestDigest: update.to.manifestDigest });
       const attempt: ReleaseAttemptRecord = {
         version: 1,
         updateId,
         attemptId,
         mode: resolve ? "resolve" : mode,
         leaseId: held.leaseId,
-        leaseChild: null,
         deadlineAt: new Date(held.owner.deadlineAt).toISOString(),
         launchedBy: "host-cli",
         launcherContainerId,
@@ -669,40 +625,14 @@ export async function runHostReleaseAttempt(
       const outcome = await deps.runMode(attempt.mode, { rootDir, attempt, update, signal });
       // Finish applies the committed generation’s data links under the host lease.
       const links =
-        mode === "finish" && outcome === "committed" && update.maintenanceId === null
+        mode === "finish" && outcome === "committed"
           ? await applyChangedDataLinks(rootDir, update, deps.applyLinks)
           : [];
       return { outcome, links };
     },
   );
   for (const line of links) deps.print(line);
-  // A maintenance that ended partial or unknown before its data links leaves
-  // them owed on its record; converge applies them, this process does not.
-  if (mode === "finish" && outcome === "committed" && linksOwed(infraDir, update, deps))
-    deps.print(
-      "The update still needs its data links. Run openmapx system converge on this host to apply them.",
-    );
   return outcome;
-}
-
-/** Whether the update's maintenance ended partial or unknown without applying its data links. */
-function linksOwed(
-  infraDir: string,
-  update: ReleaseUpdateRecord,
-  deps: HostReleaseAttemptDeps,
-): boolean {
-  if (update.maintenanceId === null) return false;
-  let release: ReturnType<HostReleaseAttemptDeps["maintenanceRelease"]>;
-  try {
-    release = deps.maintenanceRelease(infraDir, update.maintenanceId);
-  } catch {
-    return false;
-  }
-  return (
-    release?.updateId === update.updateId &&
-    (release.outcome === "partial" || release.outcome === "unknown") &&
-    release.hardlinks === null
-  );
 }
 
 /**
@@ -715,7 +645,7 @@ function deadHostAttempt(
   recorded: ReleaseOutcome | null,
 ): ReleaseAttemptRecord | null {
   const newest = services.newestReleaseAttempt(infraDir, updateId);
-  if (newest?.launchedBy !== "host-cli") return null;
+  if (!newest) return null;
   if (recorded === null) return newest;
   const store = openLeaseStore({ directory: leaseStoreDirectory(infraDir), purpose: "host-cli" });
   return store.get(newest.leaseId) !== undefined ? newest : null;
@@ -746,17 +676,13 @@ function closingOutcome(recorded: ReleaseOutcome | null): recorded is ReleaseOut
  * The `control resolve` that ends the lease of a host attempt nothing can
  * check: as failed while the update is open, so that a finish or a revert
  * continues it; otherwise as the outcome it recorded, followed by the data
- * links a committed update without a maintenance may still owe.
+ * links a committed update may still owe.
  */
-function resolveCommand(
-  operationKey: string,
-  update: ReleaseUpdateRecord,
-  recorded: ReleaseOutcome | null,
-): string {
+function resolveCommand(operationKey: string, recorded: ReleaseOutcome | null): string {
   const command = `openmapx control resolve --op ${operationKey} --as`;
   if (!closingOutcome(recorded)) return `${command} failed`;
   if (recorded === "contained" || recorded === "rolled_back") return `${command} failed`;
-  return recorded === "committed" && update.maintenanceId === null
+  return recorded === "committed"
     ? `${command} committed, then openmapx data link`
     : `${command} committed`;
 }
@@ -803,13 +729,7 @@ async function takeOverDeadAttempt(
               : `${changed} Run openmapx update status, then ${exitCommands(exitsOf(infraDir, update))}.`,
           );
         }
-        if (update.maintenanceId === null)
-          await settleReleaseData(
-            deps.fence,
-            dirname(dirname(infraDir)),
-            update.updateId,
-            recorded,
-          );
+        await settleReleaseData(deps.fence, dirname(dirname(infraDir)), update.updateId, recorded);
       },
       ...(deps.containerRunning ? { containerRunning: deps.containerRunning } : {}),
       settlement: (owner) =>
@@ -824,7 +744,7 @@ async function takeOverDeadAttempt(
     const attempt = `The ${dead.mode} attempt ${error.operationKey} of update ${update.updateId}`;
     throw new Error(
       error.containerId === null
-        ? `${attempt} was started outside the launcher, so OpenMapX cannot check whether it still runs. When no other openmapx command runs on this host, run ${resolveCommand(error.operationKey, update, recorded)}${closingOutcome(recorded) ? "." : `, then ${exitCommands(exitsOf(infraDir, update))}.`}`
+        ? `${attempt} was started outside the launcher, so OpenMapX cannot check whether it still runs. When no other openmapx command runs on this host, run ${resolveCommand(error.operationKey, recorded)}${closingOutcome(recorded) ? "." : `, then ${exitCommands(exitsOf(infraDir, update))}.`}`
         : `${attempt} still runs in launcher container ${error.containerId}${recorded === null ? "" : ` after it recorded ${recorded}`}. Wait for it to end, then run openmapx update status.`,
     );
   }
@@ -944,7 +864,7 @@ function hostAttemptLease(
   updateId: string,
 ): { attempt: ReleaseAttemptRecord; lease: StoredLeaseRecord | null } | null {
   const attempt = services.newestReleaseAttempt(infraDir, updateId);
-  if (attempt?.launchedBy !== "host-cli") return null;
+  if (!attempt) return null;
   const lease = openLeaseStore({
     directory: leaseStoreDirectory(infraDir),
     purpose: "host-cli",
@@ -988,7 +908,7 @@ async function hostAttemptLines(
   const key = lease.owner.operationKey;
   const container = attempt.launcherContainerId;
   const recorded = newestOutcome(infraDir, update.updateId);
-  const resolve = resolveCommand(key, update, recorded);
+  const resolve = resolveCommand(key, recorded);
   const deferRecovery = state === "running" || state === "unknown";
   if (!closingOutcome(recorded)) {
     const exits = exitsOf(infraDir, update);

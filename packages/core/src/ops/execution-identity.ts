@@ -18,7 +18,7 @@ const apiParentIdentitySchema = z.strictObject({
 });
 const roleParentIdentitySchema = z
   .strictObject({
-    issuer: z.enum(["ops-agent", "data-manager", "host-cli"]),
+    issuer: z.enum(["data-manager", "host-cli"]),
     execution: executionRefSchema,
     operationKey: z.string().regex(/^opk1_[A-Za-z0-9_-]{16,64}$/),
     fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
@@ -86,7 +86,7 @@ const futureBudgets: Readonly<Record<string, number>> = {
   "clean-data": 10 * 60_000,
   "generation-link": 10 * 60_000,
   "system.update": 48 * 3600_000,
-  // Host CLI lifecycle budgets. Neither operation can be requested from the agent.
+  // Host CLI lifecycle budgets.
   "service.start": 630_000,
   "service.update": 15 * 60_000,
 };

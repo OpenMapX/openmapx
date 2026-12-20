@@ -248,7 +248,7 @@ function checkedOwner(input: ArtifactPublicationInput) {
     owner.kind !== "artifactTransfer.import" ||
     input.lease.mode !== "owner" ||
     owner.installation.fixedChildId ||
-    !["host-cli", "ops-agent"].includes(owner.installation.installation.role)
+    owner.installation.installation.role !== "host-cli"
   )
     throw Error("Original artifact import owner required");
   assertArtifactTargetLeaseReceiptOwner(input.lease, owner.execution);

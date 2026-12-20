@@ -31,7 +31,6 @@ import {
 } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { releaseLeaseTree } from "../../core/src/build-artifacts/__fixtures__/release-lease-tree";
 import { leaseStoreRecordSchema } from "../../core/src/ops/lease-records";
 import { pendingServices, runApplyMode } from "../src/release-helper/apply";
 import { commitRevisionId, HELPER_FORWARD_MARGIN_MS } from "../src/release-helper/attempt";
@@ -97,11 +96,11 @@ let leaseId: string;
 let attempt: ReleaseAttemptRecord;
 let update: ReleaseUpdateRecord;
 
-function owner(executor: "ops-agent" | "host-cli"): ExecutionRef {
+function owner(executor: "host-cli"): ExecutionRef {
   return {
     executor,
-    principal: executor === "ops-agent" ? "api" : "host-cli",
-    executionId: executor === "ops-agent" ? `job1_${"a".repeat(32)}` : U,
+    principal: "host-cli",
+    executionId: U,
     operationKey: `opk1_${"b".repeat(32)}`,
     operationFingerprint: "a".repeat(64),
     fingerprint: "b".repeat(64),
@@ -109,22 +108,12 @@ function owner(executor: "ops-agent" | "host-cli"): ExecutionRef {
   };
 }
 
-/** The agent's root, its release-handoff step and this attempt's helper child, as a launcher records them. */
-async function recordLease(launchedBy: "ops-agent" | "host-cli"): Promise<void> {
+async function recordLease(launchedBy: "host-cli"): Promise<void> {
   const rootOwner = owner(launchedBy);
-  const targets = ["api", "data-manager", "ops-agent", "transitous-runner", "web"];
+  const targets = ["api", "data-manager", "transitous-runner", "web"];
   leaseId = rootLeaseId(rootOwner);
   await store.update((leases) => {
     leaseRules.acquire(leases, { owner: rootOwner, ownerKind: "release.finish", targets }, T0);
-    if (launchedBy === "host-cli") return;
-    const tree = releaseLeaseTree({
-      root: { owner: rootOwner, ownerKind: "release.finish", targets },
-      step: null,
-      attempt: { updateId: U, attemptId: A, mode: "apply", number: 1 },
-      childDeadlineAt: childDeadline,
-    });
-    leaseRules.delegate(leases, { leaseId, child: tree.step }, T0);
-    leaseRules.delegate(leases, { leaseId, child: tree.helper }, T0);
   });
   attempt = {
     version: 1,
@@ -132,10 +121,9 @@ async function recordLease(launchedBy: "ops-agent" | "host-cli"): Promise<void> 
     attemptId: A,
     mode: "apply",
     leaseId,
-    leaseChild: launchedBy === "ops-agent" ? A : null,
     deadlineAt: new Date(childDeadline).toISOString(),
     launchedBy,
-    launcherContainerId: launchedBy === "host-cli" ? "c".repeat(64) : null,
+    launcherContainerId: "c".repeat(64),
   };
 }
 
@@ -163,18 +151,21 @@ beforeEach(async () => {
     }),
   );
   store = openLeaseStore({ directory: leaseStoreDirectory(infraDir), purpose: "test" });
-  await recordLease("ops-agent");
+  await recordLease("host-cli");
+  coreServices.writeReleaseRecordAtomically(
+    join(coreServices.releaseUpdateDirectory(infraDir, U), "plan.json"),
+    coreServices.readReleaseRecord(
+      join(coreServices.releasePlanDirectory(infraDir, candidate.manifestDigest), "plan.json"),
+    ),
+  );
   update = {
     version: 1,
     updateId: U,
-    apiJobId: "test-agent-job",
-    maintenanceId: U,
     from: {
       releaseId: current.release,
       manifestDigest: `sha256:${coreServices.releaseManifestDigest(current)}`,
       ociDigest: null,
       revisionId: G0,
-      agentImageId: imageIdOf(current.images.cli),
     },
     to: candidate,
     backupId: null,
@@ -240,7 +231,6 @@ function writeEarlierAttempt(): void {
   coreServices.writeReleaseRecordAtomically(join(directory, "attempt-1.json"), {
     ...attempt,
     attemptId: EARLIER,
-    leaseChild: EARLIER,
   });
   coreServices.writeReleaseRecordAtomically(join(directory, "attempt-2.json"), attempt);
 }
@@ -256,10 +246,6 @@ const readProgress = () =>
   JSON.parse(
     readFileSync(join(coreServices.releaseUpdateDirectory(infraDir, U), "progress.json"), "utf8"),
   );
-const leaseChild = () =>
-  store.get(leaseId)?.children.find((child) => child.key === A) as
-    | Record<string, unknown>
-    | undefined;
 const committedGeneration = () => generationIds().find((id) => id !== G0);
 
 it("plans and commits releases from unchanged, rotated and removed host credentials", async () => {
@@ -437,7 +423,6 @@ it("ends unknown and leaves a generation made current after its commit when it r
   });
   expect(readProgress().message).toMatch(/another configuration generation became current/);
   expect(readUpdateStatus()).toMatchObject({ state: "failed", outcome: "unknown" });
-  expect(leaseChild()).toMatchObject({ state: "settled", settlement: { outcome: "committed" } });
   expect(docker.started()).toContain(apiContainerOfG0);
 });
 
@@ -610,73 +595,37 @@ it("restores past the child's deadline", async () => {
   expect(currentGeneration()).toBe(G0);
 });
 
-it("restores after a cancel and settles its child known", async () => {
+it("restores after cancellation of the host lease", async () => {
   await expect(
     runApply({
       migrationRunning: true,
       onMigrationStart: async () => {
-        await store.update((leases) => leaseRules.cancel(leases, { leaseId, key: A }));
+        await store.update((leases) => leaseRules.cancel(leases, { leaseId, key: null }));
       },
     }),
   ).resolves.toBe("contained");
   expect(docker.started()).toContain(apiContainerOfG0);
-  expect(leaseChild()).toMatchObject({
-    state: "settled",
-    settlement: { outcome: "contained", publication: "committed" },
-  });
 });
 
-it("settles its child known when the outcome is unknown", async () => {
-  await runApply({ migrationResult: "unknown" });
-  expect(leaseChild()).toMatchObject({ state: "settled", settlement: { outcome: "committed" } });
-});
-
-it("refuses a second start of the same attempt", async () => {
-  await runApply();
-  await expect(runApply()).rejects.toThrow("Release helper already started");
-});
-
-it("adopts its child before any other effect", async () => {
-  await store.update((leases) => leaseRules.cancel(leases, { leaseId, key: A }));
+it("checks for a missing root before any other effect", async () => {
+  await store.update((leases) => leases.splice(0));
   await expect(runApply()).rejects.toThrow();
   expect(docker.calls).toEqual([]);
   expect(() => statSync(statusFile())).toThrow();
 });
 
 it("uses the host update's own plan even when a preview for the same release disappears", async () => {
-  await store.update((leases) => {
-    leases.splice(0);
-  });
-  await recordLease("host-cli");
-  update = { ...update, apiJobId: null, maintenanceId: null };
-  const shared = join(
-    coreServices.releasePlanDirectory(infraDir, candidate.manifestDigest),
-    "plan.json",
-  );
-  coreServices.writeReleaseRecordAtomically(
-    join(coreServices.releaseUpdateDirectory(infraDir, U), "plan.json"),
-    coreServices.readReleaseRecord(shared),
-  );
-  rmSync(shared);
+  rmSync(join(coreServices.releasePlanDirectory(infraDir, candidate.manifestDigest), "plan.json"));
   await expect(runApply()).resolves.toBe("committed");
 });
 
 it("refuses a host update without its own plan even when a shared preview exists", async () => {
-  await store.update((leases) => {
-    leases.splice(0);
-  });
-  await recordLease("host-cli");
-  update = { ...update, apiJobId: null, maintenanceId: null };
+  rmSync(join(coreServices.releaseUpdateDirectory(infraDir, U), "plan.json"));
   await expect(runApply()).resolves.toBe("contained");
   expect(currentGeneration()).toBe(G0);
 });
 
 it("a host-CLI attempt checks its root and leaves the root to its launcher", async () => {
-  store = openLeaseStore({ directory: leaseStoreDirectory(infraDir), purpose: "test" });
-  await store.update((leases) => {
-    leases.splice(0);
-  });
-  await recordLease("host-cli");
   await expect(runApply({ migrationExit: 1 })).resolves.toBe("contained");
   expect(store.get(leaseId)).toMatchObject({ state: "held" });
   expect(store.get(leaseId)?.settlement).toBeUndefined();
@@ -777,10 +726,6 @@ it("rolls back in reverse order when a service fails and the fingerprint is unch
   expect(currentGeneration()).toBe(G0);
   expect(readUpdateStatus()).toMatchObject({ state: "none", outcome: "rolled_back" });
   expect(readProgress()).toMatchObject({ outcome: "rolled_back", failedService: "web" });
-  expect(leaseChild()).toMatchObject({
-    state: "settled",
-    settlement: { outcome: "contained", publication: "committed" },
-  });
 });
 
 it("rollback stops and removes a service G0 does not define instead of recreating it", async () => {
@@ -914,13 +859,9 @@ it("rolls back past the child's deadline, because restoring is never refused by 
   expect(docker.recreatedFrom(G0)).toContain("web");
 });
 
-it("commits, settles the child and exits 0 when everything is healthy", async () => {
+it("commits and exits 0 when everything is healthy", async () => {
   installed();
   await expect(runApply()).resolves.toBe("committed");
-  expect(leaseChild()).toMatchObject({
-    state: "settled",
-    settlement: { outcome: "committed", publication: "committed" },
-  });
   expect(readUpdateStatus()).toMatchObject({ state: "none", outcome: "committed" });
   expect(readProgress()).toMatchObject({ outcome: "committed", failedService: null });
   expect(currentGeneration()).toBe(committedGeneration());

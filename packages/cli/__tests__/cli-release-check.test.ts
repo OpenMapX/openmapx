@@ -341,14 +341,11 @@ describe("update check from the host", () => {
     record("update.json", {
       version: 1,
       updateId,
-      apiJobId: null,
-      maintenanceId: null,
       from: {
         releaseId: "running",
         manifestDigest: `sha256:${"2".repeat(64)}`,
         ociDigest: null,
         revisionId: String(f.before),
-        agentImageId: `sha256:${"3".repeat(64)}`,
       },
       to: candidateOf(releaseWith({}, "v1.0.2")),
       backupId: "pre-update-0193",
@@ -360,7 +357,6 @@ describe("update check from the host", () => {
       attemptId,
       mode: "revert",
       leaseId: "5f0c2e7b-3a8d-4e1f-9b6c-2d7a8e9f0a1b",
-      leaseChild: null,
       deadlineAt: new Date(Date.now() + 86_400_000).toISOString(),
       launchedBy: "host-cli",
       launcherContainerId: null,

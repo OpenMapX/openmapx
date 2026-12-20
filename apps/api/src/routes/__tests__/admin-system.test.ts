@@ -233,8 +233,6 @@ describe("host-controlled release actions", () => {
     const updateId = "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f";
     const recordedUpdate = (backupId: string | null) => ({
       updateId,
-      apiJobId: null,
-      maintenanceId: null,
       from: { releaseId: "1.0.0" },
       to: { releaseId: "1.1.0" },
       backupId,

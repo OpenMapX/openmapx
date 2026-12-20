@@ -11,8 +11,7 @@ import {
   dataConfigurationFenceSettleRequestSchema,
 } from "../services/data-manager/contracts/configuration-maintenance";
 import { type ControlInstallation, controlDigest } from "./control-records";
-import { type ControlTransportPrincipal, inspectRemoteDelegation } from "./execution-record";
-import { rootLeaseId } from "./lease-store";
+import type { ControlTransportPrincipal } from "./execution-record";
 import { installationState } from "./private-records";
 
 export interface DataFenceSql {
@@ -60,9 +59,7 @@ function receiptOf(row: FenceRow): DataConfigurationFenceReceipt {
     state: row.status,
   };
 }
-/** What the agent's store shows about the lease a hardlink plan's sender
- * names: `held` while that sender holds it live on data-manager, `unreadable`
- * when the agent did not answer. */
+/** The host lease covering a hardlink sender, if the store can be read. */
 export type SenderLease =
   | "held"
   | "not_held"
@@ -76,7 +73,7 @@ export type SenderLease =
 export async function inspectSenderLease(
   installation: ControlInstallation,
   leaseId: string,
-  sender: "ops-agent" | "host-cli",
+  sender: "host-cli",
 ): Promise<SenderLease> {
   const leases = installationState(installation).leases;
   let lease: Awaited<ReturnType<typeof leases.read>>;
@@ -133,19 +130,14 @@ export function createDataConfigurationFenceStore(
     if (await row(tx, "status", "prepared")) throw new DataFenceBusy();
     if ((await tx.unsafe(UNKNOWN_DATA_JOB)).length) throw new DataFenceBusy();
   }
-  /** A generation's hardlink plan sent with the sender's lease id. Outside a
-   * maintenance it is admitted only under a lease the agent's store shows the
-   * sender holding on data-manager. While a fence is prepared only the
-   * maintenance's own plan runs: the agent sends it under the lease the
-   * maintenance owner holds, for the revision and plan the fence names. */
+  /** A prepared release fence admits only the matching host apply or finish lease. */
   async function assertLinkAdmission(
     tx: Tx,
     input: { revisionId: string; planDigest: string; leaseId: string },
     sender: { caller: ControlTransportPrincipal; lease: SenderLease },
   ) {
     const { caller } = sender;
-    if (caller !== "ops-agent" && caller !== "host-cli")
-      throw forbidden("Only the agent or the host CLI links under its own lease");
+    if (caller !== "host-cli") throw forbidden("Only the host CLI links under its own lease");
     if (!open) throw new DataFenceBusy();
     const fence = await row(tx, "status", "prepared");
     if (fence) {
@@ -156,7 +148,6 @@ export function createDataConfigurationFenceStore(
         // previous update cannot borrow this one's admission.
         const { lease } = sender;
         if (
-          caller !== "host-cli" ||
           typeof lease === "string" ||
           lease.leaseId !== input.leaseId ||
           receipt.candidateId !== receipt.maintenanceId ||
@@ -169,15 +160,9 @@ export function createDataConfigurationFenceStore(
             })
         )
           throw new DataFenceBusy();
-      } else if (
-        caller !== "ops-agent" ||
-        input.leaseId !== rootLeaseId(receipt.ownerPrepare) ||
-        input.revisionId !== receipt.revisionId ||
-        input.planDigest !== receipt.hardlinkPlanDigest
-      )
-        throw new DataFenceBusy();
+      } else throw new DataFenceBusy();
     } else if (sender.lease === "unreadable")
-      throw Object.assign(Error("The agent did not answer for the sender's lease"), {
+      throw Object.assign(Error("The sender's lease could not be read"), {
         statusCode: 503,
       });
     else if (sender.lease !== "held")
@@ -205,41 +190,19 @@ export function createDataConfigurationFenceStore(
       expected: { candidateId: string },
       transportPrincipal: ControlTransportPrincipal,
     ) {
-      if (transportPrincipal !== "ops-agent" && transportPrincipal !== "host-cli")
-        throw forbidden("Agent or host CLI transport required");
+      if (transportPrincipal !== "host-cli") throw forbidden("Host CLI transport required");
       const saved = await row(sql, "maintenance_id", maintenanceId);
       if (!saved || saved.status === "refused") return null;
       if (saved.candidate_id !== expected.candidateId)
         throw Error("Configuration fence owner changed");
       return receiptOf(saved);
     },
-    /** Settles the prepared row once. The delegation is the agent's original
-     * fence child; a repeated settle with the same outcome returns the
-     * settled receipt, another outcome is a conflict. The host CLI's token
-     * settles without a delegation: that is the operator resolving the
-     * maintenance with `openmapx control resolve`. */
     async settle(
       value: DataConfigurationFenceSettleRequest,
       transportPrincipal: ControlTransportPrincipal,
     ) {
-      const { delegation: named, ...input } =
-        dataConfigurationFenceSettleRequestSchema.parse(value);
-      let execution: z.infer<typeof fenceRowSchema>["input"]["ownerPrepare"] | undefined;
-      if (transportPrincipal !== "host-cli")
-        try {
-          if (transportPrincipal !== "ops-agent" || !named)
-            throw Error("Agent delegation required");
-          const delegation = inspectRemoteDelegation(installation, named, transportPrincipal);
-          if (
-            delegation.parent.executor !== "ops-agent" ||
-            delegation.kind !== "configuration-maintenance.prepare" ||
-            delegation.phase !== "configuration-fence"
-          )
-            throw Error("Configuration fence delegation identity conflict");
-          execution = delegation.execution;
-        } catch {
-          throw forbidden("Agent configuration fence delegation rejected");
-        }
+      if (transportPrincipal !== "host-cli") throw forbidden("Host CLI transport required");
+      const input = dataConfigurationFenceSettleRequestSchema.parse(value);
       // The conditional UPDATE and its read-back are the guard: a racing data
       // admission sees the row either prepared (busy) or settled (open).
       return sql.transaction(async (tx) => {
@@ -251,12 +214,6 @@ export function createDataConfigurationFenceStore(
           });
         if (saved.input.ownerPrepare.executor === "host-cli")
           throw forbidden("Only the host update can release its data admission fence");
-        if (
-          execution &&
-          (saved.fence_id !== execution.executionId ||
-            saved.operation_key !== execution.operationKey)
-        )
-          throw forbidden("Configuration fence delegation identity conflict");
         if (saved.candidate_id !== input.candidateId || saved.plan_digest !== input.planDigest)
           throw conflict("Configuration fence settlement conflict");
         await tx.unsafe(

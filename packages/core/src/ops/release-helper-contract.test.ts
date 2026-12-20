@@ -54,12 +54,10 @@ describe("release-helper interface version 1", () => {
     });
     expect(releaseAttemptRecordSchema.parse(read("attempt-host-cli.json"))).toMatchObject({
       launchedBy: "host-cli",
-      leaseChild: null,
     });
     expect(releaseAttemptRecordSchema.parse(read("attempt-apply.json"))).toMatchObject({
       mode: "apply",
-      launchedBy: "ops-agent",
-      launcherContainerId: null,
+      launchedBy: "host-cli",
     });
     expect(releasePlanAttemptSchema.parse(read("attempt-plan.json"))).toMatchObject({
       mode: "plan",
@@ -69,7 +67,6 @@ describe("release-helper interface version 1", () => {
       "postgis",
       "web",
       "api",
-      "ops-agent",
     ]);
     expect(updateStatusFileSchema.parse(read("update-status.json")).state).toBe("failed");
     expect(parseUpdateStatusFile(read("update-status.json")).state).toBe("failed");

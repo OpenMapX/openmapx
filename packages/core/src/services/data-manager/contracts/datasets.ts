@@ -68,7 +68,7 @@ export const hardlinkEntrySchema = z.strictObject({
  * A generation's hardlink plan, named by that generation's revision. The
  * operation key names the application: a repeated request with the same key
  * and body observes the first one instead of linking again. `leaseId` names the
- * lease the sending agent or host CLI operation holds; data-manager then takes
+ * lease the sending host CLI operation holds. Data Manager then takes
  * no lease of its own.
  */
 export const linkRequestSchema = z.strictObject({

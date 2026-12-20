@@ -5,7 +5,6 @@ export type StartDataExecutionBodyDelegationOriginIssuer =
   (typeof StartDataExecutionBodyDelegationOriginIssuer)[keyof typeof StartDataExecutionBodyDelegationOriginIssuer];
 
 export const StartDataExecutionBodyDelegationOriginIssuer = {
-  "ops-agent": "ops-agent",
   "data-manager": "data-manager",
   "host-cli": "host-cli",
 } as const;

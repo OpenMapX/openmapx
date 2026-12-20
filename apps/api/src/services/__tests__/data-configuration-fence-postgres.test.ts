@@ -54,9 +54,9 @@ describe.skipIf(
           nonce: randomBytes(16),
         });
         const ownerPrepare: ExecutionRef = {
-          executor: "ops-agent",
+          executor: "data-manager",
           principal: "api",
-          executionId: `job1_${randomUUID()}`,
+          executionId: randomUUID(),
           operationKey,
           operationFingerprint: "a".repeat(64),
           fingerprint: "b".repeat(64),

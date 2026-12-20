@@ -78,14 +78,11 @@ function publishOpenUpdate(backupId: string | null = BACKUP) {
   const record: ReleaseUpdateRecord = {
     version: 1,
     updateId: U,
-    apiJobId: null,
-    maintenanceId: null,
     from: {
       releaseId: "v1.0.1",
       manifestDigest: `sha256:${"2".repeat(64)}`,
       ociDigest: null,
       revisionId: G0,
-      agentImageId: `sha256:${"3".repeat(64)}`,
     },
     to: candidateOf(releaseWith({}, "v1.0.2")),
     backupId,
@@ -98,9 +95,8 @@ function publishOpenUpdate(backupId: string | null = BACKUP) {
     attemptId: A1,
     mode: "apply",
     leaseId: randomUUID(),
-    leaseChild: A1,
     deadlineAt: new Date(Date.now() + 86_400_000).toISOString(),
-    launchedBy: "ops-agent",
+    launchedBy: "host-cli",
     launcherContainerId: null,
   });
   write("progress.json", {

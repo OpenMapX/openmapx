@@ -32,7 +32,6 @@ import {
   candidateOf,
   commitGeneration,
   emptyInstance,
-  imageIdOf,
   releaseWith,
 } from "./release-helper-instance";
 
@@ -64,9 +63,9 @@ export const before: coreServices.DatabaseFingerprint = {
 };
 
 const owner: ExecutionRef = {
-  executor: "ops-agent",
-  principal: "api",
-  executionId: `job1_${"a".repeat(32)}`,
+  executor: "host-cli",
+  principal: "host-cli",
+  executionId: U,
   operationKey: `opk1_${"b".repeat(32)}`,
   operationFingerprint: "a".repeat(64),
   fingerprint: "b".repeat(64),
@@ -120,14 +119,11 @@ export async function openUpdate(
   const update: ReleaseUpdateRecord = {
     version: 1,
     updateId: U,
-    apiJobId: null,
-    maintenanceId: null,
     from: {
       releaseId: current.release,
       manifestDigest: `sha256:${coreServices.releaseManifestDigest(current)}`,
       ociDigest: null,
       revisionId: G0,
-      agentImageId: imageIdOf(current.images.cli),
     },
     to: candidate,
     backupId: input.backupId === undefined ? BACKUP_ID : input.backupId,
@@ -147,9 +143,8 @@ export async function openUpdate(
     attemptId: A1,
     mode: "apply",
     leaseId: rootLeaseId(owner),
-    leaseChild: A1,
     deadlineAt: new Date(T0 + 24 * HOUR).toISOString(),
-    launchedBy: "ops-agent",
+    launchedBy: "host-cli",
     launcherContainerId: null,
   };
   const directory = coreServices.releaseUpdateDirectory(infraDir, U);
@@ -167,7 +162,6 @@ export function nextAttempt(
     ...open.apply,
     attemptId: randomUUID(),
     mode,
-    leaseChild: null,
     launchedBy: "host-cli",
   };
   open.attempts.push(attempt);

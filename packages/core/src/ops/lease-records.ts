@@ -2,7 +2,7 @@ import z from "zod/v4";
 import { controlOriginSchema } from "./control-root-key";
 import { executionRefSchema } from "./execution-ref";
 
-/** Target leases as the agent's store records them; plain data only. */
+/** Target leases as the host store records them; plain data only. */
 export const leaseTargetsSchema = z
   .array(z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/))
   .min(1)
@@ -19,12 +19,7 @@ export const leaseSettlementSchema = z.strictObject({
 });
 export type LeaseSettlement = z.infer<typeof leaseSettlementSchema>;
 /** The roles a child may be delegated to. */
-export const LEASE_RECIPIENTS = [
-  "fixed-cli",
-  "data-manager",
-  "ops-agent",
-  "release-helper",
-] as const;
+export const LEASE_RECIPIENTS = ["fixed-cli", "data-manager", "release-helper"] as const;
 export type LeaseRecipient = (typeof LEASE_RECIPIENTS)[number];
 const nodeStateSchema = z.enum(["held", "cancel_pending", "recovery_required", "settled"]);
 /** A child as its issuer records it, before it starts. */
@@ -40,11 +35,7 @@ export const leaseChildIntentSchema = z.strictObject({
   targets: leaseTargetsSchema,
   /** The root the issuer descends from; a child the recipient admits inherits it. */
   origin: controlOriginSchema.optional(),
-  /**
-   * What the issuer prepared for the recipient to act on, such as the transit
-   * candidate data-manager staged for the agent. The recipient re-checks it
-   * against the files before any effect.
-   */
+  /** The recipient checks retained evidence against the files before acting. */
   evidence: z
     .record(z.string(), z.unknown())
     .refine((value) => JSON.stringify(value).length <= 8192, "Evidence too large")
@@ -90,11 +81,9 @@ const storedExecutionRefSchema = z
     deadlineAt: executionRefSchema.shape.deadlineAt,
   })
   .refine((x) =>
-    x.executor === "ops-agent"
-      ? /^job1_[A-Za-z0-9_-]{16,64}$/.test(x.executionId)
-      : x.executor === "data-manager" || x.executor === "host-cli"
-        ? z.uuid().safeParse(x.executionId).success
-        : true,
+    x.executor === "data-manager" || x.executor === "host-cli"
+      ? z.uuid().safeParse(x.executionId).success
+      : true,
   );
 export type StoredExecutionRef = z.infer<typeof storedExecutionRefSchema>;
 const storedSettlementSchema = z.looseObject({

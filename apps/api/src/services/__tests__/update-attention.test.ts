@@ -62,14 +62,11 @@ function outcome(
     update: {
       version: 1,
       updateId,
-      apiJobId: "job-1",
-      maintenanceId: null,
       from: {
         releaseId: "release-1",
         manifestDigest: digest("1"),
         ociDigest: null,
         revisionId: `cfg1_${"A".repeat(43)}`,
-        agentImageId: digest("2"),
       },
       to: {
         releaseId: "release-2",

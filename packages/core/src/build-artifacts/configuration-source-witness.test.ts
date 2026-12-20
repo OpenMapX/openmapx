@@ -40,7 +40,7 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 it("keeps host values private while detecting a changed persisted full selection", () => {
   const installation = openControlInstallation({
     infraDir: root,
-    role: "ops-agent",
+    role: "host-cli",
     serviceIds: ["motis"],
   });
   try {
@@ -73,7 +73,7 @@ it("keeps host values private while detecting a changed persisted full selection
 it("reports namespaced fields and the actual supported manifest memory token without values", () => {
   const installation = openControlInstallation({
     infraDir: root,
-    role: "ops-agent",
+    role: "host-cli",
     serviceIds: ["motis"],
   });
   try {
@@ -123,7 +123,7 @@ it("reports namespaced fields and the actual supported manifest memory token wit
 it("includes declared flat-schema host fields in the same private source witness", () => {
   const installation = openControlInstallation({
     infraDir: root,
-    role: "ops-agent",
+    role: "host-cli",
     serviceIds: ["motis"],
   });
   try {
@@ -166,7 +166,7 @@ it("includes declared flat-schema host fields in the same private source witness
 it("projects only validated non-secret platform ownership under the original revision witness", async () => {
   const installation = openControlInstallation({
     infraDir: root,
-    role: "ops-agent",
+    role: "host-cli",
     serviceIds: [],
   });
   try {
@@ -251,7 +251,7 @@ describe("services with many settings", () => {
   const observe = (services: LoadedService[]) => {
     const installation = openControlInstallation({
       infraDir: root,
-      role: "ops-agent",
+      role: "host-cli",
       serviceIds: services.map((service) => service.manifest.id),
     });
     try {

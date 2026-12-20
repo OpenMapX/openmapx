@@ -480,14 +480,11 @@ describe("update apply from the host", () => {
     ]);
     expect(update).toMatchObject({
       version: 1,
-      apiJobId: null,
-      maintenanceId: null,
       backupId: `pre-update-${update.updateId}`,
       from: {
         releaseId: "running",
         manifestDigest: `sha256:${services.releaseManifestDigest(running)}`,
         revisionId: from,
-        agentImageId: imageId(running.images.cli),
       },
       to: {
         releaseId: "candidate",
@@ -501,7 +498,6 @@ describe("update apply from the host", () => {
     expect(attempt).toMatchObject({
       updateId: update.updateId,
       mode: "apply",
-      leaseChild: null,
       launchedBy: "host-cli",
       launcherContainerId: null,
     });
@@ -1430,14 +1426,11 @@ describe("the first records of a host apply", () => {
     const update: ReleaseUpdateRecord = {
       version: 1,
       updateId,
-      apiJobId: null,
-      maintenanceId: null,
       from: {
         releaseId: "running",
         manifestDigest: `sha256:${services.releaseManifestDigest(running)}`,
         ociDigest: null,
         revisionId: services.currentConfigurationGeneration(infraDir) as string,
-        agentImageId: imageId(running.images.cli),
       },
       to: {
         releaseId: "candidate",
@@ -1469,7 +1462,6 @@ describe("the first records of a host apply", () => {
       attemptId,
       mode: "apply",
       leaseId: randomUUID(),
-      leaseChild: null,
       deadlineAt: new Date(Date.now() + 86_400_000).toISOString(),
       launchedBy: "host-cli",
       launcherContainerId: LAUNCHER_CONTAINER,
@@ -1758,7 +1750,6 @@ describe("an update apply stopped before it published its update", () => {
         manifestDigest: update.to.manifestDigest,
       },
       deadlineAt: new Date(leases[0]?.owner.deadlineAt as number).toISOString(),
-      leaseChild: null,
       launchedBy: "host-cli",
       launcherContainerId: LAUNCHER_CONTAINER,
     });
@@ -1986,7 +1977,6 @@ describe("an update apply stopped before it published its update", () => {
       attemptId: randomUUID(),
       mode: "apply",
       leaseId: lease.leaseId,
-      leaseChild: null,
       deadlineAt: new Date(lease.owner.deadlineAt + deadlineShift).toISOString(),
       launchedBy: "host-cli",
       launcherContainerId: STOPPED,
@@ -2088,7 +2078,6 @@ describe("finishing an update the host applied", () => {
       serviceIds: async () => SERVICES,
       generationImages: async () => [],
       imagePresent: async () => true,
-      maintenanceRelease: () => undefined,
       runMode: async (mode, { attempt }) => {
         expect(mode).toBe("finish");
         recordOutcome(

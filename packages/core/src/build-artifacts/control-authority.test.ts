@@ -76,8 +76,7 @@ it("provisions each role's private records under its own state directory", async
   const a = await api();
   a.provisionControlDirectories(root);
   a.provisionControlDirectories(root);
-  expect(a.controlPrivateRoot(root, "ops-agent")).toBe(join(root, "state/host/control"));
-  for (const role of ["ops-agent", "data-manager", "host-cli"] as const)
+  for (const role of ["data-manager", "host-cli"] as const)
     expect(existsSync(a.controlPrivateRoot(root, role))).toBe(true);
   expect(existsSync(join(root, "secrets"))).toBe(false);
 });
@@ -86,9 +85,9 @@ it("lets data-manager admit a deadline-only child only from the host CLI token",
   try {
     const delegation = await f.grant();
     expect(f.admit(delegation)).toMatchObject({ operationKey: f.execution.operationKey });
-    expect(() => f.c.inspectRemoteDelegation(f.dm, delegation, "ops-agent")).toThrow(/mismatch/);
+    expect(() => f.c.inspectRemoteDelegation(f.dm, delegation, "api")).toThrow(/mismatch/);
     expect(() =>
-      f.c.inspectRemoteDelegation(f.dm, { ...delegation, phase: "hardlinks" }, "ops-agent"),
+      f.c.inspectRemoteDelegation(f.dm, { ...delegation, phase: "hardlinks" }, "api"),
     ).toThrow(/mismatch/);
   } finally {
     f.c.closeControlInstallation(f.dm);

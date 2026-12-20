@@ -87,7 +87,7 @@ function serviceManifest(id: string) {
   };
 }
 
-/** An integration installed and recorded as the operations agent leaves it. */
+/** An integration installed and recorded by the host CLI. */
 function writeRecordedIntegration(
   infra: string,
   integrationId: string,
@@ -121,14 +121,11 @@ function writeRecordedIntegration(
   );
 }
 
-/** Agent state no extension-state archive may carry. */
+/** Host state no extension-state archive may carry. */
 function writeOtherHostState(infra: string) {
   const paths = hostStatePaths(infra);
   mkdirSync(paths.extensionDatabase, { recursive: true, mode: 0o700 });
   writeFileSync(join(paths.extensionDatabase, "ext_demo_ext"), "role-password", { mode: 0o600 });
-  writeFileSync(paths.journal, "{}\n", { mode: 0o600 });
-  mkdirSync(paths.configurationCandidates, { recursive: true, mode: 0o700 });
-  writeFileSync(join(paths.configurationCandidates, "candidate.json"), "{}", { mode: 0o600 });
   mkdirSync(join(paths.directory, "integration-uploads"), { recursive: true, mode: 0o700 });
   writeFileSync(join(paths.directory, "integration-uploads", "upload.tar.gz"), "x");
 }

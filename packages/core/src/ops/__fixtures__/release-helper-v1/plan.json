@@ -7,7 +7,6 @@
   "recreate": [
     "postgis",
     "web",
-    "api",
-    "ops-agent"
+    "api"
   ]
 }

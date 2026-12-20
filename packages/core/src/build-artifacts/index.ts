@@ -70,28 +70,19 @@ export {
   retainControlEffectReceipt,
   retainedControlParent,
   settleExecution,
-  type VerifiedControlPeer,
   verifiedRetainedControlParent,
   verifyControlEffectSettlement,
   verifyLocalArtifactTargetRootRelease,
-  verifyLocalControlPeer,
 } from "./execution-record";
 export {
   assertExecutionRowCapacity,
   type ExecutionRow,
   executionProgressSchema,
   executionRowAdmitSchema,
-  type JournalExecution,
-  journalExecution,
-  journalExecutionAdmitSchema,
-  journalExecutionRow,
-  journalExecutionSchema,
-  type OwningExecutionRows,
 } from "./execution-rows";
 export { AnchoredDirectory } from "./filesystem";
 export {
   type FixedConfigurationMaintenancePlan,
-  fixedChildAddress,
   fixedConfigurationMaintenancePlanSchema,
 } from "./fixed-configuration-maintenance";
 export {
@@ -148,13 +139,11 @@ export {
   controlInstallationDataRoot,
   controlPrivateRoot,
   controlRegisteredServiceIds,
-  keepExecutionRowsIn,
   loadControlStartup,
   localFeedCredentialTemplateDigest,
   openControlInstallation,
   provisionControlDirectories,
   readPrivateRecord,
-  replaceControlRegisteredServiceIds,
   writePrivateRecord,
 } from "./private-records";
 export * from "./target-lease";

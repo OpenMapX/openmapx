@@ -12,7 +12,6 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as control from "@openmapx/core/build-artifacts";
-import type { MaintenanceRecord, ReleaseOutcome, ReleaseUpdateRecord } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { controlAuditPath } from "../src/lib/control-audit";
@@ -24,13 +23,10 @@ import {
   ConvergeStopped,
   HOST_CONVERGE_LEASE_KIND,
   type HostConvergeDeps,
-  type OwedLinks,
-  owedDataLinks,
   runHostConverge,
 } from "../src/lib/host-converge";
 import { currentHostLease, withHostTargets } from "../src/lib/host-effect";
 import { helperDocker } from "../src/release-helper/render";
-import { candidateOf, releaseWith } from "./helpers/release-helper-instance";
 
 // No Docker, launcher or registry is reached: every external process fails,
 // and the Docker calls of the default effects answer from a script.
@@ -85,7 +81,6 @@ let drifts: Array<Record<string, services.ServiceDrift>>;
 /** The image id each reference names on the host; absent when the host lacks it. */
 let present: Map<string, string>;
 let recreated: Array<{ serviceId: string; lease: ReturnType<typeof currentHostLease> }>;
-let links: OwedLinks;
 let linked: string[];
 
 async function commit(domain: string) {
@@ -142,7 +137,6 @@ beforeEach(async () => {
   drifts = [{}];
   present = new Map(REGISTERED.map((id) => [imageOf(id), idOf(imageOf(id))]));
   recreated = [];
-  links = { owed: false };
   linked = [];
   vi.mocked(dockerDaemonReachable).mockResolvedValue(true);
   vi.spyOn(console, "log").mockImplementation(() => undefined);
@@ -183,7 +177,6 @@ function deps(overrides: Partial<HostConvergeDeps> = {}): Partial<HostConvergeDe
       expect(revision).toBe(revisionId);
       recreated.push({ serviceId, lease: currentHostLease() });
     },
-    linksOwed: () => links,
     applyLinks: async () => {
       linked.push(services.currentConfigurationGeneration(infraDir) as string);
       return { applied: true, linked: 2, skipped: 1, pruned: 0 };
@@ -270,7 +263,6 @@ describe("system converge on the host", () => {
         { id: "photon", reason: "unread" },
         { id: "traefik", reason: "paused" },
       ],
-      links: "not-owed",
     });
     expect(ended).toMatchObject({
       action: "system.converge.ended",
@@ -321,7 +313,7 @@ describe("system converge on the host", () => {
     expect(printed).toContain("Left alone, photon: not started, because its container is stopped");
   });
 
-  it("says nothing drifted and changes nothing, links included, when nothing did and none are owed", async () => {
+  it("says nothing drifted and changes nothing, links included, when nothing did", async () => {
     containers = [container("api", "running"), container("valhalla", "stopped")];
     drifts = [{ api: "current", valhalla: "current" }];
     expect(await converge()).toBe(0);
@@ -605,24 +597,6 @@ describe("system converge on the host", () => {
     expect(errors[0]).toContain("configuration changed");
   });
 
-  it("checks the planned generation even when only data links are owed", async () => {
-    containers = [container("api", "running")];
-    drifts = [{ api: "current" }];
-    links = { owed: true, updateId: "u-1" };
-    let expected: string | undefined;
-    expect(
-      await converge({
-        applyLinks: async (_root, planned) => {
-          expected = planned;
-          await commit("new.example.test");
-          return { applied: true, linked: 1, skipped: 0, pruned: 0 };
-        },
-      }),
-    ).toBe(1);
-    expect(expected).toBe(revisionId);
-    expect(errors[0]).toContain("configuration changed");
-  });
-
   it("starts no recreate its lease cannot see to its end", async () => {
     typicalInstance();
     expect(await converge({}, { budgetMs: 60_000 })).toBe(1);
@@ -659,14 +633,13 @@ describe("system converge on the host", () => {
 
   it("does not apply or prune data links after a stop during planning", async () => {
     containers = [container("api", "running")];
-    drifts = [{ api: "current" }];
     const stop = new AbortController();
     expect(
       await converge(
         {
-          linksOwed: () => {
+          drift: async () => {
             stop.abort();
-            return { owed: true, updateId: "u-1" };
+            return { api: "definition" as const };
           },
         },
         { signal: stop.signal },
@@ -676,30 +649,6 @@ describe("system converge on the host", () => {
     expect(recreated).toEqual([]);
     expect(store().list()).toEqual([]);
     expect(errors[0]).toMatch(/stopped/i);
-  });
-
-  it("applies owed data links even when nothing drifted", async () => {
-    containers = [container("api", "running")];
-    drifts = [{ api: "current" }];
-    links = { owed: true, updateId: "u-1" };
-    expect(await converge()).toBe(0);
-    expect(linked).toEqual([revisionId]);
-    expect(printed).toEqual([
-      "Applied data links for the current configuration: 2 linked, 1 already linked, 0 stale files pruned.",
-      "No service had drifted; nothing was recreated.",
-    ]);
-    expect(audit()[0]).toMatchObject({ action: "system.converge", recreate: [], links: "owed" });
-  });
-
-  it("applies the data links when it cannot read whether the newest update owes them", async () => {
-    containers = [container("api", "running")];
-    drifts = [{ api: "current" }];
-    links = { owed: "unread", updateId: "u-1", reason: "its maintenance record is missing" };
-    expect(await converge()).toBe(0);
-    expect(linked).toEqual([revisionId]);
-    expect(printed).toContain(
-      "Whether update u-1 still owed its data links could not be read (its maintenance record is missing); the applied configuration's data links were applied regardless.",
-    );
   });
 
   it("recreates nothing when the data links cannot be applied", async () => {
@@ -750,150 +699,6 @@ describe("system converge on the host", () => {
     expect(errors).toEqual([
       "The host audit file could not be written, so nothing was recreated: EROFS: read-only file system",
     ]);
-  });
-});
-
-describe("the data links a converge owes", () => {
-  const U = randomUUID();
-  const M = randomUUID();
-  const A1 = randomUUID();
-  const A2 = randomUUID();
-
-  function write(name: string, value: unknown) {
-    services.writeReleaseRecordAtomically(
-      join(services.releaseUpdateDirectory(infraDir, U), name),
-      value,
-    );
-  }
-
-  /** An update the agent started as maintenance `M`, whose newest attempt `mode` by `launchedBy` ended `outcome`. */
-  function update(
-    outcome: ReleaseOutcome,
-    newest: { mode: "apply" | "finish"; launchedBy: "ops-agent" | "host-cli" } = {
-      mode: "apply",
-      launchedBy: "ops-agent",
-    },
-    maintenanceId: string | null = M,
-  ) {
-    const record: ReleaseUpdateRecord = {
-      version: 1,
-      updateId: U,
-      apiJobId: maintenanceId ? randomUUID() : null,
-      maintenanceId,
-      from: {
-        releaseId: "v1.0.1",
-        manifestDigest: `sha256:${"2".repeat(64)}`,
-        ociDigest: null,
-        revisionId,
-        agentImageId: `sha256:${"3".repeat(64)}`,
-      },
-      to: candidateOf(releaseWith({}, "v1.0.2")),
-      backupId: null,
-      createdAt: new Date().toISOString(),
-    };
-    write("update.json", record);
-    const attempt = (attemptId: string, mode: string, launchedBy: string) => ({
-      version: 1,
-      updateId: U,
-      attemptId,
-      mode,
-      leaseId: randomUUID(),
-      leaseChild: launchedBy === "ops-agent" ? attemptId : null,
-      deadlineAt: new Date(Date.now() + 86_400_000).toISOString(),
-      launchedBy,
-      launcherContainerId: null,
-    });
-    write("attempt-1.json", attempt(A1, "apply", "ops-agent"));
-    if (newest.mode === "finish") write("attempt-2.json", attempt(A2, "finish", newest.launchedBy));
-    write("progress.json", {
-      version: 1,
-      updateId: U,
-      attemptId: newest.mode === "finish" ? A2 : A1,
-      outcome,
-      phase: outcome,
-      fingerprintBefore: null,
-      committedRevisionId: revisionId,
-      failedService: null,
-      message: null,
-      services: [],
-      updatedAt: new Date().toISOString(),
-    });
-  }
-
-  const record = (
-    release: Partial<NonNullable<MaintenanceRecord["release"]>>,
-    state: MaintenanceRecord["state"] = "settled",
-  ) =>
-    ({
-      state,
-      release: {
-        updateId: U,
-        attemptId: A1,
-        attemptNumber: 1,
-        containerId: null,
-        resolveAttempts: 0,
-        outcome: "committed",
-        committedRevisionId: revisionId,
-        failedService: null,
-        message: null,
-        hardlinks: null,
-        ...release,
-      },
-    }) as Pick<MaintenanceRecord, "state" | "release">;
-
-  it("owes nothing without an update, or for an update the host applied", () => {
-    expect(owedDataLinks(infraDir, () => record({ hardlinks: "failed" }))).toEqual({
-      owed: false,
-    });
-    update("committed", { mode: "apply", launchedBy: "ops-agent" }, null);
-    const read = vi.fn(() => record({ hardlinks: "failed" }));
-    expect(owedDataLinks(infraDir, read)).toEqual({ owed: false });
-    expect(read).not.toHaveBeenCalled();
-  });
-
-  it("owes the links the maintenance recorded as failed", () => {
-    update("committed");
-    expect(owedDataLinks(infraDir, () => record({ hardlinks: "failed" }))).toEqual({
-      owed: true,
-      updateId: U,
-    });
-    expect(owedDataLinks(infraDir, () => record({ hardlinks: "applied" }))).toEqual({
-      owed: false,
-    });
-  });
-
-  it("owes the links of a partial update a host finish committed, as the agent's converge records them", () => {
-    update("committed", { mode: "finish", launchedBy: "host-cli" });
-    expect(owedDataLinks(infraDir, () => record({ outcome: "partial", hardlinks: null }))).toEqual({
-      owed: true,
-      updateId: U,
-    });
-    // Finished by the agent, the finish owns them.
-    update("committed", { mode: "finish", launchedBy: "ops-agent" });
-    expect(owedDataLinks(infraDir, () => record({ outcome: "partial", hardlinks: null }))).toEqual({
-      owed: false,
-    });
-    // A maintenance the agent still drives owes nothing yet.
-    update("committed", { mode: "finish", launchedBy: "host-cli" });
-    expect(
-      owedDataLinks(infraDir, () => record({ outcome: "partial", hardlinks: null }, "applying")),
-    ).toEqual({ owed: false });
-  });
-
-  it("cannot tell when the maintenance record is missing or unreadable after a committed update", () => {
-    update("committed");
-    expect(owedDataLinks(infraDir, () => undefined)).toEqual({
-      owed: "unread",
-      updateId: U,
-      reason: `the operations agent has no record of its maintenance ${M}`,
-    });
-    expect(
-      owedDataLinks(infraDir, () => {
-        throw new Error("EACCES: permission denied");
-      }),
-    ).toEqual({ owed: "unread", updateId: U, reason: "EACCES: permission denied" });
-    update("rolled_back");
-    expect(owedDataLinks(infraDir, () => undefined)).toEqual({ owed: false });
   });
 });
 
@@ -1057,61 +862,5 @@ describe("the default Docker effects of a converge", () => {
     expect(await withDocker()).toBe(1);
     expect(store().list()).toMatchObject([{ ownerKind: HOST_CONVERGE_LEASE_KIND }]);
     expect(errors[0]).toMatch(/^Command was killed with SIGKILL\. What became of web is unknown;/);
-  });
-
-  it("reads a missing record of the newest update's maintenance as unknown", () => {
-    const U = randomUUID();
-    const A = randomUUID();
-    const write = (name: string, value: unknown) =>
-      services.writeReleaseRecordAtomically(
-        join(services.releaseUpdateDirectory(infraDir, U), name),
-        value,
-      );
-    const M = randomUUID();
-    write("update.json", {
-      version: 1,
-      updateId: U,
-      apiJobId: randomUUID(),
-      maintenanceId: M,
-      from: {
-        releaseId: "v1.0.1",
-        manifestDigest: `sha256:${"2".repeat(64)}`,
-        ociDigest: null,
-        revisionId,
-        agentImageId: `sha256:${"3".repeat(64)}`,
-      },
-      to: candidateOf(releaseWith({}, "v1.0.2")),
-      backupId: null,
-      createdAt: new Date().toISOString(),
-    } satisfies ReleaseUpdateRecord);
-    write("attempt-1.json", {
-      version: 1,
-      updateId: U,
-      attemptId: A,
-      mode: "apply",
-      leaseId: randomUUID(),
-      leaseChild: A,
-      deadlineAt: new Date(Date.now() + 86_400_000).toISOString(),
-      launchedBy: "ops-agent",
-      launcherContainerId: null,
-    });
-    write("progress.json", {
-      version: 1,
-      updateId: U,
-      attemptId: A,
-      outcome: "committed",
-      phase: "committed",
-      fingerprintBefore: null,
-      committedRevisionId: revisionId,
-      failedService: null,
-      message: null,
-      services: [],
-      updatedAt: new Date().toISOString(),
-    });
-    expect(owedDataLinks(infraDir)).toEqual({
-      owed: "unread",
-      updateId: U,
-      reason: `the operations agent has no record of its maintenance ${M}`,
-    });
   });
 });

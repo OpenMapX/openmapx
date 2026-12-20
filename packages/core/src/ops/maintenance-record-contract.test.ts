@@ -68,7 +68,7 @@ describe("maintenance record version 1", () => {
     expect(maintenanceRecordSchema.safeParse(later).success).toBe(false);
     const persisted = persistedMaintenanceRecordSchema.parse(later);
     expect(persisted).toMatchObject({
-      observedBy: "ops-agent",
+      observedBy: "host-cli",
       release: { engineHolds: ["postgis"] },
     });
     const result = toMaintenanceResult(persisted);
@@ -82,7 +82,7 @@ describe("maintenance record version 1", () => {
     const applying = fixture("release-applying.json");
     const later = {
       ...applying,
-      observedBy: "ops-agent",
+      observedBy: "host-cli",
       release: { ...applying.release, engineHolds: ["postgis"] },
       steps: [{ ...applying.steps[0], later: 1 }],
     };
@@ -99,7 +99,7 @@ describe("maintenance record version 1", () => {
       new Date(),
     );
     expect(next.record).toMatchObject({
-      observedBy: "ops-agent",
+      observedBy: "host-cli",
       state: "settling",
       release: { engineHolds: ["postgis"], outcome: "rolled_back", failedService: "api" },
       steps: [{ later: 1, state: "terminal", outcome: "contained" }],
