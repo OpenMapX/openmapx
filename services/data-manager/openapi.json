@@ -683,7 +683,6 @@
                           "executor": {
                             "type": "string",
                             "enum": [
-                              "ops-agent",
                               "data-manager",
                               "host-cli"
                             ]
@@ -697,7 +696,9 @@
                             ]
                           },
                           "executionId": {
-                            "type": "string"
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                           },
                           "operationKey": {
                             "type": "string",
@@ -734,7 +735,6 @@
                           "executor": {
                             "type": "string",
                             "enum": [
-                              "ops-agent",
                               "data-manager",
                               "host-cli"
                             ]
@@ -748,7 +748,9 @@
                             ]
                           },
                           "executionId": {
-                            "type": "string"
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                           },
                           "operationKey": {
                             "type": "string",
@@ -785,7 +787,6 @@
                           "executor": {
                             "type": "string",
                             "enum": [
-                              "ops-agent",
                               "data-manager",
                               "host-cli"
                             ]
@@ -799,7 +800,9 @@
                             ]
                           },
                           "executionId": {
-                            "type": "string"
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                           },
                           "operationKey": {
                             "type": "string",
@@ -864,7 +867,6 @@
                           "issuer": {
                             "type": "string",
                             "enum": [
-                              "ops-agent",
                               "data-manager",
                               "host-cli"
                             ]
@@ -5248,7 +5250,6 @@
                         "executor": {
                           "type": "string",
                           "enum": [
-                            "ops-agent",
                             "data-manager",
                             "host-cli"
                           ]
@@ -5262,7 +5263,9 @@
                           ]
                         },
                         "executionId": {
-                          "type": "string"
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                         },
                         "operationKey": {
                           "type": "string",
@@ -6355,246 +6358,6 @@
                       "unused",
                       "contained"
                     ]
-                  },
-                  "delegation": {
-                    "type": "object",
-                    "properties": {
-                      "leaseId": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "format": "uuid",
-                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "childKey": {
-                        "type": "string",
-                        "format": "uuid",
-                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                      },
-                      "owner": {
-                        "type": "object",
-                        "properties": {
-                          "executor": {
-                            "type": "string",
-                            "enum": [
-                              "ops-agent",
-                              "data-manager",
-                              "host-cli"
-                            ]
-                          },
-                          "principal": {
-                            "type": "string",
-                            "enum": [
-                              "api",
-                              "data-manager",
-                              "host-cli"
-                            ]
-                          },
-                          "executionId": {
-                            "type": "string"
-                          },
-                          "operationKey": {
-                            "type": "string",
-                            "pattern": "^opk1_[A-Za-z0-9_-]{16,64}$"
-                          },
-                          "operationFingerprint": {
-                            "type": "string",
-                            "pattern": "^[a-f0-9]{64}$"
-                          },
-                          "fingerprint": {
-                            "type": "string",
-                            "pattern": "^[a-f0-9]{64}$"
-                          },
-                          "deadlineAt": {
-                            "type": "integer",
-                            "minimum": 0,
-                            "maximum": 9007199254740991
-                          }
-                        },
-                        "required": [
-                          "executor",
-                          "principal",
-                          "executionId",
-                          "operationKey",
-                          "operationFingerprint",
-                          "fingerprint",
-                          "deadlineAt"
-                        ],
-                        "additionalProperties": false
-                      },
-                      "parent": {
-                        "type": "object",
-                        "properties": {
-                          "executor": {
-                            "type": "string",
-                            "enum": [
-                              "ops-agent",
-                              "data-manager",
-                              "host-cli"
-                            ]
-                          },
-                          "principal": {
-                            "type": "string",
-                            "enum": [
-                              "api",
-                              "data-manager",
-                              "host-cli"
-                            ]
-                          },
-                          "executionId": {
-                            "type": "string"
-                          },
-                          "operationKey": {
-                            "type": "string",
-                            "pattern": "^opk1_[A-Za-z0-9_-]{16,64}$"
-                          },
-                          "operationFingerprint": {
-                            "type": "string",
-                            "pattern": "^[a-f0-9]{64}$"
-                          },
-                          "fingerprint": {
-                            "type": "string",
-                            "pattern": "^[a-f0-9]{64}$"
-                          },
-                          "deadlineAt": {
-                            "type": "integer",
-                            "minimum": 0,
-                            "maximum": 9007199254740991
-                          }
-                        },
-                        "required": [
-                          "executor",
-                          "principal",
-                          "executionId",
-                          "operationKey",
-                          "operationFingerprint",
-                          "fingerprint",
-                          "deadlineAt"
-                        ],
-                        "additionalProperties": false
-                      },
-                      "execution": {
-                        "type": "object",
-                        "properties": {
-                          "executor": {
-                            "type": "string",
-                            "enum": [
-                              "ops-agent",
-                              "data-manager",
-                              "host-cli"
-                            ]
-                          },
-                          "principal": {
-                            "type": "string",
-                            "enum": [
-                              "api",
-                              "data-manager",
-                              "host-cli"
-                            ]
-                          },
-                          "executionId": {
-                            "type": "string"
-                          },
-                          "operationKey": {
-                            "type": "string",
-                            "pattern": "^opk1_[A-Za-z0-9_-]{16,64}$"
-                          },
-                          "operationFingerprint": {
-                            "type": "string",
-                            "pattern": "^[a-f0-9]{64}$"
-                          },
-                          "fingerprint": {
-                            "type": "string",
-                            "pattern": "^[a-f0-9]{64}$"
-                          },
-                          "deadlineAt": {
-                            "type": "integer",
-                            "minimum": 0,
-                            "maximum": 9007199254740991
-                          }
-                        },
-                        "required": [
-                          "executor",
-                          "principal",
-                          "executionId",
-                          "operationKey",
-                          "operationFingerprint",
-                          "fingerprint",
-                          "deadlineAt"
-                        ],
-                        "additionalProperties": false
-                      },
-                      "kind": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 128
-                      },
-                      "phase": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 64
-                      },
-                      "targets": {
-                        "maxItems": 256,
-                        "type": "array",
-                        "items": {
-                          "type": "string",
-                          "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
-                        }
-                      },
-                      "origin": {
-                        "type": "object",
-                        "properties": {
-                          "version": {
-                            "type": "number",
-                            "enum": [
-                              1
-                            ]
-                          },
-                          "rootKey": {
-                            "type": "string",
-                            "maxLength": 69
-                          },
-                          "issuer": {
-                            "type": "string",
-                            "enum": [
-                              "ops-agent",
-                              "data-manager",
-                              "host-cli"
-                            ]
-                          },
-                          "notAfter": {
-                            "type": "integer",
-                            "exclusiveMinimum": 0,
-                            "maximum": 9007199254740991
-                          }
-                        },
-                        "required": [
-                          "version",
-                          "rootKey",
-                          "issuer",
-                          "notAfter"
-                        ],
-                        "additionalProperties": false
-                      }
-                    },
-                    "required": [
-                      "leaseId",
-                      "childKey",
-                      "owner",
-                      "parent",
-                      "execution",
-                      "kind",
-                      "phase",
-                      "targets",
-                      "origin"
-                    ],
-                    "additionalProperties": false
                   }
                 },
                 "required": [
@@ -6655,7 +6418,6 @@
                         "executor": {
                           "type": "string",
                           "enum": [
-                            "ops-agent",
                             "data-manager",
                             "host-cli"
                           ]
@@ -6669,7 +6431,9 @@
                           ]
                         },
                         "executionId": {
-                          "type": "string"
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                         },
                         "operationKey": {
                           "type": "string",
@@ -35881,19 +35645,9 @@
                           "buildRecordVersion": {
                             "anyOf": [
                               {
-                                "anyOf": [
-                                  {
-                                    "type": "number",
-                                    "enum": [
-                                      1
-                                    ]
-                                  },
-                                  {
-                                    "type": "number",
-                                    "enum": [
-                                      2
-                                    ]
-                                  }
+                                "type": "number",
+                                "enum": [
+                                  2
                                 ]
                               },
                               {

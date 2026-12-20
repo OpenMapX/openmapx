@@ -1,6 +1,5 @@
 /** Local output identity binding; portable build records never contain host identities. */
-import { lstatSync, realpathSync } from "node:fs";
-import { join, relative } from "node:path";
+import { lstatSync } from "node:fs";
 import { z } from "zod";
 import {
   dataFileIdentitySchema,
@@ -15,7 +14,6 @@ import {
   artifactFingerprint,
   BUILD_RECORD_DIR,
   type BuildRecord,
-  type BuildRecordV2,
   type BundleFile,
   buildArtifactSpec,
   buildRecordSchema,
@@ -34,15 +32,8 @@ export const preparedBuildEvidenceSchema = z.strictObject({
   inputs: z.array(fileSchema).max(10000).default([]),
 });
 export const PREPARED_EVIDENCE_BYTES = 16 * 1024 * 1024;
-export function preparedArtifactPath(dataRoot: string, path: string): string {
+export function preparedArtifactPath(path: string): string {
   if (!safeArtifactPath(path)) throw Error("Invalid prepared path");
-  // The sole existing managed alias is MOTIS' fixed A/B slot selector.
-  if (path === "motis/live" || path.startsWith("motis/live/")) {
-    const real = relative(realpathSync(dataRoot), realpathSync(join(dataRoot, "motis/live")));
-    if (real !== "motis/live" && !/^motis\/slots\/[AB]$/.test(real))
-      throw Error("Untrusted MOTIS artifact alias");
-    return real + path.slice("motis/live".length);
-  }
   return path;
 }
 /** Whether a build input the artifact leaves out, such as a linked source extract. */
@@ -51,7 +42,7 @@ export function excludedArtifactPath(path: string, dir: boolean, patterns: reado
     pattern.startsWith("*.")
       ? path.endsWith(pattern.slice(1))
       : pattern.endsWith("/")
-        ? (dir ? path + "/" : path).startsWith(pattern)
+        ? (dir ? `${path}/` : path).startsWith(pattern)
         : path === pattern,
   );
 }
@@ -72,23 +63,17 @@ export function incompletePreparedLayout(
   // Every build writes street detail; the basemap file is absent in hosted-basemap mode.
   if (service === "tileserver" && !has("tile-mbtiles/street_detail.mbtiles"))
     return "The street detail MBTiles output is missing.";
-  if (
-    service === "motis" &&
-    (!has("motis/live/motis-candidate-manifest.json") ||
-      !files.some((file) => file.path.startsWith("motis/live/data/") && file.sizeBytes > 0))
-  )
-    return "A verified MOTIS manifest and imported data output are required.";
   return files.some((file) => file.sizeBytes > 0) ? null : "Prepared output files are missing.";
 }
 export async function capturePreparedBuildEvidence(options: {
   dataRoot: string;
-  record: BuildRecord | BuildRecordV2;
+  record: BuildRecord;
   signal?: AbortSignal;
   verifiedFiles?: readonly BundleFile[];
   inputs?: z.infer<typeof fileSchema>[];
   /** Local publication journals pin the exact new metadata inode before rename. */
   beforePublish?: (inode: FileIdentity, bytes: string) => void;
-}): Promise<BuildRecordV2> {
+}): Promise<BuildRecord> {
   const { dataRoot, signal } = options,
     spec = buildArtifactSpec(options.record.service),
     files: z.infer<typeof fileSchema>[] = [],
@@ -97,7 +82,7 @@ export async function capturePreparedBuildEvidence(options: {
   async function visit(path: string) {
     signal?.throwIfAborted();
     if (++entries > 10000) throw Error("Prepared metadata capacity exceeded");
-    const physical = preparedArtifactPath(dataRoot, path),
+    const physical = preparedArtifactPath(path),
       stat = withDataDirectory(dataRoot, physical.split("/").slice(0, -1).join("/"), (dir) =>
         lstatSync(dir.name(physical.split("/").at(-1) ?? "")),
       );
@@ -136,17 +121,13 @@ export async function capturePreparedBuildEvidence(options: {
     }
   }
   for (const dir of spec.dirs) await visit(dir);
-  const sourceFingerprints =
-    options.record.schemaVersion === 2 ? options.record.sourceFingerprints : [];
   const record = buildRecordSchema.parse({
     ...options.record,
-    schemaVersion: 2,
-    sourceFingerprints,
     artifactFingerprint: artifactFingerprint(files),
     ...(options.record.service === "osrm"
       ? { requiredBytes: 2 * files.reduce((total, file) => total + file.sizeBytes, 0) }
       : {}),
-  }) as BuildRecordV2;
+  });
   const evidence = preparedBuildEvidenceSchema.parse({
     schemaVersion: 1,
     record,
@@ -167,39 +148,4 @@ export async function capturePreparedBuildEvidence(options: {
     }
   });
   return record;
-}
-
-const motisArtifact = z.object({
-  path: z.string().min(1).max(4096),
-  sha256: z.string().regex(/^[a-f0-9]{64}$/),
-  sizeBytes: z.number().nonnegative().safe(),
-});
-const motisManifest = z.object({
-  schemaVersion: z.literal(1),
-  epoch: z.string().min(1).max(512),
-  artifacts: z.object({
-    config: motisArtifact,
-    license: motisArtifact,
-    proxyConfig: motisArtifact,
-    proxyVars: motisArtifact,
-    sourceManifest: motisArtifact,
-    sourceIndex: motisArtifact.optional(),
-    datasets: z.array(motisArtifact).min(1).max(10000),
-  }),
-});
-/** Match the existing candidate's own hashed artifact inventory, not its filename alone. */
-export function verifyPreparedMotisManifest(value: unknown, files: readonly BundleFile[]): boolean {
-  const parsed = motisManifest.safeParse(value);
-  if (!parsed.success) return false;
-  const { datasets, sourceIndex, ...required } = parsed.data.artifacts;
-  return [...Object.values(required), ...datasets, ...(sourceIndex ? [sourceIndex] : [])].every(
-    (artifact) =>
-      safeArtifactPath(artifact.path) &&
-      files.some(
-        (file) =>
-          file.path === `motis/live/${artifact.path}` &&
-          file.sizeBytes === artifact.sizeBytes &&
-          file.sha256 === artifact.sha256,
-      ),
-  );
 }

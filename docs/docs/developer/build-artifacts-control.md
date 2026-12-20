@@ -57,13 +57,13 @@ Keep the original root identity, issuer and deadline on delegated work. Never re
 
 ## Bundle contract
 
-The five portable layouts are tileserver, OSRM, OTP, Pelias and MOTIS. Other services must use their database or service-specific backup workflow. Safe version 1 records remain readable, including optional `sourcePbf` metadata. Version 2 adds source hashes and a SHA-256 over sorted `[path, sizeBytes, sha256]` tuples. Historical version 1 records do not acquire invented source hashes.
+Bundles support TileServer GL, OSRM, OTP and Pelias. Version 2 records require source hashes and a SHA-256 over sorted `[path, sizeBytes, sha256]` tuples. A local OSRM generation can still be rolled back if it lacks the [additional metadata for transfer](../install/preparing-data.md).
 
 `validateBuildBundle` takes a readable stream, an empty private staging directory, `ArtifactArchiveLimits`, and an abort signal. It returns the manifest, archive and manifest digests, expanded file bytes and artifact fingerprint only after exact membership and streamed digest verification. It accepts plain tar and gzip by magic, bounds tar/PAX/GNU metadata before payload creation, and rejects links, special files, duplicate/unsafe names, inconsistent sizes and trailing streams. Files are created exclusively through descriptor-anchored parents with 0600/0700 modes. Linux uses `/proc/self/fd`; macOS uses the held descriptor's `/.vol/dev/ino` anchor. Unsupported platforms fail closed.
 
 The defaults are 1 TiB upload, 2 TiB expanded/entry bytes, 4 TiB stage policy, 250,000 entries, 64 MiB manifest, 4,096 path bytes, depth 64, 16 KiB extended headers and expansion ratio 1,000 after 64 MiB. Aggregate stage reservations, free-space/inode preflight, concurrent transfer admission and process memory qualification belong to the transfer store; the archive module does not substitute its byte limits for that store's reservations.
 
-MOTIS export requires `motis/live/portable-sources.json`, a strict object containing `version: 1`, `sourceFingerprints: [{id, sha256, sizeBytes}]` and `credentialRequirements: string[]`. This retained producer metadata contains no credential values. Export retains source archives and the data subtree, omits generated configuration/proxy files, and writes a version 2 manifest with `runtimeMaterialization: "motis-target-credentials"`. Credential-bearing legacy bundles fail with rebuild guidance. For a bundle that requires credentials, run `openmapx data generate-api-keys` on the destination and fill in `infra/docker/secrets/transitous-api-keys/api-keys.json` (mode `0600`). Import requires this standard mount and rejects a custom credential path. If the file changes after preview, preview again. Import materializes the target's credentials into a private candidate before it can declare readiness, and retains the original bundle digest separately from the materialized fingerprint.
+For MOTIS, [configure credentials and sync feeds](../guides/transit-engines.md) on the destination. Keep the private keys and generated proxy configuration out of bundles. Transit sync manages its own slots.
 
 ## Database trust
 

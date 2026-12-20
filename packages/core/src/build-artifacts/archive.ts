@@ -21,12 +21,10 @@ import {
   artifactFingerprint,
   BUNDLE_MANIFEST_PATH,
   type BuildRecord,
-  type BuildRecordV2,
   type BundleFile,
   type BundleManifest,
   buildArtifactSpec,
   parseBundleManifest,
-  portableMotisSourcesSchema,
   safeArtifactPath,
 } from "./manifest";
 export interface ArtifactArchiveLimits {
@@ -402,9 +400,7 @@ export async function validateBuildBundle(options: {
         await options.reservePayload?.(
           Object.freeze({
             expandedBytes: total,
-            ...(manifest.schemaVersion === 2 && manifest.service === "osrm"
-              ? { requiredBytes: manifest.requiredBytes }
-              : {}),
+            ...(manifest.service === "osrm" ? { requiredBytes: manifest.requiredBytes } : {}),
             entries: manifest.directories.length + manifest.files.length + 1,
             manifestBytes: bytes.length,
           }),
@@ -466,25 +462,6 @@ export async function validateBuildBundle(options: {
     }
     if (!manifest) throw Error("Bundle has no manifest");
     if (expectedFiles.size || expectedDirs.size) throw Error("Bundle is missing declared members");
-    if (manifest.service === "motis" && manifest.schemaVersion === 2) {
-      if (
-        manifest.runtimeMaterialization !== "motis-target-credentials" ||
-        !manifest.credentialRequirements
-      )
-        throw Error("MOTIS target materialization declaration required");
-      const portable = withDirectories(root, ["motis", "live"], false, (d) =>
-        portableMotisSourcesSchema.parse(
-          JSON.parse(d.read("portable-sources.json", 1048576, false).toString("utf8")),
-        ),
-      );
-      if (
-        JSON.stringify(portable.sourceFingerprints) !==
-          JSON.stringify(manifest.sourceFingerprints) ||
-        JSON.stringify(portable.credentialRequirements) !==
-          JSON.stringify(manifest.credentialRequirements)
-      )
-        throw Error("MOTIS portable source/credential metadata mismatch");
-    }
     root.check();
     return {
       manifest,
@@ -512,7 +489,7 @@ function excluded(path: string, dir: boolean, patterns: readonly string[]) {
 export async function writeBuildBundle(options: {
   dataRoot: string;
   serviceId: string;
-  record: BuildRecord | BuildRecordV2;
+  record: BuildRecord;
   target: Writable;
   limits: ArtifactArchiveLimits;
   signal: AbortSignal;
@@ -523,27 +500,9 @@ export async function writeBuildBundle(options: {
   const { limits, signal, target } = options;
   checkLimits(limits);
   signal.throwIfAborted();
-  const root = new AnchoredDirectory(options.dataRoot);
   const spec = buildArtifactSpec(options.serviceId);
-  let record = options.record;
-  let portableSources: ReturnType<typeof portableMotisSourcesSchema.parse> | undefined;
-  if (options.serviceId === "motis") {
-    try {
-      const real = realpathSync(join(options.dataRoot, "motis/live"));
-      const physical = relative(realpathSync(options.dataRoot), real);
-      if (!safeArtifactPath(physical)) throw Error("Unsafe MOTIS alias");
-      portableSources = withDirectories(root, physical.split("/"), false, (d) =>
-        portableMotisSourcesSchema.parse(
-          JSON.parse(d.read("portable-sources.json", 1048576, false).toString("utf8")),
-        ),
-      );
-    } catch {
-      root.close();
-      throw Error(
-        "MOTIS export requires retained portable source metadata; rebuild the candidate before exporting",
-      );
-    }
-  }
+  const record = options.record;
+  const root = new AnchoredDirectory(options.dataRoot);
   const files: BundleFile[] = [];
   const directories: string[] = [];
   const sources = new Map<string, string>();
@@ -553,11 +512,6 @@ export async function writeBuildBundle(options: {
     if (physical === undefined) throw Error(`Build artifact file was not scanned: ${path}`);
     return physical;
   };
-  // Real DM candidates hardlink acquired bulk inputs. No generated metadata,
-  // script, proxy configuration or other service can use this exception.
-  const linkedMotisInput = (path: string) =>
-    options.serviceId === "motis" &&
-    /^motis\/(?:live|slots\/[AB])\/[^/]+\.(?:gtfs\.zip|netex\.zip|osm\.pbf)$/.test(path);
   // Plan paths are relative to the Compose project, inside `data/`.
   const inData = (path: string) => (path.startsWith("data/") ? path.slice(5) : "");
   const consumerTargets = (path: string) =>
@@ -588,7 +542,6 @@ export async function writeBuildBundle(options: {
   // data root, so no exported file is shared with anything outside it.
   const ownLinks = (path: string, stat: Stats) =>
     stat.nlink === 1 ||
-    linkedMotisInput(path) ||
     stat.nlink === 1 + [...consumerTargets(path)].filter((p) => sameFileAt(p, stat)).length;
   const fileRead = async (path: string, read: (fd: number, stat: Stats) => Promise<void>) => {
     const parts = path.split("/");
@@ -629,16 +582,6 @@ export async function writeBuildBundle(options: {
     signal.throwIfAborted();
     if (!safeArtifactPath(rel, limits.maxPathBytes, limits.maxPathDepth))
       throw Error("Export path limit");
-    if (
-      options.serviceId === "motis" &&
-      (rel.startsWith("motis-feed-proxy/") ||
-        (rel.startsWith("motis/live/") &&
-          !(rel === "motis/live/data" || rel.startsWith("motis/live/data/")) &&
-          !/\.(osm\.pbf|gtfs\.zip|netex\.zip)$/.test(rel) &&
-          rel !== "motis/live/license.json" &&
-          rel !== "motis/live/portable-sources.json"))
-    )
-      return;
     const stat = lstatSync(join(options.dataRoot, physical));
     if (stat.isSymbolicLink()) throw Error(`Refusing symlink in build artifact: ${rel}`);
     if (stat.isDirectory()) {
@@ -679,30 +622,13 @@ export async function writeBuildBundle(options: {
       const physical = relative(realpathSync(options.dataRoot), real);
       if (!safeArtifactPath(physical) || physical.startsWith("../"))
         throw Error("Artifact alias leaves trusted data root");
-      if (
-        physical !== dir &&
-        !(
-          options.serviceId === "motis" &&
-          dir === "motis/live" &&
-          /^motis\/slots\/[AB]$/.test(physical)
-        )
-      )
-        throw Error("Untrusted artifact alias");
+      if (physical !== dir) throw Error("Untrusted artifact alias");
       await visit(dir, physical);
     }
-    if (portableSources)
-      record = {
-        ...record,
-        schemaVersion: 2,
-        sourceFingerprints: portableSources.sourceFingerprints,
-        credentialRequirements: portableSources.credentialRequirements,
-        runtimeMaterialization: "motis-target-credentials",
-        artifactFingerprint: artifactFingerprint(files),
-      };
     const manifest = parseBundleManifest(
       JSON.stringify({
         ...record,
-        ...(record.schemaVersion === 2 ? { artifactFingerprint: artifactFingerprint(files) } : {}),
+        artifactFingerprint: artifactFingerprint(files),
         dirs: spec.dirs,
         directories,
         files,

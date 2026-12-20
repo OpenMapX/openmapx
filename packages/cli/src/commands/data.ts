@@ -441,10 +441,9 @@ export function registerDataCommands(program: Command): void {
       log.info(
         `Start the consumers with \`openmapx services start ${buildArtifactSpec(manifest.service).consumers.join(" ")}\``,
       );
-      if (manifest.service !== "motis")
-        log.info(
-          `If the new data does not serve, stop the consumers and run \`openmapx data rollback ${manifest.service}\``,
-        );
+      log.info(
+        `If the new data does not serve, stop the consumers and run \`openmapx data rollback ${manifest.service}\``,
+      );
     });
 
   data
@@ -452,9 +451,7 @@ export function registerDataCommands(program: Command): void {
     .description(
       `Publish the service's kept previous generation again, like an import, and keep the replaced data as the previous generation (service: ${Object.keys(
         BUILD_ARTIFACTS,
-      )
-        .filter((id) => id !== "motis")
-        .join(" | ")})`,
+      ).join(" | ")})`,
     )
     .action(async (serviceId: string) => {
       let manifest: Awaited<ReturnType<typeof rollbackBuild>>;

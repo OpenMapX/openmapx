@@ -5,7 +5,6 @@ export type InspectDataConfigurationFence200OwnerPrepareExecutor =
   (typeof InspectDataConfigurationFence200OwnerPrepareExecutor)[keyof typeof InspectDataConfigurationFence200OwnerPrepareExecutor];
 
 export const InspectDataConfigurationFence200OwnerPrepareExecutor = {
-  "ops-agent": "ops-agent",
   "data-manager": "data-manager",
   "host-cli": "host-cli",
 } as const;

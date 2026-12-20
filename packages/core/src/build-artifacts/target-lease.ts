@@ -1,41 +1,26 @@
-import { randomUUID } from "node:crypto";
-import { canonicalJson } from "../ops/canonical-json";
 import { controlOriginSchema } from "../ops/control-root-key";
 import type { ExecutionRef, VerifiedParentExecution } from "../ops/execution-identity";
 import { executionRefSchema } from "../ops/execution-ref";
 import { leaseChildSchema } from "../ops/lease-records";
 import { verifiedParentOrigins, verifiedParents } from "../ops/verified-parent-internal";
 import type { DataManagerTransport } from "../services/data-manager/transport";
-import { controlDigest, type InstallationState, targetSchema } from "./control-records";
+import { type InstallationState, targetSchema } from "./control-records";
 import { verifyDataUpdatePrerequisites } from "./data-update";
 import {
-  assertControlDelegationForward,
   assertControlExecutionForward,
   attestParentExecution,
   type ChildSettlement,
-  type ControlDelegation,
-  controlPeerState,
   type ExecutionHandle,
-  fixedChildSpawn,
   inspectControlChildPublication,
   type LeaseChildRef,
   lookupControlChildPhase,
-  prepareControlChildPublication,
-  resolveControlChildPlan,
   retainedControlParent,
-  type VerifiedControlPeer,
   verifyControlEffectSettlement,
-  verifyControlPreparedTerminal,
-  withControlDelegationPublication,
 } from "./execution-record";
 import {
   admitRootLease,
   type ControlChildPhase,
-  type ControlRecipient,
-  childPhaseKinds,
-  controlChildOperationKey,
   descendantsOf,
-  furtherEdges,
   knownSettlement,
   type LeaseBackend,
   leaseChildrenOf,
@@ -165,89 +150,6 @@ export async function acquireArtifactTargetLease(options: {
   }) as ArtifactTargetLease;
 }
 
-export async function delegateArtifactTargetLease(
-  lease: TargetLeaseAuthority,
-  child: {
-    execution: ExecutionRef;
-    phase: ControlChildPhase;
-    serviceIds: readonly string[];
-    /** A release helper's child is recorded in the lease store only, never delegated here. */
-    recipient: Exclude<ControlRecipient, "release-helper">;
-    /** A fixed CLI child's key, chosen with its spawn record; others get a fresh one. */
-    childKey?: string;
-    evidence?: Record<string, unknown>;
-  },
-): Promise<ControlDelegation> {
-  const s = stateOf(lease);
-  if (s.settlementOnly) throw Error("Recovered lease permits settlement only");
-  const authority = s.authority;
-  if (!authority) throw Error("A durable local execution must own child grant publication");
-  const owner = authority;
-  const record = await fresh(s);
-  if (!record) throw Error("Target lease is not held");
-  if (!leaseNodeForward(record, s.node, Date.now()) || Date.now() >= s.execution.deadlineAt)
-    throw Error("Lease does not permit forward delegation");
-  let plan = await resolveControlChildPlan(authority, child);
-  if (plan && canonicalJson(plan.serviceIds) !== canonicalJson(child.serviceIds))
-    throw Error("Reserved child target subset changed");
-  const parent = s.node === null ? undefined : record.children.find((c) => c.key === s.node);
-  if (!plan && parent) {
-    const [kind, ...otherKinds] = childPhaseKinds[child.phase];
-    if (
-      furtherEdges(record, parent).includes(child.phase) &&
-      kind !== undefined &&
-      otherKinds.length === 0 &&
-      child.execution.operationKey ===
-        controlChildOperationKey(s.execution.operationKey, child.phase, 0)
-    )
-      plan = { ...child, kind, ordinal: 0 };
-  }
-  if (!plan) throw Error("Child is absent from immutable admitted plan");
-  if (child.serviceIds.some((id) => !lease.serviceIds.includes(id)))
-    throw Error("Widened target subset");
-  if (
-    owner.kind === "configurationMaintenance.prepare" &&
-    ["configuration-commit", "maintenance-hardlinks", "maintenance-recreate"].includes(child.phase)
-  )
-    verifyControlPreparedTerminal(owner.installation, s.execution);
-  const childKey =
-    child.recipient === "fixed-cli"
-      ? fixedChildSpawn(owner.installation, child.childKey ?? "", child.execution).childKey
-      : randomUUID();
-  const row = {
-    key: childKey,
-    parentKey: s.node,
-    parent: s.execution,
-    execution: child.execution,
-    kind: plan.kind,
-    phase: child.phase,
-    recipient: child.recipient,
-    targets: [...child.serviceIds],
-    origin: owner.origin,
-  };
-  const delegation: ControlDelegation = {
-    leaseId: s.leaseId,
-    childKey,
-    owner: s.owner,
-    parent: s.execution,
-    execution: child.execution,
-    kind: plan.kind,
-    phase: child.phase,
-    targets: [...child.serviceIds],
-    origin: owner.origin,
-  };
-  // The reserved phase records the child before its store row: a child is
-  // attempted once the phase says so, and recovery reads the phase first.
-  await withControlDelegationPublication(authority, child.phase, (progress) => {
-    prepareControlChildPublication(authority, progress, plan, delegation);
-  });
-  s.seen = await s.backend.delegate({
-    leaseId: s.leaseId,
-    child: { ...row, ...(child.evidence ? { evidence: child.evidence } : {}) },
-  });
-  return delegation;
-}
-
 /** The store row of a child, for a receiver that reads the store. No adoption or effect authority. */
 export function inspectArtifactDelegation(options: {
   leaseChild: LeaseChildRef;
@@ -287,60 +189,6 @@ export function verifiedParentForArtifactDelegation(
   verifiedParentOrigins.set(parent, controlOriginSchema.parse(inspected.origin));
   return parent;
 }
-export async function adoptArtifactTargetLease(options: {
-  peer: VerifiedControlPeer;
-  execution: ExecutionRef;
-  serviceIds: readonly string[];
-}): Promise<BorrowedArtifactTargetLease> {
-  const peer = controlPeerState(options.peer);
-  if (controlDigest(options.execution) !== controlDigest(peer.execution))
-    throw Error("Peer execution binding mismatch");
-  const inspected = inspectArtifactDelegation({
-    leaseChild: peer.leaseChild,
-    installation: peer.installation.installation,
-  });
-  const lease = localLeases(peer.installation.leases)?.readSync(inspected.leaseId);
-  if (!lease) throw Error("Unanchored delegation");
-  if (
-    !sameExecution(inspected.execution, options.execution) ||
-    inspected.kind !== peer.kind ||
-    inspected.recipient !== peer.recipient ||
-    canonicalJson(inspected.serviceIds) !== canonicalJson(targetSchema.parse(options.serviceIds))
-  )
-    throw Error("Wrong peer principal, kind, key, fingerprint, or subset");
-  const parent = lease.children.find((child) => child.key === inspected.childKey)?.parentKey;
-  const issuer =
-    (parent && lease.children.find((child) => child.key === parent)?.recipient) ??
-    lease.owner.executor;
-  if (
-    peer.recipient === "ops-agent" &&
-    issuer !== "data-manager" &&
-    !(
-      issuer === "ops-agent" &&
-      peer.local &&
-      ["configuration-commit", "maintenance-hardlinks", "maintenance-recreate"].includes(
-        inspected.phase,
-      )
-    )
-  )
-    throw Error("Wrong peer principal");
-  const adopted = await requireLocalLeases(peer.installation.leases).adopt({
-    leaseId: inspected.leaseId,
-    key: inspected.childKey,
-    execution: inspected.execution,
-  });
-  return handleFor({
-    backend: peer.installation.leases,
-    installation: peer.installation,
-    leaseId: inspected.leaseId,
-    node: inspected.childKey,
-    owner: executionRefSchema.parse(adopted.owner),
-    execution: inspected.execution,
-    serviceIds: inspected.serviceIds,
-    seen: adopted,
-  }) as BorrowedArtifactTargetLease;
-}
-
 /** A fixed receiver supplies its own durable execution authority only after adoption. */
 export function bindBorrowedControlExecution(
   lease: BorrowedArtifactTargetLease,
@@ -544,26 +392,6 @@ export function assertArtifactDelegationRootHeld(
     lease = localLeases(local.leases)?.readSync(leaseChild.leaseId);
   if (!lease || lease.state === "settled") throw Error("Original owner lease is no longer held");
 }
-export async function restoreConfigurationMaintenancePhaseIssuer(
-  owner: ExecutionHandle,
-  phase: "configuration-commit" | "maintenance-hardlinks" | "maintenance-recreate",
-): Promise<ArtifactTargetLease> {
-  if (owner.kind !== "configurationMaintenance.prepare")
-    throw Error("Original authorized maintenance phase issuer required");
-  const lease = restoreArtifactTargetLeaseForSettlement(owner),
-    s = stateOf(lease);
-  try {
-    await assertControlDelegationForward(owner, phase);
-    if (current(s)?.state !== "held" || !owner.reservations.some((value) => value.phase === phase))
-      throw Error("Original frozen maintenance root is fenced");
-    s.settlementOnly = false;
-    return lease;
-  } catch (error) {
-    closeArtifactTargetLeaseHandle(lease);
-    throw error;
-  }
-}
-
 const dispatchBrand = Symbol("fresh-control-child-dispatch");
 export type FreshControlChildDispatch = Readonly<{ [dispatchBrand]: true }>;
 const tickets = new WeakMap<
@@ -571,7 +399,6 @@ const tickets = new WeakMap<
   {
     used: boolean;
     authority: ExecutionHandle;
-    phase: ControlChildPhase;
     deadlineAt: number;
   }
 >();
@@ -580,32 +407,13 @@ export async function issueControlChildPhase(
   input: {
     phase: ControlChildPhase;
     ordinal: number;
-    /** A fixed CLI child's key, chosen with its spawn record. */
-    childKey?: string;
-    lease?: TargetLeaseAuthority;
   },
 ) {
   const child = await lookupControlChildPhase(authority, input);
   if (!child) throw Error("Child phase is not bound");
   const before = await inspectControlChildPublication(authority, input);
   if (before.publication.state !== "unissued") throw Error("Attempted child requires observation");
-  if (
-    input.lease &&
-    controlDigest(input.lease.mode === "owner" ? input.lease.owner : input.lease.execution) !==
-      controlDigest(authority.execution)
-  )
-    throw Error("Foreign phase target authority");
-  const delegation = input.lease
-    ? await delegateArtifactTargetLease(input.lease, {
-        ...child,
-        ...(input.childKey ? { childKey: input.childKey } : {}),
-        // What the child acts on, as its cell recorded it before the binding.
-        ...(before.evidence ? { evidence: before.evidence } : {}),
-      })
-    : await attestParentExecution(authority, {
-        ...child,
-        ...(input.childKey ? { childKey: input.childKey } : {}),
-      });
+  const delegation = await attestParentExecution(authority, child);
   const saved = await inspectControlChildPublication(authority, input);
   if (saved.publication.state !== "grant_prepared")
     throw Error("Child publication was not retained");
@@ -613,11 +421,9 @@ export async function issueControlChildPhase(
   tickets.set(dispatchTicket, {
     used: false,
     authority,
-    phase: input.phase,
     deadlineAt: child.execution.deadlineAt,
   });
   return {
-    channel: input.lease ? ("delegation" as const) : ("parent" as const),
     delegation,
     dispatchTicket,
   };
@@ -628,6 +434,6 @@ export async function consumeControlChildDispatch(
   const saved = tickets.get(ticket);
   if (!saved || saved.used) throw Error("Missing or consumed child dispatch ticket");
   saved.used = true;
-  await assertControlDelegationForward(saved.authority, saved.phase);
+  await assertControlExecutionForward(saved.authority);
   if (Date.now() >= saved.deadlineAt) throw Error("Child dispatch deadline elapsed");
 }

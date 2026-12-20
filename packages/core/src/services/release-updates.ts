@@ -203,20 +203,6 @@ export function listReleaseUpdates(infraDir: string): ReleaseUpdateRecord[] {
   return scanReleaseUpdates(infraDir).updates;
 }
 
-/**
- * The update a release maintenance wrote, or null when it wrote none. Throws
- * {@link ReleaseUpdateUnreadableError} when no readable update is the
- * maintenance's and an update's `update.json` cannot be read: that one may be
- * the maintenance's, so a caller that decides "no update" refuses instead.
- */
-export function releaseUpdateOfMaintenance(infraDir: string, maintenanceId: string): string | null {
-  const { updates, unreadable } = scanReleaseUpdates(infraDir);
-  const found = updates.find((update) => update.maintenanceId === maintenanceId);
-  if (found) return found.updateId;
-  if (unreadable.length > 0) throw new ReleaseUpdateUnreadableError(unreadable);
-  return null;
-}
-
 function attemptNumbers(infraDir: string, updateId: string): number[] {
   const directory = releaseUpdateDirectory(infraDir, updateId);
   try {

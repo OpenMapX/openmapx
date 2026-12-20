@@ -971,8 +971,6 @@ exit "$CODE"
   const updateRecord = {
     version: 1,
     updateId,
-    apiJobId: null,
-    maintenanceId: null,
     from: { releaseId: "update-smoke-r1" },
     to: {
       releaseId: release,
@@ -988,7 +986,6 @@ exit "$CODE"
     attemptId: "6b1f2e3d-4c5b-4a69-8877-665544332211",
     mode: "apply",
     leaseId: "7c2e3f4a-5d6c-4b7a-9988-776655443322",
-    leaseChild: null,
     launchedBy: "host-cli",
     launcherContainerId: ids.candidate,
   };
@@ -1563,7 +1560,6 @@ exit "$CODE"
       attemptId: "8d3f4a5b-6e7d-4c8b-a099-887766554433",
       mode: "finish",
       leaseId: "9e4a5b6c-7f8e-4d9c-b1a0-998877665544",
-      leaseChild: null,
       launchedBy: "host-cli",
       launcherContainerId: ids.finish,
     };

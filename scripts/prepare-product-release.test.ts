@@ -50,9 +50,10 @@ it("prepares only local metadata and deliberately selected notes without publica
       "---\nimpacts: [migration]\n---\n\nExplicit synthetic migration instruction.\n",
     );
     const next = prepareReleaseRecord(root, "2027.1.0-beta.2", ["release-notes/migration.md"]);
-    expect(readFileSync(join(root, next.notesPath), "utf8")).toContain(
-      "Explicit synthetic migration instruction.",
-    );
+    const notes = readFileSync(join(root, next.notesPath), "utf8");
+    expect(notes).not.toMatch(/preparation|not published|rehearse/i);
+    expect(notes).toContain("title: OpenMapX 2027.1.0");
+    expect(notes).toContain("Explicit synthetic migration instruction.");
     expect(
       JSON.parse(readFileSync(join(root, MIGRATIONS, "released-migrations.json"), "utf8"))
         .migrations,

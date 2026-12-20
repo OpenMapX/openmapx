@@ -193,9 +193,9 @@ async function due(s: ReturnType<typeof setup>, id = PHOTON) {
 
 async function holdLease(targets: string[], kind: string) {
   const owner = {
-    executor: "ops-agent" as const,
+    executor: "data-manager" as const,
     principal: "api" as const,
-    executionId: `job1_${randomUUID().replaceAll("-", "")}`,
+    executionId: randomUUID(),
     operationKey: `opk1_${randomUUID().replaceAll("-", "")}`,
     operationFingerprint: "a".repeat(64),
     fingerprint: "b".repeat(64),

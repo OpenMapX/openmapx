@@ -301,14 +301,11 @@ describe("openmapx control rollback", () => {
           {
             version: 1,
             updateId,
-            apiJobId: null,
-            maintenanceId: null,
             from: {
               releaseId: "release-2",
               manifestDigest: `sha256:${"2".repeat(64)}`,
               ociDigest: null,
               revisionId: current,
-              agentImageId: `sha256:${"3".repeat(64)}`,
             },
             to: candidateOf(releaseWith({}, "v1.0.3")),
             backupId: null,

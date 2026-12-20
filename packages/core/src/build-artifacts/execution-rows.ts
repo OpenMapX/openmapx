@@ -1,6 +1,5 @@
 /** One durable row per execution: what was admitted, and how far it got. */
 
-import { join } from "node:path";
 import { z } from "zod";
 import { canonicalJson } from "../ops/canonical-json";
 import { type ControlExecutionOrigin, controlOriginSchema } from "../ops/control-root-key";
@@ -8,10 +7,9 @@ import { retainedParentExecutionSchema } from "../ops/execution-identity";
 import { type ExecutionRef, executionRefSchema } from "../ops/execution-ref";
 import { leaseTargetsSchema } from "../ops/lease-records";
 import { dataControlDelegationSchema } from "../services/data-manager/contracts/executions";
-import { OPS_JOB_JOURNAL_FILE, OPS_JOB_JOURNAL_VERSION } from "../services/host-state";
 import { retainedDataDatabaseTimestamp } from "./data-database-time";
 import {
-  AnchoredDirectory,
+  type AnchoredDirectory,
   acquireGuardDirectory,
   identity,
   RegularFileReplaced,
@@ -24,7 +22,7 @@ import {
   controlChildReservationSchema,
 } from "./lease-store";
 
-const recipientSchema = z.enum(["fixed-cli", "data-manager", "ops-agent"]);
+const recipientSchema = z.enum(["fixed-cli", "data-manager"]);
 const phaseSchema = z.enum(
   Object.keys(childPhaseKinds) as [ControlChildPhase, ...ControlChildPhase[]],
 );
@@ -163,11 +161,7 @@ export const executionRowSchema = z.looseObject({
 });
 
 /**
- * Where a role keeps its execution rows: the agent's journal for its
- * operations, data-manager's job table for its executions, a file per
- * execution for a process that has neither. Every change is durable before
- * `admit`, `update` or `remove` resolves.
- */
+ * Execution rows in private files or Data Manager job records. */
 export interface ExecutionRows {
   read(operationKey: string): Promise<ExecutionRow | undefined>;
   /** Records a new row; the same key with a different admission is a conflict. */
@@ -188,11 +182,6 @@ export interface ExecutionRows {
     release: (operationKeys: readonly string[]) => boolean,
   ): Promise<void>;
 }
-/** A store that keeps only some keys, in front of another one. */
-export interface OwningExecutionRows extends ExecutionRows {
-  owns(operationKey: string): boolean;
-}
-
 /** Whether two admissions are the same; anything else under one key is a conflict. */
 export function sameAdmission(a: ExecutionAdmission, b: ExecutionAdmission): boolean {
   return canonicalJson(a) === canonicalJson(b);
@@ -211,7 +200,7 @@ const ROW_NAME = /^opk1_[A-Za-z0-9_-]{16,64}$/;
 
 /**
  * One file per execution in the role's private directory, written atomically.
- * Two processes can share a directory (the agent and its fixed CLI children),
+ * Two processes can share a directory (the host and its fixed CLI children),
  * so every change holds the row's writer guard while it reads and writes.
  */
 export function fileExecutionRows(privateRoot: AnchoredDirectory): ExecutionRows {
@@ -361,129 +350,6 @@ function admissionExtras(admission: ExecutionAdmission) {
     origin: admission.origin,
   });
 }
-/**
- * What the agent's journal row adds to its operation to hold the execution:
- * the parts of the admission the row does not already carry, and the progress.
- */
-export const journalExecutionSchema = admissionExtrasSchema.extend({
-  progress: executionProgressSchema,
-});
-export const journalExecutionAdmitSchema = admissionExtrasAdmitSchema.extend({
-  progress: executionProgressAdmitSchema,
-});
-export type JournalExecution = z.infer<typeof journalExecutionAdmitSchema>;
-/** The fields of an agent journal row an execution row is made from. */
-export interface JournalOperation {
-  operationId: string;
-  operationKey: string;
-  role: "api" | "data-manager";
-  operationFingerprint: string;
-  fingerprint: string;
-  deadlineAt: number;
-  admittedAt: number;
-  requestedDeadlineAt?: number;
-  parent?: z.infer<typeof retainedParentExecutionSchema>;
-  leaseChild?: { leaseId: string; childKey: string };
-  operation: { kind: string };
-  execution?: JournalExecution;
-}
-/** The execution row a journal row holds, if any. */
-export function journalExecutionRow(job: JournalOperation): ExecutionRow | undefined {
-  if (!job.execution) return undefined;
-  const { progress, ...rest } = job.execution;
-  return {
-    admission: {
-      execution: {
-        executor: "ops-agent",
-        principal: job.role,
-        executionId: job.operationId,
-        operationKey: job.operationKey,
-        operationFingerprint: job.operationFingerprint,
-        fingerprint: job.fingerprint,
-        deadlineAt: job.deadlineAt,
-      },
-      kind: job.operation.kind,
-      operation: job.operation,
-      admittedAt: job.admittedAt,
-      ...(job.requestedDeadlineAt === undefined
-        ? {}
-        : { requestedDeadlineAt: job.requestedDeadlineAt }),
-      ...(job.parent ? { parent: job.parent } : {}),
-      ...(job.leaseChild ? { leaseChild: job.leaseChild } : {}),
-      ...rest,
-    },
-    progress,
-  };
-}
-/**
- * What a journal row stores for `row`, which must be the row of `job`'s own
- * operation; the same key with any other admission is a conflict.
- */
-export function journalExecution(job: JournalOperation, row: ExecutionRow): JournalExecution {
-  const execution = journalExecutionAdmitSchema.parse({
-    ...admissionExtras(row.admission),
-    progress: row.progress,
-  });
-  const composed = journalExecutionRow({ ...job, execution });
-  if (!composed || !sameAdmission(composed.admission, row.admission))
-    throw Error("Conflicting retained execution identity");
-  return execution;
-}
-
-const JOURNAL_BYTES = 24 * 1024 * 1024;
-/**
- * The agent's journal as another process reads it: a fixed CLI child reads
- * its parent's row there. Only the agent writes the journal.
- */
-export function journalFileRows(infraDir: string): OwningExecutionRows {
-  const rows = () => {
-    let directory: AnchoredDirectory | undefined;
-    try {
-      directory = new AnchoredDirectory(join(infraDir, "state", "host"));
-      const file = z
-        .object({
-          version: z.literal(OPS_JOB_JOURNAL_VERSION),
-          jobs: z.array(z.unknown()).max(512),
-        })
-        .parse(JSON.parse(directory.read(OPS_JOB_JOURNAL_FILE, JOURNAL_BYTES).toString("utf8")));
-      const found = new Map<string, ExecutionRow>();
-      for (const job of file.jobs) {
-        const execution = (job as { execution?: unknown } | null)?.execution;
-        if (execution === undefined) continue;
-        // The job's own fields are composed into the row unchecked; the row is
-        // checked whole. A row another release wrote in a shape this release
-        // cannot read is not offered: its key reads as absent.
-        const parsed = journalExecutionSchema.safeParse(execution);
-        if (!parsed.success) continue;
-        const composed = journalExecutionRow({
-          ...(job as JournalOperation),
-          execution: parsed.data,
-        });
-        if (!composed) continue;
-        const row = executionRowSchema.safeParse(composed);
-        if (!row.success) continue;
-        found.set(row.data.admission.execution.operationKey, row.data as ExecutionRow);
-      }
-      return found;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT")
-        return new Map<string, ExecutionRow>();
-      throw error;
-    } finally {
-      directory?.close();
-    }
-  };
-  const readOnly = () => Promise.reject(Error("Only the agent writes its journal"));
-  return {
-    owns: (key) => rows().has(key),
-    read: async (key) => rows().get(key),
-    admit: readOnly,
-    update: readOnly,
-    keys: async () => ({ keys: [], complete: true }),
-    remove: readOnly,
-  };
-}
-
 /** Data-manager's database, as its job table rows are read and written. */
 export interface DataJobRowsDatabase {
   unsafe(
@@ -628,31 +494,6 @@ export function dataJobExecutionRows(database: DataJobRowsDatabase): ExecutionRo
         `UPDATE data_manager.job SET released_at=now() WHERE ${closed} AND operation_key IN (SELECT jsonb_array_elements_text($3::text::jsonb))`,
         [...bounds, JSON.stringify(keys)],
       );
-    },
-  };
-}
-
-/** Keys `primary` owns are kept there; every other key is kept in `fallback`. */
-export function layeredExecutionRows(
-  primary: OwningExecutionRows,
-  fallback: ExecutionRows,
-): ExecutionRows {
-  const of = (key: string) => (primary.owns(key) ? primary : fallback);
-  return {
-    read: (key) => of(key).read(key),
-    admit: (row) => of(row.admission.execution.operationKey).admit(row),
-    update: (key, change) => of(key).update(key, change),
-    async keys(limit) {
-      const first = await primary.keys(limit),
-        second = await fallback.keys(Math.max(0, limit - first.keys.length));
-      return {
-        keys: [...first.keys, ...second.keys],
-        complete: first.complete && second.complete,
-      };
-    },
-    async remove(keys) {
-      await primary.remove(keys.filter((key) => primary.owns(key)));
-      await fallback.remove(keys.filter((key) => !primary.owns(key)));
     },
   };
 }

@@ -2,17 +2,12 @@
 import { basename, dirname, join } from "node:path";
 import {
   leaseNodeForward,
-  leaseRules,
   leaseStoreDirectory,
   openLeaseStore,
   releaseCommitRevisionId,
-  releaseLeaseSettlement,
-  type StoredLeaseRecord,
 } from "@openmapx/core/build-artifacts";
 import {
-  executionRefSchema,
   type ReleaseAttemptRecord,
-  type ReleaseOutcome,
   type ReleasePlanAttempt,
   type ReleaseUpdateRecord,
   releaseAttemptRecordSchema,
@@ -53,22 +48,13 @@ export const systemClock: HelperClock = {
 /**
  * The helper's lease checks. `forward()` throws when forward work may no
  * longer begin; `restoring()` throws only when the lease no longer covers the
- * services at all; `settle()` records the outcome on the helper's child.
+ * services at all. The launcher settles the root.
  */
 export interface AttemptLease {
   forward(): void;
   restoring(): void;
-  settle(outcome: ReleaseOutcome): Promise<void>;
 }
 
-const STARTED = "Release helper already started";
-
-/**
- * Adopts the attempt's lease child, in one store update, before the helper
- * makes any other effect. A child adopted or settled before is a helper that
- * ran already. A host-CLI attempt has no child: it checks the root its
- * launcher holds, which that launcher settles.
- */
 export async function adoptAttemptLease(input: {
   infraDir: string;
   attempt: ReleaseAttemptRecord;
@@ -80,54 +66,23 @@ export async function adoptAttemptLease(input: {
     directory: leaseStoreDirectory(input.infraDir),
     purpose: "release-helper",
   });
-  const key = attempt.leaseChild;
-  let deadlineAt = Date.parse(attempt.deadlineAt);
-  if (key !== null) {
-    deadlineAt = await store.update((leases) => {
-      const lease = leases.find((entry) => entry.leaseId === attempt.leaseId);
-      const child = lease?.children.find((entry) => entry.key === key);
-      if (child?.recipient !== "release-helper" || child.phase !== "release-helper")
-        throw Error("The attempt names no release helper lease child");
-      if (child.adopted || child.state === "settled") throw Error(STARTED);
-      const execution = executionRefSchema.parse(child.execution);
-      leaseRules.adopt(leases, { leaseId: attempt.leaseId, key, execution }, now());
-      return execution.deadlineAt;
-    });
-  } else if (!store.get(attempt.leaseId)) throw Error("The attempt's lease is not held");
-  const node = (lease: StoredLeaseRecord | undefined) =>
-    key === null ? lease : lease?.children.find((entry) => entry.key === key);
+  const deadlineAt = Date.parse(attempt.deadlineAt);
+  if (!store.get(attempt.leaseId)) throw Error("The attempt's lease is not held");
   return {
     forward() {
       const lease = store.get(attempt.leaseId);
       const current = now();
       if (
         !lease ||
-        !node(lease) ||
-        !leaseNodeForward(lease, key, current) ||
+        !leaseNodeForward(lease, null, current) ||
         current >= deadlineAt - HELPER_FORWARD_MARGIN_MS
       )
         throw Error("The release helper may not begin forward work");
     },
     restoring() {
-      const state = node(store.get(attempt.leaseId))?.state;
+      const state = store.get(attempt.leaseId)?.state;
       if (state !== "held" && state !== "cancel_pending")
         throw Error("The release helper's lease no longer covers the services");
-    },
-    async settle(outcome) {
-      if (key === null) return;
-      await store.update((leases) => {
-        const child = node(leases.find((entry) => entry.leaseId === attempt.leaseId));
-        if (!child) throw Error("The release helper's lease child is gone");
-        leaseRules.settle(leases, {
-          leaseId: attempt.leaseId,
-          key,
-          settlement: releaseLeaseSettlement(executionRefSchema.parse(child.execution), {
-            updateId: attempt.updateId,
-            attemptId: attempt.attemptId,
-            outcome,
-          }),
-        });
-      });
     },
   };
 }

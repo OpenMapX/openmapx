@@ -100,42 +100,6 @@ describe("openmapx control", () => {
     expect(text).toContain("targets: alpha");
   });
 
-  it("lists agent operations without a final outcome until an operator ends them", async () => {
-    const journal = services.hostStatePaths(infraDir).journal;
-    mkdirSync(join(journal, ".."), { recursive: true });
-    const job = (operationKey: string, state: string, errorClass?: string) => ({
-      operationKey,
-      operation: { kind: "service.remove" },
-      state,
-      ...(errorClass ? { errorClass } : {}),
-    });
-    writeFileSync(
-      journal,
-      JSON.stringify({
-        jobs: [
-          job("opk1_running", "running"),
-          job("opk1_unknown", "failed", "recovery_required"),
-          job("opk1_finished", "succeeded"),
-        ],
-      }),
-    );
-    await run("status");
-    let text = printed.join("\n");
-    expect(text).toContain("Agent operations without a final outcome:");
-    expect(text).toContain("service.remove opk1_running (running)");
-    expect(text).toContain("service.remove opk1_unknown (recovery_required)");
-    expect(text).not.toContain("opk1_finished");
-    writeFileSync(
-      join(infraDir, "state/host/control-audit.jsonl"),
-      `${JSON.stringify({ action: "resolve", operationKey: "opk1_unknown", as: "failed" })}\n`,
-    );
-    printed = [];
-    await run("status");
-    text = printed.join("\n");
-    expect(text).toContain("opk1_running");
-    expect(text).not.toContain("opk1_unknown");
-  });
-
   it("leaves a data-manager job's lease to data-manager and points to clear", async () => {
     const execution = {
       ...owner(),
@@ -186,7 +150,6 @@ describe("openmapx control", () => {
       attemptId: randomUUID(),
       mode: "apply",
       leaseId: control.rootLeaseId(execution),
-      leaseChild: null,
       deadlineAt: new Date(execution.deadlineAt).toISOString(),
       launchedBy: "host-cli",
       launcherContainerId: null,
@@ -339,11 +302,8 @@ describe("openmapx control", () => {
   );
 
   it("warns that clearing a maintenance leaves its fence, which resolve then settles", async () => {
-    const agent: ExecutionRef = {
+    const host: ExecutionRef = {
       ...owner(),
-      executor: "ops-agent",
-      principal: "api",
-      executionId: `job1_${randomUUID().replaceAll("-", "")}`,
     };
     const evidence = {
       maintenanceId: randomUUID(),
@@ -353,34 +313,29 @@ describe("openmapx control", () => {
     await store().update((leases) => {
       const lease = control.leaseRules.acquire(
         leases,
-        { owner: agent, ownerKind: "configurationMaintenance.prepare", targets: ["alpha"] },
+        { owner: host, ownerKind: "configurationMaintenance.prepare", targets: ["alpha"] },
         Date.now(),
       );
-      control.leaseRules.delegate(
-        leases,
-        {
-          leaseId: lease.leaseId,
-          child: {
-            key: randomUUID(),
-            parentKey: null,
-            parent: agent,
-            execution: { ...owner(), executor: "data-manager", principal: "data-manager" },
-            kind: "configuration-maintenance.prepare",
-            phase: "configuration-fence",
-            recipient: "data-manager",
-            targets: ["alpha"],
-            evidence,
-          },
-        },
-        Date.now(),
-      );
+      lease.children.push({
+        state: "held",
+        adopted: true,
+        key: randomUUID(),
+        parentKey: null,
+        parent: host,
+        execution: { ...owner(), executor: "data-manager", principal: "data-manager" },
+        kind: "configuration-maintenance.prepare",
+        phase: "configuration-fence",
+        recipient: "data-manager",
+        targets: ["alpha"],
+        evidence,
+      });
     });
-    await run("clear", "--op", agent.operationKey);
+    await run("clear", "--op", host.operationKey);
     expect(store().list()).toEqual([]);
     expect(warned.join("\n")).toContain(
-      `fence of this maintenance stays prepared and keeps refusing data jobs until \`openmapx control resolve --op ${agent.operationKey}`,
+      `fence of this maintenance stays prepared and keeps refusing data jobs until \`openmapx control resolve --op ${host.operationKey}`,
     );
-    await run("resolve", "--op", agent.operationKey, "--as", "failed");
+    await run("resolve", "--op", host.operationKey, "--as", "failed");
     expect(vi.mocked(settleDataConfigurationFence)).toHaveBeenCalledWith(
       { ...evidence, outcome: "contained" },
       expect.not.objectContaining({ controlAssertion: expect.anything() }),

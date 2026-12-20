@@ -2,9 +2,9 @@
   "version": 1,
   "maintenanceId": "4a5b6c7d-8e9f-4a0b-8c1d-2e3f4a5b6c7d",
   "prepare": {
-    "executor": "ops-agent",
-    "principal": "api",
-    "executionId": "job1_releasePrepare00000002",
+    "executor": "host-cli",
+    "principal": "host-cli",
+    "executionId": "366c1c2d-623f-5791-8f76-a62ccc922b03",
     "operationKey": "opk1_releasePrepare00000002",
     "operationFingerprint": "1111111111111111111111111111111111111111111111111111111111111111",
     "fingerprint": "2222222222222222222222222222222222222222222222222222222222222222",
@@ -23,7 +23,7 @@
     "coordinatorMode": "require-running",
     "followUp": "platform-apply"
   },
-  "serviceIds": ["api", "data-manager", "ops-agent", "postgis", "web"],
+  "serviceIds": ["api", "data-manager", "postgis", "web"],
   "steps": [
     {
       "phase": "release-handoff",
@@ -37,7 +37,7 @@
         "planDigest": "5555555555555555555555555555555555555555555555555555555555555555"
       },
       "operationKey": "opk1_releaseHandoff00000002",
-      "serviceIds": ["api", "data-manager", "ops-agent", "postgis", "web"],
+      "serviceIds": ["api", "data-manager", "postgis", "web"],
       "prerequisites": [],
       "state": "terminal",
       "outcome": "contained"
@@ -47,9 +47,9 @@
     "maintenanceId": "4a5b6c7d-8e9f-4a0b-8c1d-2e3f4a5b6c7d",
     "candidateId": "7d8e9f0a-1b2c-4d3e-9f4a-5b6c7d8e9f0a",
     "ownerPrepare": {
-      "executor": "ops-agent",
-      "principal": "api",
-      "executionId": "job1_releasePrepare00000002",
+      "executor": "host-cli",
+      "principal": "host-cli",
+      "executionId": "366c1c2d-623f-5791-8f76-a62ccc922b03",
       "operationKey": "opk1_releasePrepare00000002",
       "operationFingerprint": "1111111111111111111111111111111111111111111111111111111111111111",
       "fingerprint": "2222222222222222222222222222222222222222222222222222222222222222",
@@ -86,5 +86,5 @@
   "sequence": 8,
   "updatedAt": "2026-12-02T08:15:00.000Z",
   "settledAt": "2026-12-02T08:15:00.000Z",
-  "observedBy": "ops-agent"
+  "observedBy": "host-cli"
 }

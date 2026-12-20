@@ -31,8 +31,8 @@ export async function admittedRoot(
     deadlineAt = admittedAt + lifetime;
   const execution = {
     executor: role,
-    principal: role === "ops-agent" ? ("api" as const) : role,
-    executionId: role === "ops-agent" ? `job1_${randomUUID().replaceAll("-", "")}` : randomUUID(),
+    principal: role,
+    executionId: randomUUID(),
     operationKey: createControlRootOperationKey({ notAfter: deadlineAt, nonce: randomBytes(16) }),
     deadlineAt,
     operationFingerprint: hash,

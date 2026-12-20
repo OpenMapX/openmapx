@@ -771,10 +771,8 @@ async function applyFromHost(
 
   // The records this release writes must be ones the running release reads.
   const runningCli = admitted.applied.manifest.images.cli;
-  let fromCliImageId: string;
   let runningLabel: string;
   try {
-    fromCliImageId = await deps.imageIdOf(runningCli);
     runningLabel = await deps.imageLabel(runningCli, RELEASE_HELPER_IMAGE_LABEL);
   } catch {
     throw new UpdateApplyRefused(
@@ -880,7 +878,6 @@ async function applyFromHost(
           attemptId,
           mode: "apply",
           leaseId: held.leaseId,
-          leaseChild: null,
           deadlineAt: new Date(held.owner.deadlineAt).toISOString(),
           launchedBy: "host-cli",
           launcherContainerId,
@@ -958,14 +955,11 @@ async function applyFromHost(
           const update: ReleaseUpdateRecord = {
             version,
             updateId,
-            apiJobId: null,
-            maintenanceId: null,
             from: {
               releaseId: admitted.applied.manifest.release,
               manifestDigest: `sha256:${admitted.applied.manifestDigest}`,
               ociDigest: admitted.applied.ociDigest ? `sha256:${admitted.applied.ociDigest}` : null,
               revisionId: admitted.fromRevisionId,
-              agentImageId: fromCliImageId,
             },
             to,
             backupId,

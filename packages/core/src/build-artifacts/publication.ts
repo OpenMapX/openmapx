@@ -1,5 +1,5 @@
 /** Local artifact transaction. Admission, stopped-consumer checks and remote
- * follow-up belong to the fixed agent/CLI consumer; this reports file commit only. */
+ * follow-up belong to the host CLI; this reports file commit only. */
 import { createHash } from "node:crypto";
 import { fsyncSync, lstatSync, mkdirSync, renameSync, rmdirSync, unlinkSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
@@ -26,14 +26,6 @@ import {
   parseBundleManifest,
   safeArtifactPath,
 } from "./manifest";
-import type { MotisCandidateManifest } from "./motis-candidate";
-import type { VerifiedPortableMotisMaterialization } from "./motis-portable";
-import {
-  assertMotisPublicationAliases,
-  materializedMotisBundle,
-  motisPublicationLayoutSchema,
-  readMotisPublicationLayout,
-} from "./motis-publication";
 import {
   capturePreparedBuildEvidence,
   excludedArtifactPath,
@@ -58,10 +50,6 @@ export interface ArtifactPublicationInput {
   authority: ExecutionHandle;
   lease: TargetLeaseAuthority;
   expectedFingerprint: string;
-  materialization?: VerifiedPortableMotisMaterialization;
-  /** Fixed destination producer runs inside this one configuration writer. Its
-   * nominal output is reverified; a callback cannot supply generated-file authority. */
-  materializeMotis?: () => Promise<VerifiedPortableMotisMaterialization>;
   signal?: AbortSignal;
   /** Fixed local consumer's denial-only compatibility fence, acquired after
    * payload hashing while this publisher owns the configuration writer.
@@ -73,7 +61,6 @@ const inode = z.strictObject({ dev: z.string(), ino: z.string() }),
   digest = z.string().regex(/^[a-f0-9]{64}$/);
 const directoryEntry = z.strictObject({
   path: z.string(),
-  targetPath: z.string().optional(),
   old: inode.nullable(),
   next: inode,
   oldMetadata: digest.nullable(),
@@ -82,7 +69,6 @@ const directoryEntry = z.strictObject({
 });
 const recordEntry = z.strictObject({
   name: z.string(),
-  scope: z.enum(["build", "motis"]).optional(),
   old: inode.nullable(),
   next: inode.nullable(),
   digest: digest.nullable(),
@@ -97,8 +83,6 @@ const journalSchema = z.strictObject({
   serviceId: z.string(),
   archiveSha256: digest,
   artifactFingerprint: digest,
-  portableArtifactFingerprint: digest.optional(),
-  motisLayout: motisPublicationLayoutSchema.optional(),
   expectedFingerprint: digest,
   stagingRelative: z.string(),
   stagingIdentity: inode,
@@ -106,7 +90,7 @@ const journalSchema = z.strictObject({
   recordsIdentity: inode,
   phase: z.enum(["prepared", "committed", "restored"]),
   directories: z.array(directoryEntry).max(8),
-  records: z.array(recordEntry).min(2).max(3),
+  records: z.array(recordEntry).length(2),
   cleanupFailed: z.boolean(),
 });
 type Journal = z.infer<typeof journalSchema>;
@@ -185,13 +169,11 @@ function equal(a: FileIdentity | null, b: FileIdentity | null) {
 }
 function snapshot(root: AnchoredDirectory, serviceId: string) {
   const spec = buildArtifactSpec(serviceId);
-  const motisLayout = serviceId === "motis" ? readMotisPublicationLayout(root) : undefined;
   const directories = spec.dirs.map((path) => {
-    const targetPath = path === "motis/live" && motisLayout ? motisLayout.physicalLive : path;
-    const id = dirIdentity(root, targetPath);
-    const entry = { path, ...(targetPath === path ? {} : { targetPath }) };
+    const id = dirIdentity(root, path);
+    const entry = { path };
     if (!id) return { ...entry, id: null, metadata: null };
-    const d = directoryAt(root, targetPath);
+    const d = directoryAt(root, path);
     try {
       return { ...entry, id, metadata: inspectArtifactTree(d.dir, TREE_LIMITS).metadataDigest };
     } finally {
@@ -209,7 +191,6 @@ function snapshot(root: AnchoredDirectory, serviceId: string) {
       name: string;
       id: FileIdentity | null;
       digest: string | null;
-      scope?: "motis";
     }> = [`${serviceId}.json`, `${serviceId}.evidence.json`].map((name) => {
       const id = records ? fileIdentity(records, name) : null;
       return {
@@ -219,14 +200,7 @@ function snapshot(root: AnchoredDirectory, serviceId: string) {
           id && records ? hash(records.read(name, MAX_METADATA, false).toString("utf8")) : null,
       };
     });
-    if (motisLayout?.slotState)
-      snapshots.push({
-        name: "slot-state.json",
-        scope: "motis",
-        id: motisLayout.slotState.inode,
-        digest: motisLayout.slotState.digest,
-      });
-    return { directories, records: snapshots, ...(motisLayout ? { motisLayout } : {}) };
+    return { directories, records: snapshots };
   } finally {
     records?.close();
   }
@@ -248,7 +222,7 @@ function checkedOwner(input: ArtifactPublicationInput) {
     owner.kind !== "artifactTransfer.import" ||
     input.lease.mode !== "owner" ||
     owner.installation.fixedChildId ||
-    !["host-cli", "ops-agent"].includes(owner.installation.installation.role)
+    owner.installation.installation.role !== "host-cli"
   )
     throw Error("Original artifact import owner required");
   assertArtifactTargetLeaseReceiptOwner(input.lease, owner.execution);
@@ -375,48 +349,12 @@ function validateJournal(
     journal.stageId !== input.stageId ||
     journal.serviceId !== input.bundle.manifest.service ||
     journal.archiveSha256 !== input.bundle.archiveSha256 ||
-    (journal.portableArtifactFingerprint ?? journal.artifactFingerprint) !==
-      input.bundle.artifactFingerprint ||
+    journal.artifactFingerprint !== input.bundle.artifactFingerprint ||
     canonicalJson(journal.directories.map((d) => d.path)) !== canonicalJson(spec.dirs) ||
     canonicalJson(journal.records.map((r) => r.name)) !==
-      canonicalJson([
-        `${journal.serviceId}.json`,
-        `${journal.serviceId}.evidence.json`,
-        ...(journal.motisLayout?.slotState ? ["slot-state.json"] : []),
-      ]) ||
-    journal.records.some((entry, index) =>
-      index < 2 ? entry.scope === "motis" : entry.scope !== "motis",
-    ) ||
-    journal.directories.some(
-      (entry) =>
-        (entry.targetPath ?? entry.path) !==
-        (entry.path === "motis/live" && journal.motisLayout
-          ? journal.motisLayout.physicalLive
-          : entry.path),
-    ) ||
-    (journal.serviceId === "motis"
-      ? !journal.motisLayout || !journal.portableArtifactFingerprint
-      : journal.motisLayout !== undefined || journal.portableArtifactFingerprint !== undefined)
+      canonicalJson([`${journal.serviceId}.json`, `${journal.serviceId}.evidence.json`])
   )
     throw Error("Artifact publication journal identity changed");
-}
-function targetPath(entry: Journal["directories"][number]) {
-  return entry.targetPath ?? entry.path;
-}
-function withRecord<T>(
-  root: AnchoredDirectory,
-  records: AnchoredDirectory,
-  entry: Journal["records"][number],
-  run: (directory: AnchoredDirectory) => T,
-): T {
-  if (entry.scope !== "motis") return run(records);
-  if (entry.name !== "slot-state.json") throw Error("Invalid MOTIS metadata record");
-  const motis = root.directory("motis", false, false);
-  try {
-    return run(motis);
-  } finally {
-    motis.close();
-  }
 }
 function restore(
   root: AnchoredDirectory,
@@ -425,10 +363,9 @@ function restore(
   records: AnchoredDirectory,
   journal: Journal,
 ) {
-  if (journal.motisLayout) assertMotisPublicationAliases(root, journal.motisLayout);
   // Validate the WHOLE recorded set before restoring any member.
   for (const entry of journal.directories) {
-    const live = dirIdentity(root, targetPath(entry)),
+    const live = dirIdentity(root, entry.path),
       next = dirIdentity(source, entry.path),
       old = dirIdentity(backups, entry.backup);
     if (
@@ -441,7 +378,7 @@ function restore(
       throw Error("Artifact restoration identity is uncertain");
   }
   for (const entry of journal.records) {
-    const live = withRecord(root, records, entry, (home) => fileIdentity(home, entry.name)),
+    const live = fileIdentity(records, entry.name),
       old = fileIdentity(backups, entry.backup);
     if (
       (live && !equal(live, entry.old) && !equal(live, entry.next)) ||
@@ -452,8 +389,8 @@ function restore(
   }
   for (const entry of journal.directories) {
     const old = entry.old
-      ? equal(dirIdentity(root, targetPath(entry)), entry.old)
-        ? { root, path: targetPath(entry) }
+      ? equal(dirIdentity(root, entry.path), entry.old)
+        ? { root, path: entry.path }
         : { root: backups, path: entry.backup }
       : null;
     if (old && directoryMetadata(old.root, old.path) !== entry.oldMetadata)
@@ -462,39 +399,29 @@ function restore(
   for (const entry of journal.records) {
     const old =
       entry.old &&
-      (equal(
-        withRecord(root, records, entry, (home) => fileIdentity(home, entry.name)),
-        entry.old,
-      )
+      (equal(fileIdentity(records, entry.name), entry.old)
         ? {
-            root: entry.scope === "motis" ? root : records,
-            name: entry.scope === "motis" ? "motis/slot-state.json" : entry.name,
+            root: records,
+            name: entry.name,
           }
         : { root: backups, name: entry.backup });
     if (
       old &&
-      hash(
-        (old.root === root && entry.scope === "motis"
-          ? withRecord(root, records, entry, (home) => home.read(entry.name, MAX_METADATA, false))
-          : old.root.read(old.name, MAX_METADATA, false)
-        ).toString("utf8"),
-      ) !== entry.oldDigest
+      hash(old.root.read(old.name, MAX_METADATA, false).toString("utf8")) !== entry.oldDigest
     )
       throw Error("Artifact record restoration content is uncertain");
   }
   for (const entry of [...journal.directories].reverse()) {
-    if (equal(dirIdentity(root, targetPath(entry)), entry.next))
-      moveDirectory(root, targetPath(entry), source, entry.path, entry.next);
+    if (equal(dirIdentity(root, entry.path), entry.next))
+      moveDirectory(root, entry.path, source, entry.path, entry.next);
     if (entry.old && equal(dirIdentity(backups, entry.backup), entry.old))
-      moveDirectory(backups, entry.backup, root, targetPath(entry), entry.old);
+      moveDirectory(backups, entry.backup, root, entry.path, entry.old);
   }
   for (const entry of journal.records) {
-    withRecord(root, records, entry, (home) => {
-      if (entry.next && equal(fileIdentity(home, entry.name), entry.next))
-        home.removeFile(entry.name);
-      if (entry.old && equal(fileIdentity(backups, entry.backup), entry.old))
-        moved(backups, entry.backup, home, entry.name, entry.old, false);
-    });
+    if (entry.next && equal(fileIdentity(records, entry.name), entry.next))
+      records.removeFile(entry.name);
+    if (entry.old && equal(fileIdentity(backups, entry.backup), entry.old))
+      moved(backups, entry.backup, records, entry.name, entry.old, false);
   }
 }
 function cleanup(backups: AnchoredDirectory, journal: Journal) {
@@ -544,7 +471,6 @@ function removeExcluded(dir: AnchoredDirectory, path: string, exclude: readonly 
  * previous generation, removing the one kept before it. MOTIS keeps its own
  * previous dataset in its A/B slots. Returns whether anything was left behind. */
 function retainPrevious(root: AnchoredDirectory, backups: AnchoredDirectory, journal: Journal) {
-  if (journal.motisLayout) return cleanup(backups, journal);
   let failed = false;
   try {
     const previous = root.directory(PREVIOUS_GENERATION_DIR, true, false),
@@ -726,24 +652,8 @@ export async function publishValidatedBuild(
       await assertArtifactTargetLeaseExecution(input.lease, owner.execution);
       if (controlDigest(snapshot(root, serviceId)) !== input.expectedFingerprint)
         return { outcome: "not_committed", reason: "conflict", cleanupFailed: false };
-      let bundle = input.bundle,
-        motisCandidate: MotisCandidateManifest | undefined;
-      if (serviceId === "motis") {
-        const materialization = input.materialization ?? (await input.materializeMotis?.());
-        if (!materialization) throw Error("Original destination MOTIS materialization required");
-        const materialized = await materializedMotisBundle(
-          input.bundle,
-          input.stagingRoot,
-          materialization,
-          input.signal,
-        );
-        bundle = materialized;
-        motisCandidate = materialized.motisCandidate;
-      }
-      const manifest =
-        serviceId === "motis"
-          ? bundle.manifest
-          : parseBundleManifest(JSON.stringify(bundle.manifest));
+      const bundle = input.bundle;
+      const manifest = parseBundleManifest(JSON.stringify(bundle.manifest));
       if (
         manifest.files.length + manifest.directories.length > 10000 ||
         incompletePreparedLayout(serviceId, manifest.files)
@@ -810,12 +720,6 @@ export async function publishValidatedBuild(
         serviceId,
         archiveSha256: input.bundle.archiveSha256,
         artifactFingerprint: bundle.artifactFingerprint,
-        ...(initial.motisLayout
-          ? {
-              motisLayout: initial.motisLayout,
-              portableArtifactFingerprint: input.bundle.artifactFingerprint,
-            }
-          : {}),
         expectedFingerprint: input.expectedFingerprint,
         stagingRelative,
         stagingIdentity: identity(source.dir.stat),
@@ -830,7 +734,6 @@ export async function publishValidatedBuild(
             throw Error(`Staged publication directory missing: ${dir.path}`);
           return {
             path: dir.path,
-            ...(dir.targetPath ? { targetPath: dir.targetPath } : {}),
             old: dir.id,
             oldMetadata: dir.metadata,
             nextMetadata,
@@ -840,7 +743,6 @@ export async function publishValidatedBuild(
         }),
         records: initial.records.map((record, index) => ({
           name: record.name,
-          ...(record.scope ? { scope: record.scope } : {}),
           old: record.id,
           oldDigest: record.digest,
           next: null,
@@ -856,17 +758,13 @@ export async function publishValidatedBuild(
         for (const entry of journal.directories) {
           input.signal?.throwIfAborted();
           await assertArtifactTargetLeaseExecution(input.lease, owner.execution);
-          if (journal.motisLayout) assertMotisPublicationAliases(root, journal.motisLayout);
-          if (entry.old) moveDirectory(root, targetPath(entry), backups, entry.backup, entry.old);
-          moveDirectory(source.dir, entry.path, root, targetPath(entry), entry.next);
+          if (entry.old) moveDirectory(root, entry.path, backups, entry.backup, entry.old);
+          moveDirectory(source.dir, entry.path, root, entry.path, entry.next);
         }
         const originalRecords = backups;
         for (const entry of journal.records) {
           const old = entry.old;
-          if (old)
-            withRecord(root, records, entry, (home) =>
-              moved(home, entry.name, originalRecords, entry.backup, old, false),
-            );
+          if (old) moved(records, entry.name, originalRecords, entry.backup, old, false);
         }
         const { dirs: _dirs, directories: _directories, files: _files, ...record } = manifest;
         const activeJournal = journal;
@@ -888,7 +786,7 @@ export async function publishValidatedBuild(
           throw Error("Published artifact content differs from validation");
         if (
           journal.directories.some(
-            (entry) => directoryMetadata(root, targetPath(entry)) !== entry.nextMetadata,
+            (entry) => directoryMetadata(root, entry.path) !== entry.nextMetadata,
           )
         )
           throw Error("Imported content changed before commit");
@@ -896,36 +794,6 @@ export async function publishValidatedBuild(
         records.write(`${serviceId}.json`, bytes, false, (inode) =>
           pin(`${serviceId}.json`, inode, bytes),
         );
-        if (journal.motisLayout?.slotState && motisCandidate) {
-          const original = journal.motisLayout.slotState.record;
-          const manifestHash = manifest.files.find(
-            (file) => file.path === "motis/live/motis-candidate-manifest.json",
-          )?.sha256;
-          if (!manifestHash) throw Error("Materialized MOTIS manifest proof missing");
-          const imageDigest = manifest.runtimeImages.motis?.match(/@(sha256:[a-f0-9]{64})$/)?.[1];
-          const nextState = {
-            schemaVersion: 1,
-            activeSlot: original.activeSlot,
-            ...(original.previousHealthySlot && original.previousHealthySlot !== original.activeSlot
-              ? { previousHealthySlot: original.previousHealthySlot }
-              : {}),
-            ...(original.retainedRollback && original.retainedRollback.slot !== original.activeSlot
-              ? { retainedRollback: original.retainedRollback }
-              : {}),
-            datasetEpoch: motisCandidate.epoch,
-            manifestHash,
-            ...(imageDigest ? { imageDigest } : {}),
-          };
-          const entry = journal.records.find((record) => record.scope === "motis");
-          if (!entry) throw Error("Original MOTIS slot metadata reservation missing");
-          const stateBytes = JSON.stringify(nextState);
-          withRecord(root, records, entry, (home) =>
-            home.write("slot-state.json", stateBytes, false, (inode) =>
-              pin("slot-state.json", inode, stateBytes),
-            ),
-          );
-        }
-        if (journal.motisLayout) assertMotisPublicationAliases(root, journal.motisLayout);
         journal.phase = "committed";
         writeJournal(owner, journal);
       } catch (error) {

@@ -10,7 +10,6 @@ import {
   executionFingerprint,
 } from "@openmapx/core/ops";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { releaseLeaseTree } from "../../core/src/build-artifacts/__fixtures__/release-lease-tree";
 import {
   HostAttemptStillRunning,
   ownContainerId,
@@ -281,26 +280,22 @@ describe("taking over a dead host attempt", () => {
 
   it("settles a child and its grandchild deepest first, then the root, and releases the lease", async () => {
     const lease = await heldHostRoot({ kind: "release.revert" });
-    const agentRoot: ExecutionRef = {
-      executor: "ops-agent",
-      principal: "api",
-      executionId: `job1_${"a".repeat(32)}`,
-      operationKey: `opk1_${"b".repeat(32)}`,
-      operationFingerprint: "a".repeat(64),
-      fingerprint: "b".repeat(64),
-      deadlineAt: Date.now() + 26 * 3_600_000,
-    };
-    const tree = releaseLeaseTree({
-      root: { owner: agentRoot, ownerKind: "release.revert", targets: ["api", "web"] },
-      step: null,
-      attempt: {
-        updateId: "c3b53fe4-ec04-4669-af04-3480b1831d83",
-        attemptId: "91a43bb4-a933-446f-9e6d-acd436be53cc",
-        mode: "revert",
-        number: 1,
+    const child = (parent: ExecutionRef, parentKey: string | null) => ({
+      key: randomUUID(),
+      parentKey,
+      parent,
+      execution: {
+        ...parent,
+        executionId: randomUUID(),
+        operationKey: `opk1_${randomUUID().replaceAll("-", "")}`,
       },
-      childDeadlineAt: agentRoot.deadlineAt - 3_600_000,
+      kind: "data.update",
+      phase: "data-link",
+      recipient: "fixed-cli",
+      targets: ["api", "web"],
     });
+    const step = child(lease.owner as ExecutionRef, null);
+    const tree = { step, helper: child(step.execution, step.key) };
     // The parent is stored before its child, so settling in store order would be refused.
     await control
       .openLeaseStore({ directory: control.leaseStoreDirectory(infraDir), purpose: "test" })

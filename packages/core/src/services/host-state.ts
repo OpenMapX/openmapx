@@ -9,19 +9,11 @@ export function writeHostStateFile(infraDir: string, name: string, contents: str
   atomicWrite(join(directory, name), contents);
 }
 
-/** Retained job journal, read for recovery. */
-export const OPS_JOB_JOURNAL_FILE = "jobs.json";
-/** The format version of the journal file's envelope. */
-export const OPS_JOB_JOURNAL_VERSION = 1;
-
 /**
  * Keep private host records outside data/, which Data Manager mounts read-write as the same uid.
  */
 export interface HostStatePaths {
   directory: string;
-  journal: string;
-  /** Prepared configuration candidates, retained for recovery. */
-  configurationCandidates: string;
   /** Host extension decisions, mounted read-only by the API. */
   extensions: string;
   /** The community service repositories installed on the host. */
@@ -38,8 +30,6 @@ export function hostStatePaths(infraDir: string): HostStatePaths {
   const directory = join(infraDir, "state", "host");
   return {
     directory,
-    journal: join(directory, OPS_JOB_JOURNAL_FILE),
-    configurationCandidates: join(directory, "configuration-candidates"),
     extensions: join(directory, "extensions"),
     community: join(directory, "community"),
     customIntegrations: join(directory, "custom-integrations"),

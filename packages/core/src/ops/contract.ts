@@ -73,7 +73,6 @@ export const OPS_OPERATION_KINDS = [
   "release.inspect",
   "release.status",
   "backup.list",
-  "backup.export.open",
   "system.diagnostics",
   "system.inspect",
   "host.storage.inspect",
@@ -101,7 +100,6 @@ export const OPS_KIND_POLICIES = {
   "release.status": budget(15_000, 256 * 1024),
   // A full store of backups with their components and labels; never lowered.
   "backup.list": budget(30_000, OPS_MAX_RESULT_BYTES),
-  "backup.export.open": budget(30_000),
   // Up to 1,024 checks of 500 characters each; never lowered.
   "system.diagnostics": budget(10 * 60_000, 1024 * 1024),
   "system.inspect": budget(30_000, 256 * 1024),
@@ -158,8 +156,6 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
     /** The most backups the page lists; all of a full store unless given. */
     limit: z.number().int().min(1).max(OPS_MAX_BACKUP_INVENTORY_ENTRIES).optional(),
   }),
-  // Opens a backup's portable file for one read on the agent's stream route.
-  z.strictObject({ kind: z.literal("backup.export.open"), backupId: backupIdSchema }),
   kindOnly("system.diagnostics"),
   kindOnly("system.inspect"),
   kindOnly("host.storage.inspect"),
@@ -611,21 +607,6 @@ export const OPS_RESULT_SCHEMAS = {
       .string()
       .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
       .nullable(),
-  }),
-  /**
-   * One read of the backup's portable file on `GET /v1/backup-streams/:streamId`,
-   * authenticated by the API token and `capability`. `contentLength` is the
-   * exact byte count encrypted to the host recipients. `manifestSha256` is
-   * the digest of the manifest at the start of the decrypted file.
-   */
-  "backup.export.open": z.strictObject({
-    streamId: z.uuid(),
-    capability: z.string().max(8192),
-    contentLength: z.number().int().min(0).safe(),
-    encrypted: z.literal(true),
-    recipients: backupRecipientsSchema.min(1),
-    manifestSha256: backupSha256,
-    manifest: backupExportManifestSchema,
   }),
   "system.diagnostics": z.strictObject({
     ok: z.boolean(),

@@ -26,7 +26,7 @@ describe("the host operator's own service update", () => {
     while (roots.length) rmSync(roots.pop() as string, { recursive: true, force: true });
   });
   async function admit(
-    role: "host-cli" | "ops-agent",
+    role: "host-cli" | "data-manager",
     principal: "api" | "host-cli" = role === "host-cli" ? "host-cli" : "api",
     serviceIds = ["martin", "web"],
   ) {
@@ -51,7 +51,7 @@ describe("the host operator's own service update", () => {
     const execution = {
       executor: role,
       principal,
-      executionId: role === "host-cli" ? randomUUID() : `job1_${randomUUID().replaceAll("-", "")}`,
+      executionId: randomUUID(),
       operationKey: createControlRootOperationKey({ notAfter: deadlineAt, nonce: randomBytes(16) }),
       deadlineAt,
       operationFingerprint,
@@ -93,6 +93,6 @@ describe("the host operator's own service update", () => {
   it("is admitted as the host CLI's own root, with its budget, and never as the agent's", async () => {
     expect(opsExecutionBudget("service.update").processMs).toBe(15 * 60_000);
     await expect(admit("host-cli")).resolves.toMatchObject({ kind: "service.update" });
-    await expect(admit("ops-agent")).rejects.toThrow("Unsupported fixed control operation");
+    await expect(admit("data-manager")).rejects.toThrow("Unsupported fixed control operation");
   });
 });

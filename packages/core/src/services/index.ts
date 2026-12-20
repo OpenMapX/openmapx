@@ -470,8 +470,6 @@ export { readExternalProxyNetwork } from "./external-proxy";
 export {
   type HostStatePaths,
   hostStatePaths,
-  OPS_JOB_JOURNAL_FILE,
-  OPS_JOB_JOURNAL_VERSION,
   prepareHostStateDirectories,
 } from "./host-state";
 export { prepareHostStores } from "./host-stores";
@@ -711,7 +709,6 @@ export {
   releaseRevertRequired,
   releaseUpdateDirectory,
   releaseUpdateGenerations,
-  releaseUpdateOfMaintenance,
   releaseUpdatesDirectory,
   requiredRevertBackup,
   revertPhaseOf,

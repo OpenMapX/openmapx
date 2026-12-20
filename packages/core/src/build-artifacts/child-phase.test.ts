@@ -9,14 +9,13 @@ import { hostServiceLifecycleFingerprint } from "../ops/fingerprint";
 import * as control from "./index";
 
 afterEach(() => vi.restoreAllMocks());
-/** The leases the agent's store holds for the installation at `root`. */
-it("refuses a service start by the agent before any child can be authorized", async () => {
+it("refuses a service start by Data Manager before any child can be authorized", async () => {
   const root = mkdtempSync(join(tmpdir(), "omx-late-phase-"));
   mkdirSync(join(root, "data"), { mode: 0o700 });
   await control.provisionControlDirectories(root);
-  const agent = control.openControlInstallation({
+  const dm = control.openControlInstallation({
     infraDir: root,
-    role: "ops-agent",
+    role: "data-manager",
     serviceIds: ["motis"],
   });
   const admittedAt = Date.now(),
@@ -28,9 +27,9 @@ it("refuses a service start by the agent before any child can be authorized", as
     },
     operationFingerprint = hostServiceLifecycleFingerprint(operation);
   const owner: ExecutionRef = {
-    executor: "ops-agent",
+    executor: "data-manager",
     principal: "api",
-    executionId: `job1_${randomUUID().replaceAll("-", "")}`,
+    executionId: randomUUID(),
     operationKey: createControlRootOperationKey({ notAfter: deadlineAt, nonce: randomBytes(16) }),
     operationFingerprint,
     deadlineAt,
@@ -38,7 +37,7 @@ it("refuses a service start by the agent before any child can be authorized", as
   };
   try {
     await expect(
-      control.retainAdmittedControlExecution(agent, {
+      control.retainAdmittedControlExecution(dm, {
         requestedDeadlineAt: deadlineAt,
         execution: owner,
         admittedAt,
@@ -48,7 +47,7 @@ it("refuses a service start by the agent before any child can be authorized", as
       }),
     ).rejects.toThrow("Unsupported fixed control operation");
   } finally {
-    control.closeControlInstallation(agent);
+    control.closeControlInstallation(dm);
     rmSync(root, { recursive: true, force: true });
   }
 });

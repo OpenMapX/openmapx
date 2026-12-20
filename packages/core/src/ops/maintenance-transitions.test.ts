@@ -32,9 +32,9 @@ function fence(state: "prepared" | "settled") {
   };
 }
 const prepare = {
-  executor: "ops-agent" as const,
+  executor: "data-manager" as const,
   principal: "api" as const,
-  executionId: "job1_originalPrepare0001",
+  executionId: "5e6f7081-9cad-4ebf-8021-3c4d5e6f7081",
   operationKey: "opk1_originalPrepare0001",
   operationFingerprint: "a".repeat(64),
   fingerprint: "b".repeat(64),

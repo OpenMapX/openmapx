@@ -2,7 +2,6 @@
  * lifecycle, its effect start and settlement, and the children it reserved.
  * The record is one row in the role's store (`ExecutionRows`). */
 import { randomUUID } from "node:crypto";
-import { dirname } from "node:path";
 import { z } from "zod";
 import { artifactPublicationResultSchema } from "../ops/artifact-transfer";
 import {
@@ -13,7 +12,6 @@ import {
 } from "../ops/contract";
 import { type ControlExecutionOrigin, parseControlRootOperationKey } from "../ops/control-root-key";
 import {
-  type ControlIssuer,
   type ExecutionRef,
   executionFingerprint,
   executionRefSchema,
@@ -39,7 +37,6 @@ import {
   dataExecutionStatusSchema,
   LOCAL_DATA_EXECUTION_KINDS,
 } from "../services/data-manager/contracts/executions";
-import { OPS_JOB_JOURNAL_FILE, OPS_JOB_JOURNAL_VERSION } from "../services/host-state";
 import {
   type ControlInstallation,
   controlDigest,
@@ -59,7 +56,6 @@ import {
   type ExecutionSettlement,
   plannedChildAdmitSchema,
 } from "./execution-rows";
-import { AnchoredDirectory } from "./filesystem";
 import { serviceLifecycleFinalRevisionId } from "./fixed-service-lifecycle";
 import {
   type ControlChildPhase,
@@ -70,19 +66,12 @@ import {
   controlChildReservationSchema,
   requireLocalLeases,
   rootLeaseId,
-  verifyFiniteControlEdge,
 } from "./lease-store";
 import {
   LOCAL_CREDENTIAL_TEMPLATE_KIND,
   localCredentialTemplateOperationSchema,
   localCredentialTemplateReceiptSchema,
 } from "./local-credential-template";
-import {
-  MAINTENANCE_NAMESPACE,
-  type MaintenanceFile,
-  maintenanceFileName,
-  parseMaintenanceFile,
-} from "./maintenance-file";
 import {
   assertControlStorageAvailable,
   installationState,
@@ -100,8 +89,6 @@ export type ExecutionHandle = Readonly<
     receiptDigest: string;
   }
 >;
-declare const peerBrand: unique symbol;
-export type VerifiedControlPeer = Readonly<{ [peerBrand]: true }>;
 export type ChildSettlement = Omit<ExecutionSettlement, "receipt">;
 
 function missingRow(): Error {
@@ -273,9 +260,7 @@ function requestedAdmission(
     )
       throw Error("Expected a host data command");
   } else if (input.kind === "service.update" || input.kind === "service.start") {
-    // The host operator's own `openmapx services update`: no operation of the
-    // agent's protocol, so never an execution of the agent, a child it starts,
-    // or anything another execution delegates.
+    // Only the host operator can start or update a service.
     const update = (
       input.kind === "service.start"
         ? hostServiceStartOperationSchema
@@ -341,18 +326,9 @@ function requestedAdmission(
     .array(controlChildReservationSchema)
     .max(64)
     .parse(input.reservations ?? []);
-  if (
-    input.kind.startsWith("catalogIntegration.") &&
-    (!parsed.success ||
-      installation.role !== "ops-agent" ||
-      state.fixedChildId ||
-      execution.principal !== "api" ||
-      plan.length ||
-      reservations.length)
-  )
-    throw Error("Catalog integration requires its original agent root without children");
+  if (input.kind.startsWith("catalogIntegration."))
+    throw Error("Unsupported fixed control operation");
   validateControlChildReservations({
-    role: state.fixedChildId ? "fixed-cli" : installation.role,
     kind: input.kind,
     execution,
     serviceIds,
@@ -367,7 +343,7 @@ function requestedAdmission(
       reservations.length ||
       serviceIds.length !== 1 ||
       serviceIds[0] !== "motis" ||
-      !["ops-agent", "host-cli"].includes(installation.role) ||
+      installation.role !== "host-cli" ||
       controlDigest(input.operation) !== controlDigest({ kind: "catalog-pins.initialize" }))
   )
     throw Error("Fixed local catalog bootstrap only");
@@ -429,34 +405,15 @@ function requestedAdmission(
   };
   return requested;
 }
-export interface PeerState {
-  installation: InstallationState;
-  role: ControlIssuer;
-  local?: boolean;
-  recipient: ControlRecipient;
-  execution: ExecutionRef;
-  kind: string;
-  leaseChild: LeaseChildRef;
-}
-const peers = new WeakMap<object, PeerState>();
-export function controlPeerState(peer: VerifiedControlPeer) {
-  const s = peers.get(peer);
-  if (!s) throw Error("Unverified control peer");
-  return s;
-}
-/** A child in the agent's lease store: the lease and the child's row. */
+/** A child in the lease store: the lease and the child's row. */
 export type LeaseChildRef = Readonly<{ leaseId: string; childKey: string }>;
 export const leaseChildRefSchema = z.strictObject({ leaseId: uuid, childKey: uuid });
 /**
- * A child that a role which cannot read the lease store (data-manager) runs,
- * as its issuer states it. The caller's token says who sent it.
+ * A data step issued by the host CLI. The caller’s token authenticates its issuer.
  */
 export type ControlDelegation = DataControlDelegation;
 /**
- * Data Manager accepts configuration fences from the agent and data steps
- * from the host CLI. Each requires its issuer’s own token.
- * A child without a lease runs under its parent's deadline only.
- */
+ * Data Manager accepts data steps from the host CLI under the parent deadline. */
 export function inspectRemoteDelegation(
   installation: ControlInstallation,
   value: ControlDelegation,
@@ -470,14 +427,12 @@ export function inspectRemoteDelegation(
     !Object.hasOwn(childPhaseKinds, delegation.phase) ||
     !childPhaseKinds[delegation.phase as ControlChildPhase].includes(delegation.kind) ||
     delegation.execution.deadlineAt > delegation.parent.deadlineAt ||
-    (delegation.leaseId === null
-      ? !["osm", "transit", "fonts", "data-step"].includes(delegation.phase) ||
-        delegation.targets.length !== 0 ||
-        controlDigest(delegation.owner) !== controlDigest(delegation.parent)
-      : delegation.targets.length === 0) ||
-    (delegation.phase === "configuration-fence"
-      ? transportPrincipal !== "ops-agent" || issuer !== "ops-agent"
-      : transportPrincipal !== "host-cli" || issuer !== "host-cli")
+    delegation.leaseId !== null ||
+    !["osm", "transit", "fonts", "data-step"].includes(delegation.phase) ||
+    delegation.targets.length !== 0 ||
+    controlDigest(delegation.owner) !== controlDigest(delegation.parent) ||
+    transportPrincipal !== "host-cli" ||
+    issuer !== "host-cli"
   )
     throw Error("Delegation caller mismatch");
   const verifiedParent = Object.freeze(
@@ -500,27 +455,7 @@ export function inspectRemoteDelegation(
   });
 }
 /** The caller a receiver authenticated by its own bearer token. */
-export type ControlTransportPrincipal = "data-manager" | "api" | "ops-agent" | "host-cli";
-/** A maintenance step the agent issued to itself under the maintenance's lease. */
-export function verifyLocalControlPeer(
-  installation: ControlInstallation,
-  input: { leaseChild: LeaseChildRef; execution: ExecutionRef; kind: string },
-): VerifiedControlPeer {
-  const state = installationState(installation);
-  if (installation.role !== "ops-agent" || state.fixedChildId)
-    throw Error("Local agent continuation required");
-  const peer = Object.freeze({}) as VerifiedControlPeer;
-  peers.set(peer, {
-    installation: state,
-    role: "ops-agent",
-    local: true,
-    recipient: "ops-agent",
-    execution: executionRefSchema.parse(input.execution),
-    kind: input.kind,
-    leaseChild: leaseChildRefSchema.parse(input.leaseChild),
-  });
-  return peer;
-}
+export type ControlTransportPrincipal = "data-manager" | "api" | "host-cli";
 const effectObservationSchema = z.discriminatedUnion("kind", [
   localCredentialTemplateReceiptSchema,
   z.strictObject({ kind: z.literal("catalog-pins-initialized"), generationId: digest.nullable() }),
@@ -564,15 +499,8 @@ const effectObservationSchema = z.discriminatedUnion("kind", [
   }),
   z.strictObject({ kind: z.literal("not-started") }),
   z.strictObject({ kind: z.literal("unresolved") }),
-  z.strictObject({ kind: z.literal("reported-failure") }),
 ]);
 export type EffectReceipt = z.infer<typeof effectObservationSchema>;
-/** Leased Docker effects whose command reports its failure: it ran to its end, so its outcome is known. */
-const REPORTED_FAILURE_KINDS = new Set([
-  "service.remove",
-  "serviceRepository.remove",
-  "extensionVolumes.remove",
-]);
 /** The settlement recorded on a row, with its receipt checked against its kind's schema. */
 function settlementOf(row: ExecutionRow) {
   const settlement = row.progress.settlement;
@@ -664,13 +592,6 @@ function receiptSettlement(
         ? { outcome: "committed", publication: "committed" }
         : { outcome: "unknown", publication: "unknown" };
     case "service-lifecycle-contained-failure":
-      return { outcome: "contained", publication: "committed" };
-    case "reported-failure":
-      if (
-        !REPORTED_FAILURE_KINDS.has(handle.kind) ||
-        handle.installation.installation.role !== "ops-agent"
-      )
-        throw Error("Only a leased agent Docker effect reports its own failure");
       return { outcome: "contained", publication: "committed" };
     case "configuration-fence-not-prepared":
       return { outcome: "failed_without_effect", publication: "not_started" };
@@ -773,24 +694,6 @@ export async function verifyControlEffectSettlement(
   const { receipt: _receipt, ...known } = settlement;
   return known;
 }
-/** The maintenance file of a `configurationMaintenance.prepare` root, by its admitted body. */
-function maintenanceFileOf(handle: ExecutionHandle): MaintenanceFile {
-  const maintenanceId = uuid.parse(
-    (handle.operation as { maintenanceId?: string } | undefined)?.maintenanceId,
-  );
-  const file = parseMaintenanceFile(
-    readPrivateRecord(
-      handle.installation,
-      MAINTENANCE_NAMESPACE,
-      maintenanceFileName(maintenanceId),
-    ),
-    maintenanceId,
-  );
-  if (canonicalJson(file.plan.prepare) !== canonicalJson(handle.execution))
-    throw Error("Original maintenance root changed");
-  return file;
-}
-
 /** Exact role parent identity is independent of the assertion that binds its child (no hash cycle). */
 export function retainedControlParent(execution: ExecutionRef): RetainedParentExecution {
   const retained = executionRefSchema.parse(execution);
@@ -832,66 +735,19 @@ export async function assertControlExecutionForward(handle: ExecutionHandle): Pr
   if (!(await fixedParentForward(handle.installation)))
     throw new ControlExecutionFencedError("Canceled/terminal ancestor permits observation only");
 }
-const PREPARED_MAINTENANCE_PHASES: readonly string[] = [
-  "configuration-commit",
-  "maintenance-hardlinks",
-  "maintenance-recreate",
-  "release-handoff",
-];
-/** Whether `phase` may still issue: only the protocol's prepared edges outlive the worker. */
-function assertDelegationForward(
-  handle: ExecutionHandle,
-  phase: ControlChildPhase,
-  progress: ExecutionProgress,
-): void {
-  if (handle.kind === "configurationMaintenance.prepare") {
-    const owner = maintenanceFileOf(handle);
-    if (canonicalJson(owner.plan.reservations) !== canonicalJson(handle.reservations))
-      throw Error("Original maintenance issuer changed");
-    if (
-      PREPARED_MAINTENANCE_PHASES.includes(phase) &&
-      (owner.record.state !== "applying" ||
-        owner.record.cancelRequestedAt !== null ||
-        owner.record.fence?.state !== "prepared")
-    )
-      throw new ControlExecutionFencedError("Original applying configuration maintenance required");
-  }
-  const prepared =
-    handle.kind === "configurationMaintenance.prepare" &&
-    PREPARED_MAINTENANCE_PHASES.includes(phase);
-  if (
-    Date.now() >= handle.execution.deadlineAt ||
-    !(progress.phase === "held" || (progress.phase === "settled" && prepared))
-  )
-    throw new ControlExecutionFencedError(
-      "Control grant publication is fenced; terminal or canceled execution prevents forward effects",
-    );
-  if (progress.phase === "settled")
-    verifyControlPreparedTerminal(handle.installation, handle.execution);
-}
 /**
  * Runs `run` on the row's progress while it may still issue `phase`, and saves
  * what it recorded before resolving: a child is attempted once this resolves.
  */
 export async function withControlDelegationPublication<T>(
   handle: ExecutionHandle,
-  phase: ControlChildPhase,
   run: (progress: ExecutionProgress) => T,
 ): Promise<T> {
-  await assertControlDelegationForward(handle, phase);
+  await assertControlExecutionForward(handle);
   return updateProgress(handle, (progress) => {
-    assertDelegationForward(handle, phase, progress);
+    assertOwnForward(handle, progress);
     return run(progress);
   });
-}
-/** Only the protocol's frozen terminal preparation edges may outlive their local worker. */
-export async function assertControlDelegationForward(
-  handle: ExecutionHandle,
-  phase: ControlChildPhase,
-): Promise<void> {
-  assertDelegationForward(handle, phase, await progressOf(handle));
-  if (!(await fixedParentForward(handle.installation)))
-    throw Error("Canceled ancestor prevents grant publication");
 }
 function attemptedChildren(progress: ExecutionProgress): ExecutionRef[] {
   const distinct = new Map<string, ExecutionRef>();
@@ -956,7 +812,7 @@ export async function attestParentExecution(
     targets: [],
     origin: handle.origin,
   });
-  return withControlDelegationPublication(handle, child.phase, (progress) => {
+  return withControlDelegationPublication(handle, (progress) => {
     if (progress.phase !== "held")
       throw Error("Canceled/terminal execution cannot authorize forward children");
     prepareControlChildPublication(handle, progress, plan, delegation);
@@ -1024,7 +880,7 @@ export async function restoreAdmittedControlExecution(
     throw Error("Recovery execution ownership mismatch");
   return handleOf(state, row.admission);
 }
-/** Fixed local continuation adapter: private retained admission, never a bare request identity. */
+/** Verify the retained admission before binding a child to its parent. */
 export async function verifiedRetainedControlParent(
   installation: ControlInstallation,
   execution: ExecutionRef,
@@ -1037,59 +893,7 @@ export async function verifiedRetainedControlParent(
   verifiedParentOrigins.set(parent, handle.origin);
   return parent;
 }
-/** Whether the agent journal records this maintenance or handoff preparation
- * as succeeded with a prepared result; the journal is its only terminal record. */
-export function verifyControlPreparedTerminal(
-  state: InstallationState,
-  execution: ExecutionRef,
-): void {
-  const infra = new AnchoredDirectory(dirname(state.dataRoot));
-  let stateDir: AnchoredDirectory | undefined;
-  let jobs: AnchoredDirectory | undefined;
-  try {
-    stateDir = infra.directory("state");
-    jobs = stateDir.directory("host");
-    const journal = z
-      .object({ version: z.literal(OPS_JOB_JOURNAL_VERSION), jobs: z.array(z.unknown()).max(512) })
-      .parse(JSON.parse(jobs.read(OPS_JOB_JOURNAL_FILE, 24 * 1024 * 1024).toString("utf8")));
-    const matches = journal.jobs.filter(
-      (j) =>
-        j &&
-        typeof j === "object" &&
-        (j as { operationId?: string }).operationId === execution.executionId,
-    );
-    if (matches.length !== 1) throw Error("Missing exact terminal preparation journal");
-    const job = z
-      .object({
-        operationKey: z.string(),
-        fingerprint: digest,
-        state: z.literal("succeeded"),
-        operation: z.object({
-          kind: z.literal("configurationMaintenance.prepare"),
-        }),
-        result: z
-          .object({
-            phase: z.literal("prepared").optional(),
-            state: z.literal("prepared").optional(),
-          })
-          .passthrough(),
-      })
-      .parse(matches[0]);
-    if (
-      job.operationKey !== execution.operationKey ||
-      job.fingerprint !== execution.fingerprint ||
-      !(job.result.phase === "prepared" || job.result.state === "prepared")
-    )
-      throw Error("Terminal preparation identity mismatch");
-  } finally {
-    jobs?.close();
-    stateDir?.close();
-    infra.close();
-  }
-}
-
 export function validateControlChildReservations(input: {
-  role: ControlRecipient | "host-cli";
   kind: string;
   execution: ExecutionRef;
   serviceIds: readonly string[];
@@ -1116,14 +920,8 @@ export function validateControlChildReservations(input: {
       ["osm", "transit", "fonts", "data-step"].includes(slot.phase)
     )
       verifyDeadlineEdge(input.kind, slot.phase, slot.recipient, slot.kind);
-    else verifyFiniteControlEdge(input.role, input.kind, slot.phase, slot.recipient);
-    const executor =
-      slot.recipient === "ops-agent"
-        ? "ops-agent"
-        : slot.recipient === "data-manager"
-          ? "data-manager"
-          : "host-cli";
-    if (slot.execution.executor !== executor)
+    else throw Error("Unauthorized child reservation");
+    if (slot.execution.executor !== "data-manager")
       throw Error("Reserved receiver execution address mismatch");
   }
 }
@@ -1216,7 +1014,7 @@ export async function bindControlChildPhase(
     serviceIds: [...value.serviceIds],
     recipient: value.recipient,
   } satisfies ControlPlannedChild;
-  return withControlDelegationPublication(handle, input.phase, (progress) => {
+  return withControlDelegationPublication(handle, (progress) => {
     const current = cellOf(handle, progress, input);
     if (current.binding) return current.binding.child;
     current.binding = {

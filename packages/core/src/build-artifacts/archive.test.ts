@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { gzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { artifactFingerprint } from "./manifest";
 
 function tarMember(name: string, bytes = Buffer.alloc(0), type = "0", size = bytes.length): Buffer {
   const header = Buffer.alloc(512);
@@ -30,7 +31,11 @@ function tarMember(name: string, bytes = Buffer.alloc(0), type = "0", size = byt
 const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
 const payload = Buffer.from("GRAPH");
 const fixtureManifest = () => ({
-  schemaVersion: 1,
+  schemaVersion: 2,
+  sourceFingerprints: [{ id: "pbf", sha256: "a".repeat(64), sizeBytes: 4 }],
+  artifactFingerprint: artifactFingerprint([
+    { path: "osrm-graph/region.osrm", sizeBytes: payload.length, sha256: sha(payload) },
+  ]),
   service: "osrm",
   builtAt: "2026-10-23T00:00:00.000Z",
   runtimeImages: { osrm: "image:1" },
@@ -112,7 +117,7 @@ describe("bounded build archive", () => {
     expect(existsSync(join(stagingRoot, "osrm-graph"))).toBe(false);
   });
 
-  it.each([false, true])("streams safe v1 bytes from plain/gzip (%s) tar", async (gzip) => {
+  it.each([false, true])("streams safe v2 bytes from plain/gzip (%s) tar", async (gzip) => {
     const bytes = gzip ? gzipSync(archiveFixture()) : archiveFixture();
     const result = await validate(bytes);
     expect(result.archiveSha256).toBe(sha(bytes));
@@ -182,69 +187,7 @@ describe("bounded build archive", () => {
   });
 });
 
-it("exports a sanitized MOTIS candidate with credential IDs and no generated runtime credentials", async () => {
-  const { writeBuildBundle, DEFAULT_ARTIFACT_ARCHIVE_LIMITS } = await import("./archive");
-  const { Writable } = await import("node:stream");
-  const { writeFileSync, symlinkSync } = await import("node:fs");
-  const data = join(root, "data");
-  mkdirSync(join(data, "motis/slots/A/data"), { mode: 0o755, recursive: true });
-  mkdirSync(join(data, "motis-feed-proxy/conf"), { mode: 0o755, recursive: true });
-  symlinkSync("slots/A", join(data, "motis/live"));
-  writeFileSync(join(data, "motis/slots/A/data/tt.bin"), "TT", { mode: 0o644 });
-  writeFileSync(join(data, "motis/slots/A/license.json"), '{"license":"synthetic-public"}', {
-    mode: 0o644,
-  });
-  writeFileSync(join(root, "acquired.gtfs.zip"), "synthetic acquired timetable", { mode: 0o644 });
-  linkSync(join(root, "acquired.gtfs.zip"), join(data, "motis/slots/A/de_feed.gtfs.zip"));
-  writeFileSync(join(data, "motis/slots/A/config.yml"), "secret-api-key", { mode: 0o644 });
-  writeFileSync(join(data, "motis-feed-proxy/feed-proxy-vars.json"), "secret-api-key", {
-    mode: 0o644,
-  });
-  writeFileSync(join(data, "motis-feed-proxy/conf/default.conf"), "secret-api-key", {
-    mode: 0o644,
-  });
-  writeFileSync(
-    join(data, "motis/slots/A/portable-sources.json"),
-    JSON.stringify({
-      version: 1,
-      sourceFingerprints: [],
-      credentialRequirements: ["synthetic-feed"],
-    }),
-    { mode: 0o644 },
-  );
-  const chunks: Buffer[] = [];
-  const target = new Writable({
-    write(chunk, _encoding, done) {
-      chunks.push(Buffer.from(chunk));
-      done();
-    },
-  });
-  const result = await writeBuildBundle({
-    dataRoot: data,
-    serviceId: "motis",
-    record: {
-      schemaVersion: 1,
-      service: "motis",
-      builtAt: "2026-10-23T00:00:00.000Z",
-      runtimeImages: { motis: "image:1" },
-      toolImages: {},
-    },
-    target,
-    limits: DEFAULT_ARTIFACT_ARCHIVE_LIMITS,
-    signal: new AbortController().signal,
-  });
-  expect(result.manifest).toMatchObject({
-    schemaVersion: 2,
-    credentialRequirements: ["synthetic-feed"],
-    runtimeMaterialization: "motis-target-credentials",
-  });
-  expect(Buffer.concat(chunks).includes(Buffer.from("secret-api-key"))).toBe(false);
-  expect(result.manifest.files.map((file) => file.path)).toContain("motis/live/license.json");
-  expect(result.manifest.files.map((file) => file.path)).toContain("motis/live/de_feed.gtfs.zip");
-  const validated = await validate(Buffer.concat(chunks));
-  expect(validated.artifactFingerprint).toBe(result.artifactFingerprint);
-});
-it.each(["tileserver", "osrm", "otp", "pelias", "motis"])(
+it.each(["tileserver", "osrm", "otp", "pelias"])(
   "round-trips the portable %s layout on the real filesystem",
   async (service) => {
     const { writeBuildBundle, DEFAULT_ARTIFACT_ARCHIVE_LIMITS } = await import("./archive");
@@ -255,25 +198,20 @@ it.each(["tileserver", "osrm", "otp", "pelias", "motis"])(
       osrm: ["osrm-graph"],
       otp: ["otp-graph"],
       pelias: ["pelias"],
-      motis: ["motis/live/data", "motis-feed-proxy"],
     };
     const data = join(root, "data");
     const serviceDirs = dirs[service];
     if (!serviceDirs?.[0]) throw Error("Missing fixture artifact directory");
     for (const dir of serviceDirs) mkdirSync(join(data, dir), { mode: 0o755, recursive: true });
     writeFileSync(join(data, serviceDirs[0], "artifact.bin"), "DATA", { mode: 0o644 });
-    if (service === "motis")
-      writeFileSync(
-        join(data, "motis/live/portable-sources.json"),
-        JSON.stringify({ version: 1, sourceFingerprints: [], credentialRequirements: [] }),
-        { mode: 0o644 },
-      );
     const chunks: Buffer[] = [];
     const result = await writeBuildBundle({
       dataRoot: data,
       serviceId: service,
       record: {
-        schemaVersion: 1,
+        schemaVersion: 2,
+        sourceFingerprints: [{ id: "pbf", sha256: "a".repeat(64), sizeBytes: 4 }],
+        artifactFingerprint: "0".repeat(64),
         service,
         builtAt: "2026-10-23T00:00:00.000Z",
         runtimeImages: { [service]: "image:1" },

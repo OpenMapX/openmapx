@@ -46,7 +46,7 @@ afterEach(() => {
 
 async function admit(
   notAfter = Date.now() + 60_000,
-  role: "host-cli" | "ops-agent" = "host-cli",
+  role: "host-cli" = "host-cli",
   operation: Parameters<typeof opsOperationFingerprint>[0] = {
     tail: 1,
     maxDurationSeconds: 30,
@@ -58,8 +58,8 @@ async function admit(
   const operationFingerprint = opsOperationFingerprint(operation);
   const execution = {
     executor: role,
-    principal: role === "ops-agent" ? ("api" as const) : role,
-    executionId: role === "ops-agent" ? `job1_${randomUUID().replaceAll("-", "")}` : randomUUID(),
+    principal: role,
+    executionId: randomUUID(),
     operationKey: createControlRootOperationKey({ notAfter, nonce: randomBytes(16) }),
     operationFingerprint,
     deadlineAt: notAfter,

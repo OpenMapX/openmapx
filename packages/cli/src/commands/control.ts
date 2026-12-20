@@ -44,10 +44,10 @@ import {
 } from "../lib/rollback-host";
 
 /**
- * The operator exit for the update system: what the agent's store believes is
+ * The operator exit for the update system: what the lease store believes is
  * held, and the two host-only ways to end an operation whose outcome is
  * unknown. Every clear and resolve is appended to an audit file in the
- * agent's state and printed.
+ * host state and printed.
  */
 const LOCKS = {
   leases: () => join(leaseStoreDirectory(repoPaths().infraDir), "leases.lock"),
@@ -205,34 +205,6 @@ function hasFence(lease: StoredLeaseRecord): boolean {
   return lease.children.some((child) => child.phase === "configuration-fence");
 }
 
-function readJournal(): {
-  operationKey: string;
-  kind: string;
-  state: string;
-  errorClass?: string;
-}[] {
-  try {
-    const journal = JSON.parse(
-      readFileSync(services.hostStatePaths(repoPaths().infraDir).journal, "utf8"),
-    ) as {
-      jobs?: {
-        operationKey: string;
-        operation: { kind: string };
-        state: string;
-        errorClass?: string;
-      }[];
-    };
-    return (journal.jobs ?? []).map((job) => ({
-      operationKey: job.operationKey,
-      kind: job.operation.kind,
-      state: job.state,
-      errorClass: job.errorClass,
-    }));
-  } catch {
-    return [];
-  }
-}
-
 /** The one line naming an open update, or why update records cannot be read; null when none is open. */
 function openUpdateLine(infraDir: string): string | null {
   try {
@@ -252,31 +224,13 @@ export function registerControlCommands(program: Command): void {
 
   control
     .command("status")
-    .description("Show held leases, unfinished operations and lock holders")
+    .description("Show held leases, open updates and lock holders")
     .action(() => {
       const update = openUpdateLine(repoPaths().infraDir);
       if (update) log.info(update);
       const leases = store().list();
       log.info(leases.length ? "Held leases:" : "No leases are held.");
       for (const lease of leases) for (const line of describe(lease)) log.info(line);
-      // An operation an operator resolved or cleared stays in the agent's journal
-      // until it is pruned; the audit file records that it was ended.
-      const ended = new Set(
-        readAudit()
-          .filter((entry) => entry.action === "resolve" || entry.action === "clear")
-          .flatMap((entry) => [entry.operationKey, entry.lease?.owner.operationKey]),
-      );
-      const open = readJournal().filter(
-        (job) =>
-          !ended.has(job.operationKey) &&
-          (["queued", "running", "termination_pending"].includes(job.state) ||
-            job.errorClass === "recovery_required"),
-      );
-      if (open.length) {
-        log.info("Agent operations without a final outcome:");
-        for (const job of open)
-          log.info(`  ${job.kind} ${job.operationKey} (${job.errorClass ?? job.state})`);
-      }
       for (const [name, path] of Object.entries(LOCKS)) {
         const holder = services.readLockHolder(path());
         if (holder)
@@ -344,10 +298,8 @@ export function registerControlCommands(program: Command): void {
         );
       for (const line of describe(lease)) log.info(line);
       await printLive(lease.targets);
-      // A maintenance root also holds the data-manager fence; the same idempotent
-      // settle the agent uses releases it.
       if (lease.ownerKind === "configurationMaintenance.prepare")
-        await settleMaintenanceFence(repoPaths().infraDir, lease, options.as);
+        await settleMaintenanceFence(lease, options.as);
       if (isHostReleaseLease(lease)) await resolveReleaseData(repoPaths().infraDir, lease);
       const outcome: "committed" | "contained" =
         options.as === "committed" ? "committed" : "contained";

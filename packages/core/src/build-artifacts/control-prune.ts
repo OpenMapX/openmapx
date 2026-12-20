@@ -1,7 +1,6 @@
 /** Time-based prune of a role's own control records.
  *
- * The prune walks the role's execution rows (the agent's journal rows for its
- * own operations, data-manager's job rows, a row file per execution otherwise);
+ * The prune walks the role's execution rows (Data Manager job rows, a row file per execution otherwise);
  * removing a data-manager row clears it from its finished job row, which the
  * API's job retention deletes later. An execution's records
  * are removed once it settled, its root key has expired, at least 72 hours
@@ -12,7 +11,7 @@
  * (unless the child has an admission of its own) and the spawn records of the
  * fixed children it started. A maintenance owner record goes only with its own
  * preparation. An execution that never settled is kept, and so is one that
- * needs recovery (the agent does not offer those). An unknown outcome keeps
+ * needs recovery. An unknown outcome keeps
  * its lease, so its records stay until that lease is resolved and released.
  *
  * Deletions are independent and can be repeated. Readers never treat a
@@ -180,7 +179,7 @@ async function prunable(
 /** The service lifecycle receipts named after a pruned root or whose recorded seed names one. */
 function removeShared(local: InstallationState, keys: readonly string[], onFull: () => void): void {
   const role = local.installation.role;
-  if (role !== "ops-agent" && role !== "host-cli") return;
+  if (role !== "host-cli") return;
   let dir: AnchoredDirectory;
   try {
     dir = new AnchoredDirectory(join(dirname(local.dataRoot), "state", "host", "lifecycle"));

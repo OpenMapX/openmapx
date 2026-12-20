@@ -126,7 +126,7 @@ export function assertVerifiedLifecycleOwnership(
 
 const seedSchema = z.strictObject({
   version: z.literal(1),
-  issuer: z.enum(["ops-agent", "host-cli"]),
+  issuer: z.literal("host-cli"),
   root: executionRefSchema,
   execution: executionRefSchema,
   serviceIds: ids,

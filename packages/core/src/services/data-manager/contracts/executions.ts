@@ -105,10 +105,7 @@ const localInputs = z.discriminatedUnion("kind", [
     kind: z.literal("ambient-publication"),
     action: z.enum(["build", "resume", "discard", "enable", "disable", "rollback"]),
   }),
-  // A generation's hardlink plan, applied through `/link`. With a lease id it
-  // runs under the lease of the agent or host CLI operation that sent it, or
-  // under the prepared fence of that operation's maintenance; without one it
-  // leases data-manager itself.
+  // A generation link uses the sending host CLI lease or takes its own Data Manager lease.
   z.strictObject({
     kind: z.literal("generation-link"),
     revisionId: dataRevisionSchema,
@@ -258,13 +255,7 @@ export const dataExecutionStatusSchema = z
       value.deadlineAt > value.admittedAt && (!value.result || value.result.kind === value.kind),
   );
 export type DataExecutionStatus = z.infer<typeof dataExecutionStatusSchema>;
-/**
- * A child the agent or the host CLI runs on data-manager, as the caller its
- * token authenticated states it. Data-manager cannot read the agent's lease
- * store, so the caller names the child's lease row and what the row records; a
- * child of a parent that holds no lease has no lease id, and its parent is
- * its owner.
- */
+/** A host CLI data step runs under the parent deadline without borrowing a lease. */
 export const dataControlDelegationSchema = z.strictObject({
   leaseId: z.uuid().nullable(),
   childKey: z.uuid(),
@@ -286,7 +277,7 @@ export const startDataExecutionSchema = z.strictObject({
   requestedDeadlineAt: dataEpochSchema.optional(),
   delegation: dataControlDelegationSchema.optional(),
 });
-/** A generation's hardlink plan as the agent and the fixed lifecycles freeze it. */
+/** A generation's hardlink plan as the host freezes it. */
 export const generationHardlinksPlanSchema = z.strictObject({
   plan: z.array(hardlinkEntrySchema).max(256),
   prune: z.literal(true),

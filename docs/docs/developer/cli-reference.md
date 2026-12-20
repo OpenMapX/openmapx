@@ -8,7 +8,7 @@ sidebar_position: 8
 
 Run `openmapx` from the instance directory as its owner. The [launcher](#launcher) runs the CLI in a container with access to the Docker socket, instance directory and working directory. In a source checkout, use `pnpm openmapx` from the repository root.
 
-Use `--help` on any command for the flags supported by your installed version.
+Run `openmapx compose release --status` for the installed product release. `openmapx --version` identifies the CLI package. Use `--help` on any command for the flags supported by your installed version.
 
 ```bash
 openmapx --help
@@ -137,7 +137,7 @@ Download source data, build prepared artifacts, and keep consumer directories li
 | `data source remove <sourceId> --yes` | Remove an operator source's saved metadata and queue a sync. Catalog sources cannot be removed.                                                                                                                                                                                  |
 | `data source disable <sourceId>`      | Reversibly disable a catalog or operator source and queue a sync; its metadata is retained.                                                                                                                                                                                      |
 | `data source enable <sourceId>`       | Re-enable a disabled catalog source and queue a sync.                                                                                                                                                                                                                            |
-| `data export <service> <bundle>`      | Write a built artifact (`tileserver`, `osrm`, `otp`, `pelias`, `motis`) and its checksummed manifest as a tar bundle. Print its SHA-256. `-` streams the bundle to stdout and prints the digest to stderr.                                                                       |
+| `data export <service> <bundle>`      | Write a built artifact (`tileserver`, `osrm`, `otp`, `pelias`) and its checksummed manifest as a tar bundle. Print its SHA-256. `-` streams the bundle to stdout and prints the digest to stderr.                                                                                |
 | `data import <bundle>`                | Read a bundle (`-` for stdin). Check `--sha256 <hex>` against the publisher's digest. Confirm [OSRM transfers](../install/preparing-data.md#building-on-another-host) or use `--yes`. Keep the previous generation and apply hardlinks without starting consumers.               |
 | `data rollback <service>`             | Publish the previous generation that the last import or rollback kept (`tileserver`, `osrm`, `otp`, `pelias`), the same way as an import. The replaced data becomes the previous generation.                                                                                     |
 | `data link`                           | Re-render the hardlink plan from the current selection, then apply and prune it.                                                                                                                                                                                                 |

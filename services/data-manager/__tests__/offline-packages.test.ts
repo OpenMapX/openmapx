@@ -844,12 +844,13 @@ describe("offline worker tracking", () => {
     const dataDir = join(storage.packageRoot, "..");
     const dir = join(dataDir, "openfreemap");
     mkdirSync(join(dir, "live"), { recursive: true });
-    const path = join(dir, fixtureArchiveSha256 + ".pmtiles");
+    const path = join(dir, `${fixtureArchiveSha256}.pmtiles`);
     writeFileSync(path, "12345678");
     linkSync(path, join(dir, "live/planet.pmtiles"));
     writeFileSync(
       join(dir, "state.json"),
       JSON.stringify({
+        version: 1,
         active: {
           run: "20261214_190122_pt",
           osmDate: "2026-12-07",

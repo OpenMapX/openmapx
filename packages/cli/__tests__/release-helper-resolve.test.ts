@@ -16,7 +16,6 @@ import {
 } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { releaseLeaseTree } from "../../core/src/build-artifacts/__fixtures__/release-lease-tree";
 import { commitRevisionId } from "../src/release-helper/attempt";
 import { ProgressWriter } from "../src/release-helper/progress";
 import { renderCandidate } from "../src/release-helper/render";
@@ -92,9 +91,9 @@ let attempt: ReleaseAttemptRecord;
 let update: ReleaseUpdateRecord;
 
 const owner: ExecutionRef = {
-  executor: "ops-agent",
-  principal: "api",
-  executionId: `job1_${"a".repeat(32)}`,
+  executor: "host-cli",
+  principal: "host-cli",
+  executionId: U,
   operationKey: `opk1_${"b".repeat(32)}`,
   operationFingerprint: "a".repeat(64),
   fingerprint: "b".repeat(64),
@@ -122,46 +121,41 @@ beforeEach(async () => {
       recreate: coreServices.selfUpdateServiceOrder([...PINNED]),
     }),
   );
+  coreServices.writeReleaseRecordAtomically(
+    join(coreServices.releaseUpdateDirectory(infraDir, U), "plan.json"),
+    coreServices.readReleaseRecord(
+      join(coreServices.releasePlanDirectory(infraDir, candidate.manifestDigest), "plan.json"),
+    ),
+  );
   update = {
     version: 1,
     updateId: U,
-    apiJobId: "test-agent-job",
-    maintenanceId: U,
     from: {
       releaseId: current.release,
       manifestDigest: `sha256:${coreServices.releaseManifestDigest(current)}`,
       ociDigest: null,
       revisionId: G0,
-      agentImageId: imageIdOf(current.images.cli),
     },
     to: candidate,
     backupId: null,
     createdAt: new Date(T0).toISOString(),
   };
   const leaseId = rootLeaseId(owner);
-  const targets = ["api", "data-manager", "ops-agent", "transitous-runner", "web"];
+  const targets = ["api", "data-manager", "transitous-runner", "web"];
   store = openLeaseStore({ directory: leaseStoreDirectory(infraDir), purpose: "test" });
   await store.update((leases) => {
     leaseRules.acquire(leases, { owner, ownerKind: "release.finish", targets }, T0);
-    const tree = releaseLeaseTree({
-      root: { owner, ownerKind: "release.finish", targets },
-      step: null,
-      attempt: { updateId: U, attemptId: A2, mode: "resolve", number: 2 },
-      childDeadlineAt: childDeadline,
-    });
-    leaseRules.delegate(leases, { leaseId, child: tree.step }, T0);
-    leaseRules.delegate(leases, { leaseId, child: tree.helper }, T0);
   });
   const common = {
     version: 1 as const,
     updateId: U,
     leaseId,
     deadlineAt: new Date(childDeadline).toISOString(),
-    launchedBy: "ops-agent" as const,
+    launchedBy: "host-cli" as const,
     launcherContainerId: null,
   };
-  interrupted = { ...common, attemptId: A1, mode: "apply", leaseChild: A1 };
-  attempt = { ...common, attemptId: A2, mode: "resolve", leaseChild: A2 };
+  interrupted = { ...common, attemptId: A1, mode: "apply" };
+  attempt = { ...common, attemptId: A2, mode: "resolve" };
   writeAttempts();
 });
 
@@ -307,11 +301,11 @@ it("continues from verify when the pointer never moved", async () => {
 it.each([true, false])(
   "resumes a host apply from verify using only its own plan (present: %s)",
   async (present) => {
-    update = { ...update, apiJobId: null, maintenanceId: null };
     const shared = join(
       coreServices.releasePlanDirectory(infraDir, candidate.manifestDigest),
       "plan.json",
     );
+    if (!present) rmSync(join(coreServices.releaseUpdateDirectory(infraDir, U), "plan.json"));
     if (present) {
       coreServices.writeReleaseRecordAtomically(
         join(coreServices.releaseUpdateDirectory(infraDir, U), "plan.json"),
@@ -838,10 +832,4 @@ it("keeps the outcome the interrupted attempt already recorded", async () => {
   });
   await expect(resolve()).resolves.toBe("contained");
   expect(docker.recreates).toEqual([]);
-});
-
-it("refuses a second start of the same resolve attempt", async () => {
-  await state({ pointer: "G0", progress: null });
-  await resolve();
-  await expect(resolve()).rejects.toThrow("Release helper already started");
 });

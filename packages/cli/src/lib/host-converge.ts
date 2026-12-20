@@ -1,10 +1,9 @@
 /**
- * `openmapx system converge`: on the host, without the API, an administrator
- * session or the operations agent, recreates the services whose containers
+ * `openmapx system converge`: on the host, without the API or an administrator session, recreates the services whose containers
  * drifted from the applied configuration generation. Nothing is rendered or
  * committed: the applied generation is the only source.
  *
- * 1. Refused in the operations agent, while an update is open or its records
+ * 1. Refused while an update is open or its records
  *    cannot be read, and without an applied generation that verifies.
  * 2. Under a host lease on every registered service, which keeps updates,
  *    restores, configuration maintenances, leased data jobs and other host
@@ -17,9 +16,7 @@
  *    a later converge while others drift. A protected service is never moved
  *    to another image here: updates do that. Every image a recreate uses must
  *    already be on the host; nothing is pulled.
- * 3. The applied generation's data links, when anything is recreated or the
- *    newest update still owes them, through data-manager under the lease and
- *    before any recreate, as a configuration maintenance applies them.
+ * 3. Apply the generation's data links through Data Manager before any recreate.
  * 4. One service at a time, in the order an update replaces them, with
  *    `--no-deps` so that no stopped dependency starts, each waited for until
  *    healthy. Before each, no stop was asked, the lease still covers a whole
@@ -32,14 +29,7 @@
  * Running the converge again continues from what it reads then.
  */
 import { dirname } from "node:path";
-import {
-  AnchoredDirectory,
-  controlPrivateRoot,
-  MAINTENANCE_NAMESPACE,
-  maintenanceFileName,
-  parseMaintenanceFile,
-} from "@openmapx/core/build-artifacts";
-import { type MaintenanceRecord, opsExecutionBudget, releaseLinksOwed } from "@openmapx/core/ops";
+import { opsExecutionBudget } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { stackContainers } from "../release-helper/plan";
 import { helperDocker, inspectListedContainers } from "../release-helper/render";
@@ -78,12 +68,6 @@ export interface HostConvergeNote {
   id: string;
   reason: HostConvergeNoteReason;
 }
-
-/** Whether the newest update still owes its data links to a converge. */
-export type OwedLinks =
-  | { owed: false }
-  | { owed: true; updateId: string }
-  | { owed: "unread"; updateId: string | null; reason: string };
 
 /** A service's recreate failed in a way Docker reported; the converge stops there. */
 export class ConvergeServiceFailure extends Error {
@@ -137,7 +121,6 @@ export interface HostConvergeDeps {
     serviceId: string;
     signal: AbortSignal;
   }): Promise<void>;
-  linksOwed(infraDir: string): OwedLinks;
   /** Applies the applied generation's data links under the held lease. */
   applyLinks(
     rootDir: string,
@@ -312,87 +295,6 @@ async function localImageId(reference: string): Promise<string | null> {
   }
 }
 
-/**
- * The agent's record of a maintenance, read only, with the agent's anchored,
- * no-follow I/O as `control resolve` reads it; undefined when there is none.
- */
-function readMaintenanceRecord(
-  infraDir: string,
-  maintenanceId: string,
-): Pick<MaintenanceRecord, "state" | "release"> | undefined {
-  try {
-    const root = new AnchoredDirectory(controlPrivateRoot(infraDir, "ops-agent"));
-    try {
-      const directory = root.directory(MAINTENANCE_NAMESPACE, false, true);
-      try {
-        return parseMaintenanceFile(
-          JSON.parse(directory.read(maintenanceFileName(maintenanceId), 131072).toString("utf8")),
-          maintenanceId,
-        ).record;
-      } finally {
-        directory.close();
-      }
-    } finally {
-      root.close();
-    }
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw error;
-  }
-}
-
-/**
- * Whether the newest update still owes its data links to a converge, as the
- * agent's converge decides it (`releaseLinksOwed`): recorded `failed`, or none
- * recorded on a partial or unknown release a host finish then committed. An
- * update `update apply` started has no maintenance and applies its own. When
- * the maintenance's record is missing or unreadable after a committed update,
- * it cannot be told.
- */
-export function owedDataLinks(
-  infraDir: string,
-  readRecord: (
-    infraDir: string,
-    maintenanceId: string,
-  ) => Pick<MaintenanceRecord, "state" | "release"> | undefined = readMaintenanceRecord,
-): OwedLinks {
-  let update: ReturnType<typeof services.listReleaseUpdates>[number] | undefined;
-  try {
-    update = services.listReleaseUpdates(infraDir)[0];
-  } catch (error) {
-    return { owed: "unread", updateId: null, reason: messageOf(error) };
-  }
-  if (!update || update.maintenanceId === null) return { owed: false };
-  const { updateId, maintenanceId } = update;
-  try {
-    const progress = services.readReleaseProgress(infraDir, updateId);
-    const newest = services.newestReleaseAttempt(infraDir, updateId);
-    const committed =
-      progress !== null &&
-      progress.attemptId === newest?.attemptId &&
-      progress.outcome === "committed";
-    let record: Pick<MaintenanceRecord, "state" | "release"> | undefined;
-    try {
-      record = readRecord(infraDir, maintenanceId);
-    } catch (error) {
-      return committed ? { owed: "unread", updateId, reason: messageOf(error) } : { owed: false };
-    }
-    if (record === undefined)
-      return committed
-        ? {
-            owed: "unread",
-            updateId,
-            reason: `the operations agent has no record of its maintenance ${maintenanceId}`,
-          }
-        : { owed: false };
-    const finishedByHost =
-      committed && newest?.launchedBy === "host-cli" && newest.mode !== "apply";
-    return releaseLinksOwed(record, finishedByHost) ? { owed: true, updateId } : { owed: false };
-  } catch (error) {
-    return { owed: "unread", updateId, reason: messageOf(error) };
-  }
-}
-
 export const hostConvergeEffects: HostConvergeDeps = {
   openUpdate: (infraDir) => openUpdateRefusal(infraDir, "system converge"),
   serviceIds: registeredServiceIds,
@@ -404,7 +306,6 @@ export const hostConvergeEffects: HostConvergeDeps = {
     }),
   imageIdOf: localImageId,
   recreate: recreateService,
-  linksOwed: (infraDir) => owedDataLinks(infraDir),
   applyLinks: (rootDir, expectedRevisionId) =>
     applyGeneratedHardlinks({ rootDir, expectedRevisionId, prune: true, requirePlan: true }),
   audit: appendControlAudit,
@@ -553,16 +454,12 @@ interface ConvergeRun {
   unknown?: { serviceId: string | null; error: string };
 }
 
-function linkLines(owed: OwedLinks, applied: Awaited<ReturnType<HostConvergeDeps["applyLinks"]>>) {
+function linkLines(applied: Awaited<ReturnType<HostConvergeDeps["applyLinks"]>>) {
   const lines = [
     applied.applied
       ? `Applied data links for the current configuration: ${applied.linked} linked, ${applied.skipped} already linked, ${applied.pruned} stale file${applied.pruned === 1 ? "" : "s"} pruned.`
       : "The applied configuration's data links needed no change.",
   ];
-  if (owed.owed === "unread")
-    lines.push(
-      `Whether ${owed.updateId ? `update ${owed.updateId}` : "the newest update"} still owed its data links could not be read (${withoutStop(owed.reason)}); the applied configuration's data links were applied regardless.`,
-    );
   return lines;
 }
 
@@ -582,7 +479,6 @@ async function convergeUnderLease(
       "The applied configuration changed before the converge started, so nothing was recreated. Run openmapx system converge again.",
     );
   const plan = await planConverge(infraDir, revisionId, input.registered, deps);
-  const owed = deps.linksOwed(infraDir);
   const run: ConvergeRun = {
     outcome: "committed",
     plan,
@@ -590,7 +486,7 @@ async function convergeUnderLease(
     recreated: [],
     failure: null,
   };
-  if (plan.recreate.length === 0 && owed.owed === false) return run;
+  if (plan.recreate.length === 0) return run;
   try {
     deps.audit(infraDir, {
       action: "system.converge",
@@ -599,7 +495,6 @@ async function convergeUnderLease(
       recreate: plan.recreate,
       deferred: plan.deferred,
       leftAlone: plan.leftAlone,
-      links: owed.owed === true ? "owed" : owed.owed === "unread" ? "unread" : "not-owed",
     });
   } catch (error) {
     throw new ConvergeRefused(
@@ -626,8 +521,7 @@ async function convergeUnderLease(
     );
   // Apply links before recreating the services that read them.
   try {
-    for (const line of linkLines(owed, await deps.applyLinks(rootDir, revisionId)))
-      deps.print(line);
+    for (const line of linkLines(await deps.applyLinks(rootDir, revisionId))) deps.print(line);
   } catch (error) {
     if (hostEffectUnreported(error)) return unknown(null, error);
     return contained(

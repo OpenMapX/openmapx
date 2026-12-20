@@ -51,7 +51,7 @@ export function prepareReleaseRecord(root, version, fragments = []) {
   try {
     writeFileSync(
       notesPath,
-      `---\ntitle: ${version} preparation\n---\n\nIntended prerelease; not published.\n\n## Changes and operator actions\n\n${entries.join("\n\n") || "Curate the changes and required operator actions before selecting a candidate."}\n\n## Compatibility and limitations\n\nExperimental linux/amd64 images; extension protocol 1.0. Package and mobile versions are independent.\n\n## Installation, upgrade and recovery\n\nRehearse the declared upgrade origins with the exact candidate. Image rollback does not undo database migrations. Record real checks and recovery limits before publication.\n`,
+      `---\ntitle: OpenMapX ${version.split("-")[0]}\n---\n\n## Changes and operator actions\n\n${entries.join("\n\n") || "See INSTALL.md in the release assets for installation instructions."}\n\n## Compatibility and limitations\n\nThe images target linux/amd64 and extension protocol 1.0. Package and mobile versions are independent. Image rollback cannot reverse database migrations.\n`,
       { flag: "wx" },
     );
   } catch (error) {

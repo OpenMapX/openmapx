@@ -14,7 +14,6 @@ import * as control from "@openmapx/core/build-artifacts";
 import {
   BUILD_RECORD_DIR,
   type BuildRecord,
-  type BuildRecordV2,
   type BundleManifest,
   buildArtifactSpec,
   buildRecordSchema,
@@ -26,10 +25,6 @@ import {
   withDataDirectory,
   writeBuildBundle,
 } from "@openmapx/core/build-artifacts";
-import {
-  inspectMotisPortableDestination,
-  materializeMotisPortableDestination,
-} from "@openmapx/core/build-artifacts/motis-destination";
 import {
   type ArtifactFilePublicationResult,
   artifactPublicationFingerprint,
@@ -50,7 +45,7 @@ import {
 } from "./artifact-ownership";
 import { runsFromCliBundle } from "./cli-bundle";
 import { dataManagerUrl } from "./data-manager-url";
-import { dockerCompose, runningComposeServicesStrict } from "./docker";
+import { runningComposeServicesStrict } from "./docker";
 import {
   assertCliExecutionAvailable,
   cliAcquisitionOptions,
@@ -65,7 +60,6 @@ export {
   BUNDLE_MANIFEST_PATH,
   type BuildArtifactSpec,
   type BuildRecord,
-  type BuildRecordV2,
   type BundleFile,
   type BundleManifest,
   buildArtifactSpec,
@@ -82,7 +76,7 @@ function buildRecordPath(dataRoot: string, serviceId: string): string {
   return join(dataRoot, BUILD_RECORD_DIR, `${serviceId}.json`);
 }
 
-export function writeBuildRecord(record: BuildRecord | BuildRecordV2, rootDir?: string): string {
+export function writeBuildRecord(record: BuildRecord, rootDir?: string): string {
   const path = buildRecordPath(dataRootFor(rootDir), record.service);
   const checked = buildRecordSchema.parse(record);
   mkdirSync(dataRootFor(rootDir), { recursive: true });
@@ -97,18 +91,15 @@ export function writeBuildRecord(record: BuildRecord | BuildRecordV2, rootDir?: 
   return path;
 }
 
-export function readBuildRecord(
-  serviceId: string,
-  rootDir?: string,
-): BuildRecord | BuildRecordV2 | undefined {
+export function readBuildRecord(serviceId: string, rootDir?: string): BuildRecord | undefined {
   const path = buildRecordPath(dataRootFor(rootDir), serviceId);
   if (!existsSync(path)) return undefined;
-  return JSON.parse(readFileSync(path, "utf-8")) as BuildRecord | BuildRecordV2;
+  return buildRecordSchema.parse(JSON.parse(readFileSync(path, "utf-8")));
 }
 
 /**
  * Where a build came from: the selected release, and the commit of the
- * checkout whose CLI ran it. The operations agent's bundled CLI is not the
+ * checkout whose CLI ran it. The bundled CLI is not the
  * checkout's code, so it records the release alone and runs no git in the
  * checkout. A transferable graph must distinguish a local checkout from an unreadable release.
  */
@@ -149,20 +140,13 @@ export async function exportBuildBundle(
   opts: ExportBuildBundleOptions,
 ): Promise<BundleManifest & { archiveSha256: string }> {
   const dataRoot = dataRootFor(opts.rootDir);
+  buildArtifactSpec(opts.serviceId);
   const record = readBuildRecord(opts.serviceId, opts.rootDir);
   if (!record)
     throw Error(
-      opts.serviceId === "motis"
-        ? 'No build record for "motis". Transit sync does not record its MOTIS builds yet, so only MOTIS data imported from a bundle can be exported.'
-        : `No build record for "${opts.serviceId}". Run openmapx services build ${opts.serviceId} first.`,
+      `No build record for "${opts.serviceId}". Run openmapx services build ${opts.serviceId} first.`,
     );
-  if (
-    opts.serviceId === "motis" &&
-    !record.runtimeImages.motis &&
-    existsSync(join(dataRoot, "motis/live/data"))
-  )
-    throw Error("The MOTIS build record names no MOTIS image that imported this data");
-  if (record.service !== opts.serviceId) throw Error("Build record names a different service");
+  if (record.service !== opts.serviceId) throw Error("Build service mismatch");
   if (opts.serviceId === "osrm") osrmTransferMetadata(record);
   const runningServices =
     opts.runningServices ?? ((ids: string[]) => runningComposeServicesStrict(ids, opts.rootDir));
@@ -179,27 +163,7 @@ export async function exportBuildBundle(
     const revision = services.currentConfigurationGeneration(infraDir);
     return revision ? control.readGenerationHardlinkPlan(infraDir, revision).plan : [];
   };
-  let expectedArtifactFingerprint: string;
-  if (record.schemaVersion === 2 && opts.serviceId !== "motis")
-    expectedArtifactFingerprint = record.artifactFingerprint;
-  else {
-    // Legacy records have no retained file digest. An inert first pass derives
-    // the exact immutable request; the leased output pass must still match it.
-    const inspected = await writeBuildBundle({
-      dataRoot,
-      serviceId: opts.serviceId,
-      record,
-      target: new Writable({
-        write(_chunk, _encoding, done) {
-          done();
-        },
-      }),
-      limits: DEFAULT_ARTIFACT_ARCHIVE_LIMITS,
-      signal: cliAcquisitionOptions().signal ?? new AbortController().signal,
-      consumerLinks: consumerLinks(),
-    });
-    expectedArtifactFingerprint = inspected.artifactFingerprint;
-  }
+  const expectedArtifactFingerprint = record.artifactFingerprint;
   const owner = await openCliArtifactOwner(
     artifactExportOperationSchema.parse({
       kind: "artifactTransfer.export",
@@ -271,7 +235,7 @@ export function appliedOsrmImage(infraDir: string) {
   return image;
 }
 
-async function runtimeImageMismatches(record: BuildRecord | BuildRecordV2, rootDir?: string) {
+async function runtimeImageMismatches(record: BuildRecord, rootDir?: string) {
   const paths = repoPaths(rootDir);
   if (record.service !== "osrm")
     return sharedRuntimeImageMismatches(record.runtimeImages, paths.root);
@@ -285,11 +249,7 @@ async function runtimeImageMismatches(record: BuildRecord | BuildRecordV2, rootD
   )
     throw Error("Invalid OSRM runtime or tool image bindings");
   if (local !== bundle) return [{ service: "osrm", local, bundle }];
-  if (
-    record.schemaVersion === 2 &&
-    record.formatVersion !== undefined &&
-    record.formatVersion !== local
-  )
+  if (record.formatVersion !== undefined && record.formatVersion !== local)
     throw Error("Unsupported OSRM graph format for the applied engine image");
   return [];
 }
@@ -372,7 +332,7 @@ async function publishPreparedData(
     const bundle = await prepare(stagingRoot);
     const { manifest } = bundle,
       spec = buildArtifactSpec(manifest.service);
-    // A previous local generation can predate transferable graphs.
+    // Local rollback does not require the optional OSRM transfer metadata.
     const preview =
       !retained && manifest.service === "osrm" ? osrmTransferMetadata(manifest) : undefined;
     const compatible = async () => {
@@ -390,41 +350,6 @@ async function publishPreparedData(
     await compatible();
     if (preview && opts.confirm && !(await opts.confirm(preview, bundle.archiveSha256)))
       throw Error("OSRM import was not confirmed. No data was changed.");
-    const motisDestination = async (signal?: AbortSignal) => {
-      const revision = services.currentConfigurationGeneration(paths.infraDir);
-      if (!revision) throw Error("MOTIS import requires a generated destination configuration");
-      const config = await dockerCompose(["config", "--format", "json"], opts.rootDir);
-      if (config.exitCode !== 0) throw Error("Destination Compose configuration is unavailable");
-      const parsed: unknown = JSON.parse(config.stdout);
-      if (!parsed || typeof parsed !== "object")
-        throw Error("Invalid destination Compose configuration");
-      const environment = (parsed as { services?: Record<string, { environment?: unknown }> })
-        .services?.["data-manager"]?.environment;
-      if (
-        environment !== undefined &&
-        (!environment || typeof environment !== "object" || Array.isArray(environment))
-      )
-        throw Error("Invalid data manager environment");
-      const env = Object.fromEntries(
-        Object.entries(environment ?? {}).filter(
-          (entry): entry is [string, string] => typeof entry[1] === "string",
-        ),
-      );
-      return {
-        rootDir: paths.root,
-        infraDir: paths.infraDir,
-        stagingDir: join(stagingRoot, "motis/live"),
-        configurationRevisionId: revision,
-        dataManagerEnvironment: env,
-        signal,
-      };
-    };
-    const motisPreview =
-      manifest.service === "motis"
-        ? await inspectMotisPortableDestination(
-            await motisDestination(cliAcquisitionOptions().signal),
-          )
-        : null;
     const expectedFingerprint = await artifactPublicationFingerprint(dataRoot, manifest.service),
       expectedCurrentRevisionId = services.currentConfigurationGeneration(paths.infraDir);
     const opened = await openCliArtifactOwner(
@@ -459,23 +384,6 @@ async function publishPreparedData(
     await requireCoordinator();
     assertCliExecutionAvailable();
     discard = false;
-    const materializeMotis = motisPreview
-      ? async () => {
-          const capacity = statfsSync(dataRoot, { bigint: true });
-          if (
-            capacity.bavail * capacity.bsize < BigInt(64 * 1024 * 1024 + 1024 ** 3) ||
-            (capacity.files > 0n && capacity.ffree < 64n)
-          )
-            throw Error("Insufficient destination capacity for MOTIS materialization");
-          return (
-            await materializeMotisPortableDestination({
-              ...(await motisDestination(opened.signal)),
-              expectedFingerprint: motisPreview.fingerprint,
-              archiveFingerprint: bundle.artifactFingerprint,
-            })
-          ).materialization;
-        }
-      : undefined;
     let adopted = false,
       failure: unknown,
       result: ArtifactFilePublicationResult;
@@ -484,7 +392,6 @@ async function publishPreparedData(
       adopted = true;
       result = await publishValidatedBuild({
         bundle,
-        materializeMotis,
         stagingRoot,
         stageId,
         dataRoot,
@@ -495,12 +402,6 @@ async function publishPreparedData(
         beforePublication: async () => {
           await compatible();
           await requireCoordinator();
-          if (
-            motisPreview &&
-            (await inspectMotisPortableDestination(await motisDestination(opened.signal)))
-              .fingerprint !== motisPreview.fingerprint
-          )
-            throw Error("MOTIS destination changed before publication");
           return () => {};
         },
       });

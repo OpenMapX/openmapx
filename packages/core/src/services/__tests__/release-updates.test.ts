@@ -33,7 +33,6 @@ import {
   releasePlanDirectory,
   releaseUpdateDirectory,
   releaseUpdateGenerations,
-  releaseUpdateOfMaintenance,
   releaseUpdatesDirectory,
   writeLauncherOutcome,
   writeReleaseRecordAtomically,
@@ -231,22 +230,6 @@ describe("open release update", () => {
     expect(releaseHelperContainerRunning("restarting")).toBe(true);
     expect(releaseHelperContainerRunning("exited")).toBe(false);
     expect(releaseHelperContainerRunning("created")).toBe(false);
-  });
-
-  it("finds a maintenance's update and refuses to say it has none while a record cannot be read", () => {
-    const maintenanceId = randomUUID();
-    expect(releaseUpdateOfMaintenance(infraDir, maintenanceId)).toBeNull();
-    writeUpdate(u1, null);
-    expect(releaseUpdateOfMaintenance(infraDir, maintenanceId)).toBeNull();
-    const own = randomUUID();
-    writeUpdateFile(own, { maintenanceId });
-    expect(releaseUpdateOfMaintenance(infraDir, maintenanceId)).toBe(own);
-    writeFileSync(file(u1, "update.json"), "{", { mode: 0o600 });
-    // A readable record of the maintenance decides; an unreadable one might otherwise be it.
-    expect(releaseUpdateOfMaintenance(infraDir, maintenanceId)).toBe(own);
-    expect(() => releaseUpdateOfMaintenance(infraDir, randomUUID())).toThrow(
-      ReleaseUpdateUnreadableError,
-    );
   });
 
   it("does not count a partial of attempt 1 as the outcome of attempt 2", () => {

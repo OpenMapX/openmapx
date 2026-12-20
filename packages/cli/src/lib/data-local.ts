@@ -1,20 +1,12 @@
-import {
-  type Dirent,
-  existsSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { type Dirent, existsSync, readdirSync, rmSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { DatasetStateStore } from "@openmapx/core/build-artifacts";
 import { services as coreServices } from "@openmapx/core/server";
 import { repoPaths } from "./paths";
 
 const { ServiceRegistry } = coreServices;
 
 const DATA_DIR_PREFIX = "data/";
-const DATA_MANAGER_STATE_FILENAME = ".data-manager-state.json";
 const CONTAINER_DATA_PREFIX = "/data/";
 
 const CLEAN_TYPE_ALIASES: Record<string, string[]> = {
@@ -68,16 +60,6 @@ export interface DataManagerStatePruneResult {
   removedDatasets: number;
   remainingDatasets: number;
   updated: boolean;
-}
-
-interface PersistedDatasetEntry {
-  type?: string;
-  path?: string;
-}
-
-interface PersistedDataManagerState {
-  datasets?: PersistedDatasetEntry[];
-  [key: string]: unknown;
 }
 
 interface FileTreeSummary {
@@ -311,59 +293,18 @@ export function applyDataCleanup(paths: string[]): DataCleanupResult {
 export function pruneDataManagerStateForCleanup(
   plan: DataCleanupPlan,
 ): DataManagerStatePruneResult {
-  const statePath = join(plan.dataRoot, DATA_MANAGER_STATE_FILENAME);
-  if (!existsSync(statePath)) {
-    return {
-      statePath,
-      removedDatasets: 0,
-      remainingDatasets: 0,
-      updated: false,
-    };
-  }
-
-  let parsed: PersistedDataManagerState;
-  try {
-    parsed = JSON.parse(readFileSync(statePath, "utf-8")) as PersistedDataManagerState;
-  } catch {
-    return {
-      statePath,
-      removedDatasets: 0,
-      remainingDatasets: 0,
-      updated: false,
-    };
-  }
-  const currentDatasets = Array.isArray(parsed.datasets) ? parsed.datasets : [];
+  const store = new DatasetStateStore(plan.dataRoot);
   const normalizedTargets = plan.paths.map((path) => resolve(path));
-  const typeSet = new Set(plan.normalizedTypes);
-
-  let removedDatasets = 0;
-  const kept = currentDatasets.filter((entry) => {
-    if (!entry.type || !typeSet.has(entry.type)) return true;
+  const types = new Set(plan.normalizedTypes);
+  const removedDatasets = store.removeWhere((entry) => {
+    if (!types.has(entry.type)) return false;
     const hostPath = toHostDataPath(plan.dataRoot, entry.path);
-    if (!hostPath) return true;
-
-    const shouldRemove = normalizedTargets.some((target) => isWithinPath(target, hostPath));
-    if (shouldRemove) {
-      removedDatasets += 1;
-      return false;
-    }
-    return true;
+    return !!hostPath && normalizedTargets.some((target) => isWithinPath(target, hostPath));
   });
-
-  if (removedDatasets === 0) {
-    return {
-      statePath,
-      removedDatasets: 0,
-      remainingDatasets: currentDatasets.length,
-      updated: false,
-    };
-  }
-
-  writeFileSync(statePath, JSON.stringify({ ...parsed, datasets: kept }, null, 2), "utf-8");
   return {
-    statePath,
+    statePath: store.path,
     removedDatasets,
-    remainingDatasets: kept.length,
-    updated: true,
+    remainingDatasets: store.getAll().length,
+    updated: removedDatasets > 0,
   };
 }

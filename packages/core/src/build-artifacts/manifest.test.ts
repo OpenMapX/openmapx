@@ -8,7 +8,9 @@ import {
 } from "./manifest";
 
 const manifest = {
-  schemaVersion: 1,
+  schemaVersion: 2,
+  sourceFingerprints: [{ id: "pbf", sha256: "a".repeat(64), sizeBytes: 4 }],
+  artifactFingerprint: artifactFingerprint([]),
   service: "osrm",
   builtAt: "2026-10-23T00:00:00.000Z",
   runtimeImages: { osrm: "image:1" },
@@ -49,11 +51,12 @@ describe("manifest shape and immutable content identity", () => {
       ),
     ).toThrow(/source credit/);
   });
-  it("preserves v1 provenance without inventing source hashes", () => {
-    const m = parseBundleManifest(
-      JSON.stringify({ ...manifest, sourcePbf: { name: "source.pbf", sizeBytes: 1 } }),
-    );
-    expect(m).not.toHaveProperty("sourceFingerprints");
+  it("rejects obsolete build records and bundles", () => {
+    const { dirs, directories, files, ...record } = manifest;
+    for (const patch of [{ schemaVersion: 1 }, { service: "motis" }, { sourceFingerprints: [] }]) {
+      expect(buildRecordSchema.safeParse({ ...record, ...patch }).success).toBe(false);
+      expect(() => parseBundleManifest(JSON.stringify({ ...manifest, ...patch }))).toThrow();
+    }
   });
   it.each([
     { extra: true },
@@ -73,7 +76,7 @@ describe("manifest shape and immutable content identity", () => {
         JSON.stringify({
           ...manifest,
           schemaVersion: 2,
-          sourceFingerprints: [],
+
           artifactFingerprint: artifactFingerprint([]),
         }),
       ).schemaVersion,

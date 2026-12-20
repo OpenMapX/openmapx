@@ -32,7 +32,7 @@ const fromRevisionId = `cfg1_${"x".repeat(43)}`;
 let owner: ExecutionRef;
 const rootDir = "/srv/openmapx";
 
-function fenceInput(overrides: Partial<ExecutionRef> = {}) {
+function fenceInput(overrides: Record<string, unknown> = {}) {
   return {
     maintenanceId: updateId,
     candidateId: updateId,

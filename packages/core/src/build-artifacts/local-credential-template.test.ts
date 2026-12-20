@@ -23,7 +23,7 @@ const operation = {
   outputPath: "services/motis/tools/transitous/api-keys.json",
   fileDigest: "b".repeat(64),
 };
-async function fixture(role: "host-cli" | "ops-agent" | "data-manager") {
+async function fixture(role: "host-cli" | "data-manager") {
   const root = mkdtempSync(join(tmpdir(), "omx-local-credential-owner-"));
   roots.push(root);
   mkdirSync(join(root, "data"), { mode: 0o755 });
@@ -31,7 +31,7 @@ async function fixture(role: "host-cli" | "ops-agent" | "data-manager") {
   return openControlInstallation({ infraDir: root, role, serviceIds: ["motis", "valhalla"] });
 }
 function input(
-  executor: "host-cli" | "ops-agent" | "data-manager",
+  executor: "host-cli" | "data-manager",
   principal: "host-cli" | "api" | "data-manager" = "host-cli",
   serviceIds = ["motis"],
 ) {
@@ -47,8 +47,7 @@ function input(
     execution: {
       executor,
       principal,
-      executionId:
-        executor === "ops-agent" ? `job1_${randomUUID().replaceAll("-", "")}` : randomUUID(),
+      executionId: randomUUID(),
       operationKey: createControlRootOperationKey({ notAfter: deadlineAt, nonce: randomBytes(16) }),
       deadlineAt,
       operationFingerprint,
@@ -59,16 +58,13 @@ function input(
 it("does not expose a credential template as an HTTP operation", () => {
   expect(opsOperationSchema.safeParse(operation).success).toBe(false);
 });
-it.each(["ops-agent", "data-manager"] as const)(
+it.each(["data-manager"] as const)(
   "refuses the %s executor and its opaque file MAC oracle",
   async (role) => {
     const installation = await fixture(role);
     try {
       await expect(
-        retainAdmittedControlExecution(
-          installation,
-          input(role, role === "ops-agent" ? "api" : "data-manager"),
-        ),
+        retainAdmittedControlExecution(installation, input(role, "data-manager")),
       ).rejects.toThrow(/local/);
       expect(() => localFeedCredentialTemplateDigest(installation, operation, "{}\n")).toThrow(
         /Local host/,

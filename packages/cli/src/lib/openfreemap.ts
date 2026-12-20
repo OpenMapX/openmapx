@@ -25,7 +25,8 @@ import {
 } from "./openfreemap-download";
 import { sha256File } from "./sha256-file";
 
-const receipt = z.object({
+const receipt = z.strictObject({
+  version: z.literal(1),
   active: planetRelease.optional(),
   other: z
     .object({
@@ -38,7 +39,7 @@ const receipt = z.object({
   removing: z.boolean().optional(),
   switching: z.boolean().optional(),
 });
-type Receipt = z.infer<typeof receipt>;
+type Receipt = Omit<z.infer<typeof receipt>, "version">;
 export type WorldAction =
   | "download"
   | "refresh"
@@ -71,7 +72,8 @@ export function worldState(dataDir: string): Receipt {
   const stat = regular(path);
   if (!stat) return {};
   if (stat.size > 16384) throw Error("Invalid OpenFreeMap receipt");
-  return receipt.parse(JSON.parse(readFileSync(path, "utf8")));
+  const { version: _version, ...state } = receipt.parse(JSON.parse(readFileSync(path, "utf8")));
+  return state;
 }
 
 export function worldFile(dataDir: string, release: PlanetRelease) {
@@ -115,8 +117,13 @@ export async function manageWorld(dataDir: string, action: WorldAction, opts: Op
       opts.guard?.();
     };
     function save(next: Receipt) {
-      const tmp = join(root, "state-" + randomUUID() + ".tmp");
-      writeFileSync(tmp, JSON.stringify(next), { flag: "wx", mode: 0o600 });
+      // A download can take hours. Refuse an incompatible receipt even if it appeared mid-operation.
+      worldState(dataDir);
+      const tmp = join(root, `state-${randomUUID()}.tmp`);
+      writeFileSync(tmp, JSON.stringify(receipt.parse({ ...next, version: 1 })), {
+        flag: "wx",
+        mode: 0o600,
+      });
       sync(tmp);
       renameSync(tmp, join(root, "state.json"));
       sync(root);
@@ -207,7 +214,7 @@ export async function manageWorld(dataDir: string, action: WorldAction, opts: Op
       save({ ...state, removing: true });
       rmSync(file(other.release), { force: true });
       save({ active });
-      return "Pruned " + action;
+      return `Pruned ${action}`;
     }
     let candidate = other?.release;
     if (action === "download" || automatic) {
@@ -276,11 +283,11 @@ export async function manageWorld(dataDir: string, action: WorldAction, opts: Op
       if (!automatic) {
         state.other = { release: candidate, kind: "staged" };
         save(state);
-        return "Verified and staged " + candidate.run;
+        return `Verified and staged ${candidate.run}`;
       }
     } else {
       if (!candidate || other?.kind !== (action === "activate" ? "staged" : "previous"))
-        throw Error("No suitable archive for " + action);
+        throw Error(`No suitable archive for ${action}`);
       await verify(candidate);
     }
     const next = candidate;
@@ -302,7 +309,7 @@ export async function manageWorld(dataDir: string, action: WorldAction, opts: Op
         ? { release: active, kind: action === "rollback" ? "held" : "previous" }
         : undefined,
     });
-    return "Installed " + candidate.run;
+    return `Installed ${candidate.run}`;
   } finally {
     db.close();
   }

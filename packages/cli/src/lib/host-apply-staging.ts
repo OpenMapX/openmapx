@@ -86,12 +86,7 @@ function stagedAttempt(directory: string, updateId: string): ReleaseAttemptRecor
   } catch {
     return null;
   }
-  return attempt.updateId === updateId &&
-    attempt.mode === "apply" &&
-    attempt.launchedBy === "host-cli" &&
-    attempt.leaseChild === null
-    ? attempt
-    : null;
+  return attempt.updateId === updateId && attempt.mode === "apply" ? attempt : null;
 }
 
 /** Every staging directory of `update apply`, with its attempt and that attempt's lease. */

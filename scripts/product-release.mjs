@@ -22,7 +22,7 @@ const fixedAssets = [
   "notes.md",
   "openmapx",
 ];
-const promotedFixedAssets = ["release-manifest.json", "notes.md", "openmapx"];
+const promotedFixedAssets = ["release-manifest.json", "INSTALL.md", "notes.md", "openmapx"];
 function main(ports) {
   assert(ports.ref === "refs/heads/main", "Named release orchestration must run on main");
 }
@@ -42,6 +42,43 @@ async function launcherFor(manifest, ports) {
   );
   return script;
 }
+function installation(manifest, rehearsal) {
+  const {
+    release,
+    product: { upgradeOrigins },
+  } = manifest;
+  const guide = "https://docs.openmapx.org/install";
+  const frozen = rehearsal
+    ? `
+## Frozen rehearsal
+
+For the same steps before publication, use the registry metadata digest instead of the public version. Set \`OPENMAPX_RELEASE=${rehearsal.digest}\` and \`OPENMAPX_RELEASE_MANIFEST_REPOSITORY=ghcr.io/${rehearsal.owner}/release-manifest\` in the instance's \`infra/docker/.env\`.
+`
+    : "";
+  const upgrade = upgradeOrigins.length
+    ? `
+## Upgrade from ${upgradeOrigins.join(", ")}
+
+Follow the [upgrade guide](${guide}/upgrading) and verify your recovery backup. Keep the running Data Manager pin until the update replaces it. In the existing instance's \`infra/docker/.env\`, set \`OPENMAPX_RELEASE=${release}\`. Run \`openmapx update check\` in the instance directory. Verify the release ID and canonical manifest digest, then substitute both values returned by that check in the following command.
+
+\`\`\`sh
+openmapx update apply --release-id CHECKED_ID --digest MANIFEST_SHA256
+\`\`\`
+
+The registry digest cannot be used for this command. Image rollback cannot reverse database migrations.
+`
+    : "";
+  return `# Install OpenMapX ${release}
+
+Follow the [installation guide](${guide}/getting-started) for the private directory, domain, TLS or reverse proxy, secrets, startup and first administrator. Use the named release instructions.
+
+Download the openmapx launcher asset and SHA256SUMS from the same release. Verify the launcher with \`sha256sum --check --ignore-missing SHA256SUMS\`. Only after seeing \`openmapx: OK\`, run \`sudo install -m 0755 openmapx /usr/local/bin/openmapx\`.
+
+Create the instance directory with \`sudo install -d -o <account> -g <group> <instance directory>\`. Its owner needs access to the Docker socket. Run \`openmapx init <instance directory>\` as that account, or use \`sudo openmapx init <instance directory>\` to run as the owner.
+
+In the instance's \`infra/docker/.env\`, fill in POSTGRES_PASSWORD and BETTER_AUTH_SECRET and set \`OPENMAPX_RELEASE=${release}\` for the published version. Run \`openmapx compose release\` in the instance directory, check \`openmapx compose release --status\` and continue with the guide.
+${upgrade}${frozen}`;
+}
 function assetsFor(candidate, digest, notes, launcher) {
   const envelope = {
     candidate,
@@ -49,17 +86,21 @@ function assetsFor(candidate, digest, notes, launcher) {
     candidateManifestDigest: digest,
   };
   const assets = {
+    "INSTALL.md": installation(candidate.manifest, {
+      digest,
+      owner: candidate.repository.toLowerCase().split("/")[0],
+    }),
     "candidate.json": `${canonicalCandidate(envelope)}\n`,
     "release-manifest.json": `${canonicalCandidate(candidate.manifest)}\n`,
     "notes.md": notes,
     openmapx: launcher,
-    "INSTALL.md": `# Candidate ${candidate.version}\n\nNot published until the owner approves the protected publishing job.\n\nFor a clean installation, download this release's openmapx launcher asset, check it against SHA256SUMS, install it with sudo install -m 0755 openmapx /usr/local/bin/openmapx, create the instance directory for the account that runs the stack (sudo install -d -o <account> -g <group> <instance directory>; a service account cannot create a directory under /srv itself), and run openmapx init <instance directory> as that account, which needs access to the Docker socket, or with sudo openmapx init <instance directory> (the launcher runs it as the directory's owner). In the instance's infra/docker/.env fill in POSTGRES_PASSWORD and BETTER_AUTH_SECRET and set OPENMAPX_RELEASE=${digest} and OPENMAPX_RELEASE_MANIFEST_REPOSITORY=ghcr.io/${candidate.repository.toLowerCase().split("/")[0]}/release-manifest, then run openmapx compose release in the instance directory. For an existing installation, install this release's openmapx launcher asset after checking it against SHA256SUMS, then run openmapx update check and follow the host update apply instructions in the upgrading guide. Keep the running Data Manager pin until the update replaces it. Both resolve the exact staged candidate; no preview fallback is permitted.\n\nRehearse clean installation${candidate.manifest.product.upgradeOrigins.length > 0 ? ` and ${candidate.manifest.product.upgradeOrigins.join(", ")} upgrade` : ""}, selected service health and critical flows. openmapx control rollback refuses to return to a release older than the database's newest migration; restore a backup for that. Record actual recovery limits and evidence in readiness.json; no backups are created automatically by these instructions.\n`,
   };
   assets.SHA256SUMS = fixedAssets.map((name) => `${sha256(assets[name])}  ${name}\n`).join("");
   return assets;
 }
 function promotedAssetsFor(manifest, notes, launcher) {
   const assets = {
+    "INSTALL.md": installation(manifest),
     "release-manifest.json": `${canonicalCandidate(manifest)}\n`,
     "notes.md": notes,
     openmapx: launcher,
@@ -359,7 +400,7 @@ export async function promoteProductRelease({ from, version }, ports) {
   const targetVersion = typeof version === "string" ? version.replace(/^v/, "") : "";
   assert(
     stableVersionPattern.test(targetVersion),
-    `Promotion target ${String(version)} must be a stable semver version`,
+    `Promotion target ${String(version)} must be a stable calendar version`,
   );
   assert(
     fromVersion.split("-")[0] === targetVersion,

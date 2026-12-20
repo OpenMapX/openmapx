@@ -133,15 +133,23 @@ describe("planDataCleanup", () => {
     }
     writeFileSync(join(root, "unrelated"), "keep");
     const state = join(root, ".data-manager-state.json");
-    const other = { type: "other", path: "/data/unrelated" };
+    const meta = { id: "planet", downloadedAt: "2026-01-01", sizeBytes: 1 };
+    const other = { ...meta, type: "gtfs", path: "/data/unrelated" };
     writeFileSync(
       state,
       JSON.stringify({
-        datasets: [{ type: "osm-pbf", path: "/data/osm/planet.osm.pbf" }, other],
+        version: 1,
+        datasets: [{ ...meta, type: "osm-pbf", path: "/data/osm/planet.osm.pbf" }, other],
       }),
     );
 
     const plan = await planDataCleanup("all", tmp);
+    const original = readFileSync(state, "utf8");
+    const unknown = JSON.stringify({ ...JSON.parse(original), version: 2 });
+    writeFileSync(state, unknown);
+    expect(() => pruneDataManagerStateForCleanup(plan)).toThrow(/Corrupt dataset inventory/);
+    expect(readFileSync(state, "utf8")).toBe(unknown);
+    writeFileSync(state, original);
     pruneDataManagerStateForCleanup(plan);
     applyDataCleanup(plan.paths);
 
@@ -240,6 +248,7 @@ describe("pruneDataManagerStateForCleanup", () => {
       join(dataRoot, ".data-manager-state.json"),
       JSON.stringify(
         {
+          version: 1,
           datasets: [
             {
               type: "osm-pbf",

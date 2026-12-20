@@ -1,6 +1,3 @@
-/** Pure closed maintenance graph construction. Plans are data; only the actual
- * production admission/store may turn one into original owner authority. */
-import { createHash } from "node:crypto";
 import { z } from "zod";
 import { COMPONENT_ID_PATTERN } from "../component-id";
 import {
@@ -13,11 +10,7 @@ import { dataConfigurationFencePrepareSchema } from "../services/data-manager/co
 import { generationHardlinksPlanSchema } from "../services/data-manager/contracts/executions";
 import { strictlyAscending } from "../utils/strictlyAscending";
 import { configurationReleaseSnapshotSchema } from "./configuration-release-snapshot";
-import {
-  type ControlChildReservation,
-  controlChildOperationKey,
-  controlChildReservationSchema,
-} from "./lease-store";
+import { controlChildReservationSchema } from "./lease-store";
 
 const ids = z
   .array(z.string().regex(COMPONENT_ID_PATTERN))
@@ -57,34 +50,3 @@ export const fixedConfigurationMaintenancePlanSchema = z.strictObject({
 export type FixedConfigurationMaintenancePlan = z.infer<
   typeof fixedConfigurationMaintenancePlanSchema
 >;
-/** The fixed execution address of the child `phase`/`ordinal` under the operation key `root`. */
-export function fixedChildAddress(
-  root: string,
-  phase: string,
-  ordinal: number,
-  executor: "ops-agent" | "data-manager" | "host-cli",
-) {
-  const bytes = createHash("sha256")
-    .update(`openmapx-fixed-configuration-maintenance-v1\0${root}\0${phase}\0${ordinal}`)
-    .digest();
-  const executionId =
-    executor === "ops-agent"
-      ? `job1_${bytes.toString("base64url").slice(0, 32)}`
-      : (() => {
-          const value = Buffer.from(bytes.subarray(0, 16));
-          value[6] = (value.readUInt8(6) & 15) | 64;
-          value[8] = (value.readUInt8(8) & 63) | 128;
-          const h = value.toString("hex");
-          return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
-        })();
-  return {
-    executor,
-    principal: executor === "host-cli" ? ("host-cli" as const) : ("api" as const),
-    executionId,
-    operationKey: controlChildOperationKey(
-      root,
-      phase as ControlChildReservation["phase"],
-      ordinal,
-    ),
-  };
-}

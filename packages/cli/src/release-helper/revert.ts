@@ -413,7 +413,7 @@ export async function continueRevert(
       await coreServices.withBackupStoreLock(infraDir, () =>
         restoreBackup(infraDir, {
           backupId,
-          ...(update.maintenanceId === null ? { hostRevertUpdateId: update.updateId } : {}),
+          hostRevertUpdateId: update.updateId,
           ...(fromStep > 1 ? { resumingRevert: true } : {}),
           serviceIds: [POSTGIS],
           stopRunning: true,

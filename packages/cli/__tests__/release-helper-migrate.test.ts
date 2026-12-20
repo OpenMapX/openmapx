@@ -18,7 +18,6 @@ import {
   candidateOf,
   commitGeneration,
   emptyInstance,
-  imageIdOf,
   releaseWith,
 } from "./helpers/release-helper-instance";
 
@@ -59,14 +58,11 @@ beforeEach(async () => {
   update = {
     version: 1,
     updateId: U,
-    apiJobId: null,
-    maintenanceId: null,
     from: {
       releaseId: "v1.0.0",
       manifestDigest: `sha256:${"1".repeat(64)}`,
       ociDigest: null,
       revisionId: G0,
-      agentImageId: imageIdOf("agent-n"),
     },
     to: candidateOf(release),
     backupId: null,
@@ -85,9 +81,8 @@ const attempt: ReleaseAttemptRecord = {
   attemptId: A,
   mode: "apply",
   leaseId: "0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e",
-  leaseChild: A,
   deadlineAt: new Date(1_800_000_000_000 + 86_400_000).toISOString(),
-  launchedBy: "ops-agent",
+  launchedBy: "host-cli",
   launcherContainerId: null,
 };
 
@@ -114,7 +109,6 @@ async function migrate(input: {
         throw Error("The release helper's forward deadline passed");
     },
     restoring: input.restoring ?? (() => {}),
-    settle: async () => {},
   };
   const hangs = input.forwardDeadlinePassesAfterMs !== undefined || input.hangsForMs !== undefined;
   docker.database = input.before;

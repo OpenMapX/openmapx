@@ -10,7 +10,6 @@ import {
   preparedArtifactPath,
   preparedBuildEvidenceSchema,
   sameDataFile,
-  verifyPreparedMotisManifest,
   withDataDirectory,
 } from "@openmapx/core/build-artifacts";
 import type { DataInventory } from "@openmapx/core/data-manager-contracts";
@@ -21,7 +20,7 @@ const targets = {
   valhalla: ["valhalla", null],
   osrm: ["osrm-graph", "osrm"],
   otp: ["otp-graph", "otp"],
-  motis: ["motis/live", "motis"],
+  motis: ["motis/live", null],
   motisFeedProxy: ["motis-feed-proxy", null],
   tiles: ["tile-mbtiles", "tileserver"],
   pelias: ["pelias", "pelias"],
@@ -59,7 +58,7 @@ export function inspectPreparedInventory(dataRoot: string, osm: DataInventory["o
       return row;
     }
     try {
-      const physical = preparedArtifactPath(dataRoot, path);
+      const physical = preparedArtifactPath(path);
       withDataDirectory(dataRoot, physical, (dir) => dir.check());
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
@@ -77,8 +76,7 @@ export function inspectPreparedInventory(dataRoot: string, osm: DataInventory["o
       if (
         (record.region?.length ?? 0) > 2048 ||
         Object.values(record.runtimeImages).some((image) => image.length > 2048) ||
-        (record.schemaVersion === 2 &&
-          record.sourceFingerprints.some((source) => source.id.length > 2048))
+        record.sourceFingerprints.some((source) => source.id.length > 2048)
       ) {
         row.readiness = "unknown";
         row.reason = "Build metadata exceeds the supported status field limits.";
@@ -87,17 +85,10 @@ export function inspectPreparedInventory(dataRoot: string, osm: DataInventory["o
       row.region = record.region ?? null;
       row.runtimeImages = record.runtimeImages;
       row.builtAt = record.builtAt;
-      if (record.schemaVersion === 1) {
-        row.readiness = "unknown";
-        row.reason =
-          "Legacy build record has no source fingerprints; rebuild or import verified data.";
-        return row;
-      }
       row.sourceFingerprints = record.sourceFingerprints.map(({ id, sha256 }) => ({ id, sha256 }));
       if (
-        record.schemaVersion === 2 &&
         new Set(record.sourceFingerprints.map((source) => source.id)).size !==
-          record.sourceFingerprints.length
+        record.sourceFingerprints.length
       )
         throw Error("Duplicate source fingerprint identity");
       const evidence = preparedBuildEvidenceSchema.parse(
@@ -110,23 +101,6 @@ export function inspectPreparedInventory(dataRoot: string, osm: DataInventory["o
         record.artifactFingerprint !== artifactFingerprint(evidence.files)
       )
         throw Error("Build evidence mismatch");
-      if (service === "motis") {
-        const valid = withDataDirectory(
-          dataRoot,
-          preparedArtifactPath(dataRoot, "motis/live"),
-          (dir) =>
-            verifyPreparedMotisManifest(
-              JSON.parse(
-                dir.read("motis-candidate-manifest.json", 1024 * 1024, false).toString("utf8"),
-              ),
-              evidence.files,
-            ),
-        );
-        if (!valid) {
-          row.reason = "MOTIS candidate manifest does not match recorded artifacts.";
-          return row;
-        }
-      }
       const missing = incompletePreparedLayout(service, evidence.files);
       if (missing) {
         row.reason = missing;
@@ -149,7 +123,7 @@ export function inspectPreparedInventory(dataRoot: string, osm: DataInventory["o
       )
         throw Error("Unexpected prepared evidence layout");
       for (const file of evidence.files) {
-        const now = inspectDataFile(dataRoot, preparedArtifactPath(dataRoot, file.path));
+        const now = inspectDataFile(dataRoot, preparedArtifactPath(file.path));
         if (
           !sameDataFile(now, {
             device: file.device,
@@ -186,7 +160,7 @@ export function inspectPreparedInventory(dataRoot: string, osm: DataInventory["o
       row.sizeBytes = evidence.files.reduce((sum, file) => sum + file.sizeBytes, 0);
       if (!Number.isSafeInteger(row.sizeBytes))
         throw Error("Prepared size exceeds supported inventory");
-      if (!record.sourceFingerprints.length || !Object.keys(record.runtimeImages).length) {
+      if (!Object.keys(record.runtimeImages).length) {
         row.readiness = "unknown";
         row.reason = "Source fingerprints and runtime image bindings are required.";
         return row;

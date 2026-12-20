@@ -5,7 +5,6 @@ export type SettleDataConfigurationFence200OwnerPrepareExecutor =
   (typeof SettleDataConfigurationFence200OwnerPrepareExecutor)[keyof typeof SettleDataConfigurationFence200OwnerPrepareExecutor];
 
 export const SettleDataConfigurationFence200OwnerPrepareExecutor = {
-  "ops-agent": "ops-agent",
   "data-manager": "data-manager",
   "host-cli": "host-cli",
 } as const;

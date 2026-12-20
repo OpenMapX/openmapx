@@ -50,9 +50,9 @@ const leaseOf = (target: string) => storeLeases().find((lease) => lease.targets.
 /** Another execution's lease on `targets`; the returned function settles and releases it. */
 async function holdTargets(targets: string[], kind = "service.restart") {
   const owner = {
-    executor: "ops-agent" as const,
+    executor: "data-manager" as const,
     principal: "api" as const,
-    executionId: `job1_${randomUUID().replaceAll("-", "")}`,
+    executionId: randomUUID(),
     operationKey: `opk1_${randomUUID().replaceAll("-", "")}`,
     operationFingerprint: "a".repeat(64),
     fingerprint: "b".repeat(64),
@@ -127,9 +127,9 @@ describe("host effects under a lease", () => {
 
   it("refuses a held target before the effect and names the holder", async () => {
     const holder = {
-      executor: "ops-agent" as const,
+      executor: "data-manager" as const,
       principal: "api" as const,
-      executionId: `job1_${randomUUID().replaceAll("-", "")}`,
+      executionId: randomUUID(),
       operationKey: `opk1_${randomUUID().replaceAll("-", "")}`,
       operationFingerprint: "a".repeat(64),
       fingerprint: "b".repeat(64),

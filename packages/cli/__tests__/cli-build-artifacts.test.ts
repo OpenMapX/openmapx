@@ -15,14 +15,17 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { capturePreparedBuildEvidence, osmBuildSource } from "@openmapx/core/build-artifacts";
+import {
+  artifactFingerprint,
+  capturePreparedBuildEvidence,
+  osmBuildSource,
+} from "@openmapx/core/build-artifacts";
 import { services } from "@openmapx/core/server";
 import { applyHardlinkPlan } from "@openmapx/hardlinks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { releaseProvenance } from "../../core/src/services/__fixtures__/release-provenance";
 import {
   BUNDLE_MANIFEST_PATH,
-  type BuildRecord,
   buildProvenance,
   exportBuildBundle,
   importBuildBundle,
@@ -39,11 +42,6 @@ vi.mock("node:fs", async (original) => {
 const DIGEST_A = `sha256:${"a".repeat(64)}`;
 const DIGEST_B = `sha256:${"b".repeat(64)}`;
 const OSRM_IMAGE = `ghcr.io/project-osrm/osrm-backend:latest@${DIGEST_A}`;
-const MOTIS_IMAGE = `ghcr.io/motis-project/motis:latest@${DIGEST_A}`;
-
-function motisRecord(): BuildRecord {
-  return { ...osrmRecord(), service: "motis", runtimeImages: { motis: MOTIS_IMAGE } };
-}
 const BUNDLE_MANIFEST_DIR = BUNDLE_MANIFEST_PATH.split("/")[0] ?? "";
 
 let tmp: string;
@@ -84,9 +82,8 @@ function dataDir(root: string): string {
   return join(root, "infra", "docker", "data");
 }
 
-function osrmRecord(): BuildRecord {
+function osrmRecord() {
   return {
-    schemaVersion: 1,
     service: "osrm",
     region: "europe/germany",
     sourcePbf: { name: "europe-germany.osm.pbf", sizeBytes: 3 },
@@ -606,6 +603,15 @@ describe("build bundles", () => {
       join(crafted, BUNDLE_MANIFEST_PATH),
       JSON.stringify({
         ...osrmRecord(),
+        schemaVersion: 2,
+        sourceFingerprints: [{ id: "pbf", sha256: "a".repeat(64), sizeBytes: 4 }],
+        artifactFingerprint: artifactFingerprint([
+          {
+            path: "osrm-graph/region.osrm",
+            sizeBytes: 1,
+            sha256: "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881",
+          },
+        ]),
         dirs: ["osrm-graph"],
         directories: ["osrm-graph"],
         files: [
@@ -655,22 +661,6 @@ describe("build bundles", () => {
     }
   });
 
-  it("refuses to export MOTIS import output that the build record names no MOTIS image for", async () => {
-    const data = dataDir(buildHost);
-    mkdirSync(join(data, "motis", "live", "data"), { recursive: true });
-    mkdirSync(join(data, "motis-feed-proxy"), { recursive: true });
-    writeBuildRecord({ ...osrmRecord(), service: "motis", runtimeImages: {} }, buildHost);
-
-    await expect(
-      exportBuildBundle({
-        runningServices: noneRunning,
-        serviceId: "motis",
-        bundle: join(tmp, "m.tar"),
-        rootDir: buildHost,
-      }),
-    ).rejects.toThrow(/names no MOTIS image/);
-  });
-
   it("explains that transit sync output has no MOTIS build record to export", async () => {
     mkdirSync(join(dataDir(buildHost), "motis", "live", "data"), { recursive: true });
     await expect(
@@ -680,7 +670,7 @@ describe("build bundles", () => {
         bundle: join(tmp, "m.tar"),
         rootDir: buildHost,
       }),
-    ).rejects.toThrow(/Transit sync does not record its MOTIS builds yet/);
+    ).rejects.toThrow(/no exportable build artifact/);
   });
 
   it("requires a build record before exporting", async () => {
@@ -735,6 +725,30 @@ describe("build bundles", () => {
       bundle: join(tmp, "retried.tar"),
       rootDir: buildHost,
     });
+  }, 60000);
+
+  it("rolls back a local v2 graph without the optional transfer metadata", async () => {
+    await seedOsrmBuild(buildHost);
+    const options = { rootDir: serveHost, runningServices: noneRunning };
+    await importBuildBundle({ ...options, bundle: await osrmBundle("first", "GRAPH 1") });
+    // A build from a PBF without a timestamp or bounds still has content evidence.
+    const local = await capturePreparedBuildEvidence({
+      dataRoot: dataDir(serveHost),
+      record: {
+        ...osrmRecord(),
+        schemaVersion: 2,
+        sourceFingerprints: [{ id: "pbf", sha256: "a".repeat(64), sizeBytes: 3 }],
+        artifactFingerprint: "0".repeat(64),
+      },
+    });
+    writeBuildRecord(local, serveHost);
+    await expect(
+      exportBuildBundle({ ...options, serviceId: "osrm", bundle: join(tmp, "local.tar") }),
+    ).rejects.toThrow(/Missing OSRM transfer metadata/);
+    await importBuildBundle({ ...options, bundle: await osrmBundle("second", "GRAPH 2") });
+    const restored = await rollbackBuild({ ...options, serviceId: "osrm" });
+    expect(restored).toMatchObject(local);
+    expect(served(serveHost)).toBe("GRAPH 1");
   }, 60000);
 
   it("keeps one previous generation and rolls back to it and forward again", async () => {
@@ -861,52 +875,6 @@ describe("build bundles", () => {
         rootDir: buildHost,
       }),
     ).rejects.toThrow(/Refusing symlink in build artifact: osrm-graph\/link/);
-  });
-
-  it("requires rebuilding legacy MOTIS output before exporting generated credentials", async () => {
-    const data = dataDir(buildHost);
-    mkdirSync(join(data, "motis/slots/A/data"), { recursive: true });
-    symlinkSync("slots/A", join(data, "motis/live"));
-    mkdirSync(join(data, "motis-feed-proxy/conf"), { recursive: true });
-    writeFileSync(join(data, "motis-feed-proxy/conf/default.conf"), "secret-api-key");
-    writeBuildRecord(motisRecord(), buildHost);
-    await expect(
-      exportBuildBundle({
-        runningServices: noneRunning,
-        serviceId: "motis",
-        bundle: join(tmp, "motis.tar"),
-        rootDir: buildHost,
-      }),
-    ).rejects.toThrow(/retained portable source metadata/);
-  });
-
-  it("keeps the active MOTIS slot unchanged until target credential materialization exists", async () => {
-    const source = dataDir(buildHost);
-    mkdirSync(join(source, "motis/live/data"), { recursive: true });
-    mkdirSync(join(source, "motis-feed-proxy"), { recursive: true });
-    writeFileSync(join(source, "motis/live/data/tt.bin"), "NEW");
-    writeFileSync(
-      join(source, "motis/live/portable-sources.json"),
-      JSON.stringify({ version: 1, sourceFingerprints: [], credentialRequirements: [] }),
-    );
-    writeBuildRecord(motisRecord(), buildHost);
-    const bundle = join(tmp, "motis.tar");
-    await exportBuildBundle({
-      runningServices: noneRunning,
-      serviceId: "motis",
-      bundle,
-      rootDir: buildHost,
-    });
-    const target = dataDir(serveHost);
-    const slotA = join(target, "motis/slots/A");
-    mkdirSync(join(slotA, "data"), { recursive: true });
-    writeFileSync(join(slotA, "data/tt.bin"), "OLD");
-    symlinkSync(slotA, join(target, "motis/live"));
-    await expect(
-      importBuildBundle({ bundle, rootDir: serveHost, runningServices: noneRunning }),
-    ).rejects.toThrow(/generated destination configuration/);
-    expect(lstatSync(join(target, "motis/live")).isSymbolicLink()).toBe(true);
-    expect(readFileSync(join(slotA, "data/tt.bin"), "utf8")).toBe("OLD");
   });
 });
 

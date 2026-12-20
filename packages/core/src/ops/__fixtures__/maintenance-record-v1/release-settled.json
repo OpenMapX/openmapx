@@ -2,9 +2,9 @@
   "version": 1,
   "maintenanceId": "3f1c2a4e-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
   "prepare": {
-    "executor": "ops-agent",
-    "principal": "api",
-    "executionId": "job1_releasePrepare00000001",
+    "executor": "host-cli",
+    "principal": "host-cli",
+    "executionId": "d37a253c-fd26-5ae1-97c1-2afbbea3628f",
     "operationKey": "opk1_releasePrepare00000001",
     "operationFingerprint": "1111111111111111111111111111111111111111111111111111111111111111",
     "fingerprint": "2222222222222222222222222222222222222222222222222222222222222222",
@@ -23,7 +23,7 @@
     "coordinatorMode": "require-running",
     "followUp": "platform-apply"
   },
-  "serviceIds": ["api", "data-manager", "ops-agent", "postgis", "web"],
+  "serviceIds": ["api", "data-manager", "postgis", "web"],
   "steps": [
     {
       "phase": "release-handoff",
@@ -37,7 +37,7 @@
         "planDigest": "5555555555555555555555555555555555555555555555555555555555555555"
       },
       "operationKey": "opk1_releaseHandoff00000001",
-      "serviceIds": ["api", "data-manager", "ops-agent", "postgis", "web"],
+      "serviceIds": ["api", "data-manager", "postgis", "web"],
       "prerequisites": [],
       "state": "terminal",
       "outcome": "committed"
@@ -47,9 +47,9 @@
     "maintenanceId": "3f1c2a4e-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
     "candidateId": "8c9d0e1f-2a3b-4c4d-8e5f-6a7b8c9d0e1f",
     "ownerPrepare": {
-      "executor": "ops-agent",
-      "principal": "api",
-      "executionId": "job1_releasePrepare00000001",
+      "executor": "host-cli",
+      "principal": "host-cli",
+      "executionId": "d37a253c-fd26-5ae1-97c1-2afbbea3628f",
       "operationKey": "opk1_releasePrepare00000001",
       "operationFingerprint": "1111111111111111111111111111111111111111111111111111111111111111",
       "fingerprint": "2222222222222222222222222222222222222222222222222222222222222222",

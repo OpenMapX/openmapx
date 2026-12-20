@@ -100,6 +100,21 @@ fail() {
   exit 1
 }
 
+# Shared with update-smoke.sh. Capture other projects' publishers before teardown.
+service_start_failed() {
+  echo "--- host listeners on TCP ports 80 and 443 ---" >&2
+  if command -v ss >/dev/null 2>&1; then
+    sudo -n ss -ltnp '( sport = :80 or sport = :443 )' >&2 2>/dev/null ||
+      ss -ltnp '( sport = :80 or sport = :443 )' >&2 || true
+  fi
+  echo "--- Docker port publishers ---" >&2
+  if command -v docker >/dev/null 2>&1; then
+    docker ps --format '{{.Names}}  {{.Ports}}' 2>/dev/null |
+      grep -E ':(80|443)->' >&2 || true
+  fi
+  fail "$1"
+}
+
 project_containers() {
   docker ps --all --quiet --filter "label=com.docker.compose.project=$project"
 }
@@ -866,7 +881,7 @@ assert_installed_code_loading() {
 start_infrastructure() {
   step "Start the infrastructure services"
   logged start openmapx services start postgis redis traefik api data-manager ||
-    fail "services start failed"
+    service_start_failed "services start failed"
   logged status openmapx services status || fail "services status failed"
   assert_data_manager_status
 }
@@ -879,7 +894,7 @@ case_install() {
   start_infrastructure
   assert_check_clean
   step "Bring up the full stack"
-  logged up openmapx compose up || fail "compose up failed"
+  logged up openmapx compose up || service_start_failed "compose up failed"
   assert_stack_healthy
   assert_unprivileged_stack
   assert_installed_code_loading

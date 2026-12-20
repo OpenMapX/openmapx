@@ -391,23 +391,6 @@ export function inspectBackupInventory(
   };
 }
 
-export async function inspectBackupAuthority(
-  rootDir: string,
-  kind: "backup.export.open",
-  backupId: string,
-): Promise<boolean> {
-  try {
-    assertBackupId(backupId);
-    if (!strictDirectory(backupRoot(rootDir))) return false;
-    if (!listBackupStore(rootDir).names.includes(backupId)) return false;
-    // An export reads the backup, so its manifest must parse.
-    parseManifest(rootDir, backupId);
-    return kind === "backup.export.open";
-  } catch {
-    return false;
-  }
-}
-
 function readInstanceIdOrNull(infraDir: string): string | null {
   try {
     return coreServices.readInstanceId(infraDir);

@@ -42,7 +42,6 @@ const attempt: ReleaseAttemptRecord = {
   attemptId: "8a2b4c6d-1e3f-4a5b-8c7d-9e0f1a2b3c4d",
   mode: "apply",
   leaseId: `lease1_${"a".repeat(32)}`,
-  leaseChild: null,
   deadlineAt: new Date(T0 + 24 * 3_600_000).toISOString(),
   launchedBy: "host-cli",
   launcherContainerId: "c".repeat(64),
@@ -50,7 +49,6 @@ const attempt: ReleaseAttemptRecord = {
 const lease: AttemptLease = {
   forward() {},
   restoring() {},
-  async settle() {},
 };
 
 let rootDir: string;
@@ -144,7 +142,6 @@ function refusingLease(refuseFrom: number): AttemptLease {
       if (checks >= refuseFrom) throw Error("The release helper may not begin forward work");
     },
     restoring() {},
-    async settle() {},
   };
 }
 
