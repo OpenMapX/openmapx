@@ -10,6 +10,7 @@ import { CommunityRepositoryStore } from "../src/lib/community-repositories";
 import { executeExtensionChange } from "../src/lib/extension-execution";
 import {
   extensionStores,
+  planExtensionInstall,
   reconcileStableExtension,
   reviewHostExtension,
   sendHostExtension,
@@ -37,7 +38,7 @@ const confirmation = "a".repeat(64);
 const install = { id, action: "install", confirmation } as const;
 const update = { id, action: "update", confirmation } as const;
 const recover = () => executeExtensionChange({ id, action: "recover" });
-let observed = svc;
+let observed = [svc];
 let f: Fixture, infra: string, secret: string, installed: string | null, running: boolean;
 // These process-edge faults end the writer. Stand in for the operator's
 // explicit lease resolution so the next call can enter with a fresh owner.
@@ -78,7 +79,8 @@ vi.mock("../src/commands/backup-restore-instance", async (original) => ({
   ...(await original<typeof import("../src/commands/backup-restore-instance")>()),
   restoreExtensionRoleHelper: () => ({ run: effects.role }),
 }));
-vi.mock("../src/lib/extension-host", () => ({
+vi.mock("../src/lib/extension-host", async (original) => ({
+  ...(await original<typeof import("../src/lib/extension-host")>()),
   reconcileStableExtension: vi.fn(),
   reviewHostExtension: vi.fn(),
   extensionStores: vi.fn(),
@@ -140,7 +142,9 @@ vi.mock("../src/lib/host-converge", () => ({
 vi.mock("../src/release-helper/plan", () => ({ stackContainers: async () => inventory() }));
 vi.mock("../src/release-helper/render", () => ({
   inspectListedContainers: async () =>
-    running ? [JSON.stringify({ service: observed, state: "running", health: "healthy" })] : [],
+    running
+      ? observed.map((service) => JSON.stringify({ service, state: "running", health: "healthy" }))
+      : [],
   helperDocker: async (args: string[]) => {
     if (args[1] === "ls") return effects.listed();
     if (args[1] === "rm") running = false;
@@ -149,15 +153,13 @@ vi.mock("../src/release-helper/render", () => ({
 }));
 function inventory() {
   return running
-    ? [
-        {
-          serviceId: observed,
-          imageId: "image",
-          state: "running",
-          containerId: "c".repeat(64),
-          revisionId: services.currentConfigurationGeneration(infra),
-        },
-      ]
+    ? observed.map((serviceId, index) => ({
+        serviceId,
+        imageId: "image",
+        state: "running",
+        containerId: (index ? "d" : "c").repeat(64),
+        revisionId: services.currentConfigurationGeneration(infra),
+      }))
     : [];
 }
 
@@ -173,7 +175,7 @@ async function offer(version: string, role = false, dependent?: "selection" | "c
         repo: "https://github.com/example/other",
       }
     : provider;
-  observed = svc;
+  observed = [svc];
   const src = join(f.root, "git");
   const manifest = {
     id: svc,
@@ -246,6 +248,8 @@ async function offer(version: string, role = false, dependent?: "selection" | "c
       ({
         preview: {
           confirmation,
+          settings: [],
+          problems: [],
           databaseRoles: role ? [{ name: "demo_writer", createSchemas: ["demo"] }] : [],
           providedCapabilities: [],
         },
@@ -340,6 +344,152 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
+it("keeps the original confirmation when opt-in services stay off", async () => {
+  const review = await reviewHostExtension({ id });
+  const component = review.resolved.manifest.services?.[0];
+  if (!component) throw Error("Missing service");
+  component.optional = true;
+  expect(planExtensionInstall(review, [], []).preview.confirmation).toBe(confirmation);
+  await executeExtensionChange(install);
+  expect(running).toBe(false);
+});
+
+it("blocks confirmation for uncovered required settings only when the optional service will start", async () => {
+  const review = await reviewHostExtension({ id });
+  const component = review.resolved.manifest.services?.[0];
+  const service = review.inspected.get(svc);
+  if (!component || !service) throw Error("Missing service");
+  component.optional = true;
+  component.default = "on";
+  service.manifest.configSchema = { ...service.manifest.configSchema, required: ["TOKEN", "ZONE"] };
+  review.resolved.manifest.config = review.resolved.manifest.config?.filter(
+    (entry) => entry.key !== "token",
+  );
+  const blocked = planExtensionInstall(review, [], []).preview;
+  expect(blocked.confirmation).toBeNull();
+  expect(blocked.problems).toEqual([
+    expect.stringContaining(`"${svc}" requires "TOKEN"`),
+    expect.stringContaining(`"${svc}" requires "ZONE"`),
+  ]);
+  const skipped = planExtensionInstall(review, [], [], [svc]).preview;
+  expect(skipped.problems).toEqual([]);
+  expect(skipped.confirmation).toMatch(/^[a-f0-9]{64}$/);
+});
+
+it("reviews dependencies and required inputs for optional services that will start", async () => {
+  const review = await reviewHostExtension({ id });
+  const component = review.resolved.manifest.services?.[0];
+  const service = review.inspected.get(svc);
+  if (!component || !service) throw Error("Missing service");
+  expect(() => planExtensionInstall(review, [], [], [svc])).toThrow(/--skip-service/);
+  component.optional = true;
+  expect(planExtensionInstall(review, [], []).preview).toMatchObject({
+    optionalServicesToStart: [],
+  });
+  component.default = "on";
+  service.manifest.configSchema = { ...service.manifest.configSchema, required: ["TOKEN"] };
+  const enabled = planExtensionInstall(review, [], []);
+  expect(enabled.preview.settings).toContainEqual(
+    expect.objectContaining({ key: "token", required: true }),
+  );
+  expect(planExtensionInstall(review, [], [], [svc]).preview.settings).toContainEqual(
+    expect.objectContaining({ key: "token", required: false }),
+  );
+  const dependent = {
+    manifest: { ...service.manifest, id: "other", selectionDependencies: [svc] },
+    directory: "",
+    enabled: true,
+    isBuiltIn: false,
+  };
+  expect(() => planExtensionInstall(review, [dependent], ["other"], [svc])).toThrow(/required/);
+  await expect(
+    executeExtensionChange({ ...install, confirmation: enabled.preview.confirmation ?? "" }),
+  ).rejects.toThrow(/required extension setting/);
+});
+
+it("binds skipped services to confirmation and preserves optional selections across updates", async () => {
+  const optional = async (version: string, on = true) => {
+    await offer(version);
+    const review = await reviewHostExtension({ id });
+    const component = review.resolved.manifest.services?.[0];
+    if (!component) throw Error("Missing service");
+    component.optional = true;
+    if (on) component.default = "on";
+    return review;
+  };
+  const review = await optional("1.1.0");
+  const plan = (skip: string[]) => planExtensionInstall(review, [], [], skip);
+  expect(plan([]).preview).toMatchObject({ optionalServicesToStart: [svc] });
+  expect(plan([svc]).preview).toMatchObject({ optionalServicesToStart: [] });
+  expect(() => plan(["unknown"])).toThrow(/--skip-service/);
+  const approved = plan([]).preview.confirmation;
+  const skipped = plan([svc]).preview.confirmation;
+  if (!approved || !skipped) throw Error("Missing confirmation");
+  await expect(
+    executeExtensionChange({ ...install, confirmation: approved, skipService: [svc] }),
+  ).rejects.toThrow(/review required/);
+  expect(read()).toBeNull();
+  await executeExtensionChange({ ...install, confirmation: skipped, skipService: [svc] });
+  expect(running).toBe(false);
+  expect(services.readDesiredSelection(infra).roots).toEqual(["alpha"]);
+  await optional("1.2.0");
+  await executeExtensionChange(update);
+  expect(running).toBe(false);
+  await executeExtensionChange({ id, action: "remove" });
+  const reinstall = planExtensionInstall(await optional("2.0.0"), [], []);
+  await executeExtensionChange({ ...install, confirmation: reinstall.preview.confirmation ?? "" });
+  expect(running).toBe(true);
+  await optional("2.1.0", false);
+  await executeExtensionChange(update);
+  expect(services.readDesiredSelection(infra).roots).toContain(svc);
+  expect(running).toBe(true);
+  await executeExtensionChange({ id, action: "disable" });
+  await executeExtensionChange({ id, action: "enable" });
+  expect(running).toBe(false);
+  await optional("2.2.0");
+  await executeExtensionChange(update);
+  expect(services.readDesiredSelection(infra).roots).toEqual(["alpha"]);
+  expect(running).toBe(false);
+}, 60000);
+
+it("keeps a default-on service's optional dependency implicit across an update", async () => {
+  const { disableSelectedServices, loadRegistryWithSelection } = await import(
+    "../src/lib/service-selection"
+  );
+  const root = "other-service";
+  const directory = join(f.root, "git/other");
+  mkdirSync(directory);
+  const dependent = {
+    ...JSON.parse(readFileSync(join(f.root, "git/provider/service.json"), "utf8")),
+    id: root,
+    selectionDependencies: [svc],
+  };
+  writeFileSync(join(directory, "service.json"), JSON.stringify(dependent));
+  git("add", "other/service.json");
+  const bundle = async (version: string) => {
+    await offer(version);
+    const review = await reviewHostExtension({ id });
+    const components = review.resolved.manifest.services;
+    const provider = components?.[0];
+    if (!components || !provider?.ref) throw Error("Missing service");
+    provider.optional = true;
+    components.push({ ...provider, service: root, default: "on" });
+    review.inspected.set(root, { manifest: dependent, commit: provider.ref, optional: true });
+    vi.mocked(reviewHostExtension).mockResolvedValueOnce(review);
+    observed = [svc, root];
+    return review;
+  };
+  const plan = planExtensionInstall(await bundle("1.1.0"), [], []);
+  expect(plan.preview).toMatchObject({ optionalServicesToStart: [svc, root] });
+  await executeExtensionChange({ ...install, confirmation: plan.preview.confirmation ?? "" });
+  expect(services.readDesiredSelection(infra).roots).toEqual(["alpha", root]);
+  await bundle("1.2.0");
+  await executeExtensionChange(update);
+  expect((await loadRegistryWithSelection()).registry.get(svc)?.enabled).toBe(true);
+  await disableSelectedServices([root]);
+  expect((await loadRegistryWithSelection()).registry.get(svc)?.enabled).toBe(false);
+}, 60000);
+
 it("installs pinned files, updates once, changes private settings, retains, reinstalls and purges", async () => {
   await executeExtensionChange(install);
   expect(read()?.next.manifest.version).toBe("1.0.0");

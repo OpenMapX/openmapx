@@ -548,10 +548,33 @@ describe("review, install and update on the host", () => {
   });
 
   describe("preview", () => {
+    it("reviews and installs with the same optional services skipped", async () => {
+      const flags = ["--skip-service", "one", "--skip-service", "two"];
+      hostPreview.mockResolvedValueOnce({
+        ...preview,
+        services: ["one", "two", "three"].map((id) => ({ ...previewService, id, optional: true })),
+        optionalServicesToStart: ["three"],
+      });
+      await host("preview", "synthetic", ...flags);
+      expect(hostPreview).toHaveBeenCalledWith({ id: "synthetic" }, ["one", "two"]);
+      expect(stdout()).toContain("Optional services to start: three");
+      execute.mockResolvedValueOnce(undefined);
+      await host("install", "synthetic", "--confirmation", fingerprint, ...flags);
+      expect(execute).toHaveBeenCalledWith(
+        {
+          action: "install",
+          id: "synthetic",
+          confirmation: fingerprint,
+          skipService: ["one", "two"],
+        },
+        expect.any(AbortSignal),
+      );
+    });
+
     it("prints the complete inspected review, including IPv6/protocol/commit/security/provenance/fingerprint", async () => {
       reviewedBy(preview);
       await host("preview", "synthetic");
-      expect(hostPreview).toHaveBeenCalledWith({ id: "synthetic" });
+      expect(hostPreview).toHaveBeenCalledWith({ id: "synthetic" }, undefined);
       const rendered = vi
         .mocked(console.log)
         .mock.calls.map(([value]) => String(value))
@@ -570,7 +593,7 @@ describe("review, install and update on the host", () => {
       const url = "https://example.test/extension.json?q=a%2Fb#snapshot";
       reviewedBy(preview);
       await host("preview", url);
-      expect(hostPreview).toHaveBeenCalledWith({ manifestUrl: url });
+      expect(hostPreview).toHaveBeenCalledWith({ manifestUrl: url }, undefined);
     });
 
     it("states in plain words when an extension runs API or browser code or is unreviewed", async () => {

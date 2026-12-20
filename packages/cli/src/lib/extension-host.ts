@@ -27,6 +27,7 @@ import {
 import { IntegrationStore } from "./integration-store";
 import { log } from "./output";
 import { repoPaths } from "./paths";
+import { loadRegistryWithSelection } from "./service-selection";
 
 /** Only locally authored messages may reach the terminal. */
 export class HostExtensionError extends Error {}
@@ -334,8 +335,91 @@ async function inspectLocally(
   return result;
 }
 
-export async function previewHostExtension(target: AdminExtensionPreviewRequest) {
-  return (await reviewHostExtension(target)).preview;
+// The API confirms the inspected bytes. Only the host knows which services
+// those bytes will start, including dependencies of existing selections.
+export function planExtensionInstall(
+  { resolved, inspected, preview }: Awaited<ReturnType<typeof reviewHostExtension>>,
+  loaded: services.LoadedService[],
+  roots: string[],
+  skip: string[] = [],
+) {
+  const components = resolved.manifest.services ?? [];
+  if (skip.some((id) => !components.some((s) => s.service === id && s.default === "on")))
+    throw new HostExtensionError(
+      "Use --skip-service only for an optional service that defaults to on.",
+    );
+  const addedRoots = components
+    .filter(
+      (s) =>
+        !roots.includes(s.service) &&
+        (!s.optional || (s.default === "on" && !skip.includes(s.service))),
+    )
+    .map((s) => s.service);
+  const optional = components.filter((s) => s.optional);
+  if (!optional.length) return { addedRoots, preview };
+  const { enabledIds } = services.expandServiceSelection(
+    [
+      ...loaded,
+      ...Array.from(inspected.values(), ({ manifest }) => ({
+        manifest,
+        directory: "",
+        isBuiltIn: false,
+        enabled: false,
+      })),
+    ],
+    [...roots, ...addedRoots],
+  );
+  if (skip.some((id) => enabledIds.has(id)))
+    throw new HostExtensionError(
+      "A service named with --skip-service is required by the selection.",
+    );
+  const optionalServicesToStart = optional.map((s) => s.service).filter((id) => enabledIds.has(id));
+  if (!optionalServicesToStart.length && !optional.some((s) => s.default === "on"))
+    return { addedRoots, preview: { ...preview, optionalServicesToStart } };
+  const manifests = new Map([...inspected].map(([id, entry]) => [id, entry.manifest]));
+  const problems = [
+    ...preview.problems,
+    ...services.extensionServiceSettingProblems(
+      resolved.manifest,
+      manifests,
+      optionalServicesToStart,
+    ),
+  ];
+  const settings = services.describeExtensionSettings(
+    resolved.manifest,
+    manifests,
+    new Set(preview.settings.filter((s) => s.hasValue).map((s) => s.key)),
+    enabledIds,
+  );
+  const confirmation =
+    problems.length || !preview.confirmation
+      ? null
+      : services.sha256Hex(
+          Buffer.from(
+            services.fingerprintJson({
+              confirmation: preview.confirmation,
+              addedRoots,
+              optionalServicesToStart,
+            }),
+          ),
+        );
+  return {
+    addedRoots,
+    enabledIds,
+    preview: { ...preview, settings, problems, optionalServicesToStart, confirmation },
+  };
+}
+
+export async function previewHostExtension(target: AdminExtensionPreviewRequest, skip?: string[]) {
+  const review = await reviewHostExtension(target);
+  if (review.resolved.installedVersion !== null) {
+    if (skip?.length) throw new HostExtensionError("Use --skip-service only for a new install.");
+    return review.preview;
+  }
+  if (!skip?.length && !review.resolved.manifest.services?.some((s) => s.optional))
+    return review.preview;
+  const { registry, applied } = await loadRegistryWithSelection();
+  return planExtensionInstall(review, registry.list(), applied.requestedIds, skip).preview;
 }
 
 export async function reviewHostExtension(target: AdminExtensionPreviewRequest) {

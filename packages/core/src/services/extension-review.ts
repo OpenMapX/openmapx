@@ -8,6 +8,7 @@ import { planDatabaseRoles } from "@openmapx/extension-contracts/service";
 import type { AdminExtensionInstallPreview as Preview } from "../api/contracts/extension-admin/preview";
 import type { HostExtensionInspections } from "../api/contracts/extension-host";
 import { communityServiceManifestProblems } from "./community-manifest";
+import { schemaProperties } from "./config-resolver";
 import { describeGrants } from "./sandbox-policy";
 import { computeServiceSecurityRating } from "./security-rating";
 import type { ServiceManifest } from "./types";
@@ -56,23 +57,65 @@ export function componentTarget(
   };
 }
 
-/** Whether a human must enter a value: no generated or default value, and a non-optional service requires a target. */
+/**
+ * A non-secret, non-generated entry with `default: ""` is optional: left unset
+ * it stores no row and is not projected onto its targets, so each target's own
+ * default applies.
+ */
+export function isOptionalConfigEntry(entry: ExtensionConfigEntry): boolean {
+  return entry.secret !== true && entry.generated !== true && entry.default === "";
+}
+
+/** Services that start during installation must already have a source for each required setting. */
+export function extensionServiceSettingProblems(
+  manifest: ExtensionManifest,
+  services: ReadonlyMap<string, ServiceManifest>,
+  serviceIds: readonly string[],
+): string[] {
+  const covered = new Map<string, Set<string>>();
+  for (const entry of manifest.config ?? []) {
+    if (isOptionalConfigEntry(entry)) continue;
+    for (const target of entry.targets) {
+      const component = componentTarget(target);
+      if (component?.kind !== "service") continue;
+      const keys = covered.get(component.id) ?? new Set<string>();
+      keys.add(component.key);
+      covered.set(component.id, keys);
+    }
+  }
+  const problems: string[] = [];
+  for (const id of serviceIds) {
+    const schema = services.get(id)?.configSchema;
+    const defined = schemaProperties(schema);
+    for (const key of requiredKeys(schema)) {
+      const hasSchemaDefault = defined[key]?.default !== undefined && defined[key]?.default !== "";
+      if (hasSchemaDefault || (defined[key] && covered.get(id)?.has(key))) continue;
+      problems.push(
+        `Service "${id}" requires "${key}", which no config entry of the extension sets`,
+      );
+    }
+  }
+  return problems;
+}
+
+/** The host can also supply the optional services selected for this install. */
 export function entryRequired(
   manifest: ExtensionManifest,
   entry: ExtensionConfigEntry,
   services: ReadonlyMap<string, ServiceManifest>,
+  selected?: ReadonlySet<string>,
 ): boolean {
   if (entry.generated === true || entry.default !== undefined) return false;
-  const nonOptional = new Set(
+  const requiredServices = new Set(
     (manifest.services ?? [])
-      .filter((component) => component.optional !== true)
+      .filter((component) => !component.optional || selected?.has(component.service))
       .map((component) => component.service),
   );
   return entry.targets.some((target) => {
     const component = componentTarget(target);
     return (
       component?.kind === "service" &&
-      nonOptional.has(component.id) &&
+      requiredServices.has(component.id) &&
       requiredKeys(services.get(component.id)?.configSchema as Record<string, unknown>).includes(
         component.key,
       )
@@ -110,6 +153,7 @@ export function describeExtensionSettings(
   manifest: ExtensionManifest,
   services: ReadonlyMap<string, ServiceManifest>,
   stored: ReadonlySet<string>,
+  selected?: ReadonlySet<string>,
 ): Array<{
   key: string;
   secret: boolean;
@@ -122,7 +166,7 @@ export function describeExtensionSettings(
     key: entry.key,
     secret: entry.secret === true,
     generated: entry.generated === true,
-    required: entryRequired(manifest, entry, services),
+    required: entryRequired(manifest, entry, services, selected),
     hasValue: stored.has(entry.key),
     targets: entry.targets,
   }));

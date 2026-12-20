@@ -61,6 +61,10 @@
           },
           "optional": {
             "type": "boolean"
+          },
+          "default": {
+            "type": "string",
+            "const": "on"
           }
         },
         "required": ["repo", "service"]

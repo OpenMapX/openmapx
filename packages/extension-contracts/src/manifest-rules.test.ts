@@ -648,6 +648,19 @@ describe("service requests", () => {
 });
 
 describe("extension manifests", () => {
+  it("allows a default of on only for optional services", () => {
+    const validate = (fields: object) =>
+      validateExtensionManifest({
+        ...extension,
+        services: [{ repo: "https://example.test/engine", service: "acme-engine", ...fields }],
+      }).valid;
+    expect(validate({ optional: true, default: "on" })).toBe(true);
+    expect(validate({ optional: true })).toBe(true);
+    expect(validate({ optional: true, default: true })).toBe(false);
+    expect(validate({ default: "on" })).toBe(false);
+    expect(validate({ optional: false, default: "on" })).toBe(false);
+  });
+
   it("require platform and a semantic version", () => {
     expect(validateExtensionManifest(extension)).toEqual({ valid: true, errors: [] });
     const { platform: _, ...withoutPlatform } = extension;

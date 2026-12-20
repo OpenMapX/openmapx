@@ -5,6 +5,7 @@ import {
   adminExtensionInstallPreviewSchema,
   EXTENSION_SECRET_SETTING_VALUE_MAX_LENGTH,
 } from "@openmapx/core/api-contracts";
+import { z } from "zod";
 import { AdminSessionError, type AdminSessionOptions, adminSessionRequest } from "./admin-session";
 import { log } from "./output";
 
@@ -118,12 +119,17 @@ export function terminalText(text: string): string {
   );
 }
 
+const hostPreviewSchema = adminExtensionInstallPreviewSchema.extend({
+  optionalServicesToStart: z.array(z.string()).optional(),
+});
+type HostPreview = z.infer<typeof hostPreviewSchema>;
+
 /**
  * The host's review, only when it is the complete disclosure the contract
  * describes: nothing of an incomplete or unexpected one is printed or used.
  */
-export function validatedPreview(answer: unknown): AdminExtensionInstallPreview {
-  const parsed = adminExtensionInstallPreviewSchema.safeParse(answer);
+export function validatedPreview(answer: unknown): HostPreview {
+  const parsed = hostPreviewSchema.safeParse(answer);
   if (!parsed.success) throw new UnvalidatedAnswer("The review is not a complete disclosure");
   return parsed.data;
 }
@@ -300,7 +306,7 @@ export function repeatable(value: string, previous: string[] = []): string[] {
   return [...previous, value];
 }
 
-export function printExtensionPreview(preview: AdminExtensionInstallPreview): void {
+export function printExtensionPreview(preview: HostPreview): void {
   const t = terminalText;
   const list = (items: readonly string[]) => items.map(t).join(", ");
   log.info("Inspected extension review (may fetch and stage repositories):");
@@ -308,6 +314,8 @@ export function printExtensionPreview(preview: AdminExtensionInstallPreview): vo
   // text; each line of it is also made inert for the rest. The only raw line
   // breaks are the ones that indent the projection.
   log.info(JSON.stringify(preview, null, 2).split("\n").map(t).join("\n"));
+  if (preview.optionalServicesToStart)
+    log.info(`Optional services to start: ${list(preview.optionalServicesToStart) || "none"}`);
   for (const service of preview.services) {
     log.info(
       `Service ${t(service.id)}${service.optional ? " (optional)" : ""}: grants ${list(service.grants.map((grant) => grant.id)) || "none"}; host ports ${list(service.hostPorts.map((port) => `${port.host}/${port.protocol}/${port.bindAddress}`)) || "none"}`,
