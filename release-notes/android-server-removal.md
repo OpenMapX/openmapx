@@ -4,7 +4,7 @@ impacts: [security]
 
 ## What changes
 
-Removing a saved server on Android now waits for WebView to clear its site data. The server stays listed if WebView cannot complete the request or the site could overlap with another saved server.
+Removing a saved server on Android now waits for WebView to clear its site data. As on iOS, removing a server can also sign you out of other servers under the same domain and erase their website data. The server stays listed if WebView cannot complete the request.
 
 ## Who is affected
 

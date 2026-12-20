@@ -3713,7 +3713,7 @@
     "cleanupFailed": "Could not confirm that location tracking and trip alerts stopped. Stay on this server and try again.",
     "activeTrip": "End your trip before switching servers.",
     "removeServer": "Remove server",
-    "removeDisclosure": "This removes the server, its downloaded maps, local trip data, alerts and saved destinations from this phone and asks the system to delete its website data, including sign-in cookies. Android clears the whole site, including shared cookies. Removal stops if this could affect another saved server. On iOS, other servers under the same domain may also lose website data. Your account and data on the server stay intact.",
+    "removeDisclosure": "This removes the server, its downloaded maps, local trip data, alerts and saved destinations from this phone and asks the system to delete its website data, including sign-in cookies. This can also sign you out of other servers under the same domain and erase their website data. Your account and data on the server stay intact.",
     "removeTrip": "End your trip before removing this server.",
     "clearAllWebsiteData": "Clear all website data",
     "clearAllDisclosure": "Clear website data and sign-in cookies for every server on this phone? Saved servers and native navigation data will stay on the phone.",
