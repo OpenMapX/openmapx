@@ -32,20 +32,9 @@ export const AUDIT_ACTION_GROUPS: ReadonlyArray<{
     actions: [
       "integration.credential.set",
       "integration.credential.delete",
-      "service.credential.delete",
       "credential.export",
       "credential.import.preview",
       "credential.import",
-    ],
-  },
-  {
-    group: "services",
-    actions: [
-      "service.credential.set",
-      "service.credential.delete",
-      "service.health.check",
-      "service.log.read",
-      "compose.render",
     ],
   },
   {
@@ -69,9 +58,7 @@ export const AUDIT_ACTION_GROUPS: ReadonlyArray<{
       "setting.update",
       "setting.test_email.send",
       "configuration.migration.apply",
-      "platform.configuration.save",
       "auth.policy.apply",
-      "release.clear",
       "cache.clear",
     ],
   },
@@ -98,7 +85,6 @@ export const AUDIT_ACTION_GROUPS: ReadonlyArray<{
       "transit.catalog.validate",
       "transit.catalog.activate",
       "transit.catalog.cancel",
-      "transit.credential.update",
       "transit.lock.bump",
       "transit.source.add",
       "transit.source.enable",
@@ -106,17 +92,14 @@ export const AUDIT_ACTION_GROUPS: ReadonlyArray<{
       "transit.source.remove",
     ],
   },
-  { group: "jobs", actions: ["job.cancel", "job.recovery.retry", "data_manager.job.cancel"] },
+  { group: "jobs", actions: ["job.cancel", "data_manager.job.cancel"] },
   {
     group: "system",
     actions: [
-      "system.update.check",
       "system.diagnostics.collect",
       "diagnostics.report.download",
       "attention.acknowledge",
       "attention.test_notification.send",
-      "dawarich.provision",
-      "dawarich.oidc_secret.rotate",
     ],
   },
   {

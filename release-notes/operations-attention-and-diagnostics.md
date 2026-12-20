@@ -113,13 +113,7 @@ and `sources` lists the sources of the last 30 days. The Application logs tab
 switches between "Since last restart, all levels" and "Stored warnings and
 errors"; stored mode does not poll, and **Refresh** reloads it.
 
-**Service log download.** `GET /api/admin/services/:id/logs` accepts
-`download=true` together with `follow=false` (anything else answers 400
-`Download needs follow=false`) and answers the same snapshot, redacted by the
-operations agent as in the panel, as an attachment named
-`<id>-<UTC yyyymmddThhmmssZ>.log`. Each download is recorded as
-`service.log.read` like any other read and is limited to 12 a minute per
-administrator. The Logs tab has a **Download** button for the selected number of lines.
+**Service logs.** On the host, run `openmapx services logs <id> --tail 100`. Keep the output private because it can contain personal data.
 
 **Shared diagnostic filtering.** Core now provides one filter for service logs
 and free text used by diagnostics and notifications. It keeps only the useful

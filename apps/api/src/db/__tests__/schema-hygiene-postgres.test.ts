@@ -531,17 +531,15 @@ integration("schema hygiene", () => {
       "service.build",
       "service.apply",
       "service.config.update",
+      "service.log.read",
     ])
       await expect(
-        fixture.sql`INSERT INTO admin_audit_log (action, target_type) VALUES (${action}, 'service')`,
+        fixture.sql`INSERT INTO admin_audit_log (action, target_type) VALUES (${action}, 'system')`,
       ).rejects.toMatchObject({ constraint_name: "admin_audit_log_action_check" });
-    // The host watchdog still records its restarts as jobs; Admin still reads logs.
+    // The host watchdog still records its restarts as jobs.
     const [job] =
       await fixture.sql`INSERT INTO admin_job (type) VALUES ('service.restart') RETURNING type`;
-    const [audit] =
-      await fixture.sql`INSERT INTO admin_audit_log (action, target_type) VALUES ('service.log.read','service') RETURNING action`;
     expect(job?.type).toBe("service.restart");
-    expect(audit?.action).toBe("service.log.read");
   });
 
   it("the named CHECKs hold exactly each closed value set", async () => {

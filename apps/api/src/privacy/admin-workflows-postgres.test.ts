@@ -1,12 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { itemAt } from "@openmapx/core/item-at";
 import {
   isValidRequestTransition,
   REQUEST_STATUSES,
   type RequestStatus,
 } from "@openmapx/core/privacy";
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import Fastify from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AdminActionReauthentication } from "../account/admin-reauthentication";
@@ -834,49 +833,28 @@ suite("privacy case administration on PostgreSQL", () => {
     }
   });
 
-  it("checks migrated account digests after the account links are cleared", async () => {
-    const migration = readFileSync(
-      new URL("../db/migrations/0003_privacy_case_integrity.sql", import.meta.url),
-      "utf8",
-    );
-    const backfill = migration
-      .split("--> statement-breakpoint")
-      .find((statement) => statement.includes("SET legacy_link_digest"));
-    if (!backfill) throw new Error("Missing account digest backfill");
-
+  it("keeps the sealed assisted locator when deletion clears the preservation link", async () => {
     const linked = `linked-ä-${randomUUID()}`;
-    const open = (locator: string) =>
-      service().create({
-        channel: "post",
-        kind: "access",
-        subject: { locatorType: "user_id", locator, accountState: "inaccessible" },
-        actorUserId: ACTOR,
-      });
-    const matching = await open(linked);
-    const conflicting = await open(randomUUID());
-    await fixture.db.transaction(async (tx) => {
-      // Recreate old links without applying the migration to unrelated fixture data.
-      await tx.execute(sql`
-        CREATE TEMP TABLE data_subject_request ON COMMIT DROP AS
-        SELECT * FROM public.data_subject_request WHERE id IN (${matching.id}, ${conflicting.id})
-      `);
-      await tx.execute(sql`UPDATE pg_temp.data_subject_request SET user_id = ${linked}`);
-      await tx.execute(sql.raw(backfill));
-      const rows = await tx
-        .update(dataSubjectRequest)
-        .set({ userId: null })
-        .where(eq(dataSubjectRequest.userId, linked))
-        .returning();
-      expect(rows).toHaveLength(2);
-      for (const row of rows) {
-        expect(row.legacyLinkDigest).toMatch(/^[a-f0-9]{64}$/);
-        if (row.id === matching.id) expect(service().subjectUserId(row)).toBe(linked);
-        else
-          expect(() => service().subjectUserId(row)).toThrow(
-            expect.objectContaining({ code: "SUBJECT_LOCATOR_CONFLICT", statusCode: 409 }),
-          );
-      }
+    await fixture.db
+      .insert(user)
+      .values({ id: linked, name: "Linked", email: `${linked}@example.test` });
+    const created = await service().create({
+      channel: "post",
+      kind: "access",
+      subject: { locatorType: "user_id", locator: linked, accountState: "inaccessible" },
+      actorUserId: ACTOR,
     });
+    const before = await service().getById(created.id);
+    expect(before).toMatchObject({ userId: null, preservationUserId: linked });
+    expect(service().subjectUserId(before)).toBe(linked);
+    await fixture.db.delete(user).where(eq(user.id, linked));
+    const after = await service().getById(created.id);
+    expect(after).toMatchObject({
+      userId: null,
+      preservationUserId: null,
+      accountState: "deleted",
+    });
+    expect(service().subjectUserId(after)).toBe(linked);
   });
 
   it("refuses a locator copied into another case", async () => {

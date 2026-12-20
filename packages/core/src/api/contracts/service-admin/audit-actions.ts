@@ -10,7 +10,6 @@ export const AUDIT_TARGET_TYPES = [
   "auth_policy",
   "backup",
   "cache",
-  "configuration",
   "configuration_migration",
   "credential_transfer",
   "data_manager_job",
@@ -19,14 +18,10 @@ export const AUDIT_TARGET_TYPES = [
   "integration",
   "job",
   "personal_timeline_connection",
-  "platform",
   "provider",
-  "release",
-  "service",
   "setting",
   "system",
   "transit",
-  "transit_credential",
   "transit_source",
   "user",
 ] as const;
@@ -50,15 +45,12 @@ export const AUDIT_ACTIONS = {
   // with no actor; later releases' restores write it into earlier databases.
   "backup.restored": target("system"),
   "cache.clear": target("cache"),
-  "compose.render": target("configuration"),
   "configuration.migration.apply": target("configuration_migration"),
   "credential.export": target("credential_transfer"),
   "credential.import": target("configuration_migration"),
   "credential.import.preview": target("credential_transfer"),
   "data.operation.run": target("data_operation"),
   "data_manager.job.cancel": target("data_manager_job"),
-  "dawarich.oidc_secret.rotate": target("service"),
-  "dawarich.provision": target("service"),
   "diagnostics.report.download": target("system"),
   "extension.catalog.refresh": target(null),
   "extension.disable": target("extension"),
@@ -81,18 +73,10 @@ export const AUDIT_ACTIONS = {
   "integration.reload": target("integration"),
   "integration.reload_all": target("integration"),
   "job.cancel": target("job"),
-  "job.recovery.retry": target("job"),
-  "platform.configuration.save": target("platform"),
   "provider.reset": target("provider"),
-  "release.clear": target("release"),
-  "service.credential.delete": target("service"),
-  "service.credential.set": target("service"),
-  "service.health.check": target("service"),
-  "service.log.read": target("service"),
   "setting.test_email.send": target("setting"),
   "setting.update": target("setting"),
   "system.diagnostics.collect": target("system"),
-  "system.update.check": target("system"),
   "timeline.connect": target("personal_timeline_connection"),
   "timeline.disconnect": target("personal_timeline_connection"),
   "timeline.switch": target("personal_timeline_connection"),
@@ -101,7 +85,6 @@ export const AUDIT_ACTIONS = {
   "transit.catalog.cancel": target("transit"),
   "transit.catalog.propose": target("transit"),
   "transit.catalog.validate": target("transit"),
-  "transit.credential.update": target("transit_credential"),
   "transit.lock.bump": target("transit"),
   "transit.source.add": target("transit_source"),
   "transit.source.disable": target("transit_source"),
@@ -124,31 +107,13 @@ export const AUDIT_ACTIONS = {
 } as const satisfies Record<string, { targetType: AuditTargetType | null }>;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;
-/** Existing rows remain searchable after the last writer has retired.
- * Pin clearing moved to the checkout. The API always refuses that request.
- * Deployment settings and service credentials are managed on the host. */
-export const HISTORICAL_AUDIT_ACTIONS = [
-  "job.recovery.retry",
-  "compose.render",
-  "dawarich.oidc_secret.rotate",
-  "dawarich.provision",
-  "platform.configuration.save",
-  "release.clear",
-  "service.credential.delete",
-  "service.credential.set",
-  "service.health.check",
-  "service.log.read",
-  "system.update.check",
-  "transit.credential.update",
-] as const satisfies readonly AuditAction[];
-export type WritableAuditAction = Exclude<AuditAction, (typeof HISTORICAL_AUDIT_ACTIONS)[number]>;
 export const AUDIT_ACTION_NAMES = Object.keys(AUDIT_ACTIONS) as [AuditAction, ...AuditAction[]];
 
 /** The grammar every audit action follows. */
 export const AUDIT_ACTION_PATTERN = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){1,2}$/;
 
 /** The action and the target type it records, for a row of the audit log. */
-export function auditEntry<A extends WritableAuditAction>(
+export function auditEntry<A extends AuditAction>(
   action: A,
 ): { action: A; targetType: (typeof AUDIT_ACTIONS)[A]["targetType"] } {
   return { action, targetType: AUDIT_ACTIONS[action].targetType };

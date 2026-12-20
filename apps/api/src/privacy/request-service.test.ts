@@ -71,7 +71,6 @@ it("blocks a conflicting assisted locator without blocking matching or email lin
     locatorIv: sealed.iv,
     locatorTag: sealed.tag,
     locatorKeyVersion: sealed.keyVersion,
-    legacyLinkDigest: null,
   };
   const service = new PrivacyRequestService();
   const conflict = expect.objectContaining({ code: "SUBJECT_LOCATOR_CONFLICT", statusCode: 409 });
@@ -79,12 +78,6 @@ it("blocks a conflicting assisted locator without blocking matching or email lin
   expect(service.subjectUserId({ ...row, userId: "B" })).toBe("B");
   expect(service.subjectUserId({ ...row, locatorType: "email" })).toBe("A");
   expect(service.subjectUserId({ ...row, userId: null })).toBe("B");
-  // SHA-256 of "linked:B", as recorded before the link was cleared.
-  const legacyLinkDigest = "90a7bb7f20ba92a2c36d12e46ae599fc48c4d4896ed777d5f9d51781aab13c3a";
-  expect(service.subjectUserId({ ...row, userId: null, legacyLinkDigest })).toBe("B");
-  expect(() =>
-    service.subjectUserId({ ...row, userId: null, legacyLinkDigest: "mismatch" }),
-  ).toThrow(conflict);
 });
 
 it("keeps the case active when a task appears before the completion lock", async () => {

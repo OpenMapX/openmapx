@@ -211,6 +211,13 @@
       "when": 1797794580319,
       "tag": "0029_retire_job_vocabulary",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1797794673191,
+      "tag": "0030_retire_legacy_privacy_and_audit_data",
+      "breakpoints": true
     }
   ]
 }

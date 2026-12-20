@@ -17,7 +17,6 @@ import {
   AUDIT_ACTION_PATTERN,
   AUDIT_ACTIONS,
   AUDIT_TARGET_TYPES,
-  HISTORICAL_AUDIT_ACTIONS,
 } from "../packages/core/src/api/contracts/service-admin/audit-actions";
 import { ADMIN_JOB_TYPES } from "../packages/core/src/jobs/vocabulary";
 import { dataExecutionInputSchema } from "../packages/core/src/services/data-manager/contracts/executions";
@@ -646,12 +645,12 @@ describe("audit code collector", () => {
           await writeAuditLog({ action: "settings.update" });
           await db.insert(adminAuditLog).values([{ action: "user.ban" }]);
           await fail(null, action);
-          await fail(null, "dawarich.provision");
+          await fail(null, "extension.install");
         }
       `),
     ).toEqual({
       codes: [
-        "dawarich.provision",
+        "extension.install",
         "settings.update",
         "timeline.connect",
         "timeline.switch",
@@ -822,10 +821,7 @@ describe("admin audit catalogue", () => {
   });
 
   it("records exactly the writable audit actions, each following the action grammar", () => {
-    const historical = new Set<string>(HISTORICAL_AUDIT_ACTIONS);
-    expect(auditActions()).toEqual(
-      sorted(AUDIT_ACTION_NAMES.filter((action) => !historical.has(action))),
-    );
+    expect(auditActions()).toEqual(sorted(AUDIT_ACTION_NAMES));
     expect(AUDIT_ACTION_NAMES.filter((action) => !AUDIT_ACTION_PATTERN.test(action))).toEqual([]);
     expect(ADMIN_REAUTH_PURPOSES.filter((purpose) => !AUDIT_ACTION_PATTERN.test(purpose))).toEqual(
       [],
@@ -833,7 +829,7 @@ describe("admin audit catalogue", () => {
     expect(AUDIT_TARGET_TYPES.filter((type) => !/^[a-z][a-z0-9_]*$/.test(type))).toEqual([]);
   });
 
-  it("words and offers every readable audit action, including historical records", () => {
+  it("words and offers every readable audit action", () => {
     const actions = sorted(AUDIT_ACTION_NAMES);
     const expected = sorted(actions.map(catalogueKey));
     expect(sorted(Object.keys(en.adminShared.auditActions))).toEqual(expected);
