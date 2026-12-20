@@ -29,7 +29,7 @@ function range(start: number, body: string) {
 }
 it("pins the newest complete planet, ignoring incomplete and regional publications", async () => {
   const lines = ["done", "osm_date", "SHA256SUMS", "tiles.pmtiles"].map(
-    (file) => "areas/planet/" + run + "/" + file,
+    (file) => `areas/planet/${run}/${file}`,
   );
   vi.stubGlobal(
     "fetch",
@@ -44,7 +44,7 @@ it("pins the newest complete planet, ignoring incomplete and regional publicatio
         );
       if (url.endsWith("done")) return new Response("");
       if (url.endsWith("osm_date")) return new Response(release.osmDate);
-      if (url.endsWith("SHA256SUMS")) return new Response(digest + "  tiles.pmtiles\n");
+      if (url.endsWith("SHA256SUMS")) return new Response(`${digest}  tiles.pmtiles\n`);
       return range(0, "a");
     }),
   );
@@ -87,7 +87,8 @@ it("rotates two versions and holds a failed automatic replacement", async () => 
     expect(readFileSync(live, "utf8")).toBe("abc");
     const dir = join(root, "openfreemap");
     const statePath = join(dir, "state.json");
-    writeFileSync(statePath, JSON.stringify({ ...worldState(root), switching: true }));
+    expect(JSON.parse(readFileSync(statePath, "utf8")).version).toBe(1);
+    writeFileSync(statePath, JSON.stringify({ version: 1, ...worldState(root), switching: true }));
     await expect(manageWorld(root, "activate")).rejects.toThrow(/Interrupted/);
     await manageWorld(root, "recover");
     await manageWorld(root, "recover");
@@ -97,7 +98,7 @@ it("rotates two versions and holds a failed automatic replacement", async () => 
     await expect(manageWorld(root, "recover")).rejects.toThrow(/Unmanaged/);
     expect(readFileSync(live, "utf8")).toBe("external");
     rmSync(live);
-    linkSync(join(dir, digest + ".pmtiles"), live);
+    linkSync(join(dir, `${digest}.pmtiles`), live);
     const second = {
       ...release,
       run: "20261221_000000_pt",
@@ -114,7 +115,7 @@ it("rotates two versions and holds a failed automatic replacement", async () => 
       osmDate: "2026-12-21",
       sha256: createHash("sha256").update("ghi").digest("hex"),
     });
-    const previous = join(dir, digest + ".pmtiles");
+    const previous = join(dir, `${digest}.pmtiles`);
     const space = vi.spyOn(downloads, "availableBytes").mockReturnValue(0);
     await expect(manageWorld(root, "refresh", { health })).rejects.toThrow(/space/);
     expect(readFileSync(previous, "utf8")).toBe("abc");
@@ -149,7 +150,12 @@ it.each([true, false])(
     linkSync(worldFile(root, published ? release : bad), live);
     writeFileSync(
       join(dir, "state.json"),
-      JSON.stringify({ active: bad, other: { kind: "previous", release }, switching: true }),
+      JSON.stringify({
+        version: 1,
+        active: bad,
+        other: { kind: "previous", release },
+        switching: true,
+      }),
     );
     const verify = vi.spyOn(downloads, "verifyPlanet").mockImplementation(() => {});
     try {
@@ -180,3 +186,19 @@ it("does not truncate a replacement at a pending download path", async () => {
     resolve.mockRestore();
   }
 });
+
+it.each([{}, { version: 2 }])(
+  "preserves incompatible receipts during recovery %j",
+  async (header) => {
+    const { manageWorld, worldState } = await import("../src/lib/openfreemap");
+    root = mkdtempSync(join(tmpdir(), "world-"));
+    expect(worldState(root)).toEqual({});
+    const dir = join(root, "openfreemap"),
+      path = join(dir, "state.json");
+    mkdirSync(dir);
+    const bytes = JSON.stringify({ ...header, active: release, switching: true });
+    writeFileSync(path, bytes);
+    await expect(manageWorld(root, "recover")).rejects.toThrow(/version/);
+    expect(readFileSync(path, "utf8")).toBe(bytes);
+  },
+);
