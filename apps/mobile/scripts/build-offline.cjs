@@ -76,7 +76,7 @@ const inlineScript = script.replace(/<\/script/gi, "<\\/script");
 const scriptHash = createHash("sha256").update(inlineScript).digest("base64");
 const html = `<!doctype html><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${scriptHash}'; worker-src blob: data:; connect-src blob: data:; img-src blob: data:; style-src 'unsafe-inline'; font-src data: blob:; base-uri 'none'; form-action 'none'">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <style>
 ${read(`${libre}/maplibre-gl.css`)}
 @font-face{font-family:Material Icons;src:url(${data("public/fonts/MaterialIcons-Regular.woff2", "font/woff2")})}

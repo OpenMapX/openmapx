@@ -42,7 +42,8 @@ footer {
   overflow: auto;
   font-size: 12px;
   text-align: center;
-  padding: 6px 8px;
+  /* The app draws edge to edge: keep the credits above the gesture bar. */
+  padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
 }
 a {
   color: inherit;
