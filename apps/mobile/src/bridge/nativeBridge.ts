@@ -218,9 +218,8 @@ export class NativeBridge {
    * Negotiates the version and answers with `native.hello`.
    *
    * When the ranges do not overlap the shell still answers — with a null
-   * selection — so the page can tell "this shell is too old" apart from "there
-   * is no shell", and ask for a store update rather than silently starting its
-   * own navigation engine alongside a native session.
+   * selection — so the page knows which side needs an update and keeps
+   * browser navigation disabled.
    */
   private async handleHello(
     command: Extract<WebToNativeMessage, { type: "web.hello" }> & { channelGeneration: number },
@@ -241,14 +240,31 @@ export class NativeBridge {
         protocolVersion: selected,
       });
     }
-    // Older pages validate capabilities strictly, even when negotiation fails.
-    const { nativeArchiveStore: _archive, ...legacyCapabilities } = shell.capabilities;
+    // Keep refusals at the v3 baseline. Never spread new shell fields,
+    // optional capabilities or an active session into an incompatible page.
+    const description =
+      selected === null
+        ? {
+            shellVersion: shell.shellVersion,
+            shellBuild: shell.shellBuild,
+            platform: shell.platform,
+            permission: shell.permission,
+            locationDriver: shell.locationDriver,
+            activeSession: null,
+            capabilities: {
+              groundNavigation: false,
+              transitNavigation: false,
+              backgroundLocation: false,
+              localNotifications: false,
+              speech: false,
+            },
+          }
+        : shell;
     this.emit(
       {
         type: "native.hello",
         payload: {
-          ...shell,
-          capabilities: selected === null ? legacyCapabilities : shell.capabilities,
+          ...description,
           selectedProtocolVersion: selected,
           minProtocolVersion: MOBILE_PROTOCOL_MIN,
           maxProtocolVersion: MOBILE_PROTOCOL_MAX,
