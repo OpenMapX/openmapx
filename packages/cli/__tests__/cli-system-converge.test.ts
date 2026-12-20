@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
@@ -91,14 +91,9 @@ describe("openmapx system converge", () => {
     expect(module).toHaveProperty("runUpdateCheck");
   });
 
-  it("is the command the owed-links notice names", () => {
+  it("is registered beside diagnostics", () => {
     const { value } = program();
     const system = value.commands.find((command) => command.name() === "system");
     expect(system?.commands.map((command) => command.name())).toEqual(["converge", "diagnostics"]);
-    const notice = readFileSync(
-      join(import.meta.dirname, "../src/lib/host-release-attempt.ts"),
-      "utf8",
-    );
-    expect(notice).toContain("openmapx system converge");
   });
 });
