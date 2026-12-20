@@ -87,15 +87,19 @@ function voiceErrorKey(code: string | undefined): string {
   }
 }
 
-export function useVoiceSearch(onResult: (transcript: string, isFinal: boolean) => void) {
+export function useVoiceSearch(
+  onResult: (transcript: string, isFinal: boolean) => void,
+  options?: { allowBrowserMicrophone?: boolean },
+) {
   const t = useTranslations("search");
   const locale = useLocale();
 
   const nativeInput = useNativeVoiceInput();
   const inShell = isInstalledShell();
   // Browser capture remains forbidden in the shell, even before negotiation.
-  const speechCtor =
-    useHydrated() && shellFeatureBoundary().microphone ? getSpeechRecognition() : undefined;
+  const allowBrowserMicrophone =
+    (options?.allowBrowserMicrophone ?? true) && shellFeatureBoundary().microphone;
+  const speechCtor = useHydrated() && allowBrowserMicrophone ? getSpeechRecognition() : undefined;
 
   const [listening, setListening] = useState(false);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);

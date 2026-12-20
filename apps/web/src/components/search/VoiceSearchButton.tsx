@@ -5,6 +5,7 @@ import Alert from "@mui/material/Alert";
 import IconButton from "@mui/material/IconButton";
 import Snackbar from "@mui/material/Snackbar";
 import { useTranslations } from "next-intl";
+import { shellFeatureBoundary } from "@/lib/mobile/mobileShellEnvironment";
 import { useVoiceSearch } from "./useVoiceSearch";
 
 export interface VoiceSearchButtonProps {
@@ -26,8 +27,12 @@ export interface VoiceSearchButtonProps {
  */
 export function VoiceSearchButton({ onResult }: VoiceSearchButtonProps) {
   const t = useTranslations("search");
-  const { available, listening, voiceError, clearVoiceError, toggleVoiceSearch } =
-    useVoiceSearch(onResult);
+  // Browser capture remains forbidden in the shell, even before negotiation.
+  const allowBrowserMicrophone = shellFeatureBoundary().microphone;
+  const { available, listening, voiceError, clearVoiceError, toggleVoiceSearch } = useVoiceSearch(
+    onResult,
+    { allowBrowserMicrophone },
+  );
 
   if (!available) return null;
 
