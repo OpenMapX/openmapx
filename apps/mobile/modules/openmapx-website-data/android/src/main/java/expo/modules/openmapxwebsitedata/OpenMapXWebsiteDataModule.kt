@@ -29,15 +29,22 @@ class OpenMapXWebsiteDataModule : Module() {
             else cookies.getCookie(url)?.split(';').orEmpty()
           }.flatMap { cookieExpirations(it, host) }.distinct()
         }
-        for (expiry in ownCookies()) {
-          suspendCoroutine<Unit> { done ->
-            cookies.setCookie(origin, expiry) { done.resume(Unit) }
+        val storage = WebStorage.getInstance()
+        removeWebsiteData(
+          origin,
+          WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA),
+          { site, done -> WebStorageCompat.deleteBrowsingDataForSite(storage, site, done) },
+        ) { target ->
+          for (expiry in ownCookies()) {
+            suspendCoroutine<Unit> { done ->
+              cookies.setCookie(target, expiry) { done.resume(Unit) }
+            }
           }
+          cookies.flush()
+          storage.deleteOrigin(target)
         }
         cookies.flush()
-        // Without cookie details a parent-domain cookie cannot be told apart, so it must not block removal.
         check(!detailed || ownCookies().isEmpty()) { "Cookies remain" }
-        WebStorage.getInstance().deleteOrigin(origin)
       }
     }
 
@@ -58,6 +65,23 @@ class OpenMapXWebsiteDataModule : Module() {
         }
       }
     }
+  }
+}
+
+internal suspend fun removeWebsiteData(
+  origin: String,
+  supported: Boolean,
+  deleteSite: (String, Runnable) -> Unit,
+  legacyCleanup: suspend (String) -> Unit,
+) {
+  if (!supported) {
+    // deleteOrigin only promises Web SQL. Keep the best-effort cleanup, but
+    // reject removal so the server stays listed for a retry after updating WebView.
+    legacyCleanup(origin)
+    throw UnsupportedOperationException("WebView cannot clear site data")
+  }
+  suspendCoroutine<Unit> { done ->
+    deleteSite(origin, Runnable { done.resume(Unit) })
   }
 }
 

@@ -32,7 +32,7 @@ import {
   selectInstance,
 } from "./instances/instances";
 import { ServerPicker } from "./instances/ServerPicker";
-import { clearWebsiteData } from "./instances/websiteData";
+import { assertSeparateSite, clearWebsiteData } from "./instances/websiteData";
 import { mobileLog } from "./lib/mobileLog";
 import { useAppVisibility } from "./lifecycle/useAppLifecycle";
 import { buildWebVisibilityScript } from "./lifecycle/webVisibility";
@@ -127,7 +127,9 @@ function ProductShell({
             origin,
             config.webOrigin,
             defaults.webOrigin,
-            async () => {
+            async (remaining) => {
+              if (Platform.OS === "android")
+                assertSeparateSite(origin, [...remaining, defaults.webOrigin, defaults.apiOrigin]);
               await clearWebsiteData(origin);
               // A share may have arrived while WebKit was clearing records.
               if (replace && (await checkInbox())) throw new Error("Inbox changed");

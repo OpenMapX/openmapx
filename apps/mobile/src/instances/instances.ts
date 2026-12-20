@@ -107,16 +107,14 @@ export async function removeInstance(
   origin: string,
   current: string,
   fallback: string,
-  clear: () => Promise<void>,
+  clear: (remaining: string[]) => Promise<void>,
 ): Promise<"removed" | "removeTrip"> {
   if (origin === fallback) throw new Error("Cannot remove the default server");
   let result: "removed" | "removeTrip" = "removeTrip";
   await db.withExclusiveTransactionAsync(async (tx) => {
     const selection = await tx.getFirstAsync<{ origin: string }>(CURRENT_INSTANCE);
-    if (
-      selection?.origin !== current ||
-      !(await listInstances(tx)).some((row) => row.origin === origin)
-    )
+    const saved = await listInstances(tx);
+    if (selection?.origin !== current || !saved.some((row) => row.origin === origin))
       throw new Error("Saved servers changed");
     if (await tx.getFirstAsync(HAS_INSTANCE_TRIP, [origin])) return;
     if (current === origin) {
@@ -126,7 +124,7 @@ export async function removeInstance(
       await tx.runAsync(SELECT_INSTANCE, [fallback]);
     }
     for (const statement of REMOVE_INSTANCE) await tx.runAsync(statement, [origin]);
-    await clear();
+    await clear(saved.map((row) => row.origin).filter((other) => other !== origin));
     result = "removed";
   });
   return result;
