@@ -774,6 +774,22 @@ integration("schema hygiene", () => {
     ).rejects.toMatchObject({ constraint_name: "mangrove_keypair_wrap_wrap_type_check" });
   });
 
+  it("refuses a verification time without an identity method", async () => {
+    await expect(fixture.sql`INSERT INTO data_subject_request
+      (kind, channel, received_at, due_at, identity_method, identity_verified_at)
+      VALUES ('access', 'email', now(), now() + interval '30 days', NULL, now())`).rejects.toMatchObject(
+      { constraint_name: "data_subject_request_identity_check" },
+    );
+  });
+
+  it("refuses a settled configuration fence without an outcome", async () => {
+    await expect(fixture.sql`INSERT INTO data_manager.configuration_fence
+      (maintenance_id, fence_id, operation_key, candidate_id, plan_digest, input, status, outcome, settled_at)
+      VALUES (uuidv7(), uuidv7(), 'missing-outcome', uuidv7(), repeat('a',64), '{}', 'settled', NULL, now())`).rejects.toMatchObject(
+      { constraint_name: "configuration_fence_status_check" },
+    );
+  });
+
   it("refuses share links whose shape contradicts their target and mode", async () => {
     await seedUser("share-owner");
     const insert = (values: {

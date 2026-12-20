@@ -4,7 +4,7 @@ impacts: [breaking, migration]
 
 ## What changes
 
-The administrator audit API accepts only actions and target types that OpenMapX writes. The Data Manager job trigger list no longer includes `agent`. Host update checks run outside the administrative job queue. The database no longer stores obsolete update keys or legacy privacy case digests. Extension inventory requires the host installation record and no longer attributes installations to an account. Standalone integrations retain their provenance in the host store. Service configuration comes from the host, service manifests and extension settings. The unused service configuration and secret tables are removed. List shares store UUID targets. Deleting a list leaves its shared snapshots available.
+The administrator audit API accepts only actions and target types that OpenMapX writes. The Data Manager job trigger list no longer includes `agent`. Host update checks run outside the administrative job queue. The database no longer stores obsolete update keys or legacy privacy case digests. Extension inventory requires the host installation record and no longer attributes installations to an account. Standalone integrations retain their provenance in the host store. Service configuration comes from the host, service manifests and extension settings. The unused service configuration and secret tables are removed. List shares store UUID targets. Deleting a list leaves its shared snapshots available. Verified privacy cases must record the verification method, and settled configuration fences must record their outcome.
 
 ## Who is affected
 

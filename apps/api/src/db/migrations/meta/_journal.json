@@ -239,6 +239,13 @@
       "when": 1797795118263,
       "tag": "0033_share_list_target_uuid",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797795140360,
+      "tag": "0034_require_verified_identity_and_fence_outcome",
+      "breakpoints": true
     }
   ]
 }
