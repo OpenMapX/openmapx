@@ -11,7 +11,7 @@ import type { LoadedService, ServiceManifest } from "../types";
 
 const servicesDir = resolve(import.meta.dirname, "../../../../../services");
 const expectedIds =
-  "api brouter data-manager dawarich-app dawarich-postgis dawarich-redis dawarich-sidekiq elasticsearch local-ai martin motis motis-feed-proxy motis-staging nominatim osrm otp overpass pelias pelias-pip pelias-placeholder photon postgis redis regol-server tachyon tileserver traefik transitous-runner valhalla web well-known"
+  "api brouter data-manager dawarich-app dawarich-postgis dawarich-redis dawarich-sidekiq elasticsearch geors local-ai martin motis motis-feed-proxy motis-staging nominatim osrm otp overpass pelias pelias-pip pelias-placeholder photon postgis redis regol-server tachyon tileserver traefik transitous-runner valhalla web well-known"
     .split(" ")
     .sort();
 function manifest(id: string): ServiceManifest {
@@ -196,4 +196,17 @@ describe("operator runtime resources", () => {
       false,
     );
   });
+});
+
+it("shares only immutable regol inputs with geors and keeps writable storage separate", () => {
+  const service = render("geors", {});
+  expect(service.depends_on).toHaveProperty("regol-server");
+  expect(service.volumes).toEqual([
+    ...["start.sh", "Cargo.toml", "Cargo.lock", "src"].map((name) =>
+      expect.stringContaining(`engine/${name}:/engine/${name}:ro`),
+    ),
+    "./data/.inputs/regol-server/osm-pbf:/osm:ro",
+    "./data/regol-server:/regol:ro",
+    "./data/geors/state:/data",
+  ]);
 });

@@ -1,6 +1,9 @@
 const path = require("node:path");
 const { getDefaultConfig } = require("expo/metro-config");
 
+// Direct Expo builds (including store builds) can bypass package scripts.
+require("./scripts/build-offline.cjs");
+
 const projectRoot = __dirname;
 const workspaceRoot = path.resolve(projectRoot, "../..");
 

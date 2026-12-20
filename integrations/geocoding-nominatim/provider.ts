@@ -1,4 +1,4 @@
-import type { HttpClient } from "@openmapx/integration-framework";
+import { getGeorsJson, type HttpClient, isGeorsActive } from "@openmapx/integration-framework";
 /**
  * Nominatim geocoding client.
  * Uses the public OSM instance by default; override with NOMINATIM_URL.
@@ -9,6 +9,7 @@ import type { HttpClient } from "@openmapx/integration-framework";
 import {
   type AutocompleteResult,
   beforeFirst,
+  coordinateId,
   type LngLat,
   type PlaceAddressComponents,
   type ReverseGeocodingResult,
@@ -29,6 +30,7 @@ import {
 const DEFAULT_NOMINATIM_URL = "https://nominatim.openstreetmap.org";
 
 interface NominatimResult {
+  interpolated?: boolean;
   place_id: number;
   osm_type: string;
   osm_id: number;
@@ -55,6 +57,9 @@ function mapType(cls: string, type: string): SearchResult["type"] {
 }
 
 interface NominatimReverseResult {
+  interpolated?: boolean;
+  lat?: string;
+  lon?: string;
   osm_type?: string;
   osm_id?: number;
   display_name: string;
@@ -123,6 +128,7 @@ function biasViewbox({ proximity: [lng, lat], zoom }: GeocodingBias): string {
 }
 
 function makeId(r: NominatimResult): string {
+  if (r.interpolated) return `coordinate:${coordinateId([Number(r.lon), Number(r.lat)])}`;
   return `osm:${r.osm_type}/${r.osm_id}`;
 }
 
@@ -138,20 +144,34 @@ function rawCategoryOf(r: NominatimResult): string {
   return `${r.category}/${r.type}`;
 }
 
-export function createNominatimService(http: HttpClient, NOMINATIM_URL = DEFAULT_NOMINATIM_URL) {
+export function createNominatimService(
+  http: HttpClient,
+  endpoint: string | (() => string) = DEFAULT_NOMINATIM_URL,
+) {
+  function baseUrl() {
+    return typeof endpoint === "function" ? endpoint() : endpoint;
+  }
+  function request<T>(url: URL, lang?: string, signal?: AbortSignal) {
+    const options = {
+      timeoutMs: 4_000,
+      headers: { "User-Agent": USER_AGENT, "Accept-Language": lang ?? "en" },
+      signal,
+    };
+    return isGeorsActive()
+      ? getGeorsJson<T>(http, url.toString(), options)
+      : http.get<T>(url.toString(), options);
+  }
   async function fetchNominatim(
     params: Record<string, string>,
     lang?: string,
+    signal?: AbortSignal,
   ): Promise<NominatimResult[]> {
-    const url = new URL(`${NOMINATIM_URL}/search`);
+    const url = new URL(`${baseUrl()}/search`);
     url.searchParams.set("format", "jsonv2");
     url.searchParams.set("addressdetails", "1");
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
 
-    return http.get<NominatimResult[]>(url.toString(), {
-      timeoutMs: 4_000,
-      headers: { "User-Agent": USER_AGENT, "Accept-Language": lang ?? "en" },
-    });
+    return request<NominatimResult[]>(url, lang, signal);
   }
   return {
     async geocode(query: string, lang?: string, proximity?: LngLat): Promise<SearchResult[]> {
@@ -162,12 +182,14 @@ export function createNominatimService(http: HttpClient, NOMINATIM_URL = DEFAULT
         // viewbox is x1,y1,x2,y2 = lon1,lat1,lon2,lat2; without `bounded` it only biases.
         params.viewbox = `${lng - d},${lat - d},${lng + d},${lat + d}`;
       }
+      const geors = isGeorsActive();
       const data = await fetchNominatim(params, lang);
       return usable(data).map(({ record: r, coordinates }) => ({
         id: makeId(r),
+        sourceIds: [geors ? "geors" : "nominatim"],
         addressEvidence: {
           components: sanitizeAddressComponents(r.address),
-          source: "geocoding-nominatim",
+          source: geors ? "geors" : "geocoding-nominatim",
           method: "provider-address",
           recordId: makeId(r),
         },
@@ -185,16 +207,14 @@ export function createNominatimService(http: HttpClient, NOMINATIM_URL = DEFAULT
       lang?: string,
       inExtract = false,
     ): Promise<ReverseGeocodingResult | null> {
-      const url = new URL(`${NOMINATIM_URL}/reverse`);
+      const url = new URL(`${baseUrl()}/reverse`);
       url.searchParams.set("format", "jsonv2");
       url.searchParams.set("addressdetails", "1");
       url.searchParams.set("lat", String(lat));
       url.searchParams.set("lon", String(lng));
 
-      const data = await http.get<NominatimReverseResult>(url.toString(), {
-        timeoutMs: 4_000,
-        headers: { "User-Agent": USER_AGENT, "Accept-Language": lang ?? "en" },
-      });
+      const geors = isGeorsActive();
+      const data = await request<NominatimReverseResult>(url, lang);
       // JSONv2 reports a genuine miss as HTTP 200 with this specific error.
       if (data?.error === "Unable to geocode") return null;
       if (inExtract && (data?.error || !data?.address)) {
@@ -209,13 +229,16 @@ export function createNominatimService(http: HttpClient, NOMINATIM_URL = DEFAULT
       return {
         address,
         city,
+        sourceIds: [geors ? "geors" : "nominatim"],
         addressEvidence: {
           components: a,
-          source: "geocoding-nominatim",
+          source: geors ? "geors" : "geocoding-nominatim",
           method: "reverse",
-          ...(data.osm_type && data.osm_id
-            ? { recordId: `osm:${data.osm_type}/${data.osm_id}` }
-            : {}),
+          ...(data.interpolated
+            ? { recordId: `coordinate:${coordinateId([Number(data.lon), Number(data.lat)])}` }
+            : data.osm_type && data.osm_id
+              ? { recordId: `osm:${data.osm_type}/${data.osm_id}` }
+              : {}),
         },
       };
     },
@@ -224,10 +247,12 @@ export function createNominatimService(http: HttpClient, NOMINATIM_URL = DEFAULT
       query: string,
       lang?: string,
       bias?: GeocodingBias,
+      context?: { signal: AbortSignal },
     ): Promise<AutocompleteResult[]> {
       const params: Record<string, string> = { q: query, limit: "6", dedupe: "1" };
       if (bias) params.viewbox = biasViewbox(bias);
-      const data = await fetchNominatim(params, lang);
+      const geors = isGeorsActive();
+      const data = await fetchNominatim(params, lang, context?.signal);
       return usable(data).map(({ record: r, coordinates }) => {
         // Unnamed address/building features lead display_name with the bare house
         // number in DE/AT/CH, so derive a proper street line ("Kinderhauser
@@ -238,9 +263,10 @@ export function createNominatimService(http: HttpClient, NOMINATIM_URL = DEFAULT
           beforeFirst(r.display_name, ",").trim();
         return {
           id: makeId(r),
+          sourceIds: [geors ? "geors" : "nominatim"],
           addressEvidence: {
             components: sanitizeAddressComponents(r.address),
-            source: "geocoding-nominatim",
+            source: geors ? "geors" : "geocoding-nominatim",
             method: "provider-address",
             recordId: makeId(r),
           },

@@ -22,6 +22,7 @@ The installed app in `apps/mobile` shows the web map in a React Native WebView a
 | Deep-link delivery                                                    | Browser flows                             | OS URLs validated, queued through document loading, delivered after bridge negotiation                          |
 | Installed extension UI                                                | Loaded by the page from the instance      | Part of the page inside the WebView, with the page's full access; the SDK's device functions use the bridge     |
 | Microphone input                                                      | Subject to browser support and permission | Native on-device search on iOS and Android 13+ when the voice probe answers available; WebView capture disabled |
+| Offline map packages and glyphs                                       | IndexedDB, OPFS and Cache Storage         | Native per-server archive store excluded from cloud backup, accessed through fenced `archive.*` bridge commands |
 
 ## Native navigation
 
@@ -37,7 +38,7 @@ For transit, keep schedule-based estimates distinct from GPS and stale evidence.
 
 ## The bridge protocol
 
-Negotiate the protocol and capabilities for each document. Accept messages only for the expected origin and live document. Pass `replyTo(command)` to `NativeBridge.send`. It includes the document nonce and a native generation counter. A replacement page can inherit the same nonce before the first load finishes. Each document start and handshake advances the generation, so late replies and handshake results are dropped. A sign-in result, a location fix or a replayed session answer therefore never reaches the next page. Only messages native starts itself, such as snapshots, inbox changes and the answer to a start or stop from the car, go to whichever document is current. Cancel outstanding work at teardown. An unknown command receives `unsupported-capability`. Browser extensions inside the WebView share the page's access. Keep the exposed surface narrow.
+Negotiate the protocol and capabilities for each document. Accept messages only for the expected origin and live document. Pass `replyTo(command)` to `NativeBridge.send`. It includes the document nonce and a native generation counter. A replacement page can inherit the same nonce before the first load finishes. Each document start and handshake advances the generation, so late replies and handshake results are dropped. A sign-in result, a location fix, an archive reply or a replayed session answer therefore never reaches the next page. Only messages native starts itself, such as snapshots, inbox changes and the answer to a start or stop from the car, go to whichever document is current. Cancel outstanding work at teardown. An unknown command receives `unsupported-capability`. Archive commands (`archive.*`) are always resolved natively against the selected server’s own directory using validated package and glyph identifiers, never raw page paths. Browser extensions inside the WebView share the page's access. Keep the exposed surface narrow.
 
 ### The native client contract
 
@@ -65,11 +66,11 @@ Open **Servers** above the map. Choose a saved server, or choose **Add server**,
 
 During guidance, choosing a different server asks whether to end the trip. **Cancel** keeps guidance running. **End trip and switch** stops guidance and cancels trip alerts before the new server opens. If tracking or alerts remain active, the app keeps the current server selected. Choose the server again to retry cleanup. If another trip starts during confirmation, the app leaves it running. Finish any pending permission prompt on the current server first.
 
-To forget an added server, choose **Remove server** beside its name. Check the address before confirming. End any trip on that server first. Removing the selected server opens the build’s default server, which always stays listed. Removing another server keeps the current selection. Removal deletes local trip records, alerts, cached replies and car destinations for that server. It leaves the account and data on the server intact.
+To forget an added server, choose **Remove server** beside its name. Check the address before confirming. End any trip on that server first. Removing the selected server opens the build’s default server, which always stays listed. Removing another server keeps the current selection. Removal deletes local trip records, alerts, cached replies, car destinations and native offline map archives for that server. It leaves the account and data on the server intact.
 
 Removal also clears website data on the phone. On iOS, WebKit can group sites under one registrable domain. Removing `a.example.org` can sign you out of `b.example.org` and erase its website data too. On Android the app requests deletion for the exact origin and expires cookies visible to the map and sign-in endpoints. If clearing fails, the server stays listed. Retry removal even if some website data has already gone.
 
-In a debug build, **Servers** → **Clear all website data** clears the app’s website data across servers and reloads the map. The server list and native navigation records stay on the phone.
+In a debug build, **Servers** → **Clear all website data** clears the app’s website data across servers and reloads the map. The server list, native navigation records and native offline map archives stay on the phone.
 
 The build defaults to `https://openmapx.com`. `config/mobileConfig.ts` validates the default web and API origins, including public-host checks for release builds. Added servers serve the web page, `/health` and `/api` on one origin. Release builds require HTTPS. Use a publicly trusted certificate. A second port on the same host is refused because cookies can be shared across ports. A 426 response to the protocol check calls for an app or server update. After the page loads, `web.hello` still negotiates compatibility.
 
@@ -77,7 +78,7 @@ One SQLite database stores the server list and selected origin. A trip belongs t
 
 Switching creates a new WebView, bridge and navigation composition. A failed selection read offers a retry without contacting another server. Map and navigation intents go to the selected server. An HTTPS link for another origin cannot change it.
 
-The iOS build omits App-Bound Domains so added servers can use the document-start script and message handlers. Do not rely on a service worker, cached tiles or a cold offline page in the iOS app. See [offline storage](./offline-maps.md#download-and-storage-guarantees).
+The iOS build omits App-Bound Domains so added servers can use the document-start script and message handlers. The built-in offline map works independently of a service worker and WebView caches. See [offline storage](./offline-maps.md#download-and-storage-guarantees).
 
 `App.tsx` applies an exact-origin navigation allowlist, WebView geolocation disabled on Android (the switch has no iOS counterpart) and denied media capture. The microphone boundary applies to browser capture, not native voice search. iOS denies capture with `mediaCapturePermissionGrantType="deny"`; the Android WebView patch denies audio and video capture. The web shell microphone flag remains false even when native voice input is available. Deep-link parsing reduces accepted links to a map query or an active-navigation intent; parser support does not establish end-to-end OS link delivery in the current app.
 
@@ -103,7 +104,11 @@ Inspect the served production headers and rendered page when changing CSP. Sourc
 
 ## Offline behavior
 
-A captured route can advance without a network connection when the OS delivers location fixes. Foreground coasting cannot wake a suspended process. The remote map has no guaranteed offline cold start. Keep native loading and recovery actions available if the page cannot open. Test suspension, missing fixes, renderer loss, audio, alerts and recovery on the actual device.
+A captured route can advance without a network connection when the OS delivers location fixes. Foreground coasting cannot wake a suspended process. Losing connectivity leaves a loaded map in place. If the hosted document fails or the service worker returns its static offline page, the shell mounts the built-in map. Keep the `data-openmapx-offline` marker on the static page. The WebView can report the originally requested URL even when it receives that page.
+
+The inline document has a separate channel. It can negotiate, read snapshots and read verified downloads for the selected server. It cannot navigate to the hosted UI or modify downloads. **Try again** replaces it with a new hosted document. The shell keeps **End navigation** available during a trip until the hosted document loads and completes the bridge handshake. If the renderer stops, the shell remounts the current view with a fresh channel up to twice per mode. After a third failure, **Try again** starts a new attempt. The native navigation runtime survives these changes. Test suspension, missing fixes, renderer loss, audio, alerts and recovery on the actual device.
+
+In the installed app, downloaded offline map packages, package records and required glyph/script-font assets are stored by the local `openmapx-offline-archive` Expo module under app-private native storage excluded from iCloud and Android backups (`<documents>/offline/<instance-key>/` on iOS and `<noBackupFilesDir>/offline/<instance-key>/` on Android), keyed by the SHA-256 of the selected server’s exact origin. Downloads run in the foreground through the shared `OfflinePackageStorage` interface and transfer binary chunks over the bridge in 24 KiB base64 frames. Native code verifies the archive’s exact byte length and SHA-256 (`CryptoKit` on iOS, `MessageDigest` on Android) before finalizing and on open, while the web reader validates PMTiles headers and directories over ranged reads. Missing, truncated or bit-flipped archives are marked in an error state and excluded from rendering. See [Offline map packages and route snapshots](./offline-maps.md#download-and-storage-guarantees).
 
 ## Voice input
 

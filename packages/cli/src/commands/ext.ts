@@ -31,6 +31,14 @@ import { repoPaths } from "../lib/paths";
 
 type SettingsOptions = { set?: string[]; setFile?: string[] };
 
+function withSkipService(command: Command) {
+  return command.option(
+    "--skip-service <id>",
+    "Leave a default-on optional service off at install (repeatable)",
+    repeatable,
+  );
+}
+
 const SET_HELP = "A setting of the extension; not for a secret one (repeatable)";
 const SET_FILE_HELP =
   "A setting read from a file, which a secret one needs; - reads standard input; exactly one trailing newline is removed (repeatable)";
@@ -267,20 +275,24 @@ export function registerExtCommands(program: Command): void {
 
   // Review, install and update run on the host, through its own transport:
   // no administrator session, API origin or HTTP request is involved.
-  ext
-    .command("preview <idOrUrl>")
+  withSkipService(ext.command("preview <idOrUrl>"))
     .description(
       "Review the current extension snapshot on this host: grants, host ports, required settings, changes and the confirmation fingerprint",
     )
-    .action(async (idOrUrl: string) => {
+    .action(async (idOrUrl: string, opts: { skipService?: string[] }) => {
       await runHostExtensionAction(async () => {
-        printExtensionPreview(validatedPreview(await previewHostExtension(selector(idOrUrl))));
+        printExtensionPreview(
+          validatedPreview(await previewHostExtension(selector(idOrUrl), opts.skipService)),
+        );
       }, hostRefusal);
     });
 
   for (const action of ["install", "update"] as const) {
-    ext
-      .command(action === "install" ? "install <idOrUrl>" : "update <id>")
+    const command =
+      action === "install"
+        ? withSkipService(ext.command("install <idOrUrl>"))
+        : ext.command("update <id>");
+    command
       .description(
         action === "install"
           ? "Install a reviewed extension by catalog id or manifest URL"

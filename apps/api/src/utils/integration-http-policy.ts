@@ -1,6 +1,6 @@
 import { services as coreServices } from "@openmapx/core/server";
 import { resolvePlatformEndpoint } from "@openmapx/core/utils/platform-endpoints";
-import { resolvePhotonEndpoints } from "@openmapx/integration-framework";
+import { GEORS_URL, resolvePhotonEndpoints } from "@openmapx/integration-framework";
 import {
   type EngineIntegration,
   endpointKeys,
@@ -34,6 +34,9 @@ export function integrationHttpPolicy(
   env: Record<string, string | undefined> = process.env,
   ownership: HttpServiceOwnership = {},
 ): IntegrationHttpPolicy {
+  const dynamicNominatim =
+    integration.isBuiltIn &&
+    integration.manifest?.requires?.some(({ service }) => service === "geors");
   const dynamicPhoton = integration.isBuiltIn && integration.id === "geocoding-photon";
   const owned = new Map<string, string>();
   if (!integration.isBuiltIn) ownedServices.set(integration, owned);
@@ -50,6 +53,8 @@ export function integrationHttpPolicy(
       hosts.add(url.hostname);
   };
   for (const service of services.values()) {
+    if (service.serviceId === "geors" || (dynamicNominatim && service.serviceId === "nominatim"))
+      continue;
     if (!service.enabled || (dynamicPhoton && ["photon", "tachyon"].includes(service.serviceId)))
       continue;
     const ownService =
@@ -61,14 +66,17 @@ export function integrationHttpPolicy(
   }
   const origins: string[] = [];
   let authorization: IntegrationHttpPolicy["authorization"];
+  const token = integration.config.endpointAuthorization;
+  const invalidToken = typeof token === "string" && token && !validAuthorization(token);
+  const geocodingAuth = dynamicNominatim && integration.manifest?.endpointConfigKeys?.nominatim;
   if (integration.isBuiltIn) {
     const active = { ...integration, resolvedServices: Object.fromEntries(services) };
-    const token = integration.config.endpointAuthorization;
-    if (typeof token === "string" && token && !validAuthorization(token))
+    if (invalidToken && !geocodingAuth)
       return { configurationError: "Invalid Endpoint authorization header" };
     const conflict = motisOriginError(active, env);
     if (conflict) return { configurationError: conflict };
     for (const id of endpointKeys(integration).keys()) {
+      if (dynamicNominatim && id === "nominatim") continue;
       // Photon can switch away from a local service without a reload. Validate
       // its configured backup now, then restrict each request to active URLs.
       const endpoint = dynamicPhoton
@@ -91,6 +99,43 @@ export function integrationHttpPolicy(
       if (field["x-openmapx-private-endpoint"] === true) add(integration.config[key]);
     }
     if (integration.id === "routing") add(env.DATA_MANAGER_URL?.trim() || "http://localhost:4000");
+  }
+  if (dynamicNominatim) {
+    // Re-resolve on dispatch. A generation may outlive both an opt-in and
+    // an opt-out. Leave sharing integrations' separate MOTIS grants intact.
+    const active = { ...integration, resolvedServices: Object.fromEntries(services) };
+    function current(): IntegrationHttpPolicy {
+      const endpoint = resolveEngine(active, "nominatim", env);
+      if (!endpoint) return {};
+      const { url, source } = endpoint;
+      if (source === "service")
+        return url === GEORS_URL
+          ? { engineOrigins: [GEORS_URL] }
+          : { allowPrivateHosts: [new URL(url).hostname] };
+      if (!geocodingAuth) return {};
+      if (invalidToken) return { configurationError: "Invalid Endpoint authorization header" };
+      if (source === "default") return {};
+      const error = engineUrlError(url);
+      if (error) return { configurationError: error };
+      if (isDefaultOrigin("nominatim", url)) return {};
+      const origin = new URL(url).origin;
+      const value = engineAuthorization(integration, "nominatim", url);
+      return { engineOrigins: [origin], authorization: value ? { origin, value } : undefined };
+    }
+    return {
+      get configurationError() {
+        return current().configurationError;
+      },
+      get allowPrivateHosts() {
+        return [...hosts, ...(current().allowPrivateHosts ?? [])];
+      },
+      get engineOrigins() {
+        return [...origins, ...(current().engineOrigins ?? [])];
+      },
+      get authorization() {
+        return current().authorization ?? authorization;
+      },
+    };
   }
   if (dynamicPhoton) {
     // Photon and Tachyon can switch without a generation reload.

@@ -60,18 +60,23 @@ export const extensionLocatorSchema = z
     "must be a credential-free https URL without query or fragment",
   );
 
-const serviceComponentSchema = z.object({
-  // Authoritative git repo for the service (cloned + ref-pinned at install).
-  repo: extensionLocatorSchema,
-  // Pinned tag or commit SHA. Optional: when absent the installer pins to the
-  // resolved HEAD SHA at install time (so it is still immutable until updated).
-  ref: z.string().regex(REF_REGEX, "must be a tag or commit ref").optional(),
-  // Which service.json in that repo to enable.
-  service: componentIdSchema,
-  // Registered and reviewed with the bundle but left unselected at install, so
-  // the admin opts into it later.
-  optional: z.boolean().optional(),
-});
+const serviceComponentSchema = z
+  .object({
+    // Authoritative git repo for the service (cloned + ref-pinned at install).
+    repo: extensionLocatorSchema,
+    // Pinned tag or commit SHA. Optional: when absent the installer pins to the
+    // resolved HEAD SHA at install time (so it is still immutable until updated).
+    ref: z.string().regex(REF_REGEX, "must be a tag or commit ref").optional(),
+    // Which service.json in that repo to enable.
+    service: componentIdSchema,
+    optional: z.boolean().optional(),
+    // Only fresh installs apply the default. Updates keep the operator's selection.
+    default: z.literal("on").optional(),
+  })
+  .refine((s) => s.default === undefined || s.optional === true, {
+    path: ["default"],
+    message: "Only an optional service can specify a default",
+  });
 
 const integrationComponentSchema = z.object({
   // Prebuilt `.tar.gz` artifact (immutable). HTTPS only.

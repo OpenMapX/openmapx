@@ -248,6 +248,7 @@ export {
   type SessionParseResult,
   type TransitMobileSession,
 } from "./mobileSession";
+export * from "./nativeArchive";
 export * from "./nativeIntake";
 export {
   type GroundFullSnapshot,

@@ -1,3 +1,8 @@
+import {
+  nativeGlyphAssetKey,
+  normalizeGlyphFontstack,
+  readNativeGlyphAsset,
+} from "./nativeArchiveStorage";
 import type { OfflinePackageResolver } from "./packageResolver";
 
 const PROTOCOL = "pmtiles";
@@ -6,6 +11,9 @@ const PACKAGE_ID_PATTERN = new RegExp(`^${PACKAGE_ID}$`);
 const URL_PATTERN = new RegExp(
   `^pmtiles://offline/(${PACKAGE_ID}(?:,${PACKAGE_ID})*)/(\\d+)/(\\d+)/(\\d+)(?:\\?.*)?$`,
 );
+const GLYPH_URL_PATTERN =
+  /^pmtiles:\/\/glyph\/([A-Za-z0-9_-]{1,256})\/(.+)\/(\d+-\d+)\.pbf(?:\?.*)?$/;
+const FONT_URL_PATTERN = /^pmtiles:\/\/font\/([A-Za-z0-9_-]{1,256})\/([0-9a-f]{64})(?:\?.*)?$/;
 const registrations = new WeakMap<
   object,
   {
@@ -48,6 +56,32 @@ export function registerOfflinePmtilesProtocol(
   const registration = {
     resolver,
     handler: async (parameters: { url: string }) => {
+      const glyphMatch = GLYPH_URL_PATTERN.exec(parameters.url);
+      if (glyphMatch) {
+        const [, version, rawFontstack, range] = glyphMatch;
+        if (!version || !rawFontstack || !range) {
+          throw new OfflineCoverageError("invalid offline glyph URL");
+        }
+        const fontstack = normalizeGlyphFontstack(rawFontstack);
+        const bytes = await readNativeGlyphAsset(
+          version,
+          nativeGlyphAssetKey("glyph", `${fontstack}\0${range}`),
+        );
+        if (!bytes) throw new OfflineCoverageError(`offline glyph missing: ${fontstack}/${range}`);
+        return { data: toArrayBuffer(bytes) };
+      }
+
+      const fontMatch = FONT_URL_PATTERN.exec(parameters.url);
+      if (fontMatch) {
+        const [, version, assetKey] = fontMatch;
+        if (!version || !assetKey) {
+          throw new OfflineCoverageError("invalid offline font URL");
+        }
+        const bytes = await readNativeGlyphAsset(version, assetKey);
+        if (!bytes) throw new OfflineCoverageError(`offline font asset missing: ${assetKey}`);
+        return { data: toArrayBuffer(bytes) };
+      }
+
       const [, packageSet, zoomValue, xValue, yValue] = URL_PATTERN.exec(parameters.url) ?? [];
       if (packageSet === undefined) throw new OfflineCoverageError("invalid offline PMTiles URL");
       let lastError: unknown;

@@ -62,6 +62,7 @@ export async function stageHostValues(
   inputs: SettingInputs,
   inspected: ReadonlyMap<string, { manifest: services.ServiceManifest }>,
   integrations: ReadonlyMap<string, { configSchema?: Record<string, unknown> }> = new Map(),
+  installSelection?: ReadonlySet<string>,
 ) {
   const { id, previous, next, pending } = record;
   if (!pending) throw Error("Expected an extension decision");
@@ -160,7 +161,7 @@ export async function stageHostValues(
           }
         : { key, value: text };
     }
-    if (!value && services.entryRequired(next.manifest, entry, manifests))
+    if (!value && services.entryRequired(next.manifest, entry, manifests, installSelection))
       throw Error("A required extension setting is missing");
     if (!value) continue;
     if ("value" in value && value.value) {

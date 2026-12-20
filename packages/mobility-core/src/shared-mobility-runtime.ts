@@ -12,7 +12,7 @@ import {
   type MotisRentalSourceIndexEntry,
   type MotisRentalsHttp,
 } from "./motis-rentals.js";
-import { createNominatimClient } from "./nominatim.js";
+import { createNominatimClient, type NominatimEndpoint } from "./nominatim.js";
 import {
   orchestrateSharedMobility,
   type SharedMobilityCategory,
@@ -38,6 +38,7 @@ export interface SharedMobilityRuntimeOptions {
   motisUrl?: string;
   transitousUrl?: string;
   nominatimUrl?: string;
+  resolveNominatim?: NominatimEndpoint;
   rentalSourceIndex?: readonly MotisRentalSourceIndexEntry[];
   resolveContributors?: (sourceIds: readonly string[]) => Attribution[];
   onDecision?: (category: SharedMobilityCategory, decision: SharedMobilitySourceDecision) => void;
@@ -103,6 +104,7 @@ export function createSharedMobilityRuntime(
   const nominatim = createNominatimClient({
     transport: options.transport,
     url: options.nominatimUrl,
+    resolveEndpoint: options.resolveNominatim,
     isCacheAvailable,
   });
   const unsubscribe = options.cache.onInvalidate?.(({ available }) => {

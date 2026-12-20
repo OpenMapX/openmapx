@@ -127,7 +127,7 @@ export async function enrichPlace(
     getPlaceKnowledge(place, lang, { jsonScope, signal, onError: onIncomplete }),
     // Only administrative areas get a boundary highlight.
     place.osmTags?.boundary === "administrative" && place.ids?.osm
-      ? fetchOsmBoundary(place.ids.osm, lang, signal, onIncomplete)
+      ? fetchOsmBoundary(place, lang, signal, onIncomplete)
       : Promise.resolve(null),
     place.osmTags
       ? searchHeroPhotos(place.osmTags, photoProviders, {

@@ -87,6 +87,7 @@ export interface HandshakeResult {
     localNotifications: boolean;
     speech: boolean;
     nativeIntake?: boolean;
+    nativeArchiveStore?: boolean;
     carDestinations?: boolean;
   };
   permission: string;
@@ -126,6 +127,20 @@ const EXPECTED_REPLY: Partial<Record<WebToNativeMessage["type"], NativeToWebMess
   "intake.list": "intake.items",
   "intake.read": "intake.chunk",
   "intake.complete": "intake.completed",
+  "archive.list": "archive.listed",
+  "archive.get": "archive.record",
+  "archive.put": "archive.ok",
+  "archive.delete": "archive.ok",
+  "archive.stat": "archive.status",
+  "archive.read": "archive.chunk",
+  "archive.append": "archive.written",
+  "archive.truncate": "archive.written",
+  "archive.finalize": "archive.finalized",
+  "archive.verify": "archive.verified",
+  "archive.estimate": "archive.estimated",
+  "archive.glyph-read": "archive.glyph-chunk",
+  "archive.glyph-write": "archive.ok",
+  "archive.glyph-delete": "archive.ok",
   "web.hello": "native.hello",
   "voice.probe": "voice.availability",
   "session.prepare": "session.prepared",

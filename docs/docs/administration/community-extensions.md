@@ -19,9 +19,10 @@ Web administration cannot deploy executable extensions, render a generation, cha
 
 1. Open **Admin → Extensions → Browse**. Check the ID, version, compatibility, [trust tier](#trust-tiers) and last successful [revocation check](#revocations-and-installed-extensions).
 2. On the host, run `openmapx ext preview <id>`. For a direct install, replace the ID with a public HTTPS URL for `extension.json` in both the preview and install commands. Omit credentials, queries and fragments. Direct installs always have community trust.
-3. Check which integrations run server or browser code. For each service, check the repository commit, image digest, [access](#service-security-rating), exposed ports and bind addresses. Verify what data each component sends outside your instance and which components receive each secret. Resolve any problems before proceeding.
-4. Run `openmapx ext install <id> --confirmation <fingerprint>` with the fingerprint from that review. Supply required settings as shown in the [CLI example](#use-the-cli). OpenMapX creates generated secrets for you. If the review changes, inspect it again.
-5. Wait for the host command to finish, then check **Extensions → Installed**, **Integrations** for loaded providers and **System → Services** for running containers. Test the feature in the app. Optional services can still be off and provider credentials missing.
+3. If the preview lists **Optional services to start**, decide which ones to run. To leave one off, repeat the preview with `--skip-service <service-id>`. Repeat the flag for each service you want to skip. The host refuses to skip a service that another selected service needs.
+4. Check which integrations run server or browser code. For each service, check the repository commit, image digest, [access](#service-security-rating), exposed ports and bind addresses. Verify what data each component sends outside your instance and which components receive each secret. Resolve any problems before proceeding.
+5. Run `openmapx ext install <id> --confirmation <fingerprint>` with the fingerprint and the same `--skip-service` options from that review. Supply required settings as shown in the [CLI example](#use-the-cli). OpenMapX creates generated secrets for you. If the review changes, inspect it again.
+6. Wait for the host command to finish, then check **Extensions → Installed**, **Integrations** for loaded providers and **System → Services** for running containers. Test the feature in the app. Optional services can still be off and provider credentials missing.
 
 ### Trust tiers
 
@@ -39,7 +40,7 @@ The service rating (1–8) describes declared access. Read the factors even for 
 
 ### What happens on install
 
-OpenMapX reserves component names, provisions requested database roles, stores approved settings, starts required services and waits for them before loading integrations. Optional services remain stopped. Services with a health check must pass it. Others must run unchanged for 30 seconds. The wait can take up to 15 minutes.
+OpenMapX reserves component names, provisions requested database roles, stores approved settings, starts required services and the optional services listed in the preview, and waits for them before loading integrations. Skipped services are still registered and reviewed. You can [change their selection](../install/managing-services.md#service-selection) later. Services with a health check must pass it. Others must run unchanged for 30 seconds. The wait can take up to 15 minutes.
 
 The API checks the host decision, the component files and the database inventory whenever it loads installed code. An extension loads only when all three agree and the extension is enabled. Restart each serve-only API process after a change so it reads the new state. Check **System → Health** and the API logs for files that are missing, changed or unreadable. Preserve recovery state. Editing managed files can also prevent rendering the stack. If an earlier installation has extension files or database rows without host records, rebuild the instance and reinstall the extensions from trusted sources.
 
@@ -87,6 +88,8 @@ On **Installed**, open **Settings** to edit values used only by integrations. A 
 
 Check **Installed** for a newer compatible version. **Show pre-releases** opts in for that extension. On the host, run `openmapx ext preview <id>` and check the new code, access, ports and secret recipients. Run `openmapx ext update <id> --confirmation <fingerprint>`. Every update needs confirmation, even when permissions stay the same. Before it changes any components, the command creates a backup named `pre-extension-update-<id>-<time>` of the OpenMapX database and the extension's backup-enabled service volumes. If the backup fails, the update stops before replacing components. [Preserve host recovery state separately](./backup-and-restore.md).
 
+Updates keep your optional service selections. New optional services stay off, even if they start by default on fresh installs. Changing the default leaves existing selections alone. Required dependencies still apply. Removing and reinstalling the extension applies the install defaults again, even if you kept its data.
+
 Updating a disabled extension enables it on success. A changed publisher or trust tier blocks the update even after confirmation. The publisher is the original catalogue URL or, for a direct installation, the full manifest URL. The default catalogue retains its identity when switching between latest and pinned. An override has its own identity.
 
 If the publisher removed a component, uninstall before installing the replacement. To change publishers, you must remove the old data too. Check backups and the implications below first.
@@ -97,7 +100,7 @@ Run `openmapx ext disable <id>` on the host. This keeps the files, approvals, se
 
 If another selected service needs this extension, the command lists the blocking roots. Review each one before running the suggested `openmapx services disable <root>` command. Then retry the disable or removal. If a previous change has already left the extension pending, use `openmapx ext disable <id> --deselect <root>` for each listed root you want to take out of selection. Repeat the option to name more than one. This changes selection only and leaves other extensions installed. The host keeps unnamed dependents selected and refuses unrelated edits until recovery finishes. If `OPENMAPX_ENABLED_SERVICES` controls selection, review the [service selection instructions](../install/managing-services.md) first.
 
-Run `openmapx ext enable <id>` after addressing any [critical advisory](#revocations-and-installed-extensions). This starts the required services again and loads the integrations unless safe mode defers loading. Failed startup leaves the extension disabled. Resolve version incompatibilities by updating or uninstalling it.
+Run `openmapx ext enable <id>` after addressing any [critical advisory](#revocations-and-installed-extensions). This starts the required services again and loads the integrations unless safe mode defers loading. Disabling clears the extension’s service selections. [Select and start](../install/managing-services.md#service-selection) any optional services you want again, including those that started by default at install. Failed startup leaves the extension disabled. Resolve version incompatibilities by updating or uninstalling it.
 
 ### Extensions this version cannot run {/* #extensions-this-version-cannot-run */}
 

@@ -218,6 +218,22 @@ async function routeCommand(
     case "intake.complete":
       // Intake is composed by the visible shell, never the headless navigator.
       return errorResponse("unsupported-capability");
+    case "archive.list":
+    case "archive.get":
+    case "archive.put":
+    case "archive.delete":
+    case "archive.stat":
+    case "archive.read":
+    case "archive.append":
+    case "archive.truncate":
+    case "archive.finalize":
+    case "archive.verify":
+    case "archive.estimate":
+    case "archive.glyph-read":
+    case "archive.glyph-write":
+    case "archive.glyph-delete":
+      // Offline archive storage is composed by the visible shell, never the headless navigator.
+      return errorResponse("unsupported-capability");
     case "session.prepare":
       return prepareSession(deps, ops, command, now);
     case "session.start":

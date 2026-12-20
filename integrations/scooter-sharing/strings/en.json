@@ -111,6 +111,11 @@
     "stationArea": "Station area"
   },
   "dataSources": {
+    "geors": {
+      "purpose": "Prioritize nearby sharing systems by city using this installation’s geors service when enabled.",
+      "dataSent": "Map center coordinates and language",
+      "dataReceived": "City name"
+    },
     "gbfs": {
       "purpose": "Discover GBFS-compliant shared mobility systems worldwide",
       "dataSent": "No user data (static catalog)",

@@ -22,9 +22,17 @@ Preparation has per-account and IP limits. If a request is rate-limited, wait fo
 
 The offline list lets you inspect areas, resume an interrupted download where possible, and remove areas you no longer need. A package becomes ready only after its archive and required map assets pass validation. Missing or corrupt local data must be downloaded again.
 
-In the phone app, switch back to the server you used for the download to find its areas. Switching servers does not move or erase downloads. On iOS, open the map while online before you leave.
+In the phone app, downloaded areas and map fonts are stored per server in native app storage (excluded from cloud backup) rather than browser caches, so they survive clearing website data. Switch back to the server you used for the download to find its areas. Switching servers does not move or erase downloads, and one server cannot read another server’s downloads. If a stored archive is missing or damaged, it is excluded from the map and shown with an error in **Offline maps** so you can download it again.
 
-Downloads belong to this browser and device. They are not synchronized through your account, and clearing site data can remove them. Signing out leaves already-downloaded areas available locally. On a shared device, remove those areas separately if you do not want them retained. Browser storage can be evicted under storage pressure; use **Protect offline storage** where available and check your areas before a trip.
+### Open the phone app offline
+
+If the selected server cannot load, the app opens its built-in map. Choose a downloaded area at the top to move to it. If the list is empty, check **Servers**. You need a connection to download new areas. Losing signal while the full map is open leaves that page in place.
+
+During a trip, the phone keeps guiding you. If tracking has stopped, choose **Resume** to start it again or **End navigation** to finish the trip. Drag the map to look around and use **Recenter** to follow your position again. **Offline options** opens the recovery controls and diagnostics. Choose **Try again** when the server is available to return to the full map.
+
+### Browser storage
+
+Browser downloads belong to this browser and device. They are not synchronized through your account, and clearing site data can remove them. Signing out leaves already-downloaded areas available locally. On a shared device, remove those areas separately if you do not want them retained. Browser storage can be evicted under storage pressure; use **Protect offline storage** where available and check your areas before a trip.
 
 ### Recent map data
 

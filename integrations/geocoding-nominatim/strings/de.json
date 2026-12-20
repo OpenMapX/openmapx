@@ -1,9 +1,14 @@
 {
-  "name": "Nominatim-Geokodierung",
-  "description": "Vorwärts- und Rückwärtsgeokodierung über Nominatim (OpenStreetMap)",
+  "name": "Geokodierung mit Nominatim und geors",
+  "description": "Suche und Rückwärtsgeokodierung mit lokalem geors, sofern aktiviert, sonst mit Nominatim",
   "dataSources": {
+    "geors": {
+      "purpose": "Lokale Suche, Autovervollständigung und Rückwärtsgeokodierung bei aktiviertem geors. Die Anfragen bleiben auf dieser Installation.",
+      "dataSent": "Suchtext oder Koordinaten, optionaler Kartenausschnitt, Sprache und Anzahl der Ergebnisse",
+      "dataReceived": "Ortsnamen, Adressen, Koordinaten und gegebenenfalls OpenStreetMap-Kennungen"
+    },
     "nominatim": {
-      "purpose": "Vorwärts-Geokodierung, Autovervollständigung und Rückwärts-Geokodierung mit OpenStreetMap-Daten",
+      "purpose": "Suche, Autovervollständigung und Rückwärtsgeokodierung bei deaktiviertem geors. Anfragen gehen an den lokalen, konfigurierten oder öffentlichen Nominatim-Server.",
       "dataSent": "Suchtext oder Koordinaten (Breitengrad, Längengrad), Ergebnislimit, Sprache",
       "dataReceived": "Ergebnisse mit OSM-Typ/ID, Anzeigename, Koordinaten, Klasse/Typ, Wichtigkeitsbewertung; strukturierte Adresse für Rückwärts"
     }

@@ -15,7 +15,7 @@ Preparing a new area and checking its preparation status require a signed-in Ope
 
 Preparation is limited to two authenticated requests in any rolling ten-minute window, including duplicate or rejected requests. A deployment also keeps an independent conservative IP limit. Data-manager permits at most one running and two queued requests per opaque account principal, and retains at most five artifact references totaling 5 GiB of logical bytes. Shared physical archives are charged at their full size to each retaining principal. A `429` response includes a bounded `Retry-After` value; wait that many seconds before retrying. Signing out closes and aborts a pending preparation UI, while a later sign-in may resume only jobs owned by that same derived principal.
 
-Packages do **not** contain another style bundle, sprite bundle, or copied layer definitions. Online and offline rendering both load the web app's configured OpenMapX style and sprites. Going offline rewrites only:
+Packages do **not** contain another style bundle, sprite bundle, or copied layer definitions. In a hosted page, online and offline rendering both load the web app's configured OpenMapX style and sprites. Going offline rewrites only:
 
 - the `openmaptiles` vector source to a local `pmtiles://` URL; and
 - the glyph template to the package's immutable glyph cache.
@@ -36,11 +36,13 @@ Archive downloads support byte ranges and resume only when the server accepts th
 
 Metadata lives in IndexedDB. Archives use the Origin Private File System when available; the IndexedDB Blob fallback reads finalized archives in bounded slices instead of loading the entire PMTiles file into memory. Missing ready archives are reconciled into a resumable error state rather than advertised to the map.
 
-In the installed app, each [server](./mobile-architecture.md#instances) has its own origin for web storage. The iOS WebView does not declare App-Bound Domains. Keep native load recovery available when service workers or their caches are unavailable.
+In the installed app, `createOfflinePackageStorage()` uses a bridge-backed native store (`openmapx-offline-archive`) instead of IndexedDB, OPFS and Cache Storage. Each [server](./mobile-architecture.md#instances) gets its own directory under app-private native storage excluded from cloud backup, keyed by its exact origin so one server can never list or read another’s downloads. Foreground downloads still flow through `packageDownload.ts`, writing 24 KiB chunks over `archive.*` bridge commands. Native code computes SHA-256 and checks the declared byte length at finalize and on open; the web reader checks PMTiles headers and directories over ranged reads. Truncated or bit-flipped archives fail verification, are excluded from the resolver and appear in an error state for re-download. Glyphs and script font faces are stored in the same native directory and served to MapLibre over the `pmtiles://` protocol so downloads survive clearing website data even without App-Bound Domains or a service worker.
+
+For a [phone cold start](./mobile-architecture.md#offline-behavior), Metro bundles the web renderer, its worker, both OpenMapX styles, sprites and local fonts into a single HTML document. Run `pnpm -C apps/mobile build:offline` to regenerate the asset separately. The entry uses the same package resolver and `pmtiles://` protocol as the hosted page. It reports damaged downloads without writing package records. Open **Offline maps** when connected to check and replace them.
 
 Where supported, the service worker installs a credential-free offline entry page, both bundled styles, and required sprites as one app-shell generation. Navigation responses, including the home page, are never stored: documents are network-only and an offline failure may resolve only to that distinct `/offline` cache key. This prevents account, role, locale, reset-token, and callback state from crossing a browser-session boundary through Cache Storage.
 
-PMTiles bytes never enter Cache Storage: the page-side protocol reads them directly. Glyphs use a separate cache keyed by their content version and are removed only after the last package using that version is deleted. Glyph cache keys use the manifest's stable API path; `NEXT_PUBLIC_API_URL` only selects where missing glyphs are downloaded from, so moving the API origin does not strand installed assets. Cache Storage is required for readiness. A package is not advertised as ready if its glyphs cannot be retained durably.
+PMTiles bytes never enter Cache Storage: the page-side protocol reads them directly. In browsers, glyphs use a separate cache keyed by their content version and are removed only after the last package using that version is deleted. Glyph cache keys use the manifest's stable API path; `NEXT_PUBLIC_API_URL` only selects where missing glyphs are downloaded from, so moving the API origin does not strand installed assets. Cache Storage is required for readiness in browsers; in the installed phone shell, glyphs and script fonts use the native archive store instead. A package is not advertised as ready if its glyphs cannot be retained durably.
 
 ### Optional recent-data caches
 
@@ -56,7 +58,7 @@ A local archive is compatible when it uses the OpenMapTiles tile schema the bund
 
 ## Offline navigation
 
-OpenMapX can continue a ground route that was planned online. It stores one bounded, schema-versioned snapshot containing the starting account ID (or `null` for signed out), route geometry, maneuvers, alternatives, waypoints, options, progress, and intersecting offline package IDs. Route-to-package matching checks complete line segments, including a segment that crosses a package even when neither endpoint lies inside it.
+In a browser, OpenMapX can continue a ground route that was planned online. It stores one bounded, schema-versioned snapshot containing the starting account ID (or `null` for signed out), route geometry, maneuvers, alternatives, waypoints, options, progress, and intersecting offline package IDs. Route-to-package matching checks complete line segments, including a segment that crosses a package even when neither endpoint lies inside it.
 
 After reload, wait for the session lookup before offering to resume. Discard a snapshot with a missing or mismatched owner. Restoring the route always requires confirmation. Coverage is recomputed from currently ready packages, so an area downloaded after the last route checkpoint is recognized and a deleted area is not reported as present. While offline:
 

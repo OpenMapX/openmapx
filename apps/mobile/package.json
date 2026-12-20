@@ -7,7 +7,8 @@
   "main": "index.ts",
   "scripts": {
     "start": "expo start --dev-client",
-    "prebuild": "LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 expo prebuild --clean",
+    "build:offline": "node scripts/build-offline.cjs",
+    "prebuild": "pnpm build:offline && LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 expo prebuild --clean",
     "ios": "LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 expo run:ios",
     "android": "expo run:android",
     "doctor": "tsx scripts/run-doctor.mts",

@@ -24,6 +24,7 @@ export function embeddedBuiltInServiceManifests(): BuiltInManifestSource | null 
       import.meta.url,
     ),
     elasticsearch: new URL("../../../../services/elasticsearch/service.json", import.meta.url),
+    geors: new URL("../../../../services/geors/service.json", import.meta.url),
     "local-ai": new URL("../../../../services/local-ai/service.json", import.meta.url),
     martin: new URL("../../../../services/martin/service.json", import.meta.url),
     motis: new URL("../../../../services/motis/service.json", import.meta.url),

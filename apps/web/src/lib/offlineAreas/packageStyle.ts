@@ -1,7 +1,15 @@
 import type { OfflineMapPackageManifest } from "@openmapx/core";
+import { isInstalledShell } from "../mobile/mobileShellEnvironment";
 import { collectStyleFontFaceUrls, rewriteStyleFontFaces } from "../scriptFontFaces";
 import { offlineGlyphCacheNameForVersion } from "../swCaches";
 import { isLocallyRenderedGlyphRange } from "./localGlyphRanges";
+import {
+  deleteNativeGlyphVersion,
+  hasNativeGlyphAsset,
+  nativeGlyphAssetKey,
+  readNativeGlyphAsset,
+  writeNativeGlyphAsset,
+} from "./nativeArchiveStorage";
 import { offlinePackageApiPath } from "./packageApi";
 import { offlinePmtilesTileUrl } from "./packageProtocol";
 
@@ -23,9 +31,13 @@ export async function deleteOfflineGlyphCacheIfUnused(
   manifest: OfflineMapPackageManifest,
   remaining: readonly { manifest: OfflineMapPackageManifest }[],
 ): Promise<void> {
-  if (typeof caches === "undefined") return;
   if (remaining.some((record) => record.manifest.glyphs.version === manifest.glyphs.version))
     return;
+  if (isInstalledShell()) {
+    await deleteNativeGlyphVersion(manifest.glyphs.version);
+    return;
+  }
+  if (typeof caches === "undefined") return;
   await caches.delete(cacheName(manifest));
 }
 
@@ -118,7 +130,19 @@ function glyphCompletionUrl(manifest: OfflineMapPackageManifest): string {
   return `/__openmapx/offline-glyphs/${encodeURIComponent(manifest.glyphs.version)}/complete`;
 }
 
+function canonicalFontFaceKey(url: string): string {
+  const parsed = new URL(
+    url,
+    typeof window === "undefined" ? "http://localhost/" : window.location.href,
+  );
+  parsed.searchParams.delete("offlineGlyphs");
+  return `${parsed.pathname}${parsed.search}`;
+}
+
 export async function hasOfflineGlyphAssets(manifest: OfflineMapPackageManifest): Promise<boolean> {
+  if (isInstalledShell()) {
+    return await hasNativeGlyphAsset(manifest.glyphs.version, nativeGlyphAssetKey("complete"));
+  }
   if (typeof caches === "undefined") return false;
   try {
     const cache = await caches.open(cacheName(manifest));
@@ -225,21 +249,100 @@ async function validateOnlineStyleAssets(styles: {
   }
 }
 
+async function fetchPinnedNativeAsset(
+  url: string,
+  version: string,
+  assetKey: string,
+): Promise<Uint8Array> {
+  const existing = await readNativeGlyphAsset(version, assetKey);
+  if (existing !== undefined) return existing;
+  const response = await fetch(url, { cache: "no-store" });
+  if (!response.ok) {
+    throw new Error(`offline package asset unavailable: ${url} (${response.status})`);
+  }
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  await writeNativeGlyphAsset(version, assetKey, bytes);
+  return bytes;
+}
+
+async function fetchPinnedNativeAssets(
+  items: Array<{ url: string; assetKey: string }>,
+  version: string,
+): Promise<void> {
+  for (let offset = 0; offset < items.length; offset += GLYPH_FETCH_CONCURRENCY) {
+    await Promise.all(
+      items
+        .slice(offset, offset + GLYPH_FETCH_CONCURRENCY)
+        .map((item) => fetchPinnedNativeAsset(item.url, version, item.assetKey)),
+    );
+  }
+}
+
+async function validateOfflineStyleAssetsNative(
+  manifest: OfflineMapPackageManifest,
+  typedStyles: { light: StyleJson; dark: StyleJson },
+  apiBaseUrl: string,
+): Promise<void> {
+  const version = manifest.glyphs.version;
+  const completeKey = nativeGlyphAssetKey("complete");
+  await validateOnlineStyleAssets(typedStyles);
+
+  const catalogBytes = await fetchPinnedNativeAsset(
+    glyphCatalogUrl(manifest, apiBaseUrl),
+    version,
+    nativeGlyphAssetKey("catalog"),
+  );
+  const catalog = validateGlyphCatalog(JSON.parse(new TextDecoder().decode(catalogBytes)));
+  const stacks = [...new Set(Object.values(typedStyles).flatMap(fontStacks))];
+  const template = glyphTemplate(manifest, apiBaseUrl);
+  const items = new Map<string, { url: string; assetKey: string }>();
+  for (const stack of stacks) {
+    const allRanges = rangesForStack(catalog, stack);
+    if (allRanges.length === 0) {
+      throw new Error(`offline package has no common glyph ranges for style font stack: ${stack}`);
+    }
+    const ranges = allRanges.filter((range) => !isLocallyRenderedGlyphRange(range));
+    for (const range of ranges) {
+      const url = template
+        .replace("{fontstack}", encodeURIComponent(stack))
+        .replace("{range}", range);
+      const assetKey = nativeGlyphAssetKey("glyph", `${stack}\0${range}`);
+      items.set(assetKey, { url, assetKey });
+    }
+  }
+  for (const style of Object.values(typedStyles)) {
+    for (const fontFaceUrl of collectStyleFontFaceUrls(style["font-faces"])) {
+      const assetKey = nativeGlyphAssetKey("font", canonicalFontFaceKey(fontFaceUrl));
+      items.set(assetKey, {
+        url: withVersion(fontFaceUrl, version),
+        assetKey,
+      });
+    }
+  }
+  await fetchPinnedNativeAssets([...items.values()], version);
+  const marker = new TextEncoder().encode(JSON.stringify({ glyphsVersion: version }));
+  await writeNativeGlyphAsset(version, completeKey, marker);
+}
+
 export async function validateOfflineStyleAssets(
   manifest: OfflineMapPackageManifest,
   styles: { light: Record<string, unknown>; dark: Record<string, unknown> },
   options: { apiBaseUrl?: string } = {},
 ): Promise<void> {
-  const cache = await openPackageAssetCache(manifest);
-  if (!cache) {
-    throw new Error("Cache Storage is required to keep offline map glyphs");
-  }
   const apiBaseUrl = options.apiBaseUrl ?? "";
-  await cache.delete(glyphCompletionUrl(manifest));
   const typedStyles = {
     light: styles.light as StyleJson,
     dark: styles.dark as StyleJson,
   };
+  if (isInstalledShell()) {
+    await validateOfflineStyleAssetsNative(manifest, typedStyles, apiBaseUrl);
+    return;
+  }
+  const cache = await openPackageAssetCache(manifest);
+  if (!cache) {
+    throw new Error("Cache Storage is required to keep offline map glyphs");
+  }
+  await cache.delete(glyphCompletionUrl(manifest));
   await validateOnlineStyleAssets(typedStyles);
   const catalogResponse = await fetchPinned(glyphCatalogUrl(manifest, apiBaseUrl), manifest);
   const catalog = validateGlyphCatalog(await catalogResponse.json());
@@ -321,14 +424,20 @@ export function resolveOfflinePackageStyle(
   };
   delete primarySource.url;
 
+  const useNativeGlyphProtocol = isInstalledShell();
+  const glyphsVersion = glyphManifest.glyphs.version;
   const rewrittenFontFaces = rewriteStyleFontFaces(style["font-faces"], (url) =>
-    withVersion(url, glyphManifest.glyphs.version),
+    useNativeGlyphProtocol
+      ? `pmtiles://font/${encodeURIComponent(glyphsVersion)}/${nativeGlyphAssetKey("font", canonicalFontFaceKey(url))}`
+      : withVersion(url, glyphsVersion),
   );
 
   return {
     ...configuredStyle,
     sources: { ...(style.sources ?? {}), openmaptiles: primarySource },
-    glyphs: glyphTemplate(glyphManifest, options.apiBaseUrl),
+    glyphs: useNativeGlyphProtocol
+      ? `pmtiles://glyph/${encodeURIComponent(glyphsVersion)}/{fontstack}/{range}.pbf`
+      : glyphTemplate(glyphManifest, options.apiBaseUrl),
     ...(rewrittenFontFaces ? { "font-faces": rewrittenFontFaces } : {}),
   };
 }

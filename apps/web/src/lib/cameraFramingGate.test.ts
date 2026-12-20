@@ -20,6 +20,8 @@ const ALLOWED = new Set([
   "apps/web/src/components/map/MapCanvas.tsx",
   // Drives the follow camera by pose (pitch/zoom/bearing), not by framed content.
   "apps/web/src/lib/navigation/useNavCamera.ts",
+  // The phone's bundled offline page: a standalone map with its own layout.
+  "apps/web/src/lib/mobile/offlineEntry.ts",
   // Reveals the next transit leg through the navigation camera's own pipeline.
   "apps/web/src/lib/navigation/useTransitNavigationEngine.ts",
   // Eases between the flat and globe projections, keeping the current framing.

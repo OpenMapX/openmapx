@@ -42,6 +42,8 @@ openmapx services selected
 openmapx compose render
 ```
 
+Use the same commands for an extension’s optional services, including those that started by default. To leave one off during installation, use [`--skip-service` on both preview and install](../administration/community-extensions.md#browsing-and-installing).
+
 A required dependency can remain selected after you remove its explicit root. A nonempty `OPENMAPX_ENABLED_SERVICES` overrides the saved selection and locks editing. It replaces the defaults, so include the core services too. The saved selection lives at `infra/docker/state/ops-agent/service-selection.json`.
 
 ### Presets

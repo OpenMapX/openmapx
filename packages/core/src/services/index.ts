@@ -440,9 +440,11 @@ export {
   extensionReviewComponents,
   extensionReviewFingerprint,
   extensionReviewIdentity,
+  extensionServiceSettingProblems,
   extensionSettingUpdateProblem,
   fingerprintJson,
   hostOwnsSetting,
+  isOptionalConfigEntry,
   requiredKeys,
 } from "./extension-review";
 export {

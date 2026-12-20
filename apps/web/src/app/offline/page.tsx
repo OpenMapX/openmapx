@@ -21,6 +21,7 @@ export default async function OfflinePage() {
   return (
     <Box
       component="main"
+      data-openmapx-offline=""
       sx={{
         display: "flex",
         minHeight: "100dvh",

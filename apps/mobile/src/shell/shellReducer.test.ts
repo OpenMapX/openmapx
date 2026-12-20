@@ -8,6 +8,7 @@ function drive(events: readonly ShellEvent[], from: ShellSnapshot = INITIAL_SHEL
 const LOADED: ShellEvent[] = [
   { type: "document-load-started" },
   { type: "document-load-succeeded" },
+  { type: "hosted-bridge-ready" },
 ];
 
 describe("shellReducer", () => {

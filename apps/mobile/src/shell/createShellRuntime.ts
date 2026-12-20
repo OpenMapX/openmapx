@@ -1,6 +1,8 @@
 import { ExpoSpeechRecognitionModule } from "expo-speech-recognition";
 import { AccessibilityInfo, Platform } from "react-native";
 import type { MobileLocale } from "../../config/nativeCopy";
+import { ArchiveController } from "../archive/ArchiveController";
+import { createNativeArchivePort, type NativeArchivePort } from "../archive/nativeArchiveModule";
 import { getNavigationAudio } from "../audio/navigationAudioModule";
 import { answerCommand } from "../bridge/answerCommand";
 import { replyTo } from "../bridge/channel";
@@ -54,6 +56,7 @@ export interface ShellRuntime {
   voiceIntent: UserIntentGate;
   prompter: PermissionPrompter;
   intakePort: NativeIntakePort;
+  archivePort: NativeArchivePort;
   /** Stops listening, cancels voice input and disposes the navigation graph. */
   dispose(): void;
   isDisposed(): boolean;
@@ -78,6 +81,7 @@ export function createShellRuntime(options: ShellRuntimeOptions): ShellRuntime {
     requestBackgroundAccess: () => createLocationDriver().requestBackgroundPermission(),
   });
   const intakePort = createNativeIntakePort();
+  const archivePort = createNativeArchivePort();
   const voiceIntent = createUserIntentGate();
 
   // With a screen reader on, activation arrives as an accessibility action
@@ -108,6 +112,10 @@ export function createShellRuntime(options: ShellRuntimeOptions): ShellRuntime {
     dispatch: async (message) => {
       if (message.type.startsWith("intake.")) {
         await intake.dispatch(message);
+        return;
+      }
+      if (message.type.startsWith("archive.")) {
+        await archive.dispatch(message);
         return;
       }
       if (message.type === "voice.probe") {
@@ -152,6 +160,7 @@ export function createShellRuntime(options: ShellRuntimeOptions): ShellRuntime {
     capabilities: async () => ({
       ...((await navigation)?.capabilities() ?? NO_NAVIGATION),
       nativeIntake: await intakePort.available(),
+      nativeArchiveStore: await archivePort.available(),
     }),
     permission: () => services.permission(),
     activeSession: async () => (await navigation)?.activeSession() ?? null,
@@ -191,6 +200,13 @@ export function createShellRuntime(options: ShellRuntimeOptions): ShellRuntime {
     },
   });
 
+  const archive = new ArchiveController({
+    port: archivePort,
+    instanceOrigin: config.webOrigin,
+    isCurrent: (nonce, generation) => shell.registry.isCurrent(nonce, generation),
+    send: (type, payload, sendOptions) => shell.bridge.send(type, payload, sendOptions),
+  });
+
   return {
     shell,
     navigation,
@@ -198,6 +214,7 @@ export function createShellRuntime(options: ShellRuntimeOptions): ShellRuntime {
     voiceIntent,
     prompter,
     intakePort,
+    archivePort,
     dispose() {
       if (disposed) return;
       disposed = true;

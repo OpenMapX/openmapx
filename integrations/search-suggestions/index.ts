@@ -5,7 +5,7 @@ import {
   type SearchSuggestionQuery,
 } from "@openmapx/core";
 import { type HostIntegrationContext, scalarQueries } from "@openmapx/integration-framework";
-import { geocodingCacheIdentity } from "../geocoding/cache-identity.js";
+import { geocodingCacheIdentity, usesGeorsSearch } from "../geocoding/cache-identity.js";
 import { createSearchSuggestionsOrchestrator } from "./orchestrator.js";
 
 export function setup(ctx: HostIntegrationContext): void {
@@ -71,14 +71,17 @@ export function setup(ctx: HostIntegrationContext): void {
         isUppercaseAcronymIntent(rawQuery) ? "upper" : "lower",
         limit,
       ];
-      const result = await ctx.cache.withCache(
-        createHash("sha256").update(JSON.stringify(key)).digest("hex"),
-        300,
-        (operationSignal) => orchestrator.search(query, operationSignal, disallowed),
-        req.signal,
-        (value) => !value.partial,
-      );
-      reply.header("Cache-Control", result.partial ? "no-store" : "public, max-age=300");
+      const local = usesGeorsSearch(ctx);
+      const result = local
+        ? await orchestrator.search(query, req.signal, disallowed)
+        : await ctx.cache.withCache(
+            createHash("sha256").update(JSON.stringify(key)).digest("hex"),
+            300,
+            (operationSignal) => orchestrator.search(query, operationSignal, disallowed),
+            req.signal,
+            (value) => !value.partial,
+          );
+      reply.header("Cache-Control", local || result.partial ? "no-store" : "public, max-age=300");
       reply.send(result);
     },
     { rateLimitTier: "typeahead" },
