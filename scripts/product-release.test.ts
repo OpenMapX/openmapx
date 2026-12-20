@@ -57,8 +57,9 @@ const readiness = (candidate: ReturnType<typeof planProductRelease>, digest: str
     evidence: "https://example.invalid/synthetic/settings",
   },
 });
-function setup() {
+function setup(upgradeOrigins: string[] = []) {
   const input = fixture();
+  input.configuration.upgradeOrigins = upgradeOrigins;
   const candidate = planProductRelease(input);
   const digest = `sha256:${"e".repeat(64)}`;
   const state: {
@@ -181,13 +182,23 @@ describe("publication state machine (synthetic registries only)", () => {
     const install = t.state.draft.assets["INSTALL.md"];
     expect(install).toContain("openmapx launcher asset");
     expect(install).toContain("SHA256SUMS");
-    expect(install).toContain(
-      "sudo install -d -o <account> -g <group> <instance directory>; a service account cannot create a directory under /srv itself",
-    );
+    expect(install).toContain("sudo install -d -o <account> -g <group> <instance directory>");
     expect(install).toContain("needs access to the Docker socket");
-    expect(install).toContain("or with sudo openmapx init <instance directory>");
+    expect(install).toContain("sudo openmapx init <instance directory>");
+    expect(install).toContain("https://docs.openmapx.org/install/getting-started");
+    expect(install).toContain("OPENMAPX_RELEASE=v2027.1.0-beta.1");
+    expect(install).toContain("OPENMAPX_RELEASE=" + t.digest);
+    expect(install).not.toMatch(/upgrade|update check|update apply|not published/i);
     expect(install).toContain("fill in POSTGRES_PASSWORD and BETTER_AUTH_SECRET");
     expect(install).not.toMatch(/Check out|pnpm openmapx/);
+  });
+  it("selects the exact target before checking a declared upgrade", async () => {
+    const t = setup(["v2026.12.0"]);
+    await prepareProductRelease({ sourceRunId: 123 }, t.ports);
+    const text = t.state.draft.assets["INSTALL.md"];
+    expect(text).toMatch(
+      /Upgrade from v2026.12.0[\s\S]*OPENMAPX_RELEASE=v2027.1.0-beta.1[\s\S]*openmapx update check[\s\S]*openmapx update apply --release-id CHECKED_ID --digest MANIFEST_SHA256/,
+    );
   });
   it("refuses a staged launcher that differs from what the image prints now", async () => {
     const t = setup();
@@ -261,6 +272,7 @@ describe("publication state machine (synthetic registries only)", () => {
     "candidate.json",
     "release-manifest.json",
     "readiness.json",
+    "INSTALL.md",
     "notes.md",
     "openmapx",
     "SHA256SUMS",
@@ -671,8 +683,12 @@ describe("prerelease promotion to stable", () => {
   });
 
   it("promotes a published prerelease without rebuilding", async () => {
-    const { ports, publishedOptions } = promotionSetup();
+    const { ports, releases, publishedOptions } = promotionSetup();
     const result = await promoteProductRelease({ from: "1.4.0-rc.2", version: "1.4.0" }, ports);
+    const assets = releases.get("v1.4.0")?.assets;
+    expect(assets?.["INSTALL.md"]).toContain("OPENMAPX_RELEASE=v1.4.0`");
+    expect(assets?.["INSTALL.md"]).not.toMatch(/rc.2|rehearsal|update check/);
+    expect(assets?.SHA256SUMS).toContain(`${sha256(assets?.["INSTALL.md"] ?? "")}  INSTALL.md`);
     const prerelease = ports.manifest("1.4.0-rc.2");
     const promoted = ports.manifest("1.4.0");
     expect(promoted.images).toEqual(prerelease.images);
