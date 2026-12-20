@@ -48,7 +48,11 @@ The API checks the host decision, the component files and the database inventory
 
 [OpenConditions](https://github.com/OpenConditions/openconditions) adds road events, traffic flow and other local observations, plus community reports. Availability varies by region, configured feeds and [data-use permissions](./integrations-administration.md#data-use-policy).
 
+You can route without OpenConditions. If no other provider supplies road conditions, routing cannot take reported closures into account.
+
 ### Installing OpenConditions
+
+For local data, leave `remoteEndpoint` empty. A fresh install starts ingest and contributions unless you skip them.
 
 1. Run `openmapx ext preview openconditions` on the host. Review the server and browser code, database grants, networks and any credentials shared between components.
 2. Set `instanceId` to a stable identifier for this installation. **Keep it unchanged once recorded.** OpenMapX provisions shared secrets and database access. Leave those values under extension management.
@@ -58,7 +62,37 @@ The API checks the host decision, the component files and the database inventory
 
 The host refreshes a running Data Manager when an extension changes a road conditions endpoint or credential. Wait for the command to finish before starting a data job. If it stops early, [recover the extension](#preview-admission-and-failures).
 
-Consult the [OpenConditions repository](https://github.com/OpenConditions/openconditions) for feed selection, licensing, regional graph coverage, reporting and federation.
+### Read public data from another server
+
+Choose a trusted OpenConditions API and review its terms. Its operator can see the map and route areas you request, filters and record IDs. OpenMapX requests only public data and keeps your local operator token private.
+
+To run without local services, use the same two `--skip-service` flags for preview and install. Run the preview as the instance owner with the API container running.
+
+```bash
+openmapx ext preview openconditions \
+  --skip-service openconditions-ingest \
+  --skip-service openconditions-contributions-api
+```
+
+Read the review and set `FINGERPRINT` to the value shown after **Confirmation**. Replace the example URL with the public HTTPS API base URL, without credentials, a query or a fragment.
+
+```bash
+openmapx ext install openconditions \
+  --confirmation "${FINGERPRINT:?Set the reviewed fingerprint}" \
+  --skip-service openconditions-ingest \
+  --skip-service openconditions-contributions-api \
+  --set remoteEndpoint=https://conditions.example.org/api
+```
+
+Whenever you skip the contributions API, turn off `crowd-reports` in **Admin → Integrations**. Otherwise people can try to submit reports that cannot reach the local service. The remote API provides observations only. Report submission, federation, Data Manager traffic feeds and Martin flow tiles require local services.
+
+Check for a known observation in the remote server's coverage. Setting `remoteEndpoint` leaves local services running. Reads use the remote server even if it goes down. Clear the setting to use local ingest again. Without either source, the OpenConditions integration reports **unconfigured**, makes no requests and registers no providers.
+
+### Update or reinstall OpenConditions
+
+An update from 0.10.0 keeps your service selections, instance ID and secrets. A reinstall applies the defaults again. For a remote-only reinstall, repeat both skip flags on both commands.
+
+Older platform 1.0 hosts that lack `--skip-service` leave both optional services off on a fresh install. Check `openmapx ext preview --help` for the flag. Omit the flags on those hosts. For local data, set `instanceId` during installation, then manually enable and start ingest before contributions. See [Using OpenConditions with OpenMapX](https://github.com/OpenConditions/openconditions#using-openconditions-with-openmapx) for the commands, feed selection, licensing, regional graph coverage, reporting and federation.
 
 ## Standalone integrations
 
