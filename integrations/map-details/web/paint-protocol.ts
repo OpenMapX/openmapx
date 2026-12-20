@@ -1,5 +1,5 @@
+import { coreLog } from "@openmapx/core";
 import { type AddProtocolAction, addProtocol } from "maplibre-gl";
-import { clientLog } from "@/integration-api/runtime/clientLog";
 import type { MapDetailsWorkerClient } from "./worker-client";
 
 export const PAINT_PROTOCOL = "openmapx-street-detail";
@@ -35,7 +35,7 @@ export function createPaintProtocolHandler(
     } catch (error) {
       if (!warned) {
         warned = true;
-        clientLog.warn("Street detail tiles are unavailable", error);
+        coreLog.warn("Street detail tiles are unavailable", error);
       }
       return empty();
     }
