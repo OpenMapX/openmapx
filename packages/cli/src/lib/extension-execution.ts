@@ -11,7 +11,12 @@ import {
   reviewedDecision,
   transaction,
 } from "./extension-components";
-import { reconcileStableExtension, reviewHostExtension, sendHostExtension } from "./extension-host";
+import {
+  planExtensionInstall,
+  reconcileStableExtension,
+  reviewHostExtension,
+  sendHostExtension,
+} from "./extension-host";
 import {
   assertRecoveryBase,
   checkDependentRoots,
@@ -30,7 +35,12 @@ import { repoPaths } from "./paths";
 import { applyServiceSelection, selectedRootsForEdit } from "./service-selection";
 
 type Change = { id: string } & (
-  | ({ action: "install" | "update"; confirmation: string; manifestUrl?: string } & SettingInputs)
+  | ({
+      action: "install" | "update";
+      confirmation: string;
+      manifestUrl?: string;
+      skipService?: string[];
+    } & SettingInputs)
   | { action: "enable" | "remove" | "recover" }
   | { action: "disable"; deselect?: string[]; offline?: boolean }
   | { action: "purge"; confirmed: boolean }
@@ -269,6 +279,7 @@ async function begin(
       )
     : undefined;
   let next: services.ExtensionDecision;
+  let installPlan: ReturnType<typeof planExtensionInstall> | undefined;
   if (action === "install" || action === "update") {
     if (
       !review ||
@@ -280,7 +291,14 @@ async function begin(
           prior.manifest.version !== review.resolved.installedVersion)
     )
       throw new ExtensionChangeError("The reviewed extension changed");
-    requireReviewedConfirmation(review.preview, input.confirmation);
+    if (action === "install")
+      installPlan = planExtensionInstall(
+        review,
+        registry.list(),
+        selectionBefore.roots,
+        input.skipService,
+      );
+    requireReviewedConfirmation(installPlan?.preview ?? review.preview, input.confirmation);
     next = reviewedDecision(review);
     // Reinstall can omit old components. Their names stay reserved until
     // purge, including for standalone installs that never consult SQL.
@@ -324,13 +342,15 @@ async function begin(
       throw Error("Retained claims changed");
   }
   const runningBefore = [...(await listRunningServices(ctxFromRepo()))];
-  const addedRoots = (next.manifest.services ?? [])
-    .filter(
-      (s) =>
-        !selectionBefore.roots.includes(s.service) &&
-        (!s.optional || registry.get(s.service)?.enabled),
-    )
-    .map((s) => s.service);
+  const addedRoots =
+    installPlan?.addedRoots ??
+    (next.manifest.services ?? [])
+      .filter(
+        (s) =>
+          !selectionBefore.roots.includes(s.service) &&
+          (!s.optional || registry.get(s.service)?.enabled),
+      )
+      .map((s) => s.service);
   const record: Intent = {
     version: 1,
     id,
@@ -399,6 +419,7 @@ async function begin(
         input,
         review?.inspected ?? new Map(registry.list().map((s) => [s.manifest.id, s])),
         review?.schemas ?? priorChildren?.schemas,
+        installPlan?.enabledIds,
       );
     if (action === "update") await prepareExtensionBackup(record, registry, publishIntent);
     else await publishIntent();

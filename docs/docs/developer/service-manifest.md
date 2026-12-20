@@ -10,7 +10,7 @@ Define a service when a feature needs its own process. For code running inside t
 ## Where it lives
 
 - A built-in lives in `services/<id>/service.json`. See the [complete Valhalla example](https://github.com/OpenMapX/openmapx/blob/main/services/valhalla/service.json). Add new services to `RELEASE_BUILT_IN_SERVICE_IDS` and the embedded manifest list in `packages/core/src/services/embedded-built-in-services.bundle.ts`. Run `pnpm generate:service-files` and review the result. A release embeds the manifests and their service files with the CLI.
-- An [external extension](./building-an-external-extension.md) references a repository and service. Start with the engine scaffold. The host records validated manifest hashes when it installs the repository. A service whose bytes or recorded owner do not match cannot be rendered.
+- An [external extension](./building-an-external-extension.md) references a repository and service. Start with the engine scaffold. The host records validated manifest hashes when it installs the repository. A service whose bytes or recorded owner do not match cannot be rendered. Set [optional service defaults](./building-an-external-extension.md#release-recipe-with-a-computed-hash) on the service entry in `extension.json`. A dependency can still select a service that would otherwise stay off.
 
 Run these in a checkout to list validated services and inspect a parsed manifest.
 

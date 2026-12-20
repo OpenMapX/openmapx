@@ -56,23 +56,24 @@ export function componentTarget(
   };
 }
 
-/** Whether a human must enter a value: no generated or default value, and a non-optional service requires a target. */
+/** The host can also supply the optional services selected for this install. */
 export function entryRequired(
   manifest: ExtensionManifest,
   entry: ExtensionConfigEntry,
   services: ReadonlyMap<string, ServiceManifest>,
+  selected?: ReadonlySet<string>,
 ): boolean {
   if (entry.generated === true || entry.default !== undefined) return false;
-  const nonOptional = new Set(
+  const requiredServices = new Set(
     (manifest.services ?? [])
-      .filter((component) => component.optional !== true)
+      .filter((component) => !component.optional || selected?.has(component.service))
       .map((component) => component.service),
   );
   return entry.targets.some((target) => {
     const component = componentTarget(target);
     return (
       component?.kind === "service" &&
-      nonOptional.has(component.id) &&
+      requiredServices.has(component.id) &&
       requiredKeys(services.get(component.id)?.configSchema as Record<string, unknown>).includes(
         component.key,
       )
@@ -110,6 +111,7 @@ export function describeExtensionSettings(
   manifest: ExtensionManifest,
   services: ReadonlyMap<string, ServiceManifest>,
   stored: ReadonlySet<string>,
+  selected?: ReadonlySet<string>,
 ): Array<{
   key: string;
   secret: boolean;
@@ -122,7 +124,7 @@ export function describeExtensionSettings(
     key: entry.key,
     secret: entry.secret === true,
     generated: entry.generated === true,
-    required: entryRequired(manifest, entry, services),
+    required: entryRequired(manifest, entry, services, selected),
     hasValue: stored.has(entry.key),
     targets: entry.targets,
   }));

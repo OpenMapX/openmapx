@@ -314,6 +314,8 @@ Run `npm run check-install` on the final package with a CLI matching the target 
 
 Compute the hash of the final archive. Before running `bundle`, edit `extension.source.json`. Set `integrations[].artifact` to the immutable release asset URL, `integrations[].sha256` to the 64-character hash and `integrations[].id` to the manifest ID. Set the release version and pin each service to a commit. All services from one repository must use the same ref.
 
+In `services[]`, omit `optional` for a required service. Set `"optional": true` to let operators opt in later. Add `"default": "on"` to that same entry to start it on a fresh install unless the operator [skips it](../administration/community-extensions.md#browsing-and-installing). Only optional services accept this field. Updates keep the operator’s selection. Make sure the extension works with each optional service stopped.
+
 ```bash
 shasum -a 256 ../demo-weather.tar.gz
 npx --no-install openmapx-ext bundle --input extension.source.json --out extension.json

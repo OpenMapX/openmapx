@@ -57980,6 +57980,12 @@
                                 },
                                 "optional": {
                                   "type": "boolean"
+                                },
+                                "default": {
+                                  "type": "string",
+                                  "enum": [
+                                    "on"
+                                  ]
                                 }
                               },
                               "required": [
@@ -59033,6 +59039,12 @@
                           },
                           "optional": {
                             "type": "boolean"
+                          },
+                          "default": {
+                            "type": "string",
+                            "enum": [
+                              "on"
+                            ]
                           }
                         },
                         "required": [
