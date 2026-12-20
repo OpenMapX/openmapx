@@ -78,10 +78,27 @@ it.each(["previous", "staged"])("prunes the %s basemap when confirmed", async (s
 });
 
 it("cleans local data when confirmed", async () => {
-  const file = join(root, "infra/docker/data/example");
+  mkdirSync(join(root, "services/data-manager"), { recursive: true });
+  writeFileSync(
+    join(root, "services/data-manager/service.json"),
+    JSON.stringify({
+      id: "data-manager",
+      name: "Test",
+      version: "1.0.0",
+      quality: "built-in",
+      container: { image: "t/x", tag: "latest", expose: [80] },
+      provides: ["osm-data"],
+      produces: [{ type: "osm-pbf", sourceDir: "data/osm" }],
+    }),
+  );
+  const file = join(root, "infra/docker/data/osm/example");
+  const unrelated = join(root, "infra/docker/data/example");
+  mkdirSync(join(root, "infra/docker/data/osm"));
   writeFileSync(file, "test");
+  writeFileSync(unrelated, "test");
   await run("data clean all --yes");
   expect(existsSync(file)).toBe(false);
+  expect(existsSync(unrelated)).toBe(true);
 });
 it.each([
   ["compose down", ["down"]],
