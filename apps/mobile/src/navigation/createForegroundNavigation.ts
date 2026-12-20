@@ -386,16 +386,20 @@ export async function createForegroundNavigation(
         if (repositoryRef) await reconcileNavigationSurface(repositoryRef);
       },
       driver: {
-        start: async () => {
+        start: async (permissionMode) => {
           const session = repositoryRef ? await repositoryRef.loadActive(now()) : null;
           driver.setLocale?.(session?.locale ?? options.locale);
-          await driver.start(profileFor(initialProfileFor(session), device.platform.os));
+          await driver.start(profileFor(initialProfileFor(session), device.platform.os), {
+            foregroundOnly: permissionMode === "foreground-only",
+          });
         },
         stop: () => driver.stop(),
         updateProfile: async (profile) => {
           const session = repositoryRef ? await repositoryRef.loadActive(now()) : null;
           driver.setLocale?.(session?.locale ?? options.locale);
-          await driver.start(profileFor(profile as LocationProfileKind, device.platform.os));
+          await driver.start(profileFor(profile as LocationProfileKind, device.platform.os), {
+            foregroundOnly: session?.permissionMode === "foreground-only",
+          });
         },
         isRunning: () => driver.isRunning(),
       },
@@ -488,7 +492,10 @@ export async function createForegroundNavigation(
     driver: {
       permission: () => driver.getPermissionState(),
       running: () => driver.isRunning(),
-      start: (profile) => driver.start(profileFor(profile, device.platform.os)),
+      start: (profile, permissionMode) =>
+        driver.start(profileFor(profile, device.platform.os), {
+          foregroundOnly: permissionMode === "foreground-only",
+        }),
       stop: () => driver.stop(),
     },
     stopAudio: () => audio.stop(),

@@ -44,6 +44,7 @@ export function withBackgroundSafeProfiles(
     requestBackgroundPermission: () => driver.requestBackgroundPermission(),
     start: (profile, options = {}) =>
       driver.start(profile, {
+        ...options,
         mayRestart: () => activity.isActive() && (options.mayRestart?.() ?? true),
       }),
     stop: () => driver.stop(),

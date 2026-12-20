@@ -45,7 +45,10 @@ export interface RecoverySessions {
 export interface RecoveryDriver {
   permission(): Promise<LocationPermissionState>;
   running(): Promise<boolean>;
-  start(profile: LocationProfileKind): Promise<void>;
+  start(
+    profile: LocationProfileKind,
+    permissionMode: MobileNavigationSession["permissionMode"],
+  ): Promise<void>;
   stop(): Promise<void>;
 }
 
@@ -112,7 +115,10 @@ export class NavigationRecoveryController {
         return "permission-lost";
       }
 
-      await this.deps.driver.start(profileForSession(inspected.session, this.deps.now()));
+      await this.deps.driver.start(
+        profileForSession(inspected.session, this.deps.now()),
+        inspected.session.permissionMode,
+      );
       await this.recoverGuidance(inspected.session, true);
       return "session-started";
     });

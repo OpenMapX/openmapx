@@ -832,6 +832,33 @@ describe("App bridge channel", () => {
     return handshake(maxProtocolVersion);
   };
 
+  it.each(["hosted", "bundled"])(
+    "keeps Resume on the %s map until the user accepts",
+    async (mode) => {
+      mockCreateForegroundNavigation.mockResolvedValue(mockNavigation);
+      mockRecoveryController.reconcile.mockResolvedValue("resume-required");
+      const view = await renderApp();
+      if (mode === "bundled") {
+        await emitAsync(mockWebViewProps.onError);
+        expect(mockWebViewProps.source).toMatchObject({ baseUrl: "about:blank" });
+        await emitAsync(mockWebViewProps.onLoadStart, { nativeEvent: { url: "about:blank" } });
+        await post(nonceIn(bootstrap()), {
+          type: "web.hello",
+          payload: { webBuildId: "bundled-offline", minProtocolVersion: 3, maxProtocolVersion: 3 },
+        });
+      } else {
+        await handshake();
+      }
+      await emitAsync(mockWebViewProps.onLoadEnd);
+      expect(view.getByTestId("shell-state-resume-offer")).toBeTruthy();
+      expect(mockRecoveryController.resume).not.toHaveBeenCalled();
+
+      await fireEvent.press(view.getByTestId("shell-action-resume"));
+      expect(mockRecoveryController.resume).toHaveBeenCalledTimes(1);
+      expect(view.queryByTestId("shell-state-resume-offer")).toBeNull();
+    },
+  );
+
   it("drops a pending default-server handoff and refuses a new one on the added server", async () => {
     jest.replaceProperty(Platform, "OS", "android");
     jest.spyOn(intakeModule, "createNativeIntakePort").mockReturnValue(emptyInbox());
@@ -1395,20 +1422,6 @@ describe("App navigation recovery composition", () => {
       (mockWebViewProps.onError as () => void)();
     });
     expect(view.getByTestId("shell-state-offline-navigating")).toBeTruthy();
-  });
-
-  it("resumes through the recovery authority before changing presentation state", async () => {
-    mockRecoveryController.reconcile.mockResolvedValue("resume-required");
-    const view = await renderApp();
-    await act(async () => undefined);
-
-    expect(view.getByTestId("shell-state-resume-offer")).toBeTruthy();
-    await act(async () => {
-      await fireEvent.press(view.getByTestId("shell-action-resume"));
-    });
-
-    expect(mockRecoveryController.resume).toHaveBeenCalledTimes(1);
-    expect(view.queryByTestId("shell-state-resume-offer")).toBeNull();
   });
 
   it("ends a permission-lost session through the recovery authority", async () => {

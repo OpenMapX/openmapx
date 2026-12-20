@@ -1,0 +1,27 @@
+diff --git a/android/src/main/java/expo/modules/taskManager/TaskService.java b/android/src/main/java/expo/modules/taskManager/TaskService.java
+--- a/android/src/main/java/expo/modules/taskManager/TaskService.java
++++ b/android/src/main/java/expo/modules/taskManager/TaskService.java
+@@ -569,5 +569,22 @@
+             if (currentConsumerVersion == previousConsumerVersion) {
+               Map<String, Object> options = (HashMap<String, Object>) taskConfig.get("options");
+-
++
++              // OpenMapX foreground-only guidance needs an explicit Resume. didRegister
++              // requests updates before JS recovery runs, even after a force-stop.
++              if ("openmapx-navigation-location".equals(taskName)) {
++                Object service = options.get("foregroundService");
++                if (service instanceof Map && Boolean.TRUE.equals(((Map<?, ?>) service).get("killServiceOnDestroy"))) {
++                  continue;
++                }
++                // Earlier builds persisted false for both modes. Never restore
++                // those registrations without background location permission.
++                Context context = mContextRef.get();
++                if (android.os.Build.VERSION.SDK_INT >= 29 && (context == null ||
++                    context.checkSelfPermission(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION)
++                        != android.content.pm.PackageManager.PERMISSION_GRANTED)) {
++                  continue;
++                }
++              }
++
+               try {
+                 // register the task using internal method which doesn't change shared preferences.

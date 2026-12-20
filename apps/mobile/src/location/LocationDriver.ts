@@ -51,6 +51,8 @@ export interface CurrentFixOptions {
 }
 
 export interface StartOptions {
+  /** Only a background-authorized trip may outlive the app. */
+  foregroundOnly?: boolean;
   mayRestart?: () => boolean;
 }
 
