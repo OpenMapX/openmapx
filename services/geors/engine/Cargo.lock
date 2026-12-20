@@ -1428,8 +1428,9 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "regol"
-version = "0.5.0"
-source = "git+https://github.com/OpenMapX/regol?rev=9fef84075fd08d16acc1233304b42f7be782c2ad#9fef84075fd08d16acc1233304b42f7be782c2ad"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bc8313bfbc4c40460e9881500ffcc5af1ce8209a14d2333deb4fbcffcb8e60cc"
 dependencies = [
  "crc32c",
  "geo 0.34.0",
