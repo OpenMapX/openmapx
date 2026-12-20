@@ -464,6 +464,14 @@ describe("GET /api/shares/resolve/:token (public)", () => {
     },
   );
 
+  it("returns the same 404 for a malformed live target before querying saved lists", async () => {
+    dbMock.queueSelect([{ ...baseRow, targetId: "not-a-uuid" }]);
+    const res = await app.inject({ method: "GET", url: `/api/shares/resolve/${VALID_TOKEN}` });
+    expect(res.statusCode).toBe(404);
+    expect(res.json()).toEqual({ error: "Share link not found" });
+    expect(dbMock.db.select).toHaveBeenCalledTimes(1);
+  });
+
   it("uniform 404: unknown token, expired share, deleted live list, corrupt snapshot", async () => {
     const cases: Array<() => void> = [
       () => dbMock.queueSelect([]),

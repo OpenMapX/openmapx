@@ -789,6 +789,15 @@ integration("schema hygiene", () => {
         ${values.mode}, 'Label', ${values.snapshot}::jsonb,
         ${values.snapshotVersion === undefined ? (values.snapshot === null ? null : 1) : values.snapshotVersion})`;
     const listId = "0193e4a0-0000-7000-8000-00000000aa01";
+    await expect(
+      insert({
+        token: "malformed-list",
+        targetType: "list",
+        targetId: "not-a-uuid",
+        mode: "live",
+        snapshot: null,
+      }),
+    ).rejects.toMatchObject({ code: "22P02" });
     await insert({
       token: "ok-live",
       targetType: "list",
