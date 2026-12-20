@@ -13,10 +13,12 @@ interface HarnessProps {
   effect: MapStyleEffectCallback;
   deps?: DependencyList;
   enabled?: boolean;
+  requireMapReady?: boolean;
+  onInactive?: () => void;
 }
 
-function Harness({ target, effect, deps, enabled }: HarnessProps) {
-  useMapStyleEffect(target, effect, { deps, enabled });
+function Harness({ target, effect, deps, enabled, requireMapReady, onInactive }: HarnessProps) {
+  useMapStyleEffect(target, effect, { deps, enabled, requireMapReady, onInactive });
   return null;
 }
 
@@ -260,5 +262,100 @@ describe("useMapStyleEffect", () => {
     );
     expect(effect).toHaveBeenCalledTimes(2);
     expect(cleanup).toHaveBeenCalledTimes(1);
+  });
+
+  it("attaches before mapReady when requireMapReady is false", () => {
+    const fake = createFakeMap();
+    const mapRef: { current: maplibregl.Map | null } = { current: fake.map };
+    const cleanup = vi.fn();
+    const effect = vi.fn(() => cleanup);
+
+    const view = render(
+      <Harness
+        target={{ mapRef, mapReady: false, styleVersion: 0 }}
+        requireMapReady={false}
+        effect={effect}
+      />,
+    );
+    expect(effect).toHaveBeenCalledTimes(1);
+    expect(effect).toHaveBeenLastCalledWith(fake.map, 0);
+
+    // Style reload still re-runs cleanly
+    view.rerender(
+      <Harness
+        target={{ mapRef, mapReady: false, styleVersion: 1 }}
+        requireMapReady={false}
+        effect={effect}
+      />,
+    );
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    expect(effect).toHaveBeenCalledTimes(2);
+    expect(effect).toHaveBeenLastCalledWith(fake.map, 1);
+
+    // Clearing the map tears down without requiring mapReady to change
+    mapRef.current = null;
+    view.rerender(
+      <Harness
+        target={{ mapRef, mapReady: false, styleVersion: 2 }}
+        requireMapReady={false}
+        effect={effect}
+      />,
+    );
+    expect(cleanup).toHaveBeenCalledTimes(2);
+    expect(effect).toHaveBeenCalledTimes(2);
+  });
+
+  it("calls onInactive on mount when inactive and when the map disappears with mapReady still true", () => {
+    const fake = createFakeMap();
+    const mapRef: { current: maplibregl.Map | null } = { current: null };
+    const cleanup = vi.fn();
+    const effect = vi.fn(() => cleanup);
+    const onInactive = vi.fn();
+
+    const view = render(
+      <Harness
+        target={{ mapRef, mapReady: true, styleVersion: 0 }}
+        effect={effect}
+        onInactive={onInactive}
+      />,
+    );
+    expect(effect).not.toHaveBeenCalled();
+    expect(onInactive).toHaveBeenCalledTimes(1);
+
+    // Map mounts -> runs effect, does not re-run onInactive
+    mapRef.current = fake.map;
+    view.rerender(
+      <Harness
+        target={{ mapRef, mapReady: true, styleVersion: 1 }}
+        effect={effect}
+        onInactive={onInactive}
+      />,
+    );
+    expect(effect).toHaveBeenCalledTimes(1);
+    expect(onInactive).toHaveBeenCalledTimes(1);
+
+    // Normal style swap on the same map does NOT call onInactive
+    view.rerender(
+      <Harness
+        target={{ mapRef, mapReady: true, styleVersion: 2 }}
+        effect={effect}
+        onInactive={onInactive}
+      />,
+    );
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    expect(effect).toHaveBeenCalledTimes(2);
+    expect(onInactive).toHaveBeenCalledTimes(1);
+
+    // Map disappears during a replacement gap while mapReady stays true -> cleanup + onInactive
+    mapRef.current = null;
+    view.rerender(
+      <Harness
+        target={{ mapRef, mapReady: true, styleVersion: 3 }}
+        effect={effect}
+        onInactive={onInactive}
+      />,
+    );
+    expect(cleanup).toHaveBeenCalledTimes(2);
+    expect(onInactive).toHaveBeenCalledTimes(2);
   });
 });

@@ -197,7 +197,7 @@ export function useSettlePendingSubmission(submitReady: boolean, settlePending: 
  * discarding the pending entry if focus, request, or query moved on.
  */
 export function usePendingStopSelection({
-  pendingStop,
+  pendingStop: pendingStopRef,
   stopSearch,
   query,
   isFocused,
@@ -214,18 +214,18 @@ export function usePendingStopSelection({
   const pickFirstStop = useEffectEvent(onPickFirstStop);
 
   useEffect(() => {
-    const pending = pendingStop.current;
+    const pending = pendingStopRef.current;
     if (!pending) return;
     if (!isFocused || pending.request !== stopSearch || pending.query !== query) {
-      pendingStop.current = null;
+      pendingStopRef.current = null;
       return;
     }
     if (!settled) return;
-    pendingStop.current = null;
+    pendingStopRef.current = null;
     if (
       useStopSearchStore.getState().request === stopSearch &&
       useSearchStore.getState().query === query
     )
       pickFirstStop();
-  }, [pendingStop, stopSearch, query, isFocused, settled]);
+  }, [pendingStopRef, stopSearch, query, isFocused, settled]);
 }

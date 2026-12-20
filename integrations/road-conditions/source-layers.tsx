@@ -107,7 +107,7 @@ function sameArea(a: BoundingBox | null, b: BoundingBox | null): boolean {
  */
 function RoadSourceLayer({ sourceId }: { sourceId: string }) {
   const mapContext = useMap();
-  const { mapRef, mapReady } = mapContext;
+  const { mapRef } = mapContext;
   const overlayVisible = useOverlayLayerVisible(OVERLAY_ID);
   const overlayMinZoom = useOverlayMinZoom(OVERLAY_ID);
   const setSourceStatus = useRoadConditionsStore((s) => s.setSourceStatus);
@@ -146,10 +146,6 @@ function RoadSourceLayer({ sourceId }: { sourceId: string }) {
       },
     });
   }
-
-  useEffect(() => {
-    if (!mapReady || !overlayVisible) setArea(null);
-  }, [mapReady, overlayVisible]);
 
   // Fetch on showing; afterwards camera moves (pans and zooms alike) and the
   // freshness timer decide, through the scheduler.
@@ -190,7 +186,11 @@ function RoadSourceLayer({ sourceId }: { sourceId: string }) {
         scheduler.dispose();
       };
     },
-    { enabled: overlayVisible, deps: [minZoom] },
+    {
+      enabled: overlayVisible,
+      deps: [minZoom],
+      onInactive: () => setArea(null),
+    },
   );
 
   useEffect(() => {

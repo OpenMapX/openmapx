@@ -10,11 +10,13 @@ import { useAnimationFrame } from "@/hooks/useTimers";
 export function useCommandPaletteDomEffects({
   isOpen,
   inputRef,
-  highlightedCommandId,
+  visible,
+  highlight,
 }: {
   isOpen: boolean;
   inputRef: RefObject<HTMLInputElement | null>;
-  highlightedCommandId: string | undefined;
+  visible: readonly { id: string }[];
+  highlight: number;
 }): void {
   const selectInputFrame = useAnimationFrame();
 
@@ -26,8 +28,9 @@ export function useCommandPaletteDomEffects({
   }, [isOpen, inputRef, selectInputFrame]);
 
   useEffect(() => {
-    if (!highlightedCommandId) return;
-    const el = document.getElementById(`command-row-${highlightedCommandId}`);
+    const item = visible[highlight];
+    if (!item) return;
+    const el = document.getElementById(`command-row-${item.id}`);
     el?.scrollIntoView({ block: "nearest" });
-  }, [highlightedCommandId]);
+  }, [highlight, visible]);
 }

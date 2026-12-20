@@ -2,7 +2,7 @@
 
 import { beforeFirst } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { clientLog } from "@/lib/clientLog";
 import { useMobileRuntimeContext } from "@/lib/mobile/MobileRuntimeProvider";
 import { isInstalledShell, shellFeatureBoundary } from "@/lib/mobile/mobileShellEnvironment";
@@ -108,7 +108,10 @@ export function useVoiceSearch(onResult: (transcript: string, isFinal: boolean) 
   const platform = useMobileRuntimeContext().handshake?.platform;
   const [voiceError, setVoiceError] = useState<string | null>(null);
 
-  const reportResult = useEffectEvent(onResult);
+  const onResultRef = useRef(onResult);
+  useEffect(() => {
+    onResultRef.current = onResult;
+  }, [onResult]);
 
   const startVoiceSearch = useCallback(() => {
     if (inShell) {
@@ -116,8 +119,8 @@ export function useVoiceSearch(onResult: (transcript: string, isFinal: boolean) 
       setVoiceError(null);
       setListening(true);
       nativeInput.start(speechLang(locale), {
-        onPartial: (text) => reportResult(text, false),
-        onFinal: (text) => reportResult(text, true),
+        onPartial: (text) => onResultRef.current(text, false),
+        onFinal: (text) => onResultRef.current(text, true),
         onEnd: () => setListening(false),
         onError: (error) => {
           setListening(false);
@@ -163,7 +166,7 @@ export function useVoiceSearch(onResult: (transcript: string, isFinal: boolean) 
         transcript = transcript.trim();
         if (!transcript) return;
         const isFinal = event.results[event.results.length - 1]?.isFinal ?? false;
-        reportResult(transcript, isFinal);
+        onResultRef.current(transcript, isFinal);
       };
       rec.onerror = (event) => {
         setListening(false);

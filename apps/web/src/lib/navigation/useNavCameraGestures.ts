@@ -139,6 +139,6 @@ export function useNavCameraGestures({
         map.off("wheel", onUserMove);
       };
     },
-    { enabled: active },
+    { enabled: active, requireMapReady: false },
   );
 }

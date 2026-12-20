@@ -17,6 +17,17 @@ export interface UseMapStyleEffectOptions {
    * Defaults to `true`.
    */
   enabled?: boolean;
+  /**
+   * When `false`, attaches as soon as `mapRef.current` is populated without
+   * waiting for `mapReady` (still re-runs when `styleVersion` or the map
+   * instance changes). Defaults to `true`.
+   */
+  requireMapReady?: boolean;
+  /**
+   * Called whenever the effect is inactive (`!enabled`, missing map instance,
+   * or `requireMapReady && !mapReady`) on mount or on a state/style transition.
+   */
+  onInactive?: () => void;
 }
 
 const EMPTY_DEPS: DependencyList = [];
@@ -54,9 +65,13 @@ export function useMapStyleEffect(
 ): void {
   const { mapRef, mapReady, styleVersion } = target;
   const enabled = options?.enabled ?? true;
+  const requireMapReady = options?.requireMapReady ?? true;
   const deps = options?.deps ?? EMPTY_DEPS;
 
   const runEffect = useEffectEvent(effect);
+  const runInactive = useEffectEvent(() => {
+    options?.onInactive?.();
+  });
   const activeRef = useRef<{
     deps: DependencyList;
     enabled: boolean;
@@ -66,7 +81,7 @@ export function useMapStyleEffect(
   } | null>(null);
 
   useEffect(() => {
-    const map = enabled && mapReady ? mapRef.current : null;
+    const map = enabled && (!requireMapReady || mapReady) ? mapRef.current : null;
     const prev = activeRef.current;
     if (
       prev !== null &&
@@ -79,7 +94,13 @@ export function useMapStyleEffect(
     }
     activeRef.current = null;
     prev?.cleanup?.();
-    const cleanup = map ? runEffect(map, styleVersion) : undefined;
+    let cleanup: ReturnType<EffectCallback>;
+    if (map) {
+      cleanup = runEffect(map, styleVersion);
+    } else {
+      cleanup = undefined;
+      runInactive();
+    }
     activeRef.current = { deps: [...deps], enabled, map, styleVersion, cleanup };
   });
 

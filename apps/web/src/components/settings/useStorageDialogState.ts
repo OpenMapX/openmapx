@@ -22,18 +22,16 @@ export function useStorageDialogState(open: boolean, inspectStorage: () => Promi
   const [recentMapDataCacheEnabled, setRecentMapDataCacheEnabledState] = useState(false);
   const [persisted, setPersisted] = useState<boolean | null>(null);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(() => {
     setBusy(true);
-    try {
-      const [storageInfo, isPersisted] = await Promise.all([
-        inspectStorage(),
-        isStoragePersisted(),
-      ]);
-      setInfo(storageInfo);
-      setPersisted(isPersisted);
-    } finally {
-      setBusy(false);
-    }
+    return Promise.all([inspectStorage(), isStoragePersisted()])
+      .then(([storageInfo, isPersisted]) => {
+        setInfo(storageInfo);
+        setPersisted(isPersisted);
+      })
+      .finally(() => {
+        setBusy(false);
+      });
   }, [inspectStorage]);
 
   useEffect(() => {

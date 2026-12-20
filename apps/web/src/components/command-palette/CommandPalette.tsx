@@ -124,7 +124,8 @@ export function CommandPalette({ commands }: Props) {
   useCommandPaletteDomEffects({
     isOpen,
     inputRef,
-    highlightedCommandId: visible[highlight]?.id,
+    visible,
+    highlight,
   });
 
   const runCommand = useCallback(

@@ -399,13 +399,6 @@ export function RoadConditionsLayer() {
     { enabled: layerVisible },
   );
 
-  useEffect(() => {
-    if (mapReady && layerVisible) return;
-    hasViewportDataRef.current = false;
-    eventsByDisplayIdRef.current = new Map();
-    setViewportFetchStatus("idle");
-  }, [mapReady, layerVisible, setViewportFetchStatus]);
-
   // Fetch independently from style synchronization. Style swaps should rebuild
   // sources/layers, while filters, viewport movement, and this style version
   // control which request is current.
@@ -414,7 +407,15 @@ export function RoadConditionsLayer() {
     () => {
       void fetchData();
     },
-    { enabled: layerVisible, deps: [fetchData] },
+    {
+      enabled: layerVisible,
+      deps: [fetchData],
+      onInactive: () => {
+        hasViewportDataRef.current = false;
+        eventsByDisplayIdRef.current = new Map();
+        setViewportFetchStatus("idle");
+      },
+    },
   );
 
   // Area markers and lines share one prioritized interaction registration. The

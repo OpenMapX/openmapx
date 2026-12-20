@@ -212,10 +212,14 @@ export function useNavCamera(surface?: { padding: ResolvedPadding; maxPitch: num
   // A replacement map arrives without `mapReady` changing, and starts from its
   // own default camera, so follow is entered again on it. `styleVersion` is what
   // announces it; a style reload on the same map keeps the camera as it is.
-  useMapStyleEffect(mapTarget, (map) => {
-    if (!active || cameraMode !== "follow" || followMapRef.current === map) return;
-    enterFollow(map);
-  });
+  useMapStyleEffect(
+    mapTarget,
+    (map) => {
+      if (!active || cameraMode !== "follow" || followMapRef.current === map) return;
+      enterFollow(map);
+    },
+    { requireMapReady: false, deps: [mapTarget.mapReady] },
+  );
 
   // Chrome moving under the map (a sheet detent, a rewrapped banner) changes
   // the padding target; the next frame resolves it once and eases toward it.
@@ -231,7 +235,7 @@ export function useNavCamera(surface?: { padding: ResolvedPadding; maxPitch: num
         frameStateRef.current.paddingTarget = null;
         requestFrame();
       }),
-    { enabled: active },
+    { enabled: active, requireMapReady: false },
   );
 
   // Inputs the loop reads imperatively rather than through a dependency: they
@@ -241,7 +245,11 @@ export function useNavCamera(surface?: { padding: ResolvedPadding; maxPitch: num
     () => {
       requestFrame();
     },
-    { deps: [cameraMode, coasting, mapNorthUp] },
+    {
+      requireMapReady: false,
+      deps: [cameraMode, coasting, mapTarget.mapReady, mapNorthUp],
+      onInactive: requestFrame,
+    },
   );
 
   // 3D navigation starting or ending changes the camera profile the next frame
