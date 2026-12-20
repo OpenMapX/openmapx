@@ -693,25 +693,18 @@ export function normalizeCompletedCliInstallation(handle: IntegrationPublication
     fchmodSync(parent.fd, INSTALLED_DIRECTORY_MODE);
     for (const name of parent.listBounded(4096)) {
       if (++count > 4096) throw Error("Installed integration entry limit exceeded");
-      const path = parent.name(name),
-        before = lstatSync(path, { bigint: true });
-      if (before.isDirectory()) {
-        const child = parent.directory(name);
-        try {
-          walk(child);
-        } finally {
-          child.close();
-        }
-      } else {
-        const fd = openSync(path, C.O_RDONLY | C.O_NOFOLLOW | C.O_NONBLOCK);
-        try {
-          const opened = fstatSync(fd, { bigint: true });
+      const path = parent.name(name);
+      const fd = openSync(path, C.O_RDONLY | C.O_NOFOLLOW | C.O_NONBLOCK);
+      let isDirectory = false;
+      try {
+        const opened = fstatSync(fd, { bigint: true });
+        if (opened.isDirectory()) {
+          isDirectory = true;
+        } else {
           if (
             !opened.isFile() ||
             opened.nlink !== 1n ||
             opened.uid !== BigInt(process.getuid?.() ?? -1) ||
-            opened.dev !== before.dev ||
-            opened.ino !== before.ino ||
             (opened.mode & 0o022n) !== 0n
           )
             throw Error("Installed integration file changed");
@@ -719,8 +712,16 @@ export function normalizeCompletedCliInstallation(handle: IntegrationPublication
           const actual = parent.fileIdentity(name, false);
           if (actual.dev !== String(opened.dev) || actual.ino !== String(opened.ino))
             throw Error("Installed integration file replaced");
+        }
+      } finally {
+        closeSync(fd);
+      }
+      if (isDirectory) {
+        const child = parent.directory(name);
+        try {
+          walk(child);
         } finally {
-          closeSync(fd);
+          child.close();
         }
       }
     }

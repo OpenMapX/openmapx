@@ -6,7 +6,7 @@
  * 2. No stale `eslint-disable` directives (this repository uses Biome).
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
@@ -138,13 +138,29 @@ function listTrackedFiles(root: string): string[] {
   return output.split("\0").filter(Boolean);
 }
 
+function readRegularFileUtf8(absPath: string): string | null {
+  let fd: number;
+  try {
+    fd = openSync(absPath, constants.O_RDONLY);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "EISDIR" || code === "ENOTDIR") return null;
+    throw error;
+  }
+  try {
+    if (!fstatSync(fd).isFile()) return null;
+    return readFileSync(fd, "utf8");
+  } finally {
+    closeSync(fd);
+  }
+}
+
 export function scanCodeHygiene(root: string = ROOT): CodeHygieneFinding[] {
   const findings: CodeHygieneFinding[] = [];
   for (const file of listTrackedFiles(root)) {
     if (!isInScope(file)) continue;
-    const absPath = join(root, file);
-    if (!existsSync(absPath) || !statSync(absPath).isFile()) continue;
-    const source = readFileSync(absPath, "utf8");
+    const source = readRegularFileUtf8(join(root, file));
+    if (source === null) continue;
     findings.push(...findCodeHygieneFindings(file, source));
   }
   return findings;
