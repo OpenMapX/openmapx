@@ -12,10 +12,10 @@ on:
         description: Successful main CI run ID (prepare only)
         type: string
       from:
-        description: Published prerelease version to promote, such as 1.4.0-rc.2 (promote only)
+        description: Published prerelease version to promote, such as 2027.1.0-rc.2 (promote only)
         type: string
       version:
-        description: Exact version (v-prefixed for publish; stable semver for promote)
+        description: Exact version (v2027.1.0-beta.1 for publish, 2027.1.0 for promote)
         type: string
       candidate_hash:
         description: Exact candidate SHA256 from the draft (publish only)

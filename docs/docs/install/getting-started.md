@@ -43,7 +43,9 @@ Check [GitHub Releases](https://github.com/OpenMapX/openmapx/releases) for a pub
 sha256sum --check --ignore-missing SHA256SUMS
 ```
 
-Only after you see `openmapx: OK`, run `sudo install -m 0755 openmapx /usr/local/bin/openmapx`. In step 2 set `OPENMAPX_RELEASE` to the exact version including its leading `v`. The default channel, `stable`, fails if no stable release exists. The `preview` channel also requires a published prerelease.
+`2027.1.0-beta.1` is the first beta of the year’s first feature release, and `2027.2.0` is the second feature release of 2027 in any month. Check the release notes for required actions.
+
+Only after you see `openmapx: OK`, run `sudo install -m 0755 openmapx /usr/local/bin/openmapx`. In step 2 set `OPENMAPX_RELEASE` to the exact version including its leading `v` (for example, `OPENMAPX_RELEASE=v2027.1.0-beta.1`). The default channel, `stable`, fails if no stable release exists. The `preview` channel also requires a published prerelease.
 
 </details>
 

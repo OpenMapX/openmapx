@@ -12,7 +12,7 @@ describe("named product candidate", () => {
   it("binds an eligible older producer without replacing it with current main", () => {
     const input = fixture();
     const candidate = release.planProductRelease(input);
-    expect(candidate.manifest.release).toBe("v0.1.0-alpha.1");
+    expect(candidate.manifest.release).toBe("v2027.1.0-beta.1");
     expect(candidate.manifest.images).toEqual(input.producerManifest.images);
     expect(candidate.manifest.product.sourceRelease).toBe(`${"a".repeat(40)}-123-2`);
     expect(release.candidateHash(candidate)).toBe(
@@ -95,6 +95,17 @@ describe("named product candidate", () => {
       ).toThrow();
     },
   );
+  it.each([
+    ["2027.9.0", "2027.10.0"],
+    ["2027.1.9", "2027.1.10"],
+    ["2027.1.0-beta.9", "2027.1.0-beta.10"],
+    ["2027.1.0-beta.10", "2027.1.0-rc.1"],
+    ["2027.1.0-rc.1", "2027.1.0"],
+    ["2027.1.0-beta.3", "2027.2.0-beta.1"],
+    ["2027.4.1", "2028.1.0-beta.1"],
+  ])("orders %s before %s", (earlier, later) => {
+    expect(release.compareProductVersions(earlier, later)).toBeLessThan(0);
+  });
   it("orders prerelease stages and counters numerically", () => {
     expect(release.compareProductVersions("v0.1.0-alpha.10", "v0.1.0-alpha.9")).toBeGreaterThan(0);
     expect(release.compareProductVersions("v0.1.0-beta.1", "v0.1.0-alpha.99")).toBeGreaterThan(0);

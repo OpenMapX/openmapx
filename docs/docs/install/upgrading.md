@@ -9,11 +9,13 @@ description: Check and apply an OpenMapX release, recover an interrupted update 
 
 Review the release under **Admin → System → Updates**. Run the update and any recovery commands on the host as the instance owner. An application update coordinates the API, web app, Data Manager and Transitous runner. Update [community extensions](../administration/community-extensions.md) and [refresh engine data](./preparing-data.md) separately.
 
-If your instance runs `openmapx-ops-agent`, finish any open update with your installed launcher first. Keep a copy of that launcher for rollback. Install the target release’s launcher before running `openmapx update check`. Use the release asset or [print the launcher from its CLI image](./getting-started.md#1-install-the-launcher) using the target tag in your existing instance directory. Remove `ops-agent` from an explicit `OPENMAPX_ENABLED_SERVICES` list. The update stops and removes the old container. Leave `infra/docker/state/ops-agent` in place. It holds configuration, backup checks and update records.
+If your instance runs `openmapx-ops-agent`, finish any open update with your installed launcher first. Keep a copy of that launcher for rollback. Install the target release’s launcher before running `openmapx update check`. Use the release asset or [print the launcher from its CLI image](./getting-started.md#1-install-the-launcher) using the image tag without the leading `v` in your existing instance directory. Remove `ops-agent` from an explicit `OPENMAPX_ENABLED_SERVICES` list. The update stops and removes the old container. Leave `infra/docker/state/ops-agent` in place. It holds configuration, backup checks and update records.
 
 If an update already stopped partway through, [recover the original update](#when-an-update-did-not-complete) before making any other changes.
 
 ## 1. Check the release
+
+`2027.1.0-beta.1` is the first beta of the year’s first feature release, and `2027.2.0` is the second feature release of 2027 in any month. Check the release notes for required actions.
 
 The [host timer](../administration/monitoring.md#set-up-the-watchdog-timer) checks the release channel once a day. Under **Admin → System → Updates**, compare the candidate with the running version, read the intervening release notes and check the reported effects on extensions and the database. To check now, run the commands below on the host. A check downloads release metadata and leaves containers running. It works while the API is down and needs no administrator session. Admin shows the result after the next timer run.
 
@@ -138,7 +140,7 @@ If a rollback changed the selected configuration but did not restart every servi
 
 ## Deprecation policy {/* #how-long-renamed-names-keep-working */}
 
-For supported host options, settings and admin API names, the deprecation window lasts at least two named minor releases and six months, whichever is longer. Security changes and incompatible state formats can require exceptions marked as breaking. Experimental interfaces are exempt. Follow warnings before updating again. A release can ignore obsolete stored keys while leaving their values on disk.
+For supported host options, settings and admin API names, the deprecation window lasts at least two named feature releases and six months, whichever is longer. Security changes and incompatible state formats can require exceptions marked as breaking. Experimental interfaces are exempt. Follow warnings before updating again. A release can ignore obsolete stored keys while leaving their values on disk.
 
 ## Replacing the openmapx launcher
 

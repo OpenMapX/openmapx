@@ -49,7 +49,7 @@ it("prepares only local metadata and deliberately selected notes without publica
       join(root, "release-notes/migration.md"),
       "---\nimpacts: [migration]\n---\n\nExplicit synthetic migration instruction.\n",
     );
-    const next = prepareReleaseRecord(root, "0.1.0-alpha.2", ["release-notes/migration.md"]);
+    const next = prepareReleaseRecord(root, "2027.1.0-beta.2", ["release-notes/migration.md"]);
     expect(readFileSync(join(root, next.notesPath), "utf8")).toContain(
       "Explicit synthetic migration instruction.",
     );
@@ -69,10 +69,10 @@ it("prepares only local metadata and deliberately selected notes without publica
       },
     ]);
     expect(execFileSync("git", ["tag"], { cwd: root, encoding: "utf8" })).toBe("");
-    expect(() => prepareReleaseRecord(root, "0.1.0-alpha.3", ["../secret"])).toThrow();
+    expect(() => prepareReleaseRecord(root, "2027.1.0-beta.3", ["../secret"])).toThrow();
     expect(
       JSON.parse(readFileSync(join(root, "scripts/product-release.json"), "utf8")).version,
-    ).toBe("0.1.0-alpha.2");
+    ).toBe("2027.1.0-beta.2");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -96,7 +96,7 @@ it.each([false, true])(
         join(root, "release-notes/migration.md"),
         "---\nimpacts: [migration]\n---\n\nExplicit selected fragment.\n",
       );
-      const notesPath = join(root, "docs/docs/releases/0.1.0-alpha.2.md");
+      const notesPath = join(root, "docs/docs/releases/2027.1.0-beta.2.md");
       const authored = "Concurrent authored notes must survive.\n";
       let collided = false;
       vi.mocked(writeFileSync).mockImplementation((file, data, options) => {
@@ -109,7 +109,7 @@ it.each([false, true])(
       const prepare = () =>
         prepareReleaseRecord(
           root,
-          "0.1.0-alpha.2",
+          "2027.1.0-beta.2",
           withFragment ? ["release-notes/migration.md"] : [],
         );
       expect(prepare).toThrow("Notes already exist");
@@ -147,10 +147,10 @@ it("writes the sorted union of the fragments' impacts and refuses unknown values
       join(root, "release-notes/unknown.md"),
       "---\nimpacts: [unsupported]\n---\n\nUnknown impact fragment.\n",
     );
-    expect(() => prepareReleaseRecord(root, "0.1.0-alpha.2", ["release-notes/unknown.md"])).toThrow(
-      /impacts/i,
-    );
-    const next = prepareReleaseRecord(root, "0.1.0-alpha.2", [
+    expect(() =>
+      prepareReleaseRecord(root, "2027.1.0-beta.2", ["release-notes/unknown.md"]),
+    ).toThrow(/impacts/i);
+    const next = prepareReleaseRecord(root, "2027.1.0-beta.2", [
       "release-notes/first.md",
       "release-notes/second.md",
     ]);
@@ -159,8 +159,8 @@ it("writes the sorted union of the fragments' impacts and refuses unknown values
     writeFileSync(join(root, next.notesPath), authored);
     expect(prepareReleaseRecord(root, next.version).impacts).toEqual(["migration", "security"]);
     expect(readFileSync(join(root, next.notesPath), "utf8")).toBe(authored);
-    writeFileSync(join(root, "docs/docs/releases/0.1.0-alpha.3.md"), authored);
-    expect(() => prepareReleaseRecord(root, "0.1.0-alpha.3")).toThrow("Notes already exist");
+    writeFileSync(join(root, "docs/docs/releases/2027.1.0-beta.3.md"), authored);
+    expect(() => prepareReleaseRecord(root, "2027.1.0-beta.3")).toThrow("Notes already exist");
     expect(
       JSON.parse(readFileSync(join(root, "scripts/product-release.json"), "utf8")).impacts,
     ).toEqual(["migration", "security"]);

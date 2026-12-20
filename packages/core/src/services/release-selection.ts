@@ -2,7 +2,7 @@
 export const RELEASE_SELECTOR_ENV = "OPENMAPX_RELEASE";
 export const RELEASE_REPOSITORY_ENV = "OPENMAPX_RELEASE_MANIFEST_REPOSITORY";
 export const DEFAULT_RELEASE_MANIFEST_REPOSITORY = "ghcr.io/openmapx/release-manifest";
-/** A product version: stable semver, or a numbered alpha, beta or release candidate. */
+/** A product version: a stable calendar version, or a numbered alpha, beta or release candidate. */
 export const PRODUCT_VERSION_PATTERN =
   /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(alpha|beta|rc)\.(0|[1-9]\d*))?$/;
 export const RELEASE_RELATIONS = ["same", "promoted", "rebuild", "newer", "older"] as const;
@@ -81,7 +81,7 @@ export function normalizeReleaseSelection(
     kind,
     selector,
     manifestRepository,
-    manifestImage: `${manifestRepository}${kind === "digest" ? "@" : ":"}${selector}`,
+    manifestImage: `${manifestRepository}${kind === "digest" ? "@" : ":"}${kind === "version" ? selector.slice(1) : selector}`,
     imagePrefix: imagePrefixOf(manifestRepository),
     ...(kind === "version" ? { expectedVersion: selector } : {}),
   };

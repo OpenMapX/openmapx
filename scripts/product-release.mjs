@@ -284,12 +284,13 @@ export async function publishProductRelease(
   );
   // Mandatory current policy applies to all exact images, including reused ones.
   for (const name of productImageNames) await ports.scan(candidate.manifest.images[name]);
+  const imageTag = candidate.manifest.product.version;
   const aliases = productImageNames.map((name) => {
     const [image, imageDigest] = candidate.manifest.images[name].split("@");
-    return [`${image}:${version}`, imageDigest];
+    return [`${image}:${imageTag}`, imageDigest];
   });
   aliases.push([
-    `ghcr.io/${ports.repository.toLowerCase().split("/")[0]}/release-manifest:${version}`,
+    `ghcr.io/${ports.repository.toLowerCase().split("/")[0]}/release-manifest:${imageTag}`,
     digest,
   ]);
   for (const [reference, imageDigest] of aliases) {
@@ -374,7 +375,7 @@ export async function promoteProductRelease({ from, version }, ports) {
       sourceRelease.immutable === true,
     `Source release ${fromTag} is not a published prerelease`,
   );
-  const sourceManifestDigest = await ports.resolveManifestDigest(fromTag);
+  const sourceManifestDigest = await ports.resolveManifestDigest(fromVersion);
   assert(
     digestPattern.test(sourceManifestDigest ?? ""),
     `Source release ${fromTag} is not a published prerelease`,
@@ -448,7 +449,7 @@ export async function promoteProductRelease({ from, version }, ports) {
       "Existing target release conflicts with promotion source",
     );
   }
-  let manifestDigest = await ports.resolveManifestDigest(targetTag);
+  let manifestDigest = await ports.resolveManifestDigest(targetVersion);
   assert(!published || manifestDigest, "Published promotion manifest alias missing");
   let promotedManifest;
   if (manifestDigest || stagedManifest !== undefined) {
@@ -518,9 +519,9 @@ export async function promoteProductRelease({ from, version }, ports) {
 
   const aliases = productImageNames.map((name) => {
     const [image, imageDigest] = promotedManifest.images[name].split("@");
-    return [`${image}:${targetTag}`, imageDigest];
+    return [`${image}:${targetVersion}`, imageDigest];
   });
-  aliases.push([`${namespace}/release-manifest:${targetTag}`, manifestDigest]);
+  aliases.push([`${namespace}/release-manifest:${targetVersion}`, manifestDigest]);
   for (const [reference, imageDigest] of aliases) {
     if (published) await ports.requireAlias(reference, imageDigest);
     else await ports.tag(reference, imageDigest);

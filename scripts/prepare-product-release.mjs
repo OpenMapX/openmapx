@@ -71,7 +71,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const [flag, version, ...fragments] = process.argv.slice(2);
   assert(
     flag === "--version",
-    "Usage: node scripts/prepare-product-release.mjs --version 0.1.0-alpha.2 [release-notes/fragment.md ...]",
+    "Usage: node scripts/prepare-product-release.mjs --version 2027.1.0-beta.2 [release-notes/fragment.md ...]",
   );
   prepareReleaseRecord(process.cwd(), version, fragments);
 }
