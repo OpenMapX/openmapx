@@ -30,6 +30,7 @@ const ALLOWED = new Set([
   "AreaPickerMap.tsx",
   "OfflineMapView.tsx",
   "SharedMapView.tsx",
+  "offlineEntry.ts",
 ]);
 
 function sourceFiles(dir: string, out: string[] = []): string[] {
@@ -105,6 +106,8 @@ const UNMIGRATED = new Set([
   "AreaPickerMap.tsx",
   "OfflineMapView.tsx",
   "SharedMapView.tsx",
+  // The phone's bundled offline page, also a standalone map.
+  "offlineEntry.ts",
   // Awaiting the follow-up migration.
   "RasterBaseLayer.tsx",
   "RouteSearchResultsLayer.tsx",

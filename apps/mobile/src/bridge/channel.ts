@@ -42,6 +42,7 @@ export interface ChannelHandshake {
 
 export interface BridgeChannel {
   readonly nonce: string;
+  readonly bundled?: boolean;
   readonly createdAtMs: number;
   handshake: ChannelHandshake | null;
   readonly seenMessageIds: Set<string>;
@@ -112,9 +113,15 @@ export class ChannelRegistry {
    * reload. The shell filters out Android's load-start reports for in-document
    * history changes, so a same-origin `pushState` keeps its channel.
    */
-  adoptDocument(nonce: string, nowMs: number): BridgeChannel {
+  adoptDocument(nonce: string, nowMs: number, bundled = false): BridgeChannel {
     this.generation++;
-    this.channel = { nonce, createdAtMs: nowMs, handshake: null, seenMessageIds: new Set() };
+    this.channel = {
+      nonce,
+      bundled,
+      createdAtMs: nowMs,
+      handshake: null,
+      seenMessageIds: new Set(),
+    };
     return this.channel;
   }
 

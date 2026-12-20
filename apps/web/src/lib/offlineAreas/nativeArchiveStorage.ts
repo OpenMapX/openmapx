@@ -212,11 +212,17 @@ class NativeOfflineArchiveFile implements OfflineArchiveFile {
 
 export class NativeOfflinePackageStorage implements OfflinePackageStorage {
   private readonly getClient: ClientProvider;
+  private readonly readOnly: boolean;
   private readonly onCorrupt: (packageId: string) => void;
 
   constructor(
-    options: { getClient?: ClientProvider; onCorrupt?: (packageId: string) => void } = {},
+    options: {
+      readOnly?: boolean;
+      getClient?: ClientProvider;
+      onCorrupt?: (packageId: string) => void;
+    } = {},
   ) {
+    this.readOnly = options.readOnly ?? false;
     this.getClient = options.getClient ?? (() => waitForShellArchiveBridge());
     this.onCorrupt = options.onCorrupt ?? dispatchOfflinePackageChanged;
   }
@@ -250,7 +256,8 @@ export class NativeOfflinePackageStorage implements OfflinePackageStorage {
             updatedAt: Date.now(),
             lastError: { code: "ARCHIVE_MISSING", message: ARCHIVE_MISSING_MESSAGE },
           };
-          await this.put(next);
+          if (this.readOnly) this.onCorrupt(record.id);
+          else await this.put(next);
           reconciled.push(next);
           continue;
         }
@@ -263,7 +270,8 @@ export class NativeOfflinePackageStorage implements OfflinePackageStorage {
             updatedAt: Date.now(),
             lastError: { code: "ARCHIVE_CORRUPT", message: ARCHIVE_CORRUPT_MESSAGE },
           };
-          await this.put(next);
+          if (this.readOnly) this.onCorrupt(record.id);
+          else await this.put(next);
           reconciled.push(next);
           continue;
         }
@@ -313,7 +321,7 @@ export class NativeOfflinePackageStorage implements OfflinePackageStorage {
       downloadedAt: now,
       updatedAt: now,
     };
-    await this.put(ready);
+    if (!this.readOnly) await this.put(ready);
     return ready;
   }
 
@@ -433,7 +441,7 @@ export class NativeOfflinePackageStorage implements OfflinePackageStorage {
         message: code === "ARCHIVE_MISSING" ? ARCHIVE_MISSING_MESSAGE : ARCHIVE_CORRUPT_MESSAGE,
       },
     };
-    await this.put(next).catch(() => {});
+    if (!this.readOnly) await this.put(next).catch(() => {});
     this.onCorrupt(record.id);
     return next;
   }
