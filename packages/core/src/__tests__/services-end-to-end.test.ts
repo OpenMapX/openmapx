@@ -12,7 +12,9 @@ import {
   expandPresets,
   expandServiceSelection,
   type LoadedService,
+  loadIntegrationSchemas,
   renderCompose,
+  renderConfiguration,
   ServiceRegistry,
   validateServiceManifest,
 } from "../services";
@@ -21,36 +23,130 @@ import { installedCompose } from "../services/__fixtures__/compose-path-host";
 const repoRoot = join(__dirname, "..", "..", "..", "..");
 
 describe("end-to-end: built-in manifests render to a valid compose", () => {
-  it.runIf(installedCompose)(
-    "keeps declared service credentials out of the resolved API environment",
-    async () => {
-      const registry = new ServiceRegistry({ rootDir: repoRoot });
-      await registry.load();
-      const { composeYaml } = renderCompose(registry.enabled(), {
+  async function renderApiEnvironment(infraDir: string) {
+    const registry = new ServiceRegistry({ rootDir: repoRoot });
+    await registry.load();
+    const integrationSchemas = loadIntegrationSchemas(repoRoot);
+    integrationSchemas.set("installed-example", {
+      properties: { apiKey: { type: "string", "x-openmapx-secret": true } },
+    });
+    const { rendered } = renderConfiguration({
+      infraDir,
+      services: registry.list(),
+      integrationSchemas,
+      input: {
         domain: "example.com",
-        allServices: registry.list(),
-      });
-      const {
-        services: {
-          api: { environment, env_file },
-        },
-      } = parseYaml(composeYaml) as {
-        services: { api: { environment: Record<string, string>; env_file: string[] } };
-      };
+        selectedRoots: ["api", "data-manager"],
+        serviceConfigs: [],
+        serviceSecrets: [],
+      },
+    });
+    const { services } = parseYaml(rendered.composeYaml) as {
+      services: Record<string, { environment: Record<string, string>; env_file?: string[] }>;
+    };
+    const api = services.api;
+    assert.isDefined(api);
+    expect(api.env_file).toBeUndefined();
+    expect(services["data-manager"]?.environment.OPENMAPX_ALLOW_PRIVATE_FEED_HOSTS).toBe(
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: literal Docker Compose interpolation
+      "${OPENMAPX_ALLOW_PRIVATE_FEED_HOSTS:-}",
+    );
+    return api.environment;
+  }
+
+  it("only imports declared operator inputs and schema overrides into the API", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "openmapx-api-env-"));
+    try {
+      const environment = await renderApiEnvironment(dir);
+      for (const name of [
+        "ACME_EMAIL",
+        "OPENMAPX_REGION",
+        "OPENMAPX_HOST_DIR",
+        "PUBLIC_BASE_URL",
+        "OPENMAPX_FETCH_JSON_MAX_BYTES",
+        "OPENMAPX_UPSTREAM_NAMESPACE",
+        "DATA_MANAGER_PLAINTEXT_HOSTS",
+        "MOTIS_DATA_DIR",
+        "MOTIS_CAPABILITY_SNAPSHOT_PATH",
+        "OPENMAPX_OVERPASS_TRANSIT_FALLBACK",
+        "GITHUB_TOKEN",
+        "PRIVACY_MONITOR_INTERVAL_MS",
+        "PRIVACY_DEADLINE_REMINDER_INTERVAL_MS",
+        "OPENMAPX_ALLOW_PRIVATE_FEED_HOSTS",
+        "OPENMAPX_PLACE_ENRICH_CONCURRENCY",
+        "OPENMAPX_DAWARICH_PRIVATE_HOSTS",
+        "EXTENSION_REVOCATION_URL",
+        "PHOTON_URL",
+        "PELIAS_URL",
+        "INTEGRATION_STREET_LEVEL_IMAGERY_PROVIDER",
+        "INTEGRATION_GEOCODING_PROVIDER_ORDER",
+        "INTEGRATION_PHOTOS_MAPILLARY_ACCESS_TOKEN",
+        "INTEGRATION_INSTALLED_EXAMPLE_ENABLED",
+        "INTEGRATION_INSTALLED_EXAMPLE_API_KEY",
+        "SERVICE_VALHALLA_BUILD_ELEVATION",
+      ])
+        expect(environment[name], name).toBe(`\${${name}:-}`);
+      const credentials = readFileSync(
+        join(repoRoot, "infra/docker/.env.example"),
+        "utf8",
+      ).matchAll(/^#? *([A-Z][A-Z0-9_]*(?:PASSWORD|TOKEN|SECRET|KEY|AUTH))=/gm);
+      const apiCredentials = new Set([
+        "BETTER_AUTH_SECRET",
+        "OSM_CLIENT_SECRET",
+        "MAPILLARY_CLIENT_SECRET",
+        "MAPTILER_API_KEY",
+        "INTEGRATION_STREET_LEVEL_IMAGERY_MAPILLARY_ACCESS_TOKEN",
+        "INTEGRATION_PHOTOS_MAPILLARY_ACCESS_TOKEN",
+        "VALHALLA_API_KEY",
+        "TOMTOM_TRAFFIC_KEY",
+        "THUNDERFOREST_API_KEY",
+        "EMAILLABS_APP_KEY",
+        "EMAILLABS_SECRET_KEY",
+        "LETTERMINT_API_TOKEN",
+        "SMTP_PASSWORD",
+        "GITHUB_TOKEN",
+      ]);
+      for (const [, name] of credentials) {
+        assert.isDefined(name);
+        if (!apiCredentials.has(name)) expect(JSON.stringify(environment)).not.toContain(name);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.runIf(installedCompose)(
+    "resolves API overrides without importing unrelated or service credentials",
+    async () => {
       const dir = mkdtempSync(join(tmpdir(), "openmapx-api-env-"));
       try {
+        const environment = await renderApiEnvironment(dir);
         const file = join(dir, "compose.json");
         writeFileSync(
           file,
-          JSON.stringify({ services: { api: { image: "fixture", environment, env_file } } }),
+          JSON.stringify({ services: { api: { image: "fixture", environment } } }),
         );
+        const envFile = join(dir, ".env");
         writeFileSync(
-          join(dir, ".env"),
+          envFile,
           [
             "UID=1000",
             "GID=1000",
             "SMTP_HOST=mail.example.com",
-            "SERVICE_OTHER_PUBLIC=kept",
+            "INTEGRATION_INSTALLED_EXAMPLE_API_KEY=integration-token",
+            "INTEGRATION_INSTALLED_EXAMPLE_ENABLED=true",
+            "SERVICE_VALHALLA_BUILD_ELEVATION=false",
+            "SERVICE_OTHER_PUBLIC=private-marker",
+            "INTEGRATION_INSTALLED_EXAMPLE_UNKNOWN=private-marker",
+            "NEW_CREDENTIAL=private-marker",
+            "NOMINATIM_THREADS=private-marker",
+            "POSTGIS_MEMORY=private-marker",
+            "NEXT_PUBLIC_MAP_STYLE_URL=private-marker",
+            "POSTGRES_PASSWORD=private-marker",
+            "MARTIN_DB_PASSWORD=private-marker",
+            "NOMINATIM_DB_PASSWORD=private-marker",
+            "TRANSITOUS_ALERT_GH_TOKEN=private-marker",
+            "MOTIS_ELEVATORS_AUTH=private-marker",
             "SERVICE_DAWARICH_APP_DATABASE_PASSWORD=private-marker-db",
             "SERVICE_DAWARICH_SIDEKIQ_SECRET_KEY_BASE=private-marker-rails",
             "SERVICE_DAWARICH_APP_OIDC_CLIENT_SECRET=private-marker-client",
@@ -60,13 +156,15 @@ describe("end-to-end: built-in manifests render to a valid compose", () => {
         );
         const resolved = execFileSync(
           installedCompose as string,
-          ["-f", file, "config", "--format", "json"],
+          ["--env-file", envFile, "-f", file, "config", "--format", "json"],
           { cwd: dir, env: { PATH: process.env.PATH }, encoding: "utf8" },
         );
         expect(resolved).not.toContain("private-marker");
         expect(JSON.parse(resolved).services.api.environment).toMatchObject({
           SMTP_HOST: "mail.example.com",
-          SERVICE_OTHER_PUBLIC: "kept",
+          INTEGRATION_INSTALLED_EXAMPLE_API_KEY: "integration-token",
+          INTEGRATION_INSTALLED_EXAMPLE_ENABLED: "true",
+          SERVICE_VALHALLA_BUILD_ELEVATION: "false",
         });
       } finally {
         rmSync(dir, { recursive: true, force: true });

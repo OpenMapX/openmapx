@@ -79,12 +79,7 @@ export const DEFAULT_TRANSITOUS_API_KEYS_PATH = "/config/transitous/api-keys.jso
 export function resolveTransitousApiKeysPath(explicit?: string): string {
   // `||`, not `??`: compose renders an unset variable as "", which must fall
   // through to the mounted default.
-  return (
-    explicit ||
-    process.env.TRANSITOUS_API_KEYS_PATH ||
-    process.env.TRANSITOUS_API_KEYS_FILE ||
-    DEFAULT_TRANSITOUS_API_KEYS_PATH
-  );
+  return explicit || process.env.TRANSITOUS_API_KEYS_PATH || DEFAULT_TRANSITOUS_API_KEYS_PATH;
 }
 
 /**

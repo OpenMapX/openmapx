@@ -26,6 +26,7 @@ function scannedEnvironmentNames(): Set<string> {
   // Include shared readers of the daemon’s resource allow-lists and transit policy.
   const files = [
     ...sourceFiles(sourceRoot),
+    join(process.cwd(), "packages/core/src/http/safe-download.ts"),
     join(process.cwd(), "packages/core/src/build-artifacts/configured-resource-authority.ts"),
     join(process.cwd(), "packages/transitous-core/src/constants.ts"),
     join(process.cwd(), "packages/transitous-core/src/operations-profile.ts"),
@@ -82,8 +83,6 @@ const INTENTIONALLY_UNDECLARED = new Set([
   // Set by services/data-manager/Dockerfile to the read-only pre-installed
   // DuckDB extensions directory; only overridden for host-side development runs.
   "OVERTURE_DUCKDB_EXTENSION_DIR",
-  // Compatibility-only path fallback; new deployments expose API_KEYS_PATH.
-  "TRANSITOUS_API_KEYS_FILE",
   // Rendered by the platform from the installed providers of what
   // data-manager consumes; no operator value may stand in for it.
   "OPENMAPX_CAPABILITY_ENDPOINTS",

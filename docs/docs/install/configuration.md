@@ -25,7 +25,9 @@ Edit the existing `infra/docker/.env` as the deployment account. Keep it private
 
 For ordinary **Settings**, a nonempty environment variable overrides the saved value, which overrides the default. Booleans accept `true`, `false`, `1` or `0`. Invalid environment values can prevent API startup. Remove an override to make the saved value effective again. Change [deployment settings](#deployment-settings) on the host.
 
-Compose reads the deployment file for stack variables. A value exported in your shell can affect a CLI command without reaching a container. Only settings wired into the generated configuration reach the services. Run `openmapx check`, then apply the change to each affected service. For example, after changing SMTP settings, run the following from the instance directory.
+Compose reads the deployment file for stack variables. A value exported in your shell can affect a CLI command without reaching a container. The API receives the inputs declared in its [service manifest](https://github.com/OpenMapX/openmapx/blob/main/services/api/service.json) and the [overrides below](#per-integration-and-per-service-overrides). Adding another name to the file does not expose it to API code. Installed backend extensions run inside the API and can read its environment. Install only extensions you trust with those credentials.
+
+Run `openmapx check`, then apply the change to each affected service. For example, after changing SMTP settings, run the following from the instance directory.
 
 ```bash
 openmapx services start api
@@ -38,7 +40,17 @@ openmapx services status
 
 Use **Integrations → Bulk Configure → Environment Variables** to get exact names for installed integrations. Pin only the fields you need. For example, `INTEGRATION_GEOCODING_PROVIDER_ORDER=geocoding-photon` selects the Photon Geocoding integration. Check [which engine receives the query](../guides/geocoders.md#choosing-between-photon-and-tachyon) before relying on local search.
 
-Service settings use `SERVICE_<ID>_<KEY>`, for example `SERVICE_VALHALLA_BUILD_ELEVATION=false`. Check the service's **Configuration** for which changes require a rebuild. A nonempty `OPENMAPX_ENABLED_SERVICES` overrides the [service selection saved on the host](./managing-services.md#service-selection).
+The API receives `INTEGRATION_<ID>_ENABLED` and the settings and credentials declared by each built-in or installed integration. A prefix alone does not grant access. Reapply the API environment after installing an integration or updating its fields if you use these overrides.
+
+The API also receives declared nonsecret `SERVICE_` overrides. Credentials declared in a service schema go to the consuming container as [mounted files](#generated-secret-files-and-recovery). Service settings use `SERVICE_<ID>_<KEY>`, for example `SERVICE_VALHALLA_BUILD_ELEVATION=false`. Check the service's **Configuration** for which changes require a rebuild. A nonempty `OPENMAPX_ENABLED_SERVICES` overrides the [service selection saved on the host](./managing-services.md#service-selection).
+
+### Private feed mirrors and place details
+
+Leave `OPENMAPX_ALLOW_PRIVATE_FEED_HOSTS` empty unless you run a trusted feed mirror on a private network. Enter comma-separated hostnames without schemes, ports or paths. For example, `OPENMAPX_ALLOW_PRIVATE_FEED_HOSTS=feeds.example.org,bikes.example.org` lets feed requests to those names reach private addresses. Prefer exact names. A pattern such as `*.example.org` extends this permission to subdomains.
+
+The list applies to feed clients that use it in both the API (including GOFS) and Data Manager (including GBFS catalogue downloads). It does not change the [Dawarich](../guides/dawarich.md) or extension catalogue checks. Review the list for both processes. Run `openmapx services start api`, then [apply the change to Data Manager](./managing-services.md#configuring-a-service) with `openmapx services start data-manager` and `openmapx system converge`. A start alone leaves a running Data Manager unchanged.
+
+`OPENMAPX_PLACE_ENRICH_CONCURRENCY` limits how many distinct places the API enriches at once. The default is `8`. Use a smaller positive integer to reduce peak memory use, then run `openmapx services start api`.
 
 ## Deployment settings
 

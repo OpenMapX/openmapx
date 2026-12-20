@@ -7,7 +7,7 @@ import { buildProducerIndex, selectProducer } from "./producer-index";
 import type { LoadedService } from "./types";
 
 export const SERVICE_SELECTION_ENV = "OPENMAPX_ENABLED_SERVICES";
-const API_ENV_PASSTHROUGH_PREFIXES = ["INTEGRATION_", "SERVICE_"] as const;
+const API_ENV_OVERRIDE = /^(?:INTEGRATION|SERVICE)_[A-Z0-9_]+$/;
 
 export interface ExpandedServiceSelection {
   /** Operator-requested root service ids before dependency expansion. */
@@ -127,7 +127,7 @@ export function buildApiServiceEnv(
   // The schema-backed integration and service settings, as references: the
   // values stay in the operator's `.env` and never reach the rendered YAML.
   for (const key of passthroughKeys) {
-    if (!API_ENV_PASSTHROUGH_PREFIXES.some((prefix) => key.startsWith(prefix))) continue;
+    if (!API_ENV_OVERRIDE.test(key)) continue;
     next[key] = `\${${key}:-}`;
   }
 

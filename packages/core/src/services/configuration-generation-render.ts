@@ -8,6 +8,7 @@ import {
   flattenResolvedConfig,
   resolveServiceConfigFromEnv,
   schemaProperties,
+  serviceCredentialVariables,
 } from "./config-resolver";
 import {
   measureDeploymentEnvironment,
@@ -121,13 +122,19 @@ export function resolveInput(
   }
   if (enabled.some((service) => service.manifest.id === CORE_SERVICE_ID.api)) {
     const passthroughKeys: string[] = [];
+    // A public field and another service's credential can share a name
+    // (a-b/C and a/B_C). Keep that name out even if set after rendering.
+    const credentials = new Set(serviceCredentialVariables(allServices));
     for (const service of allServices) {
       for (const { key } of configSchemaKeys(service.manifest.configSchema)) {
-        passthroughKeys.push(serviceConfigEnvName(service.manifest.id, key));
+        const name = serviceConfigEnvName(service.manifest.id, key);
+        if (!credentials.has(name)) passthroughKeys.push(name);
       }
     }
+    // The API itself consumes integration credentials and recognises
+    // "enabled" even when the integration declares no settings.
     for (const [integrationId, schema] of integrationSchemas ?? []) {
-      for (const { key } of configSchemaKeys(schema)) {
+      for (const key of new Set(["enabled", ...Object.keys(schemaProperties(schema))])) {
         passthroughKeys.push(integrationConfigEnvName(integrationId, key));
       }
     }

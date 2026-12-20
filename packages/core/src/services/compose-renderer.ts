@@ -958,8 +958,8 @@ export function renderServiceSnippet(
       snippet.environment[name] = "";
     }
   }
-  // Written over whatever `.env` (an `envFile` of the API) holds, so the API
-  // never excludes a subnet other than the one this render gives the network.
+  // The API must exclude the subnet this render gives the network, even
+  // if the deployment file changes before Compose starts the container.
   if (
     service.isBuiltIn &&
     (EXTENSIONS_SUBNET_READER_IDS as readonly string[]).includes(m.id) &&

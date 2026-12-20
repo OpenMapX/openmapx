@@ -66,7 +66,7 @@ Check the effective source in **Configuration** or **Credentials**. The first av
 6. Setting saved in the database.
 7. Default declared by the integration.
 
-Use **Admin → Integrations → Bulk Configure → Environment Variables** to copy exact override names for this installation. The list omits secret values. For example, to select only the Photon Geocoding integration, put `INTEGRATION_GEOCODING_PROVIDER_ORDER=geocoding-photon` in `infra/docker/.env` and run `openmapx services start api`. To edit the order in the panel again, remove the line and reapply the API environment.
+Use **Admin → Integrations → Bulk Configure → Environment Variables** to copy exact override names for this installation. The list omits secret values. The [deployment configuration](../install/configuration.md#per-integration-and-per-service-overrides) passes only known fields to the API. After adding or updating an integration, reapply the API environment to pick up new override names. For example, to select only the Photon Geocoding integration, put `INTEGRATION_GEOCODING_PROVIDER_ORDER=geocoding-photon` in `infra/docker/.env` and run `openmapx services start api`. To edit the order in the panel again, remove the line and reapply the API environment.
 
 A selected local service usually takes precedence over the integration endpoint, the platform URL and any public default, in that order. [Photon Geocoding](../guides/geocoders.md#choosing-between-photon-and-tachyon) can try two engines. With Tachyon alone, an explicit Photon URL can still receive a lookup.
 

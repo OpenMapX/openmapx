@@ -1287,6 +1287,12 @@ describe("a secret setting value", () => {
     const { infraDir } = checkout();
     const other = service("alpha-private");
     other.manifest.configSchema = { type: "object", properties: { SETTING: { type: "string" } } };
+    const { rendered } = renderConfiguration({
+      infraDir,
+      services: [...services, other, service("api")],
+      input: input({ selectedRoots: ["api"] }),
+    });
+    expect(rendered.composeYaml).not.toContain("SERVICE_ALPHA_PRIVATE_SETTING");
     writeFileSync(join(infraDir, ".env"), "SERVICE_ALPHA_PRIVATE_SETTING=private-marker\n", {
       mode: 0o600,
     });

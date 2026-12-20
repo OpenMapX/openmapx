@@ -75,7 +75,7 @@ async function destination(input: MotisPortableDestinationInput) {
     credentialIdentity: unknown = null;
   const env = input.dataManagerEnvironment;
   if (inspected.credentialRequirements.length) {
-    const override = env.TRANSITOUS_API_KEYS_PATH || env.TRANSITOUS_API_KEYS_FILE;
+    const override = env.TRANSITOUS_API_KEYS_PATH;
     if (override && override !== "/config/transitous/api-keys.json")
       throw Error("MOTIS import requires the standard host Transitous credentials file");
     const opened: AnchoredDirectory[] = [];
