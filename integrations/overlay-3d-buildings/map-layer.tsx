@@ -20,6 +20,7 @@ import {
 } from "@/integration-api/map/navigationScene";
 import { useReducedSceneDetail } from "@/integration-api/map/sceneQuality";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
+import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import {
   buildingExtrusionColor,
   CLOSE_OPACITY,
@@ -153,7 +154,8 @@ const replacementKey = ({ id, bbox, featureIds, footprint }: BuildingReplacement
   JSON.stringify([id, bbox, featureIds, footprint?.coordinates]);
 
 export function BuildingExtrusionLayer() {
-  const { mapRef, mapReady, styleVersion } = useMap();
+  const mapContext = useMap();
+  const { mapRef, mapReady } = mapContext;
   const layerVisible = useBuildingsStore((s) => s.layerVisible);
   useOverlayExclusion("3d-buildings", layerVisible);
 
@@ -167,21 +169,22 @@ export function BuildingExtrusionLayer() {
 
   // 3D navigation lifts the buildings above the route, so they cover it where
   // they stand in front of it; layers added later read the slot themselves.
-  useEffect(() => {
-    void styleVersion;
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
-    moveLayerToSlot(map, CONTACT_LAYER_ID, slot, CONTACT_ORDER);
-    moveLayerToSlot(map, LAYER_ID, slot, EXTRUSION_ORDER);
-    moveLayerToSlot(map, CRUISE_ID, slot, EXTRUSION_ORDER);
-    if (map.getLayer(LAYER_ID)) {
-      map.setPaintProperty(
-        LAYER_ID,
-        "fill-extrusion-opacity",
-        slot === "scene-3d" ? CLOSE_OPACITY : 1,
-      );
-    }
-  }, [slot, mapReady, styleVersion, mapRef]);
+  useMapStyleEffect(
+    mapContext,
+    (map) => {
+      moveLayerToSlot(map, CONTACT_LAYER_ID, slot, CONTACT_ORDER);
+      moveLayerToSlot(map, LAYER_ID, slot, EXTRUSION_ORDER);
+      moveLayerToSlot(map, CRUISE_ID, slot, EXTRUSION_ORDER);
+      if (map.getLayer(LAYER_ID)) {
+        map.setPaintProperty(
+          LAYER_ID,
+          "fill-extrusion-opacity",
+          slot === "scene-3d" ? CLOSE_OPACITY : 1,
+        );
+      }
+    },
+    { deps: [slot] },
+  );
 
   useEffect(() => {
     const sync = () => {
@@ -208,62 +211,58 @@ export function BuildingExtrusionLayer() {
     [],
   );
 
-  useEffect(() => {
-    void styleVersion;
-    // Reconcile selection changes immediately; callbacks read the latest store.
-    void layerVisible;
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
-
-    // An active selection needs a tilted camera to show geometry. The
-    // selection itself remains authoritative when a user turns 3D off.
-    const syncVisibility = () => {
-      const active = extrusionVisibility(map);
-      for (const id of [LAYER_ID, CONTACT_LAYER_ID, SKYLINE_ID, CRUISE_ID]) {
-        const hidden =
-          (id === SKYLINE_ID && !showSkyline) || (id === CRUISE_ID && slot !== "scene-3d");
-        const visibility = hidden ? "none" : active;
-        if (map.getLayer(id) && map.getLayoutProperty(id, "visibility") !== visibility) {
-          map.setLayoutProperty(id, "visibility", visibility);
+  useMapStyleEffect(
+    mapContext,
+    (map) => {
+      // An active selection needs a tilted camera to show geometry. The
+      // selection itself remains authoritative when a user turns 3D off.
+      const syncVisibility = () => {
+        const active = extrusionVisibility(map);
+        for (const id of [LAYER_ID, CONTACT_LAYER_ID, SKYLINE_ID, CRUISE_ID]) {
+          const hidden =
+            (id === SKYLINE_ID && !showSkyline) || (id === CRUISE_ID && slot !== "scene-3d");
+          const visibility = hidden ? "none" : active;
+          if (map.getLayer(id) && map.getLayoutProperty(id, "visibility") !== visibility) {
+            map.setLayoutProperty(id, "visibility", visibility);
+          }
         }
-      }
-    };
+      };
 
-    const syncLayer = () => {
-      // styledata also fires for unrelated paint changes. Avoid serializing
-      // the entire basemap unless an owned layer needs installing.
-      if (map.getLayer(CONTACT_LAYER_ID) && EXTRUSIONS.every((id) => map.getLayer(id))) {
+      const syncLayer = () => {
+        // styledata also fires for unrelated paint changes. Avoid serializing
+        // the entire basemap unless an owned layer needs installing.
+        if (map.getLayer(CONTACT_LAYER_ID) && EXTRUSIONS.every((id) => map.getLayer(id))) {
+          syncVisibility();
+          return;
+        }
+        const buildingSource = findBuildingSourceReference(map);
+        if (!buildingSource) return;
+
+        if (!map.getLayer(CONTACT_LAYER_ID)) addContactLayer(map, buildingSource);
+        addExtrusions(map, buildingSource, showSkyline);
         syncVisibility();
-        return;
-      }
-      const buildingSource = findBuildingSourceReference(map);
-      if (!buildingSource) return;
+      };
 
-      if (!map.getLayer(CONTACT_LAYER_ID)) addContactLayer(map, buildingSource);
-      addExtrusions(map, buildingSource, showSkyline);
+      // Hiding an existing layer must not wait for unrelated tiles to finish.
       syncVisibility();
-    };
-
-    // Hiding an existing layer must not wait for unrelated tiles to finish.
-    syncVisibility();
-    const unsubscribe = subscribeStyleLoaded(map, syncLayer);
-    map.on("pitch", syncVisibility);
-    map.on("pitchend", syncVisibility);
-    return () => {
-      unsubscribe();
-      map.off("pitch", syncVisibility);
-      map.off("pitchend", syncVisibility);
-    };
-  }, [layerVisible, mapReady, styleVersion, mapRef, showSkyline, slot]);
+      const unsubscribe = subscribeStyleLoaded(map, syncLayer);
+      map.on("pitch", syncVisibility);
+      map.on("pitchend", syncVisibility);
+      return () => {
+        unsubscribe();
+        map.off("pitch", syncVisibility);
+        map.off("pitchend", syncVisibility);
+      };
+    },
+    // Reconcile selection changes immediately; callbacks read the latest store.
+    { deps: [layerVisible, showSkyline, slot] },
+  );
 
   // Buildings that drawn models replace (published to the core store) are cut
   // out of a masked copy of the basemap's building tiles. The masked source is
   // used from the first registered owner for the rest of the session, so the
   // layer is swapped once, not every time a model appears or disappears.
-  useEffect(() => {
-    void styleVersion;
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
+  useMapStyleEffect(mapContext, (map) => {
     const store = useBuildingReplacementStore;
     let live: LiveBuildingSource | null = null;
     let basemap: BuildingSourceReference | null = null;
@@ -336,28 +335,28 @@ export function BuildingExtrusionLayer() {
       map.off("sourcedata", onSourceData);
       map.off("styledataloading", onStyleLoading);
     };
-  }, [mapReady, styleVersion, mapRef]);
+  });
 
   // Selecting 3D from the layer catalog also provides a useful camera angle.
   // Turning the layer off does not change a camera angle chosen by the user.
-  useEffect(() => {
-    void styleVersion;
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
-
-    // While navigating, the navigation camera owns the pitch.
-    if (
-      layerVisible &&
-      !prevVisibleRef.current &&
-      useNavigationStore.getState().status === "idle"
-    ) {
-      if (map.getPitch() <= TILT_THRESHOLD) {
-        moveToPitch(map, AUTO_PITCH, 800);
+  useMapStyleEffect(
+    mapContext,
+    (map) => {
+      // While navigating, the navigation camera owns the pitch.
+      if (
+        layerVisible &&
+        !prevVisibleRef.current &&
+        useNavigationStore.getState().status === "idle"
+      ) {
+        if (map.getPitch() <= TILT_THRESHOLD) {
+          moveToPitch(map, AUTO_PITCH, 800);
+        }
       }
-    }
 
-    prevVisibleRef.current = layerVisible;
-  }, [layerVisible, mapReady, styleVersion, mapRef]);
+      prevVisibleRef.current = layerVisible;
+    },
+    { deps: [layerVisible] },
+  );
 
   useEffect(() => {
     const map = currentMap;

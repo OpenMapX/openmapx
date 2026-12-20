@@ -15,6 +15,7 @@ import { registerMapOverlayInteraction } from "@/integration-api/map/mapInteract
 import { useDrawnDirectionsRoutes } from "@/integration-api/map/useDrawnDirectionsRoutes";
 import { useGeoJsonSourceDataBridge } from "@/integration-api/map/useGeoJsonSourceDataBridge";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
+import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import { useOverlayMinZoom } from "@/integration-api/overlay/overlayZoomGate";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
@@ -76,7 +77,8 @@ function routeBounds(geometry: [number, number][]): [number, number, number, num
  * never draw together and nothing has to be deduplicated.
  */
 export function RouteConditionsLayer() {
-  const { mapRef, mapReady, styleVersion } = useMap();
+  const mapContext = useMap();
+  const { mapRef, mapReady, styleVersion } = mapContext;
   const minZoom = useOverlayMinZoom(OVERLAY_ID);
   const layerVisible = useIncidentsVisible();
   useRenderedMapAttributions("road-conditions-route", CREDIT_LAYERS, layerVisible);
@@ -280,43 +282,43 @@ export function RouteConditionsLayer() {
   // Route markers and route lines resolve through the same grouped popup as
   // the area overlay. This keeps a line click and a marker click equivalent,
   // including source-record disclosure for explicit provider groups.
-  useEffect(() => {
-    void styleVersion;
-    const map = mapRef.current;
-    if (!map || !mapReady || !layerVisible) return;
+  useMapStyleEffect(
+    mapContext,
+    (map) => {
+      const unregister = registerMapOverlayInteraction(map, {
+        id: "road-conditions-route",
+        layerIds: [ROUTE_LAYERS.marker, ROUTE_LAYERS.line],
+        priority: 100,
+        onClick: (interaction) => {
+          const hits = incidentClickHits(map, ROUTE_LAYERS.marker, interaction);
+          if (hits.length === 0) return;
 
-    const unregister = registerMapOverlayInteraction(map, {
-      id: "road-conditions-route",
-      layerIds: [ROUTE_LAYERS.marker, ROUTE_LAYERS.line],
-      priority: 100,
-      onClick: (interaction) => {
-        const hits = incidentClickHits(map, ROUTE_LAYERS.marker, interaction);
-        if (hits.length === 0) return;
+          const { lngLat } = interaction.event;
+          const input: RoadConditionPopupInput = {
+            atMs: Date.now(),
+            needsRefresh: viewNeedsRefreshRef.current,
+            hits,
+            fallbackCoordinates: [lngLat.lng, lngLat.lat],
+            eventsByDisplayId,
+            formatDateTime: dtfRef.current.dateTime,
+            formatDate: dtfRef.current.date,
+            formatRelative: dtfRef.current.relative,
+            creditOptions: creditOptionsRef.current,
+            translate: (key, values) => tRef.current(key, values),
+            locale,
+          };
+          popupInputRef.current = input;
+          openIncidentPopup(map, popupRef, input);
+        },
+      });
 
-        const { lngLat } = interaction.event;
-        const input: RoadConditionPopupInput = {
-          atMs: Date.now(),
-          needsRefresh: viewNeedsRefreshRef.current,
-          hits,
-          fallbackCoordinates: [lngLat.lng, lngLat.lat],
-          eventsByDisplayId,
-          formatDateTime: dtfRef.current.dateTime,
-          formatDate: dtfRef.current.date,
-          formatRelative: dtfRef.current.relative,
-          creditOptions: creditOptionsRef.current,
-          translate: (key, values) => tRef.current(key, values),
-          locale,
-        };
-        popupInputRef.current = input;
-        openIncidentPopup(map, popupRef, input);
-      },
-    });
-
-    return () => {
-      unregister();
-      closeIncidentPopup(map, popupRef);
-    };
-  }, [mapRef, mapReady, styleVersion, layerVisible, eventsByDisplayId, locale]);
+      return () => {
+        unregister();
+        closeIncidentPopup(map, popupRef);
+      };
+    },
+    { enabled: layerVisible, deps: [eventsByDisplayId, locale] },
+  );
 
   return null;
 }

@@ -4,7 +4,7 @@ import { API_ENDPOINTS, apiClient, routeColor } from "@openmapx/core";
 import { serializeContributors } from "@openmapx/mobility-core/contributors";
 import type { MobilityEnvelope } from "@openmapx/mobility-core/result";
 import type { TransitRoute } from "@openmapx/mobility-core/transit";
-import { useEffect, useMemo } from "react";
+import { useMemo } from "react";
 import { addLayerInSlot } from "@/integration-api/map/layerStack";
 import { findVectorLineReference, setLayerVisibility } from "@/integration-api/map/layerStyleUtils";
 import { useMap } from "@/integration-api/map/MapContext";
@@ -12,6 +12,7 @@ import { EMPTY_FEATURE_COLLECTION, type MapLayerGroup } from "@/integration-api/
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
 import { useGeoJsonSourceDataBridge } from "@/integration-api/map/useGeoJsonSourceDataBridge";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
+import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import { useTransitItineraryOnMap } from "@/integration-api/map/useTransitItineraryOnMap";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { PRIMARY_BLUE_HEX } from "@/integration-api/runtime/theme";
@@ -65,7 +66,8 @@ function motisGroup(receded: boolean): MapLayerGroup {
 }
 
 export function TransitLayer() {
-  const { mapRef, mapReady, styleVersion } = useMap();
+  const mapContext = useMap();
+  const { mapRef, mapReady, styleVersion } = mapContext;
   const showTransit = useTransitStore((s) => s.panelOpen && s.layerVisible);
   const receded = useTransitItineraryOnMap();
   const {
@@ -85,64 +87,65 @@ export function TransitLayer() {
   // current basemap draws them from, so the layer is placed by hand rather
   // than declared in a group. It is hidden rather than removed when the
   // overlay is switched off.
-  useEffect(() => {
-    void styleVersion;
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
-    if (!showTransit) {
-      setLayerVisibility(map, TRANSIT_LAYER_ID, false);
-      return;
-    }
+  useMapStyleEffect(
+    mapContext,
+    (map) => {
+      if (!showTransit) {
+        setLayerVisibility(map, TRANSIT_LAYER_ID, false);
+        return;
+      }
 
-    const opacity = receded ? RECEDED_LINE_OPACITY : TRANSIT_LINE_OPACITY;
-    return subscribeStyleLoaded(map, () => {
-      if (!map.getLayer(TRANSIT_LAYER_ID)) {
-        const reference = findVectorLineReference(map, TRANSIT_LAYER_HINTS);
-        if (!reference) return;
-        addLayerInSlot(
-          map,
-          {
-            id: TRANSIT_LAYER_ID,
-            type: "line",
-            source: reference.source,
-            "source-layer": reference.sourceLayer,
-            filter: ["in", "class", "transit", "rail", "subway", "tram", "bus", "ferry", "train"],
-            paint: {
-              "line-color": [
-                "match",
-                ["get", "class"],
-                "subway",
-                PRIMARY_BLUE_HEX,
-                "tram",
-                "#0F9D58",
-                "rail",
-                "#5F6368",
-                "bus",
-                "#F29900",
-                "ferry",
-                "#00ACC1",
-                "#34A853",
-              ],
-              "line-opacity": opacity,
-              "line-width": ["interpolate", ["linear"], ["zoom"], 6, 0.9, 10, 1.8, 14, 3],
+      const opacity = receded ? RECEDED_LINE_OPACITY : TRANSIT_LINE_OPACITY;
+      return subscribeStyleLoaded(map, () => {
+        if (!map.getLayer(TRANSIT_LAYER_ID)) {
+          const reference = findVectorLineReference(map, TRANSIT_LAYER_HINTS);
+          if (!reference) return;
+          addLayerInSlot(
+            map,
+            {
+              id: TRANSIT_LAYER_ID,
+              type: "line",
+              source: reference.source,
+              "source-layer": reference.sourceLayer,
+              filter: ["in", "class", "transit", "rail", "subway", "tram", "bus", "ferry", "train"],
+              paint: {
+                "line-color": [
+                  "match",
+                  ["get", "class"],
+                  "subway",
+                  PRIMARY_BLUE_HEX,
+                  "tram",
+                  "#0F9D58",
+                  "rail",
+                  "#5F6368",
+                  "bus",
+                  "#F29900",
+                  "ferry",
+                  "#00ACC1",
+                  "#34A853",
+                ],
+                "line-opacity": opacity,
+                "line-width": ["interpolate", ["linear"], ["zoom"], 6, 0.9, 10, 1.8, 14, 3],
+              },
+              layout: {
+                "line-cap": "round",
+                "line-join": "round",
+              },
             },
-            layout: {
-              "line-cap": "round",
-              "line-join": "round",
-            },
-          },
-          "overlay-lines",
-          4,
-        );
-      }
-      setLayerVisibility(map, TRANSIT_LAYER_ID, true);
-      // A paint change emits another `styledata`; skipping an unchanged value
-      // lets that pass settle.
-      if (map.getPaintProperty(TRANSIT_LAYER_ID, "line-opacity") !== opacity) {
-        map.setPaintProperty(TRANSIT_LAYER_ID, "line-opacity", opacity);
-      }
-    });
-  }, [mapReady, mapRef, styleVersion, showTransit, receded]);
+            "overlay-lines",
+            4,
+          );
+        }
+        setLayerVisibility(map, TRANSIT_LAYER_ID, true);
+        // A paint change emits another `styledata`; skipping an unchanged value
+        // lets that pass settle.
+        if (map.getPaintProperty(TRANSIT_LAYER_ID, "line-opacity") !== opacity) {
+          map.setPaintProperty(TRANSIT_LAYER_ID, "line-opacity", opacity);
+        }
+      });
+    },
+    { deps: [showTransit, receded] },
+  );
 
   useMapLayerGroup(
     useMemo(() => (showTransit ? motisGroup(receded) : null), [showTransit, receded]),
@@ -150,61 +153,61 @@ export function TransitLayer() {
 
   // The operated-route network follows the viewport: fetched from /routes?bbox
   // after each move, and only past MOTIS_MIN_ZOOM.
-  useEffect(() => {
-    void styleVersion;
-    const map = mapRef.current;
-    if (!map || !mapReady || !showTransit) return;
+  useMapStyleEffect(
+    mapContext,
+    (map) => {
+      let disposed = false;
+      let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+      let activeRequest: ReturnType<typeof beginRequest> | null = null;
 
-    let disposed = false;
-    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-    let activeRequest: ReturnType<typeof beginRequest> | null = null;
+      const fetchNetwork = async () => {
+        if (disposed) return;
+        const request = beginRequest();
+        activeRequest = request;
+        if (map.getZoom() < MOTIS_MIN_ZOOM) {
+          resetGeoJson([{ sourceId: MOTIS_SOURCE_ID, data: EMPTY_FEATURE_COLLECTION }]);
+          return;
+        }
+        const b = map.getBounds();
+        try {
+          const env = await apiClient.get<MobilityEnvelope<TransitRoute[]>>(
+            API_ENDPOINTS.transitRoutes,
+            {
+              sw_lat: String(b.getSouth()),
+              sw_lng: String(b.getWest()),
+              ne_lat: String(b.getNorth()),
+              ne_lng: String(b.getEast()),
+              zoom: String(Math.floor(map.getZoom())),
+            },
+            { signal: request.signal },
+          );
+          // Ignore stale responses (user kept panning) and post-unmount results.
+          if (disposed || !request.isCurrent()) return;
+          const features = networkRouteFeatures(env.data ?? []);
+          publishGeoJson([
+            { sourceId: MOTIS_SOURCE_ID, data: { type: "FeatureCollection", features } },
+          ]);
+        } catch {
+          // Soft-fail: leave the basemap transit lines in place.
+        }
+      };
 
-    const fetchNetwork = async () => {
-      if (disposed) return;
-      const request = beginRequest();
-      activeRequest = request;
-      if (map.getZoom() < MOTIS_MIN_ZOOM) {
-        resetGeoJson([{ sourceId: MOTIS_SOURCE_ID, data: EMPTY_FEATURE_COLLECTION }]);
-        return;
-      }
-      const b = map.getBounds();
-      try {
-        const env = await apiClient.get<MobilityEnvelope<TransitRoute[]>>(
-          API_ENDPOINTS.transitRoutes,
-          {
-            sw_lat: String(b.getSouth()),
-            sw_lng: String(b.getWest()),
-            ne_lat: String(b.getNorth()),
-            ne_lng: String(b.getEast()),
-            zoom: String(Math.floor(map.getZoom())),
-          },
-          { signal: request.signal },
-        );
-        // Ignore stale responses (user kept panning) and post-unmount results.
-        if (disposed || !request.isCurrent()) return;
-        const features = networkRouteFeatures(env.data ?? []);
-        publishGeoJson([
-          { sourceId: MOTIS_SOURCE_ID, data: { type: "FeatureCollection", features } },
-        ]);
-      } catch {
-        // Soft-fail: leave the basemap transit lines in place.
-      }
-    };
+      const scheduleFetch = () => {
+        if (debounceTimer) clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(fetchNetwork, MOTIS_FETCH_DEBOUNCE_MS);
+      };
 
-    const scheduleFetch = () => {
-      if (debounceTimer) clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(fetchNetwork, MOTIS_FETCH_DEBOUNCE_MS);
-    };
-
-    scheduleFetch();
-    map.on("moveend", scheduleFetch);
-    return () => {
-      disposed = true;
-      activeRequest?.cancel();
-      if (debounceTimer) clearTimeout(debounceTimer);
-      map.off("moveend", scheduleFetch);
-    };
-  }, [beginRequest, mapReady, mapRef, publishGeoJson, resetGeoJson, styleVersion, showTransit]);
+      scheduleFetch();
+      map.on("moveend", scheduleFetch);
+      return () => {
+        disposed = true;
+        activeRequest?.cancel();
+        if (debounceTimer) clearTimeout(debounceTimer);
+        map.off("moveend", scheduleFetch);
+      };
+    },
+    { enabled: showTransit, deps: [beginRequest, publishGeoJson, resetGeoJson] },
+  );
 
   return null;
 }

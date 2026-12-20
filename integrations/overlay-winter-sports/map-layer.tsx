@@ -7,7 +7,7 @@ import {
   withFeatureContributors,
 } from "@openmapx/mobility-core/contributors";
 import * as maplibregl from "maplibre-gl";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { addLayerInSlot, removeSlottedLayers } from "@/integration-api/map/layerStack";
 import { useMap } from "@/integration-api/map/MapContext";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
@@ -16,6 +16,7 @@ import {
   useMapOverlayInteraction,
   useMapOverlayPopup,
 } from "@/integration-api/map/useMapOverlayInteraction";
+import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import { useSlottedLayersCleanup } from "@/integration-api/map/useSlottedLayersCleanup";
 import { addAttributedRasterSource } from "@/integration-api/overlay/rasterMapContribution";
 import { useContributorResolver } from "@/integration-api/overlay/useContributorResolver";
@@ -134,7 +135,8 @@ export function liftPopupHtml(props: Record<string, string | number | boolean>):
 }
 
 export function WinterSportsLayer() {
-  const { mapRef, mapReady, styleVersion } = useMap();
+  const mapContext = useMap();
+  const { mapRef, mapReady, styleVersion } = mapContext;
   useSlottedLayersCleanup(mapRef, () => ({ layerIds: OWNED_LAYERS, sourceIds: OWNED_SOURCES }));
   const env = useEnv();
   const layerVisible = useWinterSportsStore((s) => s.layerVisible);
@@ -263,192 +265,192 @@ export function WinterSportsLayer() {
   }, [beginRequest, env, mapRef, publishGeoJson, setLoading]);
 
   // Manage layers
-  useEffect(() => {
-    void styleVersion;
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
+  useMapStyleEffect(
+    mapContext,
+    (map) => {
+      const syncLayers = () => {
+        if (!layerVisible) {
+          removeSlottedLayers(map, OWNED_LAYERS, OWNED_SOURCES);
+          fetchedRef.current = false;
+          return;
+        }
 
-    const syncLayers = () => {
-      if (!layerVisible) {
-        removeSlottedLayers(map, OWNED_LAYERS, OWNED_SOURCES);
-        fetchedRef.current = false;
-        return;
-      }
-
-      // Raster source (OpenSnowMap)
-      if (!map.getSource(RASTER_SOURCE_ID)) {
-        addAttributedRasterSource(
-          map,
-          RASTER_SOURCE_ID,
-          {
-            type: "raster",
-            tiles: [`${env.apiUrl}/api/integrations/overlay-winter-sports/tiles/{z}/{x}/{y}.png`],
-            tileSize: 256,
-            maxzoom: 16,
-          },
-          resolve({ sourceIds: ["opensnowmap"] }),
-        );
-      }
-
-      if (!map.getLayer(RASTER_LAYER_ID)) {
-        addLayerInSlot(
-          map,
-          {
-            id: RASTER_LAYER_ID,
-            type: "raster",
-            source: RASTER_SOURCE_ID,
-            paint: {
-              "raster-opacity": 0.9,
-              "raster-fade-duration": 200,
+        // Raster source (OpenSnowMap)
+        if (!map.getSource(RASTER_SOURCE_ID)) {
+          addAttributedRasterSource(
+            map,
+            RASTER_SOURCE_ID,
+            {
+              type: "raster",
+              tiles: [`${env.apiUrl}/api/integrations/overlay-winter-sports/tiles/{z}/{x}/{y}.png`],
+              tileSize: 256,
+              maxzoom: 16,
             },
-          },
-          "raster-overlays",
-          2,
-        );
-      }
+            resolve({ sourceIds: ["opensnowmap"] }),
+          );
+        }
 
-      // Vector source for interactive features
-      if (!map.getSource(VECTOR_SOURCE_ID)) {
-        map.addSource(VECTOR_SOURCE_ID, {
-          type: "geojson",
-          data: { type: "FeatureCollection", features: [] },
-        });
-      }
-
-      // Ski area fill
-      if (!map.getLayer(AREA_LAYER_ID)) {
-        addLayerInSlot(
-          map,
-          {
-            id: AREA_LAYER_ID,
-            type: "fill",
-            source: VECTOR_SOURCE_ID,
-            minzoom: VECTOR_MIN_ZOOM,
-            filter: ["==", ["get", "featureKind"], "area"],
-            paint: {
-              "fill-color": "rgba(200,220,255,0.15)",
-              "fill-outline-color": "rgba(100,130,200,0.4)",
+        if (!map.getLayer(RASTER_LAYER_ID)) {
+          addLayerInSlot(
+            map,
+            {
+              id: RASTER_LAYER_ID,
+              type: "raster",
+              source: RASTER_SOURCE_ID,
+              paint: {
+                "raster-opacity": 0.9,
+                "raster-fade-duration": 200,
+              },
             },
-          },
-          "area-overlays",
-          2,
-        );
-      }
+            "raster-overlays",
+            2,
+          );
+        }
 
-      // Invisible piste lines (wide hit area)
-      if (!map.getLayer(PISTE_LAYER_ID)) {
-        addLayerInSlot(
-          map,
-          {
-            id: PISTE_LAYER_ID,
-            type: "line",
-            source: VECTOR_SOURCE_ID,
-            minzoom: VECTOR_MIN_ZOOM,
-            filter: ["==", ["get", "featureKind"], "piste"],
-            paint: {
-              "line-color": "transparent",
-              "line-width": 12,
-              "line-opacity": 0,
-            },
-          },
-          "overlay-lines",
-          6,
-        );
-      }
+        // Vector source for interactive features
+        if (!map.getSource(VECTOR_SOURCE_ID)) {
+          map.addSource(VECTOR_SOURCE_ID, {
+            type: "geojson",
+            data: { type: "FeatureCollection", features: [] },
+          });
+        }
 
-      // Piste highlight
-      if (!map.getLayer(PISTE_HIGHLIGHT_LAYER_ID)) {
-        addLayerInSlot(
-          map,
-          {
-            id: PISTE_HIGHLIGHT_LAYER_ID,
-            type: "line",
-            source: VECTOR_SOURCE_ID,
-            minzoom: VECTOR_MIN_ZOOM,
-            filter: ["==", ["get", "id"], ""],
-            paint: {
-              "line-color": "#FFFFFF",
-              "line-width": 4,
-              "line-opacity": 0.6,
+        // Ski area fill
+        if (!map.getLayer(AREA_LAYER_ID)) {
+          addLayerInSlot(
+            map,
+            {
+              id: AREA_LAYER_ID,
+              type: "fill",
+              source: VECTOR_SOURCE_ID,
+              minzoom: VECTOR_MIN_ZOOM,
+              filter: ["==", ["get", "featureKind"], "area"],
+              paint: {
+                "fill-color": "rgba(200,220,255,0.15)",
+                "fill-outline-color": "rgba(100,130,200,0.4)",
+              },
             },
-            layout: {
-              "line-cap": "round",
-              "line-join": "round",
-            },
-          },
-          "overlay-lines",
-          7,
-        );
-      }
+            "area-overlays",
+            2,
+          );
+        }
 
-      // Invisible lift lines (wide hit area)
-      if (!map.getLayer(LIFT_LAYER_ID)) {
-        addLayerInSlot(
-          map,
-          {
-            id: LIFT_LAYER_ID,
-            type: "line",
-            source: VECTOR_SOURCE_ID,
-            minzoom: VECTOR_MIN_ZOOM,
-            filter: ["==", ["get", "featureKind"], "lift"],
-            paint: {
-              "line-color": "transparent",
-              "line-width": 12,
-              "line-opacity": 0,
+        // Invisible piste lines (wide hit area)
+        if (!map.getLayer(PISTE_LAYER_ID)) {
+          addLayerInSlot(
+            map,
+            {
+              id: PISTE_LAYER_ID,
+              type: "line",
+              source: VECTOR_SOURCE_ID,
+              minzoom: VECTOR_MIN_ZOOM,
+              filter: ["==", ["get", "featureKind"], "piste"],
+              paint: {
+                "line-color": "transparent",
+                "line-width": 12,
+                "line-opacity": 0,
+              },
             },
-          },
-          "overlay-lines",
-          8,
-        );
-      }
+            "overlay-lines",
+            6,
+          );
+        }
 
-      // Lift highlight
-      if (!map.getLayer(LIFT_HIGHLIGHT_LAYER_ID)) {
-        addLayerInSlot(
-          map,
-          {
-            id: LIFT_HIGHLIGHT_LAYER_ID,
-            type: "line",
-            source: VECTOR_SOURCE_ID,
-            minzoom: VECTOR_MIN_ZOOM,
-            filter: ["==", ["get", "id"], ""],
-            paint: {
-              "line-color": "#FFFFFF",
-              "line-width": 4,
-              "line-opacity": 0.6,
+        // Piste highlight
+        if (!map.getLayer(PISTE_HIGHLIGHT_LAYER_ID)) {
+          addLayerInSlot(
+            map,
+            {
+              id: PISTE_HIGHLIGHT_LAYER_ID,
+              type: "line",
+              source: VECTOR_SOURCE_ID,
+              minzoom: VECTOR_MIN_ZOOM,
+              filter: ["==", ["get", "id"], ""],
+              paint: {
+                "line-color": "#FFFFFF",
+                "line-width": 4,
+                "line-opacity": 0.6,
+              },
+              layout: {
+                "line-cap": "round",
+                "line-join": "round",
+              },
             },
-            layout: {
-              "line-cap": "round",
-              "line-join": "round",
+            "overlay-lines",
+            7,
+          );
+        }
+
+        // Invisible lift lines (wide hit area)
+        if (!map.getLayer(LIFT_LAYER_ID)) {
+          addLayerInSlot(
+            map,
+            {
+              id: LIFT_LAYER_ID,
+              type: "line",
+              source: VECTOR_SOURCE_ID,
+              minzoom: VECTOR_MIN_ZOOM,
+              filter: ["==", ["get", "featureKind"], "lift"],
+              paint: {
+                "line-color": "transparent",
+                "line-width": 12,
+                "line-opacity": 0,
+              },
             },
-          },
-          "overlay-lines",
-          9,
-        );
-      }
+            "overlay-lines",
+            8,
+          );
+        }
 
-      if (!fetchedRef.current) {
-        fetchedRef.current = true;
-        fetchFeatures();
-      }
-    };
+        // Lift highlight
+        if (!map.getLayer(LIFT_HIGHLIGHT_LAYER_ID)) {
+          addLayerInSlot(
+            map,
+            {
+              id: LIFT_HIGHLIGHT_LAYER_ID,
+              type: "line",
+              source: VECTOR_SOURCE_ID,
+              minzoom: VECTOR_MIN_ZOOM,
+              filter: ["==", ["get", "id"], ""],
+              paint: {
+                "line-color": "#FFFFFF",
+                "line-width": 4,
+                "line-opacity": 0.6,
+              },
+              layout: {
+                "line-cap": "round",
+                "line-join": "round",
+              },
+            },
+            "overlay-lines",
+            9,
+          );
+        }
 
-    return subscribeStyleLoaded(map, syncLayers);
-  }, [mapReady, styleVersion, mapRef, layerVisible, fetchFeatures, resolve, env.apiUrl]);
+        if (!fetchedRef.current) {
+          fetchedRef.current = true;
+          fetchFeatures();
+        }
+      };
+
+      return subscribeStyleLoaded(map, syncLayers);
+    },
+    { deps: [layerVisible, fetchFeatures, resolve, env.apiUrl] },
+  );
 
   // Refetch on move
   const debouncedFetch = useDebouncedCallback(() => fetchFeatures(), 800);
 
-  useEffect(() => {
-    void styleVersion;
-    const map = mapRef.current;
-    if (!map || !mapReady || !layerVisible) return;
-
-    map.on("moveend", debouncedFetch);
-    return () => {
-      map.off("moveend", debouncedFetch);
-    };
-  }, [mapReady, styleVersion, mapRef, layerVisible, debouncedFetch]);
+  useMapStyleEffect(
+    mapContext,
+    (map) => {
+      map.on("moveend", debouncedFetch);
+      return () => {
+        map.off("moveend", debouncedFetch);
+      };
+    },
+    { enabled: layerVisible, deps: [debouncedFetch] },
+  );
 
   // Hovering a piste or lift outlines it; clicking opens its card.
   const highlight = (featureId: string) => {

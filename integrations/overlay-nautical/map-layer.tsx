@@ -14,6 +14,7 @@ import { useMap } from "@/integration-api/map/MapContext";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
 import { useGeoJsonSourceDataBridge } from "@/integration-api/map/useGeoJsonSourceDataBridge";
 import { useMapOverlayInteraction } from "@/integration-api/map/useMapOverlayInteraction";
+import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import { useSlottedLayersCleanup } from "@/integration-api/map/useSlottedLayersCleanup";
 import { addAttributedRasterSource } from "@/integration-api/overlay/rasterMapContribution";
 import { useContributorResolver } from "@/integration-api/overlay/useContributorResolver";
@@ -292,7 +293,8 @@ function syncRasterSubLayer(map: maplibregl.Map, wanted: boolean, sub: RasterSub
 }
 
 export function NauticalLayer() {
-  const { mapRef, mapReady, styleVersion } = useMap();
+  const mapContext = useMap();
+  const { mapRef, mapReady, styleVersion } = mapContext;
   useSlottedLayersCleanup(mapRef, () => ({ layerIds: OWNED_LAYERS, sourceIds: OWNED_SOURCES }));
   const env = useEnv();
 
@@ -439,269 +441,268 @@ export function NauticalLayer() {
     setLoading,
   ]);
 
-  useEffect(() => {
-    void styleVersion;
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
+  useMapStyleEffect(
+    mapContext,
+    (map) => {
+      // Charts: multi-provider raster (US: NOAA, Norway+Svalbard: Kartverket).
+      // Each provider's source is added/removed based on viewport bbox so they
+      // stack naturally when both regions are visible (e.g. cross-Atlantic).
+      const syncCharts = () => {
+        syncRasterSubLayer(map, layerVisible && showNoaaCharts && bboxIntersectsUsWaters(map), {
+          sourceId: NOAA_SOURCE,
+          source: {
+            type: "raster",
+            tiles: [makeNoaaTileUrl(env.apiUrl)],
+            tileSize: 256,
+            minzoom: 3,
+            maxzoom: 18,
+          },
+          contributors: resolveRef.current({ sourceIds: ["noaa-ncds"] }),
+          layer: {
+            id: NOAA_LAYER,
+            type: "raster",
+            source: NOAA_SOURCE,
+            paint: { "raster-opacity": 0.9, "raster-fade-duration": 200 },
+          },
+          order: 12,
+        });
+        syncRasterSubLayer(map, layerVisible && showNoaaCharts && bboxIntersectsNorwayWaters(map), {
+          sourceId: KARTVERKET_SOURCE,
+          source: {
+            type: "raster",
+            tiles: [makeKartverketTileUrl(env.apiUrl)],
+            tileSize: 256,
+            minzoom: 3,
+            maxzoom: 18,
+          },
+          contributors: resolveRef.current({ sourceIds: ["kartverket-sjokart"] }),
+          layer: {
+            id: KARTVERKET_LAYER,
+            type: "raster",
+            source: KARTVERKET_SOURCE,
+            paint: { "raster-opacity": 0.9, "raster-fade-duration": 200 },
+          },
+          order: 13,
+        });
+      };
 
-    // Charts: multi-provider raster (US: NOAA, Norway+Svalbard: Kartverket).
-    // Each provider's source is added/removed based on viewport bbox so they
-    // stack naturally when both regions are visible (e.g. cross-Atlantic).
-    const syncCharts = () => {
-      syncRasterSubLayer(map, layerVisible && showNoaaCharts && bboxIntersectsUsWaters(map), {
-        sourceId: NOAA_SOURCE,
-        source: {
-          type: "raster",
-          tiles: [makeNoaaTileUrl(env.apiUrl)],
-          tileSize: 256,
-          minzoom: 3,
-          maxzoom: 18,
-        },
-        contributors: resolveRef.current({ sourceIds: ["noaa-ncds"] }),
-        layer: {
-          id: NOAA_LAYER,
-          type: "raster",
-          source: NOAA_SOURCE,
-          paint: { "raster-opacity": 0.9, "raster-fade-duration": 200 },
-        },
-        order: 12,
-      });
-      syncRasterSubLayer(map, layerVisible && showNoaaCharts && bboxIntersectsNorwayWaters(map), {
-        sourceId: KARTVERKET_SOURCE,
-        source: {
-          type: "raster",
-          tiles: [makeKartverketTileUrl(env.apiUrl)],
-          tileSize: 256,
-          minzoom: 3,
-          maxzoom: 18,
-        },
-        contributors: resolveRef.current({ sourceIds: ["kartverket-sjokart"] }),
-        layer: {
-          id: KARTVERKET_LAYER,
-          type: "raster",
-          source: KARTVERKET_SOURCE,
-          paint: { "raster-opacity": 0.9, "raster-fade-duration": 200 },
-        },
-        order: 13,
-      });
-    };
+      const sync = () => {
+        // Depth shaded relief (lowest layer)
+        syncRasterSubLayer(map, layerVisible && showDepth, {
+          sourceId: DEPTH_RELIEF_SOURCE,
+          source: {
+            type: "raster",
+            tiles: [makeDepthReliefTileUrl(env.apiUrl)],
+            tileSize: 256,
+            minzoom: 0,
+            maxzoom: 8,
+          },
+          contributors: resolveRef.current({ sourceIds: ["gebco"] }),
+          layer: {
+            id: DEPTH_RELIEF_LAYER,
+            type: "raster",
+            source: DEPTH_RELIEF_SOURCE,
+            maxzoom: 8,
+            paint: { "raster-opacity": 0.55, "raster-fade-duration": 200 },
+          },
+          order: 10,
+        });
 
-    const sync = () => {
-      // Depth shaded relief (lowest layer)
-      syncRasterSubLayer(map, layerVisible && showDepth, {
-        sourceId: DEPTH_RELIEF_SOURCE,
-        source: {
-          type: "raster",
-          tiles: [makeDepthReliefTileUrl(env.apiUrl)],
-          tileSize: 256,
-          minzoom: 0,
-          maxzoom: 8,
-        },
-        contributors: resolveRef.current({ sourceIds: ["gebco"] }),
-        layer: {
-          id: DEPTH_RELIEF_LAYER,
-          type: "raster",
-          source: DEPTH_RELIEF_SOURCE,
-          maxzoom: 8,
-          paint: { "raster-opacity": 0.55, "raster-fade-duration": 200 },
-        },
-        order: 10,
-      });
+        // Depth contour lines (zoom 7+)
+        syncRasterSubLayer(map, layerVisible && showDepth, {
+          sourceId: DEPTH_CONTOUR_SOURCE,
+          source: {
+            type: "raster",
+            tiles: [makeDepthContourTileUrl(env.apiUrl)],
+            tileSize: 256,
+            minzoom: 6,
+          },
+          contributors: resolveRef.current({ sourceIds: ["openseamap"] }),
+          layer: {
+            id: DEPTH_CONTOUR_LAYER,
+            type: "raster",
+            source: DEPTH_CONTOUR_SOURCE,
+            minzoom: 6,
+            paint: { "raster-opacity": 0.9, "raster-fade-duration": 200 },
+          },
+          order: 11,
+        });
 
-      // Depth contour lines (zoom 7+)
-      syncRasterSubLayer(map, layerVisible && showDepth, {
-        sourceId: DEPTH_CONTOUR_SOURCE,
-        source: {
-          type: "raster",
-          tiles: [makeDepthContourTileUrl(env.apiUrl)],
-          tileSize: 256,
-          minzoom: 6,
-        },
-        contributors: resolveRef.current({ sourceIds: ["openseamap"] }),
-        layer: {
-          id: DEPTH_CONTOUR_LAYER,
-          type: "raster",
-          source: DEPTH_CONTOUR_SOURCE,
-          minzoom: 6,
-          paint: { "raster-opacity": 0.9, "raster-fade-duration": 200 },
-        },
-        order: 11,
-      });
+        syncCharts();
 
-      syncCharts();
+        // Seamarks (always on top of bathymetry/chart raster)
+        syncRasterSubLayer(map, layerVisible && showSeamarks, {
+          sourceId: SEAMARK_SOURCE,
+          source: {
+            type: "raster",
+            tiles: [makeSeamarkTileUrl(env.apiUrl)],
+            tileSize: 256,
+            maxzoom: 18,
+          },
+          contributors: resolveRef.current({ sourceIds: ["openseamap", "openstreetmap"] }),
+          layer: {
+            id: SEAMARK_LAYER,
+            type: "raster",
+            source: SEAMARK_SOURCE,
+            paint: { "raster-opacity": 0.95, "raster-fade-duration": 200 },
+          },
+          order: 14,
+        });
 
-      // Seamarks (always on top of bathymetry/chart raster)
-      syncRasterSubLayer(map, layerVisible && showSeamarks, {
-        sourceId: SEAMARK_SOURCE,
-        source: {
-          type: "raster",
-          tiles: [makeSeamarkTileUrl(env.apiUrl)],
-          tileSize: 256,
-          maxzoom: 18,
-        },
-        contributors: resolveRef.current({ sourceIds: ["openseamap", "openstreetmap"] }),
-        layer: {
-          id: SEAMARK_LAYER,
-          type: "raster",
-          source: SEAMARK_SOURCE,
-          paint: { "raster-opacity": 0.95, "raster-fade-duration": 200 },
-        },
-        order: 14,
-      });
-
-      // Harbor markers (top layer)
-      if (layerVisible && showHarbors) {
-        if (!map.getSource(HARBOR_SOURCE)) {
-          map.addSource(HARBOR_SOURCE, {
-            type: "geojson",
-            data: { type: "FeatureCollection", features: [] },
-          });
-        }
-        // Symbol layer needs the per-type marker images. Loading is async; the
-        // layer can be added before images resolve (MapLibre tolerates a missing
-        // image by skipping the feature) so we kick off loads in parallel and
-        // don't await them inside the sync handler.
-        for (const t of HARBOR_TYPES) {
-          void loadHarborImage(map, t);
-        }
-        if (!map.getLayer(HARBOR_ICON_LAYER)) {
-          addLayerInSlot(
-            map,
-            {
-              id: HARBOR_ICON_LAYER,
-              type: "symbol",
-              source: HARBOR_SOURCE,
-              minzoom: 6,
-              layout: {
-                "icon-image": HARBOR_ICON_IMAGE_EXPR,
-                "icon-size": HARBOR_ICON_SIZE_EXPR,
-                "icon-allow-overlap": true,
-                "icon-ignore-placement": false,
+        // Harbor markers (top layer)
+        if (layerVisible && showHarbors) {
+          if (!map.getSource(HARBOR_SOURCE)) {
+            map.addSource(HARBOR_SOURCE, {
+              type: "geojson",
+              data: { type: "FeatureCollection", features: [] },
+            });
+          }
+          // Symbol layer needs the per-type marker images. Loading is async; the
+          // layer can be added before images resolve (MapLibre tolerates a missing
+          // image by skipping the feature) so we kick off loads in parallel and
+          // don't await them inside the sync handler.
+          for (const t of HARBOR_TYPES) {
+            void loadHarborImage(map, t);
+          }
+          if (!map.getLayer(HARBOR_ICON_LAYER)) {
+            addLayerInSlot(
+              map,
+              {
+                id: HARBOR_ICON_LAYER,
+                type: "symbol",
+                source: HARBOR_SOURCE,
+                minzoom: 6,
+                layout: {
+                  "icon-image": HARBOR_ICON_IMAGE_EXPR,
+                  "icon-size": HARBOR_ICON_SIZE_EXPR,
+                  "icon-allow-overlap": true,
+                  "icon-ignore-placement": false,
+                },
               },
-            },
-            "overlay-markers",
-            5,
-          );
-        }
-        if (!map.getLayer(HARBOR_LABEL_LAYER)) {
-          addLayerInSlot(
-            map,
-            {
-              id: HARBOR_LABEL_LAYER,
-              type: "symbol",
-              source: HARBOR_SOURCE,
-              minzoom: 11,
-              layout: {
-                "text-field": ["get", "name"],
-                "text-font": ["Noto Sans Bold"],
-                "text-size": 11,
-                "text-anchor": "top",
-                "text-offset": [0, 1.2],
-                "text-allow-overlap": false,
-                "text-optional": true,
+              "overlay-markers",
+              5,
+            );
+          }
+          if (!map.getLayer(HARBOR_LABEL_LAYER)) {
+            addLayerInSlot(
+              map,
+              {
+                id: HARBOR_LABEL_LAYER,
+                type: "symbol",
+                source: HARBOR_SOURCE,
+                minzoom: 11,
+                layout: {
+                  "text-field": ["get", "name"],
+                  "text-font": ["Noto Sans Bold"],
+                  "text-size": 11,
+                  "text-anchor": "top",
+                  "text-offset": [0, 1.2],
+                  "text-allow-overlap": false,
+                  "text-optional": true,
+                },
+                paint: {
+                  "text-color": "#0f172a",
+                  "text-halo-color": "#ffffff",
+                  "text-halo-width": 1.5,
+                },
               },
-              paint: {
-                "text-color": "#0f172a",
-                "text-halo-color": "#ffffff",
-                "text-halo-width": 1.5,
-              },
-            },
-            "overlay-markers",
-            6,
-          );
+              "overlay-markers",
+              6,
+            );
+          }
+        } else {
+          removeSlottedLayers(map, [HARBOR_LABEL_LAYER, HARBOR_ICON_LAYER], [HARBOR_SOURCE]);
+          harborsFetchKeyRef.current = null;
         }
-      } else {
-        removeSlottedLayers(map, [HARBOR_LABEL_LAYER, HARBOR_ICON_LAYER], [HARBOR_SOURCE]);
-        harborsFetchKeyRef.current = null;
-      }
 
-      // Tide / water-level / currents station markers
-      if (layerVisible && showTideStations) {
-        if (!map.getSource(STATION_SOURCE)) {
-          map.addSource(STATION_SOURCE, {
-            type: "geojson",
-            data: { type: "FeatureCollection", features: [] },
-          });
-        }
-        if (!map.getLayer(STATION_CIRCLE_LAYER)) {
-          addLayerInSlot(
-            map,
-            {
-              id: STATION_CIRCLE_LAYER,
-              type: "circle",
-              source: STATION_SOURCE,
-              minzoom: 6,
-              paint: {
-                "circle-radius": STATION_RADIUS_EXPR,
-                "circle-color": STATION_COLOR_BY_RANK,
-                "circle-opacity": 0.9,
-                "circle-stroke-color": "#ffffff",
-                "circle-stroke-width": 1.5,
+        // Tide / water-level / currents station markers
+        if (layerVisible && showTideStations) {
+          if (!map.getSource(STATION_SOURCE)) {
+            map.addSource(STATION_SOURCE, {
+              type: "geojson",
+              data: { type: "FeatureCollection", features: [] },
+            });
+          }
+          if (!map.getLayer(STATION_CIRCLE_LAYER)) {
+            addLayerInSlot(
+              map,
+              {
+                id: STATION_CIRCLE_LAYER,
+                type: "circle",
+                source: STATION_SOURCE,
+                minzoom: 6,
+                paint: {
+                  "circle-radius": STATION_RADIUS_EXPR,
+                  "circle-color": STATION_COLOR_BY_RANK,
+                  "circle-opacity": 0.9,
+                  "circle-stroke-color": "#ffffff",
+                  "circle-stroke-width": 1.5,
+                },
               },
-            },
-            "overlay-points",
-            8,
-          );
-        }
-        if (!map.getLayer(STATION_LABEL_LAYER)) {
-          addLayerInSlot(
-            map,
-            {
-              id: STATION_LABEL_LAYER,
-              type: "symbol",
-              source: STATION_SOURCE,
-              minzoom: 10,
-              layout: {
-                "text-field": ["get", "name"],
-                "text-font": ["Noto Sans Bold"],
-                "text-size": 11,
-                "text-anchor": "top",
-                "text-offset": [0, 0.8],
-                "text-allow-overlap": false,
-                "text-optional": true,
+              "overlay-points",
+              8,
+            );
+          }
+          if (!map.getLayer(STATION_LABEL_LAYER)) {
+            addLayerInSlot(
+              map,
+              {
+                id: STATION_LABEL_LAYER,
+                type: "symbol",
+                source: STATION_SOURCE,
+                minzoom: 10,
+                layout: {
+                  "text-field": ["get", "name"],
+                  "text-font": ["Noto Sans Bold"],
+                  "text-size": 11,
+                  "text-anchor": "top",
+                  "text-offset": [0, 0.8],
+                  "text-allow-overlap": false,
+                  "text-optional": true,
+                },
+                paint: {
+                  "text-color": "#0f172a",
+                  "text-halo-color": "#ffffff",
+                  "text-halo-width": 1.5,
+                },
               },
-              paint: {
-                "text-color": "#0f172a",
-                "text-halo-color": "#ffffff",
-                "text-halo-width": 1.5,
-              },
-            },
-            "overlay-markers",
-            7,
-          );
+              "overlay-markers",
+              7,
+            );
+          }
+        } else {
+          removeSlottedLayers(map, [STATION_LABEL_LAYER, STATION_CIRCLE_LAYER], [STATION_SOURCE]);
+          stationsFetchKeyRef.current = null;
         }
-      } else {
-        removeSlottedLayers(map, [STATION_LABEL_LAYER, STATION_CIRCLE_LAYER], [STATION_SOURCE]);
-        stationsFetchKeyRef.current = null;
-      }
-    };
+      };
 
-    const unsubscribeStyle = subscribeStyleLoaded(map, sync);
-    if (!layerVisible || !showNoaaCharts) return unsubscribeStyle;
+      const unsubscribeStyle = subscribeStyleLoaded(map, sync);
+      if (!layerVisible || !showNoaaCharts) return unsubscribeStyle;
 
-    // Panning can bring a chart provider's region into or out of view. A
-    // stylesheet that is still being replaced rejects new sources; its own
-    // load re-runs the full sync.
-    const onMoveEnd = () => {
-      if (map.getStyle()) syncCharts();
-    };
-    map.on("moveend", onMoveEnd);
-    return () => {
-      unsubscribeStyle();
-      map.off("moveend", onMoveEnd);
-    };
-  }, [
-    mapReady,
-    styleVersion,
-    mapRef,
-    layerVisible,
-    showSeamarks,
-    showDepth,
-    showNoaaCharts,
-    showHarbors,
-    showTideStations,
-    env.apiUrl,
-  ]);
+      // Panning can bring a chart provider's region into or out of view. A
+      // stylesheet that is still being replaced rejects new sources; its own
+      // load re-runs the full sync.
+      const onMoveEnd = () => {
+        if (map.getStyle()) syncCharts();
+      };
+      map.on("moveend", onMoveEnd);
+      return () => {
+        unsubscribeStyle();
+        map.off("moveend", onMoveEnd);
+      };
+    },
+    {
+      deps: [
+        layerVisible,
+        showSeamarks,
+        showDepth,
+        showNoaaCharts,
+        showHarbors,
+        showTideStations,
+        env.apiUrl,
+      ],
+    },
+  );
 
   // Refetch harbors on viewport change
   useEffect(() => {

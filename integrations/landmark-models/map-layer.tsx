@@ -33,6 +33,7 @@ import { useReducedSceneDetail } from "@/integration-api/map/sceneQuality";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
 import { mapTerrainProbe } from "@/integration-api/map/terrainProbe";
 import { useMapOverlayInteraction } from "@/integration-api/map/useMapOverlayInteraction";
+import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import { useOverlayLayerVisible } from "@/integration-api/overlay/useOverlayStoreState";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
@@ -113,7 +114,8 @@ function markerAbove(map: MaplibreMap, point: { x: number; y: number }): boolean
  * buildings can be masked. three.js is loaded only on first activation.
  */
 export function LandmarkModelsLayer(): null {
-  const { mapRef, mapReady, styleVersion } = useMap();
+  const mapContext = useMap();
+  const { mapRef, mapReady } = mapContext;
   const { apiUrl } = useEnv();
   const selected = useOverlayLayerVisible("3d-buildings");
   const navigating = useNavigationStore((s) => s.status !== "idle");
@@ -170,20 +172,19 @@ export function LandmarkModelsLayer(): null {
   );
 
   // Camera conditions: tilted into the 3D view and close enough for landmarks.
-  useEffect(() => {
-    void styleVersion;
-    if (!map || !mapReady) return;
-    const sync = () => setCameraReady(map.getPitch() > TILT_THRESHOLD && map.getZoom() >= MIN_ZOOM);
+  useMapStyleEffect(mapContext, (glMap) => {
+    const sync = () =>
+      setCameraReady(glMap.getPitch() > TILT_THRESHOLD && glMap.getZoom() >= MIN_ZOOM);
     sync();
-    map.on("pitch", sync);
-    map.on("zoom", sync);
-    map.on("moveend", sync);
+    glMap.on("pitch", sync);
+    glMap.on("zoom", sync);
+    glMap.on("moveend", sync);
     return () => {
-      map.off("pitch", sync);
-      map.off("zoom", sync);
-      map.off("moveend", sync);
+      glMap.off("pitch", sync);
+      glMap.off("zoom", sync);
+      glMap.off("moveend", sync);
     };
-  }, [map, mapReady, styleVersion]);
+  });
 
   // Load three.js on first activation; release GPU resources after a while inactive.
   useEffect(() => {
@@ -226,28 +227,33 @@ export function LandmarkModelsLayer(): null {
   // Keep the custom layer on the map while active, across style swaps. During
   // 3D navigation it sits above the route so models cover it where they stand
   // in front of it.
-  useEffect(() => {
-    void styleVersion;
-    if (!map || !mapReady || !scene || !active) return;
-    const unsubscribe = subscribeStyleLoaded(map, () => {
-      if (!map.getLayer(LAYER_ID)) {
-        const slot = sceneSlot(useNavigationSceneStore.getState().active);
-        addLayerInSlot(map, scene.layer, slot, SLOT_ORDER);
-        // onRemove clears placement, and a moving map may never become idle.
-        placement.current?.place();
-      }
-    });
-    return () => {
-      unsubscribe();
-      if (map.getLayer(LAYER_ID)) map.removeLayer(LAYER_ID);
-    };
-  }, [map, mapReady, styleVersion, scene, active]);
+  useMapStyleEffect(
+    mapContext,
+    (glMap) => {
+      if (!scene) return;
+      const unsubscribe = subscribeStyleLoaded(glMap, () => {
+        if (!glMap.getLayer(LAYER_ID)) {
+          const slot = sceneSlot(useNavigationSceneStore.getState().active);
+          addLayerInSlot(glMap, scene.layer, slot, SLOT_ORDER);
+          // onRemove clears placement, and a moving map may never become idle.
+          placement.current?.place();
+        }
+      });
+      return () => {
+        unsubscribe();
+        if (glMap.getLayer(LAYER_ID)) glMap.removeLayer(LAYER_ID);
+      };
+    },
+    { enabled: Boolean(scene && active), deps: [scene] },
+  );
 
-  useEffect(() => {
-    void styleVersion;
-    if (!map || !mapReady) return;
-    moveLayerToSlot(map, LAYER_ID, sceneSlotNow, SLOT_ORDER);
-  }, [map, mapReady, styleVersion, sceneSlotNow]);
+  useMapStyleEffect(
+    mapContext,
+    (glMap) => {
+      moveLayerToSlot(glMap, LAYER_ID, sceneSlotNow, SLOT_ORDER);
+    },
+    { deps: [sceneSlotNow] },
+  );
 
   // The shared scene light decides the light direction and colour, and night.
   useEffect(() => {

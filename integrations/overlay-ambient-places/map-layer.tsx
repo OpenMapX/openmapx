@@ -19,7 +19,7 @@ import type {
   MapMouseEvent,
 } from "maplibre-gl";
 import { useLocale } from "next-intl";
-import { useEffect, useMemo, useRef } from "react";
+import { useMemo, useRef } from "react";
 import {
   ambientBasemapKey,
   ambientPlaceStyle,
@@ -33,6 +33,7 @@ import { useMap } from "@/integration-api/map/MapContext";
 import { getMapClickOwner } from "@/integration-api/map/mapClickOwnership";
 import type { MapLayerGroup, SlottedLayer } from "@/integration-api/map/mapLayerGroup";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
+import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
 import { useAmbientPublication } from "./useAmbientPublication";
@@ -55,7 +56,8 @@ function fromFeature(
 }
 export function AmbientPlacesLayer() {
   const dark = useTheme().palette.mode === "dark";
-  const { mapRef, mapReady, styleVersion } = useMap();
+  const mapContext = useMap();
+  const { mapRef, mapReady, styleVersion } = mapContext;
   const env = useEnv();
   const locale = useLocale();
   const matchedBasemap = useRef(new Map<string, AmbientPlace>());
@@ -138,144 +140,147 @@ export function AmbientPlacesLayer() {
   }, [manifest, env.apiUrl, locale, dark, mapRef, mapReady, styleVersion]);
   useMapLayerGroup(group);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: dark and styleVersion recreate cartography through the group hook; reinstall suppression immediately after that lifecycle.
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!manifest || !map || !mapReady) return;
-    const reconcile = () => {
-      if (!map.getSource(AMBIENT_SOURCE) || map.getZoom() < AMBIENT_LIMITS.minZoom) {
+  // Dark mode and styleVersion recreate cartography through the group hook;
+  // reinstall suppression immediately after that lifecycle.
+  useMapStyleEffect(
+    mapContext,
+    (map) => {
+      const reconcile = () => {
+        if (!map.getSource(AMBIENT_SOURCE) || map.getZoom() < AMBIENT_LIMITS.minZoom) {
+          clearAmbientIdentities(map);
+          matchedBasemap.current.clear();
+          return;
+        }
+        const unique = new Map<string, AmbientPlace>();
+        for (const feature of map.querySourceFeatures(AMBIENT_SOURCE, {
+          sourceLayer: "ambient_places",
+        })) {
+          const p = fromFeature(feature);
+          if (p) unique.set(p.id, p);
+        }
+        const places = [...unique.values()];
+        const basemapLayers = getStylePoiLayerIds(map).filter((id) => map.getLayer(id));
+        const features = basemapLayers.length
+          ? map.queryRenderedFeatures(undefined, { layers: basemapLayers })
+          : [];
+        const labels = features.flatMap((feature) => {
+          if (feature.geometry.type !== "Point") return [];
+          const name =
+            feature.properties?.[`name:${locale.split("-")[0]}`] ?? feature.properties?.name;
+          if (typeof name !== "string") return [];
+          const osmType = feature.properties?.osm_type;
+          const osmId = feature.properties?.osm_id;
+          let identity: string | undefined;
+          if (osmType !== undefined || osmId !== undefined) {
+            if (typeof osmType !== "string" || !/^(node|way|relation)$/.test(osmType)) return [];
+            const id =
+              typeof osmId === "number" && Number.isSafeInteger(osmId) && osmId > 0
+                ? String(osmId)
+                : typeof osmId === "string" && /^[1-9]\d*$/.test(osmId)
+                  ? osmId
+                  : null;
+            // Invalid explicit identity must never become a proximity-based match.
+            if (id === null) return [];
+            identity = `osm:${osmType}/${id}`;
+          }
+          return [
+            {
+              key: ambientBasemapKey(feature),
+              name,
+              coordinates: feature.geometry.coordinates as [number, number],
+              // Worship subclasses describe religion, not the destination category.
+              category: String(
+                feature.properties?.class === "place_of_worship"
+                  ? feature.properties.class
+                  : (feature.properties?.subclass ?? feature.properties?.class ?? ""),
+              ),
+              osmId: identity,
+            },
+          ];
+        });
+        const matched = matchAmbientBasemap(
+          places.filter(
+            (place) =>
+              place.minZoom <= Math.floor(map.getZoom()) &&
+              !ambientIdentityKeys(place).some((id) => occupied.has(id)),
+          ),
+          labels,
+        );
+        matchedBasemap.current = matched;
+        setAmbientIdentities(
+          map,
+          new Map([...matched].map(([key, p]) => [key, ambientPlaceToCategoryPlace(p, locale)])),
+        );
+        const hidden = new Set([...matched.values()].map((p) => p.id));
+        for (const p of places)
+          if (ambientIdentityKeys(p).some((id) => occupied.has(id))) hidden.add(p.id);
+        const filter: ExpressionSpecification = [
+          "all",
+          ["<=", ["get", "min_zoom"], Math.floor(map.getZoom())],
+          ["!", ["in", ["get", "id"], ["literal", [...hidden].sort()]]],
+        ];
+        // Descriptor/theme reconciliation can recreate one layer without a
+        // style.load. Compare each live layer so its suppression is restored.
+        for (const id of LAYERS) {
+          const partition: FilterSpecification = [
+            "all",
+            filter,
+            id === AMBIENT_LANDMARK_LAYER ? LANDMARK : ["!", LANDMARK],
+          ];
+          if (map.getLayer(id) && JSON.stringify(map.getFilter(id)) !== JSON.stringify(partition))
+            map.setFilter(id, partition);
+        }
+      };
+      const click = (event: MapMouseEvent) => {
+        if (getMapClickOwner(event)) return;
+        const target = event.originalEvent?.target;
+        if (target instanceof Element && target.closest("[data-openmapx-pin-marker]")) return;
+        const live = LAYERS.filter((id) => map.getLayer(id));
+        if (!live.length) return;
+        // Basemap clicks already defer to ambient features. Keep that direction
+        // while category/data-source markers and DOM pins retain higher priority.
+        const basemapLayers = getStylePoiLayerIds(map);
+        const priorityLayers = [...INTERACTIVE_LAYER_IDS].filter(
+          (id) => !LAYERS.includes(id) && !basemapLayers.includes(id) && map.getLayer(id),
+        );
+        if (
+          priorityLayers.length &&
+          map.queryRenderedFeatures(event.point, { layers: priorityLayers }).length
+        )
+          return;
+        const feature = map.queryRenderedFeatures(event.point, { layers: live })[0];
+        const place = feature ? fromFeature(feature) : null;
+        if (!place) return;
+        usePlaceStore
+          .getState()
+          .setSelectedPlace(categoryPlaceToPlace(ambientPlaceToCategoryPlace(place, locale)));
+        const sidebar = useSidebarStore.getState();
+        if (!sidebar.activeSidebarId || sidebar.activeSidebarId === PANEL.PLACE) {
+          sidebar.closeDetail();
+          sidebar.openSidebar(PANEL.PLACE);
+        } else sidebar.openDetail(PANEL.PLACE_CARD);
+      };
+      const style = () => {
         clearAmbientIdentities(map);
         matchedBasemap.current.clear();
-        return;
-      }
-      const unique = new Map<string, AmbientPlace>();
-      for (const feature of map.querySourceFeatures(AMBIENT_SOURCE, {
-        sourceLayer: "ambient_places",
-      })) {
-        const p = fromFeature(feature);
-        if (p) unique.set(p.id, p);
-      }
-      const places = [...unique.values()];
-      const basemapLayers = getStylePoiLayerIds(map).filter((id) => map.getLayer(id));
-      const features = basemapLayers.length
-        ? map.queryRenderedFeatures(undefined, { layers: basemapLayers })
-        : [];
-      const labels = features.flatMap((feature) => {
-        if (feature.geometry.type !== "Point") return [];
-        const name =
-          feature.properties?.[`name:${locale.split("-")[0]}`] ?? feature.properties?.name;
-        if (typeof name !== "string") return [];
-        const osmType = feature.properties?.osm_type;
-        const osmId = feature.properties?.osm_id;
-        let identity: string | undefined;
-        if (osmType !== undefined || osmId !== undefined) {
-          if (typeof osmType !== "string" || !/^(node|way|relation)$/.test(osmType)) return [];
-          const id =
-            typeof osmId === "number" && Number.isSafeInteger(osmId) && osmId > 0
-              ? String(osmId)
-              : typeof osmId === "string" && /^[1-9]\d*$/.test(osmId)
-                ? osmId
-                : null;
-          // Invalid explicit identity must never become a proximity-based match.
-          if (id === null) return [];
-          identity = `osm:${osmType}/${id}`;
-        }
-        return [
-          {
-            key: ambientBasemapKey(feature),
-            name,
-            coordinates: feature.geometry.coordinates as [number, number],
-            // Worship subclasses describe religion, not the destination category.
-            category: String(
-              feature.properties?.class === "place_of_worship"
-                ? feature.properties.class
-                : (feature.properties?.subclass ?? feature.properties?.class ?? ""),
-            ),
-            osmId: identity,
-          },
-        ];
-      });
-      const matched = matchAmbientBasemap(
-        places.filter(
-          (place) =>
-            place.minZoom <= Math.floor(map.getZoom()) &&
-            !ambientIdentityKeys(place).some((id) => occupied.has(id)),
-        ),
-        labels,
-      );
-      matchedBasemap.current = matched;
-      setAmbientIdentities(
-        map,
-        new Map([...matched].map(([key, p]) => [key, ambientPlaceToCategoryPlace(p, locale)])),
-      );
-      const hidden = new Set([...matched.values()].map((p) => p.id));
-      for (const p of places)
-        if (ambientIdentityKeys(p).some((id) => occupied.has(id))) hidden.add(p.id);
-      const filter: ExpressionSpecification = [
-        "all",
-        ["<=", ["get", "min_zoom"], Math.floor(map.getZoom())],
-        ["!", ["in", ["get", "id"], ["literal", [...hidden].sort()]]],
-      ];
-      // Descriptor/theme reconciliation can recreate one layer without a
-      // style.load. Compare each live layer so its suppression is restored.
-      for (const id of LAYERS) {
-        const partition: FilterSpecification = [
-          "all",
-          filter,
-          id === AMBIENT_LANDMARK_LAYER ? LANDMARK : ["!", LANDMARK],
-        ];
-        if (map.getLayer(id) && JSON.stringify(map.getFilter(id)) !== JSON.stringify(partition))
-          map.setFilter(id, partition);
-      }
-    };
-    const click = (event: MapMouseEvent) => {
-      if (getMapClickOwner(event)) return;
-      const target = event.originalEvent?.target;
-      if (target instanceof Element && target.closest("[data-openmapx-pin-marker]")) return;
-      const live = LAYERS.filter((id) => map.getLayer(id));
-      if (!live.length) return;
-      // Basemap clicks already defer to ambient features. Keep that direction
-      // while category/data-source markers and DOM pins retain higher priority.
-      const basemapLayers = getStylePoiLayerIds(map);
-      const priorityLayers = [...INTERACTIVE_LAYER_IDS].filter(
-        (id) => !LAYERS.includes(id) && !basemapLayers.includes(id) && map.getLayer(id),
-      );
-      if (
-        priorityLayers.length &&
-        map.queryRenderedFeatures(event.point, { layers: priorityLayers }).length
-      )
-        return;
-      const feature = map.queryRenderedFeatures(event.point, { layers: live })[0];
-      const place = feature ? fromFeature(feature) : null;
-      if (!place) return;
-      usePlaceStore
-        .getState()
-        .setSelectedPlace(categoryPlaceToPlace(ambientPlaceToCategoryPlace(place, locale)));
-      const sidebar = useSidebarStore.getState();
-      if (!sidebar.activeSidebarId || sidebar.activeSidebarId === PANEL.PLACE) {
-        sidebar.closeDetail();
-        sidebar.openSidebar(PANEL.PLACE);
-      } else sidebar.openDetail(PANEL.PLACE_CARD);
-    };
-    const style = () => {
-      clearAmbientIdentities(map);
-      matchedBasemap.current.clear();
-    };
-    for (const id of LAYERS) INTERACTIVE_LAYER_IDS.add(id);
-    map.on("idle", reconcile);
-    map.on("zoomend", reconcile);
-    map.on("style.load", style);
-    map.on("click", click);
-    reconcile();
-    return () => {
-      map.off("idle", reconcile);
-      map.off("zoomend", reconcile);
-      map.off("style.load", style);
-      map.off("click", click);
-      clearAmbientIdentities(map);
-      matchedBasemap.current.clear();
-      for (const id of LAYERS) INTERACTIVE_LAYER_IDS.delete(id);
-    };
-  }, [mapRef, mapReady, manifest, locale, occupied, dark, styleVersion]);
+      };
+      for (const id of LAYERS) INTERACTIVE_LAYER_IDS.add(id);
+      map.on("idle", reconcile);
+      map.on("zoomend", reconcile);
+      map.on("style.load", style);
+      map.on("click", click);
+      reconcile();
+      return () => {
+        map.off("idle", reconcile);
+        map.off("zoomend", reconcile);
+        map.off("style.load", style);
+        map.off("click", click);
+        clearAmbientIdentities(map);
+        matchedBasemap.current.clear();
+        for (const id of LAYERS) INTERACTIVE_LAYER_IDS.delete(id);
+      };
+    },
+    { enabled: manifest !== null, deps: [manifest, locale, occupied, dark] },
+  );
   return null;
 }
