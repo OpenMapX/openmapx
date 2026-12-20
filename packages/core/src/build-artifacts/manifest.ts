@@ -20,11 +20,6 @@ export const BUILD_ARTIFACTS: Readonly<Record<string, BuildArtifactSpec>> = {
     exclude: ["pelias/openstreetmap/"],
     consumers: ["pelias", "pelias-pip", "pelias-placeholder", "elasticsearch"],
   },
-  motis: {
-    dirs: ["motis/live", "motis-feed-proxy"],
-    exclude: [],
-    consumers: ["motis", "motis-staging", "motis-feed-proxy"],
-  },
 };
 export function buildArtifactSpec(serviceId: string): BuildArtifactSpec {
   const spec = Object.hasOwn(BUILD_ARTIFACTS, serviceId) ? BUILD_ARTIFACTS[serviceId] : undefined;
@@ -36,32 +31,13 @@ export function buildArtifactSpec(serviceId: string): BuildArtifactSpec {
 }
 export const BUILD_RECORD_DIR = ".openmapx-builds";
 export const BUNDLE_MANIFEST_PATH = ".openmapx-bundle/manifest.json";
-export interface BuildRecord {
-  schemaVersion: 1;
-  service: string;
-  builtAt: string;
-  region?: string;
-  revision?: string;
-  release?: string;
-  sourcePbf?: { name: string; sizeBytes: number };
-  runtimeImages: Record<string, string>;
-  toolImages: Record<string, string>;
-}
-export interface BuildRecordV2
-  extends Omit<BuildRecord, "schemaVersion">,
-    Partial<z.infer<typeof transferMetadata>> {
-  schemaVersion: 2;
-  sourceFingerprints: Array<{ id: string; sha256: string; sizeBytes: number }>;
-  artifactFingerprint: string;
-  credentialRequirements?: string[];
-  runtimeMaterialization?: "motis-target-credentials";
-}
+export type BuildRecord = z.infer<typeof buildRecordSchema>;
 export interface BundleFile {
   path: string;
   sizeBytes: number;
   sha256: string;
 }
-export type BundleManifest = (BuildRecord | BuildRecordV2) & {
+export type BundleManifest = BuildRecord & {
   dirs: string[];
   directories: string[];
   files: BundleFile[];
@@ -72,7 +48,7 @@ const string = z.string().min(1).max(4096);
 const size = z.number().int().nonnegative().safe();
 const images = z.record(z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/), string);
 const common = {
-  service: z.string().max(64),
+  service: z.string().refine((id) => Object.hasOwn(BUILD_ARTIFACTS, id)),
   builtAt: z.iso.datetime(),
   region: string.optional(),
   revision: string.optional(),
@@ -113,9 +89,9 @@ export function osmBuildSource(dataTimestamp: string) {
 }
 
 /** Local builds can lack a PBF timestamp or bounds. Only complete records travel. */
-export function osrmTransferMetadata(record: BuildRecord | BuildRecordV2) {
+export function osrmTransferMetadata(record: BuildRecord) {
   const parsed = transferMetadata.safeParse(record);
-  if (record.schemaVersion !== 2 || !parsed.success || record.sourceFingerprints.length !== 1)
+  if (!parsed.success || record.sourceFingerprints.length !== 1)
     throw Error(
       "Missing OSRM transfer metadata. Rebuild from an OSM extract with a replication timestamp and bounding box.",
     );
@@ -131,24 +107,19 @@ export function osrmTransferMetadata(record: BuildRecord | BuildRecordV2) {
 
 const v2 = {
   ...transferMetadata.partial().shape,
-  sourceFingerprints: z.array(z.strictObject({ id: string, sha256: digest, sizeBytes: size })),
+  sourceFingerprints: z
+    .array(z.strictObject({ id: string, sha256: digest, sizeBytes: size }))
+    .min(1),
   artifactFingerprint: digest,
-  credentialRequirements: z.array(string).optional(),
-  runtimeMaterialization: z.literal("motis-target-credentials").optional(),
 };
-export const buildRecordSchema = z.discriminatedUnion("schemaVersion", [
-  z.strictObject({ schemaVersion: z.literal(1), ...common }),
-  z.strictObject({ schemaVersion: z.literal(2), ...common, ...v2 }),
-]);
+export const buildRecordSchema = z.strictObject({ schemaVersion: z.literal(2), ...common, ...v2 });
 const layout = {
   dirs: z.array(string),
   directories: z.array(string),
   files: z.array(z.strictObject({ path: string, sizeBytes: size, sha256: digest })),
 };
-const schema = z.discriminatedUnion("schemaVersion", [
-  z.strictObject({ schemaVersion: z.literal(1), ...common, ...layout }),
-  z.strictObject({ schemaVersion: z.literal(2), ...common, ...v2, ...layout }),
-]);
+
+const schema = buildRecordSchema.extend(layout);
 
 export { artifactFingerprint, safeArtifactPath } from "./artifact-path";
 export function parseBundleManifest(text: string): BundleManifest {
@@ -178,34 +149,16 @@ export function parseBundleManifest(text: string): BundleManifest {
   }
   if (!m.runtimeImages[m.service])
     throw Error("Bundle has no runtime image binding; rebuild with the runtime image");
-  if (m.schemaVersion === 2) {
-    if (
-      new Set(m.sourceFingerprints.map((f) => f.id)).size !== m.sourceFingerprints.length ||
-      new Set(m.credentialRequirements).size !== (m.credentialRequirements?.length ?? 0)
-    )
-      throw Error("Duplicate source or credential ID");
-    if (
-      m.service === "osrm" &&
-      m.requiredBytes !== undefined &&
-      m.requiredBytes !== 2 * m.files.reduce((total, file) => total + file.sizeBytes, 0)
-    )
-      throw Error("OSRM space requirement differs from the graph size and one retained generation");
-    if (m.artifactFingerprint !== artifactFingerprint(m.files))
-      throw Error("Bundle artifact fingerprint failed verification");
-    if ((m.runtimeMaterialization || m.credentialRequirements) && m.service !== "motis")
-      throw Error("Invalid credential materialization service");
-  }
+  if (new Set(m.sourceFingerprints.map((f) => f.id)).size !== m.sourceFingerprints.length)
+    throw Error("Duplicate source ID");
   if (
-    m.service === "motis" &&
-    m.files.some(
-      (f) =>
-        f.path.startsWith("motis-feed-proxy/") ||
-        /(?:^|\/)(?:feed-proxy-vars\.json|api-keys\.json|config\.yml)$/.test(f.path),
-    )
+    m.service === "osrm" &&
+    m.requiredBytes !== undefined &&
+    m.requiredBytes !== 2 * m.files.reduce((total, file) => total + file.sizeBytes, 0)
   )
-    throw Error(
-      "Legacy credential-bearing MOTIS bundle: rebuild a portable candidate from retained source metadata and materialize target credentials before readiness",
-    );
+    throw Error("OSRM space requirement differs from the graph size and one retained generation");
+  if (m.artifactFingerprint !== artifactFingerprint(m.files))
+    throw Error("Bundle artifact fingerprint failed verification");
   return m;
 }
 export async function runtimeImageMismatches(

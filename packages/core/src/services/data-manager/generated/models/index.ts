@@ -511,6 +511,7 @@ export * from "./inspectDataConfigurationFence503";
 export * from "./inspectDataConfigurationFenceParams";
 export * from "./inspectDataInventory200";
 export * from "./inspectDataInventory200BuildsItem";
+export * from "./inspectDataInventory200BuildsItemBuildRecordVersion";
 export * from "./inspectDataInventory200BuildsItemReadiness";
 export * from "./inspectDataInventory200BuildsItemRuntimeImages";
 export * from "./inspectDataInventory200BuildsItemSourceFingerprintsItem";

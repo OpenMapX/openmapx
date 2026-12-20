@@ -391,6 +391,7 @@ export * from "./getAdminServiceCredentials429";
 export * from "./getAdminServiceCredentials500";
 export * from "./getAdminServiceData200";
 export * from "./getAdminServiceData200BuildsItem";
+export * from "./getAdminServiceData200BuildsItemBuildRecordVersion";
 export * from "./getAdminServiceData200BuildsItemReadiness";
 export * from "./getAdminServiceData200BuildsItemRuntimeImages";
 export * from "./getAdminServiceData200BuildsItemSourceFingerprintsItem";

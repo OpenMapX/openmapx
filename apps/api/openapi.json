@@ -105849,19 +105849,9 @@
                           "buildRecordVersion": {
                             "anyOf": [
                               {
-                                "anyOf": [
-                                  {
-                                    "type": "number",
-                                    "enum": [
-                                      1
-                                    ]
-                                  },
-                                  {
-                                    "type": "number",
-                                    "enum": [
-                                      2
-                                    ]
-                                  }
+                                "type": "number",
+                                "enum": [
+                                  2
                                 ]
                               },
                               {

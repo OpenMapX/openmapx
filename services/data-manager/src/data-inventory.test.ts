@@ -45,12 +45,12 @@ it("reports empty prepared directories incomplete and database-backed stores unk
   ])
     mkdirSync(join(data, p), { mode: 0o755, recursive: true });
   const inventory = await inspectDataInventory(data);
-  for (const target of ["osrm", "otp", "tiles", "motis"])
+  for (const target of ["osrm", "otp", "tiles"])
     expect(inventory.builds.find((x) => x.target === target)).toMatchObject({
       built: false,
       readiness: "incomplete",
     });
-  for (const target of ["nominatim", "photon", "overpass"])
+  for (const target of ["nominatim", "photon", "overpass", "motis"])
     expect(inventory.builds.find((x) => x.target === target)).toMatchObject({
       built: false,
       readiness: "unknown",
@@ -74,7 +74,7 @@ it("reports legacy build records as unknown rather than verified readiness", asy
   );
   expect((await inspectDataInventory(data)).builds.find((x) => x.target === "otp")).toMatchObject({
     readiness: "unknown",
-    buildRecordVersion: 1,
+    buildRecordVersion: null,
     built: false,
   });
 });

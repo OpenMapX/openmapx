@@ -39,6 +39,10 @@ beforeEach(() => {
   delete process.env.TILESERVER_REGION;
   tmp = mkdtempSync(join(tmpdir(), "openmapx-service-builds-"));
   writeFileSync(join(tmp, "pnpm-workspace.yaml"), "packages: []\n");
+  const osm = join(tmp, "infra/docker/data/osm");
+  mkdirSync(osm, { recursive: true });
+  for (const name of ["planet", "europe-germany", "europe-france"])
+    writeFileSync(join(osm, `${name}.osm.pbf`), "PBF");
   mkdirSync(join(tmp, "services"), { recursive: true });
 });
 
@@ -265,7 +269,9 @@ describe("build records", () => {
   it("records provenance for handlers that report an artifact", async () => {
     const pbf = join(tmp, "infra", "docker", "data", "osm", "europe-germany.osm.pbf");
     mkdirSync(join(tmp, "infra", "docker", "data", "osm"), { recursive: true });
-    writeFileSync(pbf, "PBF");
+    const graph = join(tmp, "infra/docker/data/osrm-graph");
+    mkdirSync(graph);
+    writeFileSync(join(graph, "region.osrm"), "graph");
     writeManifest("osrm", {
       ...baseManifest,
       id: "osrm",
@@ -292,7 +298,9 @@ describe("build records", () => {
     });
 
     expect(readBuildRecord("osrm", tmp)).toMatchObject({
-      schemaVersion: 1,
+      schemaVersion: 2,
+      sourceFingerprints: [{ sha256: expect.stringMatching(/^[a-f0-9]{64}$/) }],
+      artifactFingerprint: expect.stringMatching(/^[a-f0-9]{64}$/),
       service: "osrm",
       region: "europe/germany",
       sourcePbf: { name: "europe-germany.osm.pbf", sizeBytes: 3 },

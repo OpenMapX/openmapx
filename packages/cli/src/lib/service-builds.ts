@@ -219,15 +219,14 @@ async function recordBuild(
   serviceId: string,
   region: string | undefined,
   artifact: ServiceBuildArtifact,
-  input?: { path: string; evidence: Awaited<ReturnType<typeof hashDataFile>> },
+  input: { path: string; evidence: Awaited<ReturnType<typeof hashDataFile>> },
 ): Promise<void> {
   assertCliExecutionAvailable();
   await assertCliControlForward();
   const provenance = await buildProvenance(rootDir, { strictRelease: serviceId === "osrm" });
   assertCliExecutionAvailable();
   await assertCliControlForward();
-  const record: BuildRecord = {
-    schemaVersion: 1,
+  const record = {
     service: serviceId,
     ...(region ? { region } : {}),
     sourcePbf: { name: basename(artifact.sourcePbf), sizeBytes: statSync(artifact.sourcePbf).size },
@@ -236,10 +235,6 @@ async function recordBuild(
     runtimeImages: artifact.runtimeImages,
     toolImages: artifact.toolImages,
   };
-  if (!input) {
-    writeBuildRecord(record, rootDir);
-    return;
-  }
   if (input.path !== artifact.sourcePbf) throw Error("Build source differs from captured input");
   const dataRoot = join(repoPaths(rootDir).infraDir, "data"),
     path = relative(dataRoot, input.path),
@@ -474,7 +469,7 @@ export async function buildServices(
           `${item.id}: using region "${resolvedRegion.value}" from $${resolvedRegion.sourceEnv}`,
         );
       }
-      const sourcePath = opts.handlers?.[item.id]
+      const sourcePath = !Object.hasOwn(BUILD_ARTIFACTS, item.id)
         ? null
         : resolveOsmPbf(join(repoPaths(rootDir).infraDir, "data"), resolvedRegion.value, item.id);
       const input = sourcePath
@@ -494,6 +489,7 @@ export async function buildServices(
         log.warn(`${item.id}: ${warning}`);
       }
       if (built.artifact) {
+        if (!input) throw Error("Missing build source evidence");
         await recordBuild(rootDir, item.id, resolvedRegion.value, built.artifact, input);
       }
       log.ok(built.summary);

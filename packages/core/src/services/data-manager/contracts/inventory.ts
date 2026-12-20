@@ -118,7 +118,7 @@ export const dataInspectionResultSchema = z.strictObject({
             }),
           )
           .max(10000),
-        buildRecordVersion: z.union([z.literal(1), z.literal(2)]).nullable(),
+        buildRecordVersion: z.literal(2).nullable(),
         region: boundedInventoryString.nullable(),
         runtimeImages: z.record(z.string().max(64), boundedInventoryString),
       }),

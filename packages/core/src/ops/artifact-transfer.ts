@@ -30,7 +30,7 @@ export const artifactImportOperationSchema = z.strictObject({
 });
 export const artifactExportOperationSchema = z.strictObject({
   kind: z.literal("artifactTransfer.export"),
-  serviceId: z.enum(["tileserver", "osrm", "otp", "pelias", "motis"]),
+  serviceId: z.enum(["tileserver", "osrm", "otp", "pelias"]),
   ownerId: owner,
   expectedArtifactFingerprint: digest,
 });

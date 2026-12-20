@@ -39,7 +39,9 @@ await writeBuildBundle({
   dataRoot: source,
   serviceId: "osrm",
   record: {
-    schemaVersion: 1,
+    schemaVersion: 2,
+    sourceFingerprints: [{ id: "pbf", sha256: "a".repeat(64), sizeBytes: 4 }],
+    artifactFingerprint: "0".repeat(64),
     service: "osrm",
     builtAt: "2026-10-30T00:00:00.000Z",
     runtimeImages: { osrm: "example/osrm:1" },
