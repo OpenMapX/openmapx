@@ -169,7 +169,7 @@ describe("GarageSyncBridge", () => {
       .mockResolvedValue({ id: "0193e4a0-0000-7000-8002-000000000006" } as never);
     vi.spyOn(boundary, "get").mockResolvedValue({
       vehicles: [
-        { ...LOCAL_VEHICLE, id: "0193e4a0-0000-7000-8002-000000000001", name: "local car" },
+        { ...LOCAL_VEHICLE, id: "0193e4a0-0000-7000-8002-000000000001", name: "Local Car" },
       ],
     } as never);
 
@@ -216,8 +216,8 @@ describe("garage import parking ownership", () => {
     storage.map.set(
       "openmapx:garage:vehicles",
       JSON.stringify([
-        LOCAL_VEHICLE,
-        { ...LOCAL_VEHICLE, id: "v-other", name: "Other", isDefault: false },
+        { ...LOCAL_VEHICLE, name: "Van" },
+        { ...LOCAL_VEHICLE, id: "v-other", name: "van", isDefault: false },
       ]),
     );
     storage.map.set(
@@ -241,6 +241,22 @@ describe("garage import parking ownership", () => {
         (pin: { vehicleId: string }) => pin.vehicleId,
       ),
     ).toEqual(["0193e4a0-0000-7000-8002-000000000101", "0193e4a0-0000-7000-8002-000000000102"]);
+  });
+
+  it("leaves a duplicate batch intact without importing it", async () => {
+    session.value = { user: { id: "user-1" } };
+    storage.map.set(
+      "openmapx:garage:vehicles",
+      JSON.stringify([
+        { ...LOCAL_VEHICLE, name: "Van" },
+        { ...LOCAL_VEHICLE, id: "v-other", name: " Van ", isDefault: false },
+      ]),
+    );
+    const before = new Map(storage.map);
+    render(<GarageSyncBridge />, { wrapper });
+    await act(async () => {});
+    expect(fetch).not.toHaveBeenCalled();
+    expect(storage.map).toEqual(before);
   });
 
   it("makes no requests when the browser only has parking", async () => {

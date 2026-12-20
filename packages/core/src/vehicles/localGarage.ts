@@ -88,9 +88,15 @@ export function readLocalVehicles(): PersonalVehicle[] {
   return parseVehicles(readJsonArray(LOCAL_VEHICLES_KEY));
 }
 
+export class VehicleNameTakenError extends Error {}
+
 /** Writes the normalized list and returns exactly what a later read will yield. */
 export function writeLocalVehicles(vehicles: PersonalVehicle[]): PersonalVehicle[] {
-  const normalized = parseVehicles(vehicles).slice(0, MAX_LOCAL_VEHICLES);
+  const normalized = parseVehicles(vehicles);
+  if (new Set(normalized.map((v) => v.name)).size !== normalized.length) {
+    throw new VehicleNameTakenError("Vehicle name taken");
+  }
+  if (normalized.length > MAX_LOCAL_VEHICLES) throw new Error("Too many vehicles");
   getStorage().setString(LOCAL_VEHICLES_KEY, JSON.stringify(normalized));
   return normalized;
 }
@@ -111,6 +117,13 @@ export function takeLocalGarage(): { vehicles: PersonalVehicle[]; parked: Parked
 
 /** Keep local pins attached when an imported vehicle gets its account ID. */
 export function clearImportedVehicles(vehicleIds: ReadonlyMap<string, string>): void {
+  const vehicles = readLocalVehicles();
+  if (
+    vehicleIds.size !== vehicles.length ||
+    new Set(vehicleIds.values()).size !== vehicles.length ||
+    vehicles.some((v) => !vehicleIds.get(v.id))
+  )
+    throw new Error("Ambiguous vehicle import");
   const parked = readLocalParked();
   if (parked.some((pin) => pin.vehicleId && vehicleIds.has(pin.vehicleId))) {
     writeLocalParked(

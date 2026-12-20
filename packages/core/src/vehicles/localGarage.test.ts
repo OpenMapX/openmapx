@@ -127,11 +127,21 @@ describe("localGarage", () => {
     expect(readLocalParked().map((p) => p.id)).toEqual(["p2", "p3"]);
   });
 
+  it("refuses to clear a partial or many-to-one import", () => {
+    writeLocalVehicles([VEHICLE, { ...VEHICLE, id: "v2", name: "Van" }]);
+    const before = new Map(storage.map);
+    const ids = new Map([["v1", "account"]]);
+    expect(() => clearImportedVehicles(ids)).toThrow("Ambiguous");
+    ids.set("v2", "account");
+    expect(() => clearImportedVehicles(ids)).toThrow("Ambiguous");
+    expect(storage.map).toEqual(before);
+  });
+
   it("clears the imported vehicles", () => {
     writeLocalVehicles([VEHICLE]);
     const taken = takeLocalGarage();
     expect(taken.vehicles).toHaveLength(1);
-    clearImportedVehicles(new Map());
+    clearImportedVehicles(new Map([["v1", "account"]]));
     expect(storage.map.get(LOCAL_VEHICLES_KEY)).toBeFalsy();
     expect(readLocalVehicles()).toEqual([]);
     expect(readLocalParked()).toEqual([]);

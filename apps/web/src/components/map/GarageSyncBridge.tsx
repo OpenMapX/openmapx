@@ -42,6 +42,7 @@ export function GarageSyncBridge() {
       return;
     }
 
+    if (new Set(local.map((v) => v.name.trim())).size !== local.length) return;
     let cancelled = false;
     const controller = new AbortController();
     const options = { ...expectedOwner(userId), signal: controller.signal };
@@ -50,7 +51,8 @@ export function GarageSyncBridge() {
       try {
         const remote = sdk.unwrapGarageResponse(await sdk.listGarageVehicles(options));
         if (cancelled) return;
-        const byName = new Map(remote.vehicles.map((v) => [v.name.trim().toLowerCase(), v.id]));
+        const byName = new Map(remote.vehicles.map((v) => [v.name.trim(), v.id]));
+        if (byName.size !== remote.vehicles.length) return;
         const vehicleIds = new Map<string, string>();
         // The account's default car stays its default: a car brought from this
         // browser only becomes the default of an account that has none.
@@ -58,7 +60,7 @@ export function GarageSyncBridge() {
 
         for (const vehicle of local) {
           if (cancelled) return;
-          const name = vehicle.name.trim().toLowerCase();
+          const name = vehicle.name.trim();
           const existingId = byName.get(name);
           if (existingId) {
             vehicleIds.set(vehicle.id, existingId);

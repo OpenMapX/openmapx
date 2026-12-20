@@ -19,11 +19,13 @@ vi.mock("../auth/client", () => ({ authClient: { getSession: auth.getSession } }
 
 import {
   useClearParkedLocation,
+  useCreateVehicle,
   useDefaultVehicle,
   useDeleteVehicle,
   useParkedLocations,
   useSaveParkedLocation,
   useUpdateParkedLocation,
+  useUpdateVehicle,
   useVehicles,
 } from "./useGarage";
 
@@ -84,6 +86,23 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+it("rejects trimmed local name collisions on create and edit but allows case differences", async () => {
+  const { result } = renderHook(() => ({ create: useCreateVehicle(), edit: useUpdateVehicle() }), {
+    wrapper: wrapper(client()),
+  });
+  const draft = { ...LOCAL_ROW, name: "Van", kind: "car", powertrain: "petrol" } as const;
+  const first = await result.current.create.mutateAsync(draft);
+  await expect(result.current.create.mutateAsync({ ...draft, name: " Van " })).rejects.toThrow(
+    "Vehicle name taken",
+  );
+  const second = await result.current.create.mutateAsync({ ...draft, name: "van" });
+  await expect(result.current.edit.mutateAsync({ id: second.id, name: "Van " })).rejects.toThrow(
+    "Vehicle name taken",
+  );
+  await result.current.edit.mutateAsync({ id: first.id, name: " Van " });
+  expect(fetch).not.toHaveBeenCalled();
 });
 
 describe("useVehicles", () => {
