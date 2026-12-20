@@ -6,6 +6,7 @@ import type { Attribution } from "@openmapx/mobility-core/attribution";
 import { useEffect, useMemo } from "react";
 import { useMap } from "@/integration-api/map/MapContext";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
+import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
 import { useOfflinePackageActive } from "@/lib/offlineAreas";
@@ -25,7 +26,8 @@ import {
  * Raster bases cover the vector land cover, so they get none.
  */
 export function TerrainBaseLayer({ mountainous = false }: { mountainous?: boolean }) {
-  const { mapRef, mapReady, styleVersion } = useMap();
+  const mapContext = useMap();
+  const { mapRef, mapReady } = mapContext;
   const env = useEnv();
   const activeLayer = useLayerStore((state) => state.activeLayer);
   const offlinePackageActive = useOfflinePackageActive();
@@ -59,59 +61,59 @@ export function TerrainBaseLayer({ mountainous = false }: { mountainous?: boolea
       mapRef.current ? terrainContourContributors(mapRef.current) : [],
   });
 
-  useEffect(() => {
-    void styleVersion;
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
-    let disposed = false;
-    let unsubscribe: (() => void) | undefined;
-    const subscribe = (contourUrl?: string) => {
-      if (disposed) return;
-      unsubscribe?.();
-      unsubscribe = subscribeStyleLoaded(map, () =>
-        syncTerrainStyle(map, relief, {
-          demUrl: env.terrainDemTilejsonUrl,
-          contoursUrl: contourUrl === "" ? "" : env.terrainContourTilejsonUrl,
-          demEncoding: env.terrainDemEncoding,
-          generatedContourUrl: contourUrl,
-          dark,
-          contributors: attributions,
-        }),
-      );
-    };
-    if (relief === "full" && env.terrainContourMode === "generated") {
-      // Contours are optional; an unresolved TileJSON/worker must not delay relief.
-      subscribe("");
-      void contourDemTileUrl(env.terrainDemTileUrlTemplate, env.terrainDemTilejsonUrl)
-        .then((tileUrl) =>
-          disposed ? undefined : generatedContourUrl(tileUrl, env.terrainDemEncoding),
-        )
-        .then((url) => {
-          if (url) subscribe(url);
-        })
-        .catch(() => {
-          // Elevation and hillshade are already active if optional setup fails.
-        });
-    } else {
-      subscribe();
-    }
-    return () => {
-      disposed = true;
-      unsubscribe?.();
-    };
-  }, [
-    mapRef,
-    mapReady,
-    styleVersion,
-    relief,
-    env.terrainDemTilejsonUrl,
-    env.terrainDemTileUrlTemplate,
-    env.terrainDemEncoding,
-    env.terrainContourMode,
-    env.terrainContourTilejsonUrl,
-    dark,
-    attributions,
-  ]);
+  useMapStyleEffect(
+    mapContext,
+    (map) => {
+      let disposed = false;
+      let unsubscribe: (() => void) | undefined;
+      const subscribe = (contourUrl?: string) => {
+        if (disposed) return;
+        unsubscribe?.();
+        unsubscribe = subscribeStyleLoaded(map, () =>
+          syncTerrainStyle(map, relief, {
+            demUrl: env.terrainDemTilejsonUrl,
+            contoursUrl: contourUrl === "" ? "" : env.terrainContourTilejsonUrl,
+            demEncoding: env.terrainDemEncoding,
+            generatedContourUrl: contourUrl,
+            dark,
+            contributors: attributions,
+          }),
+        );
+      };
+      if (relief === "full" && env.terrainContourMode === "generated") {
+        // Contours are optional; an unresolved TileJSON/worker must not delay relief.
+        subscribe("");
+        void contourDemTileUrl(env.terrainDemTileUrlTemplate, env.terrainDemTilejsonUrl)
+          .then((tileUrl) =>
+            disposed ? undefined : generatedContourUrl(tileUrl, env.terrainDemEncoding),
+          )
+          .then((url) => {
+            if (url) subscribe(url);
+          })
+          .catch(() => {
+            // Elevation and hillshade are already active if optional setup fails.
+          });
+      } else {
+        subscribe();
+      }
+      return () => {
+        disposed = true;
+        unsubscribe?.();
+      };
+    },
+    {
+      deps: [
+        relief,
+        env.terrainDemTilejsonUrl,
+        env.terrainDemTileUrlTemplate,
+        env.terrainDemEncoding,
+        env.terrainContourMode,
+        env.terrainContourTilejsonUrl,
+        dark,
+        attributions,
+      ],
+    },
+  );
 
   // Paint changes must not restart DEM or contour worker setup.
   useEffect(() => {

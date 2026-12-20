@@ -5,6 +5,7 @@ import type * as maplibregl from "maplibre-gl";
 import { useEffect, useRef } from "react";
 import { useMap } from "@/integration-api/map/MapContext";
 import { useNavigationSceneStore } from "@/integration-api/map/navigationScene";
+import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import { useOverlayLayerVisible } from "@/integration-api/overlay/useOverlayStoreState";
 import { createManagedTimeout } from "@/lib/timers";
 
@@ -24,7 +25,7 @@ const RESTORE_GRACE_MS = 400;
  * map never clamps the pitch with a jump. The car map does not mount this.
  */
 export function Navigation3dController(): null {
-  const { mapRef, mapReady, styleVersion } = useMap();
+  const mapContext = useMap();
   const navigating = useNavigationStore((s) => s.status !== "idle");
   const mode = useNavigationStore((s) => s.mode);
   const threeDView = useOverlayLayerVisible("3d-buildings");
@@ -37,45 +38,46 @@ export function Navigation3dController(): null {
     useNavigationSceneStore.getState().setActive(active);
   }, [active]);
 
-  useEffect(() => {
-    void styleVersion;
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
-    if (active) {
-      if (savedRef.current?.map !== map) savedRef.current = { map, maxPitch: map.getMaxPitch() };
-      map.setMaxPitch(NAV_CAMERA_PROFILE["3d"].maxPitch);
-      return;
-    }
-    const saved = savedRef.current;
-    if (!saved || saved.map !== map) return;
-    const timer = createManagedTimeout();
-    let done = false;
-    const restore = () => {
-      if (done) return;
-      done = true;
-      map.off("move", onMove);
-      timer.cancel();
-      map.setMaxPitch(saved.maxPitch);
-      savedRef.current = null;
-    };
-    const onMove = () => {
-      if (map.getPitch() <= saved.maxPitch) restore();
-    };
-    // Nothing brought the camera down (the user owns a free camera pitched
-    // above the old limit): ease it down rather than letting the limit snap
-    // it, and lower the limit once it arrives, or shortly after regardless.
-    timer.schedule(() => {
-      timer.schedule(restore, EASE_DOWN_MS + RESTORE_GRACE_MS);
-      map.easeTo({ pitch: saved.maxPitch, duration: EASE_DOWN_MS });
-    }, RESTORE_TIMEOUT_MS);
-    map.on("move", onMove);
-    onMove();
-    return () => {
-      if (done) return;
-      map.off("move", onMove);
-      timer.cancel();
-    };
-  }, [active, mapReady, styleVersion, mapRef]);
+  useMapStyleEffect(
+    mapContext,
+    (map) => {
+      if (active) {
+        if (savedRef.current?.map !== map) savedRef.current = { map, maxPitch: map.getMaxPitch() };
+        map.setMaxPitch(NAV_CAMERA_PROFILE["3d"].maxPitch);
+        return;
+      }
+      const saved = savedRef.current;
+      if (!saved || saved.map !== map) return;
+      const timer = createManagedTimeout();
+      let done = false;
+      const restore = () => {
+        if (done) return;
+        done = true;
+        map.off("move", onMove);
+        timer.cancel();
+        map.setMaxPitch(saved.maxPitch);
+        savedRef.current = null;
+      };
+      const onMove = () => {
+        if (map.getPitch() <= saved.maxPitch) restore();
+      };
+      // Nothing brought the camera down (the user owns a free camera pitched
+      // above the old limit): ease it down rather than letting the limit snap
+      // it, and lower the limit once it arrives, or shortly after regardless.
+      timer.schedule(() => {
+        timer.schedule(restore, EASE_DOWN_MS + RESTORE_GRACE_MS);
+        map.easeTo({ pitch: saved.maxPitch, duration: EASE_DOWN_MS });
+      }, RESTORE_TIMEOUT_MS);
+      map.on("move", onMove);
+      onMove();
+      return () => {
+        if (done) return;
+        map.off("move", onMove);
+        timer.cancel();
+      };
+    },
+    { deps: [active] },
+  );
 
   // Leaving the page ends 3D navigation at once.
   useEffect(

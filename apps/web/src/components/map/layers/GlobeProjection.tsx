@@ -11,6 +11,7 @@ import { useMap } from "@/integration-api/map/MapContext";
 import { type SceneLight, useSceneLight } from "@/integration-api/map/sceneLight";
 import { useReducedSceneDetail } from "@/integration-api/map/sceneQuality";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
+import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import { useMapAttributions } from "@/integration-api/overlay/useMapAttributions";
 import { applySecondaryLabels } from "../ambientPlaceStyle";
 import { useTiltBand } from "../useTiltBand";
@@ -172,7 +173,8 @@ function restoreSky(map: maplibregl.Map, override: SkyOverride | null): void {
 }
 
 export function GlobeProjection({ mountainous = false }: { mountainous?: boolean }) {
-  const { mapRef, mapReady, styleVersion } = useMap();
+  const mapContext = useMap();
+  const { mapRef, mapReady } = mapContext;
   const globeView = useLayerStore((s) => s.globeView);
   const globeCameraBehavior = useLayerStore((s) => s.globeCameraBehavior);
   const globeLighting = useGlobeLightingActive();
@@ -221,61 +223,50 @@ export function GlobeProjection({ mountainous = false }: { mountainous?: boolean
   optionsRef.current = options;
   const skyLayerRef = useRef<GlobeSkyLayer | null>(null);
 
-  useEffect(() => {
-    void styleVersion;
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
+  useMapStyleEffect(
+    mapContext,
+    (map) => {
+      const container = map.getContainer();
+      const previousBackground = container.style.backgroundColor;
+      if (globeView) container.style.backgroundColor = containerBackground;
 
-    const container = map.getContainer();
-    const previousBackground = container.style.backgroundColor;
-    if (globeView) container.style.backgroundColor = containerBackground;
+      const apply = () => {
+        const projection = globeView ? "globe" : "mercator";
+        if ((map.getProjection()?.type ?? "mercator") !== projection) {
+          map.setProjection({ type: projection });
+        }
+        if (!globeView && !tilted) {
+          restoreSky(map, override.current);
+          override.current = null;
+          return;
+        }
+        const sky = getSky(activeLayer, isDark, ownSky, sceneSky);
+        if (!globeView) sky["atmosphere-blend"] = 0;
+        const currentSky = map.getSky();
+        if (
+          Object.entries(sky).some(
+            ([key, value]) =>
+              JSON.stringify(currentSky?.[key as keyof SkySpecification]) !== JSON.stringify(value),
+          )
+        ) {
+          const original =
+            override.current && override.current.applied === currentSky
+              ? override.current.original
+              : currentSky;
+          map.setSky(sky);
+          override.current = { original, applied: sky };
+        }
+      };
 
-    const apply = () => {
-      const projection = globeView ? "globe" : "mercator";
-      if ((map.getProjection()?.type ?? "mercator") !== projection) {
-        map.setProjection({ type: projection });
-      }
-      if (!globeView && !tilted) {
-        restoreSky(map, override.current);
-        override.current = null;
-        return;
-      }
-      const sky = getSky(activeLayer, isDark, ownSky, sceneSky);
-      if (!globeView) sky["atmosphere-blend"] = 0;
-      const currentSky = map.getSky();
-      if (
-        Object.entries(sky).some(
-          ([key, value]) =>
-            JSON.stringify(currentSky?.[key as keyof SkySpecification]) !== JSON.stringify(value),
-        )
-      ) {
-        const original =
-          override.current && override.current.applied === currentSky
-            ? override.current.original
-            : currentSky;
-        map.setSky(sky);
-        override.current = { original, applied: sky };
-      }
-    };
+      const unsubscribe = subscribeStyleLoaded(map, apply);
 
-    const unsubscribe = subscribeStyleLoaded(map, apply);
-
-    return () => {
-      unsubscribe();
-      container.style.backgroundColor = previousBackground;
-    };
-  }, [
-    globeView,
-    tilted,
-    activeLayer,
-    isDark,
-    ownSky,
-    sceneSky,
-    containerBackground,
-    mapReady,
-    styleVersion,
-    mapRef,
-  ]);
+      return () => {
+        unsubscribe();
+        container.style.backgroundColor = previousBackground;
+      };
+    },
+    { deps: [globeView, tilted, activeLayer, isDark, ownSky, sceneSky, containerBackground] },
+  );
 
   useEffect(() => {
     const map = mapRef.current;
@@ -373,24 +364,24 @@ export function GlobeProjection({ mountainous = false }: { mountainous?: boolean
   useMapAttributions("globe-sky", credits);
 
   // Zoom out to showcase the globe when toggling on from a zoomed-in view
-  useEffect(() => {
-    void styleVersion;
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
+  useMapStyleEffect(
+    mapContext,
+    (map) => {
+      const justEnabled = globeView && !prevGlobeRef.current;
+      prevGlobeRef.current = globeView;
 
-    const justEnabled = globeView && !prevGlobeRef.current;
-    prevGlobeRef.current = globeView;
+      if (!justEnabled || globeCameraBehavior === "preserve") return;
+      if (map.getZoom() <= ZOOM_OUT_THRESHOLD) return;
 
-    if (!justEnabled || globeCameraBehavior === "preserve") return;
-    if (map.getZoom() <= ZOOM_OUT_THRESHOLD) return;
-
-    const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (prefersReducedMotion) {
-      map.jumpTo({ zoom: ZOOM_OUT_TARGET }, { programmatic: true });
-    } else {
-      map.easeTo({ zoom: ZOOM_OUT_TARGET, duration: ZOOM_OUT_DURATION }, { programmatic: true });
-    }
-  }, [globeView, globeCameraBehavior, mapReady, styleVersion, mapRef]);
+      const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (prefersReducedMotion) {
+        map.jumpTo({ zoom: ZOOM_OUT_TARGET }, { programmatic: true });
+      } else {
+        map.easeTo({ zoom: ZOOM_OUT_TARGET, duration: ZOOM_OUT_DURATION }, { programmatic: true });
+      }
+    },
+    { deps: [globeView, globeCameraBehavior] },
+  );
 
   return null;
 }

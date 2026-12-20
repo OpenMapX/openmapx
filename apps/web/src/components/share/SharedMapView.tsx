@@ -12,7 +12,7 @@ import {
   withFeatureContributors,
 } from "@openmapx/mobility-core/contributors";
 import type * as maplibregl from "maplibre-gl";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { routeGeometryFeatures } from "@/components/map/layers/routeGeometryFeatures";
 import { MapCredits } from "@/components/map/MapCredits";
 import { useStandaloneBasemapStyle, useStandaloneMap } from "@/components/map/useStandaloneMap";
@@ -22,6 +22,7 @@ import { renderedMapAttributionTracker } from "@/integration-api/overlay/rendere
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
 import { baseMapVectorCredits } from "@/lib/map";
 import { ROUTE_COLORS, ROUTE_WIDTHS } from "@/lib/routeStyle";
+import { useSharedMapSync } from "./useSharedMapSync";
 
 const POINTS_SOURCE = "shared-points-source";
 const POINTS_LAYER = "shared-points-layer";
@@ -164,23 +165,19 @@ export function SharedMapView({ points, route }: Props) {
     [bridge, loadStyle],
   );
 
-  // Re-publish captured data whenever its geometry or receipts change.
-  useEffect(() => {
-    const map = mapRef.current;
-    bridge.publish([
-      { sourceId: ROUTE_SOURCE, data: routeData(route) },
-      { sourceId: POINTS_SOURCE, data: pointsData(points) },
-    ]);
-    if (!map) return;
-    bridge.apply(map);
-  }, [bridge, mapRef, points, route]);
-
-  // Route receipt refreshes do not re-frame unchanged point/geometry inputs.
   const geometry = route?.geometry ?? null;
-  useEffect(() => {
-    const map = mapRef.current;
-    if (map) fitToContent(map, points, geometry);
-  }, [geometry, mapRef, points]);
+  useSharedMapSync({
+    mapRef,
+    bridge,
+    points,
+    route,
+    geometry,
+    routeSourceId: ROUTE_SOURCE,
+    pointsSourceId: POINTS_SOURCE,
+    buildRouteData: routeData,
+    buildPointsData: pointsData,
+    fitToContent,
+  });
 
   return (
     <Box sx={{ position: "relative", width: "100%", height: "100%" }}>

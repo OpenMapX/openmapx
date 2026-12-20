@@ -49,6 +49,7 @@ import Popover from "@/components/ui/Popover";
 import { useAnimationFrame } from "@/hooks/useTimers";
 import { INTERACTIVE_LAYER_IDS } from "@/integration-api/map/interactiveLayers";
 import { useMap } from "@/integration-api/map/MapContext";
+import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import {
   measureFrom,
   openLocationDetails,
@@ -95,7 +96,8 @@ export function MapContextMenu(): React.ReactNode {
   const t = useTranslations("mapContextMenu");
   const tParking = useTranslations("parking");
   const locale = useLocale();
-  const { mapRef, mapReady, styleVersion } = useMap();
+  const mapContext = useMap();
+  const { mapRef } = mapContext;
   const { saveAt } = useSaveParking();
   const [target, setTarget] = useState<MapContextTarget | null>(null);
   const [activeAction, setActiveAction] = useState<ActionId>("from");
@@ -169,11 +171,7 @@ export function MapContextMenu(): React.ReactNode {
     };
   }, [target, menuFocusFrame]);
 
-  useEffect(() => {
-    void styleVersion;
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
-
+  useMapStyleEffect(mapContext, (map) => {
     if (targetRef.current) {
       closeMenu();
     } else {
@@ -248,7 +246,7 @@ export function MapContextMenu(): React.ReactNode {
       menuFocusFrame.cancel();
       restoreFocusFrame.cancel();
     };
-  }, [closeMenu, mapReady, mapRef, menuFocusFrame, restoreFocusFrame, styleVersion]);
+  });
 
   const focusAction = (action: ActionId) => {
     setActiveAction(action);

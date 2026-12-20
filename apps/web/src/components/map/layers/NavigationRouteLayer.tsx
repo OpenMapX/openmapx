@@ -2,7 +2,7 @@
 
 import { upcomingManeuverIndex, useNavigationStore } from "@openmapx/core";
 import type * as maplibregl from "maplibre-gl";
-import { useEffect, useMemo } from "react";
+import { useMemo } from "react";
 import { useMap } from "@/integration-api/map/MapContext";
 import { getMapClickOwner } from "@/integration-api/map/mapClickOwnership";
 import {
@@ -12,6 +12,7 @@ import {
 } from "@/integration-api/map/mapLayerGroup";
 import { useNavigationSceneStore } from "@/integration-api/map/navigationScene";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
+import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useNavRouteWidthLatitude } from "@/lib/navigation/useNavRouteWidthLatitude";
 import { navRouteWidths, ROUTE_COLORS, ROUTE_WIDTHS } from "@/lib/routeStyle";
@@ -78,7 +79,7 @@ function progressGradient(
 }
 
 export function NavigationRouteLayer() {
-  const { mapRef, mapReady, styleVersion } = useMap();
+  const mapContext = useMap();
   const status = useNavigationStore((s) => s.status);
   const route = useNavigationStore((s) => s.route);
   const routes = useNavigationStore((s) => s.routes);
@@ -344,10 +345,7 @@ export function NavigationRouteLayer() {
   // Tap an alternative to switch to it; show a pointer cursor over one.
   // Bound once the map is ready (it is created after this component mounts)
   // and again if the map instance is replaced.
-  useEffect(() => {
-    void styleVersion;
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
+  useMapStyleEffect(mapContext, (map) => {
     const onClick = (e: maplibregl.MapLayerMouseEvent) => {
       if (getMapClickOwner(e)) return;
       const idx = e.features?.[0]?.properties?.routeIndex;
@@ -367,7 +365,7 @@ export function NavigationRouteLayer() {
       map.off("mouseenter", ALT, onEnter);
       map.off("mouseleave", ALT, onLeave);
     };
-  }, [mapRef, mapReady, styleVersion]);
+  });
 
   return null;
 }

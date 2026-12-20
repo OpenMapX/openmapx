@@ -27,11 +27,12 @@ import {
   useSettingsStore,
 } from "@openmapx/core";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useRef } from "react";
 import { BRAND } from "@/integration-api/runtime/theme";
 import { VISUALLY_HIDDEN } from "@/lib/visuallyHidden";
 import { BrandLogo } from "./BrandLogo";
 import { PresetIcon } from "./PresetIcon";
+import { useScrollHighlightedOption } from "./useScrollHighlightedOption";
 
 interface AutocompleteDropdownProps {
   suggestions: AutocompleteResult[];
@@ -197,12 +198,7 @@ export function AutocompleteDropdown({
   const t = useTranslations("search");
   const units = useSettingsStore((s) => s.units);
   const activeRef = useRef<HTMLLIElement>(null);
-
-  useEffect(() => {
-    if (highlightedIndex >= 0) {
-      activeRef.current?.scrollIntoView({ block: "nearest" });
-    }
-  }, [highlightedIndex]);
+  useScrollHighlightedOption(activeRef, highlightedIndex);
 
   if (suggestions.length === 0) return null;
 

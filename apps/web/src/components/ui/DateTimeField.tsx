@@ -5,7 +5,7 @@ import Box from "@mui/material/Box";
 import IconButton from "@mui/material/IconButton";
 import TextField from "@mui/material/TextField";
 import { useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ClockTimeField, nextFiveMinutes } from "./ClockTimeField";
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -68,8 +68,12 @@ export function DateTimeField({
   const tCommon = useTranslations("common");
   // The last value given out, so a time picked right after a date builds on that
   // date even while the owner's value (a server record, say) has not caught up.
+  const [prevValue, setPrevValue] = useState(value);
   const [current, setCurrent] = useState(value);
-  useEffect(() => setCurrent(value), [value]);
+  if (prevValue !== value) {
+    setPrevValue(value);
+    setCurrent(value);
+  }
   const { date, hours, minutes } = splitValue(current);
 
   function change(next: string) {

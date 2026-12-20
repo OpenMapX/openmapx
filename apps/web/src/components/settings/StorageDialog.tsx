@@ -11,22 +11,17 @@ import Typography from "@mui/material/Typography";
 import { CACHE_STORAGE_NAMES } from "@openmapx/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback } from "react";
 import Dialog from "@/components/ui/Dialog";
 import {
   mobileFullScreenDialogPaperSx,
   useFullScreenOnMobile,
 } from "@/integration-api/runtime/useFullScreenOnMobile";
 import { createOfflinePackageStorage } from "@/lib/offlineAreas";
-import {
-  isStoragePersisted,
-  persistentStorageSupported,
-  requestPersistentStorage,
-} from "@/lib/persistentStorage";
+import { persistentStorageSupported, requestPersistentStorage } from "@/lib/persistentStorage";
 import {
   clearRecentMapDataCache,
   getStoredQueryCacheBytes,
-  isRecentMapDataCacheEnabled,
   isRecentMapDataQueryKey,
   QUERY_CACHE_KEY,
   setRecentMapDataCacheEnabled,
@@ -39,18 +34,11 @@ import {
   VECTOR_TILE_CACHE,
 } from "@/lib/swCaches";
 import { ActionRow, Section, SwitchRow, ValueRow } from "./settingsPrimitives";
-
-interface CacheRow {
-  cacheName: string;
-  label: string;
-  bytes: number;
-  count: number;
-}
-
-interface StorageInfo {
-  total: { used: number; quota: number; percent: number };
-  rows: CacheRow[];
-}
+import {
+  type StorageCacheRow as CacheRow,
+  type StorageInfo,
+  useStorageDialogState,
+} from "./useStorageDialogState";
 
 const ROW_LABELS: Record<string, string> = {
   [CACHE_STORAGE_NAMES.staticAssets]: "appShell",
@@ -162,31 +150,17 @@ export function StorageDialog({ open, onClose }: { open: boolean; onClose: () =>
   const locale = useLocale();
   const fullScreen = useFullScreenOnMobile();
   const queryClient = useQueryClient();
-  const [info, setInfo] = useState<StorageInfo | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [recentMapDataCacheEnabled, setRecentMapDataCacheEnabledState] = useState(false);
-  const [persisted, setPersisted] = useState<boolean | null>(null);
   const persistSupported = persistentStorageSupported();
-
-  const refresh = useCallback(async () => {
-    setBusy(true);
-    try {
-      const [storageInfo, isPersisted] = await Promise.all([
-        inspectStorage(t as unknown as (key: string) => string),
-        isStoragePersisted(),
-      ]);
-      setInfo(storageInfo);
-      setPersisted(isPersisted);
-    } finally {
-      setBusy(false);
-    }
-  }, [t]);
-
-  useEffect(() => {
-    if (!open) return;
-    setRecentMapDataCacheEnabledState(isRecentMapDataCacheEnabled());
-    void refresh();
-  }, [open, refresh]);
+  const inspect = useCallback(() => inspectStorage(t as unknown as (key: string) => string), [t]);
+  const {
+    info,
+    busy,
+    setBusy,
+    recentMapDataCacheEnabled,
+    setRecentMapDataCacheEnabledState,
+    persisted,
+    refresh,
+  } = useStorageDialogState(open, inspect);
 
   const handleRecentMapDataCacheChange = async (enabled: boolean) => {
     setRecentMapDataCacheEnabledState(enabled);

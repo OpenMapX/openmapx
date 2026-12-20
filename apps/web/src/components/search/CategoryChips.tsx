@@ -25,13 +25,14 @@ import {
 } from "@openmapx/core";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import { useTranslations } from "next-intl";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { homeAndWork, openLabeledPlace } from "@/components/panels/saved/openLabeledPlace";
 import { useMap } from "@/integration-api/map/MapContext";
 import { useMeasuredMapObstruction } from "@/lib/mapObstructions";
 import { prefersReducedMotion } from "@/lib/reducedMotion";
 import { FINE_POINTER_QUERY } from "@/lib/useFinePointer";
 import { FLOATING_CHIP_HEIGHT, floatingChipSx, floatingToolbarSx } from "./floatingChipSx";
+import { useHorizontalScrollEdges } from "./useHorizontalScrollEdges";
 
 const FINE_POINTER = `@media ${FINE_POINTER_QUERY}`;
 const TOUCH_FADE = 24;
@@ -184,8 +185,7 @@ export function CategoryChips() {
   const sidebarOpen = useSidebarStore((s) => s.activeSidebarId !== null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [chipsEl, setChipsEl] = useState<HTMLDivElement | null>(null);
-  const [canScrollLeft, setCanScrollLeft] = useState(false);
-  const [canScrollRight, setCanScrollRight] = useState(false);
+  const { canScrollLeft, canScrollRight } = useHorizontalScrollEdges(chipsEl);
 
   // Stable identity: an inline arrow would detach and re-attach the row on
   // every render, costing an extra pass through the measured registration.
@@ -193,31 +193,6 @@ export function CategoryChips() {
     scrollRef.current = el;
     setChipsEl(el);
   }, []);
-
-  const updateScrollState = useCallback(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    setCanScrollLeft(el.scrollLeft > 0);
-    // Fractional scroll positions on zoomed or high-DPI screens stop a pixel short of the end.
-    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
-  }, []);
-
-  // Chips arrive as data sources load and the row resizes with the window, so
-  // both can change what lies past either edge without a scroll event.
-  useEffect(() => {
-    const el = chipsEl;
-    if (!el) return;
-    updateScrollState();
-    el.addEventListener("scroll", updateScrollState, { passive: true });
-    const observer =
-      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(updateScrollState);
-    observer?.observe(el);
-    if (el.firstElementChild) observer?.observe(el.firstElementChild);
-    return () => {
-      el.removeEventListener("scroll", updateScrollState);
-      observer?.disconnect();
-    };
-  }, [chipsEl, updateScrollState]);
 
   const scrollByPage = (direction: -1 | 1) => {
     const el = scrollRef.current;

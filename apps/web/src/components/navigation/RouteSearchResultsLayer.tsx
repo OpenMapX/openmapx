@@ -19,6 +19,7 @@ import { useMap } from "@/integration-api/map/MapContext";
 import type { MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
 import { useMapOverlayInteraction } from "@/integration-api/map/useMapOverlayInteraction";
+import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { BRAND_HEX } from "@/integration-api/runtime/theme";
 import { createMarkerSvg } from "@/lib/markerSvg";
@@ -67,7 +68,8 @@ export function RouteSearchResultsLayer({
   brandQid?: string;
   onSelect: (poi: AlongRoutePoi<CategoryPlace>) => void;
 }) {
-  const { mapRef, styleVersion } = useMap();
+  const mapContext = useMap();
+  const { mapRef, styleVersion } = mapContext;
   const t = useTranslations("navigation");
   useRenderedMapAttributions("route-search", [LAYER, LABEL_LAYER], true, {
     resolveFeatureContributors: (feature) => {
@@ -89,14 +91,31 @@ export function RouteSearchResultsLayer({
   // other image. Each finished load re-renders, and the pins use the logo
   // whenever the current style holds it.
   const [brandLoads, setBrandLoads] = useState(0);
-  const imageId = useMemo(() => {
-    void brandLoads;
-    void styleVersion;
-    const map = mapRef.current;
-    return brandQid && map?.hasImage(brandImageId(brandQid))
-      ? brandImageId(brandQid)
+  const [loadedBrand, setLoadedBrand] = useState<{
+    styleVersion: number;
+    imageId: string | null;
+  }>(() => ({ styleVersion, imageId: null }));
+
+  useMapStyleEffect(
+    mapContext,
+    (map, currentStyleVersion) => {
+      const nextImageId =
+        brandQid && map.hasImage(brandImageId(brandQid)) ? brandImageId(brandQid) : null;
+      setLoadedBrand((prev) =>
+        prev.styleVersion === currentStyleVersion && prev.imageId === nextImageId
+          ? prev
+          : { styleVersion: currentStyleVersion, imageId: nextImageId },
+      );
+    },
+    { deps: [brandLoads, brandQid] },
+  );
+
+  const imageId =
+    brandQid &&
+    loadedBrand.styleVersion === styleVersion &&
+    loadedBrand.imageId === brandImageId(brandQid)
+      ? loadedBrand.imageId
       : fallbackImageId;
-  }, [brandLoads, styleVersion, mapRef, brandQid, fallbackImageId]);
   const data = useMemo<GeoJSON.FeatureCollection>(
     () => ({
       type: "FeatureCollection",

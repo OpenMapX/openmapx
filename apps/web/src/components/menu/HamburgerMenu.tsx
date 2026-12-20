@@ -39,7 +39,6 @@ import {
   type ComponentType,
   lazy,
   Suspense,
-  useEffect,
   useRef,
   useState,
 } from "react";
@@ -53,7 +52,7 @@ import { IMPORT_ACCEPT, importGeoFromFile } from "@/lib/importGeoFile";
 import { useBackDismiss } from "@/lib/useBackDismiss";
 import { useFinePointer } from "@/lib/useFinePointer";
 import { useOpenedOnce } from "@/lib/useOpenedOnce";
-import { warmChunksOnIdle } from "@/lib/warmChunksOnIdle";
+import { useWarmChunksOnIdle } from "@/lib/warmChunksOnIdle";
 import { useAccountSettingsStore } from "@/stores/accountSettingsStore";
 import { MenuAccountHeader } from "./MenuAccountHeader";
 import { MenuRow } from "./MenuRow";
@@ -63,6 +62,7 @@ import { MenuRow } from "./MenuRow";
 // it stays mounted, exactly like the always-rendered dialog it replaces.
 const loadSettingsDialog = () => import("@/components/settings/SettingsDialog");
 const loadStorageDialog = () => import("@/components/settings/StorageDialog");
+const MENU_DIALOG_LOADERS = [loadSettingsDialog, loadStorageDialog];
 
 // A chunk that fails to load (offline before warm-up, or a deploy removed it)
 // renders nothing instead of taking the map down, as PanelHost does.
@@ -112,7 +112,7 @@ export function HamburgerMenu() {
   const settingsLoaded = useOpenedOnce(settingsOpen);
   const storageLoaded = useOpenedOnce(storageOpen);
   // An offline session must still be able to open these (sw.ts precaches no chunks).
-  useEffect(() => warmChunksOnIdle([loadSettingsDialog, loadStorageDialog]), []);
+  useWarmChunksOnIdle(MENU_DIALOG_LOADERS);
   // The command palette is a keyboard tool; touch screens don't list it.
   const finePointer = useFinePointer();
   const fileInputRef = useRef<HTMLInputElement>(null);

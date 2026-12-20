@@ -4,11 +4,11 @@ import type { MapLayer } from "@openmapx/core";
 import { useLayerStore } from "@openmapx/core";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import type { LayerSpecification } from "maplibre-gl";
-import { useEffect } from "react";
 import { addLayerInSlot } from "@/integration-api/map/layerStack";
 import { setLayerVisibility } from "@/integration-api/map/layerStyleUtils";
 import { useMap } from "@/integration-api/map/MapContext";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
+import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import { addAttributedRasterSource } from "@/integration-api/overlay/rasterMapContribution";
 import { useRasterMapAttributions } from "@/integration-api/overlay/useRasterMapAttributions";
 
@@ -41,7 +41,7 @@ export function RasterBaseLayer({
   receiptMode = "uniform",
   paint,
 }: RasterBaseLayerProps) {
-  const { mapRef, mapReady, styleVersion } = useMap();
+  const mapContext = useMap();
   const activeLayer = useLayerStore((s) => s.activeLayer);
   const shouldShow = activeLayer === activeWhen;
 
@@ -51,61 +51,60 @@ export function RasterBaseLayer({
     shouldShow,
   );
 
-  useEffect(() => {
-    void styleVersion;
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
+  useMapStyleEffect(
+    mapContext,
+    (map) => {
+      const syncLayer = () => {
+        if (tiles.length === 0) return;
 
-    const syncLayer = () => {
-      if (tiles.length === 0) return;
+        if (shouldShow && !map.getSource(sourceId)) {
+          addAttributedRasterSource(
+            map,
+            sourceId,
+            {
+              type: "raster",
+              tiles,
+              tileSize,
+              maxzoom,
+            },
+            attributions,
+            receiptMode,
+          );
+        }
 
-      if (shouldShow && !map.getSource(sourceId)) {
-        addAttributedRasterSource(
-          map,
-          sourceId,
-          {
-            type: "raster",
-            tiles,
-            tileSize,
-            maxzoom,
-          },
-          attributions,
-          receiptMode,
-        );
-      }
+        if (shouldShow && !map.getLayer(layerId)) {
+          addLayerInSlot(
+            map,
+            {
+              id: layerId,
+              type: "raster",
+              source: sourceId,
+              paint: paint ?? {},
+            },
+            "base-raster",
+            0,
+          );
+        }
 
-      if (shouldShow && !map.getLayer(layerId)) {
-        addLayerInSlot(
-          map,
-          {
-            id: layerId,
-            type: "raster",
-            source: sourceId,
-            paint: paint ?? {},
-          },
-          "base-raster",
-          0,
-        );
-      }
+        setLayerVisibility(map, layerId, shouldShow);
+      };
 
-      setLayerVisibility(map, layerId, shouldShow);
-    };
-
-    return subscribeStyleLoaded(map, syncLayer);
-  }, [
-    shouldShow,
-    mapReady,
-    styleVersion,
-    mapRef,
-    sourceId,
-    layerId,
-    tiles,
-    tileSize,
-    maxzoom,
-    paint,
-    attributions,
-    receiptMode,
-  ]);
+      return subscribeStyleLoaded(map, syncLayer);
+    },
+    {
+      deps: [
+        shouldShow,
+        sourceId,
+        layerId,
+        tiles,
+        tileSize,
+        maxzoom,
+        paint,
+        attributions,
+        receiptMode,
+      ],
+    },
+  );
 
   return null;
 }

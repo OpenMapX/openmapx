@@ -16,6 +16,7 @@ import {
 } from "@/integration-api/map/sceneLight";
 import { monitorSceneQuality } from "@/integration-api/map/sceneQuality";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
+import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import { useOverlayLayerVisible } from "@/integration-api/overlay/useOverlayStoreState";
 import { useGlobeLightingActive } from "./globe/globeLighting";
 
@@ -31,7 +32,8 @@ const CENTER_STEP_DEG = 0.25;
  * MapLibre's light.
  */
 export function SceneLighting() {
-  const { mapRef, mapReady, styleVersion } = useMap();
+  const mapContext = useMap();
+  const { mapRef, mapReady } = mapContext;
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
   const { mode, systemMode } = useColorScheme();
@@ -83,12 +85,14 @@ export function SceneLighting() {
 
   // MapLibre refuses a light while a style loads, and a new style drops it,
   // so the light is only ever applied once the style is parsed.
-  useEffect(() => {
-    void styleVersion;
-    const map = mapRef.current;
-    if (!map || !mapReady || !light) return;
-    return subscribeStyleLoaded(map, () => map.setLight(toMapLibreLight(light)));
-  }, [light, mapReady, styleVersion, mapRef]);
+  useMapStyleEffect(
+    mapContext,
+    (map) => {
+      if (!light) return;
+      return subscribeStyleLoaded(map, () => map.setLight(toMapLibreLight(light)));
+    },
+    { deps: [light], enabled: light !== null },
+  );
 
   return null;
 }

@@ -16,7 +16,7 @@ import {
   useSidebarStore,
 } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useEffectEvent, useRef } from "react";
+import { useRef } from "react";
 import { SEARCH_INPUT_ID } from "@/components/command-palette/constants";
 import { NlpConsentDialog } from "@/components/ui/NlpConsentDialog";
 import { usePlaceEnrichment } from "@/hooks/usePlaceEnrichment";
@@ -25,7 +25,6 @@ import { launchTextSearch } from "@/lib/launchExplore";
 import { SEARCH_BAR_HEIGHT } from "@/lib/layout";
 import { useBackDismiss } from "@/lib/useBackDismiss";
 import { useRecentSearchStore } from "@/stores/recentSearchStore";
-import { useStopSearchStore } from "@/stores/stopSearchStore";
 import { suggestionListboxId, suggestionOptionId } from "./AutocompleteDropdown";
 import { exploreFromNearbyRow, applySearchAction as runSearchAction } from "./applySearchAction";
 import { SearchBarLeading, SearchBarTrailing } from "./SearchBarControls";
@@ -35,6 +34,8 @@ import { resolveLabeledPlaceAction, resolveSearchAction, type SearchAction } fro
 import {
   useDelayedBlur,
   useNearbyAnchor,
+  usePendingStopSelection,
+  useSettlePendingSubmission,
   useStopSearchSession,
   useSubmitAfterFlush,
   useSuggestionKeyboard,
@@ -147,10 +148,7 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
   });
 
   const { settled, submitReady } = suggestions;
-  const { settlePending } = submission;
-  useEffect(() => {
-    if (submitReady) settlePending();
-  }, [submitReady, settlePending]);
+  useSettlePendingSubmission(submitReady, submission.settlePending);
 
   // Mobile: when the search is focused, the bar takes over the full viewport
   // Pure CSS transition — same component,same focus/dropdown state,
@@ -259,25 +257,17 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
 
   // Stop picking runs while directions are open, outside the ordinary search
   // submission lifetime. A timeout must never pick a placeholder destination.
-  const pickFirstStop = useEffectEvent(() => {
-    const first = rows[0];
-    if (first) handleSelect(first);
+  usePendingStopSelection({
+    pendingStop,
+    stopSearch,
+    query,
+    isFocused,
+    settled,
+    onPickFirstStop: () => {
+      const first = rows[0];
+      if (first) handleSelect(first);
+    },
   });
-  useEffect(() => {
-    const pending = pendingStop.current;
-    if (!pending) return;
-    if (!isFocused || pending.request !== stopSearch || pending.query !== query) {
-      pendingStop.current = null;
-      return;
-    }
-    if (!settled) return;
-    pendingStop.current = null;
-    if (
-      useStopSearchStore.getState().request === stopSearch &&
-      useSearchStore.getState().query === query
-    )
-      pickFirstStop();
-  }, [stopSearch, query, isFocused, settled]);
 
   const handleSubmit = (e: React.FormEvent) => {
     // AuthDialog is portaled from the mobile account avatar inside this form.
