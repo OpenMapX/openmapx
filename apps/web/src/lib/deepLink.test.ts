@@ -18,6 +18,7 @@ import {
   shareCurrentUrl,
   shareUrl,
   writeJourneyParams,
+  writePlaceParams,
 } from "./deepLink";
 
 afterEach(() => {
@@ -133,6 +134,38 @@ describe("deepLink helpers", () => {
     expect(url.searchParams.get("placeRawCategory")).toBe("culture/museum");
     expect(url.searchParams.has("waypoint")).toBe(false);
     expect(url.searchParams.has("overlay")).toBe(false);
+  });
+
+  it.each([
+    ["osm:node/42", "名".repeat(230), "osm:node/42"],
+    [`style-poi:${"x".repeat(3000)}`, "Museum", "coordinate:52.000000,13.000000"],
+  ])("keeps an encoded place query readable (%#)", (id, name, expected) => {
+    const url = new URL(
+      buildLocationShareUrl("https://maps.example/", {
+        id,
+        coordinates: [13, 52],
+        name,
+        category: "museum",
+        rawCategory: "culture/museum",
+      }),
+    );
+    expect(url.search.length).toBeLessThanOrEqual(2048);
+    expect(parseDeepLinkSearch(url.search).place).toMatchObject({ id: expected, coords: [13, 52] });
+  });
+
+  it("preserves a durable ID ahead of bulky map state", () => {
+    const params = new URLSearchParams({ panel: "place", measurement: "x".repeat(2050) });
+    writePlaceParams(params, {
+      id: "osm:node/42",
+      coordinates: [13, 52],
+      savedReference: true,
+      name: "Park",
+    });
+    expect(parseDeepLinkSearch(params).place).toMatchObject({
+      id: "osm:node/42",
+      coords: [13, 52],
+      savedReference: true,
+    });
   });
 
   it("omits absent optional place metadata", () => {

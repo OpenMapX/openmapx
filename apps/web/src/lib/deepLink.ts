@@ -1,6 +1,13 @@
 "use client";
 
-import { type BoundingBox, type LngLat, PANEL, readJourneyParams } from "@openmapx/core";
+import {
+  type BoundingBox,
+  coordinateId,
+  isPersistablePlaceId,
+  type LngLat,
+  PANEL,
+  readJourneyParams,
+} from "@openmapx/core";
 import {
   formatLngLat,
   formatNumber,
@@ -159,6 +166,7 @@ export function writePlaceParams(
   params: URLSearchParams,
   place: LocationShareTarget & { transitStopName?: string },
 ): void {
+  const tooLong = () => params.toString().length + 1 > MAX_MAP_QUERY_LENGTH;
   params.set(P.place, place.id);
   params.set(P.placeLocation, formatLngLat(place.coordinates));
   if (place.savedReference) params.set(P.savedReference, "1");
@@ -166,6 +174,23 @@ export function writePlaceParams(
   if (place.category) params.set(P.placeCategory, place.category);
   if (place.rawCategory) params.set(P.placeRawCategory, place.rawCategory);
   if (place.transitStopName) params.set(P.placeTransitStop, place.transitStopName);
+
+  // The phone and web reader count the encoded query, including the leading '?'.
+  for (const key of [P.placeRawCategory, P.placeCategory, P.placeTransitStop, P.placeName]) {
+    if (!tooLong()) break;
+    params.delete(key);
+  }
+  if (!place.id || (tooLong() && !isPersistablePlaceId(place.id))) {
+    params.set(P.place, `coordinate:${coordinateId(place.coordinates)}`);
+    params.delete(P.savedReference);
+  }
+  if (tooLong()) {
+    // Prioritize the place over bulky map state, such as a measurement trace.
+    const keep = new Set<string>([P.place, P.placeLocation, P.savedReference, P.camera, P.panel]);
+    for (const key of new Set(params.keys())) if (!keep.has(key)) params.delete(key);
+    if (tooLong()) params.delete(P.camera);
+    if (tooLong()) params.set(P.panel, PANEL.PLACE);
+  }
 }
 
 export function parseCameraParam(value: string | null): CameraDeepLink | null {
