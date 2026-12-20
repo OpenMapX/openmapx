@@ -22,9 +22,8 @@ export interface AdminJobProtocol {
   operations?: unknown;
   /** The configuration candidate the job is carrying through its three phases. */
   candidate?: AdminJobCandidate;
-  /** A job the API ran for an HTTP request: who asked, and a keyed digest of
-   * the intent, so the same key with another intent is refused. */
-  immediate?: { actorId: string; intentDigest: string; producer?: "integration-settings" };
+  /** A cleared creator is never evidence of an internal request. */
+  immediate?: { internal?: true; intentDigest: string; producer?: "integration-settings" };
   /** The handler's own recovery state (its underscore checkpoint keys), kept
    * beside the public result. Handlers see both merged as their checkpoint. */
   handler?: Record<string, unknown>;

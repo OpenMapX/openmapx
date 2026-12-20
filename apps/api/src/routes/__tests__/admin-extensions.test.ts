@@ -840,7 +840,6 @@ describe("extension settings", () => {
         "integration.reload",
         {
           extensionSettingsRequest: {
-            actorId: fakeSession.user.id,
             key: headers["idempotency-key"],
             digest: expect.stringMatching(/^[a-f0-9]{64}$/),
           },

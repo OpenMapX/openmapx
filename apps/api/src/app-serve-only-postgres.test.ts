@@ -161,6 +161,7 @@ const BACKGROUND_HOOKS = [
   "janitorEncryptedSourceSpools",
   "startMigrationStagePruning",
   "runPrivacyDatabaseCleanup",
+  "scrubExpiredHandoffs",
   "privacyNotificationWorker.start",
   "privacyOperationsMonitor.start",
   "schedulePrivacyDeadlineReminders",
@@ -262,6 +263,10 @@ describeDatabase("the background work of createApp() and start()", () => {
       vi.resetModules();
       hooks.calls.length = 0;
       vi.stubEnv("OPENMAPX_API_SERVE_ONLY", flag);
+      const { MobileAuthHandoffService } = await import("./services/mobileAuthHandoff");
+      vi.spyOn(MobileAuthHandoffService.prototype, "scrubExpired").mockImplementation(
+        hooks.record("scrubExpiredHandoffs", hooks.done),
+      );
       const { jobRunner } = await import("./services/job-runner");
       vi.spyOn(jobRunner, "initialize").mockImplementation(
         hooks.record("jobRunner.initialize", hooks.done),

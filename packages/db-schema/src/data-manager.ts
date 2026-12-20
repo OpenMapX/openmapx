@@ -83,9 +83,6 @@ export const job = dataManager.table(
     /** The execution data-manager admitted and the child bodies it reserved
      * with it: `{ execution, childReservations }`, fixed at admission. */
     executionRef: jsonb("execution_ref").notNull(),
-    /** Agent operations of in-process work: reserved at admission, recorded as
-     * attempted before the request and as terminal once the agent answers. */
-    executionAgentOperations: jsonb("execution_agent_operations").notNull().default([]),
     /** The execution row, inserted with the job row: the parts of its admission
      * the columns above do not carry (targets, planned and reserved children,
      * origin), fixed when recorded. */

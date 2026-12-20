@@ -2,10 +2,9 @@
 import { createHash } from "node:crypto";
 import type { AdminJobType } from "@openmapx/core/jobs";
 import { canonicalJson } from "@openmapx/core/ops";
-import { and, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db } from "../db";
 import { adminJob } from "../db/schema";
-import { actorUserIdOrNull } from "../utils/actor";
 import {
   ActiveMaintenanceConflict,
   isActiveMaintenanceViolation,
@@ -13,7 +12,7 @@ import {
 
 export type RetainedMaintenanceJobType = Extract<AdminJobType, "backup.copy.run">;
 export class MaintenanceRequestConflict extends Error {}
-function maintenanceRequestDigest(type: string, payload: unknown, actorId: string | null): string {
+function maintenanceRequestDigest(type: string, payload: unknown, actorId: string): string {
   return createHash("sha256")
     .update("openmapx-maintenance-request-v1\0")
     .update(canonicalJson({ type, payload, actorId }))
@@ -34,17 +33,6 @@ export async function retainMaintenanceJob(
   intent: Record<string, unknown> = payload,
   transaction?: Transaction,
 ): Promise<string> {
-  return retainRequest(type, payload, actorId, key, intent, transaction);
-}
-
-async function retainRequest(
-  type: RetainedMaintenanceJobType,
-  payload: Record<string, unknown>,
-  actorId: string | null,
-  key: string,
-  intent: Record<string, unknown>,
-  transaction?: Transaction,
-): Promise<string> {
   if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{15,127}$/.test(key))
     throw new MaintenanceRequestConflict("Invalid mutation key");
   const digest = maintenanceRequestDigest(type, intent, actorId);
@@ -57,9 +45,7 @@ async function retainRequest(
       .from(adminJob)
       .where(
         and(
-          actorId === null
-            ? sql`${adminJob.payload}->'_maintenanceRequest'->'actorId' = 'null'::jsonb`
-            : sql`${adminJob.payload}->'_maintenanceRequest'->>'actorId' = ${actorId}`,
+          eq(adminJob.createdByUserId, actorId),
           sql`${adminJob.payload}->'_maintenanceRequest'->>'key' = ${key}`,
         ),
       )
@@ -79,10 +65,10 @@ async function retainRequest(
         .values({
           type,
           status: "queued",
-          createdByUserId: actorUserIdOrNull(actorId),
+          createdByUserId: actorId,
           payload: {
             ...payload,
-            _maintenanceRequest: { actorId, key, digest },
+            _maintenanceRequest: { key, digest },
           },
         })
         .returning({ id: adminJob.id });
@@ -114,7 +100,7 @@ export async function lookupMaintenanceJob(
     .from(adminJob)
     .where(
       and(
-        sql`${adminJob.payload}->'_maintenanceRequest'->>'actorId' = ${actorId}`,
+        eq(adminJob.createdByUserId, actorId),
         sql`${adminJob.payload}->'_maintenanceRequest'->>'key' = ${key}`,
       ),
     )

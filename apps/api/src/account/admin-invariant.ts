@@ -52,10 +52,7 @@ export async function assertAccountDeletionAllowed(targetId: string) {
     .from(adminJob)
     .where(
       and(
-        or(
-          eq(adminJob.createdByUserId, targetId),
-          sql`${adminJob.protocol}->'immediate'->>'actorId' = ${targetId}`,
-        ),
+        eq(adminJob.createdByUserId, targetId),
         or(
           sql`${adminJob.status} NOT IN ('succeeded','failed','cancelled')`,
           sql`${adminJob.finishedAt} IS NULL`,

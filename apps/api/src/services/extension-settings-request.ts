@@ -115,8 +115,8 @@ export async function findRecordedExtensionSettingsRequest(
 }
 
 /** The payload that binds an integration reload to the request that asked for it. */
-export function extensionSettingsReloadPayload(actorId: string, key: string, digest: string) {
-  return { extensionSettingsRequest: { actorId, key, digest } };
+export function extensionSettingsReloadPayload(key: string, digest: string) {
+  return { extensionSettingsRequest: { key, digest } };
 }
 
 /**
@@ -135,7 +135,7 @@ export async function findExtensionSettingsReload(
     .where(
       and(
         eq(adminJob.type, "integration.reload"),
-        sql`${adminJob.payload}->'extensionSettingsRequest'->>'actorId' = ${actorId}`,
+        eq(adminJob.createdByUserId, actorId),
         sql`${adminJob.payload}->'extensionSettingsRequest'->>'key' = ${key}`,
       ),
     )

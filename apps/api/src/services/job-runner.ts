@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { parseBusyHolder } from "@openmapx/core/api-contracts";
 import { itemAt } from "@openmapx/core/item-at";
 import { ACTIVE_JOB_STATUSES, type AdminJobType, type JobStatus } from "@openmapx/core/jobs";
-import { and, asc, eq, inArray, not, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, not, or, sql } from "drizzle-orm";
 import { db } from "../db";
 import { adminJobStatusIn } from "../db/admin-job-schema";
 import { adminJob } from "../db/schema";
@@ -179,8 +179,7 @@ function hasRetainedImmediateConfiguration(job: {
     payload = job.payload as Record<string, unknown> | null;
   return (
     IMMEDIATE_CONFIGURATION_JOB_TYPES.some((type) => type === job.type) &&
-    typeof immediate?.actorId === "string" &&
-    typeof immediate.intentDigest === "string" &&
+    typeof immediate?.intentDigest === "string" &&
     /^[a-f0-9]{64}$/.test(immediate.intentDigest) &&
     typeof payload?.operationKey === "string" &&
     /^opk1_[A-Za-z0-9_-]{16,64}$/.test(payload.operationKey)
@@ -272,7 +271,7 @@ class AdminJobRunner {
         | "configuration.migration.preview"
         | "configuration.migration.apply"
         | "credential.import";
-      actorId?: string;
+      actorId: string | null;
       operationKey: string;
       intent: unknown;
       signal?: AbortSignal;
@@ -285,7 +284,7 @@ class AdminJobRunner {
     restore: (result: Record<string, unknown>, jobId: string) => T,
   ): Promise<T> {
     const intentDigest = apiKeyedDigest("immediate-configuration-intent", options.intent);
-    const actorId = options.actorId ?? "internal";
+    const { actorId } = options;
     const find = (connection: Pick<typeof db, "select">) =>
       connection
         .select()
@@ -293,13 +292,19 @@ class AdminJobRunner {
         .where(
           and(
             sql`${adminJob.payload}->>'operationKey' = ${options.operationKey}`,
-            sql`${adminJob.protocol}->'immediate'->>'actorId' = ${actorId}`,
+            sql`${adminJob.protocol}->'immediate' IS NOT NULL`,
+            actorId === null
+              ? and(
+                  isNull(adminJob.createdByUserId),
+                  sql`${adminJob.protocol}->'immediate'->'internal' = 'true'::jsonb`,
+                )
+              : eq(adminJob.createdByUserId, actorId),
           ),
         )
         .limit(2);
     const prior = await find(db);
     // A new host change waits for an open update; a retained request is observed as it is.
-    if (!prior.length) await refuseWhileUpdateOpen(options.type, options.actorId ?? null);
+    if (!prior.length) await refuseWhileUpdateOpen(options.type, actorId);
     const retained = prior.length
       ? prior
       : await db.transaction(async (tx) => {
@@ -317,12 +322,12 @@ class AdminJobRunner {
               status: "running",
               startedAt: new Date(),
               payload: { operationKey: options.operationKey },
-              createdByUserId: actorUserIdOrNull(options.actorId),
+              createdByUserId: actorId,
               protocol: {
                 execution,
                 observationLeaseUntil: new Date(Date.now() + 60000).toISOString(),
                 immediate: {
-                  actorId,
+                  ...(actorId === null ? { internal: true } : {}),
                   intentDigest,
                   ...(options.producer ? { producer: options.producer } : {}),
                 },
@@ -389,7 +394,7 @@ class AdminJobRunner {
         false,
         async (ctx) => {
           if (recovering) {
-            return this.resumeImmediateConfiguration(ctx);
+            return this.resumeImmediateConfiguration(ctx, job.createdByUserId);
           }
           try {
             const result = await run(ctx);
@@ -423,9 +428,14 @@ class AdminJobRunner {
   /** The same fixed original producer serves a repeated request and startup
    * reconciliation. No registered callback, new intent or latest desired state
    * is used; all authority is reconstructed by its nominal private reader. */
-  private async resumeImmediateConfiguration(ctx: JobContext): Promise<Record<string, unknown>> {
+  private async resumeImmediateConfiguration(
+    ctx: JobContext,
+    createdByUserId: string | null,
+  ): Promise<Record<string, unknown>> {
     const immediate = readAdminJobProtocol(ctx.protocol).immediate;
+    const actorId = createdByUserId ?? (immediate?.internal === true ? "internal" : null);
     if (
+      !actorId ||
       !immediate ||
       !hasRetainedImmediateConfiguration({
         type: ctx.jobType ?? "",
@@ -442,7 +452,7 @@ class AdminJobRunner {
     if (immediate.producer === "integration-settings")
       return (await import("./integration-settings-application")).resumeIntegrationSettingsChange(
         ctx,
-        { actorId: immediate.actorId, operationKey: ctx.payload.operationKey as string },
+        { actorId, operationKey: ctx.payload.operationKey as string },
       );
     throw new JobObservationPending("recovery_required");
   }
@@ -925,6 +935,8 @@ class AdminJobRunner {
           ])
         : controller.signal,
       observe,
+      undefined,
+      job.createdByUserId,
     )
       .finally(() => {
         closed = true;
@@ -952,6 +964,7 @@ class AdminJobRunner {
     signal: AbortSignal,
     observe = false,
     immediateHandler?: JobHandler,
+    createdByUserId: string | null = null,
   ): Promise<void> {
     const retirement = new AbortController();
     signal = AbortSignal.any([signal, retirement.signal]);
@@ -964,7 +977,7 @@ class AdminJobRunner {
         observe && hasRetainedImmediateConfiguration({ type, payload, protocol }),
       retainedConfiguration = retainedImmediate,
       handler = retainedImmediate
-        ? (ctx: JobContext) => this.resumeImmediateConfiguration(ctx)
+        ? (ctx: JobContext) => this.resumeImmediateConfiguration(ctx, createdByUserId)
         : type === "data.operation.run"
           ? this.handlers.get(type)
           : observe

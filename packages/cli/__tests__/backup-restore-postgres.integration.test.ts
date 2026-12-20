@@ -1050,6 +1050,8 @@ INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at)
 VALUES ('restore-sign-in-user', 'Sign-in Restore User', 'sign-in@example.test', true, now(), now());
 INSERT INTO session (id, expires_at, token, created_at, updated_at, user_id)
 VALUES ('restore-sign-in-session', now() + interval '1 day', 'restore-sign-in-token', now(), now(), 'restore-sign-in-user');
+INSERT INTO mobile_auth_handoff (id, callback_code_hash, code_challenge, state, purpose, user_id, token_ciphertext, token_iv, token_tag, token_key_version, expires_at)
+VALUES ('handoff', 'hash', 'challenge', 'state', 'sign-in', 'restore-sign-in-user', 'ciphertext', 'iv', 'tag', 1, now() + interval '2 minutes');
 INSERT INTO oauth_client (id, client_id, redirect_uris)
 VALUES ('restore-oauth-client', 'restore-oauth-client', ARRAY['https://client.example.test/callback']);
 INSERT INTO oauth_access_token (id, token, client_id, session_id, user_id, expires_at, created_at, scopes)
@@ -1072,6 +1074,7 @@ COMMIT;
     });
 
     expect(await psql("SELECT count(*) FROM session;")).toBe("0");
+    expect(await psql("SELECT count(*) FROM mobile_auth_handoff;")).toBe("0");
     expect(await psql("SELECT count(*) FROM oauth_access_token;")).toBe("0");
     expect(await psql("SELECT count(*) FROM jwks;")).toBe("0");
     expect(await psql("SELECT count(*) FROM oauth_client;")).toBe("1");
