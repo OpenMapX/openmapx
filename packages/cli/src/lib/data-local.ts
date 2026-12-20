@@ -7,7 +7,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { services as coreServices } from "@openmapx/core/server";
 import { repoPaths } from "./paths";
 
@@ -15,7 +15,6 @@ const { ServiceRegistry } = coreServices;
 
 const DATA_DIR_PREFIX = "data/";
 const DATA_MANAGER_STATE_FILENAME = ".data-manager-state.json";
-const CONTAINER_DATA_ROOT = "/data";
 const CONTAINER_DATA_PREFIX = "/data/";
 
 const CLEAN_TYPE_ALIASES: Record<string, string[]> = {
@@ -96,10 +95,18 @@ function ensureInsideDataRoot(dataRoot: string, path: string): string | null {
   const absRoot = resolve(dataRoot);
   const absPath = resolve(path);
   const rel = relative(absRoot, absPath);
-  if (rel === "" || (!rel.startsWith("..") && !isAbsolute(rel))) {
-    return absPath;
-  }
-  return null;
+  if (!rel || rel.startsWith("..") || isAbsolute(rel)) return null;
+
+  // A manifest's sourceDir cannot make recovery state a dataset.
+  const [first] = rel.toLowerCase().split(sep);
+  if (
+    first === "erasure" ||
+    first === "api-runtime" ||
+    first === ".openmapx-previous" ||
+    first === "motis"
+  )
+    return null;
+  return absPath;
 }
 
 function isWithinPath(parent: string, child: string): boolean {
@@ -111,9 +118,6 @@ function toHostDataPath(dataRoot: string, inputPath: string | undefined): string
   const path = inputPath?.trim();
   if (!path) return null;
 
-  if (path === CONTAINER_DATA_ROOT) {
-    return ensureInsideDataRoot(dataRoot, dataRoot);
-  }
   if (path.startsWith(CONTAINER_DATA_PREFIX)) {
     return ensureInsideDataRoot(dataRoot, join(dataRoot, path.slice(CONTAINER_DATA_PREFIX.length)));
   }
@@ -228,7 +232,7 @@ function normalizeCleanupTypes(target: string, availableTypes: string[]): string
   if (!normalized) {
     throw new Error("cleanup target is required (use a data type name or 'all')");
   }
-  if (normalized === "all") return [];
+  if (normalized === "all") return availableTypes;
 
   const direct = availableTypes.includes(normalized) ? [normalized] : [];
   const fromAlias = CLEAN_TYPE_ALIASES[normalized] ?? [];
@@ -256,17 +260,6 @@ export async function planDataCleanup(target: string, rootDir?: string): Promise
   const normalizedTarget = target.trim().toLowerCase();
   const { dataRoot, services, availableTypes } = await loadDataTypes(rootDir);
 
-  if (normalizedTarget === "all") {
-    return {
-      all: true,
-      target,
-      normalizedTypes: [],
-      availableTypes,
-      dataRoot,
-      paths: [resolve(dataRoot)],
-    };
-  }
-
   const normalizedTypes = normalizeCleanupTypes(target, availableTypes);
   const typeSet = new Set(normalizedTypes);
   const pathSet = new Set<string>();
@@ -291,7 +284,7 @@ export async function planDataCleanup(target: string, rootDir?: string): Promise
   }
 
   return {
-    all: false,
+    all: normalizedTarget === "all",
     target,
     normalizedTypes,
     availableTypes,
@@ -351,11 +344,6 @@ export function pruneDataManagerStateForCleanup(
 
   let removedDatasets = 0;
   const kept = currentDatasets.filter((entry) => {
-    if (plan.all) {
-      removedDatasets += 1;
-      return false;
-    }
-
     if (!entry.type || !typeSet.has(entry.type)) return true;
     const hostPath = toHostDataPath(plan.dataRoot, entry.path);
     if (!hostPath) return true;

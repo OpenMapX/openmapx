@@ -1,4 +1,4 @@
-import { mkdirSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import type { DatasetMetadata } from "@openmapx/core/data-manager-contracts";
@@ -848,7 +848,7 @@ export function registerDataCommands(program: Command): void {
   data
     .command("clean <target>")
     .description(
-      "Remove local data for one data type alias (e.g. osm, gtfs, fonts, osrm-graph) or all",
+      "Remove producer and consumer files for a data type, alias (e.g. osm, fonts) or all known types",
     )
     .action(async (target: string) => {
       try {
@@ -857,17 +857,13 @@ export function registerDataCommands(program: Command): void {
         const result = applyDataCleanup(plan.paths);
         const shouldReloadDatasets = statePrune.updated || (plan.all && result.removedPaths > 0);
 
-        if (plan.all) {
-          mkdirSync(plan.dataRoot, { recursive: true });
-        }
-
         if (result.removedPaths === 0 && !statePrune.updated) {
           log.info(`Nothing to clean for ${target}`);
           return;
         }
 
         if (result.removedPaths > 0) {
-          const label = plan.all ? "all local data" : plan.normalizedTypes.join(", ");
+          const label = plan.all ? "all known data types" : plan.normalizedTypes.join(", ");
           log.ok(
             `Cleaned ${label}: removed ${result.removedPaths} path(s), ${result.removedFiles} file(s), ${formatBytes(result.removedBytes)}`,
           );
@@ -877,7 +873,7 @@ export function registerDataCommands(program: Command): void {
 
         if (result.removedPaths > 0) {
           for (const path of plan.paths.slice(0, 6)) {
-            log.dim(`removed ${path}`);
+            log.dim(`target: ${path}`);
           }
           if (plan.paths.length > 6) {
             log.dim(`... plus ${plan.paths.length - 6} more path(s)`);

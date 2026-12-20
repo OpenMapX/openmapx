@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -103,18 +103,72 @@ describe("planDataCleanup", () => {
     ]);
   });
 
-  it("supports all cleanup as the data-root path", async () => {
+  it("cleans all known producer and consumer paths while preserving recovery and unrelated data", async () => {
     writeManifest("data-manager", {
       ...baseManifest,
       id: "data-manager",
-      provides: ["osm-data"],
-      produces: [{ type: "osm-pbf", sourceDir: "data/osm" }],
+      produces: [
+        { type: "osm-pbf", sourceDir: "data/osm" },
+        { type: "tile-fonts", sourceDir: "data/tile-fonts" },
+      ],
+    });
+    writeManifest("valhalla", {
+      ...baseManifest,
+      id: "valhalla",
+      consumes: [{ type: "osm-pbf", mountAt: "/custom_files", required: true }],
     });
 
-    const plan = await planDataCleanup("all", tmp);
+    const root = join(tmp, "infra", "docker", "data");
+    const datasets = ["osm", "tile-fonts", "valhalla/osm-pbf"];
+    const retained = [
+      "erasure",
+      "api-runtime",
+      ".openmapx-previous",
+      "motis/slots/A",
+      "motis/slots/B",
+      "motis/live",
+      "motis/staging",
+    ];
+    for (const dir of [...datasets, ...retained]) {
+      mkdirSync(join(root, dir), { recursive: true });
+      writeFileSync(join(root, dir, "file"), dir);
+    }
+    writeFileSync(join(root, "unrelated"), "keep");
+    const state = join(root, ".data-manager-state.json");
+    const other = { type: "other", path: "/data/unrelated" };
+    writeFileSync(
+      state,
+      JSON.stringify({
+        datasets: [{ type: "osm-pbf", path: "/data/osm/planet.osm.pbf" }, other],
+      }),
+    );
 
-    expect(plan.all).toBe(true);
-    expect(plan.paths).toEqual([join(tmp, "infra", "docker", "data")]);
+    const plan = await planDataCleanup("all", tmp);
+    pruneDataManagerStateForCleanup(plan);
+    applyDataCleanup(plan.paths);
+
+    for (const dir of datasets) expect(existsSync(join(root, dir))).toBe(false);
+    for (const dir of retained) expect(readFileSync(join(root, dir, "file"), "utf8")).toBe(dir);
+    expect(readFileSync(join(root, "unrelated"), "utf8")).toBe("keep");
+    expect(JSON.parse(readFileSync(state, "utf8")).datasets).toEqual([other]);
+  });
+
+  it.each([
+    "data/",
+    "data/erasure",
+    "data/api-runtime/state",
+    "data/.openmapx-previous",
+    "data/motis",
+    "data/motis/slots/A",
+    "data/motis/live",
+    "data/motis/staging",
+  ])("keeps %s even if a producer claims it", async (sourceDir) => {
+    writeManifest("data-manager", {
+      ...baseManifest,
+      id: "data-manager",
+      produces: [{ type: "osm-pbf", sourceDir }],
+    });
+    expect((await planDataCleanup("all", tmp)).paths).toEqual([]);
   });
 
   it("includes instance-scoped consumer target paths", async () => {

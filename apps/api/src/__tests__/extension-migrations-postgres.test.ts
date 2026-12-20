@@ -981,6 +981,26 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       );
     });
 
+    it.each([
+      ["changed", "update items set id = id + 10;"],
+      ["identical", "update items set id = id + 1;"],
+    ])("refuses a renamed last migration with %s SQL", async (_label, sql) => {
+      const init = `${INIT} insert into items (id) values (0);`;
+      await migrations.applyExtensionMigrations(
+        shipping({ "0001_init.sql": init, "0002_increment.sql": "update items set id = id + 1;" }),
+      );
+
+      await expect(
+        migrations.applyExtensionMigrations(
+          shipping({ "0001_init.sql": init, "0002_renamed.sql": sql }),
+        ),
+      ).rejects.toThrow(/0002_renamed.sql.*already applied/);
+      expect(await raw`select id from ext_demo.items`).toEqual([{ id: 1 }]);
+      expect(
+        await raw`select name from extension_migration where integration_id = 'demo' order by name`,
+      ).toEqual([{ name: "0001_init.sql" }, { name: "0002_increment.sql" }]);
+    });
+
     it("lets the previous version load after a newer one migrated", async () => {
       const withThreeFiles = shipping({
         "0001_init.sql": INIT,
@@ -1006,7 +1026,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           shipping({ "0001_init.sql": INIT, "0002_index.sql": INDEX }),
         ),
       ).rejects.toThrow(
-        "Migration 0002_index.sql of demo is older than a migration that was already applied",
+        "Migration 0002_index.sql of demo must have a higher number than any migration already applied",
       );
       expect(await raw`select to_regclass('ext_demo.items_label_idx') is null as not_run`).toEqual([
         { not_run: true },

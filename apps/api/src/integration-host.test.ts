@@ -3268,7 +3268,7 @@ describe("initIntegrations — route dispatch", () => {
     expect(res.statusCode).toBe(404);
   });
 
-  it("serves cached integration health without running a provider sweep", async () => {
+  it("serves only public cached integration health fields without running a provider sweep", async () => {
     integrationHealthMocks.getCachedIntegrationHealthSnapshot.mockReturnValueOnce({
       updatedAt: Date.parse("2026-07-28T08:00:00.000Z"),
       results: [
@@ -3276,8 +3276,17 @@ describe("initIntegrations — route dispatch", () => {
           id: "alpha",
           name: "Alpha",
           category: "Other",
-          url: "https://example.com/health",
-          status: "up",
+          url: "http://internal.test:8080/health",
+          error: "Connection refused by internal.test",
+          status: "down",
+          responseTime: 42,
+        },
+        {
+          id: "beta",
+          name: "Beta",
+          category: "Other",
+          url: "",
+          status: "unconfigured",
         },
       ],
     });
@@ -3293,8 +3302,14 @@ describe("initIntegrations — route dispatch", () => {
           id: "alpha",
           name: "Alpha",
           category: "Other",
-          url: "https://example.com/health",
-          status: "up",
+          status: "down",
+          responseTime: 42,
+        },
+        {
+          id: "beta",
+          name: "Beta",
+          category: "Other",
+          status: "unconfigured",
         },
       ],
     });

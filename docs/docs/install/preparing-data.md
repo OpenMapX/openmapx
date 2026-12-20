@@ -130,6 +130,6 @@ Use **Admin → Data → Operations** to queue work and follow the job in **Acti
 
 ## Cleaning up
 
-In Admin, **Cleanup Data** deletes files immediately. Stop affected consumers and [verify backups](../administration/backup-and-restore.md) first. Prefer a single target such as `fonts` or `osm`. In Admin, `all` removes known dataset directories and their consumer copies. It leaves transit slots, retained generations, operational records and unrelated files in place. Download or rebuild the data and sync hardlinks before restarting consumers.
+**Cleanup Data** in Admin and `openmapx data clean <target>` on the host delete files immediately. [Verify backups](../administration/backup-and-restore.md) and stop affected consumers first. The CLI has no preview and does not stop consumers. Prefer a single target such as `fonts` or `osm`.
 
-`openmapx data clean` deletes files immediately, without a preview or stopping consumers. **Never use `data clean all` for routine maintenance.** It removes the entire data tree, including operational records and the erasure journal. [Verify backups](../administration/backup-and-restore.md), stop affected consumers and target only reproducible data such as `fonts`. Download again, relink and check the service before returning it to use.
+Use `all` to remove every known dataset and its consumer copies. The CLI uses the data types declared by service manifests, including the MOTIS feed proxy configuration. Both cleanup methods keep the erasure journal, API runtime state, retained generations, transit slots and unrelated files. Download or rebuild the data, restore any required configuration and sync hardlinks before restarting consumers. Check each service before returning it to use.
