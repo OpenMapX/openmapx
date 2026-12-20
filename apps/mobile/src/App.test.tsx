@@ -13,6 +13,8 @@ import {
   Linking,
   Platform,
   Share,
+  StatusBar,
+  StyleSheet,
 } from "react-native";
 import { createOnShouldStartLoadWithRequest } from "react-native-webview/lib/WebViewShared";
 import { App } from "./App";
@@ -830,6 +832,33 @@ describe("App bridge channel", () => {
     return handshake(maxProtocolVersion);
   };
 
+  it.each(["hosted", "bundled"])(
+    "keeps Resume on the %s map until the user accepts",
+    async (mode) => {
+      mockCreateForegroundNavigation.mockResolvedValue(mockNavigation);
+      mockRecoveryController.reconcile.mockResolvedValue("resume-required");
+      const view = await renderApp();
+      if (mode === "bundled") {
+        await emitAsync(mockWebViewProps.onError);
+        expect(mockWebViewProps.source).toMatchObject({ baseUrl: "about:blank" });
+        await emitAsync(mockWebViewProps.onLoadStart, { nativeEvent: { url: "about:blank" } });
+        await post(nonceIn(bootstrap()), {
+          type: "web.hello",
+          payload: { webBuildId: "bundled-offline", minProtocolVersion: 3, maxProtocolVersion: 3 },
+        });
+      } else {
+        await handshake();
+      }
+      await emitAsync(mockWebViewProps.onLoadEnd);
+      expect(view.getByTestId("shell-state-resume-offer")).toBeTruthy();
+      expect(mockRecoveryController.resume).not.toHaveBeenCalled();
+
+      await fireEvent.press(view.getByTestId("shell-action-resume"));
+      expect(mockRecoveryController.resume).toHaveBeenCalledTimes(1);
+      expect(view.queryByTestId("shell-state-resume-offer")).toBeNull();
+    },
+  );
+
   it("drops a pending default-server handoff and refuses a new one on the added server", async () => {
     jest.replaceProperty(Platform, "OS", "android");
     jest.spyOn(intakeModule, "createNativeIntakePort").mockReturnValue(emptyInbox());
@@ -867,6 +896,25 @@ describe("App bridge channel", () => {
     expect(results().map((m) => m.payload)).toEqual([
       { requestId: "auth-attempt", forMessageId: "auth-1", status: "unsupported" },
     ]);
+  });
+
+  it("keeps Close and Cancel below the Android status bar in Servers", async () => {
+    jest.replaceProperty(Platform, "OS", "android");
+    jest.replaceProperty(StatusBar, "currentHeight", 42);
+    const view = await renderApp();
+    await fireEvent.press(view.getByTestId("open-servers"));
+    const close = view.getByRole("button", { name: "Close" });
+    expect(StyleSheet.flatten(close.parent?.parent?.props.contentContainerStyle).paddingTop).toBe(
+      54,
+    );
+    await fireEvent.press(view.getByText("Add server"));
+    const cancel = view.getByRole("button", { name: "Cancel" });
+    expect(StyleSheet.flatten(cancel.parent?.parent?.props.contentContainerStyle).paddingTop).toBe(
+      54,
+    );
+    await fireEvent.press(cancel);
+    await fireEvent.press(view.getByRole("button", { name: "Close" }));
+    expect(view.queryByText("Add server")).toBeNull();
   });
 
   it("checks before confirmation, remounts on the selected origin and consumes the launch URL once", async () => {
@@ -1374,20 +1422,6 @@ describe("App navigation recovery composition", () => {
       (mockWebViewProps.onError as () => void)();
     });
     expect(view.getByTestId("shell-state-offline-navigating")).toBeTruthy();
-  });
-
-  it("resumes through the recovery authority before changing presentation state", async () => {
-    mockRecoveryController.reconcile.mockResolvedValue("resume-required");
-    const view = await renderApp();
-    await act(async () => undefined);
-
-    expect(view.getByTestId("shell-state-resume-offer")).toBeTruthy();
-    await act(async () => {
-      await fireEvent.press(view.getByTestId("shell-action-resume"));
-    });
-
-    expect(mockRecoveryController.resume).toHaveBeenCalledTimes(1);
-    expect(view.queryByTestId("shell-state-resume-offer")).toBeNull();
   });
 
   it("ends a permission-lost session through the recovery authority", async () => {

@@ -229,6 +229,7 @@ export class FakeSpeech implements NativeNavigationAudio {
 export class FakeNotifications implements NotificationScheduler {
   granted = true;
   canAskAgain = true;
+  request = async () => this.granted;
   readonly scheduled = new Map<string, ScheduledNotification>();
 
   async schedule(request: ScheduledNotification): Promise<void> {
@@ -526,7 +527,7 @@ function phoneDevice(phone: FakePhone): ForegroundDevice {
         granted: phone.notifications.granted,
         canAskAgain: phone.notifications.canAskAgain,
       }),
-      request: async () => phone.notifications.granted,
+      request: () => phone.notifications.request(),
     },
     openStorage: () => phone.storage.open(),
     keepAwake: phone.keepAwake,

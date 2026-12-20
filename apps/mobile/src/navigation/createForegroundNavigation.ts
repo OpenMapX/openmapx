@@ -226,6 +226,7 @@ export async function createForegroundNavigation(
   const scheduler = device.notifications.scheduler;
   const now = () => device.clock();
 
+  let promptingForStart = false;
   let notificationsGranted = false;
   const refreshNotificationGrant = async () => {
     try {
@@ -361,6 +362,7 @@ export async function createForegroundNavigation(
       // The whole flow is one prompt sequence, so no other prompt interleaves.
       requestForStart: () =>
         withPermissionPrompt(async () => {
+          promptingForStart = true;
           const decision = await permissions.requestForStart();
           // The tracking notification and the get-off alert both need the
           // notification permission on Android 13 and later; the start is the
@@ -374,6 +376,8 @@ export async function createForegroundNavigation(
             }
           }
           return decision;
+        }).finally(() => {
+          promptingForStart = false;
         }),
     },
     driver: { isRunning: () => driver.isRunning() },
@@ -382,16 +386,20 @@ export async function createForegroundNavigation(
         if (repositoryRef) await reconcileNavigationSurface(repositoryRef);
       },
       driver: {
-        start: async () => {
+        start: async (permissionMode) => {
           const session = repositoryRef ? await repositoryRef.loadActive(now()) : null;
           driver.setLocale?.(session?.locale ?? options.locale);
-          await driver.start(profileFor(initialProfileFor(session), device.platform.os));
+          await driver.start(profileFor(initialProfileFor(session), device.platform.os), {
+            foregroundOnly: permissionMode === "foreground-only",
+          });
         },
         stop: () => driver.stop(),
         updateProfile: async (profile) => {
           const session = repositoryRef ? await repositoryRef.loadActive(now()) : null;
           driver.setLocale?.(session?.locale ?? options.locale);
-          await driver.start(profileFor(profile as LocationProfileKind, device.platform.os));
+          await driver.start(profileFor(profile as LocationProfileKind, device.platform.os), {
+            foregroundOnly: session?.permissionMode === "foreground-only",
+          });
         },
         isRunning: () => driver.isRunning(),
       },
@@ -484,7 +492,10 @@ export async function createForegroundNavigation(
     driver: {
       permission: () => driver.getPermissionState(),
       running: () => driver.isRunning(),
-      start: (profile) => driver.start(profileFor(profile, device.platform.os)),
+      start: (profile, permissionMode) =>
+        driver.start(profileFor(profile, device.platform.os), {
+          foregroundOnly: permissionMode === "foreground-only",
+        }),
       stop: () => driver.stop(),
     },
     stopAudio: () => audio.stop(),
@@ -502,6 +513,7 @@ export async function createForegroundNavigation(
       await alerts.reconcile(sessionId);
     },
     isAppActive: options.isAppActive,
+    isStartPromptOpen: () => device.platform.os === "android" && promptingForStart,
     now,
     executor,
   });

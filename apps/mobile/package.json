@@ -64,6 +64,14 @@
     "typescript": "^6.0.3"
   },
   "expo": {
+    "autolinking": {
+      "android": {
+        "buildFromSource": [
+          "expo-task-manager",
+          "unimodules-app-loader"
+        ]
+      }
+    },
     "install": {
       "exclude": [
         "jest",

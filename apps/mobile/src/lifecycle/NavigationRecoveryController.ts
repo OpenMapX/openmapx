@@ -45,7 +45,10 @@ export interface RecoverySessions {
 export interface RecoveryDriver {
   permission(): Promise<LocationPermissionState>;
   running(): Promise<boolean>;
-  start(profile: LocationProfileKind): Promise<void>;
+  start(
+    profile: LocationProfileKind,
+    permissionMode: MobileNavigationSession["permissionMode"],
+  ): Promise<void>;
   stop(): Promise<void>;
 }
 
@@ -60,6 +63,7 @@ export interface NavigationRecoveryDeps {
   clearSurface?(): Promise<void>;
   reconcileSurface?(): Promise<void>;
   isAppActive(): boolean;
+  isStartPromptOpen?(): boolean;
   now(): number;
   executor: SerialExecutor;
 }
@@ -77,8 +81,13 @@ export class NavigationRecoveryController {
   constructor(private readonly deps: NavigationRecoveryDeps) {}
 
   async reconcile(visibility: AppVisibility): Promise<RecoveryEvent> {
+    // Android permission activities can background the app while session.start
+    // owns the queue. Only disregard that transition if the app came back.
+    const duringPrompt = this.deps.isStartPromptOpen?.();
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      const step = await this.deps.executor.run(() => this.reconcileNow(visibility));
+      const step = await this.deps.executor.run(() =>
+        this.reconcileNow(duringPrompt && this.deps.isAppActive() ? "active" : visibility),
+      );
       if (typeof step === "string") return step;
       // Undone back to an active trip since it was read: look again, once.
       if ((await this.deps.sessions.closeFinished(step.close)) !== "active") break;
@@ -106,7 +115,10 @@ export class NavigationRecoveryController {
         return "permission-lost";
       }
 
-      await this.deps.driver.start(profileForSession(inspected.session, this.deps.now()));
+      await this.deps.driver.start(
+        profileForSession(inspected.session, this.deps.now()),
+        inspected.session.permissionMode,
+      );
       await this.recoverGuidance(inspected.session, true);
       return "session-started";
     });

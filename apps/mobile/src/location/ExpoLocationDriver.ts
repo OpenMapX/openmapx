@@ -133,7 +133,9 @@ export class ExpoLocationDriver implements LocationDriver {
                 notificationTitle: ANDROID_FOREGROUND_SERVICE_COPY[this.locale].notificationTitle,
                 notificationBody: ANDROID_FOREGROUND_SERVICE_COPY[this.locale].notificationBody,
                 notificationColor: THEME_COLORS.light.primary,
-                killServiceOnDestroy: false,
+                // The Android TaskService patch also honors this at process startup,
+                // before restoring a task can request any location updates.
+                killServiceOnDestroy: options.foregroundOnly ?? false,
               },
             }
           : {}),

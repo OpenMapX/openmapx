@@ -175,7 +175,7 @@ function ServerList({ config, locale, select, clear, close }: Props & { close():
         {...SCROLL_SAFE_AREA}
         keyboardShouldPersistTaps="handled"
         style={{ backgroundColor: palette.background }}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, { paddingTop: 12 + topBarInset() }]}
       >
         {state.step !== "saving" && (
           <Pressable accessibilityRole="button" style={styles.close} onPress={back}>
@@ -290,7 +290,7 @@ const styles = StyleSheet.create({
     gap: 12,
     minHeight: 44,
   },
-  content: { paddingHorizontal: 24, paddingBottom: 48, paddingTop: 12 },
+  content: { paddingHorizontal: 24, paddingBottom: 48 },
   title: { fontWeight: "600", fontSize: 26, marginBottom: 20 },
   host: { fontWeight: "600", fontSize: 19, marginBottom: 16 },
   choice: { flex: 1, gap: 4, minHeight: 48, justifyContent: "center" },
