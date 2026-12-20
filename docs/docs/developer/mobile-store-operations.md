@@ -139,7 +139,7 @@ Review store notes, privacy answers, declarations, artwork and the actual instal
 
 ### 5. Roll out conservatively
 
-Start with a limited rollout and review crash/ANR reports, background-guidance failures by device family and bridge handshake failures against the recorded beta budgets. The committed first-candidate pairing is protocol v1 only. A later release must define its tested overlap with actually deployed versions.
+Start with a limited rollout and review crash/ANR reports, background-guidance failures by device family and bridge handshake failures against the recorded beta budgets. Check the [web and native compatibility matrix](https://github.com/OpenMapX/openmapx/blob/main/apps/mobile/qa/webview/compatibility-matrix.md) for the supported pairing. Test both mismatch directions against deployed builds before widening the rollout.
 
 ### Halting
 
