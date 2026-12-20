@@ -43,21 +43,13 @@ function properties(schema: Record<string, unknown> | undefined): Record<string,
   return declared && typeof declared === "object" ? declared : {};
 }
 
-const { requiredKeys, componentTarget, entryRequired, describeExtensionSettings } = coreServices;
+const { componentTarget, entryRequired, describeExtensionSettings, isOptionalConfigEntry } =
+  coreServices;
 
 export { describeExtensionSettings };
 
 const isSecretField = (definition: FieldDefinition | undefined) =>
   definition?.["x-openmapx-secret"] === true;
-
-/**
- * A non-secret, non-generated entry with `default: ""` is optional: left unset
- * it stores no row and is not projected onto its targets, so each target's own
- * default applies.
- */
-export function isOptionalConfigEntry(entry: ExtensionConfigEntry): boolean {
-  return entry.secret !== true && entry.generated !== true && entry.default === "";
-}
 
 function hasDefaultValue(
   entry: ExtensionConfigEntry,
@@ -102,7 +94,6 @@ export function extensionSettingProblems(
   integrations: ReadonlyMap<string, { configSchema?: Record<string, unknown> }>,
 ): string[] {
   const problems: string[] = [];
-  const covered = new Map<string, Set<string>>();
   const declaredServices = (manifest.services ?? []).map((component) => component.service);
   for (const entry of manifest.config ?? []) {
     for (const target of entry.targets) {
@@ -156,29 +147,11 @@ export function extensionSettingProblems(
             `config "${entry.key}" has a default that "${component.key}" of ${label} refuses: ${refusal}`,
           );
       }
-      if (component.kind === "service" && !isOptionalConfigEntry(entry)) {
-        const keys = covered.get(component.id) ?? new Set<string>();
-        keys.add(component.key);
-        covered.set(component.id, keys);
-      }
     }
   }
-  // An optional service's uncovered keys are entered in its own settings
-  // before it is enabled, where the ordinary required-settings gate applies.
-  for (const component of manifest.services ?? []) {
-    if (component.optional === true) continue;
-    const schema = services.get(component.service)?.configSchema as
-      | Record<string, unknown>
-      | undefined;
-    const defined = properties(schema);
-    for (const key of requiredKeys(schema)) {
-      const hasSchemaDefault = defined[key]?.default !== undefined && defined[key]?.default !== "";
-      if (covered.get(component.service)?.has(key) || hasSchemaDefault) continue;
-      problems.push(
-        `Service "${component.service}" requires "${key}", which no config entry of the extension sets`,
-      );
-    }
-  }
+  // The host checks optional services once it knows which ones will start.
+  const required = (manifest.services ?? []).filter((s) => !s.optional).map((s) => s.service);
+  problems.push(...coreServices.extensionServiceSettingProblems(manifest, services, required));
   return problems;
 }
 

@@ -345,11 +345,7 @@ async function begin(
   const addedRoots =
     installPlan?.addedRoots ??
     (next.manifest.services ?? [])
-      .filter(
-        (s) =>
-          !selectionBefore.roots.includes(s.service) &&
-          (!s.optional || registry.get(s.service)?.enabled),
-      )
+      .filter((s) => !s.optional && !selectionBefore.roots.includes(s.service))
       .map((s) => s.service);
   const record: Intent = {
     version: 1,

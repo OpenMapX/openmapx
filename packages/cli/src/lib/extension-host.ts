@@ -374,27 +374,39 @@ export function planExtensionInstall(
       "A service named with --skip-service is required by the selection.",
     );
   const optionalServicesToStart = optional.map((s) => s.service).filter((id) => enabledIds.has(id));
+  if (!optionalServicesToStart.length && !optional.some((s) => s.default === "on"))
+    return { addedRoots, preview: { ...preview, optionalServicesToStart } };
+  const manifests = new Map([...inspected].map(([id, entry]) => [id, entry.manifest]));
+  const problems = [
+    ...preview.problems,
+    ...services.extensionServiceSettingProblems(
+      resolved.manifest,
+      manifests,
+      optionalServicesToStart,
+    ),
+  ];
   const settings = services.describeExtensionSettings(
     resolved.manifest,
-    new Map([...inspected].map(([id, entry]) => [id, entry.manifest])),
+    manifests,
     new Set(preview.settings.filter((s) => s.hasValue).map((s) => s.key)),
     enabledIds,
   );
   const confirmation =
-    preview.confirmation &&
-    services.sha256Hex(
-      Buffer.from(
-        services.fingerprintJson({
-          confirmation: preview.confirmation,
-          addedRoots,
-          optionalServicesToStart,
-        }),
-      ),
-    );
+    problems.length || !preview.confirmation
+      ? null
+      : services.sha256Hex(
+          Buffer.from(
+            services.fingerprintJson({
+              confirmation: preview.confirmation,
+              addedRoots,
+              optionalServicesToStart,
+            }),
+          ),
+        );
   return {
     addedRoots,
     enabledIds,
-    preview: { ...preview, settings, optionalServicesToStart, confirmation },
+    preview: { ...preview, settings, problems, optionalServicesToStart, confirmation },
   };
 }
 

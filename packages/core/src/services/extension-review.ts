@@ -8,6 +8,7 @@ import { planDatabaseRoles } from "@openmapx/extension-contracts/service";
 import type { AdminExtensionInstallPreview as Preview } from "../api/contracts/extension-admin/preview";
 import type { HostExtensionInspections } from "../api/contracts/extension-host";
 import { communityServiceManifestProblems } from "./community-manifest";
+import { schemaProperties } from "./config-resolver";
 import { describeGrants } from "./sandbox-policy";
 import { computeServiceSecurityRating } from "./security-rating";
 import type { ServiceManifest } from "./types";
@@ -54,6 +55,47 @@ export function componentTarget(
     id: target.component.slice(separator + 1),
     key: target.key,
   };
+}
+
+/**
+ * A non-secret, non-generated entry with `default: ""` is optional: left unset
+ * it stores no row and is not projected onto its targets, so each target's own
+ * default applies.
+ */
+export function isOptionalConfigEntry(entry: ExtensionConfigEntry): boolean {
+  return entry.secret !== true && entry.generated !== true && entry.default === "";
+}
+
+/** Services that start during installation must already have a source for each required setting. */
+export function extensionServiceSettingProblems(
+  manifest: ExtensionManifest,
+  services: ReadonlyMap<string, ServiceManifest>,
+  serviceIds: readonly string[],
+): string[] {
+  const covered = new Map<string, Set<string>>();
+  for (const entry of manifest.config ?? []) {
+    if (isOptionalConfigEntry(entry)) continue;
+    for (const target of entry.targets) {
+      const component = componentTarget(target);
+      if (component?.kind !== "service") continue;
+      const keys = covered.get(component.id) ?? new Set<string>();
+      keys.add(component.key);
+      covered.set(component.id, keys);
+    }
+  }
+  const problems: string[] = [];
+  for (const id of serviceIds) {
+    const schema = services.get(id)?.configSchema;
+    const defined = schemaProperties(schema);
+    for (const key of requiredKeys(schema)) {
+      const hasSchemaDefault = defined[key]?.default !== undefined && defined[key]?.default !== "";
+      if (hasSchemaDefault || (defined[key] && covered.get(id)?.has(key))) continue;
+      problems.push(
+        `Service "${id}" requires "${key}", which no config entry of the extension sets`,
+      );
+    }
+  }
+  return problems;
 }
 
 /** The host can also supply the optional services selected for this install. */
