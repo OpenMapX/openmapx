@@ -142,8 +142,7 @@ integration("startup migration runner", () => {
       await migrate(previous);
       await control`INSERT INTO system_setting (key, value) VALUES
         ('extensions.remoteDisable', 'true'), ('extensions.revocationCheck', 'false')`;
-      await control`INSERT INTO installed_extension (id, name, installed_version, enabled)
-        VALUES ('demo', 'Demo', '1.0.0', false)`;
+      await control`INSERT INTO installed_extension (last_operation_id, manifest, id, name, installed_version, enabled) VALUES ('tx', '{}', 'demo', 'Demo', '1.0.0', false)`;
       await control`INSERT INTO extension_advisory_ack (extension_id, advisory_key)
         VALUES ('demo', ${"d".repeat(64)})`;
       await control`INSERT INTO admin_audit_log (action, target_type, target_id)

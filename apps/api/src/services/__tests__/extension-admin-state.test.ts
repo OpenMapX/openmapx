@@ -9,7 +9,6 @@ const state = vi.hoisted(() => ({
   records: new Map<
     string,
     {
-      installationKind: "catalog" | "standalone";
       enabled: boolean;
       installedVersion: string;
     }
@@ -71,8 +70,8 @@ import { advisoryKey, readRevocations } from "../extension-revocations";
 beforeEach(() => {
   vi.clearAllMocks();
   state.records = new Map([
-    ["maps", { installationKind: "catalog", enabled: false, installedVersion: "1.2.0" }],
-    ["wx", { installationKind: "catalog", enabled: true, installedVersion: "2.0.0" }],
+    ["maps", { enabled: false, installedVersion: "1.2.0" }],
+    ["wx", { enabled: true, installedVersion: "2.0.0" }],
   ]);
   state.requirements.clear();
   state.active.clear();
@@ -171,7 +170,6 @@ describe("installedExtensionStates", () => {
       ["wx", advisory],
     ];
     state.records.set("gps", {
-      installationKind: "catalog",
       enabled: false,
       installedVersion: "1.0.0",
     });

@@ -20,8 +20,6 @@ import {
   dataSubjectRequestEvent,
   dataSubjectRequestNotification,
   dataSubjectRequestTask,
-  installedExtension,
-  installedIntegration,
   integrationApplicationReceipt,
   integrationSecret,
   labeledPlace,
@@ -915,48 +913,6 @@ export async function* streamOpenMapxRegistrationRecords(
           .where(and(eq(adminJob.createdByUserId, context.userId), lte(adminJob.createdAt, cutoff)))
           .orderBy(asc(adminJob.id)),
         { policyCodes: ["job-payload-review"] },
-      );
-      return;
-    case "installed-component-attribution":
-      yield* emit(
-        database
-          .select({
-            id: installedExtension.id,
-            name: installedExtension.name,
-            sourceTrust: installedExtension.sourceTrust,
-            installedVersion: installedExtension.installedVersion,
-            installedAt: installedExtension.installedAt,
-            updatedAt: installedExtension.updatedAt,
-          })
-          .from(installedExtension)
-          .where(
-            and(
-              eq(installedExtension.installedByUserId, context.userId),
-              lte(installedExtension.installedAt, cutoff),
-            ),
-          )
-          .orderBy(asc(installedExtension.id)),
-        { policyCodes: ["attribution-safe-metadata"] },
-      );
-      yield* emit(
-        database
-          .select({
-            id: installedIntegration.id,
-            repository: installedIntegration.repository,
-            installedVersion: installedIntegration.installedVersion,
-            sourceType: installedIntegration.sourceType,
-            installedAt: installedIntegration.installedAt,
-            updatedAt: installedIntegration.updatedAt,
-          })
-          .from(installedIntegration)
-          .where(
-            and(
-              eq(installedIntegration.installedByUserId, context.userId),
-              lte(installedIntegration.installedAt, cutoff),
-            ),
-          )
-          .orderBy(asc(installedIntegration.id)),
-        { policyCodes: ["attribution-safe-metadata"] },
       );
       return;
     case "secret-update-attribution":

@@ -41,9 +41,7 @@ vi.mock("../extension-state", () => ({
   installedExtensionManifests: async () => manifests,
   installedExtensionRecord: async (id: string) => {
     const record = records.get(id);
-    return record
-      ? { id, name: id, installationKind: "catalog", enabled: false, ...structuredClone(record) }
-      : null;
+    return record ? { id, name: id, enabled: false, ...structuredClone(record) } : null;
   },
   changingExtensionIds,
   serializeExtensionChecks: <T>(run: () => Promise<T>) => run(),

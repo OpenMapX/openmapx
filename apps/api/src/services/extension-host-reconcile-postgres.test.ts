@@ -659,6 +659,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
             .select()
             .from(installedExtension)
             .where(eq(installedExtension.id, x.id));
+          if (!current) throw Error("Missing installed extension");
           await db
             .update(installedExtension)
             .set({ lastOperationId: `txn1_${"d".repeat(24)}` })
@@ -666,7 +667,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           await expect(x.reconcile(disabled)).rejects.toThrow(/decision/);
           await db
             .update(installedExtension)
-            .set({ lastOperationId: current?.lastOperationId ?? null })
+            .set({ lastOperationId: current.lastOperationId })
             .where(eq(installedExtension.id, x.id));
           await reload(await x.reconcile(disabled));
           expect(await x.loads()).toBe(false);

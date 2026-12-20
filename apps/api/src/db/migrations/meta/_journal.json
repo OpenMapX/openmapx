@@ -218,6 +218,13 @@
       "when": 1797794673191,
       "tag": "0030_retire_legacy_privacy_and_audit_data",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797794816520,
+      "tag": "0031_require_host_extension_inventory",
+      "breakpoints": true
     }
   ]
 }

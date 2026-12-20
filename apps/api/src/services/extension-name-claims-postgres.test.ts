@@ -27,6 +27,8 @@ dbDescribe("extension name claims on migrated PostgreSQL", () => {
       id,
       name: id,
       installedVersion: "1.0.0",
+      manifest: {},
+      lastOperationId: "tx",
       sourceTrust: "community",
     });
   };
@@ -37,7 +39,13 @@ dbDescribe("extension name claims on migrated PostgreSQL", () => {
   ) => {
     await fixture.db
       .insert(schema.installedExtension)
-      .values({ id: extensionId, name: extensionId, installedVersion: "1.0.0" })
+      .values({
+        id: extensionId,
+        name: extensionId,
+        installedVersion: "1.0.0",
+        manifest: {},
+        lastOperationId: "tx",
+      })
       .onConflictDoNothing();
     await fixture.db.insert(schema.installedExtensionComponent).values({
       extensionId,

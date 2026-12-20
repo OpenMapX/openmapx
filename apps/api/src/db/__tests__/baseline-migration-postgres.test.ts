@@ -76,9 +76,9 @@ integration("the API migration baseline", () => {
     try {
       await migrateToHead(sql);
       await sql`
-        INSERT INTO installed_extension (id, name, installed_version) VALUES
-          ('ext-a', 'Extension A', '1.0.0'),
-          ('ext-b', 'Extension B', '1.0.0')
+        INSERT INTO installed_extension (last_operation_id, manifest, id, name, installed_version) VALUES
+          ('tx-a', '{}', 'ext-a', 'Extension A', '1.0.0'),
+          ('tx-b', '{}', 'ext-b', 'Extension B', '1.0.0')
       `;
       await sql`
         INSERT INTO installed_extension_component (extension_id, kind, component_id) VALUES

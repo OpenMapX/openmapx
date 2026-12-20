@@ -41,7 +41,7 @@ export async function extensionEnabled(
   return row ? row.enabled : null;
 }
 
-/** The ids of every installed extension, standalone integrations included. */
+/** The ids of every installed extension. */
 export async function installedExtensionIds(): Promise<string[]> {
   const rows = await db
     .select({ id: installedExtension.id })
@@ -57,7 +57,6 @@ export async function installedExtensionManifests(): Promise<
   return db
     .select({ id: installedExtension.id, manifest: installedExtension.manifest })
     .from(installedExtension)
-    .where(eq(installedExtension.installationKind, "catalog"))
     .orderBy(installedExtension.id);
 }
 
@@ -65,7 +64,6 @@ export async function installedExtensionManifests(): Promise<
 export async function installedExtensionRecord(id: string): Promise<{
   id: string;
   name: string;
-  installationKind: "catalog" | "standalone";
   installedVersion: string;
   enabled: boolean;
   /** The stored `extension.json` of the installed version. */
@@ -76,7 +74,6 @@ export async function installedExtensionRecord(id: string): Promise<{
     .select({
       id: installedExtension.id,
       name: installedExtension.name,
-      installationKind: installedExtension.installationKind,
       installedVersion: installedExtension.installedVersion,
       enabled: installedExtension.enabled,
       manifest: installedExtension.manifest,

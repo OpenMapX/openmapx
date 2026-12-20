@@ -21,8 +21,6 @@ export const DIRECT_USER_FK_CLASSIFICATIONS: Record<string, string> = {
   "auth_policy_application.actor_user_id": "administrative-receipts",
   "auth_policy_state.activated_by_user_id": "admin-audit-attribution",
   "admin_job.created_by_user_id": "admin-jobs-attribution",
-  "installed_extension.installed_by_user_id": "installed-component-attribution",
-  "installed_integration.installed_by_user_id": "installed-component-attribution",
   "integration_application_receipt.actor_user_id": "administrative-receipts",
   "integration_secret.updated_by_user_id": "secret-update-attribution",
   "labeled_place.user_id": "labeled-places",

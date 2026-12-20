@@ -31,7 +31,7 @@ const ports = vi.hoisted(() => ({
   cache: new Map<string, string>(),
   tx: {
     jobs: [] as { type: string; payload: unknown }[],
-    installed: [] as { installationKind: string }[],
+    installed: [] as { id: string }[],
   },
 }));
 
@@ -207,9 +207,9 @@ const preview = (target: Selector) =>
 const resolve = (target: Selector) => admitHostExtension({ action: "resolve", target });
 const resolveUpdate = (id = manifest.id) => resolve({ id });
 function installed() {
-  ports.installedRecord.mockResolvedValue({ id: manifest.id, installationKind: "catalog" });
+  ports.installedRecord.mockResolvedValue({ id: manifest.id });
   ports.installedManifest.mockResolvedValue(manifest);
-  ports.tx.installed = [{ installationKind: "catalog" }];
+  ports.tx.installed = [{ id: manifest.id }];
 }
 
 const fakeTx = {
@@ -471,7 +471,7 @@ describe("safe acquisition and validation", () => {
 
   it("refuses known missing and platform failures without dependency text", async () => {
     expect(await resolve({ id: "missing" })).toEqual({ outcome: "refused", reason: "not-offered" });
-    ports.installedRecord.mockResolvedValue({ id: "missing", installationKind: "catalog" });
+    ports.installedRecord.mockResolvedValue({ id: "missing" });
     ports.installedManifest.mockResolvedValue({ ...manifest, id: "missing" });
     expect(await resolveUpdate("missing")).toEqual({ outcome: "refused", reason: "not-offered" });
     catalog({ minPlatform: "9999.0" });

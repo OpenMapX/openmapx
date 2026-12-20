@@ -161,11 +161,6 @@ const CLOSED_VALUE_SETS: Record<string, { table: string; column: string; values:
     column: "kind",
     values: ["integration", "service"],
   },
-  installed_integration_source_type_check: {
-    table: "installed_integration",
-    column: "source_type",
-    values: ["registry", "artifact", "source", "uploaded-artifact"],
-  },
   integration_task_run_status_check: {
     table: "integration_task_run",
     column: "status",
@@ -782,7 +777,6 @@ integration("schema hygiene", () => {
       WHERE n.nspname = 'public'`;
     const unused = new Set([
       "installed_extension.source_trust",
-      "installed_integration.source_type",
       "capability_binding.service_id",
       "app_log.level",
       "installed_extension_component.component_id",
@@ -1014,7 +1008,7 @@ integration("schema hygiene", () => {
     const refused = (statement: Promise<unknown>, constraint: string) =>
       expect(statement).rejects.toMatchObject({ constraint_name: constraint });
     const demo = () =>
-      fixture.sql`INSERT INTO installed_extension (id, name, installed_version) VALUES ('demo', 'Demo', '1.0.0')
+      fixture.sql`INSERT INTO installed_extension (last_operation_id, manifest, id, name, installed_version) VALUES ('tx', '{}', 'demo', 'Demo', '1.0.0')
         ON CONFLICT DO NOTHING`;
 
     it("installed extensions carry their state, approvals and pins", async () => {

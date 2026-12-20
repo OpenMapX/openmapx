@@ -11,8 +11,7 @@ lifecycle column and `<prefix>_ciphertext`, `_iv`, `_tag`, `_key_version` for
 an encrypted value. In OpenMapX's user-data, privacy and audit tables,
 `actor_id` is now `actor_user_id`, `account_action_receipt.target_id` is
 `target_user_id`, `auth_policy_state.activated_by` is `activated_by_user_id`,
-`admin_job.created_by` is `created_by_user_id`, `installed_by` is
-`installed_by_user_id` on installed extensions and integrations, `updated_by`
+`admin_job.created_by` is `created_by_user_id`, `updated_by`
 is `updated_by_user_id` on system settings and on system, integration and
 service secrets, and `state` is `status` on privacy cases, privacy case notifications and
 administrator reauthentications. An assisted case's subject locator is stored

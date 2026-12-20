@@ -17,7 +17,7 @@ describeDatabase("a start of createApp() after the third unclean exit", () => {
 
   beforeAll(async () => {
     fixture = await createMigratedPostgresFixture();
-    await fixture.sql`INSERT INTO installed_extension (id,name,installed_version) VALUES ('missing-parent','Missing','1.0.0')`;
+    await fixture.sql`INSERT INTO installed_extension (last_operation_id, manifest, id,name,installed_version) VALUES ('tx', '{}', 'missing-parent','Missing','1.0.0')`;
     // Left raised and acknowledged by a start whose resolution of it failed.
     await fixture.sql`insert into attention_item (key, severity, source, title, acknowledged_at)
       values ('safe-mode', 'warning', 'safe-mode', 'Safe mode is on', now())`;

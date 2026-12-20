@@ -465,29 +465,6 @@ const registrationDefinitions: SubjectDataRegistration[] = [
     rightsOfOthers: { mode: "operator_review", code: "rights-of-others" },
   },
   {
-    id: "installed-component-attribution",
-    version: 1,
-    category: "administrative-accountability",
-    source: "openmapx-db",
-    strategy: "collector",
-    collectorId: "openmapx-administration",
-    locators: [
-      { type: "creator_id", field: "installed_extension.installed_by_user_id" },
-      { type: "creator_id", field: "installed_integration.installed_by_user_id" },
-    ],
-    purposes: ["service-provisioning", "legal-accountability"],
-    legalBases: ["contract", "legal-obligation"],
-    origin: { kind: "controller", descriptionCode: "administrative-record" },
-    // The attribution lives on the installed component's row: removing the
-    // component deletes it, and deleting the account clears it.
-    retention: { kind: "account-lifetime", daysAfterClosure: 30, reasonCode: "erasure-replay" },
-    recipients: [{ id: "openmapx-controller", roleCode: "controller", country: "DE" }],
-    article15: "include",
-    portability: { decision: "exclude", reasonCode: "administrative-record" },
-    secretPolicy: { mode: "metadata", code: "attribution-safe-metadata" },
-    rightsOfOthers: { mode: "none" },
-  },
-  {
     id: "secret-update-attribution",
     version: 1,
     category: "administrative-accountability",

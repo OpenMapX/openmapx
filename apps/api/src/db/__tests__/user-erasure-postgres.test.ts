@@ -93,8 +93,6 @@ describe.skipIf(skipDatabase)("user erasure constraints with PostgreSQL", () => 
       "data_subject_request.user_id:n",
       "data_subject_request_event.actor_user_id:n",
       "data_subject_request_notification.recipient_user_id:n",
-      "installed_extension.installed_by_user_id:n",
-      "installed_integration.installed_by_user_id:n",
       "integration_application_receipt.actor_user_id:n",
       "integration_secret.updated_by_user_id:n",
       "data_manager.job.triggered_by_user_id:n",

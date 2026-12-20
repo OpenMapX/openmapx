@@ -64,7 +64,7 @@ export async function projectionMatches(
   const id = next.manifest.id;
   const [row] = await tx.select().from(installedExtension).where(eq(installedExtension.id, id));
   if (
-    row?.installationKind !== "catalog" ||
+    !row ||
     row.lastOperationId !== next.transactionId ||
     row.enabled !== (next.state === "enabled") ||
     row.name !== next.manifest.name ||
@@ -108,7 +108,6 @@ export async function projectionMatches(
       integrations.some(
         (r) =>
           r.id === i.id &&
-          r.sourceType === "registry" &&
           r.lastTransactionId === i.transactionId &&
           r.installedVersion === next.manifest.version &&
           r.repository === i.repository,
