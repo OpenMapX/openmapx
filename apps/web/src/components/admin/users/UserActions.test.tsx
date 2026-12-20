@@ -356,3 +356,98 @@ it("requires Stay or Discard before issuing impersonation with a dirty administr
   fireEvent.click(await screen.findByRole("button", { name: "Discard and continue" }));
   await waitFor(() => expect(mocks.impersonate).toHaveBeenCalledTimes(1));
 });
+
+it("completes impersonation redirect even when the originating row disappears mid-flight", async () => {
+  let resolveImpersonate!: (result: { data: { user: { id: string } }; error: null }) => void;
+  mocks.impersonate.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolveImpersonate = resolve;
+      }),
+  );
+  mocks.list.mockImplementation(async (params?: { query?: { searchValue?: string } }) => ({
+    data: {
+      users: params?.query?.searchValue ? [] : [subject],
+      total: params?.query?.searchValue ? 0 : 1,
+    },
+    error: null,
+  }));
+
+  mount(<UserList />);
+  await screen.findByText(subject.email);
+  fireEvent.click(screen.getByLabelText("User actions"));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Impersonate" }));
+  await waitFor(() => expect(mocks.impersonate).toHaveBeenCalledTimes(1));
+
+  // Filter out the originating row while the impersonation request is still pending.
+  fireEvent.change(screen.getByPlaceholderText(/Search users by email/i), {
+    target: { value: "no-match" },
+  });
+  await screen.findByText("No users found");
+
+  await act(async () => {
+    resolveImpersonate({ data: { user: { id: subject.id } }, error: null });
+    await Promise.resolve();
+  });
+
+  await waitFor(() => expect(mocks.push).toHaveBeenCalledWith("/"));
+  expect(mocks.refresh).toHaveBeenCalledTimes(1);
+});
+
+it("clears impersonation pending state and surfaces error when the originating row disappears before failure", async () => {
+  let resolveImpersonate!: (result: {
+    data: null;
+    error: { code: string; message: string };
+  }) => void;
+  mocks.impersonate.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolveImpersonate = resolve;
+      }),
+  );
+  const secondUser = {
+    ...subject,
+    id: "subject-b",
+    name: "Second account",
+    email: "second@example.test",
+  };
+  mocks.list.mockImplementation(async (params?: { query?: { searchValue?: string } }) => ({
+    data: {
+      users: params?.query?.searchValue ? [secondUser] : [subject, secondUser],
+      total: params?.query?.searchValue ? 1 : 2,
+    },
+    error: null,
+  }));
+
+  mount(<UserList />);
+  await screen.findByText(subject.email);
+  const [firstActionsButton] = screen.getAllByLabelText("User actions");
+  expect(firstActionsButton).toBeDefined();
+  if (firstActionsButton) fireEvent.click(firstActionsButton);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Impersonate" }));
+  await waitFor(() => expect(mocks.impersonate).toHaveBeenCalledTimes(1));
+
+  // Filter so only secondUser remains visible while subject-a's impersonation is pending.
+  fireEvent.change(screen.getByPlaceholderText(/Search users by email/i), {
+    target: { value: "second" },
+  });
+  await waitFor(() => expect(screen.queryByText(subject.email)).not.toBeInTheDocument());
+
+  await act(async () => {
+    resolveImpersonate({
+      data: null,
+      error: { code: "FORBIDDEN", message: "synthetic private error" },
+    });
+    await Promise.resolve();
+  });
+
+  await waitFor(() => expect(mocks.toast).toHaveBeenCalledTimes(1));
+  expect(mocks.toast.mock.calls[0]?.[1]).toBe("error");
+
+  // Impersonating state must be reset so another user's menu item is enabled again.
+  fireEvent.click(screen.getByLabelText("User actions"));
+  expect(screen.getByRole("menuitem", { name: "Impersonate" })).not.toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+});

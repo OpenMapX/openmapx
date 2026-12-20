@@ -1,7 +1,7 @@
 "use client";
 
 import type * as maplibregl from "maplibre-gl";
-import { type DependencyList, type EffectCallback, useEffect, useRef } from "react";
+import { type DependencyList, type EffectCallback, useEffect, useEffectEvent, useRef } from "react";
 import type { PublicMapContextValue } from "@/integration-api/map/MapContext";
 
 export type MapStyleTarget = Pick<PublicMapContextValue, "mapRef" | "mapReady" | "styleVersion">;
@@ -34,9 +34,10 @@ function depsEqual(a: DependencyList, b: DependencyList): boolean {
  * `styleVersion` changes (which announces both style reloads and a replaced
  * `mapRef.current` instance while `mapRef` keeps its identity).
  *
- * The latest `effect` callback is read through a ref, so inline closures do
- * not cause spurious teardowns. Pass `options.deps` for external values that
- * should tear down and re-run the effect, and `options.enabled` to gate it.
+ * The latest committed `effect` callback is read via `useEffectEvent`, so
+ * inline closures do not cause spurious teardowns. Pass `options.deps` for
+ * external values that should tear down and re-run the effect, and
+ * `options.enabled` to gate it.
  *
  * Effects that install sources, layers, or images should compose with
  * `subscribeStyleLoaded(map, sync)` and return its dispose function.
@@ -55,27 +56,38 @@ export function useMapStyleEffect(
   const enabled = options?.enabled ?? true;
   const deps = options?.deps ?? EMPTY_DEPS;
 
-  const effectRef = useRef(effect);
-  effectRef.current = effect;
-
-  const latestDepsRef = useRef(deps);
-  latestDepsRef.current = deps;
-
-  const committedDepsRef = useRef<{ deps: DependencyList | null; version: number }>({
-    deps: null,
-    version: 0,
-  });
-
-  const depsVersion =
-    committedDepsRef.current.deps !== null && depsEqual(committedDepsRef.current.deps, deps)
-      ? committedDepsRef.current.version
-      : committedDepsRef.current.version + 1;
+  const runEffect = useEffectEvent(effect);
+  const activeRef = useRef<{
+    deps: DependencyList;
+    enabled: boolean;
+    map: maplibregl.Map | null;
+    styleVersion: number;
+    cleanup: ReturnType<EffectCallback>;
+  } | null>(null);
 
   useEffect(() => {
-    committedDepsRef.current = { deps: [...latestDepsRef.current], version: depsVersion };
-    if (!enabled || !mapReady) return;
-    const map = mapRef.current;
-    if (!map) return;
-    return effectRef.current(map, styleVersion);
-  }, [depsVersion, enabled, mapReady, mapRef, styleVersion]);
+    const map = enabled && mapReady ? mapRef.current : null;
+    const prev = activeRef.current;
+    if (
+      prev !== null &&
+      prev.enabled === enabled &&
+      prev.map === map &&
+      prev.styleVersion === styleVersion &&
+      depsEqual(prev.deps, deps)
+    ) {
+      return;
+    }
+    activeRef.current = null;
+    prev?.cleanup?.();
+    const cleanup = map ? runEffect(map, styleVersion) : undefined;
+    activeRef.current = { deps: [...deps], enabled, map, styleVersion, cleanup };
+  });
+
+  useEffect(
+    () => () => {
+      activeRef.current?.cleanup?.();
+      activeRef.current = null;
+    },
+    [],
+  );
 }

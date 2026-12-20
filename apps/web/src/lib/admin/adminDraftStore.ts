@@ -6,6 +6,17 @@ export interface AdminDraftOwner {
   role: string;
 }
 type Values = Record<string, unknown>;
+export interface AdminDraftEntrySnapshot {
+  generation: number;
+  values: Values;
+  dirtyKeys: string[];
+  conflicts: string[];
+}
+export interface AdminDraftAuthoritySnapshot {
+  owner: AdminDraftOwner | null;
+  generation: number;
+  scopeKey: string | null;
+}
 type Entry = { baseline: Values; edits: Map<string, { value: unknown; baseline: unknown }> };
 type SessionRead = {
   data?: { user?: { id?: string; role?: string | null }; session?: { id?: string } } | null;
@@ -29,6 +40,8 @@ export class AdminDraftStore {
   private owner: AdminDraftOwner | null = null;
   private origin: string | undefined;
   private session: SessionRead["data"] | undefined;
+  private entrySnapshots = new Map<string, AdminDraftEntrySnapshot>();
+  private cachedAuthority: AdminDraftAuthoritySnapshot | null = null;
   generation = 0;
   subscribe = (fn: () => void) => {
     this.listeners.add(fn);
@@ -38,8 +51,26 @@ export class AdminDraftStore {
   };
   snapshot = () => this.version;
   authoritySnapshot = () => JSON.stringify([this.generation, this.scopeKey]);
+  readAuthority = (): AdminDraftAuthoritySnapshot => {
+    const scopeKey = this.scopeKey;
+    if (
+      this.cachedAuthority &&
+      this.cachedAuthority.owner === this.owner &&
+      this.cachedAuthority.generation === this.generation &&
+      this.cachedAuthority.scopeKey === scopeKey
+    ) {
+      return this.cachedAuthority;
+    }
+    this.cachedAuthority = {
+      owner: this.owner,
+      generation: this.generation,
+      scopeKey,
+    };
+    return this.cachedAuthority;
+  };
   private emit() {
     this.version++;
+    this.entrySnapshots.clear();
     this.listeners.forEach((fn) => {
       fn();
     });
@@ -90,17 +121,18 @@ export class AdminDraftStore {
       return;
     this.setOrigin(owner.apiUrl);
     if (JSON.stringify(this.owner) !== JSON.stringify(owner)) {
-      this.clear();
       this.owner = owner;
+      this.clear();
     }
   }
   observeSession(read: SessionRead) {
     if (read.isPending || read.error || read.data === undefined) return;
     const next = read.data;
     if (next === null) {
-      if (this.session !== null || this.owner) this.clear();
+      const hadState = this.session !== null || this.owner !== null;
       this.owner = null;
       this.session = null;
+      if (hadState) this.clear();
       return;
     }
     if (!next.user?.id || !next.session?.id) return;
@@ -110,8 +142,8 @@ export class AdminDraftStore {
         (this.owner.actorId !== next.user.id ||
           (next.user.role && this.owner.role !== next.user.role)));
     if (replaced) {
-      this.clear();
       this.owner = null;
+      this.clear();
     }
     this.session = next;
   }
@@ -127,6 +159,16 @@ export class AdminDraftStore {
       if (!equal(edit.baseline, entry?.baseline[key])) conflicts.push(key);
     }
     return { values, dirtyKeys: [...(entry?.edits.keys() ?? [])], conflicts };
+  }
+  readSnapshot(id: string): AdminDraftEntrySnapshot {
+    const cached = this.entrySnapshots.get(id);
+    if (cached && cached.generation === this.generation) return cached;
+    const next: AdminDraftEntrySnapshot = {
+      generation: this.generation,
+      ...this.read(id),
+    };
+    this.entrySnapshots.set(id, next);
+    return next;
   }
   reconcile(
     id: string,

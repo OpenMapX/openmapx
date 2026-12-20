@@ -11,82 +11,42 @@ import IconButton from "@mui/material/IconButton";
 import InputAdornment from "@mui/material/InputAdornment";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
-import { authClient } from "@openmapx/core";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Suspense, useCallback, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
-import { useManagedTimeout } from "@/hooks/useTimers";
+import { useResetPasswordFlow } from "./useResetPasswordFlow";
 
-function ResetPasswordDialogInner() {
+function ResetPasswordFlowDialog({
+  token,
+  errorParam,
+  onClose,
+}: {
+  token: string | null;
+  errorParam: string | null;
+  onClose: () => void;
+}) {
   const t = useTranslations("auth");
-  const router = useRouter();
-  const searchParams = useSearchParams();
-
-  // Better Auth redirects with ?token=... or ?error=...
-  // We only treat "token" as a reset token when it looks like one (not a session/other token).
-  // Better Auth's reset callback always sets callbackURL — so the presence of "token" on the
-  // home page after a redirect means it's a password-reset token.
-  const token = searchParams.get("token");
-  const errorParam = searchParams.get("error");
-
-  // Only open for password-reset related params
-  const isResetFlow = !!(token || errorParam === "INVALID_TOKEN");
-  const flowKey = isResetFlow ? `${token ?? ""}\0${errorParam ?? ""}` : null;
-
-  const [dismissedFlowKey, setDismissedFlowKey] = useState<string | null>(null);
-  const [newPassword, setNewPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const [success, setSuccess] = useState(false);
-  const closeTimer = useManagedTimeout();
-
-  const open = flowKey !== null && dismissedFlowKey !== flowKey;
-  const displayedError = submitError ?? errorParam;
-
-  const handleClose = useCallback(() => {
-    closeTimer.cancel();
-    setDismissedFlowKey(flowKey);
-    setNewPassword("");
-    setShowPassword(false);
-    setSubmitError(null);
-    setSuccess(false);
-    const params = new URLSearchParams(searchParams.toString());
-    params.delete("token");
-    params.delete("error");
-    const remaining = params.toString();
-    router.replace(remaining ? `/?${remaining}` : "/", { scroll: false });
-  }, [closeTimer, flowKey, router, searchParams]);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!token) return;
-    setLoading(true);
-    setSubmitError(null);
-    try {
-      const { error: resetError } = await authClient.resetPassword({
-        newPassword,
-        token,
-      });
-      if (resetError) {
-        setSubmitError(resetError.message ?? t("failedResetPassword"));
-        return;
-      }
-      setSuccess(true);
-      closeTimer.schedule(handleClose, 2000);
-    } catch {
-      setSubmitError(t("failedResetPassword"));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  if (!open) return null;
+  const {
+    newPassword,
+    setNewPassword,
+    showPassword,
+    toggleShowPassword,
+    loading,
+    displayedError,
+    success,
+    handleClose,
+    handleSubmit,
+  } = useResetPasswordFlow({
+    token,
+    errorParam,
+    failedResetMessage: t("failedResetPassword"),
+    onClose,
+  });
 
   return (
     <Dialog
-      open={open}
+      open
       onClose={handleClose}
       maxWidth="xs"
       fullWidth
@@ -129,7 +89,7 @@ function ResetPasswordDialogInner() {
                     <InputAdornment position="end">
                       <IconButton
                         aria-label={t("togglePasswordVisibility")}
-                        onClick={() => setShowPassword(!showPassword)}
+                        onClick={toggleShowPassword}
                         edge="end"
                         size="small"
                       >
@@ -153,6 +113,49 @@ function ResetPasswordDialogInner() {
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+function ResetPasswordDialogInner() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+
+  // Better Auth redirects with ?token=... or ?error=...
+  // We only treat "token" as a reset token when it looks like one (not a session/other token).
+  // Better Auth's reset callback always sets callbackURL — so the presence of "token" on the
+  // home page after a redirect means it's a password-reset token.
+  const token = searchParams.get("token");
+  const errorParam = searchParams.get("error");
+
+  // Only open for password-reset related params
+  const isResetFlow = !!(token || errorParam === "INVALID_TOKEN");
+  const flowKey = isResetFlow ? `${token ?? ""}\0${errorParam ?? ""}` : null;
+
+  const [dismissedFlowKey, setDismissedFlowKey] = useState<string | null>(null);
+  const open = flowKey !== null && dismissedFlowKey !== flowKey;
+
+  const handleClose = useCallback(
+    (closingFlowKey: string) => {
+      if (closingFlowKey !== flowKey) return;
+      setDismissedFlowKey(closingFlowKey);
+      const params = new URLSearchParams(searchParams.toString());
+      params.delete("token");
+      params.delete("error");
+      const remaining = params.toString();
+      router.replace(remaining ? `/?${remaining}` : "/", { scroll: false });
+    },
+    [flowKey, router, searchParams],
+  );
+
+  if (!open || flowKey === null) return null;
+
+  return (
+    <ResetPasswordFlowDialog
+      key={flowKey}
+      token={token}
+      errorParam={errorParam}
+      onClose={() => handleClose(flowKey)}
+    />
   );
 }
 

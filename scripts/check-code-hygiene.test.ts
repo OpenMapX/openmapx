@@ -56,6 +56,18 @@ describe("code-hygiene policy gate", () => {
     ]);
   });
 
+  it("ignores divider and eslint-disable text inside string and template literals", () => {
+    const source = [
+      'const fixture = "// eslint-disable-next-line demo";',
+      'const blockFixture = "/* eslint-disable no-console */";',
+      "const divider = '// -------- not a comment --------';",
+      "const multi = `\n// ---- template line ----\n// eslint-disable-next-line demo\n`;",
+      "export const all = [fixture, blockFixture, divider, multi];",
+    ].join("\n");
+
+    expect(findCodeHygieneFindings("apps/web/src/fixture.ts", source)).toEqual([]);
+  });
+
   it("skips generated and fixture paths", () => {
     const dirty = "// ---- divider ----\n// eslint-disable-next-line foo\n";
     expect(findCodeHygieneFindings("packages/core/src/api/generated/x.ts", dirty)).toEqual([]);

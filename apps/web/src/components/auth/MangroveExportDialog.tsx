@@ -36,12 +36,11 @@ export function MangroveExportDialog({ open, onClose }: Props) {
   const fullScreen = useFullScreenOnMobile();
   const { privateJwk, reason } = useMangroveKeypairExport();
   const [revealed, setRevealed] = useState(false);
-  const [copied, markCopied, clearCopied] = useTransientFlag(2000);
+  const [copied, markCopied] = useTransientFlag(2000, { enabled: open });
 
-  // Reset reveal state each time the dialog opens so reopening never
+  // Reset reveal state each time the dialog closes so reopening never
   // accidentally surfaces the secret.
   if (!open && revealed) setRevealed(false);
-  if (!open && copied) clearCopied();
 
   // Decorated with the `alg`/`ext`/`key_ops`/`metadata` fields that
   // mangrove.reviews' importer requires — otherwise they reject the JWK

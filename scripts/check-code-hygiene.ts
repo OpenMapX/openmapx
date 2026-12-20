@@ -9,6 +9,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -24,8 +25,35 @@ export interface CodeHygieneFinding {
 const SCANNED_PREFIXES = ["apps/", "packages/", "integrations/", "services/", "scripts/"] as const;
 const SCANNED_EXTENSIONS = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts"] as const;
 
-const DIVIDER_COMMENT_PATTERN = /^\s*\/\/\s*[-=─═]{4,}/;
+const DIVIDER_COMMENT_PATTERN = /^\/\/\s*[-=─═]{4,}/;
 const ESLINT_DISABLE_PATTERN = /(?:\/\/|\/\*)\s*eslint-disable(?:-next-line|-line)?\b/;
+
+function buildLineStarts(source: string): number[] {
+  const starts = [0];
+  for (let index = 0; index < source.length; index++) {
+    if (source.charCodeAt(index) === 10) starts.push(index + 1);
+  }
+  return starts;
+}
+
+function lineForOffset(lineStarts: readonly number[], offset: number): number {
+  let low = 0;
+  let high = lineStarts.length - 1;
+  while (low < high) {
+    const mid = (low + high + 1) >> 1;
+    if ((lineStarts[mid] ?? 0) <= offset) low = mid;
+    else high = mid - 1;
+  }
+  return low + 1;
+}
+
+function isWholeLineStart(source: string, lineStart: number, tokenStart: number): boolean {
+  for (let index = lineStart; index < tokenStart; index++) {
+    const ch = source.charCodeAt(index);
+    if (ch !== 32 && ch !== 9) return false;
+  }
+  return true;
+}
 
 function normalizePath(file: string): string {
   return file.replaceAll("\\", "/");
@@ -56,25 +84,47 @@ function isInScope(file: string): boolean {
 export function findCodeHygieneFindings(file: string, source: string): CodeHygieneFinding[] {
   if (!isInScope(file)) return [];
   const findings: CodeHygieneFinding[] = [];
-  const lines = source.split(/\r?\n/);
-  for (let index = 0; index < lines.length; index++) {
-    const lineText = lines[index] ?? "";
-    if (DIVIDER_COMMENT_PATTERN.test(lineText)) {
-      findings.push({
-        file,
-        line: index + 1,
-        rule: "divider-comment",
-        snippet: lineText.trim().slice(0, 80),
-      });
+  const variant =
+    file.endsWith(".tsx") || file.endsWith(".jsx")
+      ? ts.LanguageVariant.JSX
+      : ts.LanguageVariant.Standard;
+  const scanner = ts.createScanner(ts.ScriptTarget.Latest, false, variant, source);
+  const lineStarts = buildLineStarts(source);
+
+  let token = scanner.scan();
+  while (token !== ts.SyntaxKind.EndOfFileToken) {
+    if (
+      token === ts.SyntaxKind.SingleLineCommentTrivia ||
+      token === ts.SyntaxKind.MultiLineCommentTrivia
+    ) {
+      const start = scanner.getTokenStart();
+      const text = scanner.getTokenText();
+      const line = lineForOffset(lineStarts, start);
+      const lineStart = lineStarts[line - 1] ?? 0;
+
+      if (
+        token === ts.SyntaxKind.SingleLineCommentTrivia &&
+        isWholeLineStart(source, lineStart, start) &&
+        DIVIDER_COMMENT_PATTERN.test(text)
+      ) {
+        findings.push({
+          file,
+          line,
+          rule: "divider-comment",
+          snippet: text.trim().slice(0, 80),
+        });
+      }
+
+      if (ESLINT_DISABLE_PATTERN.test(text)) {
+        findings.push({
+          file,
+          line,
+          rule: "eslint-disable",
+          snippet: text.trim().slice(0, 80),
+        });
+      }
     }
-    if (ESLINT_DISABLE_PATTERN.test(lineText)) {
-      findings.push({
-        file,
-        line: index + 1,
-        rule: "eslint-disable",
-        snippet: lineText.trim().slice(0, 80),
-      });
-    }
+    token = scanner.scan();
   }
   return findings;
 }

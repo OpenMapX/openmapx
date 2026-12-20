@@ -79,4 +79,25 @@ describe("the update status mount", () => {
       ),
     ).toEqual([]);
   });
+
+  it("scans unrelated Pods directories while skipping apps/mobile/ios/Pods", () => {
+    const root = checkout({});
+    mkdirSync(join(root, "apps", "api", "src", "Pods"), { recursive: true });
+    writeFileSync(
+      join(root, "apps", "api", "src", "Pods", "leak.ts"),
+      'import { execFileSync } from "node:child_process";\nexecFileSync("docker", ["ps"]);\n',
+    );
+    mkdirSync(join(root, "apps", "mobile", "ios", "Pods"), { recursive: true });
+    writeFileSync(
+      join(root, "apps", "mobile", "ios", "Pods", "ignored.ts"),
+      'import { execFileSync } from "node:child_process";\nexecFileSync("docker", ["ps"]);\n',
+    );
+
+    expect(findAuthorityViolations(root)).toEqual([
+      {
+        file: join("apps", "api", "src", "Pods", "leak.ts"),
+        detail: "invokes the Docker CLI directly",
+      },
+    ]);
+  });
 });

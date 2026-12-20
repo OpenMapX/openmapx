@@ -48,6 +48,7 @@ import { TableSearchField, TableToolbar } from "../shared/TableToolbar";
 import { useServerPagination } from "../shared/tableHooks";
 import { BanUserDialog } from "./BanUserDialog";
 import { CreateUserDialog } from "./CreateUserDialog";
+import { useImpersonationTrigger } from "./useImpersonationTrigger";
 
 type FilterTab = "all" | "active" | "banned" | "admins";
 type SortField = "name" | "email" | "createdAt";
@@ -109,36 +110,22 @@ function ActionsMenu({
   isSelf,
   isLastAdmin,
   onBan,
+  impersonate,
   impersonating,
-  onImpersonatingChange,
 }: {
   user: AdminUser;
   isSelf: boolean;
   isLastAdmin: boolean;
   onBan: (user: AdminUser) => void;
+  impersonate: (id: string) => void;
   impersonating: boolean;
-  onImpersonatingChange: (active: boolean) => void;
 }) {
   const t = useTranslations("adminUsers");
-  const requestExit = useAdminDraftExit();
-  const router = useRouter();
   const [anchor, setAnchor] = useState<null | HTMLElement>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const showToast = useAdminToast();
   const errorText = useAccountErrorText();
 
-  const impersonateAction = useAccountAction(user.id, {
-    impersonation: true,
-    onSuccess: () => {
-      router.push("/");
-      router.refresh();
-      onImpersonatingChange(false);
-    },
-    onError: (error) => {
-      showToast(errorText(error), "error");
-      onImpersonatingChange(false);
-    },
-  });
   const unban = useAccountAction(user.id, {
     onSuccess: () => {
       setAnchor(null);
@@ -180,12 +167,8 @@ function ActionsMenu({
         {!isSelf && (
           <MenuItem
             onClick={() => {
-              if (impersonating) return;
-              onImpersonatingChange(true);
-              void requestExit(t("impersonationChangesTheActiveAccount")).then((confirmed) => {
-                if (confirmed) impersonateAction.mutate((client) => client.impersonate(user.id));
-                else onImpersonatingChange(false);
-              });
+              setAnchor(null);
+              impersonate(user.id);
             }}
             disabled={impersonating}
           >
@@ -268,7 +251,7 @@ export function UserList() {
   const [sortField, setSortField] = useState<SortField>("createdAt");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [createOpen, setCreateOpen] = useState(false);
-  const [impersonating, setImpersonating] = useState(false);
+  const [impersonationTarget, setImpersonationTarget] = useState("");
   const [banTarget, setBanTarget] = useState<AdminUser | null>(null);
 
   const account = useAccountAdmin();
@@ -540,8 +523,8 @@ export function UserList() {
                       isSelf={isSelf}
                       isLastAdmin={isLastAdmin}
                       onBan={setBanTarget}
-                      impersonating={impersonating}
-                      onImpersonatingChange={setImpersonating}
+                      impersonate={setImpersonationTarget}
+                      impersonating={Boolean(impersonationTarget)}
                     />
                   }
                 />
@@ -550,6 +533,13 @@ export function UserList() {
           )}
         </AdminCatalogTable>
       </AdminTableSurface>
+      {impersonationTarget && (
+        <ImpersonationAction
+          key={impersonationTarget}
+          targetId={impersonationTarget}
+          onDone={() => setImpersonationTarget("")}
+        />
+      )}
       <CreateUserDialog
         key={`${account.apiUrl}:${account.actorId}`}
         open={createOpen}
@@ -564,4 +554,33 @@ export function UserList() {
       )}
     </Stack>
   );
+}
+
+function ImpersonationAction({ targetId, onDone }: { targetId: string; onDone: () => void }) {
+  const t = useTranslations("adminUsers");
+  const requestExit = useAdminDraftExit();
+  const router = useRouter();
+  const showToast = useAdminToast();
+  const errorText = useAccountErrorText();
+  const action = useAccountAction(targetId, {
+    impersonation: true,
+    onSuccess: () => {
+      router.push("/");
+      router.refresh();
+      onDone();
+    },
+    onError: (error) => {
+      showToast(errorText(error), "error");
+      onDone();
+    },
+  });
+
+  useImpersonationTrigger({
+    prompt: t("impersonationChangesTheActiveAccount"),
+    requestExit,
+    onConfirm: () => action.mutate((client) => client.impersonate(targetId)),
+    onCancel: onDone,
+  });
+
+  return null;
 }

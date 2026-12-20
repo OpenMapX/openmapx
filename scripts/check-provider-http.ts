@@ -22,7 +22,10 @@ import {
 } from "../packages/extension-cli/src/policy/module-graph.ts";
 import {
   checkProviderHttp,
+  findProviderHttpFindings,
+  PROVIDER_HTTP_ADVICE,
   type ProviderHttpExceptions,
+  type ProviderHttpFinding,
 } from "../packages/extension-cli/src/policy/provider-http.ts";
 
 export type {
@@ -173,6 +176,43 @@ function apiServerModules(): Map<string, string> {
   return modules;
 }
 
+/**
+ * Checks `apps/api/src/**` strictly for the `raw-fetch` rule (structured by
+ * `finding.rule`, before formatting messages) while enforcing exact exception
+ * counts and rejecting obsolete or unscanned entries.
+ */
+export function checkApiRawFetch(
+  modules: ReadonlyMap<string, string>,
+  exceptions: ProviderHttpExceptions["raw-fetch"],
+): string[] {
+  const failures: string[] = [];
+  const counts = new Map<string, ProviderHttpFinding[]>();
+  for (const [path, text] of modules) {
+    for (const finding of findProviderHttpFindings(text, path)) {
+      if (finding.rule !== "raw-fetch") continue;
+      counts.set(path, [...(counts.get(path) ?? []), finding]);
+    }
+  }
+  for (const [path, findings] of counts) {
+    const exception = exceptions[path];
+    if (exception?.count === findings.length) continue;
+    const where = findings.map((f) => `  ${path}:${f.line}  ${f.text}`).join("\n");
+    failures.push(
+      exception
+        ? `${path} holds ${findings.length} raw-fetch findings; its exception allows ${exception.count}. Update the exception only if every finding still matches its reason.\n${where}`
+        : `${path} ${PROVIDER_HTTP_ADVICE["raw-fetch"]}\n${where}`,
+    );
+  }
+  for (const path of Object.keys(exceptions)) {
+    if (!modules.has(path)) {
+      failures.push(`${path} is listed as a raw-fetch exception but is not scanned.`);
+    } else if (!counts.has(path)) {
+      failures.push(`${path} has no raw-fetch findings any more; remove its exception.`);
+    }
+  }
+  return failures;
+}
+
 function main(): void {
   const paths = [
     ...integrationServerModules(),
@@ -184,9 +224,7 @@ function main(): void {
   }
   const providerFailures = checkProviderHttp(modules, EXCEPTIONS);
   const apiModules = apiServerModules();
-  const apiFailures = checkProviderHttp(apiModules, API_RAW_FETCH_EXCEPTIONS).filter(
-    (failure) => failure.includes("raw-fetch") || failure.includes("exception"),
-  );
+  const apiFailures = checkApiRawFetch(apiModules, API_RAW_FETCH_EXCEPTIONS["raw-fetch"]);
   const failures = [...providerFailures, ...apiFailures];
   if (failures.length > 0) {
     console.error("Provider HTTP check failed:");

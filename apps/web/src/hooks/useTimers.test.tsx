@@ -1,4 +1,5 @@
-import { act, renderHook } from "@testing-library/react";
+import { act, cleanup, render, renderHook, screen } from "@testing-library/react";
+import { Suspense, startTransition, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   useAnimationFrame,
@@ -9,12 +10,20 @@ import {
   useTransientFlag,
 } from "./useTimers";
 
+const neverResolves = new Promise<never>(() => {});
+
+function SuspendWhen({ active }: { active: boolean }) {
+  if (active) throw neverResolves;
+  return null;
+}
+
 describe("useTimers", () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
 
   afterEach(() => {
+    cleanup();
     vi.useRealTimers();
   });
 
@@ -110,5 +119,75 @@ describe("useTimers", () => {
     });
     expect(fn).not.toHaveBeenCalled();
     expect(rafFn).not.toHaveBeenCalled();
+  });
+
+  it("does not invoke callbacks from an uncommitted suspended transition", () => {
+    const observed: string[] = [];
+    let startPendingTransition!: () => void;
+
+    function Probe() {
+      const [label, setLabel] = useState("committed");
+      startPendingTransition = () => {
+        startTransition(() => setLabel("pending"));
+      };
+      useInterval(() => observed.push(`interval:${label}`), 100);
+      useTimeout(() => observed.push(`timeout:${label}`), 150);
+      return (
+        <div>
+          <span data-testid="label">{label}</span>
+          <Suspense fallback={null}>
+            <SuspendWhen active={label === "pending"} />
+          </Suspense>
+        </div>
+      );
+    }
+
+    render(<Probe />);
+    expect(screen.getByTestId("label")).toHaveTextContent("committed");
+
+    act(() => {
+      startPendingTransition();
+    });
+    expect(screen.getByTestId("label")).toHaveTextContent("committed");
+
+    act(() => {
+      vi.advanceTimersByTime(150);
+    });
+    expect(observed).toEqual(["interval:committed", "timeout:committed"]);
+  });
+
+  it("preserves useTransientFlag reset timer across a suspended close transition", () => {
+    let triggerCopy!: () => void;
+    let suspendClose!: () => void;
+
+    function DialogProbe({ committedOpen }: { committedOpen: boolean }) {
+      const [open, setOpen] = useState(committedOpen);
+      const [copied, markCopied] = useTransientFlag(2000, { enabled: open });
+      triggerCopy = markCopied;
+      suspendClose = () => {
+        startTransition(() => setOpen(false));
+      };
+      return (
+        <div>
+          <span data-testid="copied">{String(copied)}</span>
+          <Suspense fallback={null}>
+            <SuspendWhen active={!open} />
+          </Suspense>
+        </div>
+      );
+    }
+
+    render(<DialogProbe committedOpen />);
+    act(() => triggerCopy());
+    expect(screen.getByTestId("copied")).toHaveTextContent("true");
+
+    // Suspended close render must not cancel the active reset timer.
+    act(() => suspendClose());
+    expect(screen.getByTestId("copied")).toHaveTextContent("true");
+
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    expect(screen.getByTestId("copied")).toHaveTextContent("false");
   });
 });

@@ -26,7 +26,12 @@ export function useAdminDraftExit() {
 
 const noDirtyDrafts = () => 0;
 const noopSubscribe = () => () => {};
-const emptySnapshot = () => "none";
+const EMPTY_AUTHORITY = {
+  owner: undefined as AdminDraftOwner | null | undefined,
+  generation: 0,
+  scopeKey: undefined as string | null | undefined,
+};
+const emptyAuthoritySnapshot = () => EMPTY_AUTHORITY;
 
 export function useAdminDraftCount() {
   const store = useContext(AdminDraftContext);
@@ -40,15 +45,15 @@ export function useAdminDraftCount() {
 /** Also fences accepted work when a confirmed session/role replacement retires drafts. */
 export function useAdminDraftAuthority() {
   const store = useContext(AdminDraftContext);
-  useSyncExternalStore(
+  const authority = useSyncExternalStore(
     store?.subscribe ?? noopSubscribe,
-    store?.authoritySnapshot ?? emptySnapshot,
-    store?.authoritySnapshot ?? emptySnapshot,
+    store?.readAuthority ?? emptyAuthoritySnapshot,
+    store?.readAuthority ?? emptyAuthoritySnapshot,
   );
   return {
     present: !!store,
-    owner: store?.authority,
-    generation: store?.generation ?? 0,
-    scopeKey: store?.scopeKey,
+    owner: authority.owner,
+    generation: authority.generation,
+    scopeKey: authority.scopeKey,
   };
 }
