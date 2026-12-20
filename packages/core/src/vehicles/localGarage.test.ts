@@ -3,6 +3,7 @@ import { configureStorage, type StorageAdapter } from "../platform/storage";
 import {
   clearImportedVehicles,
   hasImportedGarageFor,
+  LOCAL_PARKED_KEY,
   LOCAL_VEHICLES_KEY,
   markGarageImported,
   readLocalParked,
@@ -49,14 +50,21 @@ describe("localGarage", () => {
     expect(readLocalVehicles()).toEqual([saved]);
   });
 
-  it("drops a corrupt row instead of throwing", () => {
-    storage.map.set(LOCAL_VEHICLES_KEY, '[{"name":""},{"nope":true}]');
-    expect(readLocalVehicles()).toEqual([]);
-  });
-
-  it("returns an empty list for unparseable storage", () => {
-    storage.map.set(LOCAL_VEHICLES_KEY, "{not json");
-    expect(readLocalVehicles()).toEqual([]);
+  it.each([
+    "{not json",
+    "[]",
+    JSON.stringify({ version: 2, rows: [] }),
+    JSON.stringify({ version: 1, rows: [VEHICLE, { ...VEHICLE, id: undefined }] }),
+    JSON.stringify({ version: 1, rows: [{ ...VEHICLE, updatedAt: undefined }] }),
+  ])("preserves unreadable data (%#)", (raw) => {
+    storage.map.set(LOCAL_VEHICLES_KEY, raw);
+    expect(readLocalVehicles).toThrow();
+    expect(() => writeLocalVehicles([])).toThrow();
+    expect(storage.map.get(LOCAL_VEHICLES_KEY)).toBe(raw);
+    storage.map.set(LOCAL_PARKED_KEY, raw);
+    expect(readLocalParked).toThrow();
+    expect(() => writeLocalParked([])).toThrow();
+    expect(storage.map.get(LOCAL_PARKED_KEY)).toBe(raw);
   });
 
   it("starts empty when nothing has been stored", () => {

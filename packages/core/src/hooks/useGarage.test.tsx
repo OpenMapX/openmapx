@@ -68,6 +68,10 @@ function json(value: unknown) {
   });
 }
 
+function storedRows(rows: unknown[]) {
+  return JSON.stringify({ version: 1, rows });
+}
+
 beforeEach(() => {
   storage = memoryStorage();
   configureStorage(storage);
@@ -107,7 +111,7 @@ it("rejects trimmed local name collisions on create and edit but allows case dif
 
 describe("useVehicles", () => {
   it("reads the local store when signed out and never calls the API", async () => {
-    storage.map.set(LOCAL_VEHICLES_KEY, JSON.stringify([LOCAL_ROW]));
+    storage.map.set(LOCAL_VEHICLES_KEY, storedRows([LOCAL_ROW]));
     const get = vi.spyOn(apiClient, "get");
 
     const { result } = renderHook(() => useVehicles(), { wrapper: wrapper(client()) });
@@ -137,7 +141,7 @@ describe("useVehicles", () => {
   });
 
   it("caches the two identities separately", async () => {
-    storage.map.set(LOCAL_VEHICLES_KEY, JSON.stringify([LOCAL_ROW]));
+    storage.map.set(LOCAL_VEHICLES_KEY, storedRows([LOCAL_ROW]));
     vi.mocked(fetch).mockImplementation(async () =>
       json({
         vehicles: [
@@ -197,7 +201,7 @@ describe("useDefaultVehicle", () => {
   it("returns the default, or the only vehicle when none is flagged", async () => {
     storage.map.set(
       LOCAL_VEHICLES_KEY,
-      JSON.stringify([{ ...LOCAL_ROW, isDefault: false, name: "Only" }]),
+      storedRows([{ ...LOCAL_ROW, isDefault: false, name: "Only" }]),
     );
     const { result } = renderHook(() => useDefaultVehicle(), { wrapper: wrapper(client()) });
     await waitFor(() => expect(result.current?.name).toBe("Only"));
@@ -226,7 +230,7 @@ describe("useSaveParkedLocation", () => {
   };
 
   it.each(["local", "account", "unknown"])("settles %s parking while offline", async (identity) => {
-    storage.map.set(LOCAL_VEHICLES_KEY, JSON.stringify([LOCAL_ROW]));
+    storage.map.set(LOCAL_VEHICLES_KEY, storedRows([LOCAL_ROW]));
     if (identity === "account") session.value = { user: { id: "a" } };
     if (identity === "unknown") session.isPending = true;
     onlineManager.setOnline(false);
@@ -282,7 +286,7 @@ describe("useSaveParkedLocation", () => {
 
     await result.current.mutateAsync(DRAFT);
 
-    const stored = JSON.parse(storage.map.get("openmapx:garage:parked") ?? "[]");
+    const stored = JSON.parse(storage.map.get("openmapx:garage:parked") ?? "{}").rows;
     expect(stored).toHaveLength(1);
     expect(stored[0].lat).toBe(51.55);
   });
@@ -322,13 +326,13 @@ describe("local validation", () => {
       savedAt: LOCAL_ROW.createdAt,
       updatedAt: LOCAL_ROW.updatedAt,
     };
-    storage.map.set("openmapx:garage:parked", JSON.stringify([record]));
+    storage.map.set("openmapx:garage:parked", storedRows([record]));
     const { result } = renderHook(() => useUpdateParkedLocation(), { wrapper: wrapper(client()) });
     const tooFar = new Date(Date.now() + 40 * 86_400_000).toISOString();
     await expect(result.current.mutateAsync({ id: record.id, expiresAt: tooFar })).rejects.toThrow(
       /expiry/,
     );
-    const stored = JSON.parse(storage.map.get("openmapx:garage:parked") ?? "[]");
+    const stored = JSON.parse(storage.map.get("openmapx:garage:parked") ?? "{}").rows;
     expect(stored).toHaveLength(1);
     expect(stored[0].expiresAt).toBeNull();
   });

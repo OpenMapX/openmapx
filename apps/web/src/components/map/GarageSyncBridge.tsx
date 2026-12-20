@@ -7,6 +7,7 @@ import {
   hasImportedGarageFor,
   markGarageImported,
   readLocalVehicles,
+  takeLocalGarage,
   useSession,
 } from "@openmapx/core";
 import * as sdk from "@openmapx/core/garage-sdk";
@@ -30,15 +31,16 @@ export function GarageSyncBridge() {
 
   useEffect(() => {
     if (!userId) return;
-    if (hasImportedGarageFor(userId)) return;
-
-    const local = readLocalVehicles();
-    if (local.length === 0) {
-      try {
+    let local: ReturnType<typeof readLocalVehicles>;
+    try {
+      if (hasImportedGarageFor(userId)) return;
+      local = takeLocalGarage().vehicles;
+      if (local.length === 0) {
         markGarageImported(userId);
-      } catch {
-        // An empty garage can retry the optional marker on the next mount.
+        return;
       }
+    } catch {
+      // Neither collection may be discarded or marked imported if unreadable.
       return;
     }
 
