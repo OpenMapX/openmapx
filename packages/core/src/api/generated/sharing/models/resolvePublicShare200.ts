@@ -4,7 +4,8 @@ import type { SharingResolvePublicShare200Schema0 } from "./sharingResolvePublic
 import type { SharingResolvePublicShare200Schema15 } from "./sharingResolvePublicShare200Schema15";
 import type { SharingResolvePublicShare200Schema16 } from "./sharingResolvePublicShare200Schema16";
 import type { SharingResolvePublicShare200Schema17 } from "./sharingResolvePublicShare200Schema17";
-import type { SharingResolvePublicShare200Schema25 } from "./sharingResolvePublicShare200Schema25";
+import type { SharingResolvePublicShare200Schema24 } from "./sharingResolvePublicShare200Schema24";
+import type { SharingResolvePublicShare200Schema26 } from "./sharingResolvePublicShare200Schema26";
 import type { SharingResolvePublicShare200Schema27 } from "./sharingResolvePublicShare200Schema27";
 import type { SharingResolvePublicShare200Schema28 } from "./sharingResolvePublicShare200Schema28";
 import type { SharingResolvePublicShare200Schema29 } from "./sharingResolvePublicShare200Schema29";
@@ -16,9 +17,6 @@ import type { SharingResolvePublicShare200Schema34 } from "./sharingResolvePubli
 import type { SharingResolvePublicShare200Schema35 } from "./sharingResolvePublicShare200Schema35";
 import type { SharingResolvePublicShare200Schema36 } from "./sharingResolvePublicShare200Schema36";
 import type { SharingResolvePublicShare200Schema37 } from "./sharingResolvePublicShare200Schema37";
-import type { SharingResolvePublicShare200Schema38 } from "./sharingResolvePublicShare200Schema38";
-import type { SharingResolvePublicShare200Schema40 } from "./sharingResolvePublicShare200Schema40";
-import type { SharingResolvePublicShare200Schema41 } from "./sharingResolvePublicShare200Schema41";
 
 export type ResolvePublicShare200 =
   | {
@@ -34,36 +32,22 @@ export type ResolvePublicShare200 =
   | {
       type: "route";
       mode: "snapshot";
-      route:
-        | {
-            version: SharingResolvePublicShare200Schema15;
-            mode: SharingResolvePublicShare200Schema16;
-            waypoints: SharingResolvePublicShare200Schema17;
-            schedules?: SharingResolvePublicShare200Schema25;
-            avoidHighways?: SharingResolvePublicShare200Schema27;
-            avoidTolls?: SharingResolvePublicShare200Schema28;
-            avoidFerries?: SharingResolvePublicShare200Schema29;
-            bikeProfile?: SharingResolvePublicShare200Schema30;
-            bikeHillPreference?: SharingResolvePublicShare200Schema31;
-            bikePreferQuietRoads?: SharingResolvePublicShare200Schema32;
-            bikePreferSmoothSurfaces?: SharingResolvePublicShare200Schema33;
-            bikeSpeedKmh?: SharingResolvePublicShare200Schema34;
-            timeMode?: SharingResolvePublicShare200Schema35;
-            tripTime?: SharingResolvePublicShare200Schema36;
-            isEvMode?: SharingResolvePublicShare200Schema37;
-            transit?: SharingResolvePublicShare200Schema38;
-          }
-        | {
-            mode: SharingResolvePublicShare200Schema40;
-            waypoints: SharingResolvePublicShare200Schema41;
-            schedules?: SharingResolvePublicShare200Schema25;
-            avoidHighways?: SharingResolvePublicShare200Schema27;
-            avoidTolls?: SharingResolvePublicShare200Schema28;
-            avoidFerries?: SharingResolvePublicShare200Schema29;
-            bikeProfile?: SharingResolvePublicShare200Schema30;
-            bikeHillPreference?: SharingResolvePublicShare200Schema31;
-            bikePreferQuietRoads?: SharingResolvePublicShare200Schema32;
-            bikePreferSmoothSurfaces?: SharingResolvePublicShare200Schema33;
-            bikeSpeedKmh?: SharingResolvePublicShare200Schema34;
-          };
+      route: {
+        version: SharingResolvePublicShare200Schema15;
+        mode: SharingResolvePublicShare200Schema16;
+        waypoints: SharingResolvePublicShare200Schema17;
+        schedules?: SharingResolvePublicShare200Schema24;
+        avoidHighways?: SharingResolvePublicShare200Schema26;
+        avoidTolls?: SharingResolvePublicShare200Schema27;
+        avoidFerries?: SharingResolvePublicShare200Schema28;
+        bikeProfile?: SharingResolvePublicShare200Schema29;
+        bikeHillPreference?: SharingResolvePublicShare200Schema30;
+        bikePreferQuietRoads?: SharingResolvePublicShare200Schema31;
+        bikePreferSmoothSurfaces?: SharingResolvePublicShare200Schema32;
+        bikeSpeedKmh?: SharingResolvePublicShare200Schema33;
+        timeMode?: SharingResolvePublicShare200Schema34;
+        tripTime?: SharingResolvePublicShare200Schema35;
+        isEvMode?: SharingResolvePublicShare200Schema36;
+        transit?: SharingResolvePublicShare200Schema37;
+      };
     };

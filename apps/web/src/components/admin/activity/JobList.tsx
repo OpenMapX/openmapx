@@ -209,9 +209,8 @@ export function JobList() {
   const opener = useRef<HTMLButtonElement | null>(null);
   const selectedKey = selection && `${selection.source}:${selection.id}`;
   useJobSelectionFocus(selectedKey, detail, opener);
-  const legacySelection = selection !== null && params.get("jobSource") === null;
   const parsedSource = adminActivityJobSourceSchema.safeParse(params.get("source"));
-  const sourceFilter = !legacySelection && parsedSource.success ? parsedSource.data : undefined;
+  const sourceFilter = parsedSource.success ? parsedSource.data : undefined;
   const rawType = params.get("type") ?? "";
   const typeFilter = ADMIN_ACTIVITY_JOB_TYPE_PATTERN.test(rawType) ? rawType : "";
   const rawStatus = params.get("status");
@@ -290,7 +289,6 @@ export function JobList() {
                   job: null,
                   jobSource: null,
                   returnTo: null,
-                  ...(legacySelection ? { source: null } : {}),
                 })
               }
             >
@@ -426,7 +424,6 @@ export function JobList() {
                     job: job.id,
                     jobSource: job.source,
                     returnTo: null,
-                    ...(legacySelection ? { source: null } : {}),
                   });
                 }}
               />

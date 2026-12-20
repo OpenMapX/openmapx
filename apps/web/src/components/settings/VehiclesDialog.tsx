@@ -32,6 +32,7 @@ import {
   useVehicles,
   VEHICLE_KINDS,
   VEHICLE_POWERTRAINS,
+  VehicleNameTakenError,
 } from "@openmapx/core";
 import { garageConflictSchema } from "@openmapx/core/garage-sdk";
 import { getVehiclePreset, listVehicles } from "@openmapx/ev-charge-planner";
@@ -141,6 +142,7 @@ function draftToVehicle(draft: Draft): VehicleDraft | null {
 
 /** Only the declared name conflict gets its own message; other failures stay generic. */
 function isNameTaken(error: unknown): boolean {
+  if (error instanceof VehicleNameTakenError) return true;
   if (!isApiClientError(error) || error.status !== 409) return false;
   const conflict = garageConflictSchema.safeParse(error.payload);
   return conflict.success && conflict.data.code === "VEHICLE_NAME_TAKEN";

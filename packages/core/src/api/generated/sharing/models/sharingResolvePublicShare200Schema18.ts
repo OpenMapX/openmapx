@@ -3,11 +3,11 @@
 import type { SharingResolvePublicShare200Schema18Place } from "./sharingResolvePublicShare200Schema18Place";
 import type { SharingResolvePublicShare200Schema19 } from "./sharingResolvePublicShare200Schema19";
 import type { SharingResolvePublicShare200Schema20 } from "./sharingResolvePublicShare200Schema20";
-import type { SharingResolvePublicShare200Schema21 } from "./sharingResolvePublicShare200Schema21";
 
 export interface SharingResolvePublicShare200Schema18 {
   lat: SharingResolvePublicShare200Schema19;
   lng: SharingResolvePublicShare200Schema20;
-  label?: SharingResolvePublicShare200Schema21;
+  /** @maxLength 200 */
+  label?: string;
   place?: SharingResolvePublicShare200Schema18Place;
 }

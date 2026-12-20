@@ -1,6 +1,6 @@
 import { PREFERENCE_KEYS, takeLocalGarage } from "@openmapx/core";
 import { readNavigationSession } from "./navigation/navigationSessionStorage";
-import { createOfflinePackageStorage, type OfflinePackageRecord } from "./offlineAreas";
+import { createOfflinePackageStorage, type OfflinePackageEntry } from "./offlineAreas";
 
 /** Browser-only data that is not held by OpenMapX. Keep this allowlist small:
  * never serialize cookies, tokens, query caches, raw offline archives or
@@ -163,7 +163,9 @@ function activeNavigationSnapshot(snapshot: Awaited<ReturnType<typeof readNaviga
   return Buffer.byteLength(encoded, "utf8") <= MAX_ACTIVE_NAVIGATION_BYTES ? summary : null;
 }
 
-function devicePackage(record: OfflinePackageRecord) {
+function devicePackage(record: OfflinePackageEntry) {
+  if (record.status === "unsupported")
+    return { id: record.id, name: record.name.slice(0, 256), status: record.status };
   const coverage = record.manifest.coverage;
   return {
     id: record.id,

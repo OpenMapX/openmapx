@@ -5,7 +5,6 @@ import {
   encodeJourneyIntent,
   journeyDraft,
   journeyIntentSchema,
-  sharingRouteSchema,
   waypointPlace,
 } from "./journeyIntent";
 
@@ -40,7 +39,7 @@ it.each(["transit", "cycling", "motorcycle", "walking", "driving"] as const)(
     s.setActiveRouteIndex(2);
     const state = useDirectionsStore.getState();
     const intent = encodeJourneyIntent(journeyDraft(state));
-    const decoded = sharingRouteSchema.parse(JSON.parse(JSON.stringify(intent)));
+    const decoded = journeyIntentSchema.parse(JSON.parse(JSON.stringify(intent)));
     expect(decoded).toEqual(intent);
     expect(decoded).toMatchObject({
       version: 2,
@@ -88,7 +87,7 @@ it("rejects broken references, partial trips and unsupported versions", () => {
     { placeId: null, routingEntrance: [90, 100] },
   ]) {
     expect(
-      sharingRouteSchema.safeParse({
+      journeyIntentSchema.safeParse({
         mode: "transit",
         version: 2,
         waypoints: [
@@ -126,18 +125,18 @@ it("retains a valid entrance when an alias set is too large", () => {
   });
 });
 
-it("requires v2 for transit and place references and rejects mixed time formats", () => {
+it("requires v2 for every route and rejects mixed time formats", () => {
   const waypoints = [
     { lng: 1, lat: 2 },
     { lng: 3, lat: 4 },
   ];
   const legacy = { mode: "driving", waypoints };
-  expect(sharingRouteSchema.safeParse(legacy).success).toBe(true);
   for (const route of [
+    legacy,
     { ...legacy, mode: "transit" },
     { ...legacy, waypoints: [waypoints[0], { ...waypoints[1], place: destination }] },
     { ...legacy, version: 2, timeMode: "depart", tripTime: "2026-12-19T09:00:00Z" },
     { ...legacy, version: 2, mode: "transit", timeMode: "depart", tripTime: "2026-12-19T09:00" },
   ])
-    expect(sharingRouteSchema.safeParse(route).success).toBe(false);
+    expect(journeyIntentSchema.safeParse(route).success).toBe(false);
 });

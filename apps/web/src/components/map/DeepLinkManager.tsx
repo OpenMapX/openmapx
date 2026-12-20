@@ -693,7 +693,6 @@ function encodeDirections(params: URLSearchParams): void {
 
 function encodePanelState(params: URLSearchParams, map: maplibregl.Map | null): void {
   const sidebar = useSidebarStore.getState();
-  const place = usePlaceStore.getState().selectedPlace;
   const category = useCategorySearchStore.getState();
   const dataSource = useDataSourceStore.getState();
   const saved = useSavedPlacesStore.getState();
@@ -707,8 +706,6 @@ function encodePanelState(params: URLSearchParams, map: maplibregl.Map | null): 
   if (sidebar.activeDetailId === PANEL.PLACE_CARD) params.set(P.panel, PANEL.PLACE_CARD);
 
   if (useDirectionsStore.getState().isOpen) params.set(P.panel, PANEL.DIRECTIONS);
-
-  if (place) encodePlace(params, place);
 
   if (category.activeCategory) {
     params.set(P.panel, PANEL.CATEGORY);
@@ -870,6 +867,8 @@ function encodeCurrentUrl(map: maplibregl.Map | null): string {
   encodeOverlaySettings(params);
   encodePanelState(params, map);
   encodeToolState(params);
+  const place = usePlaceStore.getState().selectedPlace;
+  if (place) encodePlace(params, place);
   // Size the route with all other query parameters already present.
   encodeDirections(params);
 

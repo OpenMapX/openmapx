@@ -1,8 +1,11 @@
 import { INDEXED_DB_DATABASES, validateOfflineMapPackageManifest } from "@openmapx/core";
+import { archivePackageRecordSchema } from "@openmapx/core/navigation";
 import { isInstalledShell } from "../mobile/mobileShellEnvironment";
 import { NativeOfflinePackageStorage } from "./nativeArchiveStorage";
 import type {
+  BrowserPackageRecord,
   OfflineArchiveFile,
+  OfflinePackageEntry,
   OfflinePackageRecord,
   OfflinePackageStorage,
   OfflinePackageStorageEstimate,
@@ -408,7 +411,7 @@ export class MemoryOfflinePackageStorage implements OfflinePackageStorage {
   async openReady(packageId: string): Promise<OfflineArchiveFile> {
     assertPackageId(packageId);
     const bytes = this.ready.get(packageId);
-    if (!bytes) throw new Error("offline package archive is not ready");
+    if (!bytes) throw new DOMException("offline package archive is not ready", "NotFoundError");
     return new BlobArchiveFile(bytes, async () => {});
   }
 
@@ -417,32 +420,46 @@ export class MemoryOfflinePackageStorage implements OfflinePackageStorage {
   }
 }
 
+function decodeBrowserRecord(value: BrowserPackageRecord): OfflinePackageRecord | undefined {
+  const { recordVersion, byteStore, ...record } = value;
+  if (recordVersion !== 1 || (byteStore !== "indexeddb" && byteStore !== "opfs")) return;
+  const parsed = archivePackageRecordSchema.safeParse(record);
+  return parsed.success ? record : undefined;
+}
+
+function isMissing(error: unknown) {
+  return error instanceof DOMException && error.name === "NotFoundError";
+}
+
 export class IndexedDbOfflinePackageStorage implements OfflinePackageStorage {
-  private readonly useOpfs: boolean;
-  private opfsDirectoryPromise: Promise<FileSystemDirectoryHandle> | undefined;
-
-  constructor() {
-    this.useOpfs = opfsAvailable();
-  }
-
-  async list(): Promise<OfflinePackageRecord[]> {
-    if (!idbAvailable()) return [];
-    const records = await idbRequest<unknown[]>(PACKAGE_STORE, "readonly", (store) =>
+  async list(): Promise<OfflinePackageEntry[]> {
+    const records = await idbRequest<BrowserPackageRecord[]>(PACKAGE_STORE, "readonly", (store) =>
       store.getAll(),
     );
-    const validated = records.flatMap((value) => {
-      try {
-        const record = value as OfflinePackageRecord;
-        validateOfflineMapPackageManifest(record.manifest);
-        return record.id === record.manifest.packageId ? [record] : [];
-      } catch {
-        return [];
-      }
-    });
     const reconciled = await Promise.all(
-      validated.map(async (record) => {
-        if (record.status !== "ready" || (await this.readyArchiveExists(record.id))) return record;
-        const partialSize = await this.partialArchiveSize(record.id);
+      records.map(async (value): Promise<OfflinePackageEntry> => {
+        const record = decodeBrowserRecord(value);
+        if (!record)
+          return {
+            status: "unsupported",
+            id: value.id,
+            name: typeof value.name === "string" && value.name ? value.name : String(value.id),
+            updatedAt: 0,
+            bytesReceived: 0,
+          };
+        if (record.status !== "ready") return record;
+        let partialSize: number;
+        try {
+          if (await this.archiveSize(value, "ready")) return record;
+          partialSize = await this.archiveSize(value, "partial");
+        } catch {
+          // A permission change or temporary I/O failure is not evidence of eviction.
+          return {
+            ...record,
+            status: "error",
+            lastError: { code: "STORAGE_UNAVAILABLE", message: "Cannot access map storage." },
+          };
+        }
         const next: OfflinePackageRecord = {
           ...record,
           status: "error",
@@ -454,65 +471,92 @@ export class IndexedDbOfflinePackageStorage implements OfflinePackageStorage {
             message: "The downloaded map archive is missing and must be downloaded again.",
           },
         };
-        await idbRequest(PACKAGE_STORE, "readwrite", (store) => store.put(next));
+        await this.put(next);
         return next;
       }),
     );
     return reconciled.sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
+  private async stored(packageId: string) {
+    return idbRequest<BrowserPackageRecord | undefined>(PACKAGE_STORE, "readonly", (store) =>
+      store.get(packageId),
+    );
+  }
+
   async get(packageId: string): Promise<OfflinePackageRecord | undefined> {
     assertPackageId(packageId);
-    if (!idbAvailable()) return undefined;
-    const value = await idbRequest<OfflinePackageRecord | undefined>(
-      PACKAGE_STORE,
-      "readonly",
-      (store) => store.get(packageId),
-    );
-    if (!value) return undefined;
-    try {
-      validateOfflineMapPackageManifest(value.manifest);
-      return value.id === value.manifest.packageId ? value : undefined;
-    } catch {
-      return undefined;
-    }
+    const value = await this.stored(packageId);
+    if (!value) return;
+    const record = decodeBrowserRecord(value);
+    if (!record) throw new Error("Unsupported offline package record");
+    return record;
+  }
+
+  private async usesOpfs(packageId: string) {
+    const value = await this.stored(packageId);
+    if (!value || !decodeBrowserRecord(value))
+      throw new Error("Missing or unsupported offline package record");
+    return value.byteStore === "opfs";
   }
 
   async put(record: OfflinePackageRecord): Promise<void> {
     assertPackageId(record.id);
-    validateOfflineMapPackageManifest(record.manifest);
-    if (record.id !== record.manifest.packageId)
-      throw new Error("offline package record id mismatch");
-    await idbRequest(PACKAGE_STORE, "readwrite", (store) => store.put(record));
+    archivePackageRecordSchema.parse(record);
+    // Inspect and replace in one transaction so another tab cannot race an upgrade.
+    let unsupported = false;
+    await idbRequest(PACKAGE_STORE, "readwrite", (store) => {
+      const request = store.get(record.id);
+      request.addEventListener("success", () => {
+        const existing: BrowserPackageRecord | undefined = request.result;
+        if (existing && !decodeBrowserRecord(existing)) {
+          unsupported = true;
+          return;
+        }
+        store.put({
+          ...record,
+          recordVersion: 1,
+          byteStore: existing?.byteStore ?? (opfsAvailable() ? "opfs" : "indexeddb"),
+        } satisfies BrowserPackageRecord);
+      });
+      return request;
+    });
+    if (unsupported) throw new Error("Unsupported offline package record");
   }
 
   async delete(packageId: string): Promise<void> {
-    assertPackageId(packageId);
-    if (idbAvailable()) {
-      await idbRequest(PACKAGE_STORE, "readwrite", (store) => store.delete(packageId));
+    const value = await this.stored(packageId);
+    if (!value) {
+      assertPackageId(packageId);
+      return;
     }
-    if (this.useOpfs) {
+    // Only safe identifiers may become filenames, even for an unknown format.
+    const safeName = /^[a-zA-Z0-9_-]+$/.test(packageId);
+    if (
+      safeName &&
+      (value.byteStore === "opfs" || (value.byteStore !== "indexeddb" && opfsAvailable()))
+    ) {
       const directory = await this.getOpfsDirectory();
       for (const name of [`${packageId}.pmtiles`, `${packageId}.pmtiles.part`]) {
         try {
           await directory.removeEntry(name);
-        } catch {
-          // A missing archive is already in the desired state.
+        } catch (error) {
+          if (!isMissing(error)) throw error;
         }
       }
-      return;
     }
-    if (idbAvailable()) {
+    if (value.byteStore !== "opfs") {
       await Promise.all([
         deleteArchiveBlob(this.archiveKey(packageId, "ready")),
         deleteArchiveBlob(this.archiveKey(packageId, "partial")),
       ]);
     }
+    await idbRequest(PACKAGE_STORE, "readwrite", (store) => store.delete(packageId));
   }
 
   async openPartial(packageId: string): Promise<OfflineArchiveFile> {
     assertPackageId(packageId);
-    if (this.useOpfs) {
+    if (await this.usesOpfs(packageId)) {
       const directory = await this.getOpfsDirectory();
       const handle = (await directory.getFileHandle(`${packageId}.pmtiles.part`, {
         create: true,
@@ -527,7 +571,7 @@ export class IndexedDbOfflinePackageStorage implements OfflinePackageStorage {
 
   async finalize(packageId: string): Promise<void> {
     assertPackageId(packageId);
-    if (this.useOpfs) {
+    if (await this.usesOpfs(packageId)) {
       const directory = await this.getOpfsDirectory();
       const partial = (await directory.getFileHandle(
         `${packageId}.pmtiles.part`,
@@ -571,13 +615,13 @@ export class IndexedDbOfflinePackageStorage implements OfflinePackageStorage {
 
   async openReady(packageId: string): Promise<OfflineArchiveFile> {
     assertPackageId(packageId);
-    if (this.useOpfs) {
+    if (await this.usesOpfs(packageId)) {
       const directory = await this.getOpfsDirectory();
-      const handle = (await directory.getFileHandle(`${packageId}.pmtiles`)) as OpfsFileHandle;
-      return new OpfsArchiveFile(handle);
+      const handle = await directory.getFileHandle(`${packageId}.pmtiles`);
+      return new ReadonlyBlobArchiveFile(await handle.getFile());
     }
     const blob = await readArchiveBlob(this.archiveKey(packageId, "ready"));
-    if (!blob) throw new Error("offline package archive is not ready");
+    if (!blob) throw new DOMException("offline package archive is not ready", "NotFoundError");
     return new ReadonlyBlobArchiveFile(blob);
   }
 
@@ -595,44 +639,37 @@ export class IndexedDbOfflinePackageStorage implements OfflinePackageStorage {
   }
 
   private async getOpfsDirectory(): Promise<FileSystemDirectoryHandle> {
-    if (!this.opfsDirectoryPromise) {
-      if (!opfsAvailable()) throw new Error("OPFS unavailable");
-      this.opfsDirectoryPromise = navigator.storage
-        .getDirectory()
-        .then((root) => root.getDirectoryHandle(OPFS_DIRECTORY, { create: true }));
+    if (!opfsAvailable()) throw new Error("OPFS unavailable");
+    try {
+      const root = await navigator.storage.getDirectory();
+      return await root.getDirectoryHandle(OPFS_DIRECTORY, { create: true });
+    } catch (error) {
+      // Only a missing file inside an accessible directory establishes eviction.
+      if (isMissing(error)) throw new Error("OPFS directory unavailable", { cause: error });
+      throw error;
     }
-    return await this.opfsDirectoryPromise;
   }
 
   private archiveKey(packageId: string, state: "ready" | "partial"): string {
     return `${packageId}:${state}`;
   }
 
-  private async readyArchiveExists(packageId: string): Promise<boolean> {
-    if (this.useOpfs) {
-      try {
-        const directory = await this.getOpfsDirectory();
-        const handle = await directory.getFileHandle(`${packageId}.pmtiles`);
-        return (await handle.getFile()).size > 0;
-      } catch {
-        return false;
-      }
+  private async archiveSize(
+    record: BrowserPackageRecord,
+    state: "ready" | "partial",
+  ): Promise<number> {
+    if (record.byteStore === "indexeddb")
+      return (await readArchiveBlob(this.archiveKey(record.id, state)))?.size ?? 0;
+    const directory = await this.getOpfsDirectory();
+    try {
+      const handle = await directory.getFileHandle(
+        `${record.id}.pmtiles${state === "partial" ? ".part" : ""}`,
+      );
+      return (await handle.getFile()).size;
+    } catch (error) {
+      if (!isMissing(error)) throw error;
+      return 0;
     }
-    const blob = await readArchiveBlob(this.archiveKey(packageId, "ready"));
-    return !!blob && blob.size > 0;
-  }
-
-  private async partialArchiveSize(packageId: string): Promise<number> {
-    if (this.useOpfs) {
-      try {
-        const directory = await this.getOpfsDirectory();
-        const handle = await directory.getFileHandle(`${packageId}.pmtiles.part`);
-        return (await handle.getFile()).size;
-      } catch {
-        return 0;
-      }
-    }
-    return (await readArchiveBlob(this.archiveKey(packageId, "partial")))?.size ?? 0;
   }
 }
 

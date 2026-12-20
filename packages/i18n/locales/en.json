@@ -2623,6 +2623,8 @@
     "cancel": "Cancel",
     "pause": "Pause",
     "resume": "Resume",
+    "offlineDeleteFailed": "Could not remove this area. Check storage access and try again.",
+    "offlineUnsupported": "This version of OpenMapX cannot open this area.",
     "noAreas": "No offline areas yet.",
     "downloading": "Downloading…",
     "downloadSpeed": "{speed}/s",

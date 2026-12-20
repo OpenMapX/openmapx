@@ -82,6 +82,7 @@ describe("OpenMapX subject collectors", () => {
       },
     ]);
     const route = validateRouteShare({
+      version: 2,
       mode: "cycling",
       waypoints: [
         { lat: 52, lng: 13, label: "Start" },

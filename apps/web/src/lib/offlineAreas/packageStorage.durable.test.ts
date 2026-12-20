@@ -98,6 +98,7 @@ for (const backend of ["blob", "opfs-move", "opfs-copy"] as const) {
 
     it("flushes append, reopens, truncates and finalizes exact bytes", async () => {
       let storage = new IndexedDbOfflinePackageStorage();
+      await storage.put(record());
       const partial = await storage.openPartial(packageId);
       await partial.append(new Uint8Array([10, 20]));
       await partial.flush();
@@ -133,6 +134,7 @@ for (const backend of ["blob", "opfs-move", "opfs-copy"] as const) {
       expect(await fresh.get(packageId)).toBeUndefined();
       expect(await fresh.list()).toEqual([]);
       await expect(fresh.openReady(packageId)).rejects.toThrow();
+      await fresh.put(record());
       expect(await (await fresh.openPartial(packageId)).size()).toBe(0);
     });
 
@@ -158,6 +160,7 @@ for (const backend of ["blob", "opfs-move", "opfs-copy"] as const) {
         "preserves resumable bytes and hides ready archive after rejected copy %s",
         async (failure) => {
           const storage = new IndexedDbOfflinePackageStorage();
+          await storage.put(record());
           const partial = await storage.openPartial(packageId);
           await partial.append(new Uint8Array([1, 2, 3]));
           await partial.close();
@@ -175,6 +178,7 @@ for (const backend of ["blob", "opfs-move", "opfs-copy"] as const) {
     if (backend === "opfs-copy") {
       it("retains an existing ready archive when replacing it fails", async () => {
         const storage = new IndexedDbOfflinePackageStorage();
+        await storage.put(record());
         const partial = await storage.openPartial(packageId);
         await partial.append(new Uint8Array([1, 2]));
         await partial.close();
@@ -193,6 +197,7 @@ for (const backend of ["blob", "opfs-move", "opfs-copy"] as const) {
     if (backend === "opfs-move") {
       it("retains partial bytes when the atomic move rejects", async () => {
         const storage = new IndexedDbOfflinePackageStorage();
+        await storage.put(record());
         const partial = await storage.openPartial(packageId);
         await partial.append(new Uint8Array([4, 5]));
         await partial.close();
@@ -209,6 +214,7 @@ for (const backend of ["blob", "opfs-move", "opfs-copy"] as const) {
     if (backend !== "blob") {
       it("preserves committed partial bytes when writable close rejects", async () => {
         const storage = new IndexedDbOfflinePackageStorage();
+        await storage.put(record());
         const partial = await storage.openPartial(packageId);
         await partial.append(new Uint8Array([1]));
         await partial.flush();
@@ -265,6 +271,7 @@ it("rejects metadata transactions aborted after request success without committi
 
 it("rejects a quota error during Blob finalization and retains the durable partial", async () => {
   const storage = new IndexedDbOfflinePackageStorage();
+  await storage.put(record());
   const partial = await storage.openPartial(packageId);
   await partial.append(new Uint8Array([1, 2, 3]));
   await partial.close();
@@ -286,6 +293,7 @@ it("rejects a quota error during Blob finalization and retains the durable parti
 
 it("retains Blob partial bytes when the ready transaction aborts after write success", async () => {
   const storage = new IndexedDbOfflinePackageStorage();
+  await storage.put(record());
   const partial = await storage.openPartial(packageId);
   await partial.append(new Uint8Array([6, 7]));
   await partial.close();
@@ -306,3 +314,66 @@ it("retains Blob partial bytes when the ready transaction aborts after write suc
   await expect(fresh.openReady(packageId)).rejects.toThrow();
   expect(await (await fresh.openPartial(packageId)).read(0, 3)).toEqual(new Uint8Array([6, 7]));
 });
+
+it("resumes, verifies and deletes a blob after OPFS becomes available", async () => {
+  const storage = reopen();
+  await storage.put(record());
+  const file = await storage.openPartial(packageId);
+  await file.append(new Uint8Array([1, 2, 3]));
+  await file.close();
+  const opfs = createPlatformOpfs(true);
+  vi.stubGlobal("navigator", { storage: opfs.storage });
+  const fresh = reopen();
+  await fresh.put({ ...record(), status: "ready" });
+  expect(await (await fresh.openPartial(packageId)).size()).toBe(3);
+  await fresh.finalize(packageId);
+  expect(await fresh.list()).toEqual([{ ...record(), status: "ready" }]);
+  expect(await (await fresh.openReady(packageId)).size()).toBe(3);
+  await fresh.delete(packageId);
+  expect(opfs.files.size).toBe(0);
+  vi.stubGlobal("navigator", { storage: {} });
+  await fresh.put(record());
+  await expect(fresh.openReady(packageId)).rejects.toMatchObject({ name: "NotFoundError" });
+});
+
+it("retains OPFS metadata through transient access failures and retries", async () => {
+  const opfs = createPlatformOpfs(true);
+  vi.stubGlobal("navigator", { storage: opfs.storage });
+  const storage = reopen();
+  await storage.put({ ...record(), status: "ready" });
+  opfs.files.set(`${packageId}.pmtiles`, new Uint8Array([1]));
+  vi.stubGlobal("navigator", {
+    storage: {
+      getDirectory: async () => {
+        throw new DOMException("denied", "NotAllowedError");
+      },
+    },
+  });
+  const fresh = reopen();
+  expect(await fresh.list()).toMatchObject([{ lastError: { code: "STORAGE_UNAVAILABLE" } }]);
+  await expect(fresh.delete(packageId)).rejects.toThrow("denied");
+  expect((await fresh.get(packageId))?.status).toBe("ready");
+  vi.stubGlobal("navigator", { storage: opfs.storage });
+  expect(await fresh.list()).toMatchObject([{ status: "ready" }]);
+});
+
+it.each([{ recordVersion: 2 }, { manifest: { schemaVersion: 3 } }])(
+  "keeps unsupported metadata visible only for cleanup (%#)",
+  async (unknownFields) => {
+    const storage = reopen();
+    await storage.put(record());
+    const database = nth(connections, 0);
+    const transaction = database.transaction("packages", "readwrite");
+    transaction
+      .objectStore("packages")
+      .put({ ...record(), recordVersion: 1, byteStore: "indexeddb", ...unknownFields });
+    expect(await storage.list()).toMatchObject([
+      { id: packageId, name: "Fixture", status: "unsupported" },
+    ]);
+    await expect(storage.get(packageId)).rejects.toThrow("Unsupported");
+    await expect(storage.put(record())).rejects.toThrow("Unsupported");
+    await expect(storage.openPartial(packageId)).rejects.toThrow();
+    await storage.delete(packageId);
+    expect(await storage.list()).toEqual([]);
+  },
+);

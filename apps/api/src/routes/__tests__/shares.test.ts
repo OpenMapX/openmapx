@@ -47,6 +47,7 @@ const PLACE_ROW = {
   createdAt: new Date(),
 };
 const ROUTE_PAYLOAD = {
+  version: 2,
   waypoints: [
     { lat: 52.52, lng: 13.405, label: "Berlin" },
     { lat: 53.55, lng: 9.99, label: "Hamburg" },
@@ -56,7 +57,6 @@ const ROUTE_PAYLOAD = {
 
 const timedDrive = {
   ...ROUTE_PAYLOAD,
-  version: 2,
   timeMode: "depart",
   tripTime: "2026-12-19T09:00",
 };
@@ -245,7 +245,8 @@ describe("POST /api/shares", () => {
       { targetType: "list" },
       { targetType: "list", targetId: "0193e4a0-0000-7000-8000-000000000001" },
       { targetType: "route" },
-      { targetType: "route", route: { ...ROUTE_PAYLOAD, mode: "transit" } },
+      { targetType: "route", route: { ...ROUTE_PAYLOAD, version: undefined } },
+      { targetType: "route", route: { ...ROUTE_PAYLOAD, version: 1 } },
     ];
     for (const payload of cases) {
       const res = await app.inject({ method: "POST", url: "/api/shares", payload });
@@ -357,7 +358,7 @@ describe("DELETE /api/shares/:id", () => {
   });
 });
 
-describe("GET /api/shares/:token (public)", () => {
+describe("GET /api/shares/resolve/:token (public)", () => {
   const VALID_TOKEN = "A".repeat(43);
   const NOW = Date.now();
   const baseRow = {
@@ -381,7 +382,7 @@ describe("GET /api/shares/:token (public)", () => {
     dbMock.queueSelect(
       Array.from({ length: MAX_SNAPSHOT_PLACES + 1 }, (_, i) => ({ ...PLACE_ROW, name: `P${i}` })),
     );
-    const res = await app.inject({ method: "GET", url: `/api/shares/${VALID_TOKEN}` });
+    const res = await app.inject({ method: "GET", url: `/api/shares/resolve/${VALID_TOKEN}` });
     expect(res.statusCode).toBe(200);
     const body = res.json();
     expect(body.places).toHaveLength(MAX_SNAPSHOT_PLACES);
@@ -392,7 +393,7 @@ describe("GET /api/shares/:token (public)", () => {
     dbMock.queueSelect([baseRow]); // share by hash
     dbMock.queueSelect([LIST_ROW]); // live list
     dbMock.queueSelect([PLACE_ROW]); // its places
-    const res = await app.inject({ method: "GET", url: `/api/shares/${VALID_TOKEN}` });
+    const res = await app.inject({ method: "GET", url: `/api/shares/resolve/${VALID_TOKEN}` });
     expect(res.statusCode).toBe(200);
     expect(res.headers["cache-control"]).toBe("no-store");
     expect(res.json()).toEqual({
@@ -432,7 +433,7 @@ describe("GET /api/shares/:token (public)", () => {
         snapshotVersion: 1,
       },
     ]);
-    const res = await app.inject({ method: "GET", url: `/api/shares/${VALID_TOKEN}` });
+    const res = await app.inject({ method: "GET", url: `/api/shares/resolve/${VALID_TOKEN}` });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({
       type: "list",
@@ -456,7 +457,7 @@ describe("GET /api/shares/:token (public)", () => {
           snapshotVersion: 1,
         },
       ]);
-      const res = await app.inject({ method: "GET", url: `/api/shares/${VALID_TOKEN}` });
+      const res = await app.inject({ method: "GET", url: `/api/shares/resolve/${VALID_TOKEN}` });
       expect(res.statusCode).toBe(200);
       expect(res.json().type).toBe("route");
       expect(res.json().route).toEqual(route);
@@ -466,6 +467,16 @@ describe("GET /api/shares/:token (public)", () => {
   it("uniform 404: unknown token, expired share, deleted live list, corrupt snapshot", async () => {
     const cases: Array<() => void> = [
       () => dbMock.queueSelect([]),
+      () =>
+        dbMock.queueSelect([
+          {
+            ...baseRow,
+            mode: "snapshot",
+            targetType: "route",
+            snapshotVersion: 1,
+            snapshot: { ...ROUTE_PAYLOAD, version: undefined },
+          },
+        ]),
       () => dbMock.queueSelect([{ ...baseRow, expiresAt: new Date(NOW - 1000) }]),
       () => {
         dbMock.queueSelect([baseRow]);
@@ -475,14 +486,14 @@ describe("GET /api/shares/:token (public)", () => {
     ];
     for (const queue of cases) {
       queue();
-      const res = await app.inject({ method: "GET", url: `/api/shares/${VALID_TOKEN}` });
+      const res = await app.inject({ method: "GET", url: `/api/shares/resolve/${VALID_TOKEN}` });
       expect(res.statusCode).toBe(404);
       expect(res.json()).toEqual({ error: "Share link not found" });
     }
   });
 
   it("400s a token that fails the pattern before touching the database", async () => {
-    const res = await app.inject({ method: "GET", url: "/api/shares/short" });
+    const res = await app.inject({ method: "GET", url: "/api/shares/resolve/short" });
     expect(res.statusCode).toBe(400);
     expect(dbMock.db.select).not.toHaveBeenCalled();
   });
@@ -490,9 +501,9 @@ describe("GET /api/shares/:token (public)", () => {
   it("429s past the resolve rate limit", async () => {
     for (let i = 0; i < 60; i += 1) {
       dbMock.queueSelect([]);
-      await app.inject({ method: "GET", url: `/api/shares/${VALID_TOKEN}` });
+      await app.inject({ method: "GET", url: `/api/shares/resolve/${VALID_TOKEN}` });
     }
-    const res = await app.inject({ method: "GET", url: `/api/shares/${VALID_TOKEN}` });
+    const res = await app.inject({ method: "GET", url: `/api/shares/resolve/${VALID_TOKEN}` });
     expect(res.statusCode).toBe(429);
     expect(res.headers["retry-after"]).toBeDefined();
   });
@@ -512,7 +523,10 @@ describe("sharing wire contracts", () => {
         snapshotVersion: 1,
       },
     ]);
-    const response = await app.inject({ method: "GET", url: `/api/shares/${"A".repeat(43)}` });
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/shares/resolve/${"A".repeat(43)}`,
+    });
     expect(response.statusCode).toBe(404);
     expect(response.json().message ?? response.json().error).toBe("Share link not found");
   });
@@ -548,7 +562,7 @@ it("does not erase malformed captured attribution to publish a live share", asyn
   ]);
   dbMock.queueSelect([LIST_ROW]);
   dbMock.queueSelect([{ ...PLACE_ROW, fieldContributors: { name: [{ sourceId: "provider" }] } }]);
-  const res = await app.inject({ method: "GET", url: `/api/shares/${"A".repeat(43)}` });
+  const res = await app.inject({ method: "GET", url: `/api/shares/resolve/${"A".repeat(43)}` });
   expect(res.statusCode).toBe(404);
   expect(res.json()).toEqual({ error: "Share link not found" });
 });

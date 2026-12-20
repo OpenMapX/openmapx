@@ -26,7 +26,7 @@ const errors = {
 export const sharingOperations = {
   resolvePublicShare: {
     method: "GET",
-    path: "/api/shares/:token",
+    path: "/api/shares/resolve/:token",
     auth: "public",
     request: { params: s.sharingTokenParamsSchema },
     responses: { ...errors, 200: json(s.sharingPublicSchema, s.sharingPublicHeadersSchema) },

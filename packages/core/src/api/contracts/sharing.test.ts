@@ -16,8 +16,22 @@ describe("sharing contracts", () => {
     expect(sharingOperations.createShare.responses).toHaveProperty("201");
     expect(sharingOperations.createShare.responses).not.toHaveProperty("200");
   });
+  it("rejects unversioned journeys on both sides of the API", () => {
+    const route = {
+      mode: "walking",
+      waypoints: [
+        { lat: 52, lng: 13 },
+        { lat: 53, lng: 14 },
+      ],
+    };
+    expect(sharingCreateSchema.safeParse({ targetType: "route", route }).success).toBe(false);
+    expect(sharingPublicSchema.safeParse({ type: "route", mode: "snapshot", route }).success).toBe(
+      false,
+    );
+  });
   it("bounds route coordinates, schedules, list sizes and rejects private response fields", () => {
     const route = {
+      version: 2,
       waypoints: [
         { lat: 52, lng: 13 },
         { lat: 53, lng: 14 },

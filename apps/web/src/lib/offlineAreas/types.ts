@@ -21,6 +21,22 @@ export interface OfflinePackageRecord {
   lastError?: { code: string; message: string };
 }
 
+/** Only IndexedDB metadata carries the browser storage choice. */
+export interface BrowserPackageRecord extends OfflinePackageRecord {
+  recordVersion: 1;
+  byteStore: "indexeddb" | "opfs";
+}
+
+export type OfflinePackageEntry =
+  | OfflinePackageRecord
+  | {
+      status: "unsupported";
+      id: string;
+      name: string;
+      updatedAt: number;
+      bytesReceived: number;
+    };
+
 export interface OfflineArchiveFile {
   size(): Promise<number>;
   read(offset: number, length: number): Promise<Uint8Array>;
@@ -37,7 +53,7 @@ export interface OfflinePackageStorageEstimate {
 }
 
 export interface OfflinePackageStorage {
-  list(): Promise<OfflinePackageRecord[]>;
+  list(): Promise<OfflinePackageEntry[]>;
   get(packageId: string): Promise<OfflinePackageRecord | undefined>;
   put(record: OfflinePackageRecord): Promise<void>;
   delete(packageId: string): Promise<void>;

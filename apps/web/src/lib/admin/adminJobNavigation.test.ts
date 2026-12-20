@@ -21,18 +21,12 @@ it.each([
 });
 it.each([
   "job=x",
-  "job=x&source=external",
-  "job=%0A&source=application",
-  `job=${"x".repeat(257)}&source=application`,
+  "job=x&source=data-manager",
+  "job=x&jobSource=external",
+  "job=%0A&jobSource=application",
+  `job=${"x".repeat(257)}&jobSource=application`,
 ])("rejects ambiguous or unsafe job selections", (query) => {
   expect(parseAdminJobSelection(new URLSearchParams(query))).toBeNull();
-});
-it("keeps source and id in existing job links", () => {
-  expect(parseAdminJobSelection(new URLSearchParams("job=job-1&source=data-manager"))).toEqual({
-    id: "job-1",
-    source: "data-manager",
-    returnTo: null,
-  });
 });
 it("selects a job independently of the source list filter", () => {
   expect(

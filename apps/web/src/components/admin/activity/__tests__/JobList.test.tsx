@@ -106,11 +106,20 @@ it("keeps list filters while opening and closing a selected job", async () => {
   expect(history.read()).toBe("/admin/activity?tab=jobs&source=application&type=service.restart");
 });
 
-it.each([
-  ["new", (): string => adminJobHref({ id: "job-1", source: "data-manager" })],
-  ["legacy", (): string => "/admin/activity?tab=jobs&job=job-1&source=data-manager"],
-] as const)("opens and closes a %s job link without filtering the list", async (_, href) => {
-  history.reset(href());
+it("treats source only as a filter even when a job ID is present", async () => {
+  history.reset("/admin/activity?tab=jobs&job=job-1&source=data-manager");
+  const fetcher = vi.fn(async () => Response.json({ jobs: [], total: 0 }));
+  vi.stubGlobal("fetch", fetcher);
+  mount(<JobList />);
+  await waitFor(() => expect(fetcher).toHaveBeenCalled());
+  expect(fetcher.mock.calls[0]).toEqual(
+    expect.arrayContaining([expect.stringContaining("source=data-manager")]),
+  );
+  expect(screen.queryByRole("button", { name: "Close job details" })).toBeNull();
+});
+
+it("opens and closes a job link without filtering the list", async () => {
+  history.reset(adminJobHref({ id: "job-1", source: "data-manager" }));
   const urls: URL[] = [];
   vi.stubGlobal("fetch", async (input: string) => {
     const url = new URL(input);

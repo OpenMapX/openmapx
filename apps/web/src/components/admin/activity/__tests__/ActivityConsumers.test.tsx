@@ -509,7 +509,7 @@ it("uses server cancellation capability for an interrupted retained execution", 
 it("opens a direct source-qualified job even when the filtered list fails", async () => {
   const { adminTestHistory } = await import("@/test/adminNavigation");
   adminTestHistory.reset(
-    "/admin/activity?tab=jobs&job=not-on-page&source=data-manager&status=failed&page=2",
+    "/admin/activity?tab=jobs&job=not-on-page&jobSource=data-manager&status=failed&page=2",
   );
   vi.stubGlobal("fetch", async (input: string) =>
     input.includes("?limit=")
@@ -554,7 +554,9 @@ it.each(["id", "source"])("rejects a direct detail response with the wrong %s", 
 
 it("clears the previous task return when selecting a different inventory job", async () => {
   const { adminTestHistory } = await import("@/test/adminNavigation");
-  adminTestHistory.reset("/admin/activity?job=old&source=application&returnTo=%2Fadmin%2Fsettings");
+  adminTestHistory.reset(
+    "/admin/activity?job=old&jobSource=application&returnTo=%2Fadmin%2Fsettings",
+  );
   vi.stubGlobal("fetch", async (input: string) => {
     const { result, logs, stages, ...row } = job({ id: "next" });
     return input.includes("?limit=")

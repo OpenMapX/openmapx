@@ -449,6 +449,13 @@ describe("NativeOfflinePackageStorage", () => {
     expect(requests.mock.calls.map(([type]) => type)).not.toContain("archive.put");
   });
 
+  it("replaces a confirmed missing native archive on the first retry", async () => {
+    const { fake, storage, api, manifest } = await downloadedArea();
+    fake.ready.delete(PACKAGE_ID);
+    expect((await downloadOfflinePackage(api, storage, manifest)).status).toBe("ready");
+    expect(api.openArchive).toHaveBeenCalledTimes(2);
+  });
+
   it("recovers a native rename interrupted before the ready record was written", async () => {
     const { fake, storage, api, manifest, record } = await downloadedArea();
     fake.records.set(PACKAGE_ID, { ...record, status: "verifying", downloadedAt: undefined });

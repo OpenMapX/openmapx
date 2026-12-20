@@ -1,6 +1,9 @@
+import z from "zod/v4";
+import { garageVehicleSchema } from "../api/contracts/garage/schemas";
 import { getStorage } from "../platform/storage";
 import { STORAGE_KEYS } from "../platform/storageKeys";
 import type { ParkedLocation, PersonalVehicle } from "./types";
+import { PARKED_SOURCES } from "./types";
 import {
   MAX_VEHICLES_PER_USER as MAX_LOCAL_VEHICLES,
   normalizeParkedDraft,
@@ -21,14 +24,32 @@ function safeParse(raw: string | null): unknown {
   }
 }
 
-function readJsonArray(key: string): unknown[] {
-  const parsed = safeParse(getStorage().getString(key));
-  return Array.isArray(parsed) ? parsed : [];
-}
+const LOCAL_GARAGE_VERSION = 1;
+const id = z.string().trim().min(1);
+const timestamp = z.iso.datetime({ offset: true });
+const collection = z.strictObject({
+  version: z.literal(LOCAL_GARAGE_VERSION),
+  rows: z.array(z.unknown()),
+});
+const vehicleRow = garageVehicleSchema.extend({ id });
+const parkedRow = z.strictObject({
+  id,
+  vehicleId: id.nullable(),
+  lat: z.number(),
+  lng: z.number(),
+  address: z.string().nullable(),
+  note: z.string().nullable(),
+  expiresAt: timestamp.nullable(),
+  source: z.enum(PARKED_SOURCES),
+  accuracyMeters: z.number().nonnegative().nullable(),
+  savedAt: timestamp,
+  updatedAt: timestamp,
+});
 
-function timestamps(row: Record<string, unknown>, fallback: string) {
-  const at = (value: unknown) => (typeof value === "string" && value !== "" ? value : fallback);
-  return { createdAt: at(row.createdAt), updatedAt: at(row.updatedAt) };
+function readRows(key: string) {
+  const raw = getStorage().getString(key);
+  if (raw === null) return [];
+  return collection.parse(safeParse(raw)).rows;
 }
 
 /** At most one default, and the first candidate wins so the choice is stable across reads. */
@@ -57,51 +78,65 @@ function oneRecordPerVehicle(parked: ParkedLocation[]): ParkedLocation[] {
 }
 
 function parseVehicles(rows: unknown[]): PersonalVehicle[] {
-  const out: PersonalVehicle[] = [];
-  for (const row of rows) {
-    const result = normalizeVehicleDraft(row);
-    if (!result.ok) continue;
-    const raw = row as Record<string, unknown>;
-    const id = typeof raw.id === "string" && raw.id !== "" ? raw.id : crypto.randomUUID();
-    out.push({ id, ...result.value, ...timestamps(raw, new Date().toISOString()) });
-  }
-  return withSingleDefault(out);
+  const vehicles = rows.map((row) => {
+    const vehicle = vehicleRow.parse(row);
+    const result = normalizeVehicleDraft(vehicle);
+    if (!result.ok) throw new Error("Invalid local vehicle");
+    return { ...vehicle, ...result.value };
+  });
+  if (
+    new Set(vehicles.map((v) => v.id)).size !== vehicles.length ||
+    vehicles.length > MAX_LOCAL_VEHICLES
+  )
+    throw new Error("Invalid local garage");
+  return vehicles;
 }
 
 function parseParked(rows: unknown[]): ParkedLocation[] {
-  const out: ParkedLocation[] = [];
-  for (const row of rows) {
-    const result = normalizeParkedDraft(row);
-    if (!result.ok) continue;
-    const raw = row as Record<string, unknown>;
-    const id = typeof raw.id === "string" && raw.id !== "" ? raw.id : crypto.randomUUID();
-    const now = new Date().toISOString();
-    const savedAt = typeof raw.savedAt === "string" && raw.savedAt !== "" ? raw.savedAt : now;
-    const updatedAt =
-      typeof raw.updatedAt === "string" && raw.updatedAt !== "" ? raw.updatedAt : savedAt;
-    out.push({ id, ...result.value, savedAt, updatedAt });
-  }
-  return oneRecordPerVehicle(out);
+  const pins = rows.map((row) => {
+    const pin = parkedRow.parse(row);
+    const result = normalizeParkedDraft(pin);
+    if (!result.ok) throw new Error("Invalid parking pin");
+    return { ...pin, ...result.value };
+  });
+  if (new Set(pins.map((p) => p.id)).size !== pins.length) throw new Error("Duplicate parking ID");
+  return pins;
 }
 
 export function readLocalVehicles(): PersonalVehicle[] {
-  return parseVehicles(readJsonArray(LOCAL_VEHICLES_KEY));
+  return parseVehicles(readRows(LOCAL_VEHICLES_KEY));
 }
+
+export class VehicleNameTakenError extends Error {}
 
 /** Writes the normalized list and returns exactly what a later read will yield. */
 export function writeLocalVehicles(vehicles: PersonalVehicle[]): PersonalVehicle[] {
-  const normalized = parseVehicles(vehicles).slice(0, MAX_LOCAL_VEHICLES);
-  getStorage().setString(LOCAL_VEHICLES_KEY, JSON.stringify(normalized));
+  readLocalVehicles();
+  const normalized = withSingleDefault(parseVehicles(vehicles));
+  if (new Set(normalized.map((v) => v.name)).size !== normalized.length) {
+    throw new VehicleNameTakenError("Vehicle name taken");
+  }
+  getStorage().setString(
+    LOCAL_VEHICLES_KEY,
+    JSON.stringify({ version: LOCAL_GARAGE_VERSION, rows: normalized }),
+  );
   return normalized;
 }
 
 export function readLocalParked(): ParkedLocation[] {
-  return parseParked(readJsonArray(LOCAL_PARKED_KEY));
+  const pins = parseParked(readRows(LOCAL_PARKED_KEY));
+  if (new Set(pins.map((pin) => pin.vehicleId)).size !== pins.length)
+    throw new Error("Duplicate parking assignment");
+  return pins;
 }
 
 export function writeLocalParked(parked: ParkedLocation[]): ParkedLocation[] {
-  const normalized = parseParked(parked);
-  getStorage().setString(LOCAL_PARKED_KEY, JSON.stringify(normalized));
+  readLocalParked();
+  const normalized = oneRecordPerVehicle(parseParked(parked));
+  getStorage().setString(
+    LOCAL_PARKED_KEY,
+    JSON.stringify({ version: LOCAL_GARAGE_VERSION, rows: normalized }),
+  );
   return normalized;
 }
 
@@ -111,6 +146,13 @@ export function takeLocalGarage(): { vehicles: PersonalVehicle[]; parked: Parked
 
 /** Keep local pins attached when an imported vehicle gets its account ID. */
 export function clearImportedVehicles(vehicleIds: ReadonlyMap<string, string>): void {
+  const vehicles = readLocalVehicles();
+  if (
+    vehicleIds.size !== vehicles.length ||
+    new Set(vehicleIds.values()).size !== vehicles.length ||
+    vehicles.some((v) => !vehicleIds.get(v.id))
+  )
+    throw new Error("Ambiguous vehicle import");
   const parked = readLocalParked();
   if (parked.some((pin) => pin.vehicleId && vehicleIds.has(pin.vehicleId))) {
     writeLocalParked(

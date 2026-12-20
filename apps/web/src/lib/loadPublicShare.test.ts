@@ -25,7 +25,7 @@ it("uses anonymous request-local transport regardless of singleton configuration
   vi.stubGlobal("fetch", fetcher);
   expect(await loadPublicShare("A".repeat(43))).toEqual({ status: "ok", share });
   const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
-  expect(url).toBe(`https://share-server.example/api/shares/${"A".repeat(43)}`);
+  expect(url).toBe(`https://share-server.example/api/shares/resolve/${"A".repeat(43)}`);
   expect(init.credentials).toBe("omit");
   expect(init.cache).toBe("no-store");
   expect(new Headers(init.headers).has("cookie")).toBe(false);

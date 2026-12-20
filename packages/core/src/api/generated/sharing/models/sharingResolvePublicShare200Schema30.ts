@@ -5,8 +5,7 @@ export type SharingResolvePublicShare200Schema30 =
   (typeof SharingResolvePublicShare200Schema30)[keyof typeof SharingResolvePublicShare200Schema30];
 
 export const SharingResolvePublicShare200Schema30 = {
-  trekking: "trekking",
-  road: "road",
-  gravel: "gravel",
-  mountain: "mountain",
+  default: "default",
+  avoid: "avoid",
+  "strongly-avoid": "strongly-avoid",
 } as const;

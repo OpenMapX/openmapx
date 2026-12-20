@@ -7,6 +7,7 @@ import {
   hasImportedGarageFor,
   markGarageImported,
   readLocalVehicles,
+  takeLocalGarage,
   useSession,
 } from "@openmapx/core";
 import * as sdk from "@openmapx/core/garage-sdk";
@@ -30,18 +31,20 @@ export function GarageSyncBridge() {
 
   useEffect(() => {
     if (!userId) return;
-    if (hasImportedGarageFor(userId)) return;
-
-    const local = readLocalVehicles();
-    if (local.length === 0) {
-      try {
+    let local: ReturnType<typeof readLocalVehicles>;
+    try {
+      if (hasImportedGarageFor(userId)) return;
+      local = takeLocalGarage().vehicles;
+      if (local.length === 0) {
         markGarageImported(userId);
-      } catch {
-        // An empty garage can retry the optional marker on the next mount.
+        return;
       }
+    } catch {
+      // Neither collection may be discarded or marked imported if unreadable.
       return;
     }
 
+    if (new Set(local.map((v) => v.name.trim())).size !== local.length) return;
     let cancelled = false;
     const controller = new AbortController();
     const options = { ...expectedOwner(userId), signal: controller.signal };
@@ -50,7 +53,8 @@ export function GarageSyncBridge() {
       try {
         const remote = sdk.unwrapGarageResponse(await sdk.listGarageVehicles(options));
         if (cancelled) return;
-        const byName = new Map(remote.vehicles.map((v) => [v.name.trim().toLowerCase(), v.id]));
+        const byName = new Map(remote.vehicles.map((v) => [v.name.trim(), v.id]));
+        if (byName.size !== remote.vehicles.length) return;
         const vehicleIds = new Map<string, string>();
         // The account's default car stays its default: a car brought from this
         // browser only becomes the default of an account that has none.
@@ -58,7 +62,7 @@ export function GarageSyncBridge() {
 
         for (const vehicle of local) {
           if (cancelled) return;
-          const name = vehicle.name.trim().toLowerCase();
+          const name = vehicle.name.trim();
           const existingId = byName.get(name);
           if (existingId) {
             vehicleIds.set(vehicle.id, existingId);

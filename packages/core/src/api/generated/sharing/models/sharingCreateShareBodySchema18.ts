@@ -5,8 +5,7 @@ export type SharingCreateShareBodySchema18 =
   (typeof SharingCreateShareBodySchema18)[keyof typeof SharingCreateShareBodySchema18];
 
 export const SharingCreateShareBodySchema18 = {
-  trekking: "trekking",
-  road: "road",
-  gravel: "gravel",
-  mountain: "mountain",
+  default: "default",
+  avoid: "avoid",
+  "strongly-avoid": "strongly-avoid",
 } as const;

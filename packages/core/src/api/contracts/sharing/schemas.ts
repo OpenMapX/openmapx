@@ -2,7 +2,7 @@ import z from "zod/v4";
 import {
   type journeyScheduleSchema,
   type journeyWaypointSchema,
-  sharingRouteSchema,
+  journeyIntentSchema as sharingRouteSchema,
 } from "../../../routing/journeyIntent";
 import {
   savedCreateListSchema,
@@ -20,7 +20,6 @@ const id = z.uuid();
 const token = z.string().regex(new RegExp(SHARE_TOKEN_PATTERN));
 const timestamp = z.iso.datetime({ offset: true });
 
-export { storedRouteSchema } from "../../../routing/journeyIntent";
 export { sharingRouteSchema };
 export const sharingPlaceSchema = z.strictObject({
   ...savedCreatePlaceSchema.shape,

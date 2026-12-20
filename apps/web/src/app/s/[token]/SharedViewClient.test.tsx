@@ -78,6 +78,7 @@ describe("SharedViewClient", () => {
       type: "route",
       mode: "snapshot",
       route: {
+        version: 2,
         waypoints: [
           { lat: 52.52, lng: 13.405, label: "Berlin" },
           { lat: 53.55, lng: 9.99, label: "Hamburg" },
