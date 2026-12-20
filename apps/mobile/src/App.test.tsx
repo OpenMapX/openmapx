@@ -943,7 +943,9 @@ describe("App bridge channel", () => {
   it("checks before confirmation, remounts on the selected origin and consumes the launch URL once", async () => {
     const fetch = jest
       .spyOn(globalThis, "fetch")
-      .mockResolvedValue(new Response('{"status":"ok"}'));
+      .mockResolvedValue(
+        new Response(JSON.stringify({ status: "ok", mobileProtocol: MOBILE_PROTOCOL_MAX })),
+      );
     jest.replaceProperty(Platform, "OS", "android");
     jest.spyOn(Linking, "getInitialURL").mockResolvedValue("geo:48.137,11.575");
     let receiveUrl!: (event: { url: string }) => void;

@@ -24,8 +24,7 @@ export function createNativeApiClient(apiOrigin: string): ApiClient {
 }
 
 /**
- * The server no longer serves this build's protocol. Retrying cannot help;
- * only a store update can, so callers show "update required".
+ * A 426 alone does not say whether the app or server needs an update.
  */
 export function isUpdateRequired(error: unknown): boolean {
   return isApiClientError(error) && error.status === 426;
@@ -43,9 +42,14 @@ export async function probeInstance(origin: string, signal: AbortSignal) {
   });
   if (response.redirected || (response.url && response.url !== url)) return "unreachable";
   if (response.status === 426) return "updateRequired";
-  if (!response.ok) return "unreachable";
+  if (response.status !== 200) return "unreachable";
   const body: unknown = await response.json();
-  return body && typeof body === "object" && "status" in body && body.status === "ok"
+  return body &&
+    typeof body === "object" &&
+    "status" in body &&
+    body.status === "ok" &&
+    "mobileProtocol" in body &&
+    body.mobileProtocol === MOBILE_PROTOCOL_MAX
     ? "ok"
     : "unreachable";
 }

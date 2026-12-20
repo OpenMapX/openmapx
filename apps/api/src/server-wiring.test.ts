@@ -15,6 +15,7 @@ import { httpError } from "@openmapx/integration-framework";
 import Fastify, { type FastifyInstance } from "fastify";
 import pino from "pino";
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
+import { metaRoute } from "./routes/meta";
 import { registerSavedRoute } from "./routes/saved-contract";
 import {
   controlledRequestLoggingOptions,
@@ -511,6 +512,32 @@ describe("makeMobileProtocolHook", () => {
     return { app, handler };
   }
 
+  it("acknowledges only an accepted mobile protocol on the health route", async () => {
+    const app = Fastify({ logger: false });
+    app.addHook("onRequest", makeMobileProtocolHook());
+    await app.register(metaRoute);
+    try {
+      const probe = (version: number) =>
+        app.inject({
+          url: "/health",
+          headers: { [MOBILE_PROTOCOL_HEADER]: String(version) },
+        });
+      expect((await app.inject("/health")).json()).toEqual({ status: "ok" });
+      const accepted = await probe(MOBILE_PROTOCOL_MAX);
+      expect(accepted.statusCode).toBe(200);
+      expect(accepted.headers["cache-control"]).toBe("no-store");
+      expect(accepted.json()).toEqual({ status: "ok", mobileProtocol: MOBILE_PROTOCOL_MAX });
+      const refused = await probe(MOBILE_PROTOCOL_MAX + 1);
+      expect(refused.statusCode).toBe(426);
+      expect(refused.json()).toEqual({
+        error: expect.stringContaining("Contact its operator"),
+        code: "MOBILE_PROTOCOL_UNSUPPORTED",
+      });
+    } finally {
+      await app.close();
+    }
+  });
+
   it("leaves requests without the header, as the web app sends them, alone", async () => {
     const { app, handler } = await protocolApp();
     const response = await app.inject({
@@ -535,12 +562,12 @@ describe("makeMobileProtocolHook", () => {
   });
 
   it.each([
-    String(MOBILE_PROTOCOL_MIN - 1),
-    String(MOBILE_PROTOCOL_MAX + 1),
-    "",
-    "one",
-    `${MOBILE_PROTOCOL_MAX}.5`,
-  ])("refuses protocol %j with 426 before the route runs", async (value) => {
+    [String(MOBILE_PROTOCOL_MIN - 1), "Update the OpenMapX app"],
+    [String(MOBILE_PROTOCOL_MAX + 1), "Contact its operator"],
+    ["", "Update the app or server"],
+    ["one", "Update the app or server"],
+    [`${MOBILE_PROTOCOL_MAX}.5`, "Update the app or server"],
+  ])("refuses protocol %j with 426 before the route runs", async (value, advice) => {
     const { app, handler } = await protocolApp();
     const response = await app.inject({
       method: "GET",
@@ -549,7 +576,7 @@ describe("makeMobileProtocolHook", () => {
     });
     expect(response.statusCode).toBe(426);
     expect(response.json()).toEqual({
-      error: expect.any(String),
+      error: expect.stringContaining(advice),
       code: "MOBILE_PROTOCOL_UNSUPPORTED",
     });
     expect(handler).not.toHaveBeenCalled();

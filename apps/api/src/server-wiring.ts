@@ -549,8 +549,16 @@ export function makeMobileProtocolHook() {
     const value = request.headers[header];
     if (value === undefined) return;
     if (typeof value === "string" && isSupportedMobileProtocol(value)) return;
+    const version =
+      typeof value === "string" && /^[1-9][0-9]{0,8}$/.test(value) ? Number(value) : null;
+    const advice =
+      version === null
+        ? "Update the app or server before connecting."
+        : version < MOBILE_PROTOCOL_MIN
+          ? "Update the OpenMapX app."
+          : "This server needs an update. Contact its operator.";
     await reply.code(426).send({
-      error: `This server serves mobile protocol ${MOBILE_PROTOCOL_MIN} to ${MOBILE_PROTOCOL_MAX}. Update the OpenMapX app.`,
+      error: `This server supports mobile protocol ${MOBILE_PROTOCOL_MAX}. ${advice}`,
       code: MOBILE_PROTOCOL_UNSUPPORTED,
     });
   };
