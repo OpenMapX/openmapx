@@ -151,7 +151,7 @@ const journey = z.strictObject({
 });
 
 export type JourneyIntent = z.infer<typeof journey>;
-function validJourney(value: Omit<JourneyIntent, "version">) {
+function validJourney(value: JourneyIntent) {
   return (
     (!value.schedules || value.schedules.length === value.waypoints.length) &&
     Boolean(value.timeMode) === Boolean(value.tripTime) &&
@@ -162,33 +162,6 @@ function validJourney(value: Omit<JourneyIntent, "version">) {
   );
 }
 export const journeyIntentSchema = journey.refine(validJourney);
-// Only unversioned ground links predate the journey codec. Keep their narrower
-// wire shape in OpenAPI as well as in the runtime validator.
-const legacyRoute = journey
-  .omit({
-    version: true,
-    timeMode: true,
-    tripTime: true,
-    isEvMode: true,
-    transit: true,
-  })
-  .extend({
-    mode: journey.shape.mode.exclude(["transit"]),
-    waypoints: z
-      .array(journeyWaypointSchema.omit({ place: true }))
-      .min(2)
-      .max(MAX_DIRECTIONS_WAYPOINTS),
-  })
-  .refine(validJourney);
-export const sharingRouteSchema = z.union([journeyIntentSchema, legacyRoute]);
-// Ignore incidental top-level fields on stored records before validating their version.
-export const storedRouteSchema = z.preprocess((input) => {
-  if (!input || typeof input !== "object" || Array.isArray(input)) return input;
-  return Object.fromEntries(
-    Object.entries(input).filter(([key]) => Object.hasOwn(journey.shape, key)),
-  );
-}, sharingRouteSchema);
-
 /** The URL can also represent an unfinished draft with empty stop slots. */
 export type JourneyDraft = Omit<JourneyIntent, "version" | "waypoints" | "schedules" | "mode"> & {
   mode: TravelMode;
@@ -251,7 +224,7 @@ export function encodeJourneyIntent(draft: JourneyDraft): JourneyIntent | null {
   );
 }
 
-export function decodeJourneyIntent(intent: Omit<JourneyIntent, "version">): JourneyDraft {
+export function decodeJourneyIntent(intent: JourneyIntent): JourneyDraft {
   const { schedules, waypoints, ...options } = intent;
   return {
     ...options,

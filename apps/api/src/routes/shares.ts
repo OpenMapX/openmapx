@@ -177,7 +177,7 @@ export const sharesRoute: FastifyPluginAsync = async (fastify) => {
           } else {
             const route = validateRouteShare(body.route);
             if (!route) throw httpError(400, "Invalid route payload");
-            if ("version" in route && route.waypoints.some((stop) => stop.place)) {
+            if (route.waypoints.some((stop) => stop.place)) {
               const restricted = await restrictedSources();
               for (const stop of route.waypoints) {
                 if (!stop.place) continue;

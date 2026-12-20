@@ -17,6 +17,7 @@ import {
 } from "../share-links";
 
 const ROUTE = {
+  version: 2 as const,
   waypoints: [
     { lat: 52.52, lng: 13.405, label: "Berlin" },
     { lat: 53.55, lng: 9.99, label: "Hamburg" },
@@ -56,10 +57,10 @@ describe("isExpired", () => {
 });
 
 describe("validateRouteShare", () => {
-  it("accepts a well-formed payload and strips unknown fields", () => {
-    const parsed = validateRouteShare({ ...ROUTE, extra: "nope" });
-    expect(parsed).toEqual(ROUTE);
-    expect(parsed && "extra" in parsed).toBe(false);
+  it("accepts only the versioned payload without extra fields", () => {
+    expect(validateRouteShare(ROUTE)).toEqual(ROUTE);
+    expect(validateRouteShare({ ...ROUTE, extra: "nope" })).toBeNull();
+    expect(validateRouteShare({ ...ROUTE, version: undefined })).toBeNull();
   });
   it.each([
     ["too few waypoints", { ...ROUTE, waypoints: [ROUTE.waypoints[0]] }],
@@ -84,7 +85,7 @@ describe("validateRouteShare", () => {
         ],
       },
     ],
-    ["bad mode", { ...ROUTE, mode: "transit" }],
+    ["bad mode", { ...ROUTE, mode: "flying" }],
     [
       "oversized label",
       {
@@ -112,6 +113,7 @@ describe("routeShareLabel", () => {
         { lat: 53.550341, lng: 9.992196 },
       ],
       mode: "walking",
+      version: 2,
     });
     expect(label).toBe("52.5200, 13.4050 → 53.5503, 9.9922");
   });

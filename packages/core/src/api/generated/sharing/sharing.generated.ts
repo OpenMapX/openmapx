@@ -246,6 +246,91 @@ export const createShare = async (
   });
 };
 
+export type resolvePublicShareResponse200 = {
+  data: ResolvePublicShare200;
+  status: 200;
+};
+
+export type resolvePublicShareResponse400 = {
+  data: ResolvePublicShare400;
+  status: 400;
+};
+
+export type resolvePublicShareResponse401 = {
+  data: ResolvePublicShare401;
+  status: 401;
+};
+
+export type resolvePublicShareResponse403 = {
+  data: ResolvePublicShare403;
+  status: 403;
+};
+
+export type resolvePublicShareResponse404 = {
+  data: ResolvePublicShare404;
+  status: 404;
+};
+
+export type resolvePublicShareResponse409 = {
+  data: ResolvePublicShare409;
+  status: 409;
+};
+
+export type resolvePublicShareResponse413 = {
+  data: ResolvePublicShare413;
+  status: 413;
+};
+
+export type resolvePublicShareResponse415 = {
+  data: ResolvePublicShare415;
+  status: 415;
+};
+
+export type resolvePublicShareResponse429 = {
+  data: ResolvePublicShare429;
+  status: 429;
+};
+
+export type resolvePublicShareResponse500 = {
+  data: ResolvePublicShare500;
+  status: 500;
+};
+
+export type resolvePublicShareResponseSuccess = resolvePublicShareResponse200 & {
+  headers: Headers;
+};
+export type resolvePublicShareResponseError = (
+  | resolvePublicShareResponse400
+  | resolvePublicShareResponse401
+  | resolvePublicShareResponse403
+  | resolvePublicShareResponse404
+  | resolvePublicShareResponse409
+  | resolvePublicShareResponse413
+  | resolvePublicShareResponse415
+  | resolvePublicShareResponse429
+  | resolvePublicShareResponse500
+) & {
+  headers: Headers;
+};
+
+export type resolvePublicShareResponse =
+  | resolvePublicShareResponseSuccess
+  | resolvePublicShareResponseError;
+
+export const getResolvePublicShareUrl = (token: string) => {
+  return `/api/shares/resolve/${encodeURIComponent(String(token))}`;
+};
+
+export const resolvePublicShare = async (
+  token: string,
+  options?: Parameters<typeof resolvePublicShareRequest>[1],
+): Promise<resolvePublicShareResponse> => {
+  return resolvePublicShareRequest<resolvePublicShareResponse>(getResolvePublicShareUrl(token), {
+    ...options,
+    method: "GET",
+  });
+};
+
 export type revokeShareResponse200 = {
   data: RevokeShare200;
   status: 200;
@@ -411,90 +496,5 @@ export const rotateShareToken = async (
   return rotateShareTokenRequest<rotateShareTokenResponse>(getRotateShareTokenUrl(id), {
     ...options,
     method: "POST",
-  });
-};
-
-export type resolvePublicShareResponse200 = {
-  data: ResolvePublicShare200;
-  status: 200;
-};
-
-export type resolvePublicShareResponse400 = {
-  data: ResolvePublicShare400;
-  status: 400;
-};
-
-export type resolvePublicShareResponse401 = {
-  data: ResolvePublicShare401;
-  status: 401;
-};
-
-export type resolvePublicShareResponse403 = {
-  data: ResolvePublicShare403;
-  status: 403;
-};
-
-export type resolvePublicShareResponse404 = {
-  data: ResolvePublicShare404;
-  status: 404;
-};
-
-export type resolvePublicShareResponse409 = {
-  data: ResolvePublicShare409;
-  status: 409;
-};
-
-export type resolvePublicShareResponse413 = {
-  data: ResolvePublicShare413;
-  status: 413;
-};
-
-export type resolvePublicShareResponse415 = {
-  data: ResolvePublicShare415;
-  status: 415;
-};
-
-export type resolvePublicShareResponse429 = {
-  data: ResolvePublicShare429;
-  status: 429;
-};
-
-export type resolvePublicShareResponse500 = {
-  data: ResolvePublicShare500;
-  status: 500;
-};
-
-export type resolvePublicShareResponseSuccess = resolvePublicShareResponse200 & {
-  headers: Headers;
-};
-export type resolvePublicShareResponseError = (
-  | resolvePublicShareResponse400
-  | resolvePublicShareResponse401
-  | resolvePublicShareResponse403
-  | resolvePublicShareResponse404
-  | resolvePublicShareResponse409
-  | resolvePublicShareResponse413
-  | resolvePublicShareResponse415
-  | resolvePublicShareResponse429
-  | resolvePublicShareResponse500
-) & {
-  headers: Headers;
-};
-
-export type resolvePublicShareResponse =
-  | resolvePublicShareResponseSuccess
-  | resolvePublicShareResponseError;
-
-export const getResolvePublicShareUrl = (token: string) => {
-  return `/api/shares/${encodeURIComponent(String(token))}`;
-};
-
-export const resolvePublicShare = async (
-  token: string,
-  options?: Parameters<typeof resolvePublicShareRequest>[1],
-): Promise<resolvePublicShareResponse> => {
-  return resolvePublicShareRequest<resolvePublicShareResponse>(getResolvePublicShareUrl(token), {
-    ...options,
-    method: "GET",
   });
 };

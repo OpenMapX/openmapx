@@ -73,6 +73,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       const payload = {
         targetType: "route",
         route: {
+          version: 2,
           mode: "driving",
           waypoints: [
             { lat: 52.52, lng: 13.405, label: "Berlin" },
@@ -153,7 +154,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         expect(shared.statusCode).toBe(201);
         const publicView = await app.inject({
           method: "GET",
-          url: `/api/shares/${shared.json().token}`,
+          url: `/api/shares/resolve/${shared.json().token}`,
         });
         expect(publicView.statusCode).toBe(200);
         expect(publicView.json().places[0].fieldContributors).toEqual(edited);
@@ -189,6 +190,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
             {
               targetType: "route",
               route: {
+                version: 2,
                 mode: "walking",
                 waypoints: [
                   { lat: 52, lng: 13 },

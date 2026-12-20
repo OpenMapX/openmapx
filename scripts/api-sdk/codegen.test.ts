@@ -287,8 +287,10 @@ function generatedConsumerDiagnostics(files: { filename: string; content: string
         await listOwnerShares(); await rotateShareToken("share / café"); await revokeShare("share");
         // @ts-expect-error List creation requires a mode.
         createShare({ targetType: "list", targetId: "list" });
+        // @ts-expect-error A shared journey must declare its version.
+        createShare({ targetType: "route", route: {mode: "walking", waypoints: [{lat: 52, lng: 13}, {lat: 53, lng: 14}]} });
         // @ts-expect-error Coordinates are numeric.
-        createShare({ targetType: "route", route: {mode: "walking", waypoints: [{lat: "52", lng: 13}, {lat: 53, lng: 14}]} });
+        createShare({ targetType: "route", route: {version: 2, mode: "walking", waypoints: [{lat: "52", lng: 13}, {lat: 53, lng: 14}]} });
       }
     `,
     );

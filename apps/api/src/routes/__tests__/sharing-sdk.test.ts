@@ -66,6 +66,7 @@ it("round-trips all five producers through the generated SDK without private fie
     {
       targetType: "route",
       route: {
+        version: 2,
         mode: "walking",
         waypoints: [
           { lat: 52, lng: 13 },

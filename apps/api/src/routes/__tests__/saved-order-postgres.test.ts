@@ -119,7 +119,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       expect(created.statusCode).toBe(201);
       const shared = await app.inject({
         method: "GET",
-        url: `/api/shares/${created.json().token}`,
+        url: `/api/shares/resolve/${created.json().token}`,
       });
       expect(shared.statusCode).toBe(200);
       expect(shared.json().places.map((p: { name: string }) => p.name)).toEqual(EXPECTED);

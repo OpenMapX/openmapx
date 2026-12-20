@@ -13,7 +13,7 @@ import {
   type StoredListSnapshot,
   sharingListSnapshotSchema,
   sharingOwnerSchema,
-  storedRouteSchema,
+  sharingRouteSchema,
 } from "@openmapx/core/api-contracts";
 import {
   parseSavedPlaceContributors,
@@ -47,7 +47,7 @@ export function isExpired(row: { expiresAt: Date | null }, now: Date): boolean {
 }
 
 export function validateRouteShare(input: unknown): RouteSharePayload | null {
-  const route = storedRouteSchema.safeParse(input).data;
+  const route = sharingRouteSchema.safeParse(input).data;
   if (!route) return null;
   if (!route.schedules?.some(Boolean)) delete route.schedules;
   return route;
