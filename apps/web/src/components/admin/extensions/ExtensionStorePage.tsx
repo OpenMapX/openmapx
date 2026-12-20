@@ -50,7 +50,6 @@ import { safeHref } from "@openmapx/core";
 import type { AdminInstalledExtension } from "@openmapx/core/api-contracts";
 import { useFormatter, useTranslations } from "next-intl";
 import { useCallback, useId, useRef, useState } from "react";
-import { useActivityClient } from "@/components/admin/activity/activityQueries";
 import Dialog from "@/components/ui/Dialog";
 import {
   useAddExtensionSource,
@@ -63,6 +62,7 @@ import {
   useSaveCatalogSource,
   useSetExtensionPrereleases,
 } from "@/hooks/useExtensions";
+import { useActivityClient } from "@/lib/admin/activityQueries";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { AdminRequestError, adminErrorText } from "@/lib/admin/adminRequestError";
 import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";

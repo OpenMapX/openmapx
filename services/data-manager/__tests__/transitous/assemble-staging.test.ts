@@ -25,9 +25,7 @@ afterEach(() => {
   }
 });
 
-// ---------------------------------------------------------------------------
 // parseConfigInputs — pure unit tests
-// ---------------------------------------------------------------------------
 
 // The real MOTIS config.yml format (as produced by generate-motis-config.py):
 //
@@ -101,9 +99,7 @@ describe("parseConfigInputs", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 // Fixture helpers for run()
-// ---------------------------------------------------------------------------
 
 interface FixtureOptions {
   /** Write config.yml referencing feeds + osm into outDir. */
@@ -207,9 +203,7 @@ function makeCtx(dataDir: string) {
   });
 }
 
-// ---------------------------------------------------------------------------
 // run() behaviour tests
-// ---------------------------------------------------------------------------
 
 describe("assemble-staging run()", () => {
   it("keeps candidate metadata immutable when the producer rewrites its next config", async () => {

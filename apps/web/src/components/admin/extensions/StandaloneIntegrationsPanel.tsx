@@ -12,7 +12,7 @@ import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useMemo } from "react";
-import { useActivityClient } from "../activity/activityQueries";
+import { useActivityClient } from "@/lib/admin/activityQueries";
 import { StandaloneOnHost } from "./ExtensionHostCommands";
 
 /**

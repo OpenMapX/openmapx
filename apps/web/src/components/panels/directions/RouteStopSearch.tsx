@@ -32,7 +32,7 @@ import {
   snapshotContributors,
 } from "@openmapx/mobility-core/contributors";
 import { useLocale, useTranslations } from "next-intl";
-import { type ReactElement, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactElement, useMemo, useRef, useState } from "react";
 import { RouteSearchResultsLayer } from "@/components/navigation/RouteSearchResultsLayer";
 import {
   PLACE_ICON_PATH,
@@ -57,6 +57,7 @@ import {
   usePlannedStopDetour,
 } from "@/lib/navigation/usePlannedRouteSearch";
 import { routeSearchQueryFor } from "@/lib/navigation/useRouteSearch";
+import { useScrollSelectedRouteStop } from "./useScrollSelectedRouteStop";
 
 /** Rows shown at first and added by each "Show more". */
 const PAGE_SIZE = 20;
@@ -150,12 +151,13 @@ export function RouteStopSearch({ route, provider, request, units }: RouteStopSe
     route.distance,
     route.geometry.length,
   ]);
-  useEffect(() => {
-    void routeKey;
+  const [prevRouteKey, setPrevRouteKey] = useState(routeKey);
+  if (prevRouteKey !== routeKey) {
+    setPrevRouteKey(routeKey);
     setSelectedId(null);
     setVisibleCount(PAGE_SIZE);
     setAddFailed(false);
-  }, [routeKey]);
+  }
 
   const selectedBase = search.results.find((r) => r.place.id === selectedId) ?? null;
   const { detour, isPending: detourPending } = usePlannedStopDetour({
@@ -190,16 +192,7 @@ export function RouteStopSearch({ route, provider, request, units }: RouteStopSe
   // A pin tap brings its card into view. In a phone sheet the content only
   // scrolls once the sheet is fully open; scrolling earlier would move the
   // sheet itself and leave it short of full.
-  const scrolledFor = useRef(0);
-  useEffect(() => {
-    if (scrollRequest === 0 || scrolledFor.current === scrollRequest) return;
-    if (inSheet && detent !== "full") return;
-    const frame = requestAnimationFrame(() => {
-      scrolledFor.current = scrollRequest;
-      selectedRowRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [scrollRequest, inSheet, detent]);
+  useScrollSelectedRouteStop({ scrollRequest, inSheet, detent, rowRef: selectedRowRef });
 
   const clearSelection = () => {
     setSelectedId(null);

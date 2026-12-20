@@ -6,6 +6,7 @@ import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { useTranslations } from "next-intl";
 import { useEffect } from "react";
+import { clientLog } from "@/lib/clientLog";
 
 /**
  * The last boundary under the root layout: an unexpected render error shows
@@ -15,7 +16,7 @@ import { useEffect } from "react";
 export default function AppError({ error, retry }: { error: unknown; retry: () => void }) {
   const t = useTranslations("appError");
   useEffect(() => {
-    console.error(error);
+    clientLog.error(error);
   }, [error]);
 
   return (

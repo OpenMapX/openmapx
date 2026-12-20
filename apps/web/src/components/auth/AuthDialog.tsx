@@ -21,6 +21,7 @@ import { authClient, oauthProviders } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import Dialog from "@/components/ui/Dialog";
+import { useManagedTimeout } from "@/hooks/useTimers";
 import {
   mobileFullScreenDialogPaperSx,
   useFullScreenOnMobile,
@@ -82,8 +83,10 @@ export function AuthDialog({
   const [resetOtp, setResetOtp] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const resetSuccessTimer = useManagedTimeout();
 
   const resetForm = () => {
+    resetSuccessTimer.cancel();
     setEmail("");
     setPassword("");
     setName("");
@@ -234,7 +237,7 @@ export function AuthDialog({
         return;
       }
       setSuccessMessage(t("passwordResetSuccess"));
-      setTimeout(() => {
+      resetSuccessTimer.schedule(() => {
         resetForm();
         setMode("sign-in");
       }, 1500);

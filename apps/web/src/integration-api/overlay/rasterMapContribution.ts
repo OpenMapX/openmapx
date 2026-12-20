@@ -6,6 +6,7 @@ import type {
   RasterSourceSpecification,
   RasterTileSource,
 } from "maplibre-gl";
+import { clientLog } from "@/lib/clientLog";
 
 import type { RasterPayloadOpacity } from "./rasterPayloadOpacity";
 import { beginRasterResponseAcquisition } from "./rasterResponseProtocol";
@@ -203,7 +204,7 @@ export function rasterMapContributors(
   ) {
     if (!diagnosed.has(map)) {
       diagnosed.add(map);
-      console.warn(
+      clientLog.warn(
         "[map-attribution] Raster contribution tracking unavailable: expected the MapLibre 6.16 retained-tile adapter.",
       );
     }

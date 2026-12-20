@@ -7,6 +7,7 @@ import Snackbar from "@mui/material/Snackbar";
 import { beforeFirst } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { clientLog } from "@/lib/clientLog";
 import { useMobileRuntimeContext } from "@/lib/mobile/MobileRuntimeProvider";
 import { isInstalledShell, shellFeatureBoundary } from "@/lib/mobile/mobileShellEnvironment";
 import { useNativeVoiceInput } from "@/lib/mobile/useNativeVoiceInput";
@@ -191,7 +192,7 @@ export function VoiceSearchButton({ onResult }: VoiceSearchButtonProps) {
       };
       rec.onerror = (event) => {
         setListening(false);
-        console.warn("[voice-search] recognition error:", event.error);
+        clientLog.warn("[voice-search] recognition error:", event.error);
         setVoiceError(t(voiceErrorKey(event.error)));
       };
       rec.onend = () => setListening(false);
@@ -200,7 +201,7 @@ export function VoiceSearchButton({ onResult }: VoiceSearchButtonProps) {
         rec.start();
       } catch (err) {
         setListening(false);
-        console.warn("[voice-search] start() threw:", err);
+        clientLog.warn("[voice-search] start() threw:", err);
         setVoiceError(t(voiceErrorKey(undefined)));
       }
     };
@@ -217,7 +218,7 @@ export function VoiceSearchButton({ onResult }: VoiceSearchButtonProps) {
     // surfaces the specific reason.
     const media = typeof navigator !== "undefined" ? navigator.mediaDevices : undefined;
     if (!media?.getUserMedia) {
-      console.warn("[voice-search] navigator.mediaDevices.getUserMedia unavailable");
+      clientLog.warn("[voice-search] navigator.mediaDevices.getUserMedia unavailable");
       beginRecognition();
       return;
     }
@@ -231,7 +232,7 @@ export function VoiceSearchButton({ onResult }: VoiceSearchButtonProps) {
       })
       .catch((err: unknown) => {
         const name = err instanceof DOMException ? err.name : String(err);
-        console.warn(
+        clientLog.warn(
           "[voice-search] getUserMedia rejected:",
           name,
           "— trying recognition directly",

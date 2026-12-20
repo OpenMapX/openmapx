@@ -34,6 +34,7 @@ export * from "./attribution";
 export * from "./auth";
 export * from "./constants";
 export * from "./deep-links";
+export { coreLog } from "./diagnostics/coreLog";
 export * from "./domains";
 export * from "./feed-id";
 // Git URL allowlist (shared by community service repos + community integrations).

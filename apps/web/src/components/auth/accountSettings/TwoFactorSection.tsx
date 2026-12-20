@@ -9,7 +9,7 @@ import Typography from "@mui/material/Typography";
 import { authClient } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import QRCode from "qrcode";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { AccountSectionTitle, type SetAccountMessage } from "./shared";
 
 function BackupCodesList({ codes }: { codes: string[] }) {
@@ -264,41 +264,44 @@ function TwoFactorSetup({
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [verifyCode, setVerifyCode] = useState("");
   const [backupCodes, setBackupCodes] = useState<string[] | null>(null);
-
-  useEffect(() => {
-    if (!totpSetupUri) {
-      setQrDataUrl(null);
-      return;
-    }
-    QRCode.toDataURL(totpSetupUri, { width: 200, margin: 2 })
-      .then(setQrDataUrl)
-      .catch(() => setQrDataUrl(null));
-  }, [totpSetupUri]);
+  const setupAttemptRef = useRef(0);
 
   const cancel = () => {
+    setupAttemptRef.current += 1;
     setSettingUp(false);
     setTotpSetupUri(null);
+    setQrDataUrl(null);
     setBackupCodes(null);
     setPassword("");
     setVerifyCode("");
   };
 
   const enable = async () => {
+    const attempt = ++setupAttemptRef.current;
     setMessage(null);
     try {
       const { data, error } = await authClient.twoFactor.enable({ password, method: "totp" });
+      if (setupAttemptRef.current !== attempt) return;
       if (error) {
         setMessage({ type: "error", text: String(error.message ?? t("failedEnable2FA")) });
         return;
       }
       if (data?.method === "totp") {
+        const nextQrDataUrl = await QRCode.toDataURL(data.totpURI, {
+          width: 200,
+          margin: 2,
+        }).catch(() => null);
+        if (setupAttemptRef.current !== attempt) return;
         setTotpSetupUri(data.totpURI);
+        setQrDataUrl(nextQrDataUrl);
         setBackupCodes(data.backupCodes);
       } else if (data) {
         setMessage({ type: "error", text: t("failedEnable2FA") });
       }
     } catch {
-      setMessage({ type: "error", text: t("failedEnable2FA") });
+      if (setupAttemptRef.current === attempt) {
+        setMessage({ type: "error", text: t("failedEnable2FA") });
+      }
     }
   };
 

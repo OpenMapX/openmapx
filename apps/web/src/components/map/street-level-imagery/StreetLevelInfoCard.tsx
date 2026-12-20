@@ -26,6 +26,7 @@ import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { AttributionText } from "@/components/ui/AttributionText";
 import { useMap } from "@/integration-api/map/MapContext";
 import { SEARCH_BAR_CLEARANCE } from "@/lib/layout";
+import { createManagedTimeout } from "@/lib/timers";
 
 /** Capture month and year in the active locale, or null when unknown. */
 export function formatCaptureDate(capturedAt: string | undefined, locale: string): string | null {
@@ -67,8 +68,9 @@ export function StreetLevelInfoCard({
       setDebouncedLngLat(next);
       return;
     }
-    const timer = setTimeout(() => setDebouncedLngLat(next), 1000);
-    return () => clearTimeout(timer);
+    const timer = createManagedTimeout();
+    timer.schedule(() => setDebouncedLngLat(next), 1000);
+    return () => timer.cancel();
   }, [lng, lat]);
 
   const { data: reverseGeo } = useReverseGeocoding(debouncedLngLat);

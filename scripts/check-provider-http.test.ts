@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  checkApiRawFetch,
   checkProviderHttp,
   findProviderHttpFindings,
   type ProviderHttpExceptions,
@@ -254,6 +255,56 @@ describe("checkProviderHttp", () => {
     expect(checkProviderHttp(modules, exceptions)).toEqual([
       "integrations/b/index.ts has no raw-fetch findings any more; remove its exception.",
       "integrations/missing/index.ts is listed as a raw-fetch exception but is not scanned.",
+    ]);
+  });
+});
+
+describe("checkApiRawFetch", () => {
+  it("flags unlisted raw fetch calls and HTTP library imports in API modules", () => {
+    const modules = new Map([
+      ["apps/api/src/routes/new-fetch.ts", "export const run = (u: string) => fetch(u);"],
+      ["apps/api/src/routes/new-http.ts", 'import axios from "axios";\nexport const a = axios;'],
+      [
+        "apps/api/src/routes/non-raw-fetch.ts",
+        "export const p = { lat: x.lat ?? 0, lng: x.lng ?? 0 };",
+      ],
+    ]);
+
+    const failures = checkApiRawFetch(modules, {});
+    expect(failures).toHaveLength(2);
+    expect(failures[0]).toContain("apps/api/src/routes/new-fetch.ts calls raw fetch");
+    expect(failures[0]).toContain("apps/api/src/routes/new-fetch.ts:1");
+    expect(failures[1]).toContain("apps/api/src/routes/new-http.ts calls raw fetch");
+    expect(failures[1]).toContain("apps/api/src/routes/new-http.ts:1");
+  });
+
+  it("validates exact exception counts and rejects obsolete or unscanned entries", () => {
+    const modules = new Map([
+      [
+        "apps/api/src/routes/proxy.ts",
+        "export const run = async (u: string) => { await fetch(u); return fetch(u); };",
+      ],
+      ["apps/api/src/routes/clean.ts", "export const ok = true;"],
+    ]);
+
+    expect(
+      checkApiRawFetch(modules, {
+        "apps/api/src/routes/proxy.ts": { count: 2, reason: "two fixed-origin proxies" },
+      }),
+    ).toEqual([]);
+
+    expect(
+      checkApiRawFetch(modules, {
+        "apps/api/src/routes/proxy.ts": { count: 1, reason: "stale count" },
+        "apps/api/src/routes/clean.ts": { count: 1, reason: "removed fetch" },
+        "apps/api/src/routes/deleted.ts": { count: 1, reason: "deleted file" },
+      }),
+    ).toEqual([
+      expect.stringContaining(
+        "apps/api/src/routes/proxy.ts holds 2 raw-fetch findings; its exception allows 1",
+      ),
+      "apps/api/src/routes/clean.ts has no raw-fetch findings any more; remove its exception.",
+      "apps/api/src/routes/deleted.ts is listed as a raw-fetch exception but is not scanned.",
     ]);
   });
 });

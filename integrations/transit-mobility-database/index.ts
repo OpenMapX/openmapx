@@ -1,3 +1,4 @@
+import { coreLog } from "@openmapx/core";
 import type { GtfsCatalogProvider, IntegrationContext } from "@openmapx/integration-framework";
 import { type MdbCatalogFeed, toMdbCatalogFeeds } from "./catalog.js";
 import { MdbClient } from "./client.js";
@@ -38,7 +39,7 @@ async function listMdbCatalogFeeds(generation: MdbState): Promise<MdbCatalogFeed
     // biome-ignore lint/suspicious/noExplicitAny: typed boundary at toMdbCatalogFeeds
     return toMdbCatalogFeeds(merged as any[]);
   } catch (err) {
-    console.warn("[transit-mobility-database] catalog fetch failed:", err);
+    coreLog.warn("[transit-mobility-database] catalog fetch failed:", err);
     return [];
   }
 }

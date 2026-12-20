@@ -5,7 +5,7 @@ import Chip from "@mui/material/Chip";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
 export type EmailProvider = "emaillabs" | "lettermint" | "smtp";
 /** The provider's state as the `providerState` message's select code. */
 function providerState(selected: boolean, configured: boolean) {
@@ -59,9 +59,11 @@ export function EmailSettingsSection({
 }) {
   const t = useTranslations("adminSettings");
   const [expanded, setExpanded] = useState(selected || !!focusKey);
-  useEffect(() => {
+  const [prevFocusKey, setPrevFocusKey] = useState(focusKey);
+  if (prevFocusKey !== focusKey) {
+    setPrevFocusKey(focusKey);
     if (focusKey) setExpanded(true);
-  }, [focusKey]);
+  }
   if (!provider || !Object.hasOwn(EMAIL_PROVIDER_NAMES, provider))
     return (
       <Stack sx={{ gap: 2, pb: provider === "common" ? 2.5 : 0 }}>

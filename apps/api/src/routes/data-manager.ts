@@ -149,7 +149,7 @@ export async function dataManagerRoute(app: FastifyInstance): Promise<void> {
     },
   );
 
-  // -------- READ endpoints (direct DB) --------
+  // READ endpoints (direct DB)
 
   registerDataManagerAdminRoute(app, "getApiDataManagerTransitSources", async (req, reply) => {
     const result = await dm.getTransitSources(req.query, dataManagerOptions());
@@ -339,7 +339,7 @@ export async function dataManagerRoute(app: FastifyInstance): Promise<void> {
     };
   });
 
-  // -------- MUTATION endpoints (proxied) --------
+  // MUTATION endpoints (proxied)
 
   registerDataManagerAdminRoute(app, "postApiDataManagerTransitSources", async (req, reply) => {
     const auth = await authenticateDataManager(req);

@@ -25,7 +25,7 @@ import {
 import type { MergedRoute, TransportMode } from "@openmapx/mobility-core/transit";
 import type { ReviewAggregate } from "@openmapx/provider-kit/reviews";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { BrandLogo } from "@/components/search/BrandLogo";
 import { AttributionDetailsGroup } from "@/components/ui/AttributionDetailsGroup";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
@@ -49,6 +49,7 @@ import { PlacePhotoGallery } from "./PlacePhotoGallery";
 import { PlacePhotoHero } from "./PlacePhotoHero";
 import { PlaceReviewsTab } from "./PlaceReviewsTab";
 import { PlaceVisitSummary } from "./PlaceVisitSummary";
+import { usePlaceRouteSync } from "./usePlaceRouteSync";
 
 interface Props {
   place: MergedPlace;
@@ -118,22 +119,8 @@ function PlaceDetailContentInner({ place, isLoading, onClose }: Props) {
   );
   const activeTripDep = usePlaceStore((s) => s.activeTripDep);
   const setActiveTripDep = usePlaceStore((s) => s.setActiveTripDep);
-  const setActiveRouteId = usePlaceStore((s) => s.setActiveRouteId);
 
-  // Sync active route into the store: TripDetailView takes priority over LineDetail
-  useEffect(() => {
-    if (activeTripDep) {
-      setActiveRouteId(activeTripDep.route.id);
-    } else {
-      setActiveRouteId(selectedRoute?.id ?? null);
-    }
-  }, [activeTripDep, selectedRoute, setActiveRouteId]);
-
-  // A new selection remounts this detail session; identity enrichment does not.
-  // The selected trip lives in an external store and needs an explicit reset.
-  useEffect(() => {
-    setActiveTripDep(null);
-  }, [setActiveTripDep]);
+  usePlaceRouteSync(activeTripDep, selectedRoute);
 
   // A Place represents a transit stop when the geocoder/synthetic builder
   // tagged it as such — makeSyntheticStopPlace + geocodeStopAsPlace always

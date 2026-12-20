@@ -117,6 +117,23 @@ const ADMISSION_SCAN_EXTENSIONS = [
   ".toml",
 ];
 
+const IGNORABLE_STAT_ERRORS = new Set(["ENOENT", "ENOTDIR", "ELOOP"]);
+
+function isExcludedCocoaPodsDir(root: string, path: string): boolean {
+  // CocoaPods dependencies include header links into local build products.
+  return path === join(root, "apps", "mobile", "ios", "Pods");
+}
+
+function safeStat(path: string): ReturnType<typeof statSync> | null {
+  try {
+    return statSync(path);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code && IGNORABLE_STAT_ERRORS.has(code)) return null;
+    throw error;
+  }
+}
+
 function walkAll(root: string, directory: string): string[] {
   const files: string[] = [];
   let entries: string[];
@@ -127,9 +144,10 @@ function walkAll(root: string, directory: string): string[] {
   }
   for (const name of entries) {
     const path = join(directory, name);
-    // CocoaPods dependencies include header links into local build products.
-    if (name === "Pods" && path === join(root, "apps", "mobile", "ios", "Pods")) continue;
-    if (statSync(path).isDirectory()) {
+    if (isExcludedCocoaPodsDir(root, path)) continue;
+    const stats = safeStat(path);
+    if (!stats) continue;
+    if (stats.isDirectory()) {
       if (["node_modules", "dist", ".turbo", ".next", "coverage"].includes(name)) continue;
       files.push(...walkAll(root, path));
     } else if (ADMISSION_SCAN_EXTENSIONS.some((extension) => name.endsWith(extension))) {
@@ -144,7 +162,7 @@ export interface AuthorityViolation {
   detail: string;
 }
 
-function walk(directory: string): string[] {
+function walk(root: string, directory: string): string[] {
   const files: string[] = [];
   let entries: string[];
   try {
@@ -153,10 +171,13 @@ function walk(directory: string): string[] {
     return files;
   }
   for (const name of entries) {
+    if (name === "node_modules" || name === "__tests__" || name === "dist") continue;
     const path = join(directory, name);
-    if (statSync(path).isDirectory()) {
-      if (name === "node_modules" || name === "__tests__" || name === "dist") continue;
-      files.push(...walk(path));
+    if (isExcludedCocoaPodsDir(root, path)) continue;
+    const stats = safeStat(path);
+    if (!stats) continue;
+    if (stats.isDirectory()) {
+      files.push(...walk(root, path));
     } else if (name.endsWith(".ts") && !name.endsWith(".test.ts")) {
       files.push(path);
     }
@@ -386,7 +407,7 @@ export function findAuthorityViolations(root: string = ROOT): AuthorityViolation
   }
 
   for (const sourceRoot of PRODUCTION_SOURCE_ROOTS) {
-    for (const file of walk(join(root, sourceRoot))) {
+    for (const file of walk(root, join(root, sourceRoot))) {
       const contents = readFileSync(file, "utf8");
       if (/\b4300\b|OPS_AGENT_|\/v1\/operations\b/.test(contents))
         violations.push({
@@ -436,7 +457,9 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/^.*[/\\
     for (const violation of violations) {
       console.error(`  ${violation.file}: ${violation.detail}`);
     }
-    console.error("Use the host CLI for Docker operations.");
+    console.error(
+      "Fix: Move Docker, registry, or host-control operations into the host CLI (`packages/cli`) and host timers; application services must never mount the Docker socket, read registry credentials, or expose a host control listener.",
+    );
     process.exit(1);
   }
   console.log("Application services have no Docker authority.");

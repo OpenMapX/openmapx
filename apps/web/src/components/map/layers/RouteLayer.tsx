@@ -29,8 +29,10 @@ import {
 import { bindMapMarkerActivation } from "@/integration-api/map/mapMarkerActivation";
 import { useDrawnDirectionsRoutes } from "@/integration-api/map/useDrawnDirectionsRoutes";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
+import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import { markerMapContributors } from "@/integration-api/overlay/markerMapContribution";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
+import { clientLog } from "@/lib/clientLog";
 import { getMapObstructionInsets, subscribeMapObstructions } from "@/lib/mapObstructions";
 import { EV_CHARGING_SOURCE_ID, openChargerPlace } from "@/lib/openChargerPlace";
 import { positionBounds } from "@/lib/positionBounds";
@@ -80,7 +82,8 @@ function localizedDuration(seconds: number, locale: string): string {
 }
 
 export function RouteLayer() {
-  const { mapRef, mapReady, styleVersion, fitBounds } = useMap();
+  const mapContext = useMap();
+  const { mapRef, fitBounds } = mapContext;
   const locale = useLocale();
   const t = useTranslations("directions");
   const theme = useTheme();
@@ -211,209 +214,210 @@ export function RouteLayer() {
   // DOM pills are keyboard-focusable and remain on the map while a style swap
   // reconstructs the line group. Their anchors are refreshed after camera moves
   // and whenever panels or the mobile sheet change the usable viewport.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: styleVersion announces a replaced map instance even when mapRef identity is stable
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
-    const activeDuration = routes[activeRouteIndex]?.duration;
-    const visible = hasWaypoints && !navigating && mode !== "transit" && mode !== "flying";
-    if (
-      !visible ||
-      activeDuration === undefined ||
-      !Number.isFinite(activeDuration) ||
-      activeDuration < 0
-    )
-      return;
-
-    const pillData = routes.flatMap((route, index) => {
-      if (!Number.isFinite(route.duration) || route.duration < 0) return [];
-      const selected = index === activeRouteIndex;
-      const delta = route.duration - activeDuration;
-      const difference =
-        Math.round(Math.abs(delta)) === 0
-          ? t("mapRouteSameTime")
-          : `${delta > 0 ? "+" : "−"}${localizedDuration(Math.abs(delta), locale)}`;
-      const label = selected ? localizedDuration(route.duration, locale) : difference;
-      return [
-        {
-          index,
-          route,
-          selected,
-          label,
-          accessible: selected
-            ? t("mapRouteSelected", { duration: label })
-            : t("mapRouteSelect", { difference }),
-        },
-      ];
-    });
-    if (pillData.length === 0) return;
-
-    let cancelled = false;
-    const markers = new Map<number, maplibregl.Marker>();
-    const elements = new Map<number, HTMLElement>();
-    const refresh = (Marker: typeof maplibregl.Marker) => {
-      if (cancelled) return;
-      const container = map.getContainer();
-      const anchors = routePillAnchors(
-        pillData.map(({ index, route, label }) => ({
-          routeIndex: index,
-          geometry: route.geometry,
-          width: Math.max(64, label.length * 9 + 28),
-        })),
-        activeRouteIndex,
-        (coordinate) => map.project(coordinate),
-        {
-          width: container.clientWidth,
-          height: container.clientHeight,
-          insets: getMapObstructionInsets(),
-        },
-      );
-      const shown = new Set(anchors.map((anchor) => anchor.routeIndex));
-      for (const [index, marker] of markers) {
-        if (shown.has(index)) continue;
-        const element = elements.get(index);
-        if (element) pillReceipts.current.delete(element);
-        elements.delete(index);
-        marker.remove();
-        markers.delete(index);
-      }
-      for (const { routeIndex, coordinate } of anchors) {
-        const existing = markers.get(routeIndex);
-        if (existing) {
-          existing.setLngLat(coordinate);
-          continue;
-        }
-        const pill = pillData.find((entry) => entry.index === routeIndex);
-        if (!pill) continue;
-        const element = document.createElement(pill.selected ? "span" : "button");
-        element.className = "omx-route-map-pill";
-        element.textContent = pill.label;
-        element.setAttribute("aria-label", pill.accessible);
-        element.style.backgroundColor = pill.selected
-          ? theme.palette.primary.main
-          : theme.palette.background.paper;
-        element.style.color = pill.selected
-          ? theme.palette.primary.contrastText
-          : theme.palette.text.primary;
-        element.style.borderColor = pill.selected
-          ? theme.palette.primary.main
-          : theme.palette.divider;
-        if (element instanceof HTMLButtonElement) {
-          element.type = "button";
-          bindMapMarkerActivation(element, { onActivate: () => setActiveRouteIndex(routeIndex) });
-        } else {
-          // The selected route's pill has nothing to do, but a tap on it is
-          // still not a tap on the map below.
-          bindMapMarkerActivation(element);
-        }
-        elements.set(routeIndex, element);
-        pillReceipts.current.set(
-          element,
-          routeAttributions(registry, provider, pill.route, ["duration"]),
-        );
-        markers.set(
-          routeIndex,
-          new Marker({ element, anchor: "center" }).setLngLat(coordinate).addTo(map),
-        );
-      }
-    };
-    let markerClass: typeof maplibregl.Marker | null = null;
-    let loading = false;
-    const update = () => {
-      if (cancelled) return;
-      if (markerClass) {
-        refresh(markerClass);
+  useMapStyleEffect(
+    mapContext,
+    (map) => {
+      const activeDuration = routes[activeRouteIndex]?.duration;
+      const visible = hasWaypoints && !navigating && mode !== "transit" && mode !== "flying";
+      if (
+        !visible ||
+        activeDuration === undefined ||
+        !Number.isFinite(activeDuration) ||
+        activeDuration < 0
+      )
         return;
-      }
-      if (loading) return;
-      loading = true;
-      void import("maplibre-gl")
-        .then(({ Marker }) => {
-          if (cancelled) return;
-          refresh(Marker);
-          markerClass = Marker;
-        })
-        .catch((error: unknown) => {
-          if (!cancelled)
-            console.error("[map] route pills could not load; retrying on map movement", error);
-        })
-        .finally(() => {
-          loading = false;
-        });
-    };
-    map.on("moveend", update);
-    map.on("resize", update);
-    const unsubscribeObstructions = subscribeMapObstructions(update);
-    update();
-    return () => {
-      cancelled = true;
-      map.off("moveend", update);
-      map.off("resize", update);
-      unsubscribeObstructions();
-      for (const marker of markers.values()) marker.remove();
-      markers.clear();
-      pillReceipts.current.clear();
-    };
-  }, [
-    routes,
-    activeRouteIndex,
-    mode,
-    navigating,
-    hasWaypoints,
-    mapRef,
-    mapReady,
-    styleVersion,
-    locale,
-    t,
-    theme,
-    setActiveRouteIndex,
-    registry,
-    provider,
-  ]);
+
+      const pillData = routes.flatMap((route, index) => {
+        if (!Number.isFinite(route.duration) || route.duration < 0) return [];
+        const selected = index === activeRouteIndex;
+        const delta = route.duration - activeDuration;
+        const difference =
+          Math.round(Math.abs(delta)) === 0
+            ? t("mapRouteSameTime")
+            : `${delta > 0 ? "+" : "−"}${localizedDuration(Math.abs(delta), locale)}`;
+        const label = selected ? localizedDuration(route.duration, locale) : difference;
+        return [
+          {
+            index,
+            route,
+            selected,
+            label,
+            accessible: selected
+              ? t("mapRouteSelected", { duration: label })
+              : t("mapRouteSelect", { difference }),
+          },
+        ];
+      });
+      if (pillData.length === 0) return;
+
+      let cancelled = false;
+      const markers = new Map<number, maplibregl.Marker>();
+      const elements = new Map<number, HTMLElement>();
+      const refresh = (Marker: typeof maplibregl.Marker) => {
+        if (cancelled) return;
+        const container = map.getContainer();
+        const anchors = routePillAnchors(
+          pillData.map(({ index, route, label }) => ({
+            routeIndex: index,
+            geometry: route.geometry,
+            width: Math.max(64, label.length * 9 + 28),
+          })),
+          activeRouteIndex,
+          (coordinate) => map.project(coordinate),
+          {
+            width: container.clientWidth,
+            height: container.clientHeight,
+            insets: getMapObstructionInsets(),
+          },
+        );
+        const shown = new Set(anchors.map((anchor) => anchor.routeIndex));
+        for (const [index, marker] of markers) {
+          if (shown.has(index)) continue;
+          const element = elements.get(index);
+          if (element) pillReceipts.current.delete(element);
+          elements.delete(index);
+          marker.remove();
+          markers.delete(index);
+        }
+        for (const { routeIndex, coordinate } of anchors) {
+          const existing = markers.get(routeIndex);
+          if (existing) {
+            existing.setLngLat(coordinate);
+            continue;
+          }
+          const pill = pillData.find((entry) => entry.index === routeIndex);
+          if (!pill) continue;
+          const element = document.createElement(pill.selected ? "span" : "button");
+          element.className = "omx-route-map-pill";
+          element.textContent = pill.label;
+          element.setAttribute("aria-label", pill.accessible);
+          element.style.backgroundColor = pill.selected
+            ? theme.palette.primary.main
+            : theme.palette.background.paper;
+          element.style.color = pill.selected
+            ? theme.palette.primary.contrastText
+            : theme.palette.text.primary;
+          element.style.borderColor = pill.selected
+            ? theme.palette.primary.main
+            : theme.palette.divider;
+          if (element instanceof HTMLButtonElement) {
+            element.type = "button";
+            bindMapMarkerActivation(element, { onActivate: () => setActiveRouteIndex(routeIndex) });
+          } else {
+            // The selected route's pill has nothing to do, but a tap on it is
+            // still not a tap on the map below.
+            bindMapMarkerActivation(element);
+          }
+          elements.set(routeIndex, element);
+          pillReceipts.current.set(
+            element,
+            routeAttributions(registry, provider, pill.route, ["duration"]),
+          );
+          markers.set(
+            routeIndex,
+            new Marker({ element, anchor: "center" }).setLngLat(coordinate).addTo(map),
+          );
+        }
+      };
+      let markerClass: typeof maplibregl.Marker | null = null;
+      let loading = false;
+      const update = () => {
+        if (cancelled) return;
+        if (markerClass) {
+          refresh(markerClass);
+          return;
+        }
+        if (loading) return;
+        loading = true;
+        void import("maplibre-gl")
+          .then(({ Marker }) => {
+            if (cancelled) return;
+            refresh(Marker);
+            markerClass = Marker;
+          })
+          .catch((error: unknown) => {
+            if (!cancelled)
+              clientLog.error("[map] route pills could not load; retrying on map movement", error);
+          })
+          .finally(() => {
+            loading = false;
+          });
+      };
+      map.on("moveend", update);
+      map.on("resize", update);
+      const unsubscribeObstructions = subscribeMapObstructions(update);
+      update();
+      return () => {
+        cancelled = true;
+        map.off("moveend", update);
+        map.off("resize", update);
+        unsubscribeObstructions();
+        for (const marker of markers.values()) marker.remove();
+        markers.clear();
+        pillReceipts.current.clear();
+      };
+    },
+    {
+      deps: [
+        routes,
+        activeRouteIndex,
+        mode,
+        navigating,
+        hasWaypoints,
+        locale,
+        t,
+        theme,
+        setActiveRouteIndex,
+        registry,
+        provider,
+      ],
+    },
+  );
 
   // Delegated listeners live on the map, not the style, and survive a style
   // swap. They still need the map itself: it is created after this component
   // mounts, so bind once it is ready, and again if the map instance is
   // replaced (announced by styleVersion while mapRef keeps its identity).
-  useEffect(() => {
-    void styleVersion;
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
-    const onClick = (e: maplibregl.MapLayerMouseEvent) => {
-      if (getMapClickOwner(e)) return;
-      // A pin or label drawn over an alternative (an along-route result, a
-      // category marker) owns its tap; selecting the route beneath would replan
-      // away from what the user tapped. Area fills lie under the route and keep
-      // it selectable.
-      const interactive = [...INTERACTIVE_LAYER_IDS].filter((id) => {
-        const type = map.getLayer(id)?.type;
-        return type === "symbol" || type === "circle";
-      });
-      if (
-        interactive.length > 0 &&
-        map.queryRenderedFeatures(e.point, { layers: interactive }).length > 0
-      ) {
-        return;
-      }
-      const idx = e.features?.[0]?.properties?.routeIndex as number | undefined;
-      if (idx !== undefined) setActiveRouteIndex(idx);
-    };
-    // Take back only a pointer this handler set; overlays show their own.
-    let ownsCursor = false;
-    const onMouseMove = (e: maplibregl.MapMouseEvent) => {
-      if (!map.getLayer(LAYER_ALT_LINE)) return;
-      const over = map.queryRenderedFeatures(e.point, { layers: [LAYER_ALT_LINE] }).length > 0;
-      if (over || ownsCursor) map.getCanvasContainer().style.cursor = over ? "pointer" : "";
-      ownsCursor = over;
-    };
-    map.on("click", LAYER_ALT_LINE, onClick);
-    map.on("mousemove", onMouseMove);
-    return () => {
-      map.off("click", LAYER_ALT_LINE, onClick);
-      map.off("mousemove", onMouseMove);
-      if (ownsCursor) map.getCanvasContainer().style.cursor = "";
-    };
-  }, [mapRef, mapReady, styleVersion, setActiveRouteIndex]);
+  useMapStyleEffect(
+    mapContext,
+    (map) => {
+      const onClick = (e: maplibregl.MapLayerMouseEvent) => {
+        if (getMapClickOwner(e)) return;
+        // A pin or label drawn over an alternative (an along-route result, a
+        // category marker) owns its tap; selecting the route beneath would replan
+        // away from what the user tapped. Area fills lie under the route and keep
+        // it selectable.
+        const interactive = [...INTERACTIVE_LAYER_IDS].filter((id) => {
+          const type = map.getLayer(id)?.type;
+          return type === "symbol" || type === "circle";
+        });
+        if (
+          interactive.length > 0 &&
+          map.queryRenderedFeatures(e.point, { layers: interactive }).length > 0
+        ) {
+          return;
+        }
+        const idx = e.features?.[0]?.properties?.routeIndex as number | undefined;
+        if (idx !== undefined) setActiveRouteIndex(idx);
+      };
+      // Take back only a pointer this handler set; overlays show their own.
+      let ownsCursor = false;
+      const onMouseMove = (e: maplibregl.MapMouseEvent) => {
+        if (!map.getLayer(LAYER_ALT_LINE)) return;
+        const over = map.queryRenderedFeatures(e.point, { layers: [LAYER_ALT_LINE] }).length > 0;
+        if (over || ownsCursor) map.getCanvasContainer().style.cursor = over ? "pointer" : "";
+        ownsCursor = over;
+      };
+      map.on("click", LAYER_ALT_LINE, onClick);
+      map.on("mousemove", onMouseMove);
+      return () => {
+        map.off("click", LAYER_ALT_LINE, onClick);
+        map.off("mousemove", onMouseMove);
+        if (ownsCursor) map.getCanvasContainer().style.cursor = "";
+      };
+    },
+    { deps: [setActiveRouteIndex] },
+  );
 
   // A tap on an alternative or a charge-stop pin belongs to it: the plain-map
   // click handler and base-map POI taps skip interactive layers.
@@ -529,54 +533,55 @@ export function RouteLayer() {
   // Charge-stop pins open the same floating place card as a charger clicked in
   // the data-source layer.
   // Bound once the map is ready; see the alternative-route effect above.
-  useEffect(() => {
-    void styleVersion;
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
-    const onStopClick = (e: MapMouseEvent) => {
-      if (getMapClickOwner(e)) return;
-      if (!map.getLayer(EV_STOPS_LAYER_ID)) return;
-      const [feature] = map.queryRenderedFeatures(e.point, { layers: [EV_STOPS_LAYER_ID] });
-      if (!feature) return;
-      const props = feature.properties as {
-        id: string;
-        name: string;
-        _stationContributors?: string;
-        _stationFieldContributors?: string;
+  useMapStyleEffect(
+    mapContext,
+    (map) => {
+      const onStopClick = (e: MapMouseEvent) => {
+        if (getMapClickOwner(e)) return;
+        if (!map.getLayer(EV_STOPS_LAYER_ID)) return;
+        const [feature] = map.queryRenderedFeatures(e.point, { layers: [EV_STOPS_LAYER_ID] });
+        if (!feature) return;
+        const props = feature.properties as {
+          id: string;
+          name: string;
+          _stationContributors?: string;
+          _stationFieldContributors?: string;
+        };
+        const coordinates = (feature.geometry as { coordinates: number[] }).coordinates as LngLat;
+        openChargerPlace(
+          {
+            id: props.id,
+            name: props.name,
+            coordinates,
+            contributors: readCapturedContributors(props._stationContributors) ?? [],
+            fieldContributors:
+              props._stationFieldContributors === undefined
+                ? undefined
+                : (readCapturedFieldContributors(props._stationFieldContributors) ?? {}),
+          },
+          {
+            placeCategory: evSourceMeta?.placeCategory,
+            placeCategoryRaw: evSourceMeta?.placeCategoryRaw,
+          },
+        );
       };
-      const coordinates = (feature.geometry as { coordinates: number[] }).coordinates as LngLat;
-      openChargerPlace(
-        {
-          id: props.id,
-          name: props.name,
-          coordinates,
-          contributors: readCapturedContributors(props._stationContributors) ?? [],
-          fieldContributors:
-            props._stationFieldContributors === undefined
-              ? undefined
-              : (readCapturedFieldContributors(props._stationFieldContributors) ?? {}),
-        },
-        {
-          placeCategory: evSourceMeta?.placeCategory,
-          placeCategoryRaw: evSourceMeta?.placeCategoryRaw,
-        },
-      );
-    };
-    const onStopEnter = () => {
-      map.getCanvasContainer().style.cursor = "pointer";
-    };
-    const onStopLeave = () => {
-      map.getCanvasContainer().style.cursor = "";
-    };
-    map.on("click", EV_STOPS_LAYER_ID, onStopClick);
-    map.on("mouseenter", EV_STOPS_LAYER_ID, onStopEnter);
-    map.on("mouseleave", EV_STOPS_LAYER_ID, onStopLeave);
-    return () => {
-      map.off("click", EV_STOPS_LAYER_ID, onStopClick);
-      map.off("mouseenter", EV_STOPS_LAYER_ID, onStopEnter);
-      map.off("mouseleave", EV_STOPS_LAYER_ID, onStopLeave);
-    };
-  }, [evSourceMeta, mapRef, mapReady, styleVersion]);
+      const onStopEnter = () => {
+        map.getCanvasContainer().style.cursor = "pointer";
+      };
+      const onStopLeave = () => {
+        map.getCanvasContainer().style.cursor = "";
+      };
+      map.on("click", EV_STOPS_LAYER_ID, onStopClick);
+      map.on("mouseenter", EV_STOPS_LAYER_ID, onStopEnter);
+      map.on("mouseleave", EV_STOPS_LAYER_ID, onStopLeave);
+      return () => {
+        map.off("click", EV_STOPS_LAYER_ID, onStopClick);
+        map.off("mouseenter", EV_STOPS_LAYER_ID, onStopEnter);
+        map.off("mouseleave", EV_STOPS_LAYER_ID, onStopLeave);
+      };
+    },
+    { deps: [evSourceMeta] },
+  );
 
   return null;
 }

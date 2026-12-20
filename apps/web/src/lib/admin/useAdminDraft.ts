@@ -1,6 +1,6 @@
 "use client";
 import { useContext, useLayoutEffect, useState, useSyncExternalStore } from "react";
-import { AdminDraftContext } from "./AdminDraftProvider";
+import { AdminDraftContext } from "./adminDraftContext";
 import { AdminDraftStore } from "./adminDraftStore";
 
 type Values = Record<string, unknown>;
@@ -20,9 +20,10 @@ export function useAdminDraft({
   const shared = useContext(AdminDraftContext);
   const [local] = useState(() => new AdminDraftStore());
   const store = shared ?? local;
-  useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
-  const generation = store.generation;
   const entryId = JSON.stringify([id, signature]);
+  const getSnapshot = () => store.readSnapshot(entryId);
+  const snapshot = useSyncExternalStore(store.subscribe, getSnapshot, getSnapshot);
+  const generation = snapshot.generation;
   const baselineKey = JSON.stringify(baseline, (_key, value) =>
       value === undefined ? null : value,
     ),
@@ -31,7 +32,6 @@ export function useAdminDraft({
     if (!ready) return;
     store.reconcile(entryId, JSON.parse(baselineKey), JSON.parse(keys), generation);
   }, [store, entryId, baselineKey, keys, generation, ready]);
-  const snapshot = store.read(entryId);
   // On the first render only, before the layout reconciliation, show the fresh allowlist.
   const values = {
     ...Object.fromEntries(Object.entries(baseline).filter(([key]) => editableKeys.includes(key))),

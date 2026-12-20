@@ -11,6 +11,7 @@ import { useOfflinePackageActive } from "@/integration-api/map/offlinePackage";
 import { useSceneLight } from "@/integration-api/map/sceneLight";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
+import { clientLog } from "@/integration-api/runtime/clientLog";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
 import { useMapDetailsActive } from "./activation";
 import { LaneHighlight } from "./lane-highlight";
@@ -109,7 +110,7 @@ export function MapDetailsLayer() {
       .catch((error: unknown) => {
         if (cancelled) return;
         tileJson.current = "failed";
-        console.warn("Street detail is unavailable", error);
+        clientLog.warn("Street detail is unavailable", error);
       });
     return () => {
       cancelled = true;

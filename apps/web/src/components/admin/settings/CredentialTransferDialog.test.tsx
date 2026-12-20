@@ -11,7 +11,7 @@ vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithC
 vi.mock("@/lib/admin/accountAdmin", () => ({
   useAccountAdmin: () => ({ actorId: "synthetic-admin" }),
 }));
-vi.mock("../activity/activityQueries", () => ({
+vi.mock("@/lib/admin/activityQueries", () => ({
   useActivityClient: () => ({ apiUrl: "http://synthetic.test/api", client: {} }),
 }));
 afterEach(() => {

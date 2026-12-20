@@ -13,7 +13,7 @@ import { cleanup, createTestQueryClient, render, screen } from "@/test";
 import { DataWorkspace } from "./DataWorkspace";
 
 const reads = vi.hoisted(() => [] as string[]);
-vi.mock("../activity/activityQueries", () => ({
+vi.mock("@/lib/admin/activityQueries", () => ({
   useActivityClient: () => ({ apiUrl: "http://data.test", client: {} }),
 }));
 vi.mock("@/lib/admin/serviceAdmin", () => ({

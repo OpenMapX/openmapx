@@ -8,6 +8,7 @@ import type { Serwist } from "@serwist/window";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
+import { clientLog } from "@/lib/clientLog";
 import { useMobileRuntimeContext } from "@/lib/mobile/MobileRuntimeProvider";
 import {
   hasActivePackageDownload,
@@ -16,6 +17,7 @@ import {
   markAutoReloaded,
   msSinceLastAutoReload,
 } from "@/lib/swAutoUpdate";
+import { createManagedTimeout } from "@/lib/timers";
 import { useHydrated } from "@/lib/useHydrated";
 
 const BANNER_GRACE_MS = 30_000;
@@ -40,7 +42,7 @@ export function SwUpdateNotice() {
     if (!("serviceWorker" in navigator)) return;
 
     let cancelled = false;
-    let graceTimer: ReturnType<typeof setTimeout> | null = null;
+    const graceTimer = createManagedTimeout();
 
     const handleVisibilityChange = () => {
       setVisible(document.visibilityState === "visible");
@@ -82,7 +84,7 @@ export function SwUpdateNotice() {
       sw.addEventListener("waiting", () => {
         updateReadyRef.current = true;
         setUpdateReady(true);
-        graceTimer = setTimeout(() => setGraceElapsed(true), BANNER_GRACE_MS);
+        graceTimer.schedule(() => setGraceElapsed(true), BANNER_GRACE_MS);
         document.addEventListener("visibilitychange", handleVisibilityChange);
         window.addEventListener("online", handleOnline);
         attemptAutoApply();
@@ -101,14 +103,14 @@ export function SwUpdateNotice() {
       });
 
       swRef.current = sw;
-      sw.register().catch((err) => console.warn("SW registration failed:", err));
+      sw.register().catch((err) => clientLog.warn("SW registration failed:", err));
     });
 
     return () => {
       cancelled = true;
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("online", handleOnline);
-      if (graceTimer !== null) clearTimeout(graceTimer);
+      graceTimer.cancel();
     };
   }, [queryClient]);
 

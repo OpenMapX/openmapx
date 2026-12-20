@@ -2,6 +2,7 @@ import { type CoveragePolygon, relateCoverage } from "@openmapx/core/coverage";
 import type { Map as MapLibreMap, VectorTileSource } from "maplibre-gl";
 import type { NativeBasemapCandidate } from "@/integration-api/overlay/nativeBasemap";
 import type { ClientEnv } from "@/integration-api/runtime/env";
+import { clientLog } from "@/lib/clientLog";
 import { MAPTILER_ATTRIBUTION, OPENFREEMAP_ATTRIBUTION } from "./baseMapAttributions";
 import { hostedVectorTileJson } from "./map";
 import type { MapLibreRuntime } from "./maplibreRuntime";
@@ -144,7 +145,7 @@ export function createBasemapFallback(env: ClientEnv) {
         } catch (error) {
           signal.throwIfAborted();
           if (external) throw error;
-          console.warn("Local basemap tile unavailable", error);
+          clientLog.warn("Local basemap tile unavailable", error);
           return { data: new ArrayBuffer(0) };
         }
       });

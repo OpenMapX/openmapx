@@ -29,9 +29,8 @@ import {
   snapshotContributors,
 } from "@openmapx/mobility-core/contributors";
 import type { TransitStop, TransportMode } from "@openmapx/mobility-core/transit";
-import type * as maplibregl from "maplibre-gl";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { distinctBrandQids } from "@/components/map/CategoryResultMarkers";
 import { useExpandOnBackgroundTap } from "@/components/panels/sheet/sheetState";
 import { AttributionDetailsGroup } from "@/components/ui/AttributionDetailsGroup";
@@ -44,12 +43,14 @@ import {
 } from "@/components/ui/ResultListItem";
 import { ResultNotice } from "@/components/ui/ResultNotice";
 import { usePlaceEnrichment } from "@/hooks/usePlaceEnrichment";
+import { useTimeout } from "@/hooks/useTimers";
 import { useMap } from "@/integration-api/map/MapContext";
 import { useExploreReachResults } from "@/lib/useExploreReachResults";
 import { BrandHeaderCard } from "./BrandHeaderCard";
 import { CategoryResultsHeader } from "./CategoryResultsHeader";
 
 import { cachedSummary, useCardEnrichment } from "./useCardEnrichment";
+import { useCategoryMapSync } from "./useCategoryMapSync";
 
 const SLOW_SEARCH_NOTICE_MS = 8_000;
 
@@ -63,11 +64,7 @@ function SearchLoading({ waitingForResponse }: { waitingForResponse: boolean }) 
   const ts = useTranslations("search");
   const [slow, setSlow] = useState(false);
 
-  useEffect(() => {
-    if (!waitingForResponse) return;
-    const timer = window.setTimeout(() => setSlow(true), SLOW_SEARCH_NOTICE_MS);
-    return () => window.clearTimeout(timer);
-  }, [waitingForResponse]);
+  useTimeout(() => setSlow(true), waitingForResponse ? SLOW_SEARCH_NOTICE_MS : null);
 
   return (
     <Box sx={{ px: 2, py: 2 }}>
@@ -208,8 +205,6 @@ export function CategoryResultsContent() {
     }
   };
 
-  const prevCategoryRef = useRef<string | null>(null);
-
   const [sortChoice, setSortChoice] = useState<{
     revision: number;
     value: "relevance" | "distance";
@@ -257,69 +252,15 @@ export function CategoryResultsContent() {
       ? results.length
       : null;
 
-  // Auto-search when category becomes active or changes
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional trigger on activeCategory change
-  useEffect(() => {
-    if (!activeCategory || !mapRef.current || !mapReady) return;
-    if (activeCategory === prevCategoryRef.current) return;
-    prevCategoryRef.current = activeCategory;
-
-    const search = useCategorySearchStore.getState();
-    if (
-      activeCategory === AD_HOC_CATEGORY_ID &&
-      search.searchBbox !== null &&
-      search.nlpSearchRevision === search.searchRevision
-    ) {
-      setMapMoved(false);
-      return;
-    }
-
-    const bounds = mapRef.current.getBounds();
-    setSearchBbox({
-      west: bounds.getWest(),
-      south: bounds.getSouth(),
-      east: bounds.getEast(),
-      north: bounds.getNorth(),
-    });
-    setMapMoved(false);
-  }, [activeCategory, mapReady]);
-
-  // Clear prev category ref when category is cleared
-  useEffect(() => {
-    if (!activeCategory) {
-      prevCategoryRef.current = null;
-      setMapMoved(false);
-    }
-  }, [activeCategory, setMapMoved]);
-
-  // Map movement: auto-refresh the search when enabled, otherwise show the
-  // manual "Search this area" chip.
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !mapReady || (!activeCategory && !isViewportText)) return;
-
-    const onMoveEnd = (e: maplibregl.MapLibreEvent) => {
-      // Ignore app-driven camera moves (flyTo on result select, fitBounds on
-      // launch — tagged with `programmatic`). Only react to real user pan/zoom.
-      if ((e as { programmatic?: boolean }).programmatic) return;
-      if (autoRefresh) {
-        const b = map.getBounds();
-        setSearchBbox({
-          west: b.getWest(),
-          south: b.getSouth(),
-          east: b.getEast(),
-          north: b.getNorth(),
-        });
-        setMapMoved(false);
-      } else {
-        setMapMoved(true);
-      }
-    };
-    map.on("moveend", onMoveEnd);
-    return () => {
-      map.off("moveend", onMoveEnd);
-    };
-  }, [mapRef, mapReady, activeCategory, isViewportText, autoRefresh, setSearchBbox, setMapMoved]);
+  useCategoryMapSync({
+    activeCategory,
+    isViewportText,
+    autoRefresh,
+    mapRef,
+    mapReady,
+    setSearchBbox,
+    setMapMoved,
+  });
 
   const handleSelectPlace = (place: CategoryPlace) => {
     flyTo(place.coordinates, 17);

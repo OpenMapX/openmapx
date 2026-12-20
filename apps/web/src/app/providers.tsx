@@ -12,7 +12,7 @@ import { registerBuiltinIdSchemeViews } from "@openmapx/place-ids";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { AdminDraftRoot } from "@/lib/admin/AdminDraftProvider";
+import { AdminDraftRoot } from "@/components/admin/AdminDraftProvider";
 import { ImpersonationBanner } from "../components/admin/ImpersonationBanner";
 import { AccountCleanupNotice } from "../components/auth/AccountCleanupNotice";
 import { AuthPromptHost } from "../components/auth/AuthPromptHost";

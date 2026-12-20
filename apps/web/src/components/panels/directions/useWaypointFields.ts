@@ -11,6 +11,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useWaypointDrafts } from "@/components/panels/directions/useWaypointDrafts";
 import { waypointPlaceholder } from "@/components/panels/directions/WaypointList";
+import { useManagedTimeout } from "@/hooks/useTimers";
 import { useMapOptional } from "@/integration-api/map/MapContext";
 import { useForegroundLocation } from "@/lib/mobile/useForegroundLocation";
 import { useStopSearchStore } from "@/stores/stopSearchStore";
@@ -38,12 +39,7 @@ export function useWaypointFields() {
   const listRef = useRef<HTMLDivElement>(null);
 
   const { values: inputValues, setDraft, clearDraft, hasDraft } = useWaypointDrafts(waypoints);
-  const blurTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const cancelBlur = useCallback(() => {
-    if (blurTimeoutRef.current !== null) clearTimeout(blurTimeoutRef.current);
-    blurTimeoutRef.current = null;
-  }, []);
-  useEffect(() => cancelBlur, [cancelBlur]);
+  const blurTimer = useManagedTimeout();
 
   const myLocationLabel = t("myLocation");
   const requestFix = useForegroundLocation();
@@ -112,21 +108,19 @@ export function useWaypointFields() {
   // The dropdown must outlive the blur long enough for a click on a suggestion,
   // but a pending blur belongs to the field that fired it, not the next one.
   const onBlur = useCallback(() => {
-    cancelBlur();
-    blurTimeoutRef.current = setTimeout(() => {
-      blurTimeoutRef.current = null;
+    blurTimer.schedule(() => {
       setFocusedField(null);
     }, 150);
-  }, [cancelBlur]);
+  }, [blurTimer]);
 
   // On a phone the stop card opens a full-screen search; on desktop the
   // suggestions open under the field.
   const onFocus = useCallback(
     (index: number) => {
-      cancelBlur();
+      blurTimer.cancel();
       setFocusedField(index);
     },
-    [cancelBlur],
+    [blurTimer],
   );
 
   const onInputChange = useCallback(
@@ -156,7 +150,7 @@ export function useWaypointFields() {
     const waypoint = waypoints[focusedField];
     if (waypoint) clearDraft(waypoint.id);
     setWaypoint(focusedField, coordinates, label, waypointPlace(result));
-    cancelBlur();
+    blurTimer.cancel();
     setFocusedField(null);
   };
 

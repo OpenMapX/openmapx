@@ -13,7 +13,7 @@ vi.mock("@openmapx/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@openmapx/core")>()),
   useSession: () => ({ data: { user: { id: "synthetic-worker", role: "admin" } } }),
 }));
-vi.mock("@/components/admin/activity/activityQueries", () => ({
+vi.mock("@/lib/admin/activityQueries", () => ({
   useActivityClient: () => ({ client: binding.client, apiUrl: "http://privacy.test" }),
 }));
 

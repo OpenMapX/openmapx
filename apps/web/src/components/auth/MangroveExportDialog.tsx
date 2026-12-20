@@ -19,6 +19,7 @@ import { useMangroveKeypairExport } from "@openmapx/mangrove-react";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import Dialog from "@/components/ui/Dialog";
+import { useTransientFlag } from "@/hooks/useTimers";
 import {
   mobileFullScreenDialogPaperSx,
   useFullScreenOnMobile,
@@ -35,12 +36,11 @@ export function MangroveExportDialog({ open, onClose }: Props) {
   const fullScreen = useFullScreenOnMobile();
   const { privateJwk, reason } = useMangroveKeypairExport();
   const [revealed, setRevealed] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copied, markCopied] = useTransientFlag(2000, { enabled: open });
 
-  // Reset reveal state each time the dialog opens so reopening never
+  // Reset reveal state each time the dialog closes so reopening never
   // accidentally surfaces the secret.
   if (!open && revealed) setRevealed(false);
-  if (!open && copied) setCopied(false);
 
   // Decorated with the `alg`/`ext`/`key_ops`/`metadata` fields that
   // mangrove.reviews' importer requires — otherwise they reject the JWK
@@ -52,8 +52,7 @@ export function MangroveExportDialog({ open, onClose }: Props) {
   async function handleCopy() {
     if (!jwkCompact) return;
     await navigator.clipboard.writeText(jwkCompact);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    markCopied();
   }
 
   function handleDownload() {

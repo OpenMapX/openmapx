@@ -13,7 +13,7 @@ import Typography from "@mui/material/Typography";
 import * as sdk from "@openmapx/core/api-admin-sdk";
 import type { PrivacyAdminDetail } from "@openmapx/core/api-contracts";
 import { useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { PRIVACY_CASE_SECTIONS, type PrivacyCaseSection } from "@/lib/admin/adminNavigationState";
 import {
@@ -98,8 +98,12 @@ export function PrivacyCaseView({
   const format = useAdminFormat();
   const client = usePrivacyCaseClient(detail, binding);
   const [expanded, setExpanded] = useState<PrivacyCaseSection | null>(section),
+    [prevSection, setPrevSection] = useState(section),
     [eventCount, setEventCount] = useState(100);
-  useEffect(() => setExpanded(section), [section]);
+  if (prevSection !== section) {
+    setPrevSection(section);
+    setExpanded(section);
+  }
   const capabilitySections = {
     verifyIdentity: "identity",
     resolveTasks: "tasks",

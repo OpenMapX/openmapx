@@ -4,9 +4,9 @@ import type { AdminActivityJob } from "@openmapx/core/api-contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useCallback } from "react";
+import { useActivityClient } from "@/lib/admin/activityQueries";
 import { integrationAdminQueries } from "@/lib/admin/integrationAdmin";
 import { useJobTypeLabel } from "../shared/jobTypeLabel";
-import { useActivityClient } from "./activityQueries";
 
 type LabelledJob = Pick<AdminActivityJob, "source" | "type">;
 

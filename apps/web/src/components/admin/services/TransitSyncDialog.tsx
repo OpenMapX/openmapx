@@ -13,11 +13,13 @@ import { createApiClient } from "@openmapx/core";
 import * as sdk from "@openmapx/core/api-admin-sdk";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
+import { useManagedTimeout } from "@/hooks/useTimers";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { AdminDisplayError, adminErrorText } from "@/lib/admin/adminRequestError";
 import { browserAdminApiBase } from "@/lib/admin/browserAdminApiBase";
+import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
 
 type Preview = Extract<
   Awaited<ReturnType<typeof sdk.postApiDataManagerTransitSyncPreflight>>,
@@ -31,18 +33,13 @@ function TransitSyncView({ apiUrl, onClose, onQueued }: Props) {
   const t = useTranslations("adminServices");
   const format = useAdminFormat();
   const tCommon = useTranslations("common");
-  const alive = useRef(true);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
   const [manualCountries, setManualCountries] = useState("");
   const client = useMemo(
     () => createApiClient({ baseUrl: browserAdminApiBase(apiUrl), credentials: "include" }),
     [apiUrl],
   );
+  const owner = useAdminMutationOwner(client);
+  const expiryTimer = useManagedTimeout();
   const profile = useQuery({
     queryKey: ["admin", "transit", apiUrl, "profile"],
     queryFn: async ({ signal }) =>
@@ -57,15 +54,8 @@ function TransitSyncView({ apiUrl, onClose, onQueued }: Props) {
     current = useRef(selectionKey),
     key = useRef<string | null>(null);
   current.current = selectionKey;
-  useEffect(() => {
-    if (!preview) return;
-    const timer = setTimeout(
-      () => setExpired(true),
-      Math.max(0, Date.parse(preview.expiresAt) - Date.now()),
-    );
-    return () => clearTimeout(timer);
-  }, [preview]);
   const change = (countries: string[]) => {
+    expiryTimer.cancel();
     setSelection(countries);
     setPreview(null);
     setExpired(false);
@@ -81,11 +71,15 @@ function TransitSyncView({ apiUrl, onClose, onQueued }: Props) {
       ),
     }),
     onSuccess: ({ selectionKey, value }) => {
-      if (!alive.current || current.current !== selectionKey) return;
+      if (!owner.active || current.current !== selectionKey) return;
       setPreview(value);
       setExpired(false);
       setError(null);
       key.current = null;
+      expiryTimer.schedule(
+        () => setExpired(true),
+        Math.max(0, Date.parse(value.expiresAt) - Date.now()),
+      );
     },
     onError: (e) => setError(adminErrorText(e, t("serviceRequestFailed"))),
   });
@@ -114,7 +108,7 @@ function TransitSyncView({ apiUrl, onClose, onQueued }: Props) {
       );
     },
     onSuccess: ({ jobId }) => {
-      if (alive.current) onQueued(jobId);
+      if (owner.active) onQueued(jobId);
     },
     onError: (e) => setError(adminErrorText(e, t("serviceRequestFailed"))),
   });

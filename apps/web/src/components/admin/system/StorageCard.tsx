@@ -10,8 +10,8 @@ import { getAdminSystemStorage } from "@openmapx/core/api-admin-sdk";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useActivityClient } from "@/components/admin/activity/activityQueries";
 import { ErrorState } from "@/components/admin/shared/ErrorState";
+import { useActivityClient } from "@/lib/admin/activityQueries";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { SERVICE_READ_TIMEOUT_MS } from "@/lib/admin/serviceAdmin";
 

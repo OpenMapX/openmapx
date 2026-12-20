@@ -1,5 +1,6 @@
 import { useParkingStore } from "@openmapx/core";
 import type { CanvasPoint } from "@openmapx/web-sdk";
+import { clientLog } from "@/lib/clientLog";
 
 /**
  * `marker`: a DOM marker took the click; see `bindMapMarkerActivation`.
@@ -30,7 +31,7 @@ const loggedModeFailures = new Set<string>();
 function reportModeFailure(id: string, error: unknown): void {
   if (loggedModeFailures.has(id)) return;
   loggedModeFailures.add(id);
-  console.error(`[map] click mode "${id}" failed; the map keeps handling clicks`, error);
+  clientLog.error(`[map] click mode "${id}" failed; the map keeps handling clicks`, error);
 }
 
 /**

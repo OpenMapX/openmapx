@@ -9,6 +9,7 @@ import {
   type WebToNativeType,
   webToNativeSchema,
 } from "@openmapx/core/navigation";
+import { clientLog } from "@/lib/clientLog";
 import {
   readShellDescriptor,
   readShellTransport,
@@ -442,7 +443,9 @@ export class BridgeClient {
       const report =
         this.options.reportInvalid ??
         ((refused: string) =>
-          console.warn(`[mobile bridge] a "${refused}" message failed its schema and was refused`));
+          clientLog.warn(
+            `[mobile bridge] a "${refused}" message failed its schema and was refused`,
+          ));
       report(type);
     }
     const payload = raw.payload;

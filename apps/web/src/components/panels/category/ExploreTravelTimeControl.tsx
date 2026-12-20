@@ -6,7 +6,7 @@ import Switch from "@mui/material/Switch";
 import Typography from "@mui/material/Typography";
 import { useCategorySearchStore } from "@openmapx/core";
 import { useTranslations } from "next-intl";
-import { useEffect } from "react";
+import { useExploreTravelTimeSync } from "./useExploreTravelTimeSync";
 
 /**
  * Entry point for Explore travel-time: a single toggle that activates the shared
@@ -22,19 +22,7 @@ export function ExploreTravelTimeControl() {
 
   const on = isActive && anchored;
 
-  // Keep the origin pinned to the anchor when Explore re-anchors to a new place.
-  useEffect(() => {
-    const tt = useTravelTimeStore.getState();
-    if (tt.isActive && tt.anchored && anchor) tt.setOrigin(anchor.coordinates);
-  }, [anchor]);
-
-  // Turn the floating tool off when leaving Explore (panel unmounts).
-  useEffect(() => {
-    return () => {
-      const tt = useTravelTimeStore.getState();
-      if (tt.anchored) tt.deactivate();
-    };
-  }, []);
+  useExploreTravelTimeSync(anchor);
 
   const handleToggle = (checked: boolean) => {
     const tt = useTravelTimeStore.getState();

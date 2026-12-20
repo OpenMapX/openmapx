@@ -12,16 +12,15 @@ import {
   usePersonalTimelineDay,
   usePersonalTimelineStore,
   useSession,
-  useSidebarStore,
   useTestTimelineConnection,
   useTimelineConnection,
 } from "@openmapx/core";
 import { useTranslations } from "next-intl";
-import { useEffect } from "react";
 import { useAccountSettingsStore } from "@/stores/accountSettingsStore";
 import { calendarDateInTimeZone, TimelineDayHeader } from "./TimelineDayHeader";
 import { TimelineEntryList } from "./TimelineEntryList";
 import { TimelineSummary } from "./TimelineSummary";
+import { useCloseTimelineWhenSignedOut, useDefaultTimelineDate } from "./useTimelinePanelSync";
 
 function stableErrorKey(error: PersonalTimelineApiError | null): string {
   switch (error?.code) {
@@ -99,9 +98,7 @@ function ConnectedTimeline({
   const canRead = connection.status !== "invalid" && !future;
   const dayQuery = usePersonalTimelineDay(ownerId, effectiveDate, canRead);
 
-  useEffect(() => {
-    if (selectedDate === null) setSelectedDate(today);
-  }, [selectedDate, setSelectedDate, today]);
+  useDefaultTimelineDate(selectedDate, today, setSelectedDate);
 
   return (
     <>
@@ -235,9 +232,7 @@ export function TimelinePanelContent() {
   const { data: session, isPending } = useSession();
   const ownerId = session?.user?.id ?? null;
 
-  useEffect(() => {
-    if (!isPending && !ownerId) useSidebarStore.getState().closeAll();
-  }, [isPending, ownerId]);
+  useCloseTimelineWhenSignedOut(isPending, ownerId);
 
   if (isPending) {
     return (

@@ -11,7 +11,7 @@ import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useCallback, useState } from "react";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
-import { useAdminDraftAuthority, useBindAdminDraftOwner } from "@/lib/admin/AdminDraftProvider";
+import { useAdminDraftAuthority, useBindAdminDraftOwner } from "@/lib/admin/adminDraftContext";
 import { AdminJobEffectsProvider } from "@/lib/admin/adminJobEffects";
 import { adminDestinationForPath, adminWorkspaceForPath } from "@/lib/admin/adminNavigation";
 import { useHydrated } from "@/lib/useHydrated";

@@ -8,18 +8,13 @@ import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useEffect } from "react";
-import {
-  ADVANCED_OPERATION_IDS,
-  adminDataOperationHref,
-  OSM_OPERATION_IDS,
-} from "@/lib/admin/adminDataNavigation";
+import type { ReactNode } from "react";
+import { useActivityClient } from "@/lib/admin/activityQueries";
+import { ADVANCED_OPERATION_IDS, OSM_OPERATION_IDS } from "@/lib/admin/adminDataNavigation";
 import { ADMIN_DESTINATIONS, adminDestinations } from "@/lib/admin/adminNavigation";
 import { serviceAdminQueries } from "@/lib/admin/serviceAdmin";
 import { useAdminQueryState } from "@/lib/admin/useAdminQueryState";
-import { useActivityClient } from "../activity/activityQueries";
 import { DataOperationLauncher } from "../operations/DataOperationLauncher";
 import { AmbientPlacesMaintenance } from "../services/AmbientPlacesMaintenance";
 import { DataInventorySection } from "../services/DataInventorySection";
@@ -30,21 +25,13 @@ import { SearchIndexMaintenance } from "../services/SearchIndexMaintenance";
 import { useAdminNavigationAccess } from "../shared/AdminNavigationContext";
 import { AdminPageHeader } from "../shared/AdminPageHeader";
 import { HostedDataTopics } from "../shared/HostedDataTopics";
+import { useDataHashRedirect } from "./useDataHashRedirect";
 
 export type DataTopic = "overview" | "osm" | "overture" | "search" | "operations";
 export function DataWorkspace({ topic = "overview" }: { topic?: DataTopic }) {
   const { apiUrl } = useActivityClient();
   const t = useTranslations("adminNavigation");
-  const router = useRouter();
-  useEffect(() => {
-    if (topic !== "overview") return;
-    const hash = window.location.hash;
-    if (hash === "#transit-sources") router.replace("/admin/data/transit?tab=sources");
-    else if (hash.startsWith("#operation-")) {
-      const id = hash.slice(11);
-      if (/^[a-z0-9-]{1,128}$/.test(id)) router.replace(adminDataOperationHref(id));
-    }
-  }, [topic, router]);
+  useDataHashRedirect(topic === "overview");
   const destination = ADMIN_DESTINATIONS.find(
     (entry) => entry.href === `/admin/data${topic === "overview" ? "" : `/${topic}`}`,
   );

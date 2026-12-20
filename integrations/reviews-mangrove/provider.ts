@@ -1,3 +1,4 @@
+import { coreLog } from "@openmapx/core";
 import {
   buildMangroveQueryUri,
   haversineDistanceMeters,
@@ -112,7 +113,7 @@ async function verifyWireReviews(wires: MangroveWireReview[]): Promise<MangroveW
   }
 
   if (failures.length > 0) {
-    console.warn(
+    coreLog.warn(
       `[reviews-mangrove] signature verification failed for ${failures.length}/${wires.length} records`,
       { samples: failures.slice(0, 3) },
     );

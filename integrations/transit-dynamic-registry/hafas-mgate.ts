@@ -27,13 +27,119 @@ import type {
   VehicleJourneyStop,
   VehiclePosition,
 } from "@openmapx/mobility-core/transit";
-import { createClient } from "hafas-client";
+import { createClient, type HafasClient, type HafasProfile } from "hafas-client";
 import { z } from "zod";
 import type { ProtocolAdapter } from "./adapter-types";
 import type { RegistryEntry } from "./registry-types";
 import { registryEndpointIsUsable } from "./validate-endpoint";
 
 const TIMEOUT_MS = 8_000;
+
+interface FptfCoordinates {
+  latitude?: number | null;
+  longitude?: number | null;
+}
+
+interface FptfPlace {
+  type?: string;
+  id?: string | null;
+  name?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  location?: FptfCoordinates | null;
+}
+
+interface FptfLine {
+  id?: string | null;
+  fahrtNr?: string | null;
+  name?: string | null;
+  product?: string | null;
+  productName?: string | null;
+  color?: { bg?: string | null } | null;
+}
+
+interface FptfRemark {
+  id?: string | null;
+  type?: string | null;
+  summary?: string | null;
+  text?: string | null;
+  priority?: number | null;
+  affectedLines?: FptfLine[] | null;
+  validFrom?: string | null;
+  validUntil?: string | null;
+}
+
+interface FptfRemarksResponse {
+  remarks?: FptfRemark[] | null;
+}
+
+interface FptfStopover {
+  stop?: FptfPlace | null;
+  platform?: string | null;
+  plannedPlatform?: string | null;
+  arrival?: string | null;
+  plannedArrival?: string | null;
+  departure?: string | null;
+  plannedDeparture?: string | null;
+  arrivalDelay?: number | null;
+  departureDelay?: number | null;
+  cancelled?: boolean | null;
+}
+
+interface FptfTrip {
+  id?: string | null;
+  direction?: string | null;
+  line?: FptfLine | null;
+  stopovers?: FptfStopover[] | null;
+  remarks?: FptfRemark[] | null;
+}
+
+interface FptfTripResponse {
+  trip?: FptfTrip | null;
+}
+
+interface FptfPolylineFeature {
+  geometry?: {
+    type?: string;
+    coordinates?: unknown;
+  } | null;
+}
+
+interface FptfLeg {
+  origin?: FptfPlace | null;
+  destination?: FptfPlace | null;
+  departure?: string | null;
+  plannedDeparture?: string | null;
+  arrival?: string | null;
+  plannedArrival?: string | null;
+  line?: FptfLine | null;
+  walking?: boolean | null;
+  distance?: number | null;
+  tripId?: string | null;
+  stopovers?: FptfStopover[] | null;
+  polyline?: { features?: FptfPolylineFeature[] | null } | null;
+}
+
+interface FptfJourney {
+  legs?: FptfLeg[] | null;
+}
+
+interface FptfJourneysResponse {
+  journeys?: FptfJourney[] | null;
+}
+
+interface FptfMovement {
+  tripId?: string | null;
+  trip?: string | null;
+  direction?: string | null;
+  line?: FptfLine | null;
+  location?: FptfCoordinates | null;
+  nextStopovers?: Array<{ stop?: FptfPlace | null }> | null;
+}
+
+interface FptfRadarResponse {
+  movements?: FptfMovement[] | null;
+}
 
 // Mode mappings
 
@@ -101,20 +207,20 @@ const PROTOCOL_VERSION_FALLBACKS: Readonly<Record<string, string>> = {
   "de/avv-hafas-mgate": "1.26",
 };
 
-// biome-ignore lint/suspicious/noExplicitAny: hafas-client uses untyped profiles
-function buildProfile(entry: RegistryEntry): Record<string, any> {
+function buildProfile(entry: RegistryEntry): HafasProfile {
   const opts = entry.options;
-  // biome-ignore lint/suspicious/noExplicitAny: external config object
-  const profile: Record<string, any> = {};
+  const profile: HafasProfile = {};
 
   // Same third-party-catalog gate the fetcher applies; an unset endpoint makes
   // hafas-client fail fast rather than talk to an unvetted host.
-  if (opts.endpoint && registryEndpointIsUsable(opts)) profile.endpoint = opts.endpoint;
+  if (typeof opts.endpoint === "string" && opts.endpoint && registryEndpointIsUsable(opts)) {
+    profile.endpoint = opts.endpoint;
+  }
   if (opts.auth) profile.auth = opts.auth;
   if (opts.client) profile.client = opts.client;
   // Some catalogue entries name the protocol version `version` rather than `ver`.
   const ver = opts.ver ?? opts.version ?? PROTOCOL_VERSION_FALLBACKS[entry.id];
-  if (ver) profile.ver = ver;
+  if (typeof ver === "string" && ver) profile.ver = ver;
   if (opts.ext) profile.ext = opts.ext;
   if (opts.checksumSalt) profile.salt = opts.checksumSalt;
   if (opts.micMacSalt) profile.micMacSalt = opts.micMacSalt;
@@ -190,6 +296,7 @@ const fptfDepartureSchema = z
     message: "departure has no time",
     path: ["plannedWhen"],
   });
+type FptfDepartureRecord = z.infer<typeof fptfDepartureSchema>;
 
 const fptfBoardSchema = z.union([
   z.array(z.unknown()),
@@ -239,8 +346,7 @@ function boardUnavailable(error: unknown): Error {
     : unavailable("timetable", error);
 }
 
-// biome-ignore lint/suspicious/noExplicitAny: hafas-client FPTF remark
-function mapRemark(r: any): TripRemark {
+function mapRemark(r: FptfRemark): TripRemark {
   const text = (
     r.summary && r.text && r.text !== r.summary
       ? `${r.summary}: ${r.text}`
@@ -252,8 +358,7 @@ function mapRemark(r: any): TripRemark {
   };
 }
 
-// biome-ignore lint/suspicious/noExplicitAny: hafas-client FPTF departure
-function normalizeDeparture(d: any, entry: RegistryEntry): Departure {
+function normalizeDeparture(d: FptfDepartureRecord, entry: RegistryEntry): Departure {
   return normalizeFptfDeparture(d, entry.prefix);
 }
 
@@ -269,31 +374,23 @@ function fptfPosition(
  * coordinates under `location`; an address or POI is itself a `location` with
  * top-level coordinates.
  */
-function fptfPlacePosition(
-  // biome-ignore lint/suspicious/noExplicitAny: hafas-client FPTF stop, station or location
-  place: any,
-): LatLng | null {
+function fptfPlacePosition(place: FptfPlace | null | undefined): LatLng | null {
   return fptfPosition(place?.type === "location" ? place : place?.location);
 }
 
 /** The stop id of a leg end that is a stop or station; an address or POI has none. */
-function fptfStopId(
-  // biome-ignore lint/suspicious/noExplicitAny: hafas-client FPTF stop, station or location
-  place: any,
-  prefix: string,
-): string | undefined {
+function fptfStopId(place: FptfPlace | null | undefined, prefix: string): string | undefined {
   return (place?.type === "stop" || place?.type === "station") && place.id
     ? `${prefix}${place.id}`
     : undefined;
 }
 
 /** A trip leg, or null when either end has no coordinates to place it by. */
-// biome-ignore lint/suspicious/noExplicitAny: hafas-client FPTF leg
-function legToTripLeg(leg: any, entry: RegistryEntry): TripLeg | null {
+function legToTripLeg(leg: FptfLeg, entry: RegistryEntry): TripLeg | null {
   const line = leg.line ?? {};
   const isWalking = leg.walking === true || !line.id;
   // Walking legs must use the "walking" mode, not "bus"
-  const mode: TransportMode = isWalking ? "walking" : productToMode(line.product);
+  const mode: TransportMode = isWalking ? "walking" : productToMode(line.product ?? undefined);
 
   const origin = fptfPlacePosition(leg.origin);
   const destination = fptfPlacePosition(leg.destination);
@@ -355,10 +452,8 @@ function legToTripLeg(leg: any, entry: RegistryEntry): TripLeg | null {
  * retired generation's clients go with it.
  */
 export function createHafasMgateAdapter(): ProtocolAdapter {
-  // biome-ignore lint/suspicious/noExplicitAny: hafas-client client type
-  const clients = new WeakMap<RegistryEntry, any>();
-  // biome-ignore lint/suspicious/noExplicitAny: hafas-client client type
-  function getClient(entry: RegistryEntry): any {
+  const clients = new WeakMap<RegistryEntry, HafasClient>();
+  function getClient(entry: RegistryEntry): HafasClient {
     let client = clients.get(entry);
     if (!client) {
       client = createClient(buildProfile(entry), USER_AGENT);
@@ -475,10 +570,12 @@ export function createHafasMgateAdapter(): ProtocolAdapter {
         const client = getClient(entry);
         // client.remarks() fetches all regional service alerts known to the endpoint.
         // Not all HAFAS endpoints support this method — the catch handles that.
-        // biome-ignore lint/suspicious/noExplicitAny: hafas-client FPTF remarks response
-        const result = (await withTimeout(client.remarks(), TIMEOUT_MS)) as any;
-        // biome-ignore lint/suspicious/noExplicitAny: hafas-client FPTF remark
-        const remarks: any[] = result?.remarks ?? (Array.isArray(result) ? result : []);
+        const result = (await withTimeout(client.remarks(), TIMEOUT_MS)) as
+          | FptfRemarksResponse
+          | FptfRemark[]
+          | null
+          | undefined;
+        const remarks: FptfRemark[] = Array.isArray(result) ? result : (result?.remarks ?? []);
 
         const filterRouteId = params?.routeId ? rawId(params.routeId, entry) : undefined;
 
@@ -488,32 +585,29 @@ export function createHafasMgateAdapter(): ProtocolAdapter {
             // If a routeId filter is requested, only include alerts affecting that line
             if (filterRouteId && Array.isArray(r.affectedLines) && r.affectedLines.length > 0) {
               return r.affectedLines.some(
-                // biome-ignore lint/suspicious/noExplicitAny: hafas-client FPTF line
-                (l: any) => l.id === filterRouteId || l.fahrtNr === filterRouteId,
+                (l) => l.id === filterRouteId || l.fahrtNr === filterRouteId,
               );
             }
             return true;
           })
           .map(
-            // biome-ignore lint/suspicious/noExplicitAny: hafas-client FPTF remark
-            (r: any): ServiceAlert => ({
+            (r): ServiceAlert => ({
               // Prefer the server-assigned ID; fall back to a hash of the text
               id: r.id ?? `${entry.slug}:${(r.summary ?? r.text ?? "").slice(0, 40)}`,
               providers: [entry.slug],
               // HAFAS priority: lower number = higher priority. Treat priority < 50 as severe.
               severity: typeof r.priority === "number" && r.priority < 50 ? "severe" : "warning",
               title: r.summary ?? (r.text ?? "").slice(0, 120),
-              description: r.text,
+              description: r.text ?? undefined,
               affectedRouteIds: (r.affectedLines ?? [])
-                // biome-ignore lint/suspicious/noExplicitAny: hafas-client FPTF line
-                .map((l: any) => {
+                .map((l) => {
                   const id = l.id ?? l.fahrtNr ?? "";
                   return id ? `${entry.prefix}${id}` : "";
                 })
                 .filter(Boolean),
               affectedStopIds: [],
               activePeriods: r.validFrom
-                ? [{ start: r.validFrom as string, end: r.validUntil as string | undefined }]
+                ? [{ start: r.validFrom, end: r.validUntil ?? undefined }]
                 : [],
             }),
           );
@@ -529,41 +623,36 @@ export function createHafasMgateAdapter(): ProtocolAdapter {
         const data = (await withTimeout(
           client.trip(raw, { stopovers: true, remarks: true }),
           TIMEOUT_MS,
-          // biome-ignore lint/suspicious/noExplicitAny: hafas-client FPTF response
-        )) as any;
-        const trip = data?.trip ?? data;
+        )) as (FptfTripResponse & FptfTrip) | null | undefined;
+        const trip: FptfTrip | null | undefined = data?.trip ?? data;
         if (!trip) return null;
-        // biome-ignore lint/suspicious/noExplicitAny: hafas-client FPTF stopover
-        const stopovers: any[] = trip.stopovers ?? [];
+        const stopovers = trip.stopovers ?? [];
         // A stop without coordinates keeps its place in the list, unplaced.
-        const stops: VehicleJourneyStop[] = stopovers.map(
-          // biome-ignore lint/suspicious/noExplicitAny: hafas-client FPTF stopover
-          (s: any): VehicleJourneyStop => {
-            const at = fptfPlacePosition(s.stop);
-            return {
-              stopId: `${entry.prefix}${s.stop?.id ?? ""}`,
-              name: s.stop?.name ?? "",
-              ...(at ? { lat: at.lat, lng: at.lng } : {}),
-              platform: s.platform ?? s.plannedPlatform ?? undefined,
-              scheduledPlatform: s.plannedPlatform ?? undefined,
-              scheduledArrival: s.plannedArrival ?? undefined,
-              scheduledDeparture: s.plannedDeparture ?? undefined,
-              expectedArrival: s.arrival ?? undefined,
-              expectedDeparture: s.departure ?? undefined,
-              delaySeconds:
-                typeof s.arrivalDelay === "number"
-                  ? s.arrivalDelay
-                  : typeof s.departureDelay === "number"
-                    ? s.departureDelay
-                    : undefined,
-              canceled: s.cancelled ?? false,
-              departed: s.departure != null && new Date(s.departure).getTime() < Date.now(),
-            };
-          },
-        );
+        const stops: VehicleJourneyStop[] = stopovers.map((s): VehicleJourneyStop => {
+          const at = fptfPlacePosition(s.stop);
+          return {
+            stopId: `${entry.prefix}${s.stop?.id ?? ""}`,
+            name: s.stop?.name ?? "",
+            ...(at ? { lat: at.lat, lng: at.lng } : {}),
+            platform: s.platform ?? s.plannedPlatform ?? undefined,
+            scheduledPlatform: s.plannedPlatform ?? undefined,
+            scheduledArrival: s.plannedArrival ?? undefined,
+            scheduledDeparture: s.plannedDeparture ?? undefined,
+            expectedArrival: s.arrival ?? undefined,
+            expectedDeparture: s.departure ?? undefined,
+            delaySeconds:
+              typeof s.arrivalDelay === "number"
+                ? s.arrivalDelay
+                : typeof s.departureDelay === "number"
+                  ? s.departureDelay
+                  : undefined,
+            canceled: s.cancelled ?? false,
+            departed: s.departure != null && new Date(s.departure).getTime() < Date.now(),
+          };
+        });
         const remarks: TripRemark[] | undefined =
           Array.isArray(trip.remarks) && trip.remarks.length > 0
-            ? trip.remarks.map(mapRemark).filter((r: TripRemark) => r.text.length > 0)
+            ? trip.remarks.map(mapRemark).filter((r) => r.text.length > 0)
             : undefined;
         return {
           id: `${entry.prefix}${trip.id ?? raw}`,
@@ -590,15 +679,15 @@ export function createHafasMgateAdapter(): ProtocolAdapter {
           ),
           TIMEOUT_MS,
         );
-        // biome-ignore lint/suspicious/noExplicitAny: hafas-client FPTF radar response
-        const result = rawRadarResult as any;
-        // biome-ignore lint/suspicious/noExplicitAny: hafas-client FPTF movement
-        const movements: any[] = result?.movements ?? [];
+        const result = rawRadarResult as FptfRadarResponse | null | undefined;
+        const movements = result?.movements ?? [];
         return movements
-          .filter((m) => m.location?.latitude != null && m.location?.longitude != null)
+          .filter(
+            (m): m is FptfMovement & { location: { latitude: number; longitude: number } } =>
+              m.location?.latitude != null && m.location?.longitude != null,
+          )
           .map(
-            // biome-ignore lint/suspicious/noExplicitAny: hafas-client FPTF movement
-            (m: any, idx: number): VehiclePosition => ({
+            (m, idx): VehiclePosition => ({
               id: `${entry.prefix}${m.tripId ?? m.trip ?? `r${idx}`}`,
               provider: entry.slug,
               tripId:
@@ -608,12 +697,13 @@ export function createHafasMgateAdapter(): ProtocolAdapter {
                     ? `${entry.prefix}${m.trip}`
                     : undefined,
               routeId: m.line?.id ? `${entry.prefix}${m.line.id}` : undefined,
-              lat: m.location.latitude as number,
-              lng: m.location.longitude as number,
+              lat: m.location.latitude,
+              lng: m.location.longitude,
               // HAFAS does not return bearing or speed in the radar response
-              label: (m.line?.name ? fptfLineName(m.line).name : undefined) ?? m.direction,
+              label:
+                (m.line?.name ? fptfLineName(m.line).name : undefined) ?? m.direction ?? undefined,
               currentStopId: m.nextStopovers?.[0]?.stop?.id
-                ? `${entry.prefix}${m.nextStopovers[0].stop.id as string}`
+                ? `${entry.prefix}${m.nextStopovers[0].stop.id}`
                 : undefined,
               updatedAt: new Date().toISOString(),
             }),
@@ -627,7 +717,7 @@ export function createHafasMgateAdapter(): ProtocolAdapter {
       try {
         const client = getClient(entry);
         const dt = new Date(`${date}T${time}Z`);
-        const result = await withTimeout(
+        const result = (await withTimeout(
           client.journeys(
             { type: "location", address: "Origin", latitude: fromLat, longitude: fromLng },
             { type: "location", address: "Destination", latitude: toLat, longitude: toLng },
@@ -640,46 +730,39 @@ export function createHafasMgateAdapter(): ProtocolAdapter {
             },
           ),
           TIMEOUT_MS,
-        );
+        )) as FptfJourneysResponse | null | undefined;
 
-        // biome-ignore lint/suspicious/noExplicitAny: hafas-client FPTF response
-        const journeys = (result as any).journeys ?? [];
+        const journeys = result?.journeys ?? [];
         if (!journeys.length) return null;
 
         // A journey with a leg that cannot be placed is incomplete and left out.
-        const itineraries: TripItinerary[] = journeys.flatMap(
-          // biome-ignore lint/suspicious/noExplicitAny: hafas-client FPTF journey
-          (j: any): TripItinerary[] => {
-            const rawLegs = j.legs ?? [];
-            // biome-ignore lint/suspicious/noExplicitAny: hafas-client FPTF leg
-            const mapped = rawLegs.map((l: any) => legToTripLeg(l, entry));
-            if (mapped.length === 0 || mapped.some((leg: TripLeg | null) => leg === null)) {
-              return [];
-            }
-            const legs = mapped as TripLeg[];
-            const startTime = legs[0]?.startTime ?? "";
-            const endTime = legs[legs.length - 1]?.endTime ?? "";
-            const durationMs =
-              startTime && endTime
-                ? new Date(endTime).getTime() - new Date(startTime).getTime()
-                : 0;
-            const transfers = Math.max(0, legs.filter((l) => l.route !== undefined).length - 1);
-            // Walk distance: use the distance field from raw legs
-            const walkDistance = (rawLegs as Array<{ walking?: boolean; distance?: number }>)
-              .filter((l) => l.walking === true)
-              .reduce((sum, l) => sum + (l.distance ?? 0), 0);
-            return [
-              {
-                duration: Math.round(durationMs / 1000),
-                startTime,
-                endTime,
-                transfers,
-                walkDistance: Math.round(walkDistance),
-                legs,
-              },
-            ];
-          },
-        );
+        const itineraries: TripItinerary[] = journeys.flatMap((j): TripItinerary[] => {
+          const rawLegs = j.legs ?? [];
+          const mapped = rawLegs.map((l) => legToTripLeg(l, entry));
+          if (mapped.length === 0 || mapped.some((leg): leg is null => leg === null)) {
+            return [];
+          }
+          const legs = mapped as TripLeg[];
+          const startTime = legs[0]?.startTime ?? "";
+          const endTime = legs[legs.length - 1]?.endTime ?? "";
+          const durationMs =
+            startTime && endTime ? new Date(endTime).getTime() - new Date(startTime).getTime() : 0;
+          const transfers = Math.max(0, legs.filter((l) => l.route !== undefined).length - 1);
+          // Walk distance: use the distance field from raw legs
+          const walkDistance = rawLegs
+            .filter((l) => l.walking === true)
+            .reduce((sum, l) => sum + (l.distance ?? 0), 0);
+          return [
+            {
+              duration: Math.round(durationMs / 1000),
+              startTime,
+              endTime,
+              transfers,
+              walkDistance: Math.round(walkDistance),
+              legs,
+            },
+          ];
+        });
         if (itineraries.length === 0) return null;
 
         const firstLeg = itineraries[0]?.legs[0];

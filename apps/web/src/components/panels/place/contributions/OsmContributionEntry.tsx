@@ -7,10 +7,11 @@ import Tooltip from "@mui/material/Tooltip";
 import { parseOsmElementId, useCapabilities, useSession } from "@openmapx/core";
 import { MAP_LINK_PARAMS } from "@openmapx/core/map-link-params";
 import { useTranslations } from "next-intl";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { AuthDialog } from "@/components/auth/AuthDialog";
-import { consumeContributeCallbackMarker, OsmContributionDialog } from "./OsmContributionDialog";
+import { OsmContributionDialog } from "./OsmContributionDialog";
 import { callbackUrlFor } from "./OsmContributionGate";
+import { useContributeCallbackMarker } from "./useContributeCallbackMarker";
 
 interface Props {
   /** The canonical `Place.ids.osm` value, or undefined when the place has none. */
@@ -37,19 +38,15 @@ export function OsmContributionEntry({ osmId }: Props) {
   const ref = useMemo(() => parseOsmElementId(osmId), [osmId]);
   const refKey = ref ? `${ref.type}/${ref.id}` : null;
 
-  useEffect(() => {
-    if (pendingRef && pendingRef === refKey && session?.user && osmContributionsEnabled) {
-      setPendingRef(null);
-      setAuthOpen(false);
-      setEditorOpen(true);
-    }
-  }, [pendingRef, refKey, session?.user, osmContributionsEnabled]);
+  if (pendingRef && pendingRef === refKey && session?.user && osmContributionsEnabled) {
+    setPendingRef(null);
+    setAuthOpen(false);
+    setEditorOpen(true);
+  }
 
   // Returning from the OAuth consent screen reopens the flow. The marker is a
   // boolean only — the public place link is retained, but no draft enters the URL.
-  useEffect(() => {
-    if (consumeContributeCallbackMarker()) setEditorOpen(true);
-  }, []);
+  useContributeCallbackMarker(() => setEditorOpen(true));
 
   if (!osmContributionsEnabled || !ref) return null;
 

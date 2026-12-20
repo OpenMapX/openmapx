@@ -15,13 +15,13 @@ import {
   contributorsForNestedRecordFields,
   snapshotContributors,
 } from "@openmapx/mobility-core/contributors";
-import { type QueryKey, useQueryClient } from "@tanstack/react-query";
 import { useLocale } from "next-intl";
-import { useCallback, useMemo, useSyncExternalStore } from "react";
+import { useMemo } from "react";
 import { MODES } from "@/components/panels/directions/ModeSelector";
 import { routeAttributions } from "@/lib/routeAttributions";
 import { buildArrivalContext } from "./directionsRequests";
 import { planState } from "./RouteResultStates";
+import { useCachedQueryData } from "./useCachedQueryData";
 import { useGroundRouteQueries } from "./useGroundRouteQueries";
 import { useRouteImpacts } from "./useRouteImpacts";
 
@@ -34,33 +34,6 @@ export interface ModeDuration {
 const DURATION_MODES = MODES.filter((button) => button.mode !== "transit" && !button.disabled).map(
   (button) => button.mode,
 );
-
-/**
- * The cached data under each key, without fetching or observing it. The
- * component re-renders when any of them is written or dropped.
- */
-function useCachedQueryData<T>(keys: readonly QueryKey[]): (T | undefined)[] {
-  const queryClient = useQueryClient();
-  const cache = queryClient.getQueryCache();
-  // Only a write or a removal changes cached data. Other events, such as a
-  // query created while another component renders, must not update this one
-  // during that render.
-  const subscribe = useCallback(
-    (onChange: () => void) =>
-      cache.subscribe((event) => {
-        if (
-          event.type === "removed" ||
-          (event.type === "updated" && event.action.type === "success")
-        )
-          onChange();
-      }),
-    [cache],
-  );
-  const written = () =>
-    keys.map((key) => queryClient.getQueryState(key)?.dataUpdatedAt ?? 0).join(",");
-  useSyncExternalStore(subscribe, written, written);
-  return keys.map((key) => queryClient.getQueryData<T>(key));
-}
 
 const hasNoRoutes = (result: { routes: readonly unknown[] }) => result.routes.length === 0;
 

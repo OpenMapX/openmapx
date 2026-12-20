@@ -1,3 +1,4 @@
+import { clientLog } from "@/lib/clientLog";
 export const NIGHT_LIGHTS_URL = "/globe/night-lights.webp";
 export const MILKY_WAY_URL = "/globe/milky-way.webp";
 
@@ -45,7 +46,7 @@ export class GlobeTexture {
       .catch((error: unknown) => {
         if (request.signal.aborted) return;
         this.failed = true;
-        console.warn("Unable to load globe texture", error);
+        clientLog.warn("Unable to load globe texture", error);
       })
       .finally(() => {
         if (this.request === request) this.request = null;

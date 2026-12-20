@@ -3,6 +3,7 @@
 import Box from "@mui/material/Box";
 import Link from "@mui/material/Link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useAnimationFrame } from "@/hooks/useTimers";
 
 export interface LegalSection {
   id: string;
@@ -16,6 +17,7 @@ interface Props {
 
 export function LegalPageShell({ sections, children }: Props) {
   const contentRef = useRef<HTMLDivElement>(null);
+  const hashScrollFrame = useAnimationFrame();
   const [activeId, setActiveId] = useState(sections[0]?.id ?? "");
 
   useEffect(() => {
@@ -43,11 +45,12 @@ export function LegalPageShell({ sections, children }: Props) {
   useEffect(() => {
     const hash = window.location.hash.slice(1);
     if (!hash) return;
-    requestAnimationFrame(() => {
+    hashScrollFrame.schedule(() => {
       const el = contentRef.current?.querySelector(`#${CSS.escape(hash)}`);
       if (el) el.scrollIntoView({ block: "start" });
     });
-  }, []);
+    return () => hashScrollFrame.cancel();
+  }, [hashScrollFrame]);
 
   const handleClick = useCallback(
     (id: string) => (e: React.MouseEvent) => {

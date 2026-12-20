@@ -1,4 +1,5 @@
 import type { BBox } from "@openmapx/core";
+import { coreLog } from "@openmapx/core";
 import {
   type CacheClient,
   captureCacheWriter,
@@ -147,13 +148,13 @@ export function parseEntry(path: string, json: any): RegistryEntry | null {
     rawOptions !== null &&
     (typeof rawOptions !== "object" || Array.isArray(rawOptions))
   ) {
-    console.warn(`[transit-registry] Dropping ${path}: options rejected (not-an-object)`);
+    coreLog.warn(`[transit-registry] Dropping ${path}: options rejected (not-an-object)`);
     return null;
   }
   const options = (rawOptions ?? {}) as Record<string, unknown>;
   const rejection = registryEndpointRejection(options);
   if (rejection) {
-    console.warn(`[transit-registry] Dropping ${path}: endpoint rejected (${rejection})`);
+    coreLog.warn(`[transit-registry] Dropping ${path}: endpoint rejected (${rejection})`);
     return null;
   }
 
@@ -319,11 +320,11 @@ export async function fetchRegistryEntries(options: {
   try {
     const paths = await fetchPathsFromJsdelivr(http, token);
     entries = await fetchInBatchesFrom(http, paths, TRANSPORT_APIS_JSDELIVR_CDN_BASE, token);
-    console.log(
+    coreLog.info(
       `[transit-registry] ${entries.length} entries loaded (JSDelivr @ ${TRANSPORT_APIS_COMMIT.slice(0, 12)})`,
     );
   } catch (err) {
-    console.warn("[transit-registry] JSDelivr unavailable, trying GitHub API:", err);
+    coreLog.warn("[transit-registry] JSDelivr unavailable, trying GitHub API:", err);
   }
 
   // 2. Fallback: GitHub Tree API + raw.githubusercontent.com
@@ -331,11 +332,11 @@ export async function fetchRegistryEntries(options: {
     try {
       const paths = await fetchPathsFromGithub(http, token);
       entries = await fetchInBatchesFrom(http, paths, TRANSPORT_APIS_RAW_BASE, token);
-      console.log(
+      coreLog.info(
         `[transit-registry] ${entries.length} entries loaded (GitHub API @ ${TRANSPORT_APIS_COMMIT.slice(0, 12)})`,
       );
     } catch (err) {
-      console.warn("[transit-registry] GitHub API unavailable, trying cache:", err);
+      coreLog.warn("[transit-registry] GitHub API unavailable, trying cache:", err);
     }
   }
 

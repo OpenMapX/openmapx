@@ -13,11 +13,8 @@ import {
 } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useEffect, useMemo, useState } from "react";
-import {
-  activityJobQueryOptions,
-  useActivityClient,
-} from "@/components/admin/activity/activityQueries";
 import { invalidateIntegrationRuntime } from "@/lib/integrationRuntimeQuery";
+import { activityJobQueryOptions, useActivityClient } from "./activityQueries";
 
 import { useOptionalAdminJobRegistration } from "./adminJobEffects";
 import { AdminRequestError } from "./adminRequestError";

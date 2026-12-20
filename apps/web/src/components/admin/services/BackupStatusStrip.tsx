@@ -14,10 +14,10 @@ import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
+import { useActivityClient } from "@/lib/admin/activityQueries";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { adminJobHref } from "@/lib/admin/adminJobNavigation";
 import { serviceAdminQueries } from "@/lib/admin/serviceAdmin";
-import { useActivityClient } from "../activity/activityQueries";
 
 /** How often the status is read again; the same as the backup list. */
 export const BACKUP_STATUS_REFETCH_MS = 60_000;

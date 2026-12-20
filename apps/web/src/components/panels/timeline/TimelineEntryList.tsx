@@ -4,8 +4,9 @@ import Box from "@mui/material/Box";
 import type { PersonalTimelineDayV1 } from "@openmapx/core";
 import { usePersonalTimelineStore } from "@openmapx/core";
 import { useTranslations } from "next-intl";
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import { TimelineEntryRow } from "./TimelineEntryRow";
+import { useTimelineEntryScroll } from "./useTimelineEntryScroll";
 
 export function TimelineEntryList({ day }: { day: PersonalTimelineDayV1 }) {
   const t = useTranslations("timeline");
@@ -17,18 +18,7 @@ export function TimelineEntryList({ day }: { day: PersonalTimelineDayV1 }) {
     left.startedAt.localeCompare(right.startedAt),
   );
 
-  useEffect(() => {
-    if (!selectedEntryId) return;
-    if (selectionFromList.current === selectedEntryId) {
-      selectionFromList.current = null;
-      return;
-    }
-    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-    entryElements.current.get(selectedEntryId)?.scrollIntoView({
-      behavior: reduced ? "auto" : "smooth",
-      block: "nearest",
-    });
-  }, [selectedEntryId]);
+  useTimelineEntryScroll(selectedEntryId, entryElements, selectionFromList);
 
   return (
     <Box component="ul" aria-label={t("entriesAriaLabel")} sx={{ listStyle: "none", p: 0, m: 0 }}>

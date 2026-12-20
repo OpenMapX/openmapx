@@ -4,6 +4,7 @@ import { useLayerStore } from "@openmapx/core";
 import { useEffect } from "react";
 import { anchorMapLayers } from "@/integration-api/map/layerStack";
 import { useMap } from "@/integration-api/map/MapContext";
+import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import { reportMissingLayers } from "@/lib/map/mapLayerDiagnostics";
 import { findMissingLayers } from "./desiredStack";
 
@@ -14,26 +15,26 @@ import { findMissingLayers } from "./desiredStack";
  * create-effects landing in an unlucky order. Mounted once, next to the layers.
  */
 export function MapLayerStack() {
-  const { mapRef, mapReady, styleVersion } = useMap();
+  const mapContext = useMap();
+  const { mapRef, mapReady } = mapContext;
   const activeLayer = useLayerStore((s) => s.activeLayer);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: activeLayer is the basemap-switch trigger, read only for its change
-  useEffect(() => {
-    void styleVersion;
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
-
-    const anchor = () => {
-      anchorMapLayers(map);
-    };
-    anchor();
-    map.on("styledata", anchor);
-    map.on("idle", anchor);
-    return () => {
-      map.off("styledata", anchor);
-      map.off("idle", anchor);
-    };
-  }, [mapRef, mapReady, styleVersion, activeLayer]);
+  useMapStyleEffect(
+    mapContext,
+    (map) => {
+      const anchor = () => {
+        anchorMapLayers(map);
+      };
+      anchor();
+      map.on("styledata", anchor);
+      map.on("idle", anchor);
+      return () => {
+        map.off("styledata", anchor);
+        map.off("idle", anchor);
+      };
+    },
+    { deps: [activeLayer] },
+  );
 
   // A layer that should be drawing and is not looks exactly like a layer with
   // nothing to draw. `idle` is the cheapest moment to tell them apart: the style

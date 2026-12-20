@@ -7,9 +7,8 @@ import Button from "@mui/material/Button";
 import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { useEffect } from "react";
 import { useIntegrationAdmin, useIntegrationReload } from "@/lib/admin/integrationAdmin";
 import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
 import { AttentionList } from "../attention/AttentionList";
@@ -21,6 +20,7 @@ import { ErrorState } from "../shared/ErrorState";
 import { InstanceSummary, OverviewHeader } from "./InstanceSummary";
 import { IntegrationCredentials } from "./IntegrationCredentials";
 import { RecentActivity } from "./RecentActivity";
+import { useSyncAttentionCache } from "./useSyncAttentionCache";
 
 export function AdminOverview() {
   const t = useTranslations("adminOverview");
@@ -28,7 +28,6 @@ export function AdminOverview() {
   const owner = useAdminMutationOwner(admin.client);
   const showToast = useAdminToast();
 
-  const qc = useQueryClient();
   const safe = useAttentionPollingSafe();
   const overview = useQuery({
     ...admin.queries.overview(),
@@ -36,12 +35,7 @@ export function AdminOverview() {
     refetchIntervalInBackground: false,
   });
   const { data, dataUpdatedAt } = overview;
-  useEffect(() => {
-    if (data)
-      qc.setQueryData(["admin", "attention", admin.apiUrl], data.attention, {
-        updatedAt: dataUpdatedAt,
-      });
-  }, [qc, admin.apiUrl, data, dataUpdatedAt]);
+  useSyncAttentionCache(admin.apiUrl, data?.attention, dataUpdatedAt);
   const credentialsOverview = useQuery({
     ...admin.queries.credentials(),
     refetchInterval: safe ? 60_000 : false,

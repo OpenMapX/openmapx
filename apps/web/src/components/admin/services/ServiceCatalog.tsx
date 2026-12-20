@@ -15,9 +15,9 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useMemo } from "react";
 import { useServicesList } from "@/hooks/useServices";
+import { useActivityClient } from "@/lib/admin/activityQueries";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { useNow } from "@/lib/useNow";
-import { useActivityClient } from "../activity/activityQueries";
 import {
   AdminCatalogIdentity,
   AdminCatalogRow,

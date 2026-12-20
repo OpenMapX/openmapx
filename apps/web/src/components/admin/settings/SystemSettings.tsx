@@ -35,10 +35,10 @@ import type { AdminSetting, AdminSettingsGroup } from "@openmapx/core/api-contra
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
+import { useActivityClient } from "@/lib/admin/activityQueries";
 import { useAdminDraft } from "@/lib/admin/useAdminDraft";
 import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
-import { useActivityClient } from "../activity/activityQueries";
 import { AdminPageHeader } from "../shared/AdminPageHeader";
 import { ErrorState } from "../shared/ErrorState";
 import { AuthPolicySettings } from "./AuthPolicySettings";
@@ -51,6 +51,7 @@ import {
 } from "./EmailSettingsSection";
 
 import { useAdminSettings } from "./useAdminSettings";
+import { useSettingFocus } from "./useSettingFocus";
 
 export type ResolvedSetting = AdminSetting;
 
@@ -396,21 +397,18 @@ function JsonSettingField({
   const [draft, setDraft] = useState(() => JSON.stringify(value ?? null, null, 2));
   const [invalid, setInvalid] = useState(false);
   const serialized = JSON.stringify(value ?? null);
-  const previousValue = useRef(serialized);
-  useEffect(() => {
-    if (previousValue.current === serialized) return;
-    previousValue.current = serialized;
-    setDraft((current) => {
-      try {
-        if (JSON.stringify(JSON.parse(current)) === serialized) return current;
-      } catch {
-        /* New server values replace an invalid clean baseline. */
-      }
-      return JSON.stringify(JSON.parse(serialized), null, 2);
-    });
+  const [prevSerialized, setPrevSerialized] = useState(serialized);
+  if (prevSerialized !== serialized) {
+    setPrevSerialized(serialized);
+    let matches = false;
+    try {
+      matches = JSON.stringify(JSON.parse(draft)) === serialized;
+    } catch {
+      /* New server values replace an invalid clean baseline. */
+    }
+    if (!matches) setDraft(JSON.stringify(JSON.parse(serialized), null, 2));
     setInvalid(false);
-    onValidityChange(true);
-  }, [serialized, onValidityChange]);
+  }
 
   return (
     <TextField
@@ -476,27 +474,23 @@ function SettingsGroupPanel({
     group.settings.map((setting) => [setting.key, setting.value]),
   );
   const [secretValues, setSecretValues] = useState<Record<string, unknown>>({});
-  const [invalidKeys, setInvalidKeys] = useState<Set<string>>(() => new Set());
+  const [invalidSerialized, setInvalidSerialized] = useState<Record<string, string>>({});
   const [resetVersion, setResetVersion] = useState(0);
   const [expanded, setExpanded] = useState(defaultExpanded ?? group.id === "general");
   const hasFocusKey = group.settings.some((setting) => setting.key === focusKey);
-  useEffect(() => {
-    if (!focusKey || !hasFocusKey) return;
-    setExpanded(true);
-    const timer = setTimeout(() => {
-      const element = document.getElementById(`setting-${focusKey}`);
-      if (!element) return;
-      element.scrollIntoView?.({ block: "center" });
-      // Environment-managed inputs are disabled. Focus their explanation instead.
-      element
-        .querySelector<HTMLElement>(
-          "input:enabled, textarea:enabled, button:enabled, [role=combobox]:not([aria-disabled=true]), [role=note]",
-        )
-        ?.focus();
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [focusKey, hasFocusKey]);
+  const activeFocusKey = focusKey && hasFocusKey ? focusKey : undefined;
+  const [prevFocusKey, setPrevFocusKey] = useState<string | undefined>(undefined);
+  if (prevFocusKey !== activeFocusKey) {
+    setPrevFocusKey(activeFocusKey);
+    if (activeFocusKey) setExpanded(true);
+  }
+  useSettingFocus(focusKey, hasFocusKey);
   const renderedValues = { ...serverValues, ...draft.values, ...secretValues };
+  const invalidKeys = new Set(
+    Object.entries(invalidSerialized)
+      .filter(([key, serialized]) => JSON.stringify(renderedValues[key] ?? null) === serialized)
+      .map(([key]) => key),
+  );
   const dirtyKeys = group.settings
     .filter(
       (setting) =>
@@ -669,11 +663,15 @@ function SettingsGroupPanel({
                           : draft.setValues((previous) => ({ ...previous, [s.key]: v }))
                       }
                       onValidityChange={(valid) =>
-                        setInvalidKeys((current) => {
-                          const next = new Set(current);
-                          if (valid) next.delete(s.key);
-                          else next.add(s.key);
-                          return next;
+                        setInvalidSerialized((current) => {
+                          if (valid) {
+                            if (!Object.hasOwn(current, s.key)) return current;
+                            const { [s.key]: _, ...rest } = current;
+                            return rest;
+                          }
+                          const serialized = JSON.stringify(renderedValues[s.key] ?? null);
+                          if (current[s.key] === serialized) return current;
+                          return { ...current, [s.key]: serialized };
                         })
                       }
                       text={text}
@@ -761,7 +759,7 @@ function SettingsGroupPanel({
               onClick={() => {
                 draft.discard(group.settings.map((setting) => setting.key));
                 setSecretValues({});
-                setInvalidKeys(new Set());
+                setInvalidSerialized({});
                 // An invalid JSON draft may have no corresponding parsed value.
                 setResetVersion((version) => version + 1);
                 save.reset();

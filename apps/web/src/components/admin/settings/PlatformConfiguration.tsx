@@ -8,7 +8,7 @@ import { getAdminPlatformConfiguration, unwrapAdminResponse } from "@openmapx/co
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useAccountAdmin } from "@/lib/admin/accountAdmin";
-import { useActivityClient } from "../activity/activityQueries";
+import { useActivityClient } from "@/lib/admin/activityQueries";
 
 const renderCommand = "openmapx compose render";
 const convergeCommand = "openmapx system converge";

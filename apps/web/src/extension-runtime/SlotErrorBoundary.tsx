@@ -1,6 +1,7 @@
 "use client";
 
 import { Component, type ReactNode } from "react";
+import { clientLog } from "@/lib/clientLog";
 import { removeIntegrationMapClickModes } from "./mapClickModeScope";
 import type { SlotName } from "./slotContext";
 import { recordSlotFailure } from "./slotFailures";
@@ -41,7 +42,7 @@ export class SlotErrorBoundary extends Component<SlotErrorBoundaryProps, SlotErr
     recordSlotFailure(failureKey);
     // A crashed integration must not keep the map's clicks.
     removeIntegrationMapClickModes(integrationId);
-    console.error(
+    clientLog.error(
       `[integration] ${integrationId} ${slot} failed and was removed for this session`,
       error,
     );

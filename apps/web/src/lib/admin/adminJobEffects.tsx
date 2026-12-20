@@ -16,8 +16,8 @@ import {
   hasUnresolvedJobObservation,
   jobObservation,
   useActivityClient,
-} from "@/components/admin/activity/activityQueries";
-import { useAdminDraftAuthority } from "./AdminDraftProvider";
+} from "./activityQueries";
+import { useAdminDraftAuthority } from "./adminDraftContext";
 import { useAdminMutationOwner } from "./useAdminMutationOwner";
 
 export interface AcceptedAdminJob {

@@ -1,10 +1,11 @@
 "use client";
 
 import type * as maplibregl from "maplibre-gl";
-import { type DependencyList, useEffect } from "react";
+import type { DependencyList } from "react";
 import type { PublicMapContextValue } from "@/integration-api/map/MapContext";
 import { setLayerVisibility } from "./layerStyleUtils";
 import { subscribeStyleLoaded } from "./styleLoadedSync";
+import { useMapStyleEffect } from "./useMapStyleEffect";
 import { useSlottedLayersCleanup } from "./useSlottedLayersCleanup";
 
 /**
@@ -37,36 +38,27 @@ export function useStyleSyncedLayer(params: {
   addLayer: (map: maplibregl.Map) => void;
   deps: DependencyList;
 }): void {
-  const {
-    map: { mapRef, mapReady, styleVersion },
-    visible,
-    sourceId,
-    layerId,
-    addSource,
-    addLayer,
-    deps,
-  } = params;
+  const { map, visible, sourceId, layerId, addSource, addLayer, deps } = params;
 
-  useEffect(() => {
-    void styleVersion;
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
+  useMapStyleEffect(
+    map,
+    (glMap) => {
+      const syncLayer = () => {
+        if (visible && !glMap.getSource(sourceId)) {
+          addSource(glMap);
+        }
 
-    const syncLayer = () => {
-      if (visible && !map.getSource(sourceId)) {
-        addSource(map);
-      }
+        if (visible && !glMap.getLayer(layerId)) {
+          addLayer(glMap);
+        }
 
-      if (visible && !map.getLayer(layerId)) {
-        addLayer(map);
-      }
+        setLayerVisibility(glMap, layerId, visible);
+      };
 
-      setLayerVisibility(map, layerId, visible);
-    };
+      return subscribeStyleLoaded(glMap, syncLayer);
+    },
+    { deps },
+  );
 
-    return subscribeStyleLoaded(map, syncLayer);
-    // biome-ignore lint/correctness/useExhaustiveDependencies: deps are supplied by the caller to mirror each overlay's original effect dependency array exactly
-  }, deps);
-
-  useSlottedLayersCleanup(mapRef, () => ({ layerIds: [layerId], sourceIds: [sourceId] }));
+  useSlottedLayersCleanup(map.mapRef, () => ({ layerIds: [layerId], sourceIds: [sourceId] }));
 }

@@ -29,13 +29,13 @@ import type { AdminBackupLocation, AdminServiceBackup } from "@openmapx/core/api
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useMemo, useState } from "react";
+import { useActivityClient } from "@/lib/admin/activityQueries";
 import { navigateAdminDocument } from "@/lib/admin/adminDocumentExit";
 import { type AdminFormatters, useAdminFormat } from "@/lib/admin/adminFormat";
 import { adminErrorText } from "@/lib/admin/adminRequestError";
 import { serviceAdminQueries, serviceOrThrow } from "@/lib/admin/serviceAdmin";
 import { useServiceJobRegistration } from "@/lib/admin/serviceAdminJobs";
 import { useAdminMutationKey } from "@/lib/admin/useAdminMutationOwner";
-import { useActivityClient } from "../activity/activityQueries";
 import { AdminPageHeader } from "../shared/AdminPageHeader";
 import { AdminTablePagination } from "../shared/AdminTablePagination";
 import { AdminTableSurface } from "../shared/AdminTableSurface";

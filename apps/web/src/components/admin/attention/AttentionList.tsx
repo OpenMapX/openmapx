@@ -13,12 +13,13 @@ import { safeHref } from "@openmapx/core";
 import type { AttentionItem } from "@openmapx/core/api-contracts";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { useStoredTranslation } from "@/lib/admin/useStoredTranslation";
 import { CompactAlert } from "../shared/CompactAlert";
 import { useJobTypeLabel } from "../shared/jobTypeLabel";
 import { useAcknowledgeAttention } from "./useAttention";
+import { type PendingAttentionAck, useAttentionFocus } from "./useAttentionFocus";
 
 function actionKey(href: string, code: string) {
   if (code === "safe-mode" && href === "/admin/integrations") return "safeMode";
@@ -218,30 +219,14 @@ export function AttentionList({
   const acknowledgedId = useId();
   const listRef = useRef<HTMLDivElement>(null);
   // The waiting row whose Acknowledge button was pressed, and its position.
-  const acknowledging = useRef<{ key: string; index: number } | null>(null);
+  const acknowledging = useRef<PendingAttentionAck | null>(null);
   const waiting = items.filter((item) => item.acknowledgedAt === null);
   const acknowledged = items.filter(
     (item) => item.acknowledgedAt !== null && item.clearance === "condition",
   );
   const waitingKeys = waiting.map((item) => item.key).join("\n");
 
-  // The pressed button unmounts once its row leaves the waiting list; focus
-  // then moves to the row now in its place, or to the list.
-  useEffect(() => {
-    const pending = acknowledging.current;
-    const list = listRef.current;
-    if (!pending || !list) return;
-    const keys = waitingKeys === "" ? [] : waitingKeys.split("\n");
-    if (keys.includes(pending.key)) return;
-    acknowledging.current = null;
-    const active = document.activeElement;
-    if (active && active !== document.body && !active.contains(list)) return;
-    const nextKey = keys[Math.min(pending.index, keys.length - 1)];
-    const next = [...list.querySelectorAll<HTMLElement>("[data-attention-key]")].find(
-      (row) => row.dataset.attentionKey === nextKey,
-    );
-    (next ?? list).focus();
-  }, [waitingKeys]);
+  useAttentionFocus(listRef, acknowledging, waitingKeys);
 
   const rows = (entries: readonly AttentionItem[]) => (
     <Stack component="ul" sx={{ m: 0, p: 0, minWidth: 0 }}>

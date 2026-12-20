@@ -21,13 +21,19 @@ import {
   contributorsForRecords,
 } from "@openmapx/mobility-core/contributors";
 import { useLocale, useTranslations } from "next-intl";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { RideQuoteList } from "@/components/panels/directions/RideQuoteList";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { ClickableRow } from "@/components/ui/ClickableRow";
 import { DateTimeField } from "@/components/ui/DateTimeField";
 import { Stepper } from "@/components/ui/Stepper";
+import { useInterval } from "@/hooks/useTimers";
 import { BRAND } from "@/integration-api/runtime/theme";
+import {
+  useAutoRefreshExpiredQuotes,
+  useDocumentVisible,
+  useRideProviderSync,
+} from "./useRidePanelLifecycle";
 
 /** Stop refreshing quotes once the user has stopped interacting with the panel. */
 const IDLE_MS = 5 * 60 * 1000;
@@ -147,29 +153,13 @@ export function RidePanel({ route }: { route?: RideQuoteRequest["route"] }) {
   // still around: a background tab or an abandoned panel must not keep asking a
   // provider to price a trip nobody is looking at.
   const [lastInteraction, setLastInteraction] = useState(() => Date.now());
-  const [visible, setVisible] = useState(true);
+  const visible = useDocumentVisible();
   const [now, setNow] = useState(() => Date.now());
   const touch = useCallback(() => setLastInteraction(Date.now()), []);
 
-  useEffect(() => {
-    const onVisibility = () => setVisible(document.visibilityState === "visible");
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => document.removeEventListener("visibilitychange", onVisibility);
-  }, []);
+  useInterval(() => setNow(Date.now()), 1000);
 
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-
-  // Default to the backend-configured provider once the list arrives.
-  useEffect(() => {
-    if (!providerId && defaultProvider) setProvider(defaultProvider);
-  }, [providerId, defaultProvider, setProvider]);
-
-  // Drop the selection when the panel goes away so a stale provider does not
-  // survive into the next trip.
-  useEffect(() => () => reset(), [reset]);
+  useRideProviderSync({ providerId, defaultProvider, setProvider, reset });
 
   const comparing =
     (comparison?.allowed ?? false) && (comparison?.comparableProviderIds.length ?? 0) >= 2;
@@ -230,9 +220,7 @@ export function RidePanel({ route }: { route?: RideQuoteRequest["route"] }) {
   // Refresh the moment a quote lapses, so long as the panel is still being
   // watched. Without this a price simply dies after a minute and Book stays
   // disabled until someone notices the Refresh link.
-  useEffect(() => {
-    if (expired && quotesEnabled) void refetch();
-  }, [expired, quotesEnabled, refetch]);
+  useAutoRefreshExpiredQuotes(expired, quotesEnabled, refetch);
   const secondsLeft =
     expiresAt === null ? null : Math.max(0, Math.round((Date.parse(expiresAt) - now) / 1000));
 

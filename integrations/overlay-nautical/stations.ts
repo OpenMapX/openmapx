@@ -175,7 +175,7 @@ export function iso3to2(code: string | undefined): string | undefined {
   return map[code.toUpperCase()];
 }
 
-// -------- EMODnet Physics — ERD_EP_SLEV_NRT_60m --------------------------
+// EMODnet Physics — ERD_EP_SLEV_NRT_60m
 interface EmodnetFeature {
   geometry: { coordinates: [number, number] };
   properties: {
@@ -228,7 +228,7 @@ async function loadEmodnetStations(
   });
 }
 
-// -------- Top-level: load everything in parallel + dedup -----------------
+// Top-level: load everything in parallel + dedup
 /** The merged non-NOAA catalogs, and the networks whose catalog could not be loaded. */
 export interface TideStationCatalogs {
   stations: MergedTideStation[];

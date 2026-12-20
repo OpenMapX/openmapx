@@ -24,6 +24,7 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { useAttributionGroupPlacement } from "@/components/ui/attributionGroupContext";
+import { useTransientFlag } from "@/hooks/useTimers";
 import { humanizeOsmTagValue } from "@/lib/humanizeOsmTagValue";
 import { PanelSectionTitle } from "../shared/PanelSectionTitle";
 import { buildExternalRefs, type ExternalRef } from "./externalIdLinks";
@@ -188,14 +189,11 @@ function buildGroups(osmTags: Record<string, string>): RenderedGroup[] {
 function ExternalRefRow({ ref }: { ref: ExternalRef }) {
   const tc = useTranslations("common");
   const t = useTranslations("place");
-  const [copied, setCopied] = useState(false);
+  const [copied, markCopied] = useTransientFlag(2000);
 
   const handleCopy = () => {
     navigator.clipboard.writeText(ref.value).then(
-      () => {
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
-      },
+      () => markCopied(),
       () => {},
     );
   };

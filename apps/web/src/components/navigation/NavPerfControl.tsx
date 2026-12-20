@@ -6,6 +6,7 @@ import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { useNavigationStore } from "@openmapx/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useInterval } from "@/hooks/useTimers";
 import { useMapOptional } from "@/integration-api/map/MapContext";
 import {
   createNavigationPerfMonitor,
@@ -71,13 +72,12 @@ export function NavPerfControl() {
   const [metaOpen, setMetaOpen] = useState(false);
   const [metadata, setMetadata] = useState<NavPerfMetadata>(emptyMetadata);
 
-  useEffect(() => {
-    if (!enabled || !running) return;
-    const id = setInterval(() => {
+  useInterval(
+    () => {
       setSnapshot(monitorRef.current?.snapshot() ?? null);
-    }, READOUT_INTERVAL_MS);
-    return () => clearInterval(id);
-  }, [enabled, running]);
+    },
+    enabled && running ? READOUT_INTERVAL_MS : null,
+  );
 
   // A run must never outlive the overlay: leaving navigation has to release the
   // frame loop, observers and map listeners.

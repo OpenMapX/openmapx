@@ -61,6 +61,9 @@ const config: ExpoConfig = {
     de: "./config/locales/de.json",
   },
   assetBundlePatterns: ["assets/**"],
+  experiments: {
+    reactCompiler: true,
+  },
   ios: {
     bundleIdentifier: mobile.appId,
     ...(mobile.appleTeamId && { appleTeamId: mobile.appleTeamId }),

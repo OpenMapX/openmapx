@@ -19,15 +19,16 @@ import {
 } from "@openmapx/core/api-contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useAccountAdmin } from "@/lib/admin/accountAdmin";
+import { useActivityClient } from "@/lib/admin/activityQueries";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
-import { useActivityClient } from "../activity/activityQueries";
 import { useConfigSourceLabel } from "../shared/configSourceLabel";
 import { CredentialTransferDialog } from "./CredentialTransferDialog";
 import { discardStoredPreview } from "./credential-preview-storage";
 
 import { downloadMigrationJson } from "./migration-json-download";
+import { useMigrationScopeLifecycle } from "./useMigrationScopeLifecycle";
 export function ConfigurationMigrationPanel() {
   const t = useTranslations("adminSettings.migration");
   const sourceLabel = useConfigSourceLabel();
@@ -59,27 +60,30 @@ export function ConfigurationMigrationPanel() {
       /* Optional navigation cache. */
     }
   };
-  useEffect(() => {
-    epoch.current++;
-    controller.current?.abort();
-    setPreview(null);
-    try {
-      const raw = sessionStorage.getItem(storageKey);
-      if (raw) {
-        const value = configurationMigrationPreviewSchema.parse(JSON.parse(raw));
-        if (Date.parse(value.expiresAt) > Date.now()) setPreview(value);
-        else discardStoredPreview(storageKey);
-      }
-    } catch {
-      discardStoredPreview(storageKey);
-    }
-    setResult(null);
-    if (!apiUrl || !actorId) setFailure("sessionUnavailable");
-    return () => {
+  useMigrationScopeLifecycle({
+    apiUrl,
+    actorId,
+    storageKey,
+    controller,
+    epoch,
+    onScopeChange: (scope) => {
       epoch.current++;
       controller.current?.abort();
-    };
-  }, [apiUrl, actorId, storageKey]);
+      setPreview(null);
+      try {
+        const raw = sessionStorage.getItem(scope.storageKey);
+        if (raw) {
+          const value = configurationMigrationPreviewSchema.parse(JSON.parse(raw));
+          if (Date.parse(value.expiresAt) > Date.now()) setPreview(value);
+          else discardStoredPreview(scope.storageKey);
+        }
+      } catch {
+        discardStoredPreview(scope.storageKey);
+      }
+      setResult(null);
+      if (!scope.apiUrl || !scope.actorId) setFailure("sessionUnavailable");
+    },
+  });
   const inventory = useQuery({
     queryKey: ["admin", "migration-inventory", apiUrl, actorId],
     retry: false,

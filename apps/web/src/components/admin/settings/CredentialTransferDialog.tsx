@@ -26,10 +26,10 @@ import {
   credentialTransferEnvelopeSchema,
 } from "@openmapx/core/api-contracts";
 import { useTranslations } from "next-intl";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
 import { useAccountAdmin } from "@/lib/admin/accountAdmin";
-import { useActivityClient } from "../activity/activityQueries";
+import { useActivityClient } from "@/lib/admin/activityQueries";
 import { AdminReauthenticationDialog } from "../users/AdminReauthenticationDialog";
 import {
   credentialPreviewStorageKey,
@@ -38,6 +38,7 @@ import {
   retainCredentialPreview,
 } from "./credential-preview-storage";
 import { downloadMigrationJson } from "./migration-json-download";
+import { useMigrationScopeLifecycle } from "./useMigrationScopeLifecycle";
 
 type Field = { scope: "integration"; id: string; key: string };
 type MigrationOperationResult = {
@@ -83,18 +84,21 @@ export function CredentialTransferDialog({
     setSelected([]);
     setCeremony(null);
   }, []);
-  useEffect(() => {
-    clear();
-    if (!apiUrl || !actorId) setFailure("sessionUnavailable");
-    const restored = readCredentialPreview(storageKey);
-    setPreview(restored);
-    setSelected(restored?.entries.filter((e) => e.status === "selected").map(identity) ?? []);
-    setChoicesDirty(false);
-    return () => {
-      epoch.current++;
-      controller.current?.abort();
-    };
-  }, [apiUrl, actorId, clear, storageKey]);
+  useMigrationScopeLifecycle({
+    apiUrl,
+    actorId,
+    storageKey,
+    controller,
+    epoch,
+    onScopeChange: (scope) => {
+      clear();
+      if (!scope.apiUrl || !scope.actorId) setFailure("sessionUnavailable");
+      const restored = readCredentialPreview(scope.storageKey);
+      setPreview(restored);
+      setSelected(restored?.entries.filter((e) => e.status === "selected").map(identity) ?? []);
+      setChoicesDirty(false);
+    },
+  });
   const close = () => {
     discardStoredPreview(storageKey);
     clear();

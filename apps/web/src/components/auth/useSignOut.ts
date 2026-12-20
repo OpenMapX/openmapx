@@ -9,6 +9,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { clearSignOutWebStorage } from "@/lib/signOutStorage";
+import { waitMs } from "@/lib/timers";
 
 /** Signs out, wiping the review-signing keys first. Shared by every sign-out entry. */
 export function useSignOut(): () => Promise<void> {
@@ -27,16 +28,11 @@ export function useSignOut(): () => Promise<void> {
     const revocation = signer.controller?.disconnect();
     clearSignOutWebStorage();
     if (revocation) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
+      const controller = new AbortController();
       try {
-        await Promise.race([
-          revocation.catch(() => undefined),
-          new Promise<void>((resolve) => {
-            timer = setTimeout(resolve, 500);
-          }),
-        ]);
+        await Promise.race([revocation.catch(() => undefined), waitMs(500, controller.signal)]);
       } finally {
-        clearTimeout(timer);
+        controller.abort();
       }
     }
     await authClient.signOut();

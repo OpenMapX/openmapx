@@ -7,7 +7,7 @@ import type { TravelMode } from "@openmapx/core";
 import { useDirectionsStore } from "@openmapx/core";
 import { snapshotContributors } from "@openmapx/mobility-core/contributors";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { PhoneWaypointCard } from "@/components/panels/directions/PhoneWaypointCard";
 import { RouteOptions } from "@/components/panels/directions/RouteOptions";
@@ -74,15 +74,16 @@ export function DirectionsPanelContent() {
   // Lives here rather than in its row, which unmounts while a details view is open.
   const optimizeStops = useOptimizeStops(ground.routeWaypoints, setSnackbar);
 
-  const { selectionToOpen } = transit;
-  const { openTransit } = details;
-  useEffect(() => {
-    if (selectionToOpen)
-      openTransit({
-        identity: selectionToOpen.queryIdentity,
-        itinerary: selectionToOpen.itinerary,
+  const [openedSelection, setOpenedSelection] = useState<typeof transit.selectionToOpen>(null);
+  if (openedSelection !== transit.selectionToOpen) {
+    setOpenedSelection(transit.selectionToOpen);
+    if (transit.selectionToOpen) {
+      details.openTransit({
+        identity: transit.selectionToOpen.queryIdentity,
+        itinerary: transit.selectionToOpen.itinerary,
       });
-  }, [selectionToOpen, openTransit]);
+    }
+  }
 
   const switchMode = (nextMode: TravelMode) => {
     useDirectionsStore.getState().setMode(nextMode);

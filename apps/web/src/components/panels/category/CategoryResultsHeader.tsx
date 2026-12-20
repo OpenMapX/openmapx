@@ -13,7 +13,7 @@ import Typography from "@mui/material/Typography";
 import type { DistanceReference } from "@openmapx/core";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import { useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import Menu from "@/components/ui/Menu";
 import { ExploreTravelTimeControl } from "./ExploreTravelTimeControl";
@@ -52,10 +52,12 @@ export function CategoryResultsHeader({
   const tc = useTranslations("common");
   const [sortAnchor, setSortAnchor] = useState<HTMLElement | null>(null);
   const canSort = !isTransit && count !== null && count > 0;
+  const [prevCanSort, setPrevCanSort] = useState(canSort);
 
-  useEffect(() => {
-    if (!canSort) setSortAnchor(null);
-  }, [canSort]);
+  if (prevCanSort !== canSort) {
+    setPrevCanSort(canSort);
+    if (!canSort && sortAnchor !== null) setSortAnchor(null);
+  }
 
   const chooseSort = (value: ResultSort) => {
     onSort(value);

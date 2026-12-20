@@ -31,10 +31,10 @@ import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import Menu from "@/components/ui/Menu";
-import { useAdminDraftExit } from "@/lib/admin/AdminDraftProvider";
 import { useAccountAction, useAccountAdmin } from "@/lib/admin/accountAdmin";
+import { useAdminDraftExit } from "@/lib/admin/adminDraftContext";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { useAccountErrorText } from "@/lib/admin/useAccountErrorText";
 import { AdminCatalogRow, AdminCatalogTable } from "../shared/AdminCatalogTable";
@@ -48,6 +48,7 @@ import { TableSearchField, TableToolbar } from "../shared/TableToolbar";
 import { useServerPagination } from "../shared/tableHooks";
 import { BanUserDialog } from "./BanUserDialog";
 import { CreateUserDialog } from "./CreateUserDialog";
+import { useImpersonationTrigger } from "./useImpersonationTrigger";
 
 type FilterTab = "all" | "active" | "banned" | "admins";
 type SortField = "name" | "email" | "createdAt";
@@ -164,7 +165,13 @@ function ActionsMenu({
           <ListItemText>{t("view")}</ListItemText>
         </MenuItem>
         {!isSelf && (
-          <MenuItem onClick={() => impersonate(user.id)} disabled={impersonating}>
+          <MenuItem
+            onClick={() => {
+              setAnchor(null);
+              impersonate(user.id);
+            }}
+            disabled={impersonating}
+          >
             <ListItemIcon>
               <SupervisorAccountIcon fontSize="small" />
             </ListItemIcon>
@@ -552,9 +559,9 @@ export function UserList() {
 function ImpersonationAction({ targetId, onDone }: { targetId: string; onDone: () => void }) {
   const t = useTranslations("adminUsers");
   const requestExit = useAdminDraftExit();
-  const router = useRouter(),
-    showToast = useAdminToast(),
-    errorText = useAccountErrorText();
+  const router = useRouter();
+  const showToast = useAdminToast();
+  const errorText = useAccountErrorText();
   const action = useAccountAction(targetId, {
     impersonation: true,
     onSuccess: () => {
@@ -567,15 +574,13 @@ function ImpersonationAction({ targetId, onDone }: { targetId: string; onDone: (
       onDone();
     },
   });
-  const started = useRef(false);
-  useEffect(() => {
-    if (!started.current) {
-      started.current = true;
-      void requestExit(t("impersonationChangesTheActiveAccount")).then((confirmed) => {
-        if (confirmed) action.mutate((client) => client.impersonate(targetId));
-        else onDone();
-      });
-    }
-  }, [action, targetId, requestExit, onDone, t]);
+
+  useImpersonationTrigger({
+    prompt: t("impersonationChangesTheActiveAccount"),
+    requestExit,
+    onConfirm: () => action.mutate((client) => client.impersonate(targetId)),
+    onCancel: onDone,
+  });
+
   return null;
 }

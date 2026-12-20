@@ -3,6 +3,7 @@
 import Alert from "@mui/material/Alert";
 import Snackbar from "@mui/material/Snackbar";
 import { createContext, useCallback, useContext, useState } from "react";
+import { clientLog } from "@/lib/clientLog";
 
 type ToastSeverity = "success" | "error" | "info" | "warning";
 
@@ -49,6 +50,6 @@ export function AdminToastProvider({ children }: { children: React.ReactNode }) 
 
 export function useAdminToast(): AdminToastContextValue["showToast"] {
   const ctx = useContext(AdminToastContext);
-  if (!ctx) return (msg: string) => console.warn("AdminToastProvider not found, toast:", msg);
+  if (!ctx) return (msg: string) => clientLog.warn("AdminToastProvider not found, toast:", msg);
   return ctx.showToast;
 }

@@ -46,6 +46,7 @@ import {
 import { useSaveParking } from "@/components/panels/parking/useSaveParking";
 import Menu from "@/components/ui/Menu";
 import Popover from "@/components/ui/Popover";
+import { useAnimationFrame } from "@/hooks/useTimers";
 import { INTERACTIVE_LAYER_IDS } from "@/integration-api/map/interactiveLayers";
 import { useMap } from "@/integration-api/map/MapContext";
 import {
@@ -105,8 +106,8 @@ export function MapContextMenu(): React.ReactNode {
   const mountedRef = useRef(true);
   const targetGenerationRef = useRef(0);
   const actionGenerationRef = useRef(0);
-  const menuFocusFrameRef = useRef<number | null>(null);
-  const restoreFocusFrameRef = useRef<number | null>(null);
+  const menuFocusFrame = useAnimationFrame();
+  const restoreFocusFrame = useAnimationFrame();
   const actionRefs = useRef<Record<ActionId, HTMLElement | null>>({
     from: null,
     to: null,
@@ -143,12 +144,10 @@ export function MapContextMenu(): React.ReactNode {
   );
 
   const restoreCanvasFocus = useCallback(() => {
-    if (restoreFocusFrameRef.current !== null) cancelAnimationFrame(restoreFocusFrameRef.current);
-    restoreFocusFrameRef.current = requestAnimationFrame(() => {
+    restoreFocusFrame.schedule(() => {
       mapRef.current?.getCanvas().focus();
-      restoreFocusFrameRef.current = null;
     });
-  }, [mapRef]);
+  }, [mapRef, restoreFocusFrame]);
 
   const closeMenu = useCallback(() => {
     targetGenerationRef.current += 1;
@@ -162,18 +161,13 @@ export function MapContextMenu(): React.ReactNode {
   useEffect(() => {
     if (!target) return;
     setActiveAction("from");
-    if (menuFocusFrameRef.current !== null) cancelAnimationFrame(menuFocusFrameRef.current);
-    menuFocusFrameRef.current = requestAnimationFrame(() => {
+    menuFocusFrame.schedule(() => {
       actionRefs.current.from?.focus();
-      menuFocusFrameRef.current = null;
     });
     return () => {
-      if (menuFocusFrameRef.current !== null) {
-        cancelAnimationFrame(menuFocusFrameRef.current);
-        menuFocusFrameRef.current = null;
-      }
+      menuFocusFrame.cancel();
     };
-  }, [target]);
+  }, [target, menuFocusFrame]);
 
   useEffect(() => {
     void styleVersion;
@@ -251,16 +245,10 @@ export function MapContextMenu(): React.ReactNode {
       map.off("contextmenu", onContextMenu);
       map.off("movestart", onMoveStart);
       canvas.removeEventListener("keydown", onCanvasKeyDown);
-      if (menuFocusFrameRef.current !== null) {
-        cancelAnimationFrame(menuFocusFrameRef.current);
-        menuFocusFrameRef.current = null;
-      }
-      if (restoreFocusFrameRef.current !== null) {
-        cancelAnimationFrame(restoreFocusFrameRef.current);
-        restoreFocusFrameRef.current = null;
-      }
+      menuFocusFrame.cancel();
+      restoreFocusFrame.cancel();
     };
-  }, [closeMenu, mapReady, mapRef, styleVersion]);
+  }, [closeMenu, mapReady, mapRef, menuFocusFrame, restoreFocusFrame, styleVersion]);
 
   const focusAction = (action: ActionId) => {
     setActiveAction(action);
@@ -408,10 +396,7 @@ export function MapContextMenu(): React.ReactNode {
     tabIndex: activeAction === action ? 0 : -1,
     ref: setActionRef(action),
     onFocus: () => {
-      if (menuFocusFrameRef.current !== null) {
-        cancelAnimationFrame(menuFocusFrameRef.current);
-        menuFocusFrameRef.current = null;
-      }
+      menuFocusFrame.cancel();
       setActiveAction(action);
     },
   });

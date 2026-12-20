@@ -77,6 +77,7 @@ const privateRootResetCallbackRules = [
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  reactCompiler: true,
   // Inlined at build time on purpose; see resolveBuildId.
   env: { NEXT_PUBLIC_BUILD_ID: resolveBuildId() },
   // Every workspace package whose `main`/`exports` points at raw `.ts`/`.tsx`

@@ -17,7 +17,7 @@ import Typography from "@mui/material/Typography";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useServiceSelection, useServicesList } from "@/hooks/useServices";
-import { useActivityClient } from "../activity/activityQueries";
+import { useActivityClient } from "@/lib/admin/activityQueries";
 import { HostCommand } from "../shared/HostCommand";
 
 /**

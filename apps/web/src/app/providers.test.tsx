@@ -22,7 +22,7 @@ const { passThrough, empty } = vi.hoisted(() => ({
 }));
 
 vi.mock("./car/CarProviders", () => ({ CarProviders: passThrough("car") }));
-vi.mock("@/lib/admin/AdminDraftProvider", () => ({ AdminDraftRoot: passThrough("phone") }));
+vi.mock("@/components/admin/AdminDraftProvider", () => ({ AdminDraftRoot: passThrough("phone") }));
 vi.mock("../components/admin/ImpersonationBanner", () => ({ ImpersonationBanner: empty }));
 vi.mock("../components/auth/AuthPromptHost", () => ({ AuthPromptHost: empty }));
 vi.mock("../components/MutationErrorNotice", () => ({ MutationErrorNotice: empty }));

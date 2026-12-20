@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useActivityClient } from "@/components/admin/activity/activityQueries";
+import { useActivityClient } from "@/lib/admin/activityQueries";
 import { serviceAdminQueries } from "@/lib/admin/serviceAdmin";
 
 /** How often a page that watches the services re-reads the list while it is visible. */

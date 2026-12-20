@@ -6,15 +6,16 @@ import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { useQuery } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useActivityClient } from "@/lib/admin/activityQueries";
 import { serviceAdminQueries } from "@/lib/admin/serviceAdmin";
 import { AdminJobLink } from "../activity/AdminJobLink";
-import { useActivityClient } from "../activity/activityQueries";
 import { notablePlacesStatusQueryKey } from "../services/NotablePlacesMaintenance";
 import { overtureStatusQueryKey } from "../services/OvertureMaintenance";
 import { searchIndexStatusQueryKey } from "../services/SearchIndexMaintenance";
 import { useAdminToast } from "../shared/AdminToast";
 import { AdminOperationCard } from "./AdminOperationCard";
+import { useOperationHashSelection } from "./useOperationHashSelection";
 
 export function DataOperationLauncher({ operationIds }: { operationIds: readonly string[] }) {
   const locale = useLocale();
@@ -42,16 +43,7 @@ export function DataOperationLauncher({ operationIds }: { operationIds: readonly
       }) ?? [];
   const [selected, setSelected] = useState<string | null>(null);
   const [lastJob, setLastJob] = useState<string | null>(null);
-  useEffect(() => {
-    const reveal = () => {
-      const id = window.location.hash.slice("#operation-".length);
-      if (window.location.hash.startsWith("#operation-") && operationIds.includes(id))
-        setSelected(id);
-    };
-    reveal();
-    window.addEventListener("hashchange", reveal);
-    return () => window.removeEventListener("hashchange", reveal);
-  }, [operationIds]);
+  useOperationHashSelection(operationIds, setSelected);
   const operation = operations.find((op) => op.id === selected);
   return (
     <Stack sx={{ gap: 2 }}>

@@ -6,10 +6,9 @@ import Paper from "@mui/material/Paper";
 import Skeleton from "@mui/material/Skeleton";
 import Typography from "@mui/material/Typography";
 import { useTranslations } from "next-intl";
-import { useEffect } from "react";
 import { useAdminSettings } from "@/components/admin/settings/useAdminSettings";
-import { focusBackupRetention } from "@/lib/admin/backupRetentionLink";
 import { useSettingText } from "@/lib/admin/useSettingText";
+import { useBackupRetentionHashFocus } from "./useBackupRetentionHashFocus";
 
 const SCHEDULE_FIELDS = [
   ["backups.scheduleEnabled", "boolean"],
@@ -34,15 +33,7 @@ export function BackupScheduleSettings({
   const ageLoading = inventoryLoading && !accessChanged;
   // The list and the schedule both change the height above the anchor.
   const loading = inventoryLoading || query.isLoading;
-  useEffect(() => {
-    if (loading || accessChanged) return;
-    const followLink = () => {
-      if (window.location.hash === "#backup-retention") focusBackupRetention();
-    };
-    followLink();
-    window.addEventListener("hashchange", followLink);
-    return () => window.removeEventListener("hashchange", followLink);
-  }, [accessChanged, loading]);
+  useBackupRetentionHashFocus(!loading && !accessChanged);
   const settings = query.data?.groups.find((group) => group.id === "backups")?.settings;
   const rows = SCHEDULE_FIELDS.flatMap(([key, type]) => {
     const setting = settings?.find((item) => item.key === key);

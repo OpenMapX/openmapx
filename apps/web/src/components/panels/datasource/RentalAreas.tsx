@@ -24,7 +24,7 @@ import {
 } from "@openmapx/core";
 import { contributorsForRecords } from "@openmapx/mobility-core/contributors";
 import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import {
   CONTEXT_ZONE_STYLES,
   type ContextZoneClass,
@@ -36,6 +36,7 @@ import { useMap } from "@/integration-api/map/MapContext";
 import { SEARCH_BAR_CLEARANCE } from "@/lib/layout";
 import { type RentalArea, useDataSourceAreas } from "@/lib/useDataSourceAreas";
 import { useMobileSheet } from "../sheet/sheetState";
+import { useInspectedAreaScroll } from "./useInspectedAreaScroll";
 
 const ZONES = {
   no_ride: ["contextNoRide", BlockIcon],
@@ -136,13 +137,14 @@ function AreaRow({
   const expanded = inspected?.id === id;
   const { inSheet, snapTo } = useMobileSheet();
   const row = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!expanded || !inspected?.fromMap) return;
-    if (inSheet) snapTo("mid");
-    // Reveal the full rule without moving an already-visible selection.
-    row.current?.scrollIntoView?.({ block: "nearest" });
-    useDataSourceStore.getState().inspectArea(id);
-  }, [expanded, inspected, inSheet, snapTo, id]);
+  useInspectedAreaScroll({
+    id,
+    expanded,
+    fromMap: Boolean(inspected?.fromMap),
+    inSheet,
+    snapTo,
+    rowRef: row,
+  });
   const [label, Icon] = ZONES[zone];
   const colors = CONTEXT_ZONE_STYLES[zone];
   const stationId = zone === "station_area" && typeof p.stationId === "string" ? p.stationId : null;

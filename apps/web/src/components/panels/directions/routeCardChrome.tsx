@@ -5,9 +5,10 @@ import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
 import { useTranslations } from "next-intl";
-import { type MouseEvent, type ReactNode, useContext, useEffect, useMemo, useRef } from "react";
+import { type MouseEvent, type ReactNode, useContext, useMemo, useRef } from "react";
 import { DetailChromeContext } from "@/components/panels/sheet/mobileSheetShared";
 import { useMobileSheet, useSheetSentinel } from "@/components/panels/sheet/sheetState";
+import { useDetailFooter } from "@/components/panels/useDetailChrome";
 import { BRAND } from "@/integration-api/runtime/theme";
 import type { StartFailure } from "@/lib/mobile/useStartNavigation";
 
@@ -145,11 +146,7 @@ export function RouteCardActions({
       ) : null,
     [docked, startDisabled],
   );
-  useEffect(() => {
-    if (!chrome || !dock) return;
-    chrome.setFooter(dock);
-    return () => chrome.setFooter(null);
-  }, [chrome, dock]);
+  useDetailFooter(dock);
   return (
     <Box
       ref={inSheet ? ref : undefined}

@@ -1,0 +1,24 @@
+language js
+
+// Raw imperative timers in React components and app pages commonly leak across
+// unmounts or mask state/focus lifecycle bugs. Route UI timing through the
+// leak-proof hooks in `@/hooks/useTimers` (`useTransientFlag`, `useDebouncedValue`,
+// `useTimeout`, `useInterval`, `useManagedTimeout`, `useAnimationFrame`) or
+// managed helpers in `@/lib/timers`, or replace blur-delay hacks with
+// `onMouseDown={(e) => e.preventDefault()}`.
+or {
+  JsCallExpression(callee=$callee) as $call where {
+    $callee <: or {
+      `setTimeout`,
+      `setInterval`,
+      `requestAnimationFrame`,
+      `window.setTimeout`,
+      `window.setInterval`,
+      `window.requestAnimationFrame`,
+      `globalThis.setTimeout`,
+      `globalThis.setInterval`,
+      `globalThis.requestAnimationFrame`
+    },
+    register_diagnostic(span=$call, message="Avoid raw imperative timers in UI components. Use `@/hooks/useTimers` (`useTransientFlag`, `useDebouncedValue`, `useTimeout`, `useInterval`, `useManagedTimeout`, `useAnimationFrame`) or `@/lib/timers` so timers cancel cleanly on unmount, or fix the root state/focus lifecycle.")
+  }
+}

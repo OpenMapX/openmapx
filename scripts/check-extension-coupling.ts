@@ -7,7 +7,7 @@
  * or SQL schema calls that couple the platform to it.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -105,16 +105,29 @@ function isBinaryBuffer(buffer: Buffer): boolean {
   return false;
 }
 
+function readRegularFileBuffer(absPath: string): Buffer | null {
+  let fd: number;
+  try {
+    fd = openSync(absPath, constants.O_RDONLY);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "EISDIR" || code === "ENOTDIR") return null;
+    throw error;
+  }
+  try {
+    if (!fstatSync(fd).isFile()) return null;
+    return readFileSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
+
 export function scanRepository(root: string = ROOT): RepositoryFinding[] {
   const findings: RepositoryFinding[] = [];
   for (const file of listTrackedFiles(root)) {
     if (!isInScope(file)) continue;
-    const absPath = join(root, file);
-    if (!existsSync(absPath)) continue;
-    const stats = statSync(absPath);
-    if (!stats.isFile()) continue;
-    const buffer = readFileSync(absPath);
-    if (isBinaryBuffer(buffer)) continue;
+    const buffer = readRegularFileBuffer(join(root, file));
+    if (buffer === null || isBinaryBuffer(buffer)) continue;
     const text = buffer.toString("utf8");
     for (const finding of forbiddenReferences(file, text)) {
       findings.push({ file, ...finding });
@@ -130,6 +143,9 @@ function main(): void {
     for (const finding of findings) {
       console.error(`  ${finding.file}:${finding.line}: ${finding.match}`);
     }
+    console.error(
+      "Fix: Remove hard-coded OpenConditions / crowd-reports identifiers, routes, schemas, or imports from OpenMapX core. Interact only through generic capability contracts and extension manifests (see docs/docs/developer/integration-system.md).",
+    );
     process.exitCode = 1;
     return;
   }

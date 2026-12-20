@@ -40,7 +40,7 @@ import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import NextLink from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import { AttributionText } from "@/components/ui/AttributionText";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { AdminDisplayError, adminErrorText } from "@/lib/admin/adminRequestError";
@@ -852,16 +852,7 @@ function HealthTab({
   const showToast = useAdminToast();
 
   const healthQuery = useQuery({ ...admin.queries.health(integrationId), enabled: false });
-  const healthOwner = useMemo(
-    () => ({ active: true, client: admin.client, integrationId }),
-    [admin.client, integrationId],
-  );
-  useEffect(() => {
-    healthOwner.active = true;
-    return () => {
-      healthOwner.active = false;
-    };
-  }, [healthOwner]);
+  const healthOwner = useAdminMutationOwner(admin.client, integrationId);
   const healthMutation = useMutation({
     retry: false,
     mutationFn: async () => {

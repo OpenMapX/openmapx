@@ -24,7 +24,7 @@ import {
 } from "@openmapx/core";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import { useTranslations } from "next-intl";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { MapCredits } from "@/components/map/MapCredits";
 import { ClickableRow } from "@/components/ui/ClickableRow";
 import { LocationMinimap } from "@/integration-api/components/LocationMinimap";
@@ -33,6 +33,7 @@ import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { SAFE_AREA_PADDING } from "@/lib/layout";
 import { useBackDismiss } from "@/lib/useBackDismiss";
 import { PhotoAttribution } from "./PhotoAttribution";
+import { usePhotoGalleryKeyboard } from "./usePhotoGalleryKeyboard";
 
 interface Props {
   open: boolean;
@@ -78,16 +79,7 @@ function PlacePhotoGalleryInner({ open, onClose, placeName, placeId, lat, lng }:
     setSelectedIdx((i) => (i > 0 ? i - 1 : i));
   }, []);
 
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === "ArrowRight") goNext();
-      else if (e.key === "ArrowLeft") goPrev();
-      else if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, [open, goNext, goPrev, onClose]);
+  usePhotoGalleryKeyboard({ open, onNext: goNext, onPrev: goPrev, onClose });
 
   const minimapCoords = selectedPhoto?.coordinates;
 
@@ -359,6 +351,7 @@ function PlacePhotoGalleryInner({ open, onClose, placeName, placeId, lat, lng }:
 
 /** Main viewer image with fallback on error. */
 function MainImage({ photo, placeName }: { photo: PlacePhoto; placeName: string }) {
+  const tp = useTranslations("photoGallery");
   const [failed, setFailed] = useState(false);
 
   if (failed) {
@@ -373,7 +366,7 @@ function MainImage({ photo, placeName }: { photo: PlacePhoto; placeName: string 
         }}
       >
         <BrokenImageIcon sx={{ fontSize: 48 }} />
-        <Typography variant="body2">Image could not be loaded</Typography>
+        <Typography variant="body2">{tp("imageLoadFailed")}</Typography>
       </Box>
     );
   }

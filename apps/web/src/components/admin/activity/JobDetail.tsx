@@ -18,17 +18,18 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useEffect, useRef } from "react";
-import { type AdminFormatters, useAdminFormat } from "@/lib/admin/adminFormat";
-import { jobOriginPage } from "@/lib/admin/jobOriginPages";
-import { DataManagerJobStages } from "../shared/DataManagerJobStages";
-import { JobStatusChip } from "../shared/JobStatusChip";
+import { useRef } from "react";
 import {
   ACTIVITY_READ_TIMEOUT_MS,
   activityJobQueryOptions,
   hasUnresolvedJobObservation,
   useActivityClient,
-} from "./activityQueries";
+} from "@/lib/admin/activityQueries";
+import { type AdminFormatters, useAdminFormat } from "@/lib/admin/adminFormat";
+import { jobOriginPage } from "@/lib/admin/jobOriginPages";
+import { DataManagerJobStages } from "../shared/DataManagerJobStages";
+import { JobStatusChip } from "../shared/JobStatusChip";
+import { useInvalidateJobsOnStreamClose, useJobLogAutoScroll } from "./useJobDetailEffects";
 import { type JobStreamConnection, useJobEventStream } from "./useJobEventStream";
 
 /** Poll cadence used only when the event stream is unavailable. */
@@ -91,19 +92,8 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
   };
   const connectionLabel = connectionLabels[stream.connection];
 
-  useEffect(() => {
-    if (data && isActive(data.status)) {
-      logEndRef.current?.scrollIntoView({ behavior: "smooth" });
-    }
-  }, [data?.logs.length, data?.status, data]);
-
-  useEffect(() => {
-    // The list view still polls; refresh it once the stream reports an end
-    // state so both surfaces agree without waiting for the next poll.
-    if (stream.connection === "closed") {
-      void queryClient.invalidateQueries({ queryKey: ["admin", "jobs"] });
-    }
-  }, [stream.connection, queryClient]);
+  useJobLogAutoScroll(logEndRef, Boolean(data && isActive(data.status)), data);
+  useInvalidateJobsOnStreamClose(stream.connection);
 
   const cancel = useMutation({
     mutationFn: async () =>

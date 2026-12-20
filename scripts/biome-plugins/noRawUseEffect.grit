@@ -1,0 +1,14 @@
+language js
+
+// Raw `useEffect` in leaf UI components frequently introduces stale closures,
+// redundant renders, or implicit state synchronization. Prefer derived state
+// during render, event handlers, TanStack Query for async data, `@/hooks/useTimers`
+// for timers, or a focused hook under `apps/web/src/hooks/` or `apps/web/src/lib/`
+// for genuine DOM/external subscriptions.
+JsCallExpression(callee=$callee) as $call where {
+  $callee <: or {
+    `useEffect`,
+    `React.useEffect`
+  },
+  register_diagnostic(span=$call, message="Avoid raw `useEffect` in leaf UI components. Derive values during render, handle actions in event handlers, use TanStack Query / `@/hooks/useTimers`, or extract genuine DOM/external subscriptions into a dedicated hook under `apps/web/src/hooks/` or `apps/web/src/lib/`.")
+}
