@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { closeSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { atomicWrite } from "../../release-files";
 import { type DatasetMetadata, datasetMetadataSchema } from "./contracts/datasets";
@@ -36,12 +36,24 @@ export class DatasetStateStore {
   private loadFromDisk(): void {
     this.state = { datasets: [] };
     try {
-      if (!lstatSync(this.path, { throwIfNoEntry: false })) {
+      // Check and read through one descriptor so the file cannot change in between.
+      let fd: number;
+      try {
+        fd = openSync(this.path, "r");
+      } catch (err) {
+        const dangling = lstatSync(this.path, { throwIfNoEntry: false }) !== undefined;
+        if ((err as NodeJS.ErrnoException).code !== "ENOENT" || dangling) throw err;
         this.loadDiagnostics = { status: "missing", error: null };
         return;
       }
-      if (!statSync(this.path).isFile()) throw Error("Dataset inventory is not a regular file");
-      const parsed = JSON.parse(readFileSync(this.path, "utf-8")) as unknown;
+      let text: string;
+      try {
+        if (!fstatSync(fd).isFile()) throw Error("Dataset inventory is not a regular file");
+        text = readFileSync(fd, "utf-8");
+      } finally {
+        closeSync(fd);
+      }
+      const parsed = JSON.parse(text) as unknown;
       if (!parsed || typeof parsed !== "object" || !("version" in parsed) || parsed.version !== 1) {
         throw new Error("Unsupported dataset inventory version");
       }
