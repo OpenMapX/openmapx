@@ -31,11 +31,7 @@ const TRANSIT_CREDENTIALS_ABSENT_REVISION =
 
 function readConsumedTransitCredentials() {
   const path = resolveTransitousApiKeysPath();
-  if (
-    !process.env.TRANSITOUS_API_KEYS_PATH &&
-    !process.env.TRANSITOUS_API_KEYS_FILE &&
-    !existsSync(path)
-  )
+  if (!process.env.TRANSITOUS_API_KEYS_PATH && !existsSync(path))
     return { revision: TRANSIT_CREDENTIALS_ABSENT_REVISION, configuredKeys: [] as string[] };
   const bytes = readFileSync(path);
   const values = parseFeedCredentialMapJson(

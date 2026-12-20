@@ -67,7 +67,12 @@ describe("service selection helpers", () => {
         }),
       ],
       { EXISTING: "1" },
-      ["INTEGRATION_PHOTOS_FLICKR_API_KEY", "SERVICE_VALHALLA_BUILD_ELEVATION", "UNRELATED"],
+      [
+        "INTEGRATION_PHOTOS_FLICKR_API_KEY",
+        "SERVICE_VALHALLA_BUILD_ELEVATION",
+        "UNRELATED",
+        "INTEGRATION_TEST_FIELD:-other",
+      ],
     );
 
     expect(env).toEqual({

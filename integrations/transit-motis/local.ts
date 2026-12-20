@@ -64,7 +64,7 @@ function activeMotisCapabilities(): ActiveMotisCapabilities | null {
   const configuredPath = process.env.MOTIS_CAPABILITY_SNAPSHOT_PATH;
   const dataDir = process.env.MOTIS_DATA_DIR;
   if (!configuredPath && !dataDir) return null;
-  const path = configuredPath ?? join(dataDir as string, "mobility-capabilities.json");
+  const path = configuredPath || join(dataDir as string, "mobility-capabilities.json");
   let descriptor: number | undefined;
   try {
     descriptor = openSync(path, "r");

@@ -121,7 +121,6 @@ it.skipIf(!enabled)(
         GIT_ALLOW_PROTOCOL: "file",
         CATALOG_PINS_DIR: catalogPinsDirectory(infra),
         TRANSITOUS_API_KEYS_PATH: "",
-        TRANSITOUS_API_KEYS_FILE: "",
         TRANSITOUS_FEEDS_OVERLAY_PATH: "",
       }))
         vi.stubEnv(key, value);

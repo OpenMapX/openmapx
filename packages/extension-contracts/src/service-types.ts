@@ -185,12 +185,9 @@ export interface ServiceContainer {
   entrypoint?: string[] | string;
   environment?: Record<string, string>;
   /**
-   * `env_file` pass-through for docker-compose. Paths are resolved by compose
-   * relative to the compose-file directory (`infra/docker/`). Intended for
-   * services that want to forward every key from a user-maintained `.env`
-   * without each one being explicitly enumerated in `environment`. Only the
-   * `api` and `web` manifests should use this — consumer containers
-   * should get an explicit environment list for auditability.
+   * Built-in service files relative to `infra/docker/`. Compose passes every
+   * key to the container. Keep the deployment `.env` out of this list and
+   * declare individual inputs in `environment`.
    */
   envFile?: string[];
   workingDir?: string;

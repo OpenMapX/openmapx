@@ -58,8 +58,16 @@ function fixture() {
   vi.stubEnv("MOTIS_CAPABILITY_SNAPSHOT_PATH", path);
   const ctx = createMockIntegrationContext();
   setupLocal(ctx, createTransitMotisInstances({ localUrl: "http://localhost:8080" }));
-  return { path, replacementPath, provider: ctx.registered.transit[0] };
+  return { directory, path, replacementPath, provider: ctx.registered.transit[0] };
 }
+
+it("uses the data directory when Compose supplies an empty snapshot path", () => {
+  const { directory, path, provider } = fixture();
+  renameSync(path, join(directory, "mobility-capabilities.json"));
+  vi.stubEnv("MOTIS_CAPABILITY_SNAPSHOT_PATH", "");
+  vi.stubEnv("MOTIS_DATA_DIR", directory);
+  expect(provider?.planningMetadata?.datasetEpoch).toBe("epoch-A");
+});
 
 it("reads the inspected capability generation when its path is replaced during inspection", () => {
   const { path, replacementPath, provider } = fixture();
