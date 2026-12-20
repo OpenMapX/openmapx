@@ -3,8 +3,8 @@ import { dirname, join } from "node:path";
 import { atomicWrite } from "../release-files";
 
 /** Replaces a host state file atomically, creating its directory (0700) first. */
-export function writeAgentStateFile(infraDir: string, name: string, contents: string): void {
-  const directory = join(infraDir, "state", "ops-agent");
+export function writeHostStateFile(infraDir: string, name: string, contents: string): void {
+  const { directory } = hostStatePaths(infraDir);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   atomicWrite(join(directory, name), contents);
 }
@@ -15,10 +15,9 @@ export const OPS_JOB_JOURNAL_FILE = "jobs.json";
 export const OPS_JOB_JOURNAL_VERSION = 1;
 
 /**
- * Keep installed records in their original directory. It must remain outside
- * data/, which Data Manager mounts read-write as the same uid.
+ * Keep private host records outside data/, which Data Manager mounts read-write as the same uid.
  */
-export interface AgentStatePaths {
+export interface HostStatePaths {
   directory: string;
   journal: string;
   /** Prepared configuration candidates, retained for recovery. */
@@ -35,8 +34,8 @@ export interface AgentStatePaths {
   extensionDatabase: string;
 }
 
-export function agentStatePaths(infraDir: string): AgentStatePaths {
-  const directory = join(infraDir, "state", "ops-agent");
+export function hostStatePaths(infraDir: string): HostStatePaths {
+  const directory = join(infraDir, "state", "host");
   return {
     directory,
     journal: join(directory, OPS_JOB_JOURNAL_FILE),
@@ -60,8 +59,8 @@ function entryKind(path: string): "missing" | "directory" | "other" {
 }
 
 /** Prepare the protected state and Traefik routes under the configuration writer lock. */
-export function prepareAgentStateDirectories(infraDir: string): void {
-  mkdirSync(agentStatePaths(infraDir).directory, { recursive: true, mode: 0o700 });
+export function prepareHostStateDirectories(infraDir: string): void {
+  mkdirSync(hostStatePaths(infraDir).directory, { recursive: true, mode: 0o700 });
   ensureTraefikDynamicDirectory(infraDir);
 }
 
@@ -71,7 +70,7 @@ export function prepareAgentStateDirectories(infraDir: string): void {
  * root. Refuses one that is a link or not the instance owner's own.
  */
 export function ensureTraefikDynamicDirectory(infraDir: string): string {
-  const paths = agentStatePaths(infraDir);
+  const paths = hostStatePaths(infraDir);
   const parent = dirname(paths.traefikDynamic);
   mkdirSync(dirname(parent), { recursive: true, mode: 0o700 });
   for (const directory of [parent, paths.traefikDynamic]) {

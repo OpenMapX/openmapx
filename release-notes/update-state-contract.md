@@ -7,7 +7,7 @@ impacts: [breaking, operator-action]
 The update system's state formats are fixed for launch, so later releases can
 take over an installation in place:
 
-- The operations agent's job journal is `infra/docker/state/ops-agent/jobs.json`.
+- The operations agent's job journal is `infra/docker/state/host/jobs.json`.
   Its file, its rows' execution version, the operations protocol, community
   repository records and the release service-file index all start at version 1.
   A generation's `resolved-config.generated.json` carries `version: 1`. So do

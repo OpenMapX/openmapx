@@ -11,9 +11,9 @@ const HOST_STATE = "infra/docker/state";
 /** The API service, the one service that may mount the integration store. */
 const API_SERVICE = "api";
 /** The part of host state the API may mount, read-only: the integrations the operator installed. */
-const HOST_INTEGRATION_STORE = `${HOST_STATE}/ops-agent/custom-integrations`;
+const HOST_INTEGRATION_STORE = `${HOST_STATE}/host/custom-integrations`;
 /** The installation records of those integrations, which the API reads, read-only, to verify them. */
-const HOST_INTEGRATION_RECORDS = `${HOST_STATE}/ops-agent/integrations`;
+const HOST_INTEGRATION_RECORDS = `${HOST_STATE}/host/integrations`;
 /**
  * What only data-manager mounts: its own private control records, and the
  * lease directory it shares with the host.
@@ -21,8 +21,8 @@ const HOST_INTEGRATION_RECORDS = `${HOST_STATE}/ops-agent/integrations`;
 const DATA_MANAGER_STATE = new Set([`${HOST_STATE}/data-manager/control`, `${HOST_STATE}/leases`]);
 /** Traefik reads, read-only, its dynamic directory and its static file in the applied generation. */
 const TRAEFIK_FILES = new Set([
-  `${HOST_STATE}/ops-agent/traefik/dynamic`,
-  `${HOST_STATE}/ops-agent/configuration/current/traefik/traefik.yml`,
+  `${HOST_STATE}/host/traefik/dynamic`,
+  `${HOST_STATE}/host/configuration/current/traefik/traefik.yml`,
 ]);
 /** The web app reads, read-only, the update status the release helper writes. */
 const WEB_SERVICE = "web";
@@ -374,13 +374,19 @@ export function findAuthorityViolations(root: string = ROOT): AuthorityViolation
             serviceId === API_SERVICE &&
             (path === HOST_INTEGRATION_STORE ||
               path === HOST_INTEGRATION_RECORDS ||
-              path === `${HOST_STATE}/ops-agent/community` ||
-              path === `${HOST_STATE}/ops-agent/extensions` ||
+              path === `${HOST_STATE}/host/community` ||
+              path === `${HOST_STATE}/host/extensions` ||
               path === `${HOST_STATE}/host-status` ||
-              path === `${HOST_STATE}/ops-agent/release-updates` ||
-              path === `${HOST_STATE}/ops-agent/backup-status` ||
+              path === `${HOST_STATE}/host/release-updates` ||
+              path === `${HOST_STATE}/host/backup-status` ||
               path === `${HOST_STATE}/api/selection`) &&
             readOnly
+          ) &&
+          !(
+            serviceId === API_SERVICE &&
+            !readOnly &&
+            ((path === `${HOST_STATE}/api/erasure` && target === "/var/lib/openmapx/erasure") ||
+              (path === `${HOST_STATE}/api/runtime` && target === "/var/lib/openmapx/runtime"))
           ) &&
           !(serviceId === "traefik" && TRAEFIK_FILES.has(path) && readOnly) &&
           !(serviceId === WEB_SERVICE && path === UPDATE_STATUS_STATE && readOnly) &&

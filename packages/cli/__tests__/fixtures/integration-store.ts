@@ -37,7 +37,7 @@ export interface Fixture {
 export function fixture(options: { downloadError?: Error } = {}): Fixture {
   const root = mkdtempSync(join(tmpdir(), "openmapx-integration-store-"));
   roots.push(root);
-  mkdirSync(join(root, "infra", "docker", "state", "ops-agent"), {
+  mkdirSync(join(root, "infra", "docker", "state", "host"), {
     recursive: true,
     mode: 0o700,
   });

@@ -14,17 +14,17 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { fsyncDirectory } from "../release-files";
-import { ensureTraefikDynamicDirectory } from "./agent-state";
+import { ensureTraefikDynamicDirectory } from "./host-state";
 
 /**
  * Traefik's configuration outside the checkout. Traefik watches its dynamic
  * directory and reloads a file as soon as it changes, so that directory is a
- * stable one in the agent's state, `infra/docker/state/ops-agent/traefik/dynamic`,
+ * stable one in the host's state, `infra/docker/state/host/traefik/dynamic`,
  * not one inside a configuration generation, which a running Traefik would
  * keep seeing after the next commit. Its static `traefik.yml`, read only at
  * start, goes into the generation.
  *
- * Its files are the release's `services/traefik/config` (from the agent's
+ * Its files are the release's `services/traefik/config` (from the host's
  * runtime bundle, or the checkout when running from source), with an
  * operator's overrides in their place: `traefik.yml`, and each YAML or TOML
  * file of `dynamic/` (the release's `middlewares.yml`, and an operator's
@@ -110,7 +110,7 @@ function replaceFile(directory: string, name: string, bytes: Buffer): void {
 }
 
 /**
- * Brings the agent's Traefik dynamic directory to `files` (by name) and the
+ * Brings the host's Traefik dynamic directory to `files` (by name) and the
  * rendered routes, each replaced atomically. A file no longer among them is
  * removed, and so is a temporary a stopped render left. A file named in
  * `keep` stays exactly as it is, neither written nor removed.

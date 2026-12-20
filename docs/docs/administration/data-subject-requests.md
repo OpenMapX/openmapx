@@ -76,6 +76,6 @@ Deleting an OpenMapX account removes the connection to Dawarich. Location histor
 
 Align `RETENTION_BACKUP_DAYS` with your published retention period and check independent off-host copies. Existing backups still contain personal data. Keep the current journal and key with your recovery materials. [Restore](./backup-and-restore.md#restoring) replays retained requests before the API can resume. Test this on a disposable recovery host.
 
-Keep `infra/docker/data/erasure/journal.jsonl` as a regular single-link `0600` file in a `0700` directory. Its `infra/docker/secrets/erasure-journal-key` must be a regular single-link `0444` file owned by the configured `ERASURE_JOURNAL_KEY_UID`. If a crash leaves `journal.jsonl.lock`, first prove that no API, restore or compaction operation is active. Only then remove the stale empty lock directory.
+Keep `infra/docker/state/api/erasure/journal.jsonl` as a regular single-link `0600` file in a `0700` directory. Its `infra/docker/secrets/erasure-journal-key` must be a regular single-link `0444` file owned by the configured `ERASURE_JOURNAL_KEY_UID`. If a crash leaves `journal.jsonl.lock`, first prove that no API, restore or compaction operation is active. Only then remove the stale empty lock directory.
 
 After restore, orphaned offline-package records can remain for the 30-day retention period. Package files contain area extracts without an account reference and stay on disk until Data Manager evicts or invalidates them.

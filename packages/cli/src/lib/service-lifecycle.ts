@@ -561,7 +561,7 @@ export async function runCliServiceLifecycle(options: {
         if (!services.lifecycleFailureHasNoSurvivor(failed, hardlinkOutcomeUnknown)) {
           if (hardlinkOutcomeUnknown)
             log.warn(
-              `Operation ${key} keeps its service locks because data-manager did not report whether it applied the hardlink plan. Its record is infra/docker/state/ops-agent/lifecycle/${key}.json. \`openmapx control status\` shows the lease; once data-manager answers, \`openmapx control resolve --op ${key} --as committed|failed\` ends it, and \`openmapx data link\` applies the plan again.`,
+              `Operation ${key} keeps its service locks because data-manager did not report whether it applied the hardlink plan. Its record is infra/docker/state/host/lifecycle/${key}.json. \`openmapx control status\` shows the lease; once data-manager answers, \`openmapx control resolve --op ${key} --as committed|failed\` ends it, and \`openmapx data link\` applies the plan again.`,
             );
           return;
         }

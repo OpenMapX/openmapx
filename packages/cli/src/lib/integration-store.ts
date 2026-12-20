@@ -28,10 +28,10 @@ import { boundedProblems, ExtensionBusyError, retireChild, syncDirectory } from 
  * The host's installed integrations.
  *
  * The host CLI is the only writer of its integration store,
- * `infra/docker/state/ops-agent/custom-integrations/`, which the API mounts
+ * `infra/docker/state/host/custom-integrations/`, which the API mounts
  * read-only. It fetches each integration archive itself, checks its SHA-256,
  * validates and installs it as `<store>/<id>`, and records the SHA-256 of
- * every file it wrote in `infra/docker/state/ops-agent/integrations/<id>.json`.
+ * every file it wrote in `infra/docker/state/host/integrations/<id>.json`.
  * The API mounts the records read-only and trusts an installed file only
  * while its bytes match the record.
  *
@@ -176,7 +176,7 @@ export class IntegrationStore {
 
   constructor(private readonly options: IntegrationStoreOptions) {
     this.infraDir = join(options.rootDir, "infra", "docker");
-    this.custom = coreServices.agentStatePaths(this.infraDir).customIntegrations;
+    this.custom = coreServices.hostStatePaths(this.infraDir).customIntegrations;
     this.download = options.download ?? defaultDownload;
   }
 

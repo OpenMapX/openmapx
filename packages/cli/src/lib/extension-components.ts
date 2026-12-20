@@ -81,7 +81,7 @@ export async function inspectHostVolumes(
 
 export function extensionComponents(infraDir: string, signal: AbortSignal) {
   const stores = extensionStores();
-  const paths = services.agentStatePaths(infraDir);
+  const paths = services.hostStatePaths(infraDir);
   const roles = restoreExtensionRoleHelper();
   const resources = hostResources(infraDir);
   const repository = (hash: string) =>

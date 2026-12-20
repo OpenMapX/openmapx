@@ -13,12 +13,12 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { agentStatePaths } from "../agent-state";
 import {
   type ConfigurationInput,
   commitConfigurationGeneration,
 } from "../configuration-generation";
 import { CURRENT_CONFIGURATION } from "../deployment";
+import { hostStatePaths } from "../host-state";
 import { TRAEFIK_STATIC_GENERATION_FILE } from "../traefik-files";
 import type { LoadedService } from "../types";
 
@@ -71,7 +71,7 @@ function checkout() {
       enabled: false,
     },
   ];
-  const dynamicTarget = agentStatePaths(infraDir).traefikDynamic;
+  const dynamicTarget = hostStatePaths(infraDir).traefikDynamic;
   return { root, infraDir, dynamic, services, dynamicTarget };
 }
 

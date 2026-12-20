@@ -76,6 +76,7 @@ it("provisions each role's private records under its own state directory", async
   const a = await api();
   a.provisionControlDirectories(root);
   a.provisionControlDirectories(root);
+  expect(a.controlPrivateRoot(root, "ops-agent")).toBe(join(root, "state/host/control"));
   for (const role of ["ops-agent", "data-manager", "host-cli"] as const)
     expect(existsSync(a.controlPrivateRoot(root, role))).toBe(true);
   expect(existsSync(join(root, "secrets"))).toBe(false);

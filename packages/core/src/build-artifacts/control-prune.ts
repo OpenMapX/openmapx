@@ -183,7 +183,7 @@ function removeShared(local: InstallationState, keys: readonly string[], onFull:
   if (role !== "ops-agent" && role !== "host-cli") return;
   let dir: AnchoredDirectory;
   try {
-    dir = new AnchoredDirectory(join(dirname(local.dataRoot), "state", "ops-agent", "lifecycle"));
+    dir = new AnchoredDirectory(join(dirname(local.dataRoot), "state", "host", "lifecycle"));
   } catch (error) {
     if (missing(error)) return;
     throw error;

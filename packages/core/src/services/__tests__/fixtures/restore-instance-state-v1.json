@@ -22,8 +22,8 @@
     "state/instance-id",
     "secrets/secrets-key",
     "secrets/erasure-journal-key",
-    "data/erasure",
-    "data/erasure/journal.jsonl"
+    "state/api/erasure",
+    "state/api/erasure/journal.jsonl"
   ],
   "lease": {
     "leaseId": "lease-7d0e5b2a",

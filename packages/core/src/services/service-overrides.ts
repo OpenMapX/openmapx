@@ -1,7 +1,7 @@
 import { lstatSync, readdirSync, readFileSync, type Stats } from "node:fs";
 import { join } from "node:path";
 import z from "zod/v4";
-import { agentStatePaths, writeAgentStateFile } from "./agent-state";
+import { hostStatePaths, writeHostStateFile } from "./host-state";
 import {
   ownedDirectoryProblem,
   type ReleaseServiceFile,
@@ -27,7 +27,7 @@ import type { ServiceFileOverlay } from "./service-file-store";
  * upgrade. Traefik's dynamic directory is the exception: an operator's YAML
  * or TOML file there (`auth.yml`) is an override of that directory.
  *
- * The agent's state records each override's bytes and the release's file it
+ * The host's state records each override's bytes and the release's file it
  * replaced; render flags one whose release file changed since. Editing the
  * override is how the operator acknowledges that.
  */
@@ -247,7 +247,7 @@ type OverrideRecords = z.infer<typeof recordSchema>["overrides"];
 const RECORDS = "overrides.json";
 
 function recordPath(infraDir: string): string {
-  return join(agentStatePaths(infraDir).directory, RECORDS);
+  return join(hostStatePaths(infraDir).directory, RECORDS);
 }
 
 export function readOverrideRecords(infraDir: string): OverrideRecords {
@@ -269,19 +269,19 @@ export function recoveredOverrideHistory(
     files.map(({ key, base, bytes }) => [key, { override: sha256(bytes), base }]),
   );
   return {
-    path: `state/ops-agent/${RECORDS}`,
+    path: `state/host/${RECORDS}`,
     bytes: Buffer.from(serializedRecords(records)),
     mode: 0o600,
   };
 }
 
 function writeRecords(infraDir: string, records: OverrideRecords): void {
-  writeAgentStateFile(infraDir, RECORDS, serializedRecords(records));
+  writeHostStateFile(infraDir, RECORDS, serializedRecords(records));
 }
 
 /**
  * The overrides whose release file changed since they were made or last
- * edited. With `record`, the agent's state takes each new or edited
+ * edited. With `record`, the host's state takes each new or edited
  * override's release file as its base, and forgets removed ones.
  */
 export function staleOverrides(
@@ -309,7 +309,7 @@ export function staleOverrides(
 }
 
 /**
- * What render, the agent's log, check and Run diagnostics say about the
+ * What render, the host's log, check and Run diagnostics say about the
  * overrides; names only. The overrides in use are how things should be;
  * one whose release file changed, or one that is ignored, needs a look.
  */

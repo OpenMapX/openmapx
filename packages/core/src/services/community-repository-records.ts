@@ -16,17 +16,17 @@ import {
   satisfiesPlatformVersion,
 } from "@openmapx/extension-contracts/platform";
 import { COMPONENT_ID_PATTERN } from "../component-id";
-import { agentStatePaths } from "./agent-state";
 import { readRegularFileBytes } from "./built-in-service-source";
 import { communityServiceManifestProblems } from "./community-manifest";
 import { DEFAULT_EXTENSIONS_SUBNET, extensionsSubnetCommunityCapacity } from "./extension-networks";
+import { hostStatePaths } from "./host-state";
 import { RELEASE_BUILT_IN_SERVICE_IDS } from "./release-authority-inventory";
 import { MAX_BUILT_IN_SERVICES, MAX_STACK_SERVICES } from "./service-limits";
 import type { LoadedService, ServiceManifest } from "./types";
 
 /**
  * The host's records of the community service repositories it
- * installed in its community store, `infra/docker/state/ops-agent/community/`.
+ * installed in its community store, `infra/docker/state/host/community/`.
  *
  * Each record lists, for every service the host validated when it installed
  * a commit, the manifest's directory in the repository and the SHA-256 of its
@@ -119,7 +119,7 @@ function laterPlatform(left: string, right: string): string {
 
 function recovery(repository: string): string {
   return (
-    `Delete infra/docker/state/ops-agent/community/${repository} and infra/docker/state/ops-agent/community/${communityRecordFileName(repository)}, ` +
+    `Delete infra/docker/state/host/community/${repository} and infra/docker/state/host/community/${communityRecordFileName(repository)}, ` +
     "then install its extension again."
   );
 }
@@ -542,7 +542,7 @@ export interface RecordedCommunityState {
 }
 
 /**
- * Every community service the operations agent recorded under
+ * Every community service the host recorded under
  * in its community store under `<rootDir>/infra/docker`, verified against its digest. Repository
  * directories without a record are ignored. Throws when a record is invalid,
  * a checkout matches none of its recorded states, or the services exceed the
@@ -565,7 +565,7 @@ export function loadRecordedCommunityState(
   rootDir: string,
   options: LoadRecordedCommunityServicesOptions = {},
 ): RecordedCommunityState {
-  const community = agentStatePaths(join(resolve(rootDir), "infra", "docker")).community;
+  const community = hostStatePaths(join(resolve(rootDir), "infra", "docker")).community;
   let names: string[];
   try {
     names = readdirSync(community);
@@ -590,7 +590,7 @@ export function loadRecordedCommunityState(
         record = readCommunityRepositoryRecord(community, repository, options.uid);
       } catch {
         throw new CommunityServiceRecordsError(
-          `The record of community repository ${repository} is not one the operations agent wrote. ${recovery(repository)}`,
+          `The record of community repository ${repository} is not one the host wrote. ${recovery(repository)}`,
         );
       }
       if (!record) continue;

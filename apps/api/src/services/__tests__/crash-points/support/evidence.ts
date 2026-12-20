@@ -18,7 +18,7 @@ export function keptEvidence(path: string): boolean {
     return parts.length === 2 && (name?.endsWith(".log") === true || name === "docker-trace.jsonl");
   return (
     area === "state" &&
-    parts[1] === "ops-agent" &&
+    parts[1] === "host" &&
     parts[2] === "release-updates" &&
     parts.length > 3 &&
     path.endsWith(".json")

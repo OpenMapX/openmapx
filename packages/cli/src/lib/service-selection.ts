@@ -70,9 +70,7 @@ export function applyServiceSelection(
   const requested = requestedIdsFromInputs(opts);
   // A selection written before an upgrade may name services of an installed
   // extension this release cannot run; they are left out, not refused.
-  const retired = new Set(registry.retiredServiceIds());
-  // An older installation can have the removed built-in in its saved roots.
-  if (requested.source === "file") retired.add("ops-agent");
+  const retired = registry.retiredServiceIds();
   const unrunnable = requested.ids.filter((id) => retired.has(id));
   if (unrunnable.length > 0)
     log.warn(`Not selected, because this release cannot run them: ${unrunnable.join(", ")}`);

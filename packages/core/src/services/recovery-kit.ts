@@ -53,7 +53,7 @@ export const RECOVERY_KIT_PATHS = {
   secretsKey: "secrets/secrets-key",
   erasureJournalKey: "secrets/erasure-journal-key",
   offlinePackagePrincipalKey: "secrets/offline-package-principal-key",
-  journal: "data/erasure/journal.jsonl",
+  journal: "state/api/erasure/journal.jsonl",
 } as const;
 
 /**
@@ -66,7 +66,6 @@ export const RECOVERY_KIT_OPTIONAL_PATHS = [
   "service-selection.json",
   "secrets/transitous-api-keys/api-keys.json",
   "secrets/transitous-feed-proxy.age",
-  "artifact-transfer-policy.json",
 ] as const;
 
 type RecoveryKitOptionalPath = (typeof RECOVERY_KIT_OPTIONAL_PATHS)[number];
@@ -215,10 +214,6 @@ const OPTIONAL_SOURCES: Record<
   },
   "secrets/transitous-feed-proxy.age": {
     source: (infraDir) => join(infraDir, "secrets/transitous-feed-proxy.age"),
-    maxBytes: MAX_OPTIONAL_BYTES,
-  },
-  "artifact-transfer-policy.json": {
-    source: (infraDir) => join(infraDir, "artifact-transfer-policy.json"),
     maxBytes: MAX_OPTIONAL_BYTES,
   },
 };

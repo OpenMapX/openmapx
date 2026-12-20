@@ -1,12 +1,12 @@
 import { type Dirent, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { agentStatePaths } from "./agent-state";
 import {
   CommunityServiceRecordsError,
   communityRecordFileName,
   loadRecordedCommunityState,
 } from "./community-repository-records";
 import { embeddedBuiltInServiceManifests } from "./embedded-built-in-services";
+import { hostStatePaths } from "./host-state";
 import { validateServiceManifest } from "./manifest-schema";
 import { readBuiltInServices } from "./release-authority-inventory";
 import type { LoadedService, ServiceManifest } from "./types";
@@ -68,7 +68,7 @@ export class ServiceRegistry {
    * reports them and carries on without community services.
    */
   private loadRecordedCommunityServices(warnings: string[]): void {
-    const community = agentStatePaths(join(this.opts.rootDir, "infra", "docker")).community;
+    const community = hostStatePaths(join(this.opts.rootDir, "infra", "docker")).community;
     let entries: Dirent[] = [];
     try {
       entries = readdirSync(community, { withFileTypes: true });

@@ -102,7 +102,7 @@ function setAsideServiceRequirements(
  */
 function installedRequirements(rootDir: string): InstalledRequirement[] {
   const infraDir = join(rootDir, "infra", "docker");
-  const { community, customIntegrations } = services.agentStatePaths(infraDir);
+  const { community, customIntegrations } = services.hostStatePaths(infraDir);
   const requirements: InstalledRequirement[] = [];
   try {
     const state = services.loadRecordedCommunityState(rootDir);

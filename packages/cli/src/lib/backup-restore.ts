@@ -311,7 +311,7 @@ async function assertRoomToRestore(infraDir: string, targets: RestoreTarget[]): 
 function recordedExtensions(infraDir: string): { ids: Set<string>; complete: boolean } {
   const ids = new Set<string>();
   let complete = true;
-  const community = coreServices.agentStatePaths(infraDir).community;
+  const community = coreServices.hostStatePaths(infraDir).community;
   let names: string[] = [];
   try {
     names = readdirSync(community);

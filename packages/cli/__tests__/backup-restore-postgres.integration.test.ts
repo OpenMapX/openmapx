@@ -531,7 +531,7 @@ async function createDatabaseBackup(
 }
 
 function resetJournal(key = GOOD_KEY, userId?: string): Promise<void> {
-  const erasureDir = join(fixture.infra, "data", "erasure");
+  const erasureDir = join(fixture.infra, "state", "api", "erasure");
   const secretDir = join(fixture.infra, "secrets");
   rmSync(erasureDir, { recursive: true, force: true });
   mkdirSync(erasureDir, { recursive: true, mode: 0o700 });

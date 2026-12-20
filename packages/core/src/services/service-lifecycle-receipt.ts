@@ -171,16 +171,16 @@ function assertDataRoot(dataRoot: string, trusted: string) {
     expected.close();
   }
 }
-/** Receipts live in the agent's own state, which data-manager does not mount. */
+/** Receipts live in the host's own state, which data-manager does not mount. */
 function directories(dataRoot: string) {
   const root = new AnchoredDirectory(join(dirname(dataRoot), "state"));
-  const agent = root.directory("ops-agent", true, true),
-    directory = agent.directory("lifecycle", true, true);
+  const host = root.directory("host", true, true),
+    directory = host.directory("lifecycle", true, true);
   return {
     directory,
     close() {
       directory.close();
-      agent.close();
+      host.close();
       root.close();
     },
   };

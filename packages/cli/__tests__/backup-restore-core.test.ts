@@ -110,7 +110,7 @@ function writeLiveKey(file: "secrets-key" | "erasure-journal-key", contents: str
 
 /** A record of the operations agent for an installed extension's repository. */
 function agentRecord(extensionId: string): void {
-  const community = coreServices.agentStatePaths(infraDir).community;
+  const community = coreServices.hostStatePaths(infraDir).community;
   mkdirSync(community, { recursive: true, mode: 0o700 });
   const repository = sha256Hex(extensionId).slice(0, 16);
   writeFileSync(
@@ -292,9 +292,9 @@ beforeEach(() => {
   writeFileSync(join(rootDir, "pnpm-workspace.yaml"), "packages: []\n");
   mkdirSync(join(rootDir, "services"), { recursive: true });
   mkdirSync(join(infraDir, "backups"), { recursive: true });
-  mkdirSync(join(infraDir, "data", "erasure"), { recursive: true, mode: 0o700 });
+  mkdirSync(join(infraDir, "state", "api", "erasure"), { recursive: true, mode: 0o700 });
   initializeErasureJournal(
-    join(infraDir, "data", "erasure", "journal.jsonl"),
+    join(infraDir, "state", "api", "erasure", "journal.jsonl"),
     ERASURE_KEY,
     new Date("2000-01-01T00:00:00.000Z"),
   );
@@ -1233,7 +1233,7 @@ describe("restoreBackup core", () => {
       plannerRefusesMissingRole("demo_writer");
       backupExtensions("pre-update-1", [{ id: "demo-ext", version: "1.0.0" }]);
       agentRecord("demo-ext");
-      const community = coreServices.agentStatePaths(infraDir).community;
+      const community = coreServices.hostStatePaths(infraDir).community;
       for (const name of readdirSync(community)) chmodSync(join(community, name), 0o666);
       expect(await refusal()).toBe(
         "The backup has an entry owned by demo_writer, a role this server lacks",

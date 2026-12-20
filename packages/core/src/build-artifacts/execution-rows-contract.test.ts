@@ -85,8 +85,8 @@ const readRowFile = (root: string, key: string) =>
 /** An infrastructure directory whose agent journal is the fixture `name`. */
 function infraDirWithJournal(name: string): string {
   const root = temporary();
-  mkdirSync(join(root, "state", "ops-agent"), { recursive: true, mode: 0o700 });
-  writeFileSync(join(root, "state", "ops-agent", "jobs.json"), fixture(journalDir, name), {
+  mkdirSync(join(root, "state", "host"), { recursive: true, mode: 0o700 });
+  writeFileSync(join(root, "state", "host", "jobs.json"), fixture(journalDir, name), {
     mode: 0o600,
   });
   return root;
@@ -204,8 +204,8 @@ describe("execution rows version 1", () => {
     async function agentRecords(text: string) {
       const root = temporary();
       mkdirSync(join(root, "data"), { mode: 0o700 });
-      mkdirSync(join(root, "state", "ops-agent"), { recursive: true, mode: 0o700 });
-      writeFileSync(join(root, "state", "ops-agent", "jobs.json"), text, { mode: 0o600 });
+      mkdirSync(join(root, "state", "host"), { recursive: true, mode: 0o700 });
+      writeFileSync(join(root, "state", "host", "jobs.json"), text, { mode: 0o600 });
       await provisionControlDirectories(root);
       const installation = openControlInstallation({ infraDir: root, role: "ops-agent" });
       installations.push(installation);

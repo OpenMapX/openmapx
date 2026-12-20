@@ -35,12 +35,12 @@
   ],
   "bindMounts": [
     {
-      "source": "@infra:state/ops-agent/configuration/current/traefik/traefik.yml",
+      "source": "@infra:state/host/configuration/current/traefik/traefik.yml",
       "target": "/etc/traefik/traefik.yml",
       "readOnly": true
     },
     {
-      "source": "@infra:state/ops-agent/traefik/dynamic",
+      "source": "@infra:state/host/traefik/dynamic",
       "target": "/etc/traefik/dynamic",
       "readOnly": true,
       "optional": true

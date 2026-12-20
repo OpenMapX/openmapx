@@ -17,13 +17,13 @@ import { dirname, join } from "node:path";
 import { createGunzip, gzipSync } from "node:zlib";
 import { extract as extractTar, pack as packTar } from "tar-stream";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { agentStatePaths } from "../agent-state";
 import {
   assertRecordableExtensions,
   checkExtensionStateSources,
   restoreExtensionState,
   writeExtensionState,
 } from "../extension-state-archive";
+import { hostStatePaths } from "../host-state";
 import { integrationRecordsDirectory } from "../integration-records";
 import { writeRecordedRepository } from "./__fixtures__/recorded-repository";
 
@@ -94,7 +94,7 @@ function writeRecordedIntegration(
   extensionId: string | null,
   files: Record<string, string>,
 ) {
-  const directory = join(agentStatePaths(infra).customIntegrations, integrationId);
+  const directory = join(hostStatePaths(infra).customIntegrations, integrationId);
   const recorded = Object.entries(files)
     .map(([path, contents]) => {
       mkdirSync(dirname(join(directory, path)), { recursive: true, mode: 0o755 });
@@ -102,7 +102,7 @@ function writeRecordedIntegration(
       return { path, sha256: sha256(Buffer.from(contents)) };
     })
     .sort((left, right) => (left.path < right.path ? -1 : 1));
-  chmodSync(agentStatePaths(infra).customIntegrations, 0o700);
+  chmodSync(hostStatePaths(infra).customIntegrations, 0o700);
   const records = integrationRecordsDirectory(infra);
   mkdirSync(records, { recursive: true, mode: 0o700 });
   writeFileSync(
@@ -122,8 +122,8 @@ function writeRecordedIntegration(
 }
 
 /** Agent state no extension-state archive may carry. */
-function writeOtherAgentState(infra: string) {
-  const paths = agentStatePaths(infra);
+function writeOtherHostState(infra: string) {
+  const paths = hostStatePaths(infra);
   mkdirSync(paths.extensionDatabase, { recursive: true, mode: 0o700 });
   writeFileSync(join(paths.extensionDatabase, "ext_demo_ext"), "role-password", { mode: 0o600 });
   writeFileSync(paths.journal, "{}\n", { mode: 0o600 });
@@ -140,12 +140,12 @@ function infraWithExtension(extensionId: string, options: { rolePassword?: boole
     extensionId,
     services: [{ id: "demo-svc", manifest: serviceManifest("demo-svc") }],
   });
-  chmodSync(agentStatePaths(infra).community, 0o700);
+  chmodSync(hostStatePaths(infra).community, 0o700);
   writeRecordedIntegration(infra, "demo", extensionId, {
     "manifest.json": '{"id":"demo"}\n',
     "dist/backend/index.mjs": "export default {};\n",
   });
-  if (options.rolePassword) writeOtherAgentState(infra);
+  if (options.rolePassword) writeOtherHostState(infra);
   return infra;
 }
 
@@ -251,7 +251,7 @@ async function withMembers(file: string, extra: BuildEntry[]): Promise<string> {
 
 /** The agent's state directory holds nothing but `expected`. */
 function expectStateEntries(infra: string, expected: string[]) {
-  const directory = agentStatePaths(infra).directory;
+  const directory = hostStatePaths(infra).directory;
   const entries = existsSync(directory) ? readdirSync(directory).sort() : [];
   expect(entries).toEqual([...expected].sort());
 }
@@ -306,7 +306,7 @@ describe("the extension-state archive", () => {
 
   it("leaves out the agent's staging directories and temporary records", async () => {
     const infra = infraWithExtension("demo-ext");
-    const paths = agentStatePaths(infra);
+    const paths = hostStatePaths(infra);
     mkdirSync(join(paths.community, `.stage-${"c".repeat(24)}`));
     writeFileSync(join(paths.community, `.stage-${"c".repeat(24)}`, "partial"), "x");
     mkdirSync(join(paths.customIntegrations, `.agent-stage-${"d".repeat(24)}`));
@@ -319,7 +319,7 @@ describe("the extension-state archive", () => {
 
   it("retries when an install changes the store during capture and fails after three", async () => {
     const infra = infraWithExtension("demo-ext");
-    const file = join(agentStatePaths(infra).customIntegrations, "demo", "manifest.json");
+    const file = join(hostStatePaths(infra).customIntegrations, "demo", "manifest.json");
     let changes = 0;
     const storeChangesDuringCapture = (times: number) => () => {
       if (changes >= times) return;
@@ -368,7 +368,7 @@ describe("the extension-state archive", () => {
 
   it("refuses a link in the agent's extension state before writing", async () => {
     const infra = infraWithExtension("demo-ext");
-    symlinkSync("/etc/passwd", join(agentStatePaths(infra).customIntegrations, "demo", "link"));
+    symlinkSync("/etc/passwd", join(hostStatePaths(infra).customIntegrations, "demo", "link"));
     expect(() => checkExtensionStateSources(infra, demo)).toThrow(
       "The extension state holds custom-integrations/demo/link, which is not a regular file or directory",
     );
@@ -431,7 +431,7 @@ describe("the extension-state archive", () => {
     await expect(restoreExtensionState(fresh, out)).resolves.toEqual({
       extensions: [{ id: "demo-ext", version: "1.2.0" }],
     });
-    const restored = agentStatePaths(fresh);
+    const restored = hostStatePaths(fresh);
     expect(
       readFileSync(
         join(restored.customIntegrations, "demo", "dist", "backend", "index.mjs"),
@@ -460,7 +460,7 @@ describe("the extension-state archive", () => {
     await expect(restoreExtensionState(fresh, tampered)).rejects.toThrow(
       "Extension demo-ext does not verify: the files of integration demo do not match its record",
     );
-    expect(readdirSync(agentStatePaths(fresh).directory)).not.toContain("custom-integrations");
+    expect(readdirSync(hostStatePaths(fresh).directory)).not.toContain("custom-integrations");
     expectStateEntries(fresh, []);
   });
 
@@ -500,8 +500,8 @@ describe("the extension-state archive", () => {
     const infra = infraWithExtension("demo-ext");
     await writeExtensionState(infra, out, deps);
     const fresh = emptyInfra();
-    mkdirSync(agentStatePaths(fresh).community, { recursive: true });
-    mkdirSync(agentStatePaths(fresh).customIntegrations, { recursive: true });
+    mkdirSync(hostStatePaths(fresh).community, { recursive: true });
+    mkdirSync(hostStatePaths(fresh).customIntegrations, { recursive: true });
     await expect(restoreExtensionState(fresh, out)).resolves.toEqual({ extensions: demo });
   });
 
@@ -515,7 +515,7 @@ describe("the extension-state archive", () => {
     });
     expectStateEntries(fresh, ["community", "custom-integrations", "integrations"]);
     writeFileSync(
-      join(agentStatePaths(fresh).customIntegrations, "demo", "dist", "backend", "index.mjs"),
+      join(hostStatePaths(fresh).customIntegrations, "demo", "dist", "backend", "index.mjs"),
       "changed",
     );
     await expect(restoreExtensionState(fresh, out, { allowExisting: "verify" })).rejects.toThrow(
@@ -570,7 +570,7 @@ describe("the extension-state archive", () => {
     await writeExtensionState(infra, out, deps);
     const fresh = emptyInfra();
     await restoreExtensionState(fresh, out);
-    chmodSync(join(agentStatePaths(fresh).customIntegrations, "demo", "manifest.json"), 0o600);
+    chmodSync(join(hostStatePaths(fresh).customIntegrations, "demo", "manifest.json"), 0o600);
     await expect(restoreExtensionState(fresh, out, { allowExisting: "verify" })).rejects.toThrow(
       "Extension state on this host differs from the backup",
     );
@@ -588,7 +588,7 @@ describe("the extension-state archive", () => {
       await restoreExtensionState(complete, out);
       const fresh = emptyInfra();
       await restoreExtensionState(fresh, out);
-      const paths = agentStatePaths(fresh);
+      const paths = hostStatePaths(fresh);
       const location = {
         "custom-integrations": paths.customIntegrations,
         integrations: integrationRecordsDirectory(fresh),
@@ -616,7 +616,7 @@ describe("the extension-state archive", () => {
     await restoreExtensionState(fresh, out);
     rmSync(integrationRecordsDirectory(fresh), { recursive: true, force: true });
     writeFileSync(
-      join(agentStatePaths(fresh).customIntegrations, "demo", "dist", "backend", "index.mjs"),
+      join(hostStatePaths(fresh).customIntegrations, "demo", "dist", "backend", "index.mjs"),
       "changed",
     );
     await expect(restoreExtensionState(fresh, out, { allowExisting: "verify" })).rejects.toThrow(
@@ -632,7 +632,7 @@ describe("the extension-state archive", () => {
     await restoreExtensionState(fresh, out);
     const tamperedPath = "custom-integrations/demo/dist/backend/index.mjs";
     writeFileSync(
-      join(agentStatePaths(fresh).customIntegrations, "demo", "dist", "backend", "index.mjs"),
+      join(hostStatePaths(fresh).customIntegrations, "demo", "dist", "backend", "index.mjs"),
       "x",
     );
     const tampered = await rewriteMember(out, tamperedPath, "x");
@@ -682,7 +682,7 @@ describe("the extension-state archive", () => {
     );
     expectStateEntries(fresh, []);
 
-    rmSync(join(agentStatePaths(infra).customIntegrations, "overlay"), {
+    rmSync(join(hostStatePaths(infra).customIntegrations, "overlay"), {
       recursive: true,
       force: true,
     });
@@ -697,7 +697,7 @@ describe("the extension-state archive", () => {
     const infra = infraWithExtension("demo-ext");
     await writeExtensionState(infra, out, deps);
     const fresh = emptyInfra();
-    const directory = agentStatePaths(fresh).directory;
+    const directory = hostStatePaths(fresh).directory;
     const leftover = join(directory, ".extension-state-AbC123");
     mkdirSync(join(leftover, "community", "closed"), { recursive: true });
     writeFileSync(join(leftover, "community", "closed", "file"), "x");
@@ -805,7 +805,7 @@ describe("the committed extension-state archive", () => {
         { id: "overlay-ext", version: "0.3.0" },
       ],
     });
-    const state = agentStatePaths(fresh).directory;
+    const state = hostStatePaths(fresh).directory;
     for (const entry of fixture()) {
       const path = join(state, entry.path);
       if (entry.path === "extensions.json") {
@@ -819,7 +819,7 @@ describe("the committed extension-state archive", () => {
 
   it("is what the writer produces from the same agent state", async () => {
     const infra = emptyInfra();
-    const state = agentStatePaths(infra).directory;
+    const state = hostStatePaths(infra).directory;
     mkdirSync(state, { recursive: true, mode: 0o700 });
     const directories = fixture().filter((entry) => entry.type === "directory");
     for (const entry of directories) mkdirSync(join(state, entry.path), { mode: 0o700 });

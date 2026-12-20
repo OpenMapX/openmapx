@@ -204,7 +204,7 @@ case $cwd in
     ;;
 esac
 
-cli_image_file=$instance/infra/docker/state/ops-agent/configuration/current/cli-image
+cli_image_file=$instance/infra/docker/state/host/configuration/current/cli-image
 if [ -e "$cli_image_file" ]; then
   image=
   IFS= read -r image <"$cli_image_file" || [ -n "$image" ] ||
@@ -213,12 +213,6 @@ if [ -e "$cli_image_file" ]; then
     fail "This instance runs from a source checkout, so its configuration names no release image to run. Use pnpm openmapx in the checkout; the launcher runs only instances that pin a release."
   fi
   is_image "$image" || fail "$cli_image_file does not name an image by its digest."
-  # An older pin runs a CLI that cannot resolve a release with a separate CLI image.
-  case "$image" in
-    */ops-agent@sha256:*)
-      is_image "$BOOTSTRAP_IMAGE" || fail "Install the launcher from the new release to update this instance."
-      image=$BOOTSTRAP_IMAGE ;;
-  esac
 elif [ -n "$BOOTSTRAP_IMAGE" ]; then
   image=$BOOTSTRAP_IMAGE
   is_image "$image" || fail "This launcher's bootstrap image is not named by its digest."

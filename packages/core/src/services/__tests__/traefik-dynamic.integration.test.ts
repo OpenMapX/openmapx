@@ -5,12 +5,12 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { dump, load } from "js-yaml";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { agentStatePaths, prepareAgentStateDirectories } from "../agent-state";
 import {
   type ConfigurationInput,
   commitConfigurationGeneration,
 } from "../configuration-generation";
 import { CURRENT_CONFIGURATION, GENERATED_COMPOSE_FILE } from "../deployment";
+import { hostStatePaths, prepareHostStateDirectories } from "../host-state";
 import { TRAEFIK_ROUTES_FILE } from "../traefik-files";
 import type { LoadedService, ServiceManifest } from "../types";
 
@@ -82,7 +82,7 @@ function input(apps: readonly string[]): ConfigurationInput {
 
 /** A render as the CLI and the agent run it: the state's directories first, so the generation mounts them. */
 function render(apps: readonly string[]) {
-  prepareAgentStateDirectories(infraDir);
+  prepareHostStateDirectories(infraDir);
   return commitConfigurationGeneration({
     infraDir,
     services,
@@ -193,7 +193,7 @@ const digest = (bytes: Buffer) => createHash("md5").update(bytes).digest("hex");
  */
 async function replaceUnderTraefik() {
   await render(MANY);
-  const routes = join(agentStatePaths(infraDir).traefikDynamic, TRAEFIK_ROUTES_FILE);
+  const routes = join(hostStatePaths(infraDir).traefikDynamic, TRAEFIK_ROUTES_FILE);
   const whole = new Set([digest(readFileSync(routes))]);
   await render(FEW);
   whole.add(digest(readFileSync(routes)));

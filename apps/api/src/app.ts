@@ -420,19 +420,16 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   await initServiceRegistryAtBoot(server.log);
 
   // Integration framework
-  // Built-ins are loaded from the immutable API image. Installed integrations
-  // are loaded from the bind-mounted host directory the operations agent owns
-  // and the API only reads. Only integrations the agent recorded intact are
-  // loaded, and their files are checked against the digests it recorded. The
-  // records are read from a fixed read-only mount, so no running agent is
-  // needed and no path setting decides what is trusted.
+  // Built-ins load from the immutable API image. The API reads installed
+  // integrations and their digests from separate read-only mounts. Changing
+  // the integration path cannot change which files the host recorded.
   const runtimeRootDir = join(import.meta.dirname ?? ".", "..", "..", "..");
   const integrationsDir = join(runtimeRootDir, "integrations");
   // The container always names its mount; an API run from the host checkout
-  // reads the agent's integration store there directly.
+  // reads the host's integration store there directly.
   const customIntegrationsDir =
     process.env.OPENMAPX_CUSTOM_INTEGRATIONS_DIR?.trim() ||
-    join(runtimeRootDir, "infra", "docker", "state", "ops-agent", "custom-integrations");
+    join(runtimeRootDir, "infra", "docker", "state", "host", "custom-integrations");
   // Which installed integrations this release leaves out: those of a disabled
   // extension, those whose declared protocols it cannot run, and those of an
   // enabled extension the compatibility check found it cannot run.

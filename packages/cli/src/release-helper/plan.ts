@@ -130,18 +130,6 @@ export async function stackContainers(infraDir: string): Promise<coreServices.Dr
   return containers;
 }
 
-/** Re-read ownership on every attempt. A stopped service still holds its mounts. */
-export async function retireLegacyAgent(infraDir: string, beforeEffect: () => void): Promise<void> {
-  for (const container of await stackContainers(infraDir)) {
-    if (container.serviceId !== "ops-agent") continue;
-    if (!container.containerId) throw new Error("Cannot identify the legacy operations container");
-    beforeEffect();
-    await helperDocker(["stop", container.containerId]);
-    beforeEffect();
-    await helperDocker(["rm", container.containerId]);
-  }
-}
-
 /**
  * The plan of the candidate `attempt` names. `recreate` is every enabled service whose Compose config hash
  * differs between the current generation and the candidate (both hashed with

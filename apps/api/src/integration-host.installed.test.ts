@@ -442,7 +442,7 @@ describe("installed integrations from the operations agent's records", () => {
     vi.spyOn(processLogger, "warn").mockImplementation(() => {});
     vi.spyOn(processLogger, "error").mockImplementation(() => {});
     infraDir = mkdtempSync(join(tmpdir(), "omx-installed-records-"));
-    recordsDir = join(infraDir, "state", "ops-agent", "integrations");
+    recordsDir = join(infraDir, "state", "host", "integrations");
     mkdirSync(recordsDir, { recursive: true, mode: 0o700 });
     chmodSync(recordsDir, 0o700);
     // A cold start: no operations agent is configured or reachable.

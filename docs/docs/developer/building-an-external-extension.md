@@ -330,7 +330,7 @@ The bundler validates the document, including its configuration. Use `--input` a
 
 Start with a disposable instance. Review the ID and digest of `demo-weather.tar.gz`, then [install the archive on the host](../administration/community-extensions.md#standalone-integrations) and restart the API. After installation, check `GET /api/capabilities` for `demo-weather`. This confirms registration. The template has no separate weather page or route.
 
-For a [development API](./development-setup.md) running directly on the host, stop the API and return to the repository. Set `SHA256` to the archive digest you reviewed. The host writes the package and its record under `infra/docker/state/ops-agent/`. Start the API with the default integration directory and verified records.
+For a [development API](./development-setup.md) running directly on the host, stop the API and return to the repository. Set `SHA256` to the archive digest you reviewed. The host writes the package and its record under `infra/docker/state/host/`. Start the API with the default integration directory and verified records.
 
 ```bash
 cd -

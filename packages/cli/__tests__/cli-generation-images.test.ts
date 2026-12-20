@@ -47,7 +47,7 @@ beforeEach(() => {
   pullConfigs.length = 0;
   infraDir = mkdtempSync(join(tmpdir(), "openmapx-generation-images-"));
   // A render prepares the agent's state directory before any anonymous pull.
-  mkdirSync(join(infraDir, "state", "ops-agent"), { recursive: true });
+  mkdirSync(join(infraDir, "state", "host"), { recursive: true });
   images = new Map([["example/api:1", id("a")]]);
   pullable = new Map([
     ["example/data-manager:1", id("d")],

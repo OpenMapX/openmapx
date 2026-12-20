@@ -108,9 +108,7 @@ afterEach(() => {
   if (root) rmSync(root, { recursive: true, force: true });
 });
 function expectConfigurationWriterFree() {
-  expect(existsSync(join(root, "infra/docker/state/ops-agent/configuration/writer.lock"))).toBe(
-    false,
-  );
+  expect(existsSync(join(root, "infra/docker/state/host/configuration/writer.lock"))).toBe(false);
 }
 async function commitCompetingGeneration() {
   services.writeServiceSelectionFile(join(root, "infra/docker"), ["alpha"]);
@@ -129,12 +127,10 @@ function command(action: "start" | "update", args: string[] = [], target = "alph
     });
 }
 function lifecycleEnvelope(name: string) {
-  return JSON.parse(
-    readFileSync(join(root, "infra/docker/state/ops-agent/lifecycle", name), "utf8"),
-  );
+  return JSON.parse(readFileSync(join(root, "infra/docker/state/host/lifecycle", name), "utf8"));
 }
 function lifecycleOperationKeys() {
-  return readdirSync(join(root, "infra/docker/state/ops-agent/lifecycle")).map((name) =>
+  return readdirSync(join(root, "infra/docker/state/host/lifecycle")).map((name) =>
     name.replace(/\.json$/, ""),
   );
 }
@@ -374,9 +370,7 @@ describe("actual CLI service lifecycle preparation", () => {
     });
     await expect(command("start")).rejects.toThrow("exit:0");
     expect(dockerComposeStream).toHaveBeenCalledTimes(1);
-    expect(existsSync(join(root, "infra/docker/state/ops-agent/configuration/writer.lock"))).toBe(
-      false,
-    );
+    expect(existsSync(join(root, "infra/docker/state/host/configuration/writer.lock"))).toBe(false);
   });
   it("pulls under ownership before committing a full final generation and recreating only the target", async () => {
     const calls: string[][] = [];
@@ -534,8 +528,7 @@ describe("actual CLI service lifecycle preparation", () => {
     images.pull.mockImplementation(async (ids) => {
       expect(ids).toEqual(["alpha"]);
       const control = await import("@openmapx/core/build-artifacts"),
-        dataRoot = join(root, "infra/docker/data"),
-        directory = join(dataRoot, "ops-agent/lifecycle"),
+        directory = join(root, "infra/docker/state/host/lifecycle"),
         envelope = JSON.parse(readFileSync(join(directory, firstEnvelopeName(directory)), "utf8")),
         installation = control.openControlInstallation({
           infraDir: join(root, "infra/docker"),
@@ -563,13 +556,11 @@ describe("actual CLI service lifecycle preparation", () => {
       failure: { reason: "pull", failedServiceIds: ["alpha"] },
     });
     expect(targetLocks()).toEqual([]);
-    expect(existsSync(join(root, "infra/docker/state/ops-agent/configuration/writer.lock"))).toBe(
-      false,
-    );
+    expect(existsSync(join(root, "infra/docker/state/host/configuration/writer.lock"))).toBe(false);
   });
   it("records failure when the execution deadline passes during pull", async () => {
     images.pull.mockImplementation(async () => {
-      const directory = join(root, "infra/docker/state/ops-agent/lifecycle"),
+      const directory = join(root, "infra/docker/state/host/lifecycle"),
         envelope = JSON.parse(readFileSync(join(directory, firstEnvelopeName(directory)), "utf8"));
       vi.spyOn(Date, "now").mockReturnValue(envelope.seed.execution.deadlineAt + 1);
       return [];
@@ -587,7 +578,7 @@ describe("actual CLI service lifecycle preparation", () => {
   });
   it("keeps the original failure and warns when its receipt cannot be recorded", async () => {
     images.pull.mockImplementation(async () => {
-      mkdirSync(join(root, "infra/docker/state/ops-agent/configuration/writer.lock"), {
+      mkdirSync(join(root, "infra/docker/state/host/configuration/writer.lock"), {
         mode: 0o700,
       });
       throw pullRefused();
@@ -618,9 +609,7 @@ describe("actual CLI service lifecycle preparation", () => {
     );
     expect(receipt.finalRevisionId).not.toBe(seed);
     expect(targetLocks()).toEqual([]);
-    expect(existsSync(join(root, "infra/docker/state/ops-agent/configuration/writer.lock"))).toBe(
-      false,
-    );
+    expect(existsSync(join(root, "infra/docker/state/host/configuration/writer.lock"))).toBe(false);
   });
   it("a failed compose up releases every target and the next start succeeds", async () => {
     vi.mocked(dockerComposeStream).mockResolvedValueOnce(1);
@@ -695,7 +684,7 @@ describe("actual CLI service lifecycle preparation", () => {
     expect(diagnostics).toContain(
       `openmapx control resolve --op ${receipt.execution.operationKey} --as committed|failed`,
     );
-    expect(diagnostics).toContain("infra/docker/state/ops-agent/lifecycle/");
+    expect(diagnostics).toContain("infra/docker/state/host/lifecycle/");
     expect(diagnostics).not.toContain("recover-update");
   });
   it("releases its targets when Start fails after data-manager applied the hardlink plan", async () => {

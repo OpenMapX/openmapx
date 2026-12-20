@@ -1,8 +1,8 @@
 import { basename, dirname, relative, sep } from "node:path";
 import z from "zod/v4";
 import { AnchoredDirectory, withDirectories } from "../build-artifacts/filesystem";
-import { agentStatePaths } from "./agent-state";
 import { CONFIGURATION_GENERATIONS } from "./deployment";
+import { hostStatePaths } from "./host-state";
 import type { RecoveryKitEntry } from "./recovery-kit";
 import { MAX_SERVICE_FILE_BYTES, type ReleaseServiceFiles, sha256 } from "./release-service-files";
 import type { ResolvedServiceFiles } from "./service-file-store";
@@ -163,7 +163,7 @@ function verifyProxy(
     (dir) => dir.read(basename(TRAEFIK_STATIC_GENERATION_FILE), MAX_SERVICE_FILE_BYTES),
   );
   if (sha256(actual) !== proxy.static) throw new Error("Unmatched static configuration");
-  const directory = relative(infraDir, agentStatePaths(infraDir).traefikDynamic).split(sep);
+  const directory = relative(infraDir, hostStatePaths(infraDir).traefikDynamic).split(sep);
   withDirectories(root, directory, false, (live) => {
     // Traefik also loads nested rules and uppercase extensions. Account for
     // every entry, including the generated file whose contents we omit.

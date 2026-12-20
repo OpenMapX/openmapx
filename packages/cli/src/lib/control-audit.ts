@@ -2,9 +2,9 @@ import { closeSync, fsyncSync, mkdirSync, openSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { log } from "./output";
 
-const auditDirectory = (infraDir: string) => join(infraDir, "state", "ops-agent");
+const auditDirectory = (infraDir: string) => join(infraDir, "state", "host");
 
-/** The host operator's audit file, in the agent's state. */
+/** The host operator's audit file, in private host state. */
 export function controlAuditPath(infraDir: string): string {
   return join(auditDirectory(infraDir), "control-audit.jsonl");
 }

@@ -93,7 +93,7 @@ async function provisioned(): Promise<void> {
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "openmapx-extension-database-"));
   infraDir = join(root, "infra", "docker");
-  stateDir = services.agentStatePaths(infraDir).directory;
+  stateDir = services.hostStatePaths(infraDir).directory;
   calls = [];
   answers = { inspect: "absent\n", provision: "created\n", remove: "removed\n" };
   queued = {};

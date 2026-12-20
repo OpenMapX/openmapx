@@ -54,12 +54,10 @@ describe("generation files, version 1", () => {
     const infraDir = join(rootDir, "infra", "docker");
     const previous = coreServices.readAppliedRelease(infraDir);
     if (!previous) throw new Error("Missing version-1 release");
-    expect(previous.manifest.images.cli).toContain("/ops-agent@sha256:");
+    expect(previous.manifest.images.cli).toContain("/cli@sha256:");
     expect(coreServices.canonicalReleaseManifest(previous.manifest)).toBe(
       readFileSync(join(GENERATION_FIXTURE, "release-manifest.json"), "utf8"),
     );
-    const selected = coreServices.readServiceSelectionFile(infraDir) ?? [];
-    coreServices.writeServiceSelectionFile(infraDir, [...selected, "ops-agent"]);
     const candidate = candidateOf(
       releaseWith({ api: `ghcr.io/openmapx/api@sha256:${"9".repeat(64)}` }, "v1.0.2"),
     );

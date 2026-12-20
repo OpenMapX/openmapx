@@ -315,9 +315,9 @@ describe("replayAndClose", () => {
     infraDir = join(rootDir, "infra", "docker");
     writeFileSync(join(rootDir, "pnpm-workspace.yaml"), "packages: []\n");
     mkdirSync(join(rootDir, "services"));
-    mkdirSync(join(infraDir, "data", "erasure"), { recursive: true, mode: 0o700 });
+    mkdirSync(join(infraDir, "state", "api", "erasure"), { recursive: true, mode: 0o700 });
     mkdirSync(join(infraDir, "secrets"), { recursive: true, mode: 0o700 });
-    const journal = join(infraDir, "data", "erasure", "journal.jsonl");
+    const journal = join(infraDir, "state", "api", "erasure", "journal.jsonl");
     initializeErasureJournal(journal, key, new Date("2000-01-01T00:00:00.000Z"));
     await appendErasureCompleted(journal, key, await appendErasureRequest(journal, key, "gone"));
     writeFileSync(join(infraDir, "secrets", "erasure-journal-key"), key.toString("base64url"), {
@@ -327,7 +327,7 @@ describe("replayAndClose", () => {
       if (args.includes(RESTORE_REPLAY_MARKER_QUERY))
         return {
           exitCode: 0,
-          stdout: `${JSON.stringify({ backup: "b1", restoredAt: ISO, translated: true })}\n`,
+          stdout: `${JSON.stringify({ backup: "b1", restoredAt: ISO })}\n`,
           stderr: "",
         };
       if (args.includes(RESTORED_USERS_QUERY))
@@ -388,18 +388,6 @@ describe("replayAndClose", () => {
     ]);
     for (const call of calls)
       expect(call.args).toEqual(expect.arrayContaining(["-v", "ON_ERROR_STOP=1"]));
-  });
-
-  it("keeps the original eight bindings on a restored schema without translation columns", async () => {
-    const answer = answers;
-    answers = (args, stdin) =>
-      args.includes(RESTORE_REPLAY_MARKER_QUERY)
-        ? { exitCode: 0, stdout: JSON.stringify({ backup: "b1", restoredAt: ISO }), stderr: "" }
-        : answer(args, stdin);
-    await replayAndClose(ctx, input());
-    const script = psqlCalls().at(-1)?.input ?? "";
-    expect(script).toContain("INSERT INTO attention_item");
-    expect(script).not.toContain("$9");
   });
 
   it("refuses when no restore is waiting for replay", async () => {

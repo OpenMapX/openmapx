@@ -40,7 +40,7 @@ afterEach(() => {
 
 describe("ensurePlatformPrivateDirectory", () => {
   it("pre-creates a private host queue owned by the invoking uid/gid", () => {
-    const directory = join(tempDir(), "state", "ops-agent", "trusted-config");
+    const directory = join(tempDir(), "state", "host", "trusted-config");
 
     const metadata = ensurePlatformPrivateDirectory(directory);
 

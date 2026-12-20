@@ -76,7 +76,7 @@ function checkedTime(value: unknown): number {
 
 /**
  * Records the newest checked manifest for a selector under
- * `state/ops-agent/releases/checks.json`, keeping the newest 64 entries. Entries
+ * `state/host/releases/checks.json`, keeping the newest 64 entries. Entries
  * and keys written by a later release are carried through unchanged.
  */
 export function recordReleaseCheck(

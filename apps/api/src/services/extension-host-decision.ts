@@ -43,7 +43,7 @@ export function hostDecision(id: string, transactionId?: string) {
  * either checkout, so only published or settled bytes are admissible. */
 export function verifiedChildren(next: services.ExtensionDecision) {
   const infra = join(findRepoRoot(), "infra", "docker");
-  const { community, customIntegrations } = services.agentStatePaths(infra);
+  const { community, customIntegrations } = services.hostStatePaths(infra);
   const custom =
     process.env.OPENMAPX_CUSTOM_INTEGRATIONS_DIR?.trim() ||
     (process.env.NODE_ENV === "production" ? "/app/custom_integrations" : customIntegrations);
@@ -137,7 +137,7 @@ export async function checkPendingActivation({ next, pending }: services.Extensi
 /** Existing catalogs and retained names cannot be converted into a trusted host decision. */
 export async function missingHostExtensionParents(mode: "boot" | "admission" = "admission") {
   const infra = join(findRepoRoot(), "infra", "docker");
-  const { community } = services.agentStatePaths(infra);
+  const { community } = services.hostStatePaths(infra);
   const owners = new Set<string>();
   const check = (
     child?: {

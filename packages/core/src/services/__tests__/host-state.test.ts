@@ -11,8 +11,8 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { agentStatePaths, prepareAgentStateDirectories } from "../agent-state";
 import { serviceSelectionPath, writeServiceSelectionFile } from "../deployment";
+import { hostStatePaths, prepareHostStateDirectories } from "../host-state";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -20,29 +20,30 @@ afterEach(() => {
 });
 
 function infra(): string {
-  const root = mkdtempSync(join(tmpdir(), "openmapx-agent-state-"));
+  const root = mkdtempSync(join(tmpdir(), "openmapx-host-state-"));
   roots.push(root);
   const infraDir = join(root, "infra", "docker");
   mkdirSync(infraDir, { recursive: true });
   return infraDir;
 }
 
-describe("agent state directories", () => {
-  it("keep the agent's state out of the data directory data-manager mounts", () => {
+describe("host state directories", () => {
+  it("keep the host's state out of the data directory data-manager mounts", () => {
     const infraDir = infra();
-    const current = agentStatePaths(infraDir);
+    const current = hostStatePaths(infraDir);
+    expect(current.directory).toBe(join(infraDir, "state", "host"));
     for (const path of Object.values(current)) {
       expect(path.startsWith(`${join(infraDir, "data")}/`)).toBe(false);
-      expect(path.startsWith(`${join(infraDir, "state", "ops-agent")}`)).toBe(true);
+      expect(path === current.directory || path.startsWith(`${current.directory}/`)).toBe(true);
     }
   });
 
   it("create missing directories owner-only", () => {
     const infraDir = infra();
 
-    prepareAgentStateDirectories(infraDir);
+    prepareHostStateDirectories(infraDir);
 
-    const current = agentStatePaths(infraDir);
+    const current = hostStatePaths(infraDir);
     for (const directory of [current.directory, current.traefikDynamic]) {
       expect(lstatSync(directory).isDirectory()).toBe(true);
       expect(statSync(directory).mode & 0o777).toBe(0o700);
@@ -52,8 +53,8 @@ describe("agent state directories", () => {
   it("fail when a file is where the state directory must go", () => {
     const infraDir = infra();
     mkdirSync(join(infraDir, "state"), { recursive: true });
-    writeFileSync(join(infraDir, "state", "ops-agent"), "");
-    expect(() => prepareAgentStateDirectories(infraDir)).toThrow();
+    writeFileSync(join(infraDir, "state", "host"), "");
+    expect(() => prepareHostStateDirectories(infraDir)).toThrow();
   });
 });
 

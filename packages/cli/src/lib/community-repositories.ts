@@ -28,7 +28,7 @@ import { readCommunityRepository } from "./read-community-repository";
  * The host's community service repositories.
  *
  * The host CLI is the only writer of its community store,
- * `infra/docker/state/ops-agent/community`. Each repository is a
+ * `infra/docker/state/host/community`. Each repository is a
  * checkout of one exact commit in `<repository>/`, where the repository id is
  * the first 16 hex digits of the SHA-256 of its canonical URL, described by
  * `.repository-<repository>.json`. Installing a commit is a transaction: the
@@ -125,7 +125,7 @@ export class CommunityRepositoryStore {
   private needsRecovery = false;
 
   constructor(private readonly options: CommunityRepositoryStoreOptions) {
-    this.community = coreServices.agentStatePaths(
+    this.community = coreServices.hostStatePaths(
       join(options.rootDir, "infra", "docker"),
     ).community;
     this.clone = options.clone ?? gitShallowCloneSnapshot;

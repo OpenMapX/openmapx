@@ -122,7 +122,7 @@ export interface ServiceProduces {
  *  - Any quality: A relative path under the service's directory (no "..", no
  *    absolute paths). e.g. `config/valhalla.json`, `config/dynamic` — resolved
  *    against the service's install location at render time (`services/<slug>/`
- *    for built-ins; `infra/docker/state/ops-agent/community/<hash>/<slug>/`
+ *    for built-ins; `infra/docker/state/host/community/<hash>/<slug>/`
  *    for community).
  *  - Built-in only: A `@`-prefixed special source from a known whitelist:
  *    - `@docker-socket` → `/var/run/docker.sock`

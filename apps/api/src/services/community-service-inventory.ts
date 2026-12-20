@@ -8,7 +8,7 @@ export type CommunityServicesSnapshot = Awaited<ReturnType<typeof readCommunityS
 export async function readCommunityServices(options: { signal?: AbortSignal } = {}) {
   options.signal?.throwIfAborted();
   const root = findRepoRoot();
-  const community = services.agentStatePaths(join(root, "infra", "docker")).community;
+  const community = services.hostStatePaths(join(root, "infra", "docker")).community;
   if (process.env.NODE_ENV === "production" && !lstatSync(community).isDirectory())
     throw new Error("Community service records unavailable");
   const recorded = services.loadRecordedCommunityState(root);

@@ -19,7 +19,7 @@ export async function readInstalledIntegrations(
       : coreServices.readIntegrationRecords(infraDir);
   const custom =
     process.env.OPENMAPX_CUSTOM_INTEGRATIONS_DIR?.trim() ||
-    coreServices.agentStatePaths(infraDir).customIntegrations;
+    coreServices.hostStatePaths(infraDir).customIntegrations;
   return coreServices.installedIntegrationInventory(records, custom);
 }
 

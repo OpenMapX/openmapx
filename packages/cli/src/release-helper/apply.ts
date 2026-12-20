@@ -38,7 +38,7 @@ import {
   readDecidingFingerprint,
   restoreOriginal,
 } from "./outcome";
-import { retireLegacyAgent, stackContainers } from "./plan";
+import { stackContainers } from "./plan";
 import { ProgressWriter } from "./progress";
 import { candidateEngineHolds, helperDocker, renderCandidate } from "./render";
 import {
@@ -291,19 +291,6 @@ export async function endAttempt(
     if (outcome !== "contained" || !coreServices.preCommitPhase(run.progress.current))
       final = "unknown";
     text = messageOf(`The services could not be observed: ${messageOf(error)}`);
-  }
-  // Before stopping the old service, leave the update open for finish. A crash
-  // during retirement must not let a resumed soak roll back without that service.
-  if (final === "committed") {
-    try {
-      await retireLegacyAgent(run.infraDir, () => {
-        forward(run);
-        if (run.progress.current.outcome !== "partial") run.progress.record({ outcome: "partial" });
-      });
-    } catch (error) {
-      final = "partial";
-      text = messageOf(`Could not retire the old operations service: ${messageOf(error)}`);
-    }
   }
   run.progress.record({ outcome: final, message: text });
   updateStatus(run, final);

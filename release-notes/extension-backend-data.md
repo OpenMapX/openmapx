@@ -111,7 +111,7 @@ extensions erase theirs, usually at once and otherwise once they run again.
 
 **Safe mode and recovery.** The API can start without installed extensions while built-in integrations, administration and containers keep running. **Admin → Integrations** lists affected integrations with the **Safe mode** chip and explains how to recover. The host operator can turn safe mode on with `openmapx control safe-mode on` even while the API is down. After addressing the cause, run `openmapx control safe-mode off` on the host. If `OPENMAPX_SAFE_MODE=1` forces safe mode, follow the [recovery guide](../docs/docs/administration/safe-mode.md#leave-safe-mode) to remove the override.
 
-The state lives in a new bind mount, `infra/docker/data/api-runtime` (in the
+The state lives in a new bind mount, `infra/docker/state/api/runtime` (in the
 container `/var/lib/openmapx/runtime`). Loader gates hold back the integrations of
 a disabled extension (**Extension disabled**) and of an extension this release
 cannot run (**Not compatible**), and load none when the extension state cannot be
@@ -147,7 +147,7 @@ data.
 
 Make sure PostgreSQL's `max_connections` covers 17 connections per API process
 (16 pooled, one for migrations) plus the data manager and other clients. Run one API process per instance. Keep
-`infra/docker/data/api-runtime` with the deployment; `openmapx compose` creates it
+`infra/docker/state/api/runtime` with the deployment; `openmapx compose` creates it
 when it renders the stack. Update admin API clients for the new status values, fields, Activity
 source, case event type and audit action. Extension authors whose extension keeps
 personal data must register a subject-data handler, and must use

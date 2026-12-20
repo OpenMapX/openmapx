@@ -523,24 +523,12 @@ it("ends contained when fingerprintBefore cannot be read, before rendering", asy
   expect(readProgress()).toMatchObject({ outcome: "contained", fingerprintBefore: null });
 });
 
-function addLegacyAgent() {
-  const prior = serviceContainer(
-    "ops-agent",
-    realpathSync(coreServices.configurationGenerationComposeFile(infraDir, G0)),
-  );
-  docker.containers.push(prior);
-  return prior;
-}
-
-it("leaves the old agent running when the render throws before commit", async () => {
-  const prior = addLegacyAgent();
+it("keeps the previous generation when the render throws before commit", async () => {
   editService(rootDir, "redis", (manifest) => {
     manifest.container = "broken" as never;
   });
   await expect(runApply()).resolves.toBe("contained");
   expect(currentGeneration()).toBe(G0);
-  expect(docker.containers).toContain(prior);
-  expect(prior.running).toBe(true);
 });
 
 it("ends partial, keeps G1 and leaves API N stopped when the forward deadline passes right after a committed migration", async () => {
@@ -721,7 +709,7 @@ function g1Adds(serviceId: string): void {
 }
 
 /**
- * Every file under `state/ops-agent`, relative to it, but what a generation
+ * Every file under `state/host`, relative to it, but what a generation
  * renders: the generations, their content-addressed service files and the
  * Traefik routes making a generation current restores.
  */
@@ -941,35 +929,9 @@ it("commits, settles the child and exits 0 when everything is healthy", async ()
   expect(clock.t - T0).toBeGreaterThanOrEqual(60_000);
 });
 
-it.each([true, false])(
-  "removes the previous installation's operations service (running=%s)",
-  async (running) => {
-    installed();
-    const prior = addLegacyAgent();
-    prior.running = running;
-    const outcomes: unknown[] = [];
-    docker.onCall = (args) => {
-      if (args[1] === prior.id && (args[0] === "stop" || args[0] === "rm"))
-        outcomes.push(readProgress().outcome);
-    };
-    await expect(runApply()).resolves.toBe("committed");
-    expect(outcomes).toEqual(["partial", "partial"]);
-    expect(readProgress().outcome).toBe("committed");
-    expect(
-      docker.calls.filter(
-        (args) => args.includes(prior.id) && ["stop", "rm"].includes(args[0] ?? ""),
-      ),
-    ).toEqual([
-      ["stop", prior.id],
-      ["rm", prior.id],
-    ]);
-    expect(docker.containers.some((container) => container.serviceId === "ops-agent")).toBe(false);
-  },
-);
-
 it("leaves a container from another installation alone", async () => {
   installed();
-  const foreign = serviceContainer("ops-agent", "/other/infra/docker/compose.yml");
+  const foreign = serviceContainer("redis", "/other/infra/docker/compose.yml");
   docker.containers.push(foreign);
   await expect(runApply()).resolves.toBe("contained");
   expect(docker.containers).toContain(foreign);
@@ -1117,7 +1079,6 @@ it("records no hold when nothing is held", async () => {
 
 it("fails the soak and rolls back when a replaced service restarts", async () => {
   installed();
-  const prior = addLegacyAgent();
   docker.onCall = () => {
     const api = docker.containers.find(
       (container) =>
@@ -1126,18 +1087,16 @@ it("fails the soak and rolls back when a replaced service restarts", async () =>
     if (readProgressIfAny()?.phase === "soaking" && api) api.restartCount = 1;
   };
   await expect(runApply()).resolves.toBe("rolled_back");
-  expect(docker.containers).toContain(prior);
-  expect(prior.running).toBe(true);
   expect(readProgress()).toMatchObject({ failedService: "api" });
   expect(docker.recreatedFrom(G0).at(0)).toBe("api");
 });
 
-it("writes no agent state file in a form the previous release cannot read before it commits", async () => {
+it("writes no host state file in a form the previous release cannot read before it commits", async () => {
   installed();
   docker.unhealthyAfterRecreate("web");
-  // The agent's state and the lease store beside it.
+  // The host's state and the lease store beside it.
   const state = join(infraDir, "state");
-  const before = ["ops-agent", "leases"].flatMap((directory) =>
+  const before = ["host", "leases"].flatMap((directory) =>
     filesUnder(join(state, directory)).map((file) => join(directory, file)),
   );
   expect(before).toContain(join("leases", LEASE_STORE_FILE));

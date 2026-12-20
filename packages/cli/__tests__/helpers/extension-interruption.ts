@@ -21,7 +21,7 @@ async function exercise() {
       throw Error("Pending backup was not undone");
     if (
       services.readIntegrationRecords(infraDir).records.has(child) ||
-      fs.existsSync(join(services.agentStatePaths(infraDir).customIntegrations, child))
+      fs.existsSync(join(services.hostStatePaths(infraDir).customIntegrations, child))
     )
       throw Error("Integration checkout survived undo");
     console.log("Restored 1.0.0");
@@ -130,8 +130,8 @@ async function exercise() {
     },
   };
   const killAt = publish
-    ? join(services.agentStatePaths(infraDir).customIntegrations, child)
-    : join(services.agentStatePaths(infraDir).extensions, `${id}.json`);
+    ? join(services.hostStatePaths(infraDir).customIntegrations, child)
+    : join(services.hostStatePaths(infraDir).extensions, `${id}.json`);
   const rename = fs.renameSync;
   fs.renameSync = (from, to) => {
     rename(from, to);

@@ -31,7 +31,7 @@ import {
 // Never edit the fixture.
 const PINNED_FIXTURE_DIGESTS = {
   "restore-instance-state-v1.json":
-    "a8b12ce9e26a33f10926fe3aedde8a4b3e412e421ce2e4b5b5e97876631ab269",
+    "970405a53d807c9796a572743f91def5a4ada76f2779fe0d3306f1fa0deebb1d",
 } as const;
 
 const rawFixture = (name: keyof typeof PINNED_FIXTURE_DIGESTS) =>

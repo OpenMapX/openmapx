@@ -33,7 +33,7 @@ let restartExit: number;
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "openmapx-safe-mode-"));
   infraDir = join(root, "infra/docker");
-  runtimeDir = join(infraDir, "data/api-runtime");
+  runtimeDir = join(infraDir, "state/api/runtime");
   writeFileSync(join(root, "pnpm-workspace.yaml"), "packages: []\n");
   mkdirSync(infraDir, { recursive: true });
   writeFileSync(
@@ -80,7 +80,7 @@ const store = () =>
   control.openLeaseStore({ directory: control.leaseStoreDirectory(infraDir), purpose: "test" });
 
 const auditLog = () =>
-  readFileSync(join(infraDir, "state/ops-agent/control-audit.jsonl"), "utf8")
+  readFileSync(join(infraDir, "state/host/control-audit.jsonl"), "utf8")
     .trim()
     .split("\n")
     .map((line) => JSON.parse(line));

@@ -174,7 +174,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       };
     }
     it("shows a stray directory in Admin without requiring it at the migration destination", async () => {
-      const stray = join(services.agentStatePaths(host.infraDir).customIntegrations, "hand-placed");
+      const stray = join(services.hostStatePaths(host.infraDir).customIntegrations, "hand-placed");
       mkdirSync(stray, { recursive: true });
       try {
         const { standaloneInventory } = await import("../standalone-integrations/ownership");

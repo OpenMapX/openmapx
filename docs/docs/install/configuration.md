@@ -94,13 +94,15 @@ Only in a source checkout, `pnpm openmapx compose release --clear` renders witho
 
 All paths below are relative to the instance directory. `openmapx init` sets `OPENMAPX_HOST_DIR` to its absolute host path and `UID` and `GID` to its owner's IDs. Run stack commands as that [non-root owner](./requirements.md#host-access).
 
-| Path                                                  | Contents                                                                             |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `infra/docker/.env`                                   | Host settings, including the database and authentication secrets                     |
-| `infra/docker/secrets/`                               | Generated keys, passwords and caller tokens                                          |
-| `infra/docker/state/ops-agent/configuration/current/` | Applied configuration and generated Compose files. Edit the source settings instead. |
-| `infra/docker/data/`                                  | Downloads, prepared indexes, runtime files and the erasure journal under `erasure/`  |
-| `infra/docker/backups/`                               | Local backup directories and manifests                                               |
+| Path                                             | Contents                                                                             |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| `infra/docker/.env`                              | Host settings, including the database and authentication secrets                     |
+| `infra/docker/secrets/`                          | Generated keys, passwords and caller tokens                                          |
+| `infra/docker/state/host/configuration/current/` | Applied configuration and generated Compose files. Edit the source settings instead. |
+| `infra/docker/state/api/erasure/`                | Erasure journal for [restore replay](../administration/backup-and-restore.md)        |
+| `infra/docker/state/api/runtime/`                | [Safe mode](../administration/safe-mode.md) and API crash tracking                   |
+| `infra/docker/data/`                             | Downloads, prepared indexes and other dataset files                                  |
+| `infra/docker/backups/`                          | Local backup directories and manifests                                               |
 
 The database and other services also use Docker volumes. Copying the directory alone misses those. A selected-service backup omits the recovery kit. Take a verified [instance backup](../administration/backup-and-restore.md#what-gets-backed-up) and protect the latest erasure journal separately.
 

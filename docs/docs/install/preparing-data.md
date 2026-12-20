@@ -132,4 +132,6 @@ Use **Admin → Data → Operations** to queue work and follow the job in **Acti
 
 **Cleanup Data** in Admin and `openmapx data clean <target>` on the host delete files immediately. [Verify backups](../administration/backup-and-restore.md) and stop affected consumers first. The CLI asks for confirmation, or takes `--yes` in scripts (for example `openmapx data clean fonts --yes`). It has no preview and does not stop consumers. Prefer a single target such as `fonts` or `osm`.
 
-Use `all` to remove every known dataset and its consumer copies. The CLI uses the data types declared by service manifests, including the MOTIS feed proxy configuration. Both cleanup methods keep the erasure journal, API runtime state, retained generations, transit slots and unrelated files. Download or rebuild the data, restore any required configuration and sync hardlinks before restarting consumers. Check each service before returning it to use.
+Use `all` to remove every known dataset and its consumer copies. The CLI uses the data types declared by service manifests, including the MOTIS feed proxy configuration. Both cleanup methods keep retained generations, transit slots and unrelated files. The API stores its erasure journal and runtime files separately under `infra/docker/state/api/`.
+
+Download or rebuild the data, restore any required configuration and sync hardlinks before restarting consumers. Check each service before returning it to use.

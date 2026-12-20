@@ -598,7 +598,7 @@ download_acceptance_program() {
 # user owns the file.
 copy_active_compose_file() {
   local destination="$1"
-  local relative="state/ops-agent/configuration/current/docker-compose.generated.yml"
+  local relative="state/host/configuration/current/docker-compose.generated.yml"
   local source="$root/$infra/$relative"
   (
     umask 077

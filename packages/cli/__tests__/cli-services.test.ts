@@ -195,9 +195,7 @@ describe("service selection persistence", () => {
     release();
     expect((await edit).selected).toContain("valhalla");
     expect(readServiceSelection(tmp)?.selected).toContain("valhalla");
-    expect(existsSync(join(infraDir, "state", "ops-agent", "configuration", ".writer"))).toBe(
-      false,
-    );
+    expect(existsSync(join(infraDir, "state", "host", "configuration", ".writer"))).toBe(false);
   });
 
   it("enables and disables root selections in the agent's service-selection.json", async () => {
@@ -258,6 +256,10 @@ describe("service selection persistence", () => {
     expect(() =>
       applyServiceSelection(registry, { rootDir: tmp, explicitIds: ["motis", "unknown"] }),
     ).toThrow("Selected service(s) are not installed: unknown");
+    coreServices.writeServiceSelectionFile(join(tmp, "infra/docker"), ["motis", "ops-agent"]);
+    expect(() => applyServiceSelection(registry, { rootDir: tmp })).toThrow(
+      "Selected service(s) are not installed: ops-agent",
+    );
   });
 
   it("renders from an environment selection before and after the operator removes a retired service", async () => {

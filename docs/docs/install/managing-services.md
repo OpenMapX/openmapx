@@ -44,7 +44,7 @@ openmapx compose render
 
 Use the same commands for an extension’s optional services, including those that started by default. To leave one off during installation, use [`--skip-service` on both preview and install](../administration/community-extensions.md#browsing-and-installing).
 
-A required dependency can remain selected after you remove its explicit root. A nonempty `OPENMAPX_ENABLED_SERVICES` overrides the saved selection and locks editing. It replaces the defaults, so include the core services too. The saved selection lives at `infra/docker/state/ops-agent/service-selection.json`.
+A required dependency can remain selected after you remove its explicit root. A nonempty `OPENMAPX_ENABLED_SERVICES` overrides the saved selection and locks editing. It replaces the defaults, so include the core services too. The saved selection lives at `infra/docker/state/host/service-selection.json`.
 
 ### Presets
 
@@ -81,7 +81,7 @@ Set optional limits from 16 to 1,048,576 MiB and 0.125 to 256 CPU cores for buil
 
 ## Rendering the stack
 
-From the instance directory, run `openmapx compose render` to write a configuration under `infra/docker/state/ops-agent/configuration/`. The `current` pointer selects the Compose file, service settings and hardlink plan. Never edit generated YAML. Rendering leaves running containers alone.
+From the instance directory, run `openmapx compose render` to write a configuration under `infra/docker/state/host/configuration/`. The `current` pointer selects the Compose file, service settings and hardlink plan. Never edit generated YAML. Rendering leaves running containers alone.
 
 Run `openmapx system converge` to recreate running services that differ from the applied configuration. If data links fail after the configuration is committed, check `openmapx control status` and make sure Data Manager is running before retrying. Complete the link operation before starting consumers.
 
@@ -93,7 +93,7 @@ On a timeout or `recovery_required`, check `openmapx control status` before retr
 
 ## Override a service file {/* #service-file-overrides */}
 
-Release files are mounted from `infra/docker/state/ops-agent/service-files/<service>/<hash>/`. Look up the active hash in `configuration/current/service-files.json` under the same `ops-agent` directory.
+Release files are mounted from `infra/docker/state/host/service-files/<service>/<hash>/`. Look up the active hash in `configuration/current/service-files.json` under the same `host` directory.
 
 For example, to customize Martin, copy the complete active `config/martin.yaml` into `infra/docker/overrides/services/martin/config/martin.yaml`. As the deployment user, create directories with `umask 022` and make the copy writable by you only (`chmod 644` for a public configuration file). Use regular single-link files without symlinks or group or other write access. Edit the copy, run `openmapx services update martin` and check `openmapx check`. Remove the override and apply again to return to the release version.
 

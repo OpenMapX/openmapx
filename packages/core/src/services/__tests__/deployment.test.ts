@@ -10,7 +10,7 @@ describe("planComposeArgs", () => {
       "--project-name",
       "openmapx",
       "--project-directory",
-      `${infraDir}/state/ops-agent/configuration/.plan-base`,
+      `${infraDir}/state/host/configuration/.plan-base`,
       "--env-file",
       `${infraDir}/.env`,
       "-f",
@@ -21,7 +21,7 @@ describe("planComposeArgs", () => {
   it("addresses the same compose contents in two places with the same arguments apart from -f", () => {
     const current = planComposeArgs(
       infraDir,
-      `${infraDir}/state/ops-agent/configuration/generations/cfg1_${"a".repeat(43)}/docker-compose.generated.yml`,
+      `${infraDir}/state/host/configuration/generations/cfg1_${"a".repeat(43)}/docker-compose.generated.yml`,
     );
     const candidate = planComposeArgs(
       infraDir,

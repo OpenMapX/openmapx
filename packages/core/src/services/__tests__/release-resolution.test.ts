@@ -48,7 +48,7 @@ function registry(manifest: unknown, ociDigest = digest("1")) {
 }
 
 describe("release resolution", () => {
-  it("directs an older backup to its original launcher before updating", async () => {
+  it("rejects a manifest without a dedicated CLI image", async () => {
     const manifest = manifestObject();
     const { cli, ...images } = manifest.images;
     const { docker } = registry({
@@ -56,7 +56,7 @@ describe("release resolution", () => {
       images: { ...images, "ops-agent": cli.replace("/cli@", "/ops-agent@") },
     });
     await expect(resolveReleaseManifest("stable", { docker })).rejects.toThrow(
-      "use the launcher from the release that created the backup, then update the restored instance",
+      "Release lockfile images.cli",
     );
   });
 

@@ -47,13 +47,13 @@ function fixture() {
   });
   mkdirSync(join(root, "integrations", "_template"), { recursive: true });
   writeManifest(join(root, "integrations", "_template"), "__ID__", {});
-  mkdirSync(
-    join(root, "infra", "docker", "state", "ops-agent", "custom-integrations", "overlay-demo"),
-    { recursive: true, mode: 0o755 },
-  );
-  chmodSync(join(root, "infra", "docker", "state", "ops-agent", "custom-integrations"), 0o755);
+  mkdirSync(join(root, "infra", "docker", "state", "host", "custom-integrations", "overlay-demo"), {
+    recursive: true,
+    mode: 0o755,
+  });
+  chmodSync(join(root, "infra", "docker", "state", "host", "custom-integrations"), 0o755);
   writeManifest(
-    join(root, "infra", "docker", "state", "ops-agent", "custom-integrations", "overlay-demo"),
+    join(root, "infra", "docker", "state", "host", "custom-integrations", "overlay-demo"),
     "overlay-demo",
     {
       properties: { layers: { type: "array" } },
@@ -69,14 +69,14 @@ function fixture() {
 function record(root: string, id: string, overrides: Record<string, unknown> = {}) {
   const directory = integrationRecordsDirectory(join(root, "infra", "docker"));
   mkdirSync(directory, { recursive: true, mode: 0o700 });
-  chmodSync(join(root, "infra", "docker", "state", "ops-agent"), 0o700);
+  chmodSync(join(root, "infra", "docker", "state", "host"), 0o700);
   chmodSync(directory, 0o700);
   const path = join(
     root,
     "infra",
     "docker",
     "state",
-    "ops-agent",
+    "host",
     "custom-integrations",
     id,
     "manifest.json",
@@ -176,9 +176,9 @@ describe("trusted integration schemas", () => {
   it("trusts an installed integration by its recorded bytes, whatever its modes", () => {
     const root = fixture();
     record(root, "overlay-demo");
-    chmodSync(join(root, "infra", "docker", "state", "ops-agent", "custom-integrations"), 0o777);
+    chmodSync(join(root, "infra", "docker", "state", "host", "custom-integrations"), 0o777);
     chmodSync(
-      join(root, "infra", "docker", "state", "ops-agent", "custom-integrations", "overlay-demo"),
+      join(root, "infra", "docker", "state", "host", "custom-integrations", "overlay-demo"),
       0o775,
     );
     chmodSync(
@@ -187,7 +187,7 @@ describe("trusted integration schemas", () => {
         "infra",
         "docker",
         "state",
-        "ops-agent",
+        "host",
         "custom-integrations",
         "overlay-demo",
         "manifest.json",
@@ -202,9 +202,9 @@ describe("trusted integration schemas", () => {
   it("leaves out and reports what the agent did not record, or what changed", () => {
     const root = fixture();
     const install = (id: string, schema: Record<string, unknown>) => {
-      mkdirSync(join(root, "infra", "docker", "state", "ops-agent", "custom-integrations", id));
+      mkdirSync(join(root, "infra", "docker", "state", "host", "custom-integrations", id));
       writeManifest(
-        join(root, "infra", "docker", "state", "ops-agent", "custom-integrations", id),
+        join(root, "infra", "docker", "state", "host", "custom-integrations", id),
         id,
         schema,
       );
@@ -213,7 +213,7 @@ describe("trusted integration schemas", () => {
     install("changed", {});
     record(root, "changed");
     writeManifest(
-      join(root, "infra", "docker", "state", "ops-agent", "custom-integrations", "changed"),
+      join(root, "infra", "docker", "state", "host", "custom-integrations", "changed"),
       "changed",
       {
         properties: { tampered: { type: "string" } },
@@ -230,7 +230,7 @@ describe("trusted integration schemas", () => {
           "infra",
           "docker",
           "state",
-          "ops-agent",
+          "host",
           "custom-integrations",
           "linked",
           "manifest.json",
@@ -243,7 +243,7 @@ describe("trusted integration schemas", () => {
         "infra",
         "docker",
         "state",
-        "ops-agent",
+        "host",
         "custom-integrations",
         "linked",
         "manifest.json",
@@ -256,7 +256,7 @@ describe("trusted integration schemas", () => {
         "infra",
         "docker",
         "state",
-        "ops-agent",
+        "host",
         "custom-integrations",
         "linked",
         "manifest.json",
@@ -297,10 +297,10 @@ describe("trusted integration schemas", () => {
     const root = fixture();
     record(root, "overlay-demo");
     mkdirSync(
-      join(root, "infra", "docker", "state", "ops-agent", "custom-integrations", "routing-demo"),
+      join(root, "infra", "docker", "state", "host", "custom-integrations", "routing-demo"),
     );
     writeManifest(
-      join(root, "infra", "docker", "state", "ops-agent", "custom-integrations", "routing-demo"),
+      join(root, "infra", "docker", "state", "host", "custom-integrations", "routing-demo"),
       "routing-demo",
       {},
     );
@@ -326,14 +326,14 @@ describe("trusted integration schemas", () => {
         "infra",
         "docker",
         "state",
-        "ops-agent",
+        "host",
         "custom-integrations",
         "overlay-demo",
         "manifest.json",
       ),
     );
     writeManifest(
-      join(root, "infra", "docker", "state", "ops-agent", "custom-integrations", "overlay-demo"),
+      join(root, "infra", "docker", "state", "host", "custom-integrations", "overlay-demo"),
       "overlay-demo",
       {
         properties: { layers: { type: "array" }, opacity: { type: "number" } },
@@ -345,7 +345,7 @@ describe("trusted integration schemas", () => {
         "infra",
         "docker",
         "state",
-        "ops-agent",
+        "host",
         "custom-integrations",
         "overlay-demo",
         "manifest.json",
@@ -387,7 +387,7 @@ describe("trusted integration schemas", () => {
 
   it("loads no installed schemas when custom_integrations does not exist", () => {
     const root = fixture();
-    rmSync(join(root, "infra", "docker", "state", "ops-agent", "custom-integrations"), {
+    rmSync(join(root, "infra", "docker", "state", "host", "custom-integrations"), {
       recursive: true,
     });
     expect([...loadTrustedIntegrationSchemas(root).keys()]).toEqual(["routing-demo"]);

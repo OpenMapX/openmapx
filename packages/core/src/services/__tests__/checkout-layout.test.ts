@@ -10,10 +10,10 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { agentStatePaths } from "../agent-state";
-import { prepareAgentStores } from "../agent-stores";
 import { checkoutMountedAt } from "../checkout-layout";
 import { acquireConfigurationOwnership } from "../configuration-ownership";
+import { hostStatePaths } from "../host-state";
+import { prepareHostStores } from "../host-stores";
 import {
   integrationRecordsDirectory,
   readIntegrationRecords,
@@ -37,7 +37,7 @@ function stack(layout: "checkout" | "narrow") {
   const root = mkdtempSync(join(tmpdir(), `openmapx-layout-${layout}-`));
   roots.push(root);
   const infraDir = join(root, "infra", "docker");
-  mkdirSync(agentStatePaths(infraDir).directory, { recursive: true, mode: 0o700 });
+  mkdirSync(hostStatePaths(infraDir).directory, { recursive: true, mode: 0o700 });
   if (layout === "checkout")
     mkdirSync(join(root, "services", "traefik", "config", "dynamic"), { recursive: true });
   return { root, infraDir };
@@ -54,10 +54,10 @@ describe("the checkout, as the operations agent tells", () => {
 
   it("without it, the agent's stores start empty and owner-only, and a link is refused", () => {
     const { infraDir } = stack("narrow");
-    const paths = agentStatePaths(infraDir);
-    prepareAgentStores(infraDir);
+    const paths = hostStatePaths(infraDir);
+    prepareHostStores(infraDir);
     chmodSync(paths.community, 0o755);
-    prepareAgentStores(infraDir);
+    prepareHostStores(infraDir);
     for (const store of [
       paths.community,
       paths.customIntegrations,
@@ -68,7 +68,7 @@ describe("the checkout, as the operations agent tells", () => {
     }
     rmSync(paths.customIntegrations, { recursive: true });
     symlinkSync(stack("narrow").root, paths.customIntegrations);
-    expect(() => prepareAgentStores(infraDir)).toThrow(/is not its own directory/);
+    expect(() => prepareHostStores(infraDir)).toThrow(/is not its own directory/);
   });
 
   it("allows a fresh host without records but requires a real directory at the API mount", () => {
@@ -79,7 +79,7 @@ describe("the checkout, as the operations agent tells", () => {
       expect.objectContaining({ code: "ENOENT" }),
     );
     symlinkSync(stack("narrow").root, directory);
-    expect(() => prepareAgentStores(infraDir)).toThrow(/is not its own directory/);
+    expect(() => prepareHostStores(infraDir)).toThrow(/is not its own directory/);
     expect(() => readIntegrationRecordsAt(directory)).toThrow(/directory rejected/);
   });
 

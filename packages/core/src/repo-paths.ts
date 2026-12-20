@@ -65,14 +65,7 @@ export function repoPaths(start?: string): RepoPaths {
     servicesDir: join(root, "services"),
     integrationsDir: join(root, "integrations"),
     // Installed integrations in the host state directory.
-    customIntegrationsDir: join(
-      root,
-      "infra",
-      "docker",
-      "state",
-      "ops-agent",
-      "custom-integrations",
-    ),
+    customIntegrationsDir: join(root, "infra", "docker", "state", "host", "custom-integrations"),
     infraDir: join(root, "infra", "docker"),
     // The applied generation in host state.
     composePath: join(
@@ -80,7 +73,7 @@ export function repoPaths(start?: string): RepoPaths {
       "infra",
       "docker",
       "state",
-      "ops-agent",
+      "host",
       "configuration",
       "current",
       "docker-compose.generated.yml",

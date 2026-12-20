@@ -2,9 +2,9 @@ import { chmodSync, lstatSync, mkdirSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { safeProcessDiagnostic } from "../diagnostics/scrub";
 import { atomicWrite } from "../release-files";
-import { agentStatePaths } from "./agent-state";
 import { coordinatorPullReferenceIdentity } from "./coordinator-pull-reference";
 import { readOwnedStateFile } from "./deployment";
+import { hostStatePaths } from "./host-state";
 import type { LoadedService } from "./types";
 
 export type PullCredentials = "host" | "anonymous";
@@ -12,7 +12,7 @@ export const ANONYMOUS_REGISTRY_DIRNAME = "registry-anonymous";
 export const NO_PULL_FLAG = "--pull=never";
 
 export function anonymousRegistryDirectory(infraDir: string): string {
-  return join(agentStatePaths(infraDir).directory, ANONYMOUS_REGISTRY_DIRNAME);
+  return join(hostStatePaths(infraDir).directory, ANONYMOUS_REGISTRY_DIRNAME);
 }
 
 /** An empty, private Docker configuration, with no credential helpers or auths. */
@@ -23,7 +23,7 @@ export function prepareAnonymousRegistry(infraDir: string): string {
   // The agent's own state directory, which every render and the agent's
   // startup prepare. Created here by another user, such as root running the
   // host CLI, the configuration would be that user's and stop the agent.
-  const parent = agentStatePaths(infraDir).directory;
+  const parent = hostStatePaths(infraDir).directory;
   const parentStats = lstatSync(parent, { throwIfNoEntry: false });
   if (!parentStats?.isDirectory() || parentStats.uid !== process.geteuid?.())
     throw new Error(

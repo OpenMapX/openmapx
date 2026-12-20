@@ -4,7 +4,6 @@ import { basename, dirname, join } from "node:path";
 import { JSON_SCHEMA, load as loadYaml } from "js-yaml";
 import { canonicalJson } from "../ops";
 import { type ConfigurationApplyResult, engineHoldSchema } from "../ops/contract";
-import { ensureTraefikDynamicDirectory } from "./agent-state";
 import { hostBackupRetentionDays } from "./backup-retention";
 import { withBackupRetentionPolicyChange } from "./backup-retention-store";
 import { GENERATED_SECRETS_DIRNAME, renderCompose } from "./compose-renderer";
@@ -64,6 +63,7 @@ import {
   publishAppliedSelection,
   SERVICE_SELECTION_FILE,
 } from "./deployment";
+import { ensureTraefikDynamicDirectory } from "./host-state";
 import {
   platformConfigurationSchema,
   resolvePlatformConfiguration,

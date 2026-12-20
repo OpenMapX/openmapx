@@ -56,13 +56,13 @@ it("admits repeated CLI requests through the rendered API's strict registry with
   const root = emptyInstance();
   try {
     const infra = join(root, "infra/docker");
-    services.prepareAgentStores(infra);
+    services.prepareHostStores(infra);
     const revision = await commitGeneration(root, releaseWith());
     const file = services.configurationGenerationComposeFile(infra, revision);
     const api = parse(readFileSync(file, "utf8")).services.api;
     expect(api.environment.OPENMAPX_APPLIED_SERVICES.split(",")).toContain("api");
     expect(api.environment).not.toHaveProperty("OPS_AGENT_TOKEN_FILE");
-    for (const path of ["api/selection", "ops-agent/community", "ops-agent/extensions"])
+    for (const path of ["api/selection", "host/community", "host/extensions"])
       expect(api.volumes).toContainEqual(
         expect.stringContaining(`:/app/infra/docker/state/${path}:ro`),
       );

@@ -6,7 +6,7 @@ impacts: [security, operator-action]
 
 The update system no longer signs its records. Each role keeps its control
 records as plain files in its own state directory, which no other service
-mounts: the operations agent in `infra/docker/state/ops-agent/control`, Data
+mounts: the operations agent in `infra/docker/state/host/control`, Data
 Manager in `infra/docker/state/data-manager/control` and the host CLI in
 `infra/docker/state/host-cli/control`. Since only their owner writes them, a
 signature added nothing; every record is still checked against its schema when
@@ -28,7 +28,7 @@ to the agent, named in the operation by its digest; the agent's journal keeps
 only the digest. The API no longer mounts `infra/docker/state/ops-agent/trusted-config`
 or receives `OPS_TRUSTED_CONFIG_DIR`, `OPS_TRUSTED_CONFIG_UID` and
 `OPS_TRUSTED_CONFIG_GID`. The prepared candidate the API keeps for recovery lives
-in `infra/docker/state/ops-agent/configuration-candidates`, which only the agent
+in `infra/docker/state/host/configuration-candidates`, which only the agent
 writes.
 
 ## Who is affected

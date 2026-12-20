@@ -154,7 +154,7 @@ describe("the release's service files in the store", () => {
     ).toMatch(/^pelias\/[a-f0-9]{64}\/config\/pelias\.json$/);
     // The store and the state above it stay the agent's own.
     expect(mode(serviceFileStore(infraDir))).toBe(0o700);
-    expect(mode(join(infraDir, "state", "ops-agent"))).toBe(0o700);
+    expect(mode(join(infraDir, "state", "host"))).toBe(0o700);
 
     const generation = join(
       infraDir,

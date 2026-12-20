@@ -213,7 +213,7 @@ function readJournal(): {
 }[] {
   try {
     const journal = JSON.parse(
-      readFileSync(services.agentStatePaths(repoPaths().infraDir).journal, "utf8"),
+      readFileSync(services.hostStatePaths(repoPaths().infraDir).journal, "utf8"),
     ) as {
       jobs?: {
         operationKey: string;
@@ -399,7 +399,8 @@ export function registerControlCommands(program: Command): void {
         services.readDeploymentUser(infraDir),
         "Changing safe mode",
       );
-      const runtimeDir = join(infraDir, "data", "api-runtime");
+      ensurePlatformPrivateDirectory(join(infraDir, "state", "api"));
+      const runtimeDir = join(infraDir, "state", "api", "runtime");
       // The file changes first: whatever happens to the restart, the next
       // start of the api service honours it.
       ensurePlatformPrivateDirectory(runtimeDir);
