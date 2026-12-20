@@ -12,4 +12,4 @@ Instances that store account data and people who choose Save trip.
 
 ## Required action
 
-Apply migration `0026_saved_journey` as part of the normal upgrade. It creates an empty table. Existing saved places and lists need no conversion.
+No action is required. The API creates an empty table for saved trips on first startup.

@@ -1,15 +1,10 @@
 ---
-impacts: [breaking, migration]
+impacts: [breaking, migration, operator-action]
 ---
 
 ## What changes
 
-The API's database migration history is replaced by a single baseline: one
-migration that drizzle-kit generates from the schema code, and one that adds the
-roles' grants, the account role check, the last-administrator guard and the
-account erasure trigger. The
-resulting schema is the same as before, apart from the order of some columns and
-the changes below.
+On first startup, the API applies two migrations to an empty database. The first creates the tables, constraints and indexes. The second sets database permissions, checks account roles and extension grants, protects the last administrator, installs the account erasure trigger and records the starting time for scheduled backups.
 
 The database refuses a second account for the same sign-in provider identity and
 a second passkey with the same credential ID. Session and OAuth token expiry are
@@ -22,7 +17,7 @@ not UTC, for example after `ALTER DATABASE … SET timezone` or on a managed
 PostgreSQL.
 
 OpenMapX's own tables use one kind of id. Records such as saved lists and
-places, vehicles, parking records, share links, admin jobs and audit entries
+places, vehicles, share links, admin jobs and audit entries
 have native UUID ids that the database assigns with `uuidv7()`; log and health
 history rows have identity columns instead of serial sequences. The API refuses
 an id in a request path or body that is not a UUID with status 400 instead of
@@ -45,7 +40,7 @@ them at once.
 
 The database checks the fixed value sets of OpenMapX's own tables, such as job
 and health statuses, share-link targets and modes, extension trust and source
-kinds, vehicle kinds and powertrains, parking sources, timeline connection
+kinds, vehicle kinds and powertrains, timeline connection
 states, account actions, and data-manager's transit run stages and offline
 package states. It refuses a share link whose shape the app never
 writes (a route share that is live or names a target, a list share without its
@@ -121,6 +116,6 @@ development databases. No released installation exists.
 
 ## Required action
 
-Install beta from scratch with an empty database and new instance storage. Pre-beta installations cannot be upgraded or migrated, including through backup and restore. Use a fresh database and apply the migrations for local development too.
+Install beta from scratch with an empty database and new instance storage. Do not reuse a pre-beta database or restore a pre-beta backup. Make a new backup after setup. Use a fresh database and apply the migrations for local development too.
 
 Starting with beta, subsequent schema changes use incremental migrations to preserve installed data.

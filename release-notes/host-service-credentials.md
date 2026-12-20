@@ -6,7 +6,7 @@ impacts: [breaking, migration, operator-action]
 
 Service and transit feed credentials are set on the host. **System → Services → Credentials** lists the variables to set. **Data → Transit → Credentials** points to the host file. Register the managed Dawarich sign-in client and rotate its secret from the host. Users review a consent request at sign-in.
 
-The Admin API no longer writes service credentials, reads or publishes feed keys, or provisions Dawarich. Protected credential transfer covers integration credentials only. Migration `0021` removes the transit credential previews and authorizations, service credentials outside extension ownership and the saved Dawarich configuration. The operations agent no longer inspects Dawarich credentials.
+The Admin API no longer writes service credentials, reads or publishes feed keys, or provisions Dawarich. Protected credential transfer covers integration credentials only. The database no longer stores transit credential previews and authorizations, service credentials outside extension ownership or the Dawarich configuration. The operations agent no longer inspects Dawarich credentials.
 
 ## Who is affected
 

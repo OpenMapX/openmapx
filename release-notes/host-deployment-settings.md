@@ -6,7 +6,7 @@ impacts: [breaking, migration, operator-action]
 
 **System → Deployment** shows the service selection and the running API’s deployment settings. The Admin API and SDK no longer preview or generate Compose files or apply deployment settings. Configuration transfer accepts application and integration settings, provider order, bindings and protected integration credentials. It rejects deployment fields and service configuration.
 
-Migration `0022` removes the saved deployment settings, obsolete previews, deployment jobs and domain-change authorizations. The operations agent no longer applies vault changes or replaces protected services for Admin domain changes.
+The database no longer stores deployment settings, configuration previews, deployment jobs or domain-change authorizations. The operations agent no longer applies vault changes or replaces protected services for Admin domain changes.
 
 ## Who is affected
 
