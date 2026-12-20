@@ -135,3 +135,5 @@ Use **Admin → Data → Operations** to queue work and follow the job in **Acti
 Use `all` to remove every known dataset and its consumer copies. The CLI uses the data types declared by service manifests, including the MOTIS feed proxy configuration. Both cleanup methods keep retained generations, transit slots and unrelated files. The API stores its erasure journal and runtime files separately under `infra/docker/state/api/`.
 
 Download or rebuild the data, restore any required configuration and sync hardlinks before restarting consumers. Check each service before returning it to use.
+
+If Data Manager reports a corrupt dataset inventory, stop cleanup and preserve `infra/docker/data/.data-manager-state.json` and the data it describes. Data Manager and the CLI refuse to rewrite an unreadable inventory or an unsupported version. Stop writers and restore a matching inventory and dataset backup before retrying.

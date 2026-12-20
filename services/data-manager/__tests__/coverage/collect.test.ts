@@ -217,7 +217,7 @@ describe("data-manager coverage collection", () => {
     try {
       writeFileSync(
         join(dataDir, ".data-manager-state.json"),
-        JSON.stringify({ datasets: [{}] }),
+        JSON.stringify({ version: 1, datasets: [{}] }),
         "utf8",
       );
       const store = new StateStore(dataDir);

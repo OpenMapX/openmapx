@@ -4,6 +4,7 @@ export { DataExecutionPartialResult } from "./data-execution-outcome";
 // Server-only surface: intentionally absent from core's browser barrels.
 
 export * from "../ops/release-helper-launch";
+export { DatasetStateStore } from "../services/data-manager/state";
 export * from "./archive";
 export type { ConfigurationReleaseSnapshot } from "./configuration-release-snapshot";
 export {

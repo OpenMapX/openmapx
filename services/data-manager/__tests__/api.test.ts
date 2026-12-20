@@ -247,6 +247,7 @@ describe("data-manager API", () => {
     writeFileSync(
       join(dataDir, ".data-manager-state.json"),
       JSON.stringify({
+        version: 1,
         datasets: [
           {
             type: "osm-pbf",

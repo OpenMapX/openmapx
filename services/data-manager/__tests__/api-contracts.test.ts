@@ -91,7 +91,7 @@ describe("data-manager producer contracts", () => {
     };
     writeFileSync(
       join(dataDir, ".data-manager-state.json"),
-      JSON.stringify({ datasets: [dataset] }),
+      JSON.stringify({ version: 1, datasets: [dataset] }),
     );
     registerApi(app, { dataDir });
     const response = await app.inject("/datasets");
