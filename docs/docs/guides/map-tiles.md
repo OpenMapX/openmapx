@@ -81,8 +81,8 @@ Run `openmapx data openfreemap refresh` to trigger the scheduled workflow immedi
 Use `openmapx data openfreemap status` before taking action:
 
 - Run `openmapx data openfreemap rollback` to return to the previous copy. Verify the served date again. The rejected copy is held so the next timer cannot immediately undo your decision.
-- For manual replacement, use `download` and `activate` as above. If the second slot contains a previous copy, `openmapx data openfreemap prune --previous` gives up that rollback option. A manual download or held release pauses automatic replacement.
-- Repeat an interrupted download to resume it. If the pinned release disappeared or the checksum failed, `openmapx data openfreemap prune --staged` discards a partial, staged or held copy and allows a new attempt.
+- For manual replacement, use `download` and `activate` as above. If the second slot contains a previous copy, `openmapx data openfreemap prune --previous --yes` gives up that rollback option. A manual download or held release pauses automatic replacement.
+- Repeat an interrupted download to resume it. If the pinned release disappeared or the checksum failed, `openmapx data openfreemap prune --staged --yes` discards a partial, staged or held copy and allows a new attempt.
 - After an interrupted switch, run `openmapx data openfreemap recover`. It finishes an interrupted rollback, restores the last committed map after an interrupted upgrade or completes a first installation. It verifies the archive before relinking it. If a partial file was replaced outside OpenMapX, move it aside before resuming. Check the probes again before pruning anything.
 
 ## Build local tiles {/* #tileserver-gl-inputs */}

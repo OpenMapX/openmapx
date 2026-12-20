@@ -2562,7 +2562,7 @@ describe("backup create command", () => {
       return { stopped: [] };
     });
     try {
-      const result = await runCli(["backup", "restore", "pre-update-1"]);
+      const result = await runCli(["backup", "restore", "pre-update-1", "--yes"]);
       expect(result).toEqual({ code: 0, stdout: "", stderr: "" });
       expect(sawLock).toBe(true);
       expect(existsSync(coreServices.backupStoreLockPath(infraDir))).toBe(false);
@@ -2638,7 +2638,7 @@ describe("backup create command", () => {
       writeFileSync(join(tmp, "infra", "docker", ".env"), "RETENTION_BACKUP_DAYS=7\n");
       const old = intactBackup("old", {}, new Date(Date.now() - 14 * 86_400_000).toISOString());
       const recent = intactBackup("recent");
-      expect(await runCli(["backup", "prune"])).toMatchObject({ code: 0 });
+      expect(await runCli(["backup", "prune", "--yes"])).toMatchObject({ code: 0 });
       expect(existsSync(old)).toBe(false);
       expect(existsSync(recent)).toBe(true);
     } finally {
@@ -2664,7 +2664,7 @@ describe("backup create command", () => {
   it.each<[string, () => void]>([
     ["create --services postgis", () => platformDatabaseOnly()],
     [
-      "restore b1",
+      "restore b1 --yes",
       () => {
         intactBackup("b1");
         vi.mocked(restoreBackup).mockImplementationOnce(async () => {
@@ -2673,8 +2673,8 @@ describe("backup create command", () => {
         });
       },
     ],
-    ["delete b1", () => intactBackup("b1")],
-    ["prune --retention-days 1", () => intactBackup("b1", {}, "2020-01-01T00:00:00.000Z")],
+    ["delete b1 --yes", () => intactBackup("b1")],
+    ["prune --retention-days 1 --yes", () => intactBackup("b1", {}, "2020-01-01T00:00:00.000Z")],
     ["verify b1", () => intactBackup("b1")],
   ])("holds the store lock for `backup %s`", async (command, arrange) => {
     writeManifest("postgis", { ...baseService, id: "postgis" });
@@ -2725,7 +2725,7 @@ describe("backup create command", () => {
     process.env.OPENMAPX_BACKUP_STORE_LOCK_HELD = "1";
     try {
       const lock = spyOnStoreLock();
-      expect((await runCli(["backup", "delete", "b1"])).code).toBe(0);
+      expect((await runCli(["backup", "delete", "b1", "--yes"])).code).toBe(0);
       expect(lock.calls()).toBe(1);
     } finally {
       delete process.env.OPENMAPX_BACKUP_STORE_LOCK_HELD;
@@ -2811,7 +2811,7 @@ describe("backup create command", () => {
     try {
       const { codes } = await runConcurrently([
         { args: ["backup", "create", "--name", "c1", "--services", "postgis"] },
-        { args: ["backup", "restore", "b1"], started: dumpStarted },
+        { args: ["backup", "restore", "b1", "--yes"], started: dumpStarted },
       ]);
       expect(codes).toEqual([0, 0]);
       expect(order).toEqual(["create dumping", "create dumped", "restore"]);

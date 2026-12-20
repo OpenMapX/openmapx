@@ -13,6 +13,7 @@ import {
   importBuildBundle,
   rollbackBuild,
 } from "../lib/build-artifacts";
+import { confirmDeletion } from "../lib/confirm-deletion";
 import { completeCliCommand } from "../lib/control-context";
 import { runCliDataStep } from "../lib/data-execution";
 import {
@@ -207,10 +208,22 @@ export function registerDataCommands(program: Command): void {
       command.option("--dry-run", "Report the release size without downloading");
     if (name === "prune")
       command
+        .option("--yes", "Confirm without the interactive prompt")
         .option("--previous", "Remove the rollback copy")
         .option("--staged", "Remove a pending or rejected archive");
-    command.action(async (options: { dryRun?: boolean; previous?: boolean; staged?: boolean }) => {
+    type WorldOptions = { dryRun?: boolean; previous?: boolean; staged?: boolean; yes?: boolean };
+    command.action(async (options: WorldOptions) => {
       try {
+        if (name === "prune" && !!options.previous === !!options.staged)
+          throw Error("Select exactly one of --previous or --staged");
+        if (
+          name === "prune" &&
+          !(await confirmDeletion(
+            options.previous ? "Delete the rollback basemap?" : "Delete the staged basemap?",
+            options.yes,
+          ))
+        )
+          return;
         const { infraDir } = repoPaths();
         const dataDir = join(infraDir, "data");
         const signal = cliAcquisitionOptions().signal;
@@ -240,8 +253,6 @@ export function registerDataCommands(program: Command): void {
           if (state.active && !state.switching) activeWorld(dataDir);
           return;
         }
-        if (name === "prune" && !!options.previous === !!options.staged)
-          throw Error("Select exactly one of --previous or --staged");
         if (
           name === "refresh" &&
           process.env.TILESERVER_BASEMAP?.trim().toLowerCase() !== "openfreemap"
@@ -777,7 +788,15 @@ export function registerDataCommands(program: Command): void {
   source
     .command("remove <sourceId>")
     .description("Remove operator source metadata and start a transactional sync")
-    .action(async (sourceId: string) => {
+    .option("--yes", "Confirm without the interactive prompt")
+    .action(async (sourceId: string, options: { yes?: boolean }) => {
+      if (
+        !(await confirmDeletion(
+          `Delete the saved metadata of transit source ${sourceId}?`,
+          options.yes,
+        ))
+      )
+        return;
       try {
         const result = dm.unwrapDataManagerResponse(
           await dm.removeTransitSource(
@@ -850,7 +869,9 @@ export function registerDataCommands(program: Command): void {
     .description(
       "Remove producer and consumer files for a data type, alias (e.g. osm, fonts) or all known types",
     )
-    .action(async (target: string) => {
+    .option("--yes", "Confirm without the interactive prompt")
+    .action(async (target: string, options: { yes?: boolean }) => {
+      if (!(await confirmDeletion(`Delete local data for ${target}?`, options.yes))) return;
       try {
         const plan = await planDataCleanup(target);
         const statePrune = pruneDataManagerStateForCleanup(plan);

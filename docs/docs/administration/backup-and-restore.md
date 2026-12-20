@@ -175,7 +175,9 @@ From the instance directory, run `openmapx compose up` and then `openmapx servic
 
 If applying the change is interrupted, finish applying it and verify the displayed age. Before exporting backups created during the interruption, prune under the shorter policy.
 
-To inspect the impact, run `openmapx backup list --json` on the host and check the expiry dates. Then run `openmapx backup prune` to delete the expired backups on this host. `openmapx backup delete <name>` permanently removes one local backup. In **System → Backups → Off-host copies**, **Delete** permanently removes a copy from the target. Unreadable update history can delay pruning. The backup needed for an interrupted release revert can stay available for that operation beyond expiry. [Resolve the update](../install/upgrading.md#when-an-update-did-not-complete) promptly.
+Manual deletion and pruning require confirmation. Omit `--yes` to confirm at a terminal. Scheduled retention continues unattended.
+
+To inspect the impact, run `openmapx backup list --json` on the host and check the expiry dates. Then run `openmapx backup prune --yes` to delete the expired backups on this host. `openmapx backup delete <name> --yes` permanently removes one local backup. In **System → Backups → Off-host copies**, **Delete** permanently removes a copy from the target. Unreadable update history can delay pruning. The backup needed for an interrupted release revert can stay available for that operation beyond expiry. [Resolve the update](../install/upgrading.md#when-an-update-did-not-complete) promptly.
 
 ### Listing and inspecting backups
 
@@ -273,10 +275,10 @@ Before restarting Data Manager, check the [notable places schedule](../install/c
 4. From the instance directory on the host, run the command below **only when ready to overwrite all targets in `weekly`**. Replace `weekly` with the verified backup name. Add `--services postgis` to limit the restore to the OpenMapX database.
 
 ```bash
-openmapx backup restore weekly --stop-running
+openmapx backup restore weekly --stop-running --yes
 ```
 
-`--stop-running` stops active volume targets and database clients, including the API, Data Manager and Martin. The restore loads a scratch database before replacing the live one. Targets recover independently. Check each service after a failure. This command leaves the existing host configuration and installed extension files in place.
+`--yes` confirms replacement. Omit it to confirm at a terminal. `--stop-running` stops active volume targets and database clients, including the API, Data Manager and Martin. The restore loads a scratch database before replacing the live one. Targets recover independently. Check each service after a failure. This command leaves the existing host configuration and installed extension files in place.
 
 Before the API restarts, OpenMapX replays later account erasures and closes unfinished jobs from the snapshot. Check **Restored from backup** for extension differences. Verify sign-in, a known saved place and affected services. The replaced database remains as `openmapx__previous`. Restrict access and have the database administrator drop it once you have verified recovery and no longer need it. Its objects can block removal of extension roles.
 

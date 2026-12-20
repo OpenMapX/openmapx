@@ -23,7 +23,10 @@ it.each(["enable", "remove", "disable"])(
     const program = new Command();
     program.exitOverride();
     registerDataCommands(program);
-    await program.parseAsync(["data", "source", action, "operator:de:demo"], { from: "user" });
+    await program.parseAsync(
+      ["data", "source", action, "operator:de:demo", ...(action === "remove" ? ["--yes"] : [])],
+      { from: "user" },
+    );
     expect(requests).toHaveLength(2);
     const [list, change] = requests;
     assert.isDefined(list);

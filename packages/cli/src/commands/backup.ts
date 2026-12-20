@@ -72,6 +72,7 @@ import {
   recordBackupService,
   recoverBackupServices,
 } from "../lib/backup-service";
+import { confirmDeletion } from "../lib/confirm-deletion";
 import { completeCliCommand } from "../lib/control-context";
 import { assertCliExecutionAvailable, cliProcessOptions } from "../lib/execution-deadline";
 import { currentHostLease, withHostTargets, withServiceLease } from "../lib/host-effect";
@@ -1606,11 +1607,18 @@ export function registerBackupCommands(program: Command): void {
     .option("--services <ids...>", "Restrict restore to a subset of service ids from the backup")
     .option("--stop-running", "Stop currently-running target services before restoring")
     .option("--leave-stopped", "Leave database client services stopped after restoring")
+    .option("--yes", "Confirm without the interactive prompt")
     .action(
       async (
         name: string,
-        options: { services?: string[]; stopRunning?: boolean; leaveStopped?: boolean },
+        options: {
+          services?: string[];
+          stopRunning?: boolean;
+          leaveStopped?: boolean;
+          yes?: boolean;
+        },
       ) => {
+        if (!(await confirmDeletion(`Replace live data with backup ${name}?`, options.yes))) return;
         try {
           const infraDir = repoPaths().infraDir;
           const run = () =>
@@ -1655,7 +1663,9 @@ export function registerBackupCommands(program: Command): void {
     .command("prune")
     .description("Delete backups older than the configured retention period")
     .option("--retention-days <days>", "Retention period in days")
-    .action(async (options: { retentionDays?: string }) => {
+    .option("--yes", "Confirm without the interactive prompt")
+    .action(async (options: { retentionDays?: string; yes?: boolean }) => {
+      if (!(await confirmDeletion("Delete expired backups?", options.yes))) return;
       let result: PruneExpiredBackupsResult;
       try {
         result = await withStoreLock(() => {
@@ -1680,7 +1690,9 @@ export function registerBackupCommands(program: Command): void {
   backup
     .command("delete <name>")
     .description("Delete a backup directory")
-    .action(async (name: string) => {
+    .option("--yes", "Confirm without the interactive prompt")
+    .action(async (name: string, options: { yes?: boolean }) => {
+      if (!(await confirmDeletion(`Delete backup ${name}?`, options.yes))) return;
       try {
         await withStoreLock(() => {
           refuseUnderLockWhileUpdateOpen("backup delete");
