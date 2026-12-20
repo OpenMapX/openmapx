@@ -5769,7 +5769,7 @@
       "job": "Open job",
       "integration": "Open integration"
     },
-    "lastAgentError": "Last error: {errorClass}",
+    "lastHostStatusError": "Last error: {errorClass}",
     "restartServeOnly": "After the change, restart any serve-only API processes too.",
     "recoveryDetail": "The outcome is unknown. Run `openmapx control status` on the host to see the open operation. Once you know whether it took effect, run `openmapx control resolve --op '<key>' --as committed|failed`.",
     "attentionTitles": {
@@ -5803,7 +5803,7 @@
       "extension-disable-unfinished": "Disabling {name} has not finished",
       "extension-rollback": "The failed {operation, select, update {update} other {install}} of extension \"{extensionId}\" is not undone yet",
       "capability-consumer-apply": "Data Manager has not picked up {label} yet",
-      "ops-agent-unreachable": "Host status missing or stale. Check the timer for openmapx services recover-due.",
+      "host-status-stale": "Host status missing or stale. Check the timer for openmapx services recover-due.",
       "service-unhealthy": "Service {serviceId} is unhealthy",
       "service-stopped": "Service {serviceId} is stopped",
       "service-unverified": "OpenMapX cannot verify the container of {serviceId}",

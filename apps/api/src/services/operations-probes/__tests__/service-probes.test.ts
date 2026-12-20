@@ -10,9 +10,9 @@ import {
 } from "../../operations-sweep";
 import { OPERATIONS_ITEM_TEXT } from "../item-text";
 import {
-  agentProbeReadings,
-  createAgentProbe,
+  createHostStatusProbe,
   createServiceProbe,
+  hostStatusProbeReadings,
   type ServiceProbeInput,
   serviceProbeReadings,
   suppressedServiceIds,
@@ -93,7 +93,7 @@ function harness(
       storedKeys: context.itemKeys,
     });
     await runOperationsSweep({
-      probes: [createAgentProbe(gather), createServiceProbe(gather)],
+      probes: [createHostStatusProbe(gather), createServiceProbe(gather)],
       store,
       attention: {
         async raise(input) {
@@ -131,9 +131,9 @@ function harness(
   };
 }
 
-describe("agent and service probes", () => {
-  it("gives no agent reading for busy, pending recovery or a pause, and leaves open items alone", async () => {
-    const h = harness({ items: ["ops-agent-unreachable", "service-unhealthy:valhalla"] });
+describe("host status and service probes", () => {
+  it("gives no host status reading for busy, pending recovery or a pause, and leaves open items alone", async () => {
+    const h = harness({ items: ["host-status-stale", "service-unhealthy:valhalla"] });
     await h.sweep({ inspect: refused("busy") });
     await h.sweep({ inspect: refused("busy") });
     await h.sweep({ inspect: refused("recovery_required") });
@@ -142,39 +142,39 @@ describe("agent and service probes", () => {
     expect(h.resolved).toEqual([]);
   });
 
-  it("raises ops-agent-unreachable after two unreachable readings and makes it critical from the fifth", async () => {
+  it("raises host-status-stale after two unreachable readings and makes it critical from the fifth", async () => {
     const h = harness();
     await h.sweeps(5, () => ({ inspect: unreachable("network") }));
-    expect(h.raisedSeverities("ops-agent-unreachable")).toEqual([
+    expect(h.raisedSeverities("host-status-stale")).toEqual([
       "warning",
       "warning",
       "warning",
       "critical",
     ]);
     await h.sweeps(2, () => ({ inspect: INSPECT_OK }));
-    expect(h.resolved).toEqual(["ops-agent-unreachable"]);
+    expect(h.resolved).toEqual(["host-status-stale"]);
   });
 
-  it("treats a refused token or another release as a bad reading and names the class", async () => {
+  it("identifies stale snapshots and missing service readings", async () => {
     const h = harness();
-    await h.sweeps(2, () => ({ inspect: unreachable("authentication") }));
-    expect(h.raisedItem("ops-agent-unreachable")).toMatchObject({
-      detail: "Check the host timer for openmapx services recover-due (authentication).",
+    await h.sweeps(2, () => ({ inspect: unreachable("stale") }));
+    expect(h.raisedItem("host-status-stale")).toMatchObject({
+      detail: "Check the host timer for openmapx services recover-due (stale).",
       action: { label: "Open Services", href: "/admin/system/services" },
     });
     const other = harness();
-    await other.sweeps(2, () => ({ inspect: unreachable("other_release") }));
-    expect(other.raisedItem("ops-agent-unreachable")).toMatchObject({
-      detail: "Check the host timer for openmapx services recover-due (other_release).",
+    await other.sweeps(2, () => ({ inspect: unreachable("runtime") }));
+    expect(other.raisedItem("host-status-stale")).toMatchObject({
+      detail: "Check the host timer for openmapx services recover-due (runtime).",
     });
   });
 
-  it("reads the agent again once an update has paused monitoring for an hour and the agent has not answered for thirty minutes", async () => {
+  it("checks host status after an hour of paused monitoring and thirty minutes without fresh status", async () => {
     const h = harness();
     await h.sweeps(150, () => ({ pause: PAUSED, inspect: unreachable("network") }));
-    expect(h.raisedKeys()).toEqual(["ops-agent-unreachable"]);
+    expect(h.raisedKeys()).toEqual(["host-status-stale"]);
     // The bounds hold from minute 60; the item is raised after two readings.
-    expect(h.firstRaisedAtMinute("ops-agent-unreachable")).toBe(61);
+    expect(h.firstRaisedAtMinute("host-status-stale")).toBe(61);
     const answering = harness();
     await answering.sweeps(120, (i) => ({
       pause: PAUSED,
@@ -212,23 +212,23 @@ describe("agent and service probes", () => {
     expect(h.raised).toEqual([]);
   });
 
-  it("clears ops-agent-unreachable when the agent answers again during the pause that raised it", async () => {
+  it("clears host-status-stale when host status becomes fresh during the pause that raised it", async () => {
     const h = harness();
     await h.sweeps(62, () => ({ pause: PAUSED, inspect: unreachable("network") }));
-    expect(h.raisedKeys()).toEqual(["ops-agent-unreachable"]);
+    expect(h.raisedKeys()).toEqual(["host-status-stale"]);
     await h.sweeps(2, () => ({ pause: PAUSED, inspect: INSPECT_OK }));
-    expect(h.resolved).toEqual(["ops-agent-unreachable"]);
-    expect(h.observation("ops-agent-unreachable")).toBeUndefined();
+    expect(h.resolved).toEqual(["host-status-stale"]);
+    expect(h.observation("host-status-stale")).toBeUndefined();
   });
 
-  it("keeps no agent row once an answering agent's item is cleared", async () => {
+  it("removes the host status observation when the alert clears", async () => {
     const h = harness();
     await h.sweeps(2, () => ({ inspect: unreachable("network") }));
     await h.sweeps(2, () => ({ inspect: INSPECT_OK }));
-    expect(h.resolved).toEqual(["ops-agent-unreachable"]);
-    expect(h.observation("ops-agent-unreachable")).toBeUndefined();
+    expect(h.resolved).toEqual(["host-status-stale"]);
+    expect(h.observation("host-status-stale")).toBeUndefined();
     await h.sweeps(3, () => ({ inspect: INSPECT_OK }));
-    expect(h.observation("ops-agent-unreachable")).toBeUndefined();
+    expect(h.observation("host-status-stale")).toBeUndefined();
   });
 
   it("never judges a leased service, and judges it again once the lease is past its deadline", async () => {
@@ -372,7 +372,7 @@ describe("agent and service probes", () => {
     expect(h.observation("service-unhealthy:photon")).toBeUndefined();
   });
 
-  it("keeps the items of a service the agent still inspects but the registry has not loaded", async () => {
+  it("keeps the items of a service the host still reports but the registry has not loaded", async () => {
     const h = harness({ items: ["service-unhealthy:community"] });
     await h.sweep({
       inspect: inspectWith({ serviceId: "community", state: "running", health: "unhealthy" }),
@@ -380,7 +380,7 @@ describe("agent and service probes", () => {
     expect(h.resolved).toEqual([]);
   });
 
-  it("reports nothing gone while the agent gives no inspection or monitoring is paused", async () => {
+  it("reports nothing gone while the host reports no inspection or monitoring is paused", async () => {
     const h = harness({ items: ["service-unhealthy:removed"] });
     await h.sweep({ inspect: unreachable("network") });
     await h.sweep({ inspect: refused("busy") });
@@ -436,13 +436,13 @@ describe("agent and service probes", () => {
 
   it("are the sweep's registered probes", () => {
     expect(OPERATIONS_PROBES.map((probe) => probe.prefixes).slice(0, 2)).toEqual([
-      ["ops-agent-unreachable"],
+      ["host-status-stale"],
       ["service-unhealthy:", "service-stopped:", "service-unverified:", "service-crash-loop:"],
     ]);
   });
 });
 
-describe("agentProbeReadings", () => {
+describe("hostStatusProbeReadings", () => {
   const input = (overrides: Partial<ServiceProbeInput>): ServiceProbeInput => ({
     now: minutesFromStart(10),
     selfHosted: true,
@@ -453,47 +453,45 @@ describe("agentProbeReadings", () => {
     storedKeys: new Set(),
     ...overrides,
   });
-  const stored = (unreachableSince: string | null) =>
+  const stored = (staleSince: string | null) =>
     new Map([
       [
-        "ops-agent-unreachable",
+        "host-status-stale",
         {
-          key: "ops-agent-unreachable",
+          key: "host-status-stale",
           badCount: 1,
           goodCount: 0,
           since: START,
-          data: { unreachableSince },
+          data: { staleSince },
         },
       ],
     ]);
 
-  it("keeps when the agent stopped answering across busy answers and clears it on an answer", () => {
+  it("preserves the first stale timestamp across refusals and clears it on fresh status", () => {
     expect(
-      agentProbeReadings(input({ inspect: unreachable("timeout") })).readings[0],
+      hostStatusProbeReadings(input({ inspect: unreachable("timeout") })).readings[0],
     ).toMatchObject({
       kind: "bad",
-      data: { unreachableSince: minutesFromStart(10).toISOString() },
+      data: { staleSince: minutesFromStart(10).toISOString() },
     });
     expect(
-      agentProbeReadings(
+      hostStatusProbeReadings(
         input({ inspect: unreachable("timeout"), observations: stored(START_ISO) }),
       ).readings[0],
-    ).toMatchObject({ data: { unreachableSince: START_ISO } });
+    ).toMatchObject({ data: { staleSince: START_ISO } });
     expect(
-      agentProbeReadings(
+      hostStatusProbeReadings(
         input({ inspect: refused("busy"), pause: PAUSED, observations: stored(START_ISO) }),
       ).readings,
-    ).toEqual([
-      { key: "ops-agent-unreachable", kind: "data", data: { unreachableSince: START_ISO } },
-    ]);
+    ).toEqual([{ key: "host-status-stale", kind: "data", data: { staleSince: START_ISO } }]);
     expect(
-      agentProbeReadings(input({ inspect: INSPECT_OK, observations: stored(START_ISO) }))
+      hostStatusProbeReadings(input({ inspect: INSPECT_OK, observations: stored(START_ISO) }))
         .readings[0],
     ).toMatchObject({ kind: "good", data: null });
   });
 
-  it("writes nothing during a pause while the agent answers and nothing is stored", () => {
-    expect(agentProbeReadings(input({ pause: PAUSED }))).toEqual({ readings: [], gone: [] });
+  it("writes nothing during a pause while host status is fresh and nothing is stored", () => {
+    expect(hostStatusProbeReadings(input({ pause: PAUSED }))).toEqual({ readings: [], gone: [] });
   });
 });
 
@@ -552,7 +550,7 @@ describe("suppressedServiceIds", () => {
 describe("OPERATIONS_ITEM_TEXT", () => {
   it("gives every item a title and an action the attention contract accepts", () => {
     const texts = [
-      OPERATIONS_ITEM_TEXT["ops-agent-unreachable"]({ errorClass: "network" }),
+      OPERATIONS_ITEM_TEXT["host-status-stale"]({ errorClass: "network" }),
       OPERATIONS_ITEM_TEXT["service-unhealthy"]({ serviceId: "valhalla" }),
       OPERATIONS_ITEM_TEXT["service-stopped"]({ serviceId: "valhalla" }),
       OPERATIONS_ITEM_TEXT["service-unverified"]({ serviceId: "valhalla" }),

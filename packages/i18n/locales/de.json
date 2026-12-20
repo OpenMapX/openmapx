@@ -5769,7 +5769,7 @@
       "job": "Auftrag öffnen",
       "integration": "Integration öffnen"
     },
-    "lastAgentError": "Letzter Fehler: {errorClass}",
+    "lastHostStatusError": "Letzter Fehler: {errorClass}",
     "restartServeOnly": "Starte nach der Änderung auch alle API-Prozesse im Modus „serve-only“ neu.",
     "recoveryDetail": "Das Ergebnis ist unbekannt. Führen Sie auf dem Host `openmapx control status` aus, um den offenen Vorgang anzuzeigen. Sobald Sie wissen, ob er wirksam wurde, führen Sie `openmapx control resolve --op '<key>' --as committed|failed` aus.",
     "attentionTitles": {
@@ -5803,7 +5803,7 @@
       "extension-disable-unfinished": "Das Deaktivieren von {name} ist nicht abgeschlossen",
       "extension-rollback": "{operation, select, update {Die fehlgeschlagene Aktualisierung} other {Die fehlgeschlagene Installation}} der Erweiterung „{extensionId}“ wurde noch nicht rückgängig gemacht",
       "capability-consumer-apply": "Der Datenmanager hat {label} noch nicht übernommen",
-      "ops-agent-unreachable": "Hoststatus fehlt oder ist veraltet. Prüfe den Timer für openmapx services recover-due.",
+      "host-status-stale": "Hoststatus fehlt oder ist veraltet. Prüfe den Timer für openmapx services recover-due.",
       "service-unhealthy": "Dienst {serviceId} ist gestört",
       "service-stopped": "Dienst {serviceId} ist gestoppt",
       "service-unverified": "OpenMapX kann den Container von {serviceId} nicht überprüfen",

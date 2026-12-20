@@ -167,16 +167,9 @@ deletes acknowledged attention items that only needed acknowledging after
 7 days, stored readings not updated for 7 days, and sent, failed or canceled
 notification records after 30 days.
 
-**Agent and service items.** On a self-hosted instance the sweep raises stored
-attention items, with source `operations`, for the operations agent and the
-services:
+**Host status and service items.** On a self-hosted instance the sweep raises stored attention items with source `operations` for host status and services.
 
-- `ops-agent-unreachable` (warning, critical from the fifth reading) after two
-  minutes in which the agent could not be asked, timed out or refused the API's
-  token or release. A busy agent or pending recovery is not
-  counted. During an update, converge, revert or restore the agent is judged
-  again once the job has run for an hour and the agent has not answered for
-  thirty minutes, and an answer clears the item even while the job still runs.
+- `host-status-stale` after two readings with missing or stale host service status. The warning becomes critical on the fifth reading and clears after two fresh readings. Check the host timer for `openmapx services recover-due`.
 - `service-unhealthy:<id>` after three unhealthy readings, or two while the
   container is restarting; a container that is still starting is not judged.
 - `service-stopped:<id>` after two readings for `api`, `web`, `postgis`,

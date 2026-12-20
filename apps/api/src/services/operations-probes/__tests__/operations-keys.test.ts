@@ -22,9 +22,9 @@ const SAMPLES: Array<{
   text: OperationsItemText;
 }> = [
   {
-    form: "ops-agent-unreachable",
-    key: "ops-agent-unreachable",
-    text: TEXT["ops-agent-unreachable"]({ errorClass: "network" }),
+    form: "host-status-stale",
+    key: "host-status-stale",
+    text: TEXT["host-status-stale"]({ errorClass: "network" }),
   },
   {
     form: "service-unhealthy",
@@ -204,7 +204,7 @@ describe("operations attention keys", () => {
 
   it("runs the probes of every operations family", () => {
     expect(OPERATIONS_PROBES.map((probe) => probe.name)).toEqual([
-      "agent",
+      "host-status-stale",
       "services",
       "storage",
       "jobs",

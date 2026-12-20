@@ -367,7 +367,7 @@ describe("monitoringPauseOf", () => {
     ).toEqual({ paused: true, since: new Date(since) });
   });
 
-  it("leaves monitoring on when the lease ends or the agent stops answering", () => {
+  it("leaves monitoring on when the lease ends or host status is missing", () => {
     expect(monitoringPauseOf({ ok: true, at: Date.now(), result: { services: [] } })).toEqual({
       paused: false,
       since: null,
@@ -393,7 +393,7 @@ describe("registerOperationsSweep", () => {
     expect(createWatchdogHooks).toHaveBeenCalledWith();
     expect(OPERATIONS_SWEEP_TASK).toBe("operations-sweep");
     expect(OPERATIONS_PROBES.map((probe) => probe.name)).toEqual([
-      "agent",
+      "host-status-stale",
       "services",
       "storage",
       "jobs",
