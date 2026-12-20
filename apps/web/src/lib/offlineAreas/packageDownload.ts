@@ -2,6 +2,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { type OfflineMapPackageManifest, validateOfflineMapPackageManifest } from "@openmapx/core";
 import { BridgeError, NativeCommandError } from "../mobile/bridgeClient";
+import { NativeOfflinePackageStorage } from "./nativeArchiveStorage";
 import { type OfflinePackageApi, OfflinePackageApiError } from "./packageApi";
 import { type OfflinePackageMetric, recordOfflinePackageMetric } from "./packageMetrics";
 import { validateLocalPmtilesArchive } from "./pmtilesReader";
@@ -226,6 +227,14 @@ async function downloadOfflinePackageImpl(
         await storage.put(record);
         throw error;
       }
+      // Opening the store can fail temporarily. Only confirmed absence or
+      // invalid archive contents justify discarding the ready copy.
+      if (
+        !(storage instanceof NativeOfflinePackageStorage) &&
+        (!readyFile || error instanceof DOMException) &&
+        !(error instanceof DOMException && error.name === "NotFoundError")
+      )
+        throw error;
       // The record only reaches this branch once it was stored as ready, and its
       // archive just turned out to be unusable, so consumers must stop offering
       // it while the retry below downloads a replacement.

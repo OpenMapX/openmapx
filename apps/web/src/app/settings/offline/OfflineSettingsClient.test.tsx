@@ -123,6 +123,21 @@ describe("OfflineSettingsClient download dialog", () => {
     );
   });
 
+  it("offers only deletion for an unsupported area and allows retry", async () => {
+    mocks.storage.list.mockResolvedValue([{ id: "future", name: "Berlin", status: "unsupported" }]);
+    mocks.storage.delete.mockRejectedValueOnce(new Error("denied"));
+    const user = userEvent.setup();
+    renderSettings();
+    expect(await screen.findByText(en.settings.offlineUnsupported)).toBeInTheDocument();
+    await user.click(screen.getByText("Berlin"));
+    expect(mocks.api.prepare).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: en.settings.remove }));
+    await user.click(await screen.findByRole("button", { name: en.settings.remove }));
+    expect(await screen.findByText(en.settings.offlineDeleteFailed)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: en.settings.remove }));
+    expect(mocks.storage.delete).toHaveBeenLastCalledWith("future");
+  });
+
   it("keeps local areas available but never opens remote preparation while signed out", async () => {
     mocks.session.data = null;
     renderSettings();

@@ -447,6 +447,16 @@ describe("downloadOfflinePackage", () => {
     expect(resolver.compatiblePackageIds()).toEqual([]);
   });
 
+  it("does not replace a ready archive when storage is inaccessible", async () => {
+    const current = manifest(new TextEncoder().encode("abcdef"));
+    const storage = new MemoryOfflinePackageStorage();
+    await storeReadyRecord(storage, current);
+    vi.spyOn(storage, "openReady").mockRejectedValue(new Error("access denied"));
+    const api = apiFor(response(new Uint8Array(), 503));
+    await expect(downloadOfflinePackage(api, storage, current)).rejects.toThrow("access denied");
+    expect((await storage.get(packageId))?.status).toBe("ready");
+  });
+
   it("announces the deletion of a ready record whose archive is no longer usable", async () => {
     const bytes = new TextEncoder().encode("abcdef");
     const current = manifest(bytes);

@@ -56,6 +56,7 @@ import {
   OFFLINE_PACKAGE_CHANGED_EVENT,
   type OfflinePackageApi,
   type OfflinePackageDownloadProgress,
+  type OfflinePackageEntry,
   type OfflinePackageRecord,
   validateOfflineStyleAssets,
 } from "@/lib/offlineAreas";
@@ -93,7 +94,7 @@ async function validateConfiguredOfflineStyleAssets(
 }
 
 async function refreshPackageRecords(
-  setRecords: (records: OfflinePackageRecord[]) => void,
+  setRecords: (records: OfflinePackageEntry[]) => void,
 ): Promise<void> {
   setRecords(await getStorage().list());
 }
@@ -136,7 +137,7 @@ export function OfflineSettingsClient() {
   const session = useSession();
   const signedIn = !session.isPending && Boolean(session.data?.user?.id);
   const api = useMemo(() => createOfflinePackageApi(env.apiUrl), [env.apiUrl]);
-  const [records, setRecords] = useState<OfflinePackageRecord[]>([]);
+  const [records, setRecords] = useState<OfflinePackageEntry[]>([]);
   const [capability, setCapability] = useState<OfflinePackageCapability | null>(null);
   const [adding, setAdding] = useState(false);
   const [downloadRecord, setDownloadRecord] = useState<OfflinePackageRecord | null>(null);
@@ -175,10 +176,14 @@ export function OfflineSettingsClient() {
     setDownloadRecord(null);
   }, [session.isPending, signedIn]);
 
-  const deletePackage = async (record: OfflinePackageRecord) => {
+  const deletePackage = async (record: OfflinePackageEntry) => {
     const storage = getStorage();
     await storage.delete(record.id);
-    await deleteOfflineGlyphCacheIfUnused(record.manifest, await storage.list());
+    if (record.status !== "unsupported") {
+      const remaining = await storage.list();
+      if (remaining.every((r) => r.status !== "unsupported"))
+        await deleteOfflineGlyphCacheIfUnused(record.manifest, remaining);
+    }
     notifyOfflinePackageChanged(record.id);
     await getDefaultResolverRefresh();
     refresh();
@@ -221,7 +226,7 @@ export function OfflineSettingsClient() {
             {t("downloadNewArea")}
           </Button>
         ) : null}
-        {records.length > 0 ? (
+        {records.some((record) => record.status === "ready") ? (
           <Button
             variant="outlined"
             startIcon={<MapOutlinedIcon />}
@@ -265,7 +270,7 @@ export function OfflineSettingsClient() {
           <DialogTitle>{t("overviewTitle")}</DialogTitle>
           <DialogContent>
             <OfflineMapView
-              packages={records.filter((record) => record.status === "ready")}
+              packages={records.flatMap((record) => (record.status === "ready" ? [record] : []))}
               height={460}
             />
           </DialogContent>
@@ -316,13 +321,14 @@ function PackageList({
   onOpenIncomplete,
   onDelete,
 }: {
-  records: OfflinePackageRecord[];
+  records: OfflinePackageEntry[];
   onOpenIncomplete: (record: OfflinePackageRecord) => void;
-  onDelete: (record: OfflinePackageRecord) => void;
+  onDelete: (record: OfflinePackageEntry) => void;
 }) {
   const t = useTranslations("settings");
   const locale = useLocale();
-  const [removing, setRemoving] = useState<OfflinePackageRecord | null>(null);
+  const [deleteFailed, setDeleteFailed] = useState(false);
+  const [removing, setRemoving] = useState<OfflinePackageEntry | null>(null);
   const [viewing, setViewing] = useState<OfflinePackageRecord | null>(null);
   if (records.length === 0)
     return (
@@ -345,37 +351,48 @@ function PackageList({
                 <IconButton
                   edge="end"
                   aria-label={t("remove")}
-                  onClick={() => setRemoving(record)}
+                  onClick={() => {
+                    setDeleteFailed(false);
+                    setRemoving(record);
+                  }}
                   size="small"
                 >
                   <DeleteOutlineIcon />
                 </IconButton>
               }
             >
-              <ListItemButton
-                onClick={() => {
-                  if (record.status === "ready") setViewing(record);
-                  else onOpenIncomplete(record);
-                }}
-              >
+              {record.status === "unsupported" ? (
                 <ListItemText
+                  sx={{ pl: 2, pr: 6, py: 1, overflowWrap: "anywhere" }}
                   primary={record.name}
-                  secondary={
-                    <Stack spacing={0.25}>
-                      <Typography
-                        variant="caption"
-                        component="span"
-                        sx={{ color: "text.secondary" }}
-                      >
-                        {formatBytes(record.manifest.archive.byteLength, locale)} · z
-                        {record.manifest.coverage.minZoom}–{record.manifest.coverage.maxZoom}
-                      </Typography>
-                      <OfflinePackageStatus record={record} />
-                    </Stack>
-                  }
-                  slotProps={{ secondary: { component: "div" } }}
+                  secondary={t("offlineUnsupported")}
                 />
-              </ListItemButton>
+              ) : (
+                <ListItemButton
+                  onClick={() => {
+                    if (record.status === "ready") setViewing(record);
+                    else onOpenIncomplete(record);
+                  }}
+                >
+                  <ListItemText
+                    primary={record.name}
+                    secondary={
+                      <Stack spacing={0.25}>
+                        <Typography
+                          variant="caption"
+                          component="span"
+                          sx={{ color: "text.secondary" }}
+                        >
+                          {formatBytes(record.manifest.archive.byteLength, locale)} · z
+                          {record.manifest.coverage.minZoom}–{record.manifest.coverage.maxZoom}
+                        </Typography>
+                        <OfflinePackageStatus record={record} />
+                      </Stack>
+                    }
+                    slotProps={{ secondary: { component: "div" } }}
+                  />
+                </ListItemButton>
+              )}
             </ListItem>
           ))}
         </List>
@@ -404,11 +421,14 @@ function PackageList({
       <Dialog open={Boolean(removing)} onClose={() => setRemoving(null)}>
         <DialogTitle>{t("removeArea")}</DialogTitle>
         <DialogContent>
+          {deleteFailed && <Alert severity="error">{t("offlineDeleteFailed")}</Alert>}
           <Typography variant="body2">
-            {t("removeAreaDescription", {
-              name: removing?.name ?? "",
-              size: formatBytes(removing?.manifest.archive.byteLength ?? 0, locale),
-            })}
+            {removing?.status === "unsupported"
+              ? removing.name
+              : t("removeAreaDescription", {
+                  name: removing?.name ?? "",
+                  size: formatBytes(removing?.manifest.archive.byteLength ?? 0, locale),
+                })}
           </Typography>
         </DialogContent>
         <DialogActions>
@@ -417,8 +437,12 @@ function PackageList({
             color="error"
             onClick={async () => {
               if (!removing) return;
-              await onDelete(removing);
-              setRemoving(null);
+              try {
+                await onDelete(removing);
+                setRemoving(null);
+              } catch {
+                setDeleteFailed(true);
+              }
             }}
           >
             {t("remove")}

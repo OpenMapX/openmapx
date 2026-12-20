@@ -2621,6 +2621,8 @@
     "cancel": "Abbrechen",
     "pause": "Pausieren",
     "resume": "Fortsetzen",
+    "offlineDeleteFailed": "Das Gebiet konnte nicht entfernt werden. Prüfe den Speicherzugriff und versuche es erneut.",
+    "offlineUnsupported": "Diese Version von OpenMapX kann dieses Gebiet nicht öffnen.",
     "noAreas": "Noch keine Offline-Bereiche.",
     "downloading": "Lädt herunter…",
     "downloadSpeed": "{speed}/s",

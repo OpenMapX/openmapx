@@ -26,7 +26,7 @@ export function ensureOfflinePackageRuntime(): Promise<OfflinePackageResolver | 
       await storage.put(record);
     }
     const ready = localRecords.find((record) => record.status === "ready");
-    if (!ready) {
+    if (ready?.status !== "ready") {
       recordOfflinePackageMetric({
         event: "cold-reload",
         status: "no-local-package",

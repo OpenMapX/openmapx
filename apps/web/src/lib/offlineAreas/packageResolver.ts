@@ -304,7 +304,8 @@ export function createOfflinePackageResolver(
   return {
     async refresh() {
       const next = new Map<string, OfflinePackageRecord>();
-      for (const record of await storage.list()) next.set(record.id, record);
+      for (const record of await storage.list())
+        if (record.status !== "unsupported") next.set(record.id, record);
       records = next;
       snapshot = buildResolverSnapshot(records, compatibility);
       for (const [packageId, reader] of readers) {
