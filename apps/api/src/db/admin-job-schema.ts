@@ -7,7 +7,6 @@ import {
   BACKUP_MAINTENANCE_JOB_TYPES,
   JOB_STATUSES,
   type JobStatus,
-  SYSTEM_MAINTENANCE_JOB_TYPES,
 } from "@openmapx/core/jobs";
 import { type SQL, sql } from "drizzle-orm";
 import {
@@ -27,14 +26,9 @@ import {
 import { user } from "./auth-schema";
 
 /** Admission is arbitrated by these indexes; they must stay in step with the system routes. */
-export const ACTIVE_SYSTEM_MAINTENANCE_INDEX = "admin_job_active_system_maintenance_key";
 export const ACTIVE_BACKUP_MAINTENANCE_INDEX = "admin_job_active_backup_maintenance_key";
 export const ACTIVE_BACKUP_LONG_JOB_INDEX = "admin_job_active_backup_long_job_key";
 export const ACTIVE_DIAGNOSTICS_INDEX = "admin_job_active_diagnostics_key";
-
-const notBackupMaintenance = SYSTEM_MAINTENANCE_JOB_TYPES.filter(
-  (type) => !(BACKUP_MAINTENANCE_JOB_TYPES as readonly string[]).includes(type),
-);
 
 /** `column IN (…)` over registry values written as SQL literals. */
 function literalsIn(column: AnyPgColumn, values: readonly string[]): SQL {
@@ -90,15 +84,7 @@ export const adminJob = pgTable(
       .where(adminJobStatusIn(table.status, ACTIVE_JOB_STATUSES)),
     index("admin_job_created_by_user_id_idx").on(table.createdByUserId),
     index("admin_job_created_at_idx").on(table.createdAt),
-    // One update check at a time. The constant key makes the whole active
-    // set a single entry.
-    uniqueIndex(ACTIVE_SYSTEM_MAINTENANCE_INDEX)
-      .on(sql`(true)`)
-      .where(
-        sql`${literalsIn(table.type, notBackupMaintenance)} AND ${adminJobStatusIn(table.status, ACTIVE_JOB_STATUSES)}`,
-      ),
-    // One scheduled backup at a time, admitted beside an update check.
-    // Diagnostics runs outside both maintenance indexes.
+    // One scheduled backup at a time.
     uniqueIndex(ACTIVE_BACKUP_MAINTENANCE_INDEX)
       .on(sql`(true)`)
       .where(

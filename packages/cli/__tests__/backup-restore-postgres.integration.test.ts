@@ -1148,7 +1148,7 @@ VALUES ('${DELETED_USER_ID}', 'Mixed Restore User', '${DELETED_EMAIL}', true, no
       finished: string,
       { children = "[]", kind = "full-update", metadata = "NULL" } = {},
     ) =>
-      `('${id}', '${kind}', '${status}', 'agent', ${finished}, ${metadata}, 'opk1_${key.repeat(20)}', '${hex("a")}', '${hex("b")}', now() - interval '1 hour', now() + interval '1 hour', '{}', '{"cancellationRequestedAt":null,"progress":null,"diagnostics":{"tail":[],"truncated":false},"publication":"${publication}"}', '{}', '{}', '{"children":${children}}', '{}')`;
+      `('${id}', '${kind}', '${status}', 'cli', ${finished}, ${metadata}, 'opk1_${key.repeat(20)}', '${hex("a")}', '${hex("b")}', now() - interval '1 hour', now() + interval '1 hour', '{}', '{"cancellationRequestedAt":null,"progress":null,"diagnostics":{"tail":[],"truncated":false},"publication":"${publication}"}', '{}', '{}', '{"children":${children}}', '{}')`;
     const sync = { kind: "transitous-sync" };
     // A sent child's cell, as data-manager last observed it.
     const sent = (observed: string) =>
@@ -1156,11 +1156,11 @@ VALUES ('${DELETED_USER_ID}', 'Mixed Restore User', '${DELETED_EMAIL}', true, no
     await psql(`
 INSERT INTO admin_job (payload, type, status, finished_at)
 VALUES
-  ('{"label":"job-queued"}', 'system.update', 'queued', NULL),
+  ('{"label":"job-queued"}', 'system.diagnostics.collect', 'queued', NULL),
   ('{"label":"job-running"}', 'data.operation.run', 'running', NULL),
   ('{"label":"job-cancel-pending"}', 'backup.copy.run', 'cancel_pending', NULL),
-  ('{"label":"job-succeeded"}', 'system.update', 'succeeded', now()),
-  ('{"label":"job-failed"}', 'system.update', 'failed', now()),
+  ('{"label":"job-succeeded"}', 'system.diagnostics.collect', 'succeeded', now()),
+  ('{"label":"job-failed"}', 'system.diagnostics.collect', 'failed', now()),
   ('{"label":"job-cancelled"}', 'system.diagnostics.collect', 'cancelled', now());
 UPDATE admin_job SET error = 'original failure' WHERE payload->>'label' = 'job-failed';
 INSERT INTO data_manager.job

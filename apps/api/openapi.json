@@ -138786,7 +138786,6 @@
                             "type": "string",
                             "enum": [
                               "api",
-                              "agent",
                               "cli",
                               "cron",
                               "bootstrap"
@@ -139588,7 +139587,6 @@
                       "type": "string",
                       "enum": [
                         "api",
-                        "agent",
                         "cli",
                         "cron",
                         "bootstrap"

@@ -6,7 +6,6 @@ export type GetApiDataManagerTransitJobsId200Trigger =
 
 export const GetApiDataManagerTransitJobsId200Trigger = {
   api: "api",
-  agent: "agent",
   cli: "cli",
   cron: "cron",
   bootstrap: "bootstrap",

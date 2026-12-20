@@ -77,7 +77,7 @@ describe("jobReadings", () => {
 
   it("skips own-attention types, watchdog jobs, restored-job failures and diagnostics", () => {
     const rows = [
-      row({ type: "system.update" }),
+      row({ type: "backup.schedule.run" }),
       row({ type: "backup.copy.run" }),
       row({ initiator: "watchdog" }),
       row({ type: "data.operation.run", error: RESTORED_JOB_FAILURE_REASON }),

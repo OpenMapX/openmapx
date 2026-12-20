@@ -58,11 +58,11 @@ export type IntegrationTaskRunStatus = (typeof INTEGRATION_TASK_RUN_STATUSES)[nu
 
 /**
  * What started a data job: the API (for an administrator or the service
- * token), the operations agent, the host CLI, data-manager's own schedule or
+ * token), the host CLI, data-manager's own schedule or
  * its first start. A job the API started for an administrator also names that
  * account.
  */
-export const DATA_JOB_TRIGGERS = ["api", "agent", "cli", "cron", "bootstrap"] as const;
+export const DATA_JOB_TRIGGERS = ["api", "cli", "cron", "bootstrap"] as const;
 export type DataJobTrigger = (typeof DATA_JOB_TRIGGERS)[number];
 
 /**
@@ -81,25 +81,13 @@ export const ADMIN_JOB_TYPES = [
   "integration.reload",
   "service.restart",
   "system.diagnostics.collect",
-  "system.update",
 ] as const;
 export type AdminJobType = (typeof ADMIN_JOB_TYPES)[number];
 
-/**
- * The job types admitted one at a time, each in its own slot: an update
- * check (`system.update`, which only checks) and a scheduled backup. Neither
- * excludes the other. Host operators apply, finish and revert updates outside
- * the API. Diagnostics runs outside these slots.
- */
-export const SYSTEM_MAINTENANCE_JOB_TYPES = [
-  "system.update",
-  "backup.schedule.run",
-] as const satisfies readonly AdminJobType[];
-
-/** The maintenance slots' member that is a backup, admitted beside an update check. */
+/** Admit one scheduled backup at a time. */
 export const BACKUP_MAINTENANCE_JOB_TYPES = [
   "backup.schedule.run",
-] as const satisfies readonly (typeof SYSTEM_MAINTENANCE_JOB_TYPES)[number][];
+] as const satisfies readonly AdminJobType[];
 
 /**
  * The long backup job that only reads the store, a copy, admitted one at a
@@ -115,7 +103,4 @@ export const BACKUP_JOB_TYPES = [
 export type BackupJobType = (typeof BACKUP_JOB_TYPES)[number];
 
 /** Administrative job types that maintain their own attention items. */
-export const JOB_TYPES_WITH_OWN_ATTENTION = [
-  "system.update",
-  ...BACKUP_JOB_TYPES,
-] as const satisfies readonly AdminJobType[];
+export const JOB_TYPES_WITH_OWN_ATTENTION = BACKUP_JOB_TYPES;

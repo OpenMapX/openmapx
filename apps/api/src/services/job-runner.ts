@@ -142,7 +142,6 @@ export const AGENT_RECOVERABLE_ADMIN_JOB_TYPES = [
  * after an interruption. The host timer owns release checks.
  */
 export const RESTART_FAILS_ADMIN_JOB_TYPES = [
-  "system.update",
   "integration.reload",
   "system.diagnostics.collect",
   "backup.copy.run",
@@ -221,7 +220,6 @@ class AdminJobRunner {
     protocol?: AdminJobProtocol,
   ): Promise<string> {
     if (isHostReceipt(type, payload)) throw new Error("Only the host records this work");
-    if (type === "system.update") throw Error("Run openmapx update check on the host.");
     if (!transaction) await refuseWhileUpdateOpen(type, createdBy ?? null);
     let created: { id: string } | undefined;
     try {
@@ -748,7 +746,7 @@ class AdminJobRunner {
 
   /**
    * Settles the jobs an earlier API process left running, once this one
-   * listens: a job that is redone (an update check among them) fails plainly,
+   * listens: a job that is redone fails plainly,
    * an recoverable job is marked for observation, and any
    * other job keeps its evidence for operator recovery. No handler is replayed.
    */

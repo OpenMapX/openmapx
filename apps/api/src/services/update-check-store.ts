@@ -11,7 +11,6 @@ export interface UpdateCheckRow {
   lastSuccessAt: Date | null;
   lastError: string | null;
   lastReportedUpdateId: string | null;
-  resolveOperationKey: string | null;
 }
 
 /** The row, or null before the first check wrote it. */
@@ -22,7 +21,6 @@ export async function readUpdateCheck(): Promise<UpdateCheckRow | null> {
       lastSuccessAt: platformUpdateCheck.lastSuccessAt,
       lastError: platformUpdateCheck.lastError,
       lastReportedUpdateId: platformUpdateCheck.lastReportedUpdateId,
-      resolveOperationKey: platformUpdateCheck.resolveOperationKey,
     })
     .from(platformUpdateCheck)
     .where(eq(platformUpdateCheck.id, ROW_ID));

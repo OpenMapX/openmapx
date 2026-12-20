@@ -5,7 +5,6 @@ interface Row {
   lastSuccessAt: Date | null;
   lastError: string | null;
   lastReportedUpdateId: string | null;
-  resolveOperationKey: string | null;
 }
 const store = vi.hoisted(() => ({
   row: null as Row | null,
@@ -30,7 +29,6 @@ const emptyRow: Row = {
   lastSuccessAt: null,
   lastError: null,
   lastReportedUpdateId: null,
-  resolveOperationKey: null,
 };
 
 vi.mock("../update-check-store", () => ({

@@ -372,8 +372,8 @@ describe("handleBackupCopyJob", () => {
     expect(target().calls()).toEqual(["check", "list"]);
   });
 
-  it("keeps the export error when Admin is only checking for updates", async () => {
-    state.activeJobs = [{ type: "system.update", payload: { operation: "check" } }];
+  it("keeps the export error when diagnostics are running", async () => {
+    state.activeJobs = [{ type: "system.diagnostics.collect", payload: {} }];
     state.openError = new Error("Backup export failed");
     await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(
       /^Backup export failed$/,

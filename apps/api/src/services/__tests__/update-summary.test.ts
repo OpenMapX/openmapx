@@ -41,7 +41,6 @@ beforeEach(() => {
     lastSuccessAt: success,
     lastError: null,
     lastReportedUpdateId: null,
-    resolveOperationKey: null,
   };
   store.rowError = null;
   vi.unstubAllEnvs();
@@ -96,13 +95,12 @@ describe("readUpdateSummary", () => {
     });
   });
 
-  it("bounds the host claim and ignores an old agent operation key", async () => {
+  it("bounds the host claim", async () => {
     store.row = { ...store.row, lastAttemptAt: new Date(), lastSuccessAt: null, lastError: null };
     expect((await readUpdateSummary()).lastCheck?.outcome).toBe("checking");
     store.row = {
       ...store.row,
       lastAttemptAt: new Date(Date.now() - 60000),
-      resolveOperationKey: "opk1_t1_retained",
     };
     expect((await readUpdateSummary()).lastCheck?.outcome).toBe("failed");
   });

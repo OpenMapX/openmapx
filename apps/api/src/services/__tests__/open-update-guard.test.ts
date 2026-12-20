@@ -22,9 +22,9 @@ afterEach(() => {
 });
 
 describe("refuseWhileUpdateOpen", () => {
-  it("refuses a route's system.update while an update is open", async () => {
+  it("refuses a route's data.operation.run while an update is open", async () => {
     open();
-    const refusal = refuseWhileUpdateOpen("system.update", "admin");
+    const refusal = refuseWhileUpdateOpen("data.operation.run", "admin");
     await expect(refusal).rejects.toBeInstanceOf(UpdateOpenConflict);
     await expect(refusal).rejects.toMatchObject({
       statusCode: 409,
@@ -34,16 +34,9 @@ describe("refuseWhileUpdateOpen", () => {
     });
   });
 
-  it("refuses an administrator's check while a host update is open", async () => {
-    open();
-    await expect(refuseWhileUpdateOpen("system.update", "admin")).rejects.toBeInstanceOf(
-      UpdateOpenConflict,
-    );
-  });
-
   it("does not refuse jobs the system enqueues", async () => {
     open();
-    await expect(refuseWhileUpdateOpen("system.update", null)).resolves.toBeUndefined();
+    await expect(refuseWhileUpdateOpen("data.operation.run", null)).resolves.toBeUndefined();
     expect(readReleaseStatus).not.toHaveBeenCalled();
   });
 
@@ -70,9 +63,9 @@ describe("refuseWhileUpdateOpen", () => {
 
   it("asks the agent afresh on every check", async () => {
     readReleaseStatus.mockResolvedValueOnce({ update: null, progress: null, open: false });
-    await expect(refuseWhileUpdateOpen("system.update", "admin")).resolves.toBeUndefined();
+    await expect(refuseWhileUpdateOpen("data.operation.run", "admin")).resolves.toBeUndefined();
     open();
-    await expect(refuseWhileUpdateOpen("system.update", "admin")).rejects.toBeInstanceOf(
+    await expect(refuseWhileUpdateOpen("data.operation.run", "admin")).rejects.toBeInstanceOf(
       UpdateOpenConflict,
     );
     expect(readReleaseStatus).toHaveBeenCalledTimes(2);
@@ -81,17 +74,17 @@ describe("refuseWhileUpdateOpen", () => {
 
   it("passes host changes while no update is open", async () => {
     readReleaseStatus.mockResolvedValue({ update: null, progress: null, open: false });
-    await expect(refuseWhileUpdateOpen("system.update", "admin")).resolves.toBeUndefined();
+    await expect(refuseWhileUpdateOpen("data.operation.run", "admin")).resolves.toBeUndefined();
   });
 
   it("refuses when the agent does not report whether an update is open", async () => {
     readReleaseStatus.mockResolvedValue({ unavailable: true });
-    await expect(refuseWhileUpdateOpen("system.update", "admin")).rejects.toMatchObject({
+    await expect(refuseWhileUpdateOpen("data.operation.run", "admin")).rejects.toMatchObject({
       statusCode: 409,
       code: "update_open_unknown",
       message: "Cannot read the host update records. Run openmapx update status on the host.",
     });
-    await expect(refuseWhileUpdateOpen("system.update", "admin")).rejects.toBeInstanceOf(
+    await expect(refuseWhileUpdateOpen("data.operation.run", "admin")).rejects.toBeInstanceOf(
       UpdateOpenUnknown,
     );
   });

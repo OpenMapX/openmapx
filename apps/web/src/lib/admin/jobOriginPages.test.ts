@@ -9,7 +9,6 @@ it.each([
   ["service.restart", { service: 3 }, null],
   ["service.restart", { service: ".." }, null],
   ["backup.copy.run", null, "/admin/system/backups"],
-  ["system.update", null, "/admin/system/updates"],
   ["system.diagnostics.collect", null, null],
   ["demo:refresh", null, null],
 ])("links %s back to its originating page", (type, payload, expected) => {

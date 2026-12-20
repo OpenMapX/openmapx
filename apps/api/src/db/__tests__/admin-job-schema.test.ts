@@ -4,7 +4,6 @@ import {
   ACTIVE_BACKUP_LONG_JOB_INDEX,
   ACTIVE_BACKUP_MAINTENANCE_INDEX,
   ACTIVE_DIAGNOSTICS_INDEX,
-  ACTIVE_SYSTEM_MAINTENANCE_INDEX,
   adminJob,
 } from "../admin-job-schema";
 
@@ -20,10 +19,6 @@ function types(name: string): string[] {
 }
 
 describe("the admin job admission indexes", () => {
-  it("admit one update check at a time, without diagnostics or the scheduled backup", () => {
-    expect(types(ACTIVE_SYSTEM_MAINTENANCE_INDEX)).toEqual(["system.update"]);
-  });
-
   it("admit one diagnostics job independently of maintenance and backup jobs", () => {
     expect(types(ACTIVE_DIAGNOSTICS_INDEX)).toEqual(["system.diagnostics.collect"]);
     const index = getTableConfig(adminJob).indexes.find(
@@ -32,12 +27,16 @@ describe("the admin job admission indexes", () => {
     expect(index?.config.unique).toBe(true);
   });
 
-  it("admit one scheduled backup at a time, beside an update check and diagnostics", () => {
+  it("admit one scheduled backup at a time, independently of diagnostics", () => {
     expect(types(ACTIVE_BACKUP_MAINTENANCE_INDEX)).toEqual(["backup.schedule.run"]);
   });
 
   it("decide admission by type and status alone, without reading the payload", () => {
-    for (const name of [ACTIVE_SYSTEM_MAINTENANCE_INDEX, ACTIVE_BACKUP_MAINTENANCE_INDEX])
+    for (const name of [
+      ACTIVE_DIAGNOSTICS_INDEX,
+      ACTIVE_BACKUP_LONG_JOB_INDEX,
+      ACTIVE_BACKUP_MAINTENANCE_INDEX,
+    ])
       expect(predicate(name)).not.toContain("payload");
   });
 
@@ -47,7 +46,7 @@ describe("the admin job admission indexes", () => {
     );
     if (!check) throw new Error("Missing admin_job_type_check");
     const sqlText = new PgDialect().sqlToQuery(check.value).sql;
-    expect(sqlText).toContain("'system.update'");
+    expect(sqlText).not.toContain("'system.update'");
     expect(sqlText).not.toContain("system.converge");
     expect(sqlText).not.toContain("system.revert");
   });
@@ -61,7 +60,6 @@ describe("the admin job admission indexes", () => {
 
   it("count only active jobs", () => {
     for (const name of [
-      ACTIVE_SYSTEM_MAINTENANCE_INDEX,
       ACTIVE_BACKUP_MAINTENANCE_INDEX,
       ACTIVE_BACKUP_LONG_JOB_INDEX,
       ACTIVE_DIAGNOSTICS_INDEX,

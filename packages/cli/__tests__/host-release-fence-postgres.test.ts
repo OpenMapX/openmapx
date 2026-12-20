@@ -85,8 +85,8 @@ async function insertJob(options: { finished: boolean; publication?: "unknown" }
   const key = `opk1_${randomUUID().replaceAll("-", "")}`;
   const rows = await fixture.sql.unsafe(
     options.finished
-      ? "INSERT INTO data_manager.job(kind,status,trigger,finished_at,operation_key,operation_fingerprint,execution_fingerprint,admitted_at,deadline_at,execution_input,execution_state,execution_ref) VALUES('generation-link','failed','agent',now(),$1,repeat('a',64),repeat('b',64),now(),now()+interval '1 hour','{}',$2::text::jsonb,'{}') RETURNING id::text"
-      : "INSERT INTO data_manager.job(kind,status,trigger,operation_key,operation_fingerprint,execution_fingerprint,admitted_at,deadline_at,execution_input,execution_state,execution_ref,execution_admission,execution_progress) VALUES('generation-link','running','agent',$1,repeat('a',64),repeat('b',64),now(),now()+interval '1 hour','{}',$2::text::jsonb,'{}','{}','{}') RETURNING id::text",
+      ? "INSERT INTO data_manager.job(kind,status,trigger,finished_at,operation_key,operation_fingerprint,execution_fingerprint,admitted_at,deadline_at,execution_input,execution_state,execution_ref) VALUES('generation-link','failed','cli',now(),$1,repeat('a',64),repeat('b',64),now(),now()+interval '1 hour','{}',$2::text::jsonb,'{}') RETURNING id::text"
+      : "INSERT INTO data_manager.job(kind,status,trigger,operation_key,operation_fingerprint,execution_fingerprint,admitted_at,deadline_at,execution_input,execution_state,execution_ref,execution_admission,execution_progress) VALUES('generation-link','running','cli',$1,repeat('a',64),repeat('b',64),now(),now()+interval '1 hour','{}',$2::text::jsonb,'{}','{}','{}') RETURNING id::text",
     [key, JSON.stringify(options.publication ? { publication: options.publication } : {})],
   );
   return String(rows[0]?.id);

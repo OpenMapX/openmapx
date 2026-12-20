@@ -180,8 +180,8 @@ describe.runIf(process.env.OPENMAPX_RUN_DATABASE_TESTS === "1")(
       expect(create).toHaveBeenCalledTimes(1);
     });
 
-    it("does not block on a data job or release check", async () => {
-      await db.sql`INSERT INTO admin_job(type,status) VALUES ('data.operation.run','running'), ('system.update','queued')`;
+    it("does not block on a data job or diagnostics", async () => {
+      await db.sql`INSERT INTO admin_job(type,status) VALUES ('data.operation.run','running'), ('system.diagnostics.collect','queued')`;
       await run();
       expect(create).toHaveBeenCalledTimes(1);
     });
