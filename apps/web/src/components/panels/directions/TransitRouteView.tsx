@@ -32,7 +32,7 @@ import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { BRAND, BRAND_HEX } from "@/integration-api/runtime/theme";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { extractFareSummary, formatFare } from "@/lib/fareUtils";
-import { useStartNavigation } from "@/lib/mobile/useStartNavigation";
+import { type StartFailure, useStartNavigation } from "@/lib/mobile/useStartNavigation";
 import { ensureNotificationPermission } from "@/lib/navigation/navNotify";
 import { primeSpeechSynthesis } from "@/lib/navigation/useNavigationVoice";
 import {
@@ -43,7 +43,7 @@ import {
   transitDelayMinutes,
 } from "@/lib/transitTime";
 import { formatCo2Emission } from "../../../lib/formatCo2";
-import { RouteCardActions, routeCardFrameSx } from "./routeCardChrome";
+import { RouteCardActions, RouteStartError, routeCardFrameSx } from "./routeCardChrome";
 import { TimetableAge } from "./TimetableAge";
 import { TransitAccessibilityIndicator } from "./TransitAccessibilityIndicator";
 import { TransitLegChain } from "./TransitLegChain";
@@ -291,7 +291,7 @@ export function TransitItineraryCard({
   // Only meaningful under native authority, where Start captures each ridden
   // leg's stops before the session exists.
   const [starting, setStarting] = useState(false);
-  const [startError, setStartError] = useState<string | null>(null);
+  const [startError, setStartError] = useState<StartFailure | null>(null);
   const refreshMutation = useRefreshTransitItinerary(CALLER_SHOWS_ERRORS);
   const fareSummary = extractFareSummary(itinerary.fare);
   const occupancy = worstOccupancy(itinerary);
@@ -515,11 +515,7 @@ export function TransitItineraryCard({
           onStart={() => void startNavigation()}
           startDisabled={refreshMutation.isPending || starting}
         >
-          {startError && (
-            <Typography role="alert" sx={{ fontSize: 12, color: "error.main", ml: 1 }}>
-              {tNav(startError === "incompatible" ? "startUpdateRequired" : "startFailed")}
-            </Typography>
-          )}
+          <RouteStartError error={startError} />
         </RouteCardActions>
       )}
     </Box>
