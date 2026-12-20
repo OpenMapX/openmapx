@@ -471,4 +471,60 @@ dbDescribe("atomic last administrator protection", () => {
     });
     expect(settled.statusCode).toBe(200);
   }, 30000);
+  it("allows deletion and pruning after restore abandons a dispatched child", async () => {
+    const { failRestoredJobsSql, RESTORED_JOB_FAILURE_REASON } = await import(
+      "@openmapx/core/jobs"
+    );
+    const { pruneCompletedJobs } = await import("../services/activity-retention");
+    const owner = await actor("restored-owner"),
+      deleter = await actor("restored-eraser"),
+      id = randomUUID(),
+      historicalId = randomUUID();
+    const protocol = {
+      handler: { _dataExecutions: [{ state: "attempted" }] },
+      operations: { version: 1, operations: { pending: { terminal: false } } },
+      candidate: { phase: "rows_saved" },
+    };
+    await fixture.db.insert(adminJob).values([
+      { id, type: "data.operation.run", status: "running", createdByUserId: owner.id, protocol },
+      {
+        id: historicalId,
+        type: "data.operation.run",
+        status: "failed",
+        error: "original",
+        finishedAt: new Date(),
+        protocol,
+      },
+    ]);
+    const connection = await fixture.sql.reserve();
+    try {
+      await connection.unsafe(failRestoredJobsSql());
+    } finally {
+      connection.release();
+    }
+    const read = (jobId: string) =>
+      fixture.db.select().from(adminJob).where(eq(adminJob.id, jobId));
+    expect(await read(historicalId)).toMatchObject([{ error: "original", protocol }]);
+    expect(await read(id)).toMatchObject([
+      {
+        status: "failed",
+        error: RESTORED_JOB_FAILURE_REASON,
+        finishedAt: expect.any(Date),
+      },
+    ]);
+    const removed = await app.inject({
+      method: "POST",
+      url: "/api/auth/admin/remove-user",
+      headers: headers(deleter.cookie),
+      payload: { userId: owner.id },
+    });
+    expect(removed.statusCode, removed.body).toBe(200);
+    expect(await read(id)).toMatchObject([{ createdByUserId: null }]);
+    await fixture.db
+      .update(adminJob)
+      .set({ finishedAt: new Date(0) })
+      .where(eq(adminJob.id, id));
+    await pruneCompletedJobs(90);
+    expect(await read(id)).toEqual([]);
+  }, 30000);
 });

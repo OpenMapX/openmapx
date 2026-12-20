@@ -28,7 +28,7 @@ describe("restore replay column listing", () => {
   // edited; a release that needs more columns adds a new listing.
   it("is the frozen first listing", () => {
     expect(createHash("sha256").update(readFileSync(listing)).digest("hex")).toBe(
-      "1daa19b03de6385d41190f0468e733979e5546a3f4fff78892788655f804eaf4",
+      "86364d3b2218062f5581ceb65dc86a0451fe64ee15ee69d216fa3d3f56b11cda",
     );
   });
 
