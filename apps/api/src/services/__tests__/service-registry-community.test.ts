@@ -18,7 +18,7 @@ let originalServices: string | undefined;
 function communityService(id: string, repository: string) {
   return {
     repository,
-    directory: `/srv/openmapx/infra/docker/state/ops-agent/community/${repository}/${id}`,
+    directory: `/srv/openmapx/infra/docker/state/host/community/${repository}/${id}`,
     manifest: {
       id,
       name: id,

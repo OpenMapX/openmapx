@@ -56,7 +56,7 @@ function renderedVolumes(composeYaml: string): Record<string, RenderedService> {
   return (parseYaml(composeYaml) as { services: Record<string, RenderedService> }).services;
 }
 
-/** Violations of the agent-state rule alone; the control and secret rules have their own cases. */
+/** Violations of the host-state rule alone; the control and secret rules have their own cases. */
 function stateDetails(violations: ReturnType<typeof findAuthorityViolations>): string[] {
   return violations
     .map((violation) => violation.detail)
@@ -150,9 +150,9 @@ describe("Gate C — host authority", () => {
 
   it("keeps protected host state out of every other service's reach in the rendered stack", () => {
     // The journal, configuration candidates and privacy scratch
-    // live in infra/docker/state/ops-agent. data-manager, which mounts the
+    // live in infra/docker/state/host. data-manager, which mounts the
     // data directory read-write as the same uid, must not reach any of it.
-    const state = "./state/ops-agent";
+    const state = "./state/host";
     const reaching = Object.entries(services).flatMap(([id, service]) =>
       (service.volumes ?? [])
         .map((volume) => volume.split(":")[0] ?? "")
@@ -167,14 +167,14 @@ describe("Gate C — host authority", () => {
         .map((source) => `${id} ${source}`),
     );
     expect(reaching).toEqual([
-      "api ./state/ops-agent/custom-integrations",
-      "api ./state/ops-agent/integrations",
-      "api ./state/ops-agent/community",
-      "api ./state/ops-agent/extensions",
-      "api ./state/ops-agent/release-updates",
-      "api ./state/ops-agent/backup-status",
-      "traefik ./state/ops-agent/configuration/current/traefik/traefik.yml",
-      "traefik ./state/ops-agent/traefik/dynamic",
+      "api ./state/host/custom-integrations",
+      "api ./state/host/integrations",
+      "api ./state/host/community",
+      "api ./state/host/extensions",
+      "api ./state/host/release-updates",
+      "api ./state/host/backup-status",
+      "traefik ./state/host/configuration/current/traefik/traefik.yml",
+      "traefik ./state/host/traefik/dynamic",
     ]);
     // Traefik reads its files; it never writes them.
     for (const volume of services.traefik?.volumes ?? []) {
@@ -182,24 +182,26 @@ describe("Gate C — host authority", () => {
     }
     // The API reads the integrations the operator installed; it never writes them.
     const store = (services.api?.volumes ?? []).filter((volume) =>
-      volume.startsWith("./state/ops-agent/custom-integrations:"),
+      volume.startsWith("./state/host/custom-integrations:"),
     );
     expect(store).toHaveLength(1);
     expect(store[0]).toMatch(/\/app\/custom_integrations\}:ro$/);
     // And the installation records of them, at a fixed path, to verify every file.
     expect(
       (services.api?.volumes ?? []).filter((volume) =>
-        volume.startsWith("./state/ops-agent/integrations:"),
+        volume.startsWith("./state/host/integrations:"),
       ),
-    ).toEqual(["./state/ops-agent/integrations:/var/lib/openmapx/integration-records:ro"]);
+    ).toEqual(["./state/host/integrations:/var/lib/openmapx/integration-records:ro"]);
     expect(services.api?.volumes).toEqual(
       expect.arrayContaining([
-        "./state/ops-agent/community:/app/infra/docker/state/ops-agent/community:ro",
-        "./state/ops-agent/extensions:/app/infra/docker/state/ops-agent/extensions:ro",
+        "./state/host/community:/app/infra/docker/state/host/community:ro",
+        "./state/host/extensions:/app/infra/docker/state/host/extensions:ro",
+        "./state/api/erasure:/var/lib/openmapx/erasure",
+        "./state/api/runtime:/var/lib/openmapx/runtime",
         "./state/api/selection:/app/infra/docker/state/api/selection:ro",
         "./state/host-status:/app/infra/docker/state/host-status:ro",
-        "./state/ops-agent/release-updates:/app/infra/docker/state/ops-agent/release-updates:ro",
-        "./state/ops-agent/backup-status:/app/infra/docker/state/ops-agent/backup-status:ro",
+        "./state/host/release-updates:/app/infra/docker/state/host/release-updates:ro",
+        "./state/host/backup-status:/app/infra/docker/state/host/backup-status:ro",
         "./backups:/app/infra/docker/backups:ro",
       ]),
     );
@@ -289,9 +291,9 @@ describe("Gate C — host authority", () => {
           }),
         );
       };
-      const dynamic = "@infra:state/ops-agent/traefik/dynamic";
-      const staticFile = "@infra:state/ops-agent/configuration/current/traefik/traefik.yml";
-      const generation = "@infra:state/ops-agent/configuration/current";
+      const dynamic = "@infra:state/host/traefik/dynamic";
+      const staticFile = "@infra:state/host/configuration/current/traefik/traefik.yml";
+      const generation = "@infra:state/host/configuration/current";
       manifest("traefik", [{ source: dynamic }, { source: staticFile }, { source: generation }]);
       manifest("web", [{ source: dynamic }]);
       expect(findAuthorityViolations(root).map((violation) => violation.detail)).toEqual([
@@ -308,10 +310,10 @@ describe("Gate C — host authority", () => {
   });
 
   it.each([
-    "@infra:state/ops-agent/custom-integrations",
-    "@infra:state/ops-agent/integrations",
-    "@infra:state/ops-agent/community",
-    "@infra:state/ops-agent/extensions",
+    "@infra:state/host/custom-integrations",
+    "@infra:state/host/integrations",
+    "@infra:state/host/community",
+    "@infra:state/host/extensions",
     "@infra:state/api/selection",
   ])("allows only read-only API access to %s", (store) => {
     const root = mkdtempSync(join(tmpdir(), "openmapx-authority-"));
@@ -343,7 +345,7 @@ describe("Gate C — host authority", () => {
   });
 
   it.each([
-    ["@infra:state/ops-agent/configuration", true],
+    ["@infra:state/host/configuration", true],
     ["@infra:state/data-manager/applied", false],
   ] as const)("refuses unsafe Data Manager access to %s", (source, readOnly) => {
     const root = mkdtempSync(join(tmpdir(), "openmapx-authority-"));
@@ -405,14 +407,11 @@ describe("Gate C — host authority", () => {
           }),
         );
       };
-      manifest("api", [
-        "@infra:state/ops-agent/configuration-candidates",
-        "@infra:state/ops-agent",
-      ]);
+      manifest("api", ["@infra:state/host/configuration-candidates", "@infra:state/host"]);
       manifest("data-manager", ["@infra:data", "@infra:state", "@infra:."]);
       expect(stateDetails(findAuthorityViolations(root))).toEqual([
-        `service "api" mounts protected host state (@infra:state/ops-agent/configuration-candidates)`,
-        `service "api" mounts protected host state (@infra:state/ops-agent)`,
+        `service "api" mounts protected host state (@infra:state/host/configuration-candidates)`,
+        `service "api" mounts protected host state (@infra:state/host)`,
         `service "data-manager" mounts protected host state (@infra:state)`,
         `service "data-manager" mounts protected host state (@infra:.)`,
       ]);
@@ -437,20 +436,20 @@ describe("Gate C — host authority", () => {
       };
       manifest("api", ["${OPENMAPX_HOST_DIR:?OPENMAPX_HOST_DIR must be set}/custom_integrations"]);
       manifest("data-manager", [
-        "${OPENMAPX_HOST_DIR}/infra/docker/state/ops-agent",
+        "${OPENMAPX_HOST_DIR}/infra/docker/state/host",
         "$OPENMAPX_HOST_DIR/infra/docker/state",
         "${OPENMAPX_HOST_DIR:-/srv/openmapx}/infra/docker",
         "${OPENMAPX_HOST_DIR}/infra/",
         "${OPENMAPX_HOST_DIR}/infra/docker/data/../.runtime-recovery",
         "${OPENMAPX_HOST_DIR}/infra/docker/data",
-        "@infra:data/../state/ops-agent",
+        "@infra:data/../state/host",
         "@infra:../..",
         "@service:pelias:../../infra/docker/state",
-        "../../infra/docker/state/ops-agent/jobs.json",
+        "../../infra/docker/state/host/jobs.json",
         "config/data-manager.json",
       ]);
       manifest("photon", [
-        "${OPENMAPX_STATE_DIR}/ops-agent",
+        "${OPENMAPX_STATE_DIR}/host",
         "${OPENMAPX_HOST_DIR}/${OPENMAPX_STATE_SUBDIR}",
         "@infra:data/${OPENMAPX_STATE_SUBDIR}",
         "/srv/openmapx/infra/docker/state",
@@ -458,7 +457,7 @@ describe("Gate C — host authority", () => {
       expect(stateDetails(findAuthorityViolations(root))).toEqual([
         'service "api" mounts a host path this gate cannot place in the checkout (${OPENMAPX_HOST_DIR:?OPENMAPX_HOST_DIR must be set}/custom_integrations)',
         ...[
-          "${OPENMAPX_HOST_DIR}/infra/docker/state/ops-agent",
+          "${OPENMAPX_HOST_DIR}/infra/docker/state/host",
           "$OPENMAPX_HOST_DIR/infra/docker/state",
           "${OPENMAPX_HOST_DIR:-/srv/openmapx}/infra/docker",
           "${OPENMAPX_HOST_DIR}/infra/",
@@ -469,13 +468,13 @@ describe("Gate C — host authority", () => {
             `service "data-manager" mounts a host path this gate cannot place in the checkout (${source})`,
         ),
         ...[
-          "@infra:data/../state/ops-agent",
+          "@infra:data/../state/host",
           "@infra:../..",
           "@service:pelias:../../infra/docker/state",
-          "../../infra/docker/state/ops-agent/jobs.json",
+          "../../infra/docker/state/host/jobs.json",
         ].map((source) => `service "data-manager" mounts protected host state (${source})`),
         ...[
-          "${OPENMAPX_STATE_DIR}/ops-agent",
+          "${OPENMAPX_STATE_DIR}/host",
           "${OPENMAPX_HOST_DIR}/${OPENMAPX_STATE_SUBDIR}",
           "@infra:data/${OPENMAPX_STATE_SUBDIR}",
           "/srv/openmapx/infra/docker/state",

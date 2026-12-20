@@ -9,8 +9,6 @@ description: Check and apply an OpenMapX release, recover an interrupted update 
 
 Review the release under **Admin → System → Updates**. Run the update and any recovery commands on the host as the instance owner. An application update coordinates the API, web app, Data Manager and Transitous runner. Update [community extensions](../administration/community-extensions.md) and [refresh engine data](./preparing-data.md) separately.
 
-If your instance runs `openmapx-ops-agent`, finish any open update with your installed launcher first. Keep a copy of that launcher for rollback. Install the target release’s launcher before running `openmapx update check`. Use the release asset or [print the launcher from its CLI image](./getting-started.md#1-install-the-launcher) using the image tag without the leading `v` in your existing instance directory. Remove `ops-agent` from an explicit `OPENMAPX_ENABLED_SERVICES` list. The update stops and removes the old container. Leave `infra/docker/state/ops-agent` in place. It holds configuration, backup checks and update records.
-
 If an update already stopped partway through, [recover the original update](#when-an-update-did-not-complete) before making any other changes.
 
 ## 1. Check the release
@@ -71,7 +69,7 @@ Review any compatibility warnings against **Extensions → Installed**. The host
 
 `--no-backup` skips the pre-update backup and prevents a revert. Even with this option, OpenMapX waits up to a minute for the backup store before starting the update. If the store is busy, let the current backup operation finish and retry the update.
 
-If the apply ends `contained` or `rolled_back`, fix the reported cause and check again. For an interruption, `partial` or `unknown`, follow [the recovery steps](#when-an-update-did-not-complete). If the output says data links were not applied, run `openmapx data link` once Data Manager answers. Host update attempts are logged in `infra/docker/state/ops-agent/control-audit.jsonl`.
+If the apply ends `contained` or `rolled_back`, fix the reported cause and check again. For an interruption, `partial` or `unknown`, follow [the recovery steps](#when-an-update-did-not-complete). If the output says data links were not applied, run `openmapx data link` once Data Manager answers. Host update attempts are logged in `infra/docker/state/host/control-audit.jsonl`.
 
 ### Database migrations apply automatically
 
@@ -134,9 +132,7 @@ After a **completed** update, `openmapx control rollback` prints a plan for the 
 
 Rollback requires a retained release, compatible database and available images. Keep PostGIS running for the schema check. A migration newer than the target release or an incompatible cluster blocks rollback. Prefer fixing forward. If you must return across a schema change, [restore a compatible backup](../administration/backup-and-restore.md#restoring) in a maintenance window, keeping database clients stopped (`--leave-stopped`). Confirm replacement at the terminal or pass `--yes` to `openmapx backup restore <name>` in an unattended recovery. Then follow the rollback plan.
 
-After returning to a release that runs `openmapx-ops-agent`, reinstall its saved launcher before running `openmapx compose up` or other commands for that release.
-
-If a rollback changed the selected configuration but did not restart every service, **do not run rollback again**. It could select an even older release. Inspect the failed services, repair the filesystem or image problem, settle the held operation as instructed and run `openmapx compose up`. If service selection publication failed, restore `state/ops-agent/service-selection.json` from `state/ops-agent/configuration/current/service-selection.json` under `infra/docker/` unless an environment override controls selection.
+If a rollback changed the selected configuration but did not restart every service, **do not run rollback again**. It could select an even older release. Inspect the failed services, repair the filesystem or image problem, settle the held operation as instructed and run `openmapx compose up`. If service selection publication failed, restore `state/host/service-selection.json` from `state/host/configuration/current/service-selection.json` under `infra/docker/` unless an environment override controls selection.
 
 ## Deprecation policy {/* #how-long-renamed-names-keep-working */}
 

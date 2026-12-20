@@ -99,7 +99,7 @@ function stateOwnedBy(dir: string, uid: number, gid: number) {
 }
 
 function writeCliImage(dir: string, image: string) {
-  const current = join(dir, "infra/docker/state/ops-agent/configuration/current");
+  const current = join(dir, "infra/docker/state/host/configuration/current");
   mkdirSync(current, { recursive: true });
   writeFileSync(join(current, "cli-image"), `${image}\n`);
 }
@@ -460,16 +460,6 @@ describe("launcher interface version 1", () => {
     }
   });
 
-  it("uses the new bootstrap image when upgrading a generation with an agent pin", () => {
-    const old = IMG.replace("/cli@", "/ops-agent@");
-    writeCliImage(instance, old);
-    writeFileSync(launcher, launcherScriptFor(BOOTSTRAP_IMG));
-    const result = runLauncher(["update", "check"], { cwd: instance, callerUid: 1000 });
-    expect(result.status, result.stderr).toBe(0);
-    expect(dockerArgv()).toContain(BOOTSTRAP_IMG);
-    expect(dockerArgv()).not.toContain(old);
-  });
-
   it("falls back to the working directory as instance and uses BOOTSTRAP_IMAGE before any generation exists", () => {
     writeFileSync(launcher, launcherScriptFor(BOOTSTRAP_IMG));
     const uid = ownerOf(emptyDir);
@@ -630,7 +620,7 @@ describe("launcher interface version 1", () => {
   });
 
   it("refuses a cli-image that is not named by its digest", () => {
-    writeCliImage(instance, "ghcr.io/openmapx/ops-agent:main");
+    writeCliImage(instance, "ghcr.io/openmapx/cli:main");
     const result = runLauncher(["check"], { cwd: instance });
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain("does not name an image by its digest");
@@ -685,7 +675,7 @@ describe("launcher interface version 1", () => {
   });
 
   it("runs nothing more when release cli-image prints no release image", () => {
-    fakeDockerAnswers({ "release cli-image v1.0.0": "ghcr.io/openmapx/ops-agent:v1.0.0" });
+    fakeDockerAnswers({ "release cli-image v1.0.0": "ghcr.io/openmapx/cli:v1.0.0" });
     const result = runLauncher(["--release", "v1.0.0", "check"], { cwd: instance });
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain("printed no release image");
@@ -782,7 +772,7 @@ describe("launcher print and install", () => {
       LAUNCHER_SCRIPT.replace("\nBOOTSTRAP_IMAGE=''\n", `\nBOOTSTRAP_IMAGE='${BOOTSTRAP_IMG}'\n`),
     );
     expect(script).not.toBe(LAUNCHER_SCRIPT);
-    expect(() => launcherScriptFor("ghcr.io/openmapx/ops-agent:main")).toThrow(/digest/);
+    expect(() => launcherScriptFor("ghcr.io/openmapx/cli:main")).toThrow(/digest/);
   });
 
   it("prints the launcher for --image, else for the launcher's own image", async () => {

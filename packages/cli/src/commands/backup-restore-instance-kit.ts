@@ -52,7 +52,7 @@ import {
 import { unsafeInstanceCharacter } from "./init";
 
 const ENV_FILE = ".env";
-const JOURNAL_FILE = "data/erasure/journal.jsonl";
+const JOURNAL_FILE = coreServices.RECOVERY_KIT_PATHS.journal;
 const JOURNAL_QUESTION = "Is this the newest backup on any target? Erasures after it are lost.";
 const CATALOG_SEEDS = ["transitous.lock.json", "gbfs-catalog.lock.json"];
 const CATALOG_POINTER = "catalog-pins/current.json";
@@ -334,7 +334,7 @@ function assertDirectoriesOrMissing(infraDir: string, path: string): void {
     }
     if (!stats.isDirectory()) throw new Error(`infra/docker/${directory} is not a directory`);
     if (
-      (path.startsWith(OVERRIDES_PREFIX) || path.startsWith("state/ops-agent/")) &&
+      (path.startsWith(OVERRIDES_PREFIX) || path.startsWith("state/host/")) &&
       (stats.uid !== process.geteuid?.() || (stats.mode & 0o022) !== 0)
     )
       throw new Error("Unsafe service overrides directory");

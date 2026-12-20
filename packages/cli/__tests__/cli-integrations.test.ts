@@ -339,7 +339,7 @@ describe("integrations install without the operations agent", () => {
     expect(
       existsSync(
         join(
-          services.agentStatePaths(join(tmp, "infra/docker")).customIntegrations,
+          services.hostStatePaths(join(tmp, "infra/docker")).customIntegrations,
           "from-operator",
           "manifest.json",
         ),

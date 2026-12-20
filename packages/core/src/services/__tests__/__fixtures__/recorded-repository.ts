@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type GrantId, normalizeGrants } from "@openmapx/extension-contracts/grants";
-import { agentStatePaths } from "../../agent-state";
+import { hostStatePaths } from "../../host-state";
 import {
   COMMUNITY_RECORD_VERSION,
   type CommunityRepositoryRecord,
@@ -25,7 +25,7 @@ export function writeRecordedRepository(
 ): { repository: string; checkout: string } {
   const url = `https://example.test/${input.extensionId}.git`;
   const repository = createHash("sha256").update(url).digest("hex").slice(0, 16);
-  const community = agentStatePaths(join(rootDir, "infra", "docker")).community;
+  const community = hostStatePaths(join(rootDir, "infra", "docker")).community;
   const checkout = join(community, repository);
   const manifests = input.services.map(({ id, manifest, path = id }) => {
     const directory = path === "" ? checkout : join(checkout, path);

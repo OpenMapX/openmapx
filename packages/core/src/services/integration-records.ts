@@ -11,9 +11,9 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { COMPONENT_ID_PATTERN } from "../component-id";
-import { agentStatePaths } from "./agent-state";
 import { readRegularFileBytes } from "./built-in-service-source";
 import { canonicalExtensionLocator } from "./extension-schema";
+import { hostStatePaths } from "./host-state";
 
 /**
  * The host's records of the integrations it installed in its
@@ -126,11 +126,11 @@ export function recordedSourceBytes(source: IntegrationSource | null): number {
 }
 
 export function integrationRecordsDirectory(infraDir: string): string {
-  return join(agentStatePaths(infraDir).directory, "integrations");
+  return join(hostStatePaths(infraDir).directory, "integrations");
 }
 
 export function integrationUploadsDirectory(infraDir: string): string {
-  return join(agentStatePaths(infraDir).directory, "integration-uploads");
+  return join(hostStatePaths(infraDir).directory, "integration-uploads");
 }
 
 export function integrationRecordPath(infraDir: string, integrationId: string): string {

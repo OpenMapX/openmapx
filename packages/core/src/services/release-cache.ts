@@ -29,14 +29,14 @@ import {
 import type { ReleaseSelection } from "./release-selection";
 
 /**
- * The operations agent's cache of release manifests it has checked, named by
- * their digest: `infra/docker/state/ops-agent/releases/<digest>.json`. An
+ * The host's cache of release manifests it has checked, named by
+ * their digest: `infra/docker/state/host/releases/<digest>.json`. An
  * update names the checked release it applies by that digest; the release a
  * generation runs is kept in the generation itself, not here. The newest file
- * is the release last checked. Only the agent's user may own the directory
+ * is the release last checked. Only the instance owner may own the directory
  * and its files; anything else is refused, never repaired.
  */
-const RELEASE_CACHE_DIRECTORY = "state/ops-agent/releases";
+const RELEASE_CACHE_DIRECTORY = "state/host/releases";
 const RELEASE_CACHE_ENTRIES = 64;
 const RELEASE_MANIFEST_BYTES = 32 * 1024;
 const RELEASE_OCI_DIGEST_BYTES = 128;

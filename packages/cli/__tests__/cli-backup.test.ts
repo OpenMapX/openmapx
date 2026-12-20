@@ -218,8 +218,8 @@ beforeEach(() => {
   process.env.OPENMAPX_LAUNCHER_IMAGE = HELPER_IMAGE;
   tmp = mkdtempSync(join(tmpdir(), "openmapx-cli-backup-"));
   setupRepo();
-  const journalPath = join(tmp, "infra", "docker", "data", "erasure", "journal.jsonl");
-  mkdirSync(join(tmp, "infra", "docker", "data", "erasure"), {
+  const journalPath = join(tmp, "infra", "docker", "state", "api", "erasure", "journal.jsonl");
+  mkdirSync(join(tmp, "infra", "docker", "state", "api", "erasure"), {
     recursive: true,
     mode: 0o700,
   });
@@ -1804,7 +1804,7 @@ describe("backup volume modes", () => {
     });
     writeBackupFiles(dir, { "postgis.dump": "dump" });
     await appendErasureRequest(
-      join(tmp, "infra", "docker", "data", "erasure", "journal.jsonl"),
+      join(tmp, "infra", "docker", "state", "api", "erasure", "journal.jsonl"),
       ERASURE_KEY,
       "deleted-user",
     );
@@ -2217,7 +2217,7 @@ describe("restore data-protection preflight", () => {
     expect(existsSync(resolveBackupDir(tmp, "unsafe"))).toBe(false);
   });
   it("accepts an in-policy OpenMapX backup covered by the external journal", () => {
-    const journalPath = join(tmp, "infra", "docker", "data", "erasure", "journal.jsonl");
+    const journalPath = join(tmp, "infra", "docker", "state", "api", "erasure", "journal.jsonl");
     mkdirSync(join(journalPath, ".."), { recursive: true });
     rmSync(journalPath);
     initializeErasureJournal(journalPath, ERASURE_KEY, new Date("2026-08-01T00:00:00.000Z"));
@@ -2252,7 +2252,7 @@ describe("restore data-protection preflight", () => {
   });
 
   it("rejects expired backups and backups predating journal coverage", () => {
-    const journalPath = join(tmp, "infra", "docker", "data", "erasure", "journal.jsonl");
+    const journalPath = join(tmp, "infra", "docker", "state", "api", "erasure", "journal.jsonl");
     mkdirSync(join(journalPath, ".."), { recursive: true });
     rmSync(journalPath);
     initializeErasureJournal(journalPath, ERASURE_KEY, new Date("2026-08-01T00:00:00.000Z"));
@@ -2316,7 +2316,7 @@ describe("restore data-protection preflight", () => {
 
 describe("restore erasure replay", () => {
   it("deletes only restored users named by pseudonymous journal requests", async () => {
-    const journalPath = join(tmp, "infra", "docker", "data", "erasure", "journal.jsonl");
+    const journalPath = join(tmp, "infra", "docker", "state", "api", "erasure", "journal.jsonl");
     const key = Buffer.from("0123456789abcdef0123456789abcdef");
     await appendErasureRequest(journalPath, key, "deleted-user");
     const erased: string[] = [];
@@ -2335,7 +2335,7 @@ describe("restore erasure replay", () => {
   });
 
   it("rejects a mismatched key before enumerating even an empty restored database", async () => {
-    const journalPath = join(tmp, "infra", "docker", "data", "erasure", "journal.jsonl");
+    const journalPath = join(tmp, "infra", "docker", "state", "api", "erasure", "journal.jsonl");
     const listUsers = vi.fn(async () => []);
 
     await expect(

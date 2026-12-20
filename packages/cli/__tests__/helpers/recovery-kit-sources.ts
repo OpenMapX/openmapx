@@ -35,8 +35,9 @@ export function writeRecoveryKitSources(
     join(infraDir, "secrets", "offline-package-principal-key"),
     values.offlinePackagePrincipalKey,
   );
-  const erasure = join(infraDir, "data", "erasure");
-  mkdirSync(erasure, { recursive: true, mode: 0o755 });
+  const erasure = join(infraDir, "state", "api", "erasure");
+  mkdirSync(join(infraDir, "data"), { recursive: true, mode: 0o755 });
+  mkdirSync(erasure, { recursive: true, mode: 0o700 });
   chmodSync(erasure, 0o700);
   const journal = join(erasure, "journal.jsonl");
   if (!existsSync(journal)) {

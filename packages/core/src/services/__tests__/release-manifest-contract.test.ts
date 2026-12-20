@@ -9,7 +9,7 @@ import {
 } from "../release-manifest";
 
 // Frozen once released: a change here is a manifest format change.
-const PINNED_FIXTURE_DIGEST = "585d726a07de10db5aa6d9cf9d665acf56a6f38bd0e7942d3ad6e7c18b872b17";
+const PINNED_FIXTURE_DIGEST = "e8e4b6d33d46eada7bd90231210ff412182435b998ed5cdde0d5d50dd6ff4d8f";
 
 const fixture = readFileSync(
   new URL("../__fixtures__/release-manifest-v1.json", import.meta.url),

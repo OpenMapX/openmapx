@@ -35,7 +35,7 @@ function fixture() {
   roots.push(root);
   const infraDir = join(root, "infra", "docker");
   // A render prepares the agent's state directory before any anonymous pull.
-  mkdirSync(join(infraDir, "state", "ops-agent"), { recursive: true });
+  mkdirSync(join(infraDir, "state", "host"), { recursive: true });
   const composePath = join(infraDir, "compose.yml");
   writeFileSync(
     composePath,

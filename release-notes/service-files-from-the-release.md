@@ -7,7 +7,7 @@ impacts: [operator-action]
 Built-in services mount the configuration files and scripts of the release the
 stack runs, not the checkout's `services/`. The operations agent's image embeds
 them. Render copies them, with each configuration generation, into
-content-addressed directories in `infra/docker/state/ops-agent/service-files`,
+content-addressed directories in `infra/docker/state/host/service-files`,
 which the containers mount read-only. The OTP and Pelias builds read the same
 copies. Valhalla, which rewrites its `valhalla.json` on every start, runs from a
 writable copy in `infra/docker/data/valhalla/config/valhalla.json`. Render seeds

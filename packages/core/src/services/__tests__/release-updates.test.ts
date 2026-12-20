@@ -120,9 +120,7 @@ function writeAttempt(updateId: string, n: number, value: Record<string, unknown
 describe("release update records", () => {
   it("keeps the records owner-only under the agent's state directory", () => {
     writeUpdate(u1, progress("partial"));
-    expect(releaseUpdatesDirectory(infraDir)).toBe(
-      join(infraDir, "state/ops-agent/release-updates"),
-    );
+    expect(releaseUpdatesDirectory(infraDir)).toBe(join(infraDir, "state/host/release-updates"));
     expect(statSync(releaseUpdateDirectory(infraDir, u1)).mode & 0o777).toBe(0o700);
     expect(statSync(file(u1, "update.json")).mode & 0o777).toBe(0o600);
     expect(readReleaseUpdate(infraDir, u1)).toMatchObject({

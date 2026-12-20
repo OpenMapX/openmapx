@@ -27,7 +27,6 @@ import {
   docker,
   type FakeContainer,
   generationContainers,
-  serviceContainer,
   testClock,
 } from "./helpers/release-helper-docker";
 import {
@@ -346,7 +345,7 @@ it.each(["G0", "G1"] as const)(
         progress: { phase: "restoring" },
         fingerprint: before,
       });
-    const path = join(infraDir, "state/ops-agent/traefik/dynamic/generated-routes.yml");
+    const path = join(infraDir, "state/host/traefik/dynamic/generated-routes.yml");
     const expected = readFileSync(path, "utf8");
     writeFileSync(path, "stale");
     coreServices.writeServiceSelectionFile(infraDir, ["obsolete"]);
@@ -470,24 +469,8 @@ it("replaces a service recorded verified whose container the committed generatio
   });
 });
 
-it.each(["stopped", "removed"])("finishes retirement after the old agent was %s", async (phase) => {
-  await state({
-    pointer: "G1",
-    progress: { phase: "soaking", services: PINNED.map((id) => ({ id, phase: "verified" })) },
-  });
-  createdByG1(PINNED);
-  const prior = serviceContainer("ops-agent", composeFileOf(G0));
-  prior.running = false;
-  if (phase === "stopped") docker.containers.push(prior);
-  await expect(resolve()).resolves.toBe("committed");
-  expect(docker.containers).not.toContain(prior);
-  expect(docker.calls.filter((args) => args[0] === "rm" && args.includes(prior.id))).toHaveLength(
-    phase === "stopped" ? 1 : 0,
-  );
-});
-
 it.each([null, "partial"] as const)(
-  "only rolls back a failed resumed soak before agent retirement (outcome=%s)",
+  "only rolls back a failed resumed soak before a partial outcome (outcome=%s)",
   async (outcome) => {
     await state({
       pointer: "G1",

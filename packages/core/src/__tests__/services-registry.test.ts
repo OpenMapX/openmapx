@@ -101,7 +101,7 @@ describe("ServiceRegistry.load", () => {
   });
 
   it("does not load a community checkout the agent holds no record of", async () => {
-    const checkout = join(tmp, "infra", "docker", "state", "ops-agent", "community", "abc123");
+    const checkout = join(tmp, "infra", "docker", "state", "host", "community", "abc123");
     mkdirSync(join(checkout, "extra"), { recursive: true });
     writeFileSync(
       join(checkout, "extra", "service.json"),
@@ -205,7 +205,7 @@ describe("ServiceRegistry.load", () => {
       "infra",
       "docker",
       "state",
-      "ops-agent",
+      "host",
       "community",
       ".tmp-clone-abc123",
       "svc",

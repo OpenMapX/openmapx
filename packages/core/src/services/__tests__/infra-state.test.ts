@@ -87,7 +87,7 @@ describe("the agent's configuration state", () => {
       });
       const retained = JSON.parse(
         readFileSync(
-          join(infraDir, "state/ops-agent/configuration/.owned-service-generations.json"),
+          join(infraDir, "state/host/configuration/.owned-service-generations.json"),
           "utf8",
         ),
       );
@@ -102,7 +102,7 @@ describe("the agent's configuration state", () => {
     const { infraDir } = checkout();
     const first = await commitConfigurationGeneration({ infraDir, services, input: input() });
     writeFileSync(
-      join(infraDir, "state/ops-agent/configuration/.owned-service-generations.json"),
+      join(infraDir, "state/host/configuration/.owned-service-generations.json"),
       "{}\n",
       { mode: 0o600 },
     );
@@ -122,9 +122,7 @@ describe("the agent's configuration state", () => {
     expect(readlinkSync(join(infraDir, CURRENT_CONFIGURATION))).toBe(`generations/${revisionId}`);
     expect(currentConfigurationGeneration(infraDir)).toBe(revisionId);
     expect(statSync(infraDir).mode & 0o777).toBe(0o775);
-    expect(statSync(join(infraDir, "state", "ops-agent", "configuration")).mode & 0o777).toBe(
-      0o700,
-    );
+    expect(statSync(join(infraDir, "state", "host", "configuration")).mode & 0o777).toBe(0o700);
     const compose = readFileSync(
       join(infraDir, CURRENT_CONFIGURATION, "docker-compose.generated.yml"),
       "utf8",
@@ -134,12 +132,12 @@ describe("the agent's configuration state", () => {
 
   it("refuses state directories anyone else can reach instead of repairing them", async () => {
     const { infraDir } = checkout();
-    mkdirSync(join(infraDir, "state", "ops-agent"), { recursive: true, mode: 0o700 });
-    chmodSync(join(infraDir, "state", "ops-agent"), 0o770);
+    mkdirSync(join(infraDir, "state", "host"), { recursive: true, mode: 0o700 });
+    chmodSync(join(infraDir, "state", "host"), 0o770);
     await expect(acquireConfigurationOwnership(infraDir)).rejects.toThrow(
       "Unsafe configuration ownership directory",
     );
-    expect(statSync(join(infraDir, "state", "ops-agent")).mode & 0o777).toBe(0o770);
+    expect(statSync(join(infraDir, "state", "host")).mode & 0o777).toBe(0o770);
   });
 
   it("ignores what is planted in a group-writable infra/docker", async () => {
@@ -160,7 +158,7 @@ describe("the agent's configuration state", () => {
 
   it("reads the selection only as this user wrote it", () => {
     const { infraDir } = checkout();
-    mkdirSync(join(infraDir, "state", "ops-agent"), { recursive: true, mode: 0o700 });
+    mkdirSync(join(infraDir, "state", "host"), { recursive: true, mode: 0o700 });
     writeFileSync(serviceSelectionPath(infraDir), JSON.stringify({ selected: ["alpha"] }), {
       mode: 0o600,
     });
@@ -168,7 +166,7 @@ describe("the agent's configuration state", () => {
     chmodSync(serviceSelectionPath(infraDir), 0o660);
     expect(() => readServiceSelectionFile(infraDir)).toThrow("no group or other write");
     chmodSync(serviceSelectionPath(infraDir), 0o600);
-    linkSync(serviceSelectionPath(infraDir), join(infraDir, "state", "ops-agent", "alias"));
+    linkSync(serviceSelectionPath(infraDir), join(infraDir, "state", "host", "alias"));
     expect(() => readServiceSelectionFile(infraDir)).toThrow("one link");
   });
 });
@@ -177,13 +175,9 @@ describe("the writer lock", () => {
   it("is taken in the agent's state directory and released", async () => {
     const { infraDir } = checkout();
     const release = await acquireConfigurationOwnership(infraDir);
-    expect(existsSync(join(infraDir, "state", "ops-agent", "configuration", "writer.lock"))).toBe(
-      true,
-    );
+    expect(existsSync(join(infraDir, "state", "host", "configuration", "writer.lock"))).toBe(true);
     release();
-    expect(existsSync(join(infraDir, "state", "ops-agent", "configuration", "writer.lock"))).toBe(
-      false,
-    );
+    expect(existsSync(join(infraDir, "state", "host", "configuration", "writer.lock"))).toBe(false);
   });
 });
 

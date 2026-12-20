@@ -103,7 +103,7 @@ describe("planDataCleanup", () => {
     ]);
   });
 
-  it("cleans all known producer and consumer paths while preserving recovery and unrelated data", async () => {
+  it("cleans all known producer and consumer paths while preserving retained generations, transit slots and unrelated files", async () => {
     writeManifest("data-manager", {
       ...baseManifest,
       id: "data-manager",
@@ -121,8 +121,6 @@ describe("planDataCleanup", () => {
     const root = join(tmp, "infra", "docker", "data");
     const datasets = ["osm", "tile-fonts", "valhalla/osm-pbf"];
     const retained = [
-      "erasure",
-      "api-runtime",
       ".openmapx-previous",
       "motis/slots/A",
       "motis/slots/B",
@@ -155,8 +153,6 @@ describe("planDataCleanup", () => {
 
   it.each([
     "data/",
-    "data/erasure",
-    "data/api-runtime/state",
     "data/.openmapx-previous",
     "data/motis",
     "data/motis/slots/A",

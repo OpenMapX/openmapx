@@ -17,7 +17,7 @@ import {
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import z from "zod/v4";
 import { fsyncDirectory } from "../release-files";
-import { agentStatePaths, writeAgentStateFile } from "./agent-state";
+import { hostStatePaths, writeHostStateFile } from "./host-state";
 import { ServiceFileError } from "./release-service-files";
 import type { WritableCopySeed } from "./service-file-store";
 
@@ -37,7 +37,7 @@ const recordSchema = z.strictObject({
 });
 
 function recordPath(infraDir: string): string {
-  return join(agentStatePaths(infraDir).directory, "writable-copies.json");
+  return join(hostStatePaths(infraDir).directory, "writable-copies.json");
 }
 
 export function readWritableCopySeeds(infraDir: string): Record<string, string> {
@@ -240,7 +240,7 @@ function seedCopies(
     }
   }
   if (JSON.stringify(next) !== JSON.stringify(recorded)) {
-    writeAgentStateFile(
+    writeHostStateFile(
       infraDir,
       "writable-copies.json",
       `${JSON.stringify({ version: 1, seeds: next })}\n`,

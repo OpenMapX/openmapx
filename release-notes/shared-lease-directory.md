@@ -13,7 +13,7 @@ on the services it prepares data for, never as an update or maintenance, and it
 changes only claims it owns.
 
 `openmapx control status|clear|resolve` works as before. The audit file stays at
-`infra/docker/state/ops-agent/control-audit.jsonl`.
+`infra/docker/state/host/control-audit.jsonl`.
 
 ## Who is affected
 

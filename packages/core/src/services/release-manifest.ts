@@ -267,10 +267,7 @@ export function parseReleaseManifest(
     throw new Error("Release lockfile images must be an object");
   }
   const images = candidate.images as Record<string, unknown>;
-  // Retained generations and cache entries must keep their original canonical digest.
-  const legacy = !("cli" in images) && "ops-agent" in images;
-  for (const key of RELEASE_IMAGE_NAMES) {
-    const name = key === "cli" && legacy ? "ops-agent" : key;
+  for (const name of RELEASE_IMAGE_NAMES) {
     const pattern = new RegExp(`^${escapeRegExp(imagePrefix)}/${escapeRegExp(name)}@${DIGEST}$`);
     const image = images[name];
     if (typeof image !== "string" || !pattern.test(image)) {
@@ -308,12 +305,7 @@ export function parseReleaseManifest(
     throw new Error("Release product version does not match the release id");
   return {
     ...candidate,
-    images: Object.fromEntries(
-      RELEASE_IMAGE_NAMES.map((name) => [
-        name,
-        images[legacy && name === "cli" ? "ops-agent" : name],
-      ]),
-    ),
+    images: Object.fromEntries(RELEASE_IMAGE_NAMES.map((name) => [name, images[name]])),
   } as ReleaseManifest;
 }
 
@@ -399,7 +391,7 @@ export function canonicalReleaseManifest(manifest: ReleaseManifest): string {
       api: manifest.images.api,
       web: manifest.images.web,
       "data-manager": manifest.images["data-manager"],
-      [manifest.images.cli.includes("/ops-agent@") ? "ops-agent" : "cli"]: manifest.images.cli,
+      cli: manifest.images.cli,
       "transitous-runner": manifest.images["transitous-runner"],
     },
     producer: stableObject(manifest.producer),

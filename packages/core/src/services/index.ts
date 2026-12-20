@@ -7,14 +7,6 @@ export {
 } from "@openmapx/extension-contracts/platform";
 export { openAdminDataWorkflow } from "./admin-data-workflow";
 export {
-  type AgentStatePaths,
-  agentStatePaths,
-  OPS_JOB_JOURNAL_FILE,
-  OPS_JOB_JOURNAL_VERSION,
-  prepareAgentStateDirectories,
-} from "./agent-state";
-export { prepareAgentStores } from "./agent-stores";
-export {
   BACKUP_CHECKS_FILE,
   BACKUP_PRUNE_MAX_PROBLEMS,
   BACKUP_RESTORE_TEST_LOCK_FILE,
@@ -25,7 +17,6 @@ export {
   type BackupPruneRecord,
   checksFor,
   componentDigests,
-  migrateBackupChecks,
   type RestoreTestResult,
   readBackupChecks,
   updateBackupChecks,
@@ -476,6 +467,14 @@ export {
   writeExtensionState,
 } from "./extension-state-archive";
 export { readExternalProxyNetwork } from "./external-proxy";
+export {
+  type HostStatePaths,
+  hostStatePaths,
+  OPS_JOB_JOURNAL_FILE,
+  OPS_JOB_JOURNAL_VERSION,
+  prepareHostStateDirectories,
+} from "./host-state";
+export { prepareHostStores } from "./host-stores";
 export {
   ANONYMOUS_REGISTRY_DIRNAME,
   anonymousRegistryDirectory,

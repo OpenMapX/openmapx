@@ -20,8 +20,8 @@ import {
 import { z } from "zod";
 import { COMPONENT_ID_PATTERN } from "../component-id";
 import { atomicWrite } from "../release-files";
-import { agentStatePaths } from "./agent-state";
 import { loadRecordedCommunityServices } from "./community-repository-records";
+import { hostStatePaths } from "./host-state";
 import type { ServiceManifest } from "./types";
 
 /** The role helper's path in the PostGIS container. */
@@ -98,7 +98,7 @@ export function scramSha256Verifier(password: string, salt: Buffer = randomBytes
 }
 
 function stateDirectory(infraDir: string): string {
-  return agentStatePaths(infraDir).extensionDatabase;
+  return hostStatePaths(infraDir).extensionDatabase;
 }
 
 function statePath(infraDir: string, role: string): string {

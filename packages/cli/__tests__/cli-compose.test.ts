@@ -262,7 +262,7 @@ describe("renderComposeForRepo", () => {
     const owner = statSync(tmp);
     await renderComposeForRepo({ rootDir: tmp, domain: "example.com", services: ["alpha"] });
     expect(statSync(join(tmp, "infra/docker/catalog-pins")).mode & 0o777).toBe(0o700);
-    expect(statSync(join(tmp, "infra/docker/data/api-runtime")).mode & 0o777).toBe(0o700);
+    expect(statSync(join(tmp, "infra/docker/state/api/runtime")).mode & 0o777).toBe(0o700);
     expect(readFileSync(env, "utf8")).toContain(`\nUID=${owner.uid}\nGID=${owner.gid}\n`);
     expect(permissions(env)).toBe(0o600);
 
@@ -416,7 +416,7 @@ describe("renderComposeForRepo", () => {
       "base64url",
     );
     expect(() =>
-      readErasureJournal(join(dockerDir, "data", "erasure", "journal.jsonl"), key),
+      readErasureJournal(join(dockerDir, "state", "api", "erasure", "journal.jsonl"), key),
     ).not.toThrow();
   });
 
@@ -664,7 +664,7 @@ describe("renderComposeForRepo", () => {
       services: ["api,data-manager"],
     });
 
-    const state = join(tmp, "infra", "docker", "state", "ops-agent");
+    const state = join(tmp, "infra", "docker", "state", "host");
     for (const store of [
       "custom-integrations",
       "community",
@@ -678,7 +678,7 @@ describe("renderComposeForRepo", () => {
     expect(readdirSync(join(state, "custom-integrations"))).toEqual([]);
     const yaml = readFileSync(generatedCompose(), "utf8");
     const api = renderedService(yaml, "api");
-    // Relative to the generation, inside infra/docker/state/ops-agent.
+    // Relative to the generation, inside infra/docker/state/host.
     expect(api.volumes).toContain(
       "../../custom-integrations:${OPENMAPX_CUSTOM_INTEGRATIONS_DIR:-/app/custom_integrations}:ro",
     );
@@ -695,10 +695,10 @@ describe("renderComposeForRepo", () => {
     expect(api.volumes?.filter((mount) => /^\.\.\/\.\.\/[^.]/.test(mount))).toEqual([
       "../../custom-integrations:${OPENMAPX_CUSTOM_INTEGRATIONS_DIR:-/app/custom_integrations}:ro",
       "../../integrations:/var/lib/openmapx/integration-records:ro",
-      "../../community:/app/infra/docker/state/ops-agent/community:ro",
-      "../../extensions:/app/infra/docker/state/ops-agent/extensions:ro",
-      "../../release-updates:/app/infra/docker/state/ops-agent/release-updates:ro",
-      "../../backup-status:/app/infra/docker/state/ops-agent/backup-status:ro",
+      "../../community:/app/infra/docker/state/host/community:ro",
+      "../../extensions:/app/infra/docker/state/host/extensions:ro",
+      "../../release-updates:/app/infra/docker/state/host/release-updates:ro",
+      "../../backup-status:/app/infra/docker/state/host/backup-status:ro",
     ]);
   });
 
@@ -744,7 +744,7 @@ describe("renderComposeForRepo", () => {
     expect(yaml).toContain("- ../../traefik/dynamic:/etc/traefik/dynamic:ro");
     expect(yaml).not.toContain("services/traefik/config");
     expect(permissions(currentGenerationFile("traefik", "traefik.yml"))).toBe(0o400);
-    const dynamic = join(tmp, "infra", "docker", "state", "ops-agent", "traefik", "dynamic");
+    const dynamic = join(tmp, "infra", "docker", "state", "host", "traefik", "dynamic");
     expect(readdirSync(dynamic).sort()).toEqual(["generated-routes.yml", "middlewares.yml"]);
     expect(permissions(dynamic)).toBe(0o700);
     expect(existsSync(join(config, "dynamic", "generated-routes.yml"))).toBe(false);

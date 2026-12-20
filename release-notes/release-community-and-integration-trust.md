@@ -14,7 +14,7 @@ applied configuration generations live in it. A private group per user, the Debi
 default, meets this with a umask of `002`; where the group has other members,
 clone and pull with umask `022`.
 
-- Built-in integration schemas come from the ops-agent image of the selected
+- Built-in integration schemas come from the CLI image of the selected
   release, like the built-in service manifests.
 - Community services installed from extension repositories are trusted by
   digest. When the agent installs a commit, it records the SHA-256 of every
@@ -25,7 +25,7 @@ clone and pull with umask `022`.
 - The configuration writer removes group and other write access from
   `infra/docker`, which holds the current configuration pointer, when its own
   user owns it, instead of refusing to render.
-- Installed integrations under `infra/docker/state/ops-agent/custom-integrations/`
+- Installed integrations under `infra/docker/state/host/custom-integrations/`
   are trusted by the digests the operations agent records when it installs
   them. One it did not install, or whose files changed, is left out and
   reported in the agent's startup log and in **Run diagnostics**.
@@ -42,4 +42,4 @@ digests in their records; no deployment is known to have one.
 None. If the agent refuses to start with "Trusted configuration authority
 rejected" because of a repository installed by an earlier release, delete that
 repository's directory and its `.repository-<hash>.json` under
-`infra/docker/state/ops-agent/community/` and install the extension again.
+`infra/docker/state/host/community/` and install the extension again.

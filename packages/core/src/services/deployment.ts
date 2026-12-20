@@ -32,7 +32,7 @@ import { normalizeServiceIds, parseServiceIdList, SERVICE_SELECTION_ENV } from "
  * `infra/docker`.
  */
 export const SERVICE_SELECTION_FILE = "service-selection.json";
-export const CONFIGURATION_DIRECTORY = "state/ops-agent/configuration";
+export const CONFIGURATION_DIRECTORY = "state/host/configuration";
 export const CURRENT_CONFIGURATION = `${CONFIGURATION_DIRECTORY}/current`;
 export const CONFIGURATION_GENERATIONS = `${CONFIGURATION_DIRECTORY}/generations`;
 export const GENERATED_COMPOSE_FILE = "docker-compose.generated.yml";
@@ -290,7 +290,7 @@ export interface DesiredSelection {
 }
 
 export function serviceSelectionPath(infraDir: string): string {
-  return join(infraDir, "state", "ops-agent", SERVICE_SELECTION_FILE);
+  return join(infraDir, "state", "host", SERVICE_SELECTION_FILE);
 }
 
 /**
@@ -365,7 +365,7 @@ export function readDesiredSelection(
 /** Configuration schemas of built-in and locally installed integrations. */
 export function loadIntegrationSchemas(rootDir: string): Map<string, Record<string, unknown>> {
   const found = new Map<string, Record<string, unknown>>();
-  const installed = join(rootDir, "infra", "docker", "state", "ops-agent", "custom-integrations");
+  const installed = join(rootDir, "infra", "docker", "state", "host", "custom-integrations");
   for (const base of [join(rootDir, "integrations"), installed]) {
     if (!existsSync(base)) continue;
     for (const entry of readdirSync(base, { withFileTypes: true })) {
@@ -481,7 +481,7 @@ export function writeServiceSelectionFile(
   mode = 0o600,
 ): void {
   const path = serviceSelectionPath(infraDir);
-  mkdirSync(join(infraDir, "state", "ops-agent"), { recursive: true, mode: 0o700 });
+  mkdirSync(join(infraDir, "state", "host"), { recursive: true, mode: 0o700 });
   durableUnlink(selectionView(infraDir, "desired"));
   atomicWrite(path, `${JSON.stringify({ selected: normalizeServiceIds(roots) }, null, 2)}\n`, mode);
   publishDesiredSelection(infraDir, process.env);

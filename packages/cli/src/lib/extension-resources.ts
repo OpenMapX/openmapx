@@ -35,7 +35,7 @@ const ANONYMOUS = "com.docker.volume.anonymous";
 
 function mountDirectory(infraDir: string, extensionId: string): string {
   if (!isComponentId(extensionId)) throw new Error("Invalid extension owner");
-  return join(services.agentStatePaths(infraDir).directory, "anonymous-volumes", extensionId);
+  return join(services.hostStatePaths(infraDir).directory, "anonymous-volumes", extensionId);
 }
 
 function anonymous(labels: string): boolean {

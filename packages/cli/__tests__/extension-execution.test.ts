@@ -524,7 +524,7 @@ it("installs pinned files, updates once, changes private settings, retains, rein
   if (!kept?.next.retainedClaims) throw Error("No retained names");
   kept.next.retainedClaims.push({ kind: "integration", name: "former-client", source: repo });
   services.writeExtensionRecord(infra, kept);
-  expect(existsSync(join(services.agentStatePaths(infra).customIntegrations, client))).toBe(false);
+  expect(existsSync(join(services.hostStatePaths(infra).customIntegrations, client))).toBe(false);
   await executeExtensionChange(install);
   expect(read()?.next.retainedClaims).toEqual(kept.next.retainedClaims);
   expect(
@@ -1046,7 +1046,7 @@ it("refuses a replayed purge if erasures appeared or a checkout was replaced", a
   vi.mocked(sendHostExtension).mockRejectedValueOnce(Error("erasures pending"));
   await expect(recover()).rejects.toThrow(/erasures pending/);
   expect(read()?.pending?.action).toBe("purge");
-  const mounts = join(services.agentStatePaths(infra).directory, "anonymous-volumes", id);
+  const mounts = join(services.hostStatePaths(infra).directory, "anonymous-volumes", id);
   mkdirSync(mounts, { recursive: true });
   writeFileSync(join(mounts, "anonymous"), "");
   effects.docker.mockImplementation(async (_file, args: string[]) => ({
@@ -1067,7 +1067,7 @@ it("refuses a replayed purge if erasures appeared or a checkout was replaced", a
   effects.docker.mockImplementation(async () => ({ stdout: "", exitCode: 0, stderr: "" }));
   const [hash] = Object.keys(read()?.next.repositories ?? {});
   if (!hash) throw Error();
-  const path = join(services.agentStatePaths(infra).community, hash);
+  const path = join(services.hostStatePaths(infra).community, hash);
   mkdirSync(path);
   await expect(recover()).rejects.toThrow(/owner/);
   expect(existsSync(path)).toBe(true);
@@ -1095,7 +1095,7 @@ it("keeps every private transaction byte intact when recovery is refused without
       .map((file) => [file, readFileSync(join(directory, file))]);
   const before = snapshot();
   expect(before).toHaveLength(2);
-  rmSync(join(services.agentStatePaths(infra).extensions, `${id}.json`));
+  rmSync(join(services.hostStatePaths(infra).extensions, `${id}.json`));
   vi.mocked(sendHostExtension).mockRejectedValueOnce(Error("reinstall"));
   await expect(recover()).rejects.toThrow("reinstall");
   expect(sendHostExtension).toHaveBeenLastCalledWith({
@@ -1127,7 +1127,7 @@ it.each(["before", "current", "plan.json", "applied.json", "generated-routes.yml
     await executeExtensionChange(install);
     const before = services.currentConfigurationGeneration(infra);
     const plan = join(infra, "state/data-manager/applied/plan.json");
-    const routes = join(infra, "state/ops-agent/traefik/dynamic/generated-routes.yml");
+    const routes = join(infra, "state/host/traefik/dynamic/generated-routes.yml");
     // Reserve a real disabled generation and leave the published decision pending.
     effects.links.mockRejectedValueOnce(killed());
     await expect(executeExtensionChange({ id, action: "disable" })).rejects.toThrow();
@@ -1227,7 +1227,7 @@ it("does not undo over an unrelated selection edit or replacement integration", 
   expect(services.readDesiredSelection(infra).roots).toEqual(["operator"]);
   services.writeServiceSelectionFile(infra, desired.roots);
   const replacement = join(
-    services.agentStatePaths(infra).customIntegrations,
+    services.hostStatePaths(infra).customIntegrations,
     client,
     "manifest.json",
   );

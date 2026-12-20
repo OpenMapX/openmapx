@@ -303,11 +303,10 @@ describe("update smoke script", () => {
       "assert_launcher_update_status committed",
     );
     expect(functionBody(script, "current_cli_image")).toContain(
-      "ops-agent/configuration/current/cli-image",
+      "host/configuration/current/cli-image",
     );
     const print = functionBody(script, "print_launcher");
     expect(print).toContain("entry=/app/packages/cli/dist/cli.mjs");
-    expect(print).toContain("entry=/app/apps/ops-agent/dist/cli.mjs");
     expect(print).toContain('docker run --rm --entrypoint /sbin/tini "$image" -- node "$entry"');
     expect(print).toContain('launcher print --image "$image"');
     expect(print).toContain(`grep -qxF "BOOTSTRAP_IMAGE='$image'"`);
@@ -324,7 +323,7 @@ describe("update smoke script", () => {
         command,
         prelude: `
           docker() {
-            if [[ "$1" == cp ]]; then echo '{"sourceSequence":1,"images":{"ops-agent":"ghcr.io/openmapx/ops-agent@sha256:${"a".repeat(64)}"}}' >"$3"; fi
+            if [[ "$1" == cp ]]; then echo '{"sourceSequence":1,"images":{"cli":"ghcr.io/openmapx/cli@sha256:${"a".repeat(64)}"}}' >"$3"; fi
           }
           stat() { echo 999; }
           service_containers() { echo old; }
@@ -520,7 +519,7 @@ describe("update smoke script", () => {
           UPDATE_SMOKE_REVIEWED_EXTENSION: operation === "update" ? "1" : "",
         },
         files: {
-          "state/ops-agent/extensions/openconditions.json": JSON.stringify({
+          "state/host/extensions/openconditions.json": JSON.stringify({
             id: "openconditions",
             next: { integrations: { overlay: {} } },
           }),
@@ -831,7 +830,7 @@ exit "$CODE"
           [candidateImage]: helperImageId,
           [`localhost:5000/openmapx/cli:${release}`]: helperImageId,
         }),
-        "state/ops-agent/configuration/current/cli-image": `${cliImage}\n`,
+        "state/host/configuration/current/cli-image": `${cliImage}\n`,
         ...fixture.files,
       },
       env: {
@@ -1023,7 +1022,7 @@ exit "$CODE"
     ].join("\n");
   const lines = (entries: object[]) =>
     `${entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`;
-  const updateDir = `state/ops-agent/release-updates/${updateId}`;
+  const updateDir = `state/host/release-updates/${updateId}`;
 
   interface RecordChange {
     update?: object;
@@ -1040,7 +1039,7 @@ exit "$CODE"
     return {
       [`${updateDir}/update.json`]: JSON.stringify({ ...updateRecord, backupId, ...change.update }),
       [`${updateDir}/attempt-1.json`]: JSON.stringify({ ...attemptRecord, ...change.attempt }),
-      "state/ops-agent/control-audit.jsonl": lines(
+      "state/host/control-audit.jsonl": lines(
         change.audit ?? [
           { ...startEntry, backupId },
           ...(expected === "killed" ? [] : [endEntry(expected)]),
@@ -1248,14 +1247,14 @@ exit "$CODE"
   });
 
   describe("the records of a host apply", () => {
-    function records(change: RecordChange, expected = "committed", backup = false, previous = "") {
+    function records(change: RecordChange, expected = "committed", backup = false) {
       return withFakes({
         files: {
           ...recordFiles(change, expected, backup),
           "update-happy.log": change.log ?? output(expected === "killed" ? null : expected),
           "launchers-happy": `${(change.observed ?? [observedLine(outer), observedLine(candidate)]).join("\n")}\n`,
         },
-        command: `assert_host_update_records happy ${updateId} ${release} ${digest} ${now} ${expected} "${backup ? "backup" : ""}" "${previous}"`,
+        command: `assert_host_update_records happy ${updateId} ${release} ${digest} ${now} ${expected} "${backup ? "backup" : ""}"`,
       }).stdout;
     }
 
@@ -1335,16 +1334,6 @@ exit "$CODE"
       expect(records(change, expected)).toContain(
         `fail: the records of the update ${updateId} to ${release} are not those of a host apply`,
       );
-    });
-
-    it("requires the candidate bootstrap container when replacing an old launcher", () => {
-      const previous = `ghcr.io/openmapx/ops-agent@sha256:${"a".repeat(64)}`;
-      const log = output("committed").replace(`Running the update in release ${release}.\n`, "");
-      const observed = [observedLine(candidate).replace(`sha256:${digest}`, "-")];
-      expect(records({ log, observed }, "committed", false, previous)).toContain("status 0");
-      expect(
-        records({ log, observed: [observedLine(outer)] }, "committed", false, previous),
-      ).toContain("fail: the records");
     });
 
     it("refuses an apply that did not run in the candidate's release", () => {
@@ -1598,7 +1587,7 @@ exit "$CODE"
         started: [finishContainer],
         files: {
           // The committed generation names the candidate's image for the CLI.
-          "state/ops-agent/configuration/current/cli-image": `${candidateImage}\n`,
+          "state/host/configuration/current/cli-image": `${candidateImage}\n`,
           [`${updateDir}/attempt-1.json`]: JSON.stringify(attemptRecord),
           ...(input.second === null
             ? {}
@@ -1612,7 +1601,7 @@ exit "$CODE"
             ? { [`${updateDir}/attempt-3.json`]: JSON.stringify(secondAttempt) }
             : {}),
           "state/leases/leases.json": JSON.stringify({ version: 1, leases: input.leases ?? [] }),
-          "state/ops-agent/control-audit.jsonl": lines(input.audit ?? [startEntry]),
+          "state/host/control-audit.jsonl": lines(input.audit ?? [startEntry]),
         },
         env: {
           OUTPUT: input.output ?? finished,

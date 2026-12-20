@@ -388,7 +388,7 @@ describe("openmapx control rollback", () => {
     // Every recreate ran from the previous generation.
     expect(events.every(({ current: at }) => at === previous)).toBe(true);
     expect(rollbackLeases()).toEqual([]);
-    const audit = readFileSync(join(infraDir, "state/ops-agent/control-audit.jsonl"), "utf8");
+    const audit = readFileSync(join(infraDir, "state/host/control-audit.jsonl"), "utf8");
     const lastAudit = audit.trim().split("\n").at(-1);
     assert.isDefined(lastAudit);
     expect(JSON.parse(lastAudit)).toMatchObject({
@@ -606,7 +606,7 @@ describe("openmapx control rollback", () => {
     const leases = rollbackLeases();
     expect(leases).toHaveLength(1);
     expect(leases[0]?.state).toBe("recovery_required");
-    const audit = readFileSync(join(infraDir, "state/ops-agent/control-audit.jsonl"), "utf8");
+    const audit = readFileSync(join(infraDir, "state/host/control-audit.jsonl"), "utf8");
     expect(JSON.parse(audit.trim().split("\n").at(-1) ?? "")).toMatchObject({
       action: "rollback",
       from: current,

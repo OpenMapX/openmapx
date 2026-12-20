@@ -4,8 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 // test exercises only the pure validator without the real service registry.
 vi.mock("@openmapx/core/server", () => ({
   services: {
-    serviceSelectionPath: (infraDir: string) =>
-      `${infraDir}/state/ops-agent/service-selection.json`,
+    serviceSelectionPath: (infraDir: string) => `${infraDir}/state/host/service-selection.json`,
   },
   findRepoRoot: () => "/repo",
   repoPaths: () => ({ infraDir: "/repo/infra/docker" }),

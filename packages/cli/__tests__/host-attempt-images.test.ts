@@ -29,7 +29,7 @@ beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "openmapx-host-attempt-images-"));
   infraDir = join(root, "infra", "docker");
   // A render prepares the agent's state directory before any anonymous pull.
-  mkdirSync(join(infraDir, "state", "ops-agent"), { recursive: true, mode: 0o700 });
+  mkdirSync(join(infraDir, "state", "host"), { recursive: true, mode: 0o700 });
   writeFileSync(join(root, "pnpm-workspace.yaml"), "packages: []\n");
   for (const [id, image] of [["api", "ghcr.io/openmapx/api"]] as const) {
     mkdirSync(join(root, "services", id), { recursive: true });

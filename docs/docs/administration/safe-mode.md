@@ -17,7 +17,7 @@ openmapx control safe-mode on
 openmapx services status api
 ```
 
-The host command writes `infra/docker/data/api-runtime/safe-mode.json` before restarting a running API. If it was stopped, run `openmapx services start api`. If another operation holds it, [inspect the operation](../install/upgrading.md#operations-whose-outcome-is-unknown) first. The next start honors the file.
+The host command writes `infra/docker/state/api/runtime/safe-mode.json` before restarting a running API. If it was stopped, run `openmapx services start api`. If another operation holds it, [inspect the operation](../install/upgrading.md#operations-whose-outcome-is-unknown) first. The next start honors the file.
 
 Look for **Safe mode** under **Admin → Integrations**. Settings and credentials remain stored. Pending account erasures wait for the corresponding extension to run again. Review [privacy tasks](./data-subject-requests.md#user-erasure) after recovery.
 
@@ -47,7 +47,7 @@ If the operator or repeated crashes put the API in safe mode, run this command f
 openmapx control safe-mode off
 ```
 
-The command clears the crash count and restarts a running API. If the API was stopped, run `openmapx services start api`. The host records the change in `infra/docker/state/ops-agent/control-audit.jsonl`.
+The command clears the crash count and restarts a running API. If the API was stopped, run `openmapx services start api`. The host records the change in `infra/docker/state/host/control-audit.jsonl`.
 
 Check the API logs and **Integrations**. **Extension disabled** means the operator disabled its parent. **Not compatible** requires a compatible version. **Failed to load** can indicate a code, migration or database error. Fix the failure and reload. After resolving the problem, run `openmapx ext enable EXTENSION_ID` on the host and check **Extensions → Installed**.
 
@@ -55,7 +55,7 @@ Check the API logs and **Integrations**. **Extension disabled** means the operat
 
 Three unrequested stops within ten minutes after installed code starts loading can put the next API start into safe mode. Inspect **Needs attention** and the API log. Power loss, out-of-memory kills and failures outside the suspected extension can count too. Requested stops and failures before installed code starts loading do not count.
 
-The API tracks starts in `infra/docker/data/api-runtime/boot-marker.json`. Check permissions if it reports that the marker cannot be written.
+The API tracks starts in `infra/docker/state/api/runtime/boot-marker.json`. Check permissions if it reports that the marker cannot be written.
 
 ### Event-loop watchdog
 

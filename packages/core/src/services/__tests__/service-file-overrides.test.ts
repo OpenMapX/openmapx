@@ -16,13 +16,13 @@ import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { load } from "js-yaml";
 import { afterEach, describe, expect, it } from "vitest";
-import { agentStatePaths } from "../agent-state";
 import {
   type ConfigurationInput,
   commitConfigurationGeneration,
   makeGenerationCurrent,
 } from "../configuration-generation";
 import { CURRENT_CONFIGURATION } from "../deployment";
+import { hostStatePaths } from "../host-state";
 import { findServiceManifestDirs } from "../manifest-discovery";
 import { type ReleaseServiceFiles, readCheckoutServiceFiles } from "../release-service-files";
 import { TRAEFIK_STATIC_GENERATION_FILE } from "../traefik-files";
@@ -123,7 +123,7 @@ describe("service file overrides", () => {
     expect(readFileSync(mounted(f.infraDir, "martin", "/etc/martin/martin.yaml"), "utf8")).toBe(
       "listen_addresses: 0.0.0.0:3001\n",
     );
-    const dynamic = agentStatePaths(f.infraDir).traefikDynamic;
+    const dynamic = hostStatePaths(f.infraDir).traefikDynamic;
     expect(readFileSync(join(dynamic, "auth.yml"), "utf8")).toBe(AUTH);
     expect(
       readFileSync(join(f.infraDir, CURRENT_CONFIGURATION, TRAEFIK_STATIC_GENERATION_FILE), "utf8"),
@@ -269,7 +269,7 @@ describe("service file overrides", () => {
         input: input(SELECTED),
         releaseServiceFiles: f.release(),
       });
-    const dynamic = agentStatePaths(f.infraDir).traefikDynamic;
+    const dynamic = hostStatePaths(f.infraDir).traefikDynamic;
     const shipped = readFileSync(
       join(f.root, "services", "traefik", "config", "dynamic", "middlewares.yml"),
     );

@@ -33,13 +33,13 @@ import {
   hostServiceUpdateOperationSchema,
 } from "../ops/service-operation-records";
 import { verifiedParentOrigins, verifiedParents } from "../ops/verified-parent-internal";
-import { OPS_JOB_JOURNAL_FILE, OPS_JOB_JOURNAL_VERSION } from "../services/agent-state";
 import {
   type DataControlDelegation,
   dataControlDelegationSchema,
   dataExecutionStatusSchema,
   LOCAL_DATA_EXECUTION_KINDS,
 } from "../services/data-manager/contracts/executions";
+import { OPS_JOB_JOURNAL_FILE, OPS_JOB_JOURNAL_VERSION } from "../services/host-state";
 import {
   type ControlInstallation,
   controlDigest,
@@ -1048,7 +1048,7 @@ export function verifyControlPreparedTerminal(
   let jobs: AnchoredDirectory | undefined;
   try {
     stateDir = infra.directory("state");
-    jobs = stateDir.directory("ops-agent");
+    jobs = stateDir.directory("host");
     const journal = z
       .object({ version: z.literal(OPS_JOB_JOURNAL_VERSION), jobs: z.array(z.unknown()).max(512) })
       .parse(JSON.parse(jobs.read(OPS_JOB_JOURNAL_FILE, 24 * 1024 * 1024).toString("utf8")));

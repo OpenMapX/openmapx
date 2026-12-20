@@ -374,11 +374,11 @@ describe("crash-point engine database reads and release plans", () => {
     "--project-name",
     "openmapx",
     "--project-directory",
-    `${infraDir}/state/ops-agent/configuration/.base-cfg1_${"a".repeat(43)}`,
+    `${infraDir}/state/host/configuration/.base-cfg1_${"a".repeat(43)}`,
     "--env-file",
     `${infraDir}/.env`,
     "-f",
-    `${infraDir}/state/ops-agent/configuration/generations/cfg1_${"a".repeat(43)}/docker-compose.generated.yml`,
+    `${infraDir}/state/host/configuration/generations/cfg1_${"a".repeat(43)}/docker-compose.generated.yml`,
   ];
   const postgis = (running: boolean): ContainerRecord => ({
     Id: "c".repeat(64),
@@ -1745,18 +1745,18 @@ describe("crash-point evidence of a failed scenario", () => {
         "work/api.env": "BETTER_AUTH_SECRET=run-secret\n",
         "work/offline-hosts": "127.0.0.1 localhost\n",
         "work.unreadable": "permission denied\n",
-        "state/ops-agent/release-updates/u1/update.json": "{}",
-        "state/ops-agent/release-updates/u1/progress.json": "{}",
-        "state/ops-agent/release-updates/plans/d1/attempt.json": "{}",
-        "state/ops-agent/control/leases.json": "{}",
-        "state/ops-agent/configuration/g1/env.json": '{"POSTGRES_PASSWORD":"run-secret"}',
-        "state/ops-agent/release-updates.json": "{}",
+        "state/host/release-updates/u1/update.json": "{}",
+        "state/host/release-updates/u1/progress.json": "{}",
+        "state/host/release-updates/plans/d1/attempt.json": "{}",
+        "state/host/control/leases.json": "{}",
+        "state/host/configuration/g1/env.json": '{"POSTGRES_PASSWORD":"run-secret"}',
+        "state/host/release-updates.json": "{}",
       };
       for (const [path, content] of Object.entries(files)) {
         mkdirSync(dirname(join(host, path)), { recursive: true });
         writeFileSync(join(host, path), content);
       }
-      symlinkSync("g1", join(host, "state/ops-agent/configuration/current"));
+      symlinkSync("g1", join(host, "state/host/configuration/current"));
       const target = join(root, "kept");
       copyKeptEvidence(host, target);
       const kept = readdirSync(target, { recursive: true, withFileTypes: true })
@@ -1764,9 +1764,9 @@ describe("crash-point evidence of a failed scenario", () => {
         .map((entry) => relative(target, join(entry.parentPath, entry.name)))
         .sort();
       expect(kept).toEqual([
-        "state/ops-agent/release-updates/plans/d1/attempt.json",
-        "state/ops-agent/release-updates/u1/progress.json",
-        "state/ops-agent/release-updates/u1/update.json",
+        "state/host/release-updates/plans/d1/attempt.json",
+        "state/host/release-updates/u1/progress.json",
+        "state/host/release-updates/u1/update.json",
         "work.unreadable",
         "work/api.log",
         "work/docker-trace.jsonl",

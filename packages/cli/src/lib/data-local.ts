@@ -97,15 +97,9 @@ function ensureInsideDataRoot(dataRoot: string, path: string): string | null {
   const rel = relative(absRoot, absPath);
   if (!rel || rel.startsWith("..") || isAbsolute(rel)) return null;
 
-  // A manifest's sourceDir cannot make recovery state a dataset.
+  // A producer cannot claim retained generations or MOTIS slots as datasets.
   const [first] = rel.toLowerCase().split(sep);
-  if (
-    first === "erasure" ||
-    first === "api-runtime" ||
-    first === ".openmapx-previous" ||
-    first === "motis"
-  )
-    return null;
+  if (first === ".openmapx-previous" || first === "motis") return null;
   return absPath;
 }
 

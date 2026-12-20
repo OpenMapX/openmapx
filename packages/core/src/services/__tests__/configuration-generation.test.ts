@@ -20,7 +20,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { parse as parseYaml } from "yaml";
 import { composePathHost, installedCompose } from "../__fixtures__/compose-path-host";
 import { releaseProvenance } from "../__fixtures__/release-provenance";
-import { agentStatePaths } from "../agent-state";
 import { capabilitySecretKey } from "../capability-endpoints";
 import { GENERATED_SECRETS_DIRNAME } from "../compose-renderer";
 import {
@@ -58,6 +57,7 @@ import {
   stackComposeArgs,
   writeServiceSelectionFile,
 } from "../deployment";
+import { hostStatePaths } from "../host-state";
 import {
   cacheReleaseManifest,
   readCachedReleaseOciDigest,
@@ -212,7 +212,7 @@ describe("configuration generations", () => {
     // The project is the file's, not its generation directory's.
     expect(compose.startsWith("name: openmapx\n")).toBe(true);
     expect(
-      existsSync(join(root, "infra/docker/state/ops-agent/traefik/dynamic/generated-routes.yml")),
+      existsSync(join(root, "infra/docker/state/host/traefik/dynamic/generated-routes.yml")),
     ).toBe(true);
     // A checkout without Traefik's directory: no container mounts it, so it isn't created.
     expect(existsSync(join(root, "services/traefik/config/dynamic"))).toBe(false);
@@ -639,7 +639,7 @@ describe("making a retained generation current", () => {
     })(),
   ];
   const dynamicFiles = (infraDir: string) => {
-    const directory = agentStatePaths(infraDir).traefikDynamic;
+    const directory = hostStatePaths(infraDir).traefikDynamic;
     return Object.fromEntries(
       readdirSync(directory)
         .sort()
@@ -796,7 +796,7 @@ describe("making a retained generation current", () => {
     chmodSync(join(directory, "auth.yml"), 0o600);
   }
   const liveAuth = (infraDir: string) =>
-    readFileSync(join(agentStatePaths(infraDir).traefikDynamic, "auth.yml"), "utf8");
+    readFileSync(join(hostStatePaths(infraDir).traefikDynamic, "auth.yml"), "utf8");
 
   it("keeps an operator's auth.yml as it is now, never the one an older generation published", async () => {
     const { infraDir } = checkout();
@@ -804,7 +804,7 @@ describe("making a retained generation current", () => {
     const g0 = (await commitConfigurationGeneration({ infraDir, services: routed, input: input() }))
       .revisionId;
     const g0Routes = readFileSync(
-      join(agentStatePaths(infraDir).traefikDynamic, TRAEFIK_ROUTES_FILE),
+      join(hostStatePaths(infraDir).traefikDynamic, TRAEFIK_ROUTES_FILE),
     );
     expect(liveAuth(infraDir)).toBe(AUTH_A);
     // The generation keeps only what the product publishes.
@@ -823,7 +823,7 @@ describe("making a retained generation current", () => {
     });
     expect(liveAuth(infraDir)).toBe(AUTH_B);
     expect(
-      readFileSync(join(agentStatePaths(infraDir).traefikDynamic, TRAEFIK_ROUTES_FILE)),
+      readFileSync(join(hostStatePaths(infraDir).traefikDynamic, TRAEFIK_ROUTES_FILE)),
     ).toEqual(g0Routes);
   });
 
@@ -1467,7 +1467,7 @@ describe("provisioned database credentials", () => {
   };
   const password = "ab".repeat(32);
   function writeRoleState(infraDir: string): void {
-    const directory = agentStatePaths(infraDir).extensionDatabase;
+    const directory = hostStatePaths(infraDir).extensionDatabase;
     mkdirSync(directory, { recursive: true, mode: 0o700 });
     writeFileSync(
       join(directory, "demo_writer.json"),
@@ -1547,7 +1547,7 @@ describe("provisioned database credentials", () => {
   it("commits the other services when one extension's role state cannot be read", async () => {
     const { infraDir } = checkout();
     writeRoleState(infraDir);
-    const file = join(agentStatePaths(infraDir).extensionDatabase, "demo_writer.json");
+    const file = join(hostStatePaths(infraDir).extensionDatabase, "demo_writer.json");
     chmodSync(file, 0o644);
     const dependent: LoadedService = {
       ...demo,
@@ -1931,7 +1931,7 @@ describe("release pins in the generation", () => {
       const { infraDir } = checkout();
       const { revisionId } = await commit(infraDir, manifest("release-1", "1"));
       const pinnedValues = {
-        "generation-cli-image-v1-digest": `ghcr.io/openmapx/ops-agent@sha256:${"a1".repeat(32)}`,
+        "generation-cli-image-v1-digest": `ghcr.io/openmapx/cli@sha256:${"a1".repeat(32)}`,
         "generation-cli-image-v1-local": "local",
       };
       for (const [name, value] of Object.entries(pinnedValues)) {
@@ -1952,7 +1952,7 @@ describe("release pins in the generation", () => {
         "local\r\n",
         " local\n",
         "LOCAL\n",
-        "ghcr.io/openmapx/ops-agent:v1.4.0\n",
+        "ghcr.io/openmapx/cli:v1.4.0\n",
         `${digest.slice(0, -1)}\n`,
         `${digest}\nlocal\n`,
       ]) {

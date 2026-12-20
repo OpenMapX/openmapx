@@ -77,7 +77,7 @@ function fixture(
   roots.push(root);
   chmodSync(root, 0o755);
   mkdirSync(join(root, "services"), { mode: 0o755 });
-  mkdirSync(join(root, "infra", "docker", "state", "ops-agent", "custom-integrations"), {
+  mkdirSync(join(root, "infra", "docker", "state", "host", "custom-integrations"), {
     recursive: true,
     mode: 0o755,
   });
@@ -109,7 +109,7 @@ function fixture(
     clone,
     ...(hostPathExists ? { hostPathExists } : {}),
   });
-  const community = join(root, "infra", "docker", "state", "ops-agent", "community");
+  const community = join(root, "infra", "docker", "state", "host", "community");
   return { root, community, store, loadAuthority, clones };
 }
 

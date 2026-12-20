@@ -5,7 +5,7 @@
     "api": "ghcr.io/openmapx/api@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     "web": "ghcr.io/openmapx/web@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
     "data-manager": "ghcr.io/openmapx/data-manager@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-    "ops-agent": "ghcr.io/openmapx/ops-agent@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "cli": "ghcr.io/openmapx/cli@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
     "transitous-runner": "ghcr.io/openmapx/transitous-runner@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
   },
   "producer": {
@@ -24,13 +24,13 @@
         "inputHash": "0000000000000000000000000000000000000000000000000000000000000000",
         "sourceRevision": "1111111111111111111111111111111111111111"
       },
-      "data-manager": {
+      "cli": {
         "builtAt": "2026-12-01T04:20:00.000Z",
         "coldRefreshedAt": "2026-12-01T04:20:00.000Z",
         "inputHash": "0000000000000000000000000000000000000000000000000000000000000000",
         "sourceRevision": "1111111111111111111111111111111111111111"
       },
-      "ops-agent": {
+      "data-manager": {
         "builtAt": "2026-12-01T04:20:00.000Z",
         "coldRefreshedAt": "2026-12-01T04:20:00.000Z",
         "inputHash": "0000000000000000000000000000000000000000000000000000000000000000",
@@ -52,7 +52,9 @@
     "version": 1
   },
   "product": {
-    "impacts": ["security"],
+    "impacts": [
+      "security"
+    ],
     "version": "1.0.1"
   },
   "databaseMigrationHead": {

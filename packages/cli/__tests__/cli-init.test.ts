@@ -34,7 +34,7 @@ function touch(path: string) {
 
 /** The configuration generations a render would have written. */
 function generations(instance: string): string[] {
-  const root = join(instance, "infra/docker/state/ops-agent/configuration");
+  const root = join(instance, "infra/docker/state/host/configuration");
   return existsSync(root) ? readdirSync(root) : [];
 }
 
@@ -76,7 +76,14 @@ describe("openmapx init", () => {
     expect(await runCli(["init", dir])).toEqual({ code: 0, stderr: "" });
     for (const name of LAYOUT)
       expect(statSync(join(dir, "infra/docker", name)).isDirectory()).toBe(true);
-    expect(statSync(join(dir, "infra/docker/state")).mode & 0o777).toBe(0o700);
+    for (const name of [
+      "state",
+      "state/host",
+      "state/api",
+      "state/api/erasure",
+      "state/api/runtime",
+    ])
+      expect(statSync(join(dir, "infra/docker", name)).mode & 0o777).toBe(0o700);
     expect(statSync(join(dir, "infra/docker/secrets")).mode & 0o777).toBe(0o700);
     const env = readFileSync(join(dir, "infra/docker/.env"), "utf8");
     expect(env).toMatch(new RegExp(`^OPENMAPX_HOST_DIR=${dir}$`, "m"));
@@ -92,6 +99,14 @@ describe("openmapx init", () => {
         .replace(`\nGID=${owner.gid}\n`, "\n# GID=\n"),
     ).toBe(EXAMPLE);
     expect(generations(dir)).toEqual([]);
+  });
+
+  it("refuses a linked API state directory before writing into it", async () => {
+    const state = join(dir, "infra/docker/state");
+    mkdirSync(state, { recursive: true });
+    symlinkSync(base, join(state, "api"));
+    expect((await runCli(["init", dir])).code).toBe(1);
+    expect(existsSync(join(base, "erasure"))).toBe(false);
   });
 
   it("records the canonical directory when it is named through a symlink", async () => {

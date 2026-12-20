@@ -115,7 +115,7 @@ it("signs exact seed and checkpoints only with the live writer and physical targ
       ),
     );
     expect((await readServiceLifecycleReceipt(options(o.execution))).phase).toBe("pins_validated");
-    const path = join(root, "state/ops-agent/lifecycle", `${o.execution.operationKey}.json`),
+    const path = join(root, "state/host/lifecycle", `${o.execution.operationKey}.json`),
       original = readFileSync(path);
     const tampered = JSON.parse(original.toString());
     tampered.current.receipt.finalRevisionId = revision;
@@ -136,7 +136,7 @@ it("rejects a foreign data root before creating any shared receipt", async () =>
         openServiceLifecycleReceipt({ ...options(o.execution), dataRoot: foreign }),
       ),
     ).rejects.toThrow();
-    expect(existsSync(join(foreign, "ops-agent"))).toBe(false);
+    expect(existsSync(join(root, "state/host/lifecycle"))).toBe(false);
   } finally {
     closeControlInstallation(o.installation);
   }

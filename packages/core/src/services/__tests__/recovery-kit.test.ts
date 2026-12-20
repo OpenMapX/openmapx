@@ -63,7 +63,7 @@ vi.mock("../../erasure-journal", async (original) => {
 // Frozen once released: every later release must read this kit. Never edit
 // the fixture; a new kit file is added as an optional path instead.
 const PINNED_FIXTURE_DIGESTS = {
-  "recovery-kit-v1.json": "5b0ef738144b7ec6c0f130e10c2d3937e1d06ff7850840096a2ba70949bcb002",
+  "recovery-kit-v1.json": "72a550a850b542650a90933200838d9fcb83fd099f72facba7f185fe1fff726d",
 } as const;
 
 interface FixtureEntry {
@@ -231,10 +231,11 @@ async function infraWithKeysJournalAndGeneration(
     writeFileSync(join(infra, "secrets", file), value, { mode: 0o444 });
     chmodSync(join(infra, "secrets", file), 0o444);
   }
-  mkdirSync(join(infra, "data", "erasure"), { recursive: true, mode: 0o755 });
-  chmodSync(join(infra, "data", "erasure"), 0o700);
+  mkdirSync(join(infra, "data"), { recursive: true, mode: 0o755 });
+  mkdirSync(join(infra, "state", "api", "erasure"), { recursive: true, mode: 0o700 });
+  chmodSync(join(infra, "state", "api", "erasure"), 0o700);
   initializeErasureJournal(
-    join(infra, "data", "erasure", "journal.jsonl"),
+    join(infra, "state", "api", "erasure", "journal.jsonl"),
     Buffer.from(KEYS.journal, "base64url"),
     new Date("2026-12-01T00:00:00.000Z"),
   );
@@ -254,7 +255,7 @@ async function infraWithKeysJournalAndGeneration(
   return infra;
 }
 
-const journalPath = (infra: string) => join(infra, "data", "erasure", "journal.jsonl");
+const journalPath = (infra: string) => join(infra, "state", "api", "erasure", "journal.jsonl");
 
 /** The next `times` journal reads see the file change during the read. */
 function journalChangesDuringRead(times: number) {
@@ -316,7 +317,7 @@ describe("recovering applied service overrides", () => {
         },
       });
     await render();
-    const live = join(infra, "state/ops-agent/traefik/dynamic");
+    const live = join(infra, "state/host/traefik/dynamic");
     return { infra, root, live, render, put };
   }
 
@@ -351,7 +352,7 @@ describe("recovering applied service overrides", () => {
     expect(
       kit.serviceOverrides.find((o) => o.key === "alpha/config/seed.json")?.bytes.toString(),
     ).toBe("operator seed");
-    rmSync(join(infra, "state/ops-agent/writable-copies.json"));
+    rmSync(join(infra, "state/host/writable-copies.json"));
     expect(() => checkRecoveryKitSources(infra)).toThrow(/Cannot back up service overrides/);
   });
 
@@ -446,7 +447,7 @@ describe("recovering applied service overrides", () => {
         rmSync(join(live, "middlewares.yml"));
         break;
       case "static": {
-        const path = join(infra, "state/ops-agent/configuration/current/traefik/traefik.yml");
+        const path = join(infra, "state/host/configuration/current/traefik/traefik.yml");
         chmodSync(path, 0o600);
         put(path, "different");
       }
@@ -501,7 +502,7 @@ describe("the recovery kit", () => {
       ...RECOVERY_KIT_OPTIONAL_PATHS,
     ]);
     expect(Object.values(RECOVERY_KIT_PATHS)).toHaveLength(7);
-    expect(RECOVERY_KIT_OPTIONAL_PATHS).toHaveLength(4);
+    expect(RECOVERY_KIT_OPTIONAL_PATHS).toHaveLength(3);
   });
 
   it("reads a kit without a service selection, which means the release defaults", async () => {
@@ -888,7 +889,7 @@ describe("the recovery kit", () => {
     ["a duplicated path", (k: TarBuilder) => k.add("env", "DOMAIN=other.example.test\n"), "twice"],
     [
       "a journal bound to another key",
-      (k: TarBuilder) => k.replace("data/erasure/journal.jsonl", journalForOtherKey()),
+      (k: TarBuilder) => k.replace("state/api/erasure/journal.jsonl", journalForOtherKey()),
       "erasure journal is unusable",
     ],
     [

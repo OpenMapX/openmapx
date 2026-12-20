@@ -817,7 +817,7 @@ const {readFileSync}=require("node:fs");
 const {createHash}=require("node:crypto");
 const [state,id,sql]=process.argv.slice(2);
 const db=JSON.parse(sql);
-const store=state+"/ops-agent";
+const store=state+"/host";
 const read=path=>JSON.parse(readFileSync(path,"utf8"));
 const hash=bytes=>createHash("sha256").update(bytes).digest("hex");
 const {next,pending}=read(store+"/extensions/"+id+".json");
@@ -1174,7 +1174,7 @@ rehearsal_assert_restored() {
     fail "The database role lost its ownership marker"
   # Use a fresh TCP login with the restored password on stdin.
   node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1])).password)' \
-    "$new_dir/infra/docker/state/ops-agent/extension-database/$extension_role.json" |
+    "$new_dir/infra/docker/state/host/extension-database/$extension_role.json" |
     docker exec -i "$(running_service_container postgis)" sh -ec '
       read -r PGPASSWORD
       export PGPASSWORD

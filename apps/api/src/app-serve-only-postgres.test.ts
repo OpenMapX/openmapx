@@ -341,8 +341,8 @@ describeDatabase("the background work of createApp() and start()", () => {
       const records = join(root, "integration-records");
       const mounts = {
         integrations: records,
-        community: join(state, "ops-agent/community"),
-        extensions: join(state, "ops-agent/extensions"),
+        community: join(state, "host/community"),
+        extensions: join(state, "host/extensions"),
         selection: join(state, "api/selection"),
       };
       for (const [name, path] of Object.entries(mounts)) {

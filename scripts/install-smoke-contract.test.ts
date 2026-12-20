@@ -639,7 +639,7 @@ configure_environment
     scratch.push(dir);
     const bin = join(dir, "bin");
     const work = join(dir, "work");
-    const currentConfig = join(dir, "infra/docker/state/ops-agent/configuration/current");
+    const currentConfig = join(dir, "infra/docker/state/host/configuration/current");
     mkdirSync(bin, { recursive: true });
     mkdirSync(work, { recursive: true });
     mkdirSync(currentConfig, { recursive: true });
@@ -962,7 +962,7 @@ case_store_extension
     const dir = mkdtempSync(join(tmpdir(), "store-ext-compose-copy-test-"));
     scratch.push(dir);
     const bin = join(dir, "bin");
-    const currentConfig = join(dir, "infra/docker/state/ops-agent/configuration/current");
+    const currentConfig = join(dir, "infra/docker/state/host/configuration/current");
     const destination = join(dir, "compose-copy.yml");
     mkdirSync(bin, { recursive: true });
     mkdirSync(currentConfig, { recursive: true });
@@ -1513,7 +1513,7 @@ esac
   it("passes a render that prints no message about an older installation", () => {
     const result = legacyWarningCheck(
       "render",
-      "Rendered 9 services into infra/docker/state/ops-agent/configurations/cfg1_x\n",
+      "Rendered 9 services into infra/docker/state/host/configurations/cfg1_x\n",
     );
     expect(result.status, result.stderr).toBe(0);
   });

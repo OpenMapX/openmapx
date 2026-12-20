@@ -19,7 +19,7 @@ import {
 import { dirname, join, posix, relative, resolve, sep } from "node:path";
 import z from "zod/v4";
 import { fsyncDirectory } from "../release-files";
-import { agentStatePaths } from "./agent-state";
+import { hostStatePaths } from "./host-state";
 import {
   type ReleaseServiceFiles,
   releaseFilesAt,
@@ -32,7 +32,7 @@ import type { LoadedService } from "./types";
 /**
  * The service files a generation's containers mount, kept beside the
  * generations in immutable, content-addressed trees:
- * `infra/docker/state/ops-agent/service-files/<id>/<sha256>/<path>`.
+ * `infra/docker/state/host/service-files/<id>/<sha256>/<path>`.
  *
  * Not inside the generation: a generation's directories must be 0700 and its
  * files 0400 or 0600 for the releases before this one, which a rollback runs,
@@ -198,7 +198,7 @@ export function resolveServiceFiles(
 
 /** Where the store keeps its trees. */
 export function serviceFileStore(infraDir: string): string {
-  return join(agentStatePaths(infraDir).directory, "service-files");
+  return join(hostStatePaths(infraDir).directory, "service-files");
 }
 
 export function serviceFileTreePath(infraDir: string, serviceId: string, hash: string): string {
@@ -228,7 +228,7 @@ function ownDirectory(path: string, uid: number): void {
     stats = lstatSync(path);
   }
   if (!stats.isDirectory() || stats.uid !== uid) {
-    throw new ServiceFileError(`${path} is not the agent's own directory`);
+    throw new ServiceFileError(`${path} is not the host's own directory`);
   }
   if ((stats.mode & 0o777) !== 0o700) chmodSync(path, 0o700);
 }

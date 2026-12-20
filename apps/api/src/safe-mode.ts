@@ -37,7 +37,7 @@ const CONTAINER_RUNTIME_DIR = "/var/lib/openmapx/runtime";
  * An API run from the checkout keeps its files in the checkout's git-ignored
  * host state, like its other development defaults: a fixed name in the shared
  * temporary directory could be created first by another user of the machine.
- * Not the stack's `infra/docker/data/api-runtime`, whose marker an API in a
+ * Not the stack's `infra/docker/state/api/runtime`, whose marker an API in a
  * container may be writing at the same time.
  */
 const DEVELOPMENT_RUNTIME_DIR = resolve(

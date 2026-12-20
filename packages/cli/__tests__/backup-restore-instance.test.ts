@@ -232,6 +232,10 @@ beforeEach(() => {
   infra = join(root, "instance", "infra", "docker");
   for (const [name, mode] of [
     ["state", 0o700],
+    ["state/host", 0o700],
+    ["state/api", 0o700],
+    ["state/api/runtime", 0o700],
+    ["state/api/erasure", 0o700],
     ["data", 0o755],
     ["secrets", 0o700],
     ["backups", 0o700],
@@ -465,7 +469,7 @@ interface BackupOptions {
 
 /** An integration the operations agent installed and recorded, on `infraDir`. */
 function writeAgentIntegration(infraDir: string, integrationId: string, extensionId: string) {
-  const paths = coreServices.agentStatePaths(infraDir);
+  const paths = coreServices.hostStatePaths(infraDir);
   mkdirSync(paths.directory, { recursive: true, mode: 0o700 });
   const store = join(paths.customIntegrations, integrationId);
   mkdirSync(store, { recursive: true, mode: 0o700 });
@@ -1027,7 +1031,7 @@ describe("recovering applied service overrides", () => {
       });
 
       const stale: string[][] = [];
-      const live = join(infra, "state/ops-agent/traefik/dynamic/auth.yml");
+      const live = join(infra, "state/host/traefik/dynamic/auth.yml");
       const result = await run(
         {},
         {
@@ -1141,7 +1145,7 @@ describe("recovering applied service overrides", () => {
     const dir = join(infra, "overrides");
     if (problem === "linked parent") symlinkSync(root, dir);
     else if (problem === "writable history directory") {
-      const directory = join(infra, "state/ops-agent");
+      const directory = join(infra, "state/host");
       mkdirSync(directory, { recursive: true, mode: 0o700 });
       chmodSync(directory, 0o775);
     } else if (problem === "writable parent") {
@@ -1450,8 +1454,10 @@ describe("step 2", () => {
     }
     expect(statSync(join(infra, ".env")).mode & 0o777).toBe(0o600);
     expect(readFileSync(join(secrets, "transitous-feed-proxy.age"))).toEqual(feedProxy);
-    expect(statSync(join(infra, "data", "erasure")).mode & 0o777).toBe(0o700);
-    expect(statSync(join(infra, "data", "erasure", "journal.jsonl")).mode & 0o777).toBe(0o600);
+    expect(statSync(join(infra, "state", "api", "erasure")).mode & 0o777).toBe(0o700);
+    expect(statSync(join(infra, "state", "api", "erasure", "journal.jsonl")).mode & 0o777).toBe(
+      0o600,
+    );
     expect(statSync(join(infra, RESTORE_INSTANCE_PLATFORM_FILE)).mode & 0o777).toBe(0o600);
     expect(JSON.parse(readFileSync(join(infra, RESTORE_INSTANCE_PLATFORM_FILE), "utf8"))).toEqual({
       version: 1,
@@ -1495,7 +1501,7 @@ describe("step 2", () => {
         "secrets/secrets-key",
         "secrets/erasure-journal-key",
         "secrets/offline-package-principal-key",
-        "data/erasure/journal.jsonl",
+        "state/api/erasure/journal.jsonl",
         "secrets/transitous-feed-proxy.age",
       ]),
     );
@@ -1505,7 +1511,7 @@ describe("step 2", () => {
     await addBackup("b1");
     await run();
     expect(existsSync(coreServices.serviceSelectionPath(infra))).toBe(false);
-    expect(state()?.wrote).not.toContain("state/ops-agent/service-selection.json");
+    expect(state()?.wrote).not.toContain("state/host/service-selection.json");
 
     rmSync(join(root, "instance"), { recursive: true });
     mkdirSync(join(infra, "backups"), { recursive: true, mode: 0o755 });
@@ -1515,7 +1521,7 @@ describe("step 2", () => {
     expect(readFileSync(coreServices.serviceSelectionPath(infra), "utf8")).toBe(
       '{"version":1,"services":["postgis"]}\n',
     );
-    expect(state()?.wrote).toContain("state/ops-agent/service-selection.json");
+    expect(state()?.wrote).toContain("state/host/service-selection.json");
   });
 
   it("asks before using a newer backup's journal and stops on no without fencing the host", async () => {
@@ -1561,7 +1567,7 @@ describe("step 2", () => {
     await addBackup("newer-journal", {
       createdAt: new Date(Date.now() - DAY).toISOString(),
       prepare: (source) => {
-        const journal = join(source, "data", "erasure", "journal.jsonl");
+        const journal = join(source, "state", "api", "erasure", "journal.jsonl");
         rmSync(journal);
         initializeErasureJournal(
           journal,
@@ -1637,21 +1643,21 @@ describe("step 2", () => {
       createdAt: new Date(Date.now() - DAY).toISOString(),
       prepare: async (source) => {
         await appendErasureRequest(
-          join(source, "data", "erasure", "journal.jsonl"),
+          join(source, "state", "api", "erasure", "journal.jsonl"),
           Buffer.from(RECOVERY_KIT_TEST_KEYS.erasureJournalKey, "base64url"),
           "erased-user",
         );
       },
     });
     const journal = (source: string) =>
-      readFileSync(join(source, "data", "erasure", "journal.jsonl"));
+      readFileSync(join(source, "state", "api", "erasure", "journal.jsonl"));
     rmSync(join(newer.directory, "postgis__openmapx-pgdata.dump"));
     expect(journal(newer.source)).not.toEqual(journal(older.source));
     const ask = vi.fn(async () => true);
     await run({ name: "older-restored", ask });
     // --yes answers the question without asking.
     expect(ask).not.toHaveBeenCalled();
-    expect(readFileSync(join(infra, "data", "erasure", "journal.jsonl"))).toEqual(
+    expect(readFileSync(join(infra, "state", "api", "erasure", "journal.jsonl"))).toEqual(
       journal(newer.source),
     );
     expect(printed()).toContain("newer-journal");
@@ -1733,9 +1739,10 @@ describe("step 2", () => {
   it("refuses a kit directory that is a link before writing", async () => {
     await addBackup("b1");
     const elsewhere = mkdtempSync(join(root, "elsewhere-"));
-    symlinkSync(elsewhere, join(infra, "data", "erasure"));
+    rmSync(join(infra, "state/api/erasure"), { recursive: true });
+    symlinkSync(elsewhere, join(infra, "state", "api", "erasure"));
     await expect(run()).resolves.toBe(1);
-    expect(printed()).toContain("infra/docker/data/erasure is not a directory");
+    expect(printed()).toContain("infra/docker/state/api/erasure is not a directory");
     expectNoKitFiles();
     expect(readdirSync(elsewhere)).toEqual([]);
   });
@@ -1750,8 +1757,8 @@ describe("step 2", () => {
     rmSync(join(infra, RESTORE_INSTANCE_PLATFORM_FILE));
     rmSync(join(infra, coreServices.INSTANCE_ID_FILE));
     rmSync(join(infra, "secrets"), { recursive: true });
-    rmSync(join(infra, "data", "erasure"), { recursive: true });
-    rmSync(coreServices.agentStatePaths(infra).directory, { recursive: true });
+    rmSync(join(infra, "state", "api", "erasure"), { recursive: true });
+    rmSync(coreServices.hostStatePaths(infra).directory, { recursive: true });
     mkdirSync(join(infra, "secrets"), { mode: 0o700 });
     coreServices.writeRestoreInstanceState(infra, {
       ...recorded,
@@ -1793,7 +1800,7 @@ describe("step 3", () => {
     await run();
     expect(
       readFileSync(
-        join(coreServices.agentStatePaths(infra).customIntegrations, "demo-ext", "manifest.json"),
+        join(coreServices.hostStatePaths(infra).customIntegrations, "demo-ext", "manifest.json"),
         "utf8",
       ),
     ).toBe('{"id":"demo-ext"}\n');
@@ -1809,7 +1816,7 @@ describe("step 3", () => {
     expect(printed()).toContain(
       "The extension state archive does not match the backup's manifest: extension demo-ext is version 1.2.0 in the archive and 1.3.0 in the manifest",
     );
-    expect(existsSync(coreServices.agentStatePaths(infra).customIntegrations)).toBe(false);
+    expect(existsSync(coreServices.hostStatePaths(infra).customIntegrations)).toBe(false);
     expect(stepsDone()).toEqual(["1", "2"]);
   });
 
@@ -1827,7 +1834,7 @@ describe("step 3", () => {
 
     coreServices.writeRestoreInstanceState(infra, { ...recorded, steps: earlier });
     writeFileSync(
-      join(coreServices.agentStatePaths(infra).customIntegrations, "demo-ext", "manifest.json"),
+      join(coreServices.hostStatePaths(infra).customIntegrations, "demo-ext", "manifest.json"),
       "changed",
     );
     await expect(run({ resume: true })).resolves.toBe(1);

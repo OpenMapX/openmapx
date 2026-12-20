@@ -86,7 +86,7 @@ async function held(ownerKind = "service.remove") {
   return execution;
 }
 const auditLog = () =>
-  readFileSync(join(infraDir, "state/ops-agent/control-audit.jsonl"), "utf8")
+  readFileSync(join(infraDir, "state/host/control-audit.jsonl"), "utf8")
     .trim()
     .split("\n")
     .map((line) => JSON.parse(line));
@@ -101,7 +101,7 @@ describe("openmapx control", () => {
   });
 
   it("lists agent operations without a final outcome until an operator ends them", async () => {
-    const journal = services.agentStatePaths(infraDir).journal;
+    const journal = services.hostStatePaths(infraDir).journal;
     mkdirSync(join(journal, ".."), { recursive: true });
     const job = (operationKey: string, state: string, errorClass?: string) => ({
       operationKey,
@@ -126,7 +126,7 @@ describe("openmapx control", () => {
     expect(text).toContain("service.remove opk1_unknown (recovery_required)");
     expect(text).not.toContain("opk1_finished");
     writeFileSync(
-      join(infraDir, "state/ops-agent/control-audit.jsonl"),
+      join(infraDir, "state/host/control-audit.jsonl"),
       `${JSON.stringify({ action: "resolve", operationKey: "opk1_unknown", as: "failed" })}\n`,
     );
     printed = [];

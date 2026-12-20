@@ -2,8 +2,8 @@ import { lstatSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { acquireRecoverableLock, LockBusyError } from "./recoverable-lock";
 
-/** The writer lock, in the agent's state: `state/ops-agent/configuration/writer.lock`. */
-const CONFIGURATION_DIRECTORY = ["state", "ops-agent", "configuration"] as const;
+/** The writer lock, in the host's state: `state/host/configuration/writer.lock`. */
+const CONFIGURATION_DIRECTORY = ["state", "host", "configuration"] as const;
 const LOCK_NAME = "writer.lock";
 
 export class ConfigurationWriterBusyError extends Error {
@@ -19,7 +19,7 @@ function owner(): number {
 }
 
 /**
- * One of the agent's own directories: a real directory of this user that
+ * One of the host's own directories: a real directory of this user that
  * nobody else can reach. Refused, never repaired.
  */
 export function assertOwnDirectory(path: string): void {
@@ -37,10 +37,10 @@ export function assertOwnDirectory(path: string): void {
 }
 
 /**
- * Exclusive configuration writer for the agent, its helper and the host CLI.
+ * Exclusive configuration writer for the release helper and the host CLI.
  * The lock file records its holder, and another writer reclaims it only when
  * that holder is provably gone; it is never held across a Docker effect.
- * The lock and everything it guards live in the agent's state directory,
+ * The lock and everything it guards live in the host's state directory,
  * which the host CLI shares as the same user.
  */
 export async function acquireConfigurationOwnership(
@@ -50,7 +50,7 @@ export async function acquireConfigurationOwnership(
   if (process.platform !== "linux" && process.platform !== "darwin") {
     throw new Error("Configuration ownership requires Linux or macOS local POSIX storage");
   }
-  const state = join(infraDir, "state", "ops-agent");
+  const state = join(infraDir, "state", "host");
   const directory = join(infraDir, ...CONFIGURATION_DIRECTORY);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   assertOwnDirectory(state);

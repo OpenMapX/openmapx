@@ -9,7 +9,7 @@ at runtime. Files in this directory are gitignored by default (see `.gitignore`)
 
 Compose rendering creates this canonical 32-byte base64url HMAC key and reuses
 it on later renders. The API uses it to pseudonymise account IDs in
-`infra/docker/data/erasure/journal.jsonl`; database restore uses it to match and
+`infra/docker/state/api/erasure/journal.jsonl`; database restore uses it to match and
 re-delete users without storing a raw identifier in the journal.
 
 Treat the key and journal as one disaster-recovery set and copy both alongside

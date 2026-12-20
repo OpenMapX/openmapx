@@ -53,7 +53,7 @@ after it, services can read as drifted once until a converge recreates them.
 `openmapx system update` is replaced by the `openmapx update` command group:
 
 - Run `openmapx update check` on the host. It checks the configured release channel even when the API is down. Remove `--session-file`, `--api-origin` and `--allow-loopback-http` from scripts that check for updates. The check reports any known refusal or interrupted update before suggesting an apply command.
-- Run `openmapx update apply --release-id ID --digest SHA256` on the host. It checks the selected release and image platform, takes the pre-update backup and applies the update. Skipping the backup with `--no-backup` prevents a revert. Remove `--session-file`, `--receipt`, `--resume`, `--api-origin` and `--allow-loopback-http` from apply scripts. After an interruption check `openmapx update status` and `openmapx control status`. Host attempts are logged in `infra/docker/state/ops-agent/control-audit.jsonl`.
+- Run `openmapx update apply --release-id ID --digest SHA256` on the host. It checks the selected release and image platform, takes the pre-update backup and applies the update. Skipping the backup with `--no-backup` prevents a revert. Remove `--session-file`, `--receipt`, `--resume`, `--api-origin` and `--allow-loopback-http` from apply scripts. After an interruption check `openmapx update status` and `openmapx control status`. Host attempts are logged in `infra/docker/state/host/control-audit.jsonl`.
 - `update status`, `update finish` and `update revert [--yes]` show an update
   that stopped part way and finish it or return to the previous release from
   the host, without the API. `control status` names an open update.

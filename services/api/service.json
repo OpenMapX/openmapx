@@ -226,12 +226,12 @@
       "readOnly": true
     },
     {
-      "source": "@infra:data/erasure",
+      "source": "@infra:state/api/erasure",
       "target": "/var/lib/openmapx/erasure",
       "readOnly": false
     },
     {
-      "source": "@infra:data/api-runtime",
+      "source": "@infra:state/api/runtime",
       "target": "/var/lib/openmapx/runtime",
       "readOnly": false
     },
@@ -266,24 +266,24 @@
       "readOnly": true
     },
     {
-      "source": "@infra:state/ops-agent/custom-integrations",
+      "source": "@infra:state/host/custom-integrations",
       "target": "${OPENMAPX_CUSTOM_INTEGRATIONS_DIR:-/app/custom_integrations}",
       "readOnly": true,
       "optional": true
     },
     {
-      "source": "@infra:state/ops-agent/integrations",
+      "source": "@infra:state/host/integrations",
       "target": "/var/lib/openmapx/integration-records",
       "readOnly": true
     },
     {
-      "source": "@infra:state/ops-agent/community",
-      "target": "/app/infra/docker/state/ops-agent/community",
+      "source": "@infra:state/host/community",
+      "target": "/app/infra/docker/state/host/community",
       "readOnly": true
     },
     {
-      "source": "@infra:state/ops-agent/extensions",
-      "target": "/app/infra/docker/state/ops-agent/extensions",
+      "source": "@infra:state/host/extensions",
+      "target": "/app/infra/docker/state/host/extensions",
       "readOnly": true
     },
     {
@@ -292,13 +292,13 @@
       "readOnly": true
     },
     {
-      "source": "@infra:state/ops-agent/release-updates",
-      "target": "/app/infra/docker/state/ops-agent/release-updates",
+      "source": "@infra:state/host/release-updates",
+      "target": "/app/infra/docker/state/host/release-updates",
       "readOnly": true
     },
     {
-      "source": "@infra:state/ops-agent/backup-status",
-      "target": "/app/infra/docker/state/ops-agent/backup-status",
+      "source": "@infra:state/host/backup-status",
+      "target": "/app/infra/docker/state/host/backup-status",
       "readOnly": true
     },
     {

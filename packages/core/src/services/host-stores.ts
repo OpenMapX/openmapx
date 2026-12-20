@@ -1,6 +1,6 @@
 import { chmodSync, lstatSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { agentStatePaths } from "./agent-state";
+import { hostStatePaths } from "./host-state";
 import { integrationRecordsDirectory } from "./integration-records";
 
 /**
@@ -27,14 +27,14 @@ function ensureStoreDirectory(path: string, uid: number): void {
  * one of them; Docker would create a missing one as root. Run under the
  * configuration writer lock.
  */
-export function prepareAgentStores(infraDir: string, options: { uid?: number } = {}): void {
+export function prepareHostStores(infraDir: string, options: { uid?: number } = {}): void {
   const uid = options.uid ?? process.geteuid?.() ?? 0;
-  const paths = agentStatePaths(infraDir);
+  const paths = hostStatePaths(infraDir);
   mkdirSync(paths.directory, { recursive: true, mode: 0o700 });
   for (const name of [
     "state/host-status",
-    "state/ops-agent/release-updates",
-    "state/ops-agent/backup-status",
+    "state/host/release-updates",
+    "state/host/backup-status",
     "backups",
   ])
     ensureStoreDirectory(join(infraDir, name), uid);

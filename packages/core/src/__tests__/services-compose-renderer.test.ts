@@ -1999,7 +1999,7 @@ describe("extension networks and grants", () => {
     expect(() => render([service], { infraDir: "/opt/openmapx/infra/docker" })).toThrow(
       /reaches the OpenMapX checkout/,
     );
-    for (const source of ["/opt/openmapx", "/opt", "/opt/openmapx/infra/docker/state/ops-agent"]) {
+    for (const source of ["/opt/openmapx", "/opt", "/opt/openmapx/infra/docker/state/host"]) {
       expect(hostPathTouchesCheckout(source, "/opt/openmapx/infra/docker"), source).toBe(true);
     }
     expect(hostPathTouchesCheckout("/srv/media", "/opt/openmapx/infra/docker")).toBe(false);

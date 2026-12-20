@@ -26,13 +26,13 @@ import { createGunzip, createGzip } from "node:zlib";
 import { extract as extractTar, pack as packTar } from "tar-stream";
 import { COMPONENT_ID_PATTERN } from "../component-id";
 import { fsyncTrustedDirectory } from "../release-files";
-import { agentStatePaths } from "./agent-state";
 import {
   communityRecordRepository,
   readCommunityRepositoryRecord,
   verifyRecordedRepository,
 } from "./community-repository-records";
 import { stableExtensionRecords } from "./extension-records";
+import { hostStatePaths } from "./host-state";
 import {
   type IntegrationFileDigest,
   integrationRecordsDirectory,
@@ -89,19 +89,19 @@ interface TopDirectory {
 const TOP_DIRECTORIES: readonly TopDirectory[] = [
   {
     name: "extensions",
-    path: (infraDir) => agentStatePaths(infraDir).extensions,
+    path: (infraDir) => hostStatePaths(infraDir).extensions,
     transient: /\.json\.tmp-/,
     record: /\.json$/,
   },
   {
     name: "community",
-    path: (infraDir) => agentStatePaths(infraDir).community,
+    path: (infraDir) => hostStatePaths(infraDir).community,
     transient: /^\.stage-/,
     record: /^\.repository-[a-f0-9]{16}\.json$/,
   },
   {
     name: "custom-integrations",
-    path: (infraDir) => agentStatePaths(infraDir).customIntegrations,
+    path: (infraDir) => hostStatePaths(infraDir).customIntegrations,
     transient: /^\.agent-stage-/,
     record: /^$/,
   },
@@ -531,7 +531,7 @@ async function extractArchive(
     closeSync(fd);
     throw new Error("The extension state archive must be a regular file");
   }
-  mkdirSync(agentStatePaths(stagingInfra).directory, { recursive: true, mode: 0o700 });
+  mkdirSync(hostStatePaths(stagingInfra).directory, { recursive: true, mode: 0o700 });
   const source = createReadStream("", { fd, autoClose: true });
   const gunzip = createGunzip();
   const tar = extractTar();
@@ -716,7 +716,7 @@ function sameFiles(
  * its record.
  */
 function verifyExtracted(stagingInfra: string): void {
-  const community = agentStatePaths(stagingInfra).community;
+  const community = hostStatePaths(stagingInfra).community;
   for (const repository of readdirSync(community)
     .map(communityRecordRepository)
     .filter((value): value is string => value !== null)
@@ -749,7 +749,7 @@ function verifyExtracted(stagingInfra: string): void {
   if (unreadable !== undefined) {
     throw new Error(`Extension ${unreadable} does not verify: its integration record is invalid`);
   }
-  const store = agentStatePaths(stagingInfra).customIntegrations;
+  const store = hostStatePaths(stagingInfra).customIntegrations;
   for (const [integrationId, record] of reading.records) {
     // The file lists a reader trusts, as `acceptedManifestDigests` decides.
     const accepted: IntegrationFileDigest[][] = [];
@@ -841,7 +841,7 @@ function publishExtracted(
     }
     throw error;
   }
-  fsyncTrustedDirectory(agentStatePaths(infraDir).directory);
+  fsyncTrustedDirectory(hostStatePaths(infraDir).directory);
 }
 
 /**
@@ -866,7 +866,7 @@ export async function restoreExtensionState(
   archive: string,
   options: { allowExisting?: "verify"; expected?: readonly InstalledExtension[] } = {},
 ): Promise<{ extensions: InstalledExtension[] }> {
-  const stateDirectory = agentStatePaths(infraDir).directory;
+  const stateDirectory = hostStatePaths(infraDir).directory;
   removeStagingLeftovers(stateDirectory);
   const present = TOP_DIRECTORIES.filter((top) => !isMissingOrEmpty(top.path(infraDir)));
   if (present.length > 0 && options.allowExisting !== "verify") throw new Error(EXISTS);

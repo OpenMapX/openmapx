@@ -34,7 +34,7 @@ it("publishes only public observations and refuses expired, future, malformed or
     mkdirSync(join(root, "services"));
     writeFileSync(join(root, "pnpm-workspace.yaml"), "");
     writeFileSync(join(root, "turbo.json"), "{}");
-    services.prepareAgentStores(infra);
+    services.prepareHostStores(infra);
     expect(readHostStatus(infra)).toBeNull();
     writeFileSync(
       join(infra, ".env"),

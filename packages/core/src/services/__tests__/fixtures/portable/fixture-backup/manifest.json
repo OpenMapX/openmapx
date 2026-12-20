@@ -54,7 +54,7 @@
       "kind": "recovery-kit",
       "file": "recovery-kit.tar",
       "sizeBytes": 8192,
-      "sha256": "baa4b509aa020e489f9d3cd4699928ae18eddffc1ef4b2f6b06898685a609b31",
+      "sha256": "8b028cde5430d8fa2d5df9e92c0be690e4cf504d97201558ca778b782ad320d7",
       "journal": { "coverageStartedAt": "2000-01-01T00:00:00.000Z", "requests": 0 }
     },
     {

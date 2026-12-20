@@ -107,7 +107,7 @@ openmapx integrations install <artifact> --artifact --sha256 <sha256>
 openmapx services restart api
 ```
 
-The archive and extracted files are each limited to 200 MiB. Links, unsafe paths, unbundled backend source and incompatible protocols are refused. Check **Local integrations** for the installation and **Integrations** for its load status. If the command loses its response, check **Local integrations** and the host audit at `infra/docker/state/ops-agent/control-audit.jsonl` before trying again.
+The archive and extracted files are each limited to 200 MiB. Links, unsafe paths, unbundled backend source and incompatible protocols are refused. Check **Local integrations** for the installation and **Integrations** for its load status. If the command loses its response, check **Local integrations** and the host audit at `infra/docker/state/host/control-audit.jsonl` before trying again.
 
 To remove a standalone integration, verify its ID in **Local integrations**, then run the following commands. For code owned by an extension, [manage the extension](#uninstalling-and-what-happens-to-the-data) instead.
 

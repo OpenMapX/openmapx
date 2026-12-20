@@ -41,7 +41,7 @@ function edge(tag = "1"): LoadedService {
   const loaded = service("edge", tag);
   loaded.manifest.bindMounts = [
     {
-      source: "@infra:state/ops-agent/configuration/current/traefik/traefik.yml",
+      source: "@infra:state/host/configuration/current/traefik/traefik.yml",
       target: "/etc/edge/edge.yml",
       readOnly: true,
     },

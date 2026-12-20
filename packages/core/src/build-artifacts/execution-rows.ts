@@ -7,8 +7,8 @@ import { type ControlExecutionOrigin, controlOriginSchema } from "../ops/control
 import { retainedParentExecutionSchema } from "../ops/execution-identity";
 import { type ExecutionRef, executionRefSchema } from "../ops/execution-ref";
 import { leaseTargetsSchema } from "../ops/lease-records";
-import { OPS_JOB_JOURNAL_FILE, OPS_JOB_JOURNAL_VERSION } from "../services/agent-state";
 import { dataControlDelegationSchema } from "../services/data-manager/contracts/executions";
+import { OPS_JOB_JOURNAL_FILE, OPS_JOB_JOURNAL_VERSION } from "../services/host-state";
 import { retainedDataDatabaseTimestamp } from "./data-database-time";
 import {
   AnchoredDirectory,
@@ -439,7 +439,7 @@ export function journalFileRows(infraDir: string): OwningExecutionRows {
   const rows = () => {
     let directory: AnchoredDirectory | undefined;
     try {
-      directory = new AnchoredDirectory(join(infraDir, "state", "ops-agent"));
+      directory = new AnchoredDirectory(join(infraDir, "state", "host"));
       const file = z
         .object({
           version: z.literal(OPS_JOB_JOURNAL_VERSION),

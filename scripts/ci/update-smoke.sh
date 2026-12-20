@@ -311,7 +311,7 @@ database_migration_head() {
 
 # The configuration generation the current pointer names.
 current_generation() {
-  readlink "$root/$infra/state/ops-agent/configuration/current" ||
+  readlink "$root/$infra/state/host/configuration/current" ||
     fail "the current configuration generation cannot be read"
 }
 
@@ -475,7 +475,7 @@ state_cat() { ${state_runner[@]+"${state_runner[@]}"} cat "$root/$infra/state/$1
 # as the launcher reads it.
 current_cli_image() {
   local image
-  image="$(state_cat ops-agent/configuration/current/cli-image)" ||
+  image="$(state_cat host/configuration/current/cli-image)" ||
     fail "the current configuration generation names no CLI image"
   [[ "$image" =~ ^[^[:space:]@]+@sha256:[a-f0-9]{64}$ ]] ||
     fail "the current configuration generation names no release image for the CLI: $image"
@@ -487,7 +487,6 @@ current_cli_image() {
 #   print_launcher <CLI image by digest> <path>
 print_launcher() {
   local image="$1" path="$2" entry=/app/packages/cli/dist/cli.mjs
-  if [[ "$image" == */ops-agent@sha256:* ]]; then entry=/app/apps/ops-agent/dist/cli.mjs; fi
   docker run --rm --entrypoint /sbin/tini "$image" -- node "$entry" \
     launcher print --image "$image" >"$path" || fail "$image printed no launcher"
   grep -qxF "BOOTSTRAP_IMAGE='$image'" "$path" || fail "the launcher $image printed does not bootstrap it"
@@ -579,7 +578,7 @@ update_apply() {
     fail "openmapx update apply to $release exited $launcher_status, not $code, the status of an apply that ends $expected: $(tail -5 "$work/update-$name.log" | tr '\n' ' ')"
   update_id="$(sed -nE "s/^.*Applying $release as update ([0-9a-f-]{36})$/\1/p" "$work/update-$name.log" | tail -1)"
   [[ -n "$update_id" ]] || fail "the apply to $release recorded no update"
-  assert_host_update_records "$name" "$update_id" "$release" "$digest" "$since" "$expected" "$backup" "$cli_image"
+  assert_host_update_records "$name" "$update_id" "$release" "$digest" "$since" "$expected" "$backup"
 }
 
 # Runs `openmapx <arguments>` through the installed launcher, as an operator
@@ -794,24 +793,20 @@ release_oci_digest() { cat "$work/manifest-oci-$1"; }
 # apply that ended <expected> printed that end once with its terminal message,
 # and the control audit holds its start and that end, once each. A killed
 # apply printed no end and the audit holds only its start.
-#   assert_host_update_records <name> <update id> <release> <digest> <since> <expected> [backup] [previous CLI]
+#   assert_host_update_records <name> <update id> <release> <digest> <since> <expected> [backup]
 assert_host_update_records() {
   local name="$1" id="$2" release="$3" digest="$4" since="$5" expected="$6" backup="${7:-}" log
   local update attempt audit helpers
   log="$work/update-$name.log"
-  # An old pin makes the replacement launcher start in the candidate directly.
-  local previous_cli="${8:-}"
-  if [[ "$previous_cli" != */ops-agent@sha256:* ]]; then
-    grep -qF "Running the update in release $release." "$log" ||
-      fail "the apply did not run itself again in the release $release"
-  fi
-  update="$(state_cat "ops-agent/release-updates/$id/update.json")" ||
+  grep -qF "Running the update in release $release." "$log" ||
+    fail "the apply did not run itself again in the release $release"
+  update="$(state_cat "host/release-updates/$id/update.json")" ||
     fail "the update $id has no readable update record"
-  attempt="$(state_cat "ops-agent/release-updates/$id/attempt-1.json")" ||
+  attempt="$(state_cat "host/release-updates/$id/attempt-1.json")" ||
     fail "the update $id has no readable first attempt"
-  audit="$(state_cat ops-agent/control-audit.jsonl)" || fail "the control audit cannot be read"
+  audit="$(state_cat host/control-audit.jsonl)" || fail "the control audit cannot be read"
   UPDATE="$update" ATTEMPT="$attempt" AUDIT="$audit" ID="$id" RELEASE="$release" DIGEST="$digest" \
-    PREVIOUS_CLI="$previous_cli" OCI="$(release_oci_digest "$release")" HELPER="$(expected_image_id cli "$release")" \
+    OCI="$(release_oci_digest "$release")" HELPER="$(expected_image_id cli "$release")" \
     BACKUP="$backup" EXPECTED="$expected" SINCE="$since" LOG="$log" \
     OBSERVED="$work/launchers-$name" node -e '
     const fs = require("node:fs");
@@ -841,7 +836,7 @@ assert_host_update_records() {
       return { id, image, release, started: Number(started) };
     });
     const launcher = observed.find((entry) => entry.id === attempt.launcherContainerId);
-    if (!launcher || launcher.image !== env.HELPER || launcher.release !== (env.PREVIOUS_CLI.includes("/ops-agent@") ? "-" : `sha256:${hex(env.DIGEST)}`) ||
+    if (!launcher || launcher.image !== env.HELPER || launcher.release !== `sha256:${hex(env.DIGEST)}` ||
         !(launcher.started >= Number(env.SINCE)))
       problems.push(`its first attempt names the launcher container ${attempt.launcherContainerId}, not the candidate one this apply started: ${JSON.stringify(launcher ?? null)}`);
     const entries = env.AUDIT.split("\n").filter(Boolean).map((line) => JSON.parse(line));
@@ -979,8 +974,8 @@ api_answers() {
 #   apply_soak_state <update id>
 apply_soak_state() {
   local id="$1" progress attempt
-  if ! progress="$(state_cat "ops-agent/release-updates/$id/progress.json" 2>/dev/null)" ||
-    ! attempt="$(state_cat "ops-agent/release-updates/$id/attempt-1.json" 2>/dev/null)"; then
+  if ! progress="$(state_cat "host/release-updates/$id/progress.json" 2>/dev/null)" ||
+    ! attempt="$(state_cat "host/release-updates/$id/attempt-1.json" 2>/dev/null)"; then
     echo "waiting for its records"
     return 0
   fi
@@ -1081,7 +1076,7 @@ assert_killed_apply_held() {
     ! grep -qF "Outcome: none recorded, phase soaking" <<<"$status"; then
     fail "the killed update $id is not open in its soak without an outcome: $status"
   fi
-  attempt="$(state_cat "ops-agent/release-updates/$id/attempt-1.json")" ||
+  attempt="$(state_cat "host/release-updates/$id/attempt-1.json")" ||
     fail "the update $id has no readable first attempt"
   leases="$(state_cat leases/leases.json)" || fail "the lease store cannot be read"
   killed_operation_key="$(ATTEMPT="$attempt" LEASES="$leases" node -e '
@@ -1113,7 +1108,7 @@ finish_killed_apply() {
     fail "the image $cli_image the launcher runs is not on the host"
   candidate="$(expected_image_id cli "$release")" ||
     fail "the CLI image of $release is not on the host"
-  first="$(state_cat "ops-agent/release-updates/$id/attempt-1.json")" ||
+  first="$(state_cat "host/release-updates/$id/attempt-1.json")" ||
     fail "the update $id has no readable first attempt"
   launcher_attempt "finish-$name" "finish-$name" "$outer $candidate" update finish
   ((launcher_status == 0)) ||
@@ -1122,12 +1117,12 @@ finish_killed_apply() {
     fail "the finish did not take over the lease of the killed attempt $killed_operation_key"
   grep -qF "The finish of update $id ended committed." "$log" ||
     fail "the finish did not commit the update $id: $(tail -5 "$log" | tr '\n' ' ')"
-  second="$(state_cat "ops-agent/release-updates/$id/attempt-2.json")" ||
+  second="$(state_cat "host/release-updates/$id/attempt-2.json")" ||
     fail "the finish of $id recorded no second attempt"
-  ! state_cat "ops-agent/release-updates/$id/attempt-3.json" >/dev/null 2>&1 ||
+  ! state_cat "host/release-updates/$id/attempt-3.json" >/dev/null 2>&1 ||
     fail "the finish of $id recorded more than one attempt"
   leases="$(state_cat leases/leases.json)" || fail "the lease store cannot be read"
-  audit="$(state_cat ops-agent/control-audit.jsonl)" || fail "the control audit cannot be read"
+  audit="$(state_cat host/control-audit.jsonl)" || fail "the control audit cannot be read"
   FIRST="$first" SECOND="$second" LEASES="$leases" AUDIT="$audit" ID="$id" HELPER="$candidate" \
     OBSERVED="$work/launchers-finish-$name" node -e '
     const env = process.env;
@@ -1416,8 +1411,7 @@ case_postgres_major() {
   done
 }
 
-# Install the published baseline through its own launcher. For a release
-# that includes the operations service, switch launchers before updating.
+# Install the published baseline through its own launcher.
 case_real_previous_release() {
   step "Case: update from the published stable release"
   local tag="${UPDATE_SMOKE_BASELINE:-stable}"
@@ -1457,22 +1451,13 @@ case_real_previous_release() {
   set_env OPENMAPX_RELEASE "$tag"
   set_env OPENMAPX_RELEASE_MANIFEST_REPOSITORY ghcr.io/openmapx/release-manifest
   disable_background_maintenance
-  local baseline candidate
-  baseline="$(node -p 'const { images } = require(process.argv[1]); images.cli ?? images["ops-agent"]' "$manifest_dir/release-manifest.json")"
-  [[ "$baseline" =~ ^ghcr.io/openmapx/(ops-agent|cli)@sha256:[0-9a-f]{64}$ ]] || fail "invalid baseline launcher image"
+  local baseline
+  baseline="$(node -p 'require(process.argv[1]).images.cli' "$manifest_dir/release-manifest.json")"
+  [[ "$baseline" =~ ^ghcr.io/openmapx/cli@sha256:[0-9a-f]{64}$ ]] || fail "invalid baseline launcher image"
   docker pull --quiet "$baseline" >/dev/null || fail "cannot pull the baseline launcher"
-  if [[ "$baseline" == */ops-agent@* ]]; then
-    # The published service's Compose file still needs its socket group.
-    local gid
-    gid="$(stat -c %g /var/run/docker.sock)" || fail "cannot read baseline Docker group"
-    set_env DOCKER_GID "$gid"
-  fi
   install_operator_launcher "$baseline"
   logged release-stable launcher_cli compose release || fail "compose release of $stable failed"
   start_pinned_release -stable
-  if [[ "$baseline" == */ops-agent@* ]]; then
-    [[ -n "$(service_containers ops-agent)" ]] || fail "baseline did not start its agent"
-  fi
   create_admin_session
 
   # This checkout's build, newer than the stable release, on the main channel
@@ -1483,11 +1468,6 @@ case_real_previous_release() {
   release_sequence_base="$sequence"
   publish_release
   release_sequence_base=1000
-  if [[ "$baseline" == */ops-agent@* ]]; then
-    # The old launcher cannot select images.cli. Install the new release asset first.
-    candidate="$(node -p 'require(process.argv[1]).images.cli' "$work/manifest-update-smoke-r1/release-manifest.json")"
-    install_operator_launcher "$candidate"
-  fi
   read -r release digest < <(check_update)
   update_apply real-previous "$release" "$digest" committed
   assert_unprivileged_stack
@@ -1506,8 +1486,8 @@ retire_extension_services() {
     const path = require("node:path");
     const { createHash } = require("node:crypto");
     const extension = "'"$extension_id"'";
-    const store = "infra/docker/state/ops-agent/community";
-    const parentFile = path.join("infra/docker/state/ops-agent/extensions", extension + ".json");
+    const store = "infra/docker/state/host/community";
+    const parentFile = path.join("infra/docker/state/host/extensions", extension + ".json");
     const parent = JSON.parse(fs.readFileSync(parentFile,"utf8"));
     if(parent.pending) throw Error("extension change pending");
     let rewritten = 0;
@@ -1558,7 +1538,7 @@ pin_extension_release() {
 
 reviewed_extension_update() {
   local id="$1" preview parent previous old_version new_version
-  parent="$infra/state/ops-agent/extensions/$id.json"
+  parent="$infra/state/host/extensions/$id.json"
   read -r old_version new_version < <(node -e '
     const pin = require("./scripts/ci/extension-acceptance.json").extensions[process.argv[1]];
     console.log(JSON.stringify(pin.previous.version), JSON.stringify(pin.version));
@@ -1652,7 +1632,7 @@ case_upgrade_with_incompatible_extension() {
       row.id === id && row.enabled === false &&
       (row.loadState === "incompatible" || (row.loadState === "failed" && row.loadErrorPhase === "platform"))
     ))) process.exit(1);
-  ' "$infra/state/ops-agent/extensions/$extension_id.json" || fail "Incompatible integrations were not held back"
+  ' "$infra/state/host/extensions/$extension_id.json" || fail "Incompatible integrations were not held back"
   openmapx ext disable "$extension_id"
   assert_services_removed "${extension_services[@]}"
   assert_extension_volumes_kept
@@ -1706,8 +1686,8 @@ dump_diagnostics() {
   cp "$work"/*.log "$work"/launchers-* "$work"/launcher-ledger "$diagnostics_dir/" 2>/dev/null || true
   # The host's records of each update (release, phase, outcome, attempts; no
   # secret) and the control audit, read as the state's owner.
-  if [[ -d "$root/$infra/state/ops-agent" ]]; then
-    ${state_runner[@]+"${state_runner[@]}"} tar -C "$root/$infra/state/ops-agent" -cf - release-updates \
+  if [[ -d "$root/$infra/state/host" ]]; then
+    ${state_runner[@]+"${state_runner[@]}"} tar -C "$root/$infra/state/host" -cf - release-updates \
       control-audit.jsonl 2>/dev/null | tar -C "$diagnostics_dir" -xf - 2>/dev/null || true
   fi
   # The open or last update as the host CLI reads it, without the API: through

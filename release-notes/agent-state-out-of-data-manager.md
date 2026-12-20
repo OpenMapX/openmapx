@@ -4,22 +4,16 @@ impacts: [security]
 
 ## What changes
 
-The operations agent keeps its own state in `infra/docker/state/ops-agent/`,
-outside `infra/docker/data/`: its job journal and the configuration
-candidates the API hands it. data-manager mounts the data directory read-write
-as the same user, so state there could be rewritten by it: the journal and
-prepared configuration candidates, including secrets. Only the API (the
-integration store, read-only) and Traefik (its own files, read-only) mount
-parts of it.
+The host keeps private records under `infra/docker/state/host/`, outside the dataset directory that Data Manager can write. The API and Traefik mount only the files and directories they need from this store, read-only.
 
 Related fixes:
 
-- The agent writes `service-selection.json` and Traefik's `generated-routes.yml` through directories opened without following symlinks, using exclusive temporary files. The Valhalla watchdog writes its own traffic generation manifest and maintenance fence.
+- The host writes `service-selection.json` and Traefik's `generated-routes.yml` through directories opened without following symlinks, using exclusive temporary files. The Valhalla watchdog writes its own traffic generation manifest and maintenance fence.
 - Backups and the data inventory are read from their own directories rather
   than from the checkout root, so a checkout cloned under a umask of `002` no
   longer shows them as unavailable.
 - The CLI explains a community repository whose manifests no longer match the
-  agent's record, and how to recover, instead of printing a stack trace.
+  host's record, and how to recover, instead of printing a stack trace.
 
 ## Who is affected
 
@@ -27,5 +21,4 @@ Every Docker deployment.
 
 ## Required action
 
-None. The agent creates its state directories owner-only on its first start
-and at every configuration render.
+Use fresh storage for pre-beta rebuilds. The host CLI creates these private directories during configuration rendering.

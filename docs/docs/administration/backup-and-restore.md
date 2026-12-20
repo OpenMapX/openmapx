@@ -73,7 +73,7 @@ The kit saves the [service file overrides](../install/managing-services.md#servi
 
 If an instance backup reports a problem with overrides, check for edits or missing files under `infra/docker/overrides/services/`. Review the intended rules and permissions, apply the configuration and test access before retrying. Do not remove a restriction just to make a backup pass. Keep each file at or below 1 MiB. The kit accepts up to 256 files and 16 MiB of encoded overrides in total.
 
-For Traefik, also check `infra/docker/state/ops-agent/traefik/dynamic/` for unexpected files or subdirectories. Traefik can load rules there that the recovery kit cannot reproduce. Keep custom rules directly in `infra/docker/overrides/services/traefik/config/dynamic/` with lowercase `.yml`, `.yaml` or `.toml` extensions. Keep the site private while you reconcile any differences and verify access.
+For Traefik, also check `infra/docker/state/host/traefik/dynamic/` for unexpected files or subdirectories. Traefik can load rules there that the recovery kit cannot reproduce. Keep custom rules directly in `infra/docker/overrides/services/traefik/config/dynamic/` with lowercase `.yml`, `.yaml` or `.toml` extensions. Keep the site private while you reconcile any differences and verify access.
 
 For transit, the kit includes local feed edits at `infra/docker/data/overrides/feeds-overlay.json` and the selected Transitous and GBFS catalogue versions as a pair. It omits pending proposals, older versions, downloads and generated timetables. Protect private feed files and any alternative overlay path such as `TRANSITOUS_FEEDS_OVERLAY_PATH` separately. The backup always reads the default file if present.
 
@@ -306,7 +306,7 @@ Check other stopped clients separately. For an interrupted full rebuild, [resume
 
 ## Rebuild on a new host
 
-Use an **instance** backup. A services-only snapshot lacks the recovery kit and extension state. A rebuild restores the recorded release. If that release ran `openmapx-ops-agent`, use the verified launcher from the release that made the backup for the entire rebuild. After verifying the restore, [update the instance](../install/upgrading.md) with the target release’s launcher. To move from pre-beta to beta, [start with a fresh installation](../install/getting-started.md).
+Use an **instance** backup. A services-only snapshot lacks the recovery kit and extension state. A rebuild restores the recorded release. To move from pre-beta to beta, [start with a fresh installation](../install/getting-started.md).
 
 **Isolate a test rebuild before starting.** The restore starts services automatically with the original instance ID. Block access to the live backup target and other production systems so a test instance cannot copy or prune real backups. Restrict outbound access before starting if the test host must avoid public services. Data Manager can [request Wikidata on startup](#restoring).
 
@@ -343,7 +343,7 @@ Correct the reported problem, keep `infra/docker/state/restore-instance.json` in
 
 The database dump excludes sessions, sign-in proofs, mobile sign-in handoffs, verification tokens, issued OAuth tokens and signing keys. It retains linked-provider tokens encrypted under `BETTER_AUTH_SECRET`. Keep `infra/docker/secrets/secrets-key` unchanged to read vault credentials. It must be a single-link file owned by the deployment user, mode `0444`, with 43 bytes and no newline.
 
-Deletion does not rewrite existing copies. Preserve the latest `infra/docker/data/erasure/journal.jsonl` and `infra/docker/secrets/erasure-journal-key` as accounts are erased. Never rotate or discard that key while affected backups exist. Journal compaction can make older snapshots unsafe even if you increase retention later. See [erasure checks](./data-subject-requests.md#user-erasure).
+Deletion does not rewrite existing copies. Preserve the latest `infra/docker/state/api/erasure/journal.jsonl` and `infra/docker/secrets/erasure-journal-key` as accounts are erased. Never rotate or discard that key while affected backups exist. Journal compaction can make older snapshots unsafe even if you increase retention later. See [erasure checks](./data-subject-requests.md#user-erasure).
 
 ### Manual backup export for a privacy request
 

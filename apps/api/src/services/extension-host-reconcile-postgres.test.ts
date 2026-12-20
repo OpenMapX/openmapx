@@ -61,7 +61,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
     beforeAll(async () => {
       state.root = mkdtempSync(join(tmpdir(), "extension-projection-"));
       infra = join(state.root, "infra", "docker");
-      services.prepareAgentStores(infra);
+      services.prepareHostStores(infra);
       vi.stubEnv("OPENMAPX_SECRETS_KEY_FILE", "");
       vi.stubEnv("OPENMAPX_SECRETS_KEY", Buffer.alloc(32, 7).toString("base64url"));
       state.fixture = await createMigratedPostgresFixture();
@@ -82,7 +82,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
 
     function setup(id: string) {
       const integrationId = `${id}-client`;
-      const directory = join(services.agentStatePaths(infra).customIntegrations, integrationId);
+      const directory = join(services.hostStatePaths(infra).customIntegrations, integrationId);
       const childPath = services.integrationRecordPath(infra, integrationId);
       const url = `https://example.org/${id}.tar.gz`;
       const sha256 = "d".repeat(64);
@@ -199,7 +199,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
     function addService(x: ReturnType<typeof setup>, platform = "1.0") {
       const url = `https://github.com/example/${x.id}.git`;
       const repository = services.sha256Hex(Buffer.from(url)).slice(0, 16);
-      const { community } = services.agentStatePaths(infra);
+      const { community } = services.hostStatePaths(infra);
       const dir = join(community, repository, "svc");
       mkdirSync(dir, { recursive: true });
       const service = `${x.id}-server`;
@@ -279,7 +279,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       await x.reconcile();
       expect(await gate.missingHostExtensionParents()).not.toContain(x.id);
       rmSync(x.childPath);
-      rmSync(join(services.agentStatePaths(infra).extensions, `${x.id}.json`));
+      rmSync(join(services.hostStatePaths(infra).extensions, `${x.id}.json`));
       expect(await check()).toEqual({ outcome: "refused", reason: "reinstall" });
       const { listAttentionKeys } = await import("./attention");
       const key = `extension-reinstall:${x.id}`;
@@ -289,7 +289,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       x.write();
       await x.reconcile();
       expect(await listAttentionKeys(key)).toEqual([]);
-      rmSync(join(services.agentStatePaths(infra).extensions, `${x.id}.json`));
+      rmSync(join(services.hostStatePaths(infra).extensions, `${x.id}.json`));
       await gate.reportMissingExtensionParents();
       expect(await listAttentionKeys(key)).toEqual([key]);
       x.write();
@@ -937,7 +937,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         const { listAttentionKeys } = await import("./attention");
         const key = `extension-reinstall:${x.id}`;
         if (action === "purge") {
-          rmSync(join(services.agentStatePaths(infra).extensions, `${x.id}.json`));
+          rmSync(join(services.hostStatePaths(infra).extensions, `${x.id}.json`));
           await gate.reportMissingExtensionParents();
           expect(await listAttentionKeys(key)).toEqual([key]);
         }

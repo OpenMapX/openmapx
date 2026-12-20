@@ -19,7 +19,7 @@ import {
 // must read this sidecar. Never edit the fixture; a later release adds fields
 // in place, which this reader ignores.
 const PINNED_FIXTURE_DIGESTS = {
-  "backup-sidecar-v1.json": "8e1f1461c7d7f065be70dc0b4e251ee937e3dcf585665bc84da130c43212e7bd",
+  "backup-sidecar-v1.json": "316557b665f8cd402a44fb5c9df5e2180f199ff88c28678fbf1db12fd400b54d",
 } as const;
 
 const rawFixture = (name: keyof typeof PINNED_FIXTURE_DIGESTS) =>

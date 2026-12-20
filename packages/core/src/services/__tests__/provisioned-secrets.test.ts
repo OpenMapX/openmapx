@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { agentStatePaths } from "../agent-state";
+import { hostStatePaths } from "../host-state";
 import {
   databaseSecretKey,
   PLATFORM_DATABASE_NAME,
@@ -65,7 +65,7 @@ function writeRoleState(state: {
   password: string;
   pending?: boolean;
 }): void {
-  const directory = agentStatePaths(infraDir).extensionDatabase;
+  const directory = hostStatePaths(infraDir).extensionDatabase;
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   writeFileSync(
     join(directory, `${state.role}.json`),
@@ -142,7 +142,7 @@ describe("provisioned secrets", () => {
 
   it("refuses a state file another user could have written", () => {
     writeRoleState({ role: "demo_writer", extensionId: "demo-ext", password: "ab".repeat(32) });
-    const file = join(agentStatePaths(infraDir).extensionDatabase, "demo_writer.json");
+    const file = join(hostStatePaths(infraDir).extensionDatabase, "demo_writer.json");
     const content = readFileSync(file);
     rmSync(file);
     writeFileSync(file, content, { mode: 0o644 });
@@ -154,7 +154,7 @@ describe("provisioned secrets", () => {
   it("reports an unreadable state file and reads the other extensions' roles", () => {
     writeRoleState({ role: "demo_writer", extensionId: "demo-ext", password: "ab".repeat(32) });
     writeRoleState({ role: "other_writer", extensionId: "other-ext", password: "cd".repeat(32) });
-    const file = join(agentStatePaths(infraDir).extensionDatabase, "demo_writer.json");
+    const file = join(hostStatePaths(infraDir).extensionDatabase, "demo_writer.json");
     const content = readFileSync(file);
     rmSync(file);
     writeFileSync(file, content, { mode: 0o644 });

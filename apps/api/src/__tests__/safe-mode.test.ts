@@ -151,7 +151,7 @@ describe("apiRuntimeDirectory", () => {
       target,
     );
     expect(manifest.bindMounts).toContainEqual({
-      source: "@infra:data/api-runtime",
+      source: "@infra:state/api/runtime",
       target,
       readOnly: false,
     });

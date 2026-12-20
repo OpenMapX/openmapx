@@ -1,6 +1,5 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
-import { agentStatePaths } from "./agent-state";
 import {
   type BuiltInManifestSource,
   checkoutBuiltInIntegrationManifests,
@@ -8,6 +7,7 @@ import {
 } from "./built-in-service-source";
 import { assertTrustedConfigurationSchema } from "./configuration-schema";
 import { embeddedBuiltInIntegrationManifests } from "./embedded-built-in-services";
+import { hostStatePaths } from "./host-state";
 import {
   acceptedManifestDigests,
   MAX_INTEGRATION_MANIFEST_BYTES,
@@ -116,7 +116,7 @@ export function loadTrustedIntegrationAuthority(
     throw new Error(FAILED);
   }
 
-  const custom = agentStatePaths(join(rootDir, "infra", "docker")).customIntegrations;
+  const custom = hostStatePaths(join(rootDir, "infra", "docker")).customIntegrations;
   for (const integrationId of records.unreadable) {
     problems.push({ integrationId, problem: `Its install record could not be read. ${REINSTALL}` });
   }

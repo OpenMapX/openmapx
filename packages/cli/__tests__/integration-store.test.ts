@@ -110,7 +110,7 @@ function artifactWithPaths(
 
 const installed = (f: Fixture, id: string, path = "manifest.json") =>
   readFileSync(
-    join(f.root, "infra", "docker", "state", "ops-agent", "custom-integrations", id, path),
+    join(f.root, "infra", "docker", "state", "host", "custom-integrations", id, path),
     "utf8",
   );
 
@@ -203,7 +203,7 @@ describe("integration store", () => {
     const result = await f.store.inspect({ source }, signal, scratch);
     expect(result).toMatchObject({ valid: true, integrationId: "intg-demo" });
     expect(readdirSync(scratch)).toEqual([]);
-    expect(readdirSync(join(f.root, "infra", "docker", "state", "ops-agent"))).toEqual([]);
+    expect(readdirSync(join(f.root, "infra", "docker", "state", "host"))).toEqual([]);
   });
 
   it("does not expose provider redirect locators in inspection problems", async () => {
@@ -271,7 +271,7 @@ describe("integration store", () => {
     });
     expect(loads(f)).toEqual(["weather-radar"]);
     expect(
-      readdirSync(join(f.root, "infra", "docker", "state", "ops-agent", "custom-integrations")),
+      readdirSync(join(f.root, "infra", "docker", "state", "host", "custom-integrations")),
     ).toEqual(["weather-radar"]);
   });
 
@@ -327,7 +327,7 @@ describe("integration store", () => {
       expect(record(f, "weather-radar")).toMatchObject({ pending: null, source });
       expect(loads(f)).toEqual(["weather-radar"]);
       expect(
-        readdirSync(join(f.root, "infra", "docker", "state", "ops-agent", "custom-integrations")),
+        readdirSync(join(f.root, "infra", "docker", "state", "host", "custom-integrations")),
       ).toEqual(["weather-radar"]);
     }
     await expect(f.store.remove({ integrationId: "weather-radar" })).resolves.toMatchObject({
@@ -353,15 +353,7 @@ describe("integration store", () => {
     });
     expect(
       existsSync(
-        join(
-          f.root,
-          "infra",
-          "docker",
-          "state",
-          "ops-agent",
-          "custom-integrations",
-          "weather-radar",
-        ),
+        join(f.root, "infra", "docker", "state", "host", "custom-integrations", "weather-radar"),
       ),
     ).toBe(false);
     expect(record(f, "weather-radar")).toBeUndefined();
@@ -412,7 +404,7 @@ describe("integration store", () => {
       }),
     ).rejects.toThrow('Built-in integration id "example-routing" is reserved');
     expect(
-      readdirSync(join(f.root, "infra", "docker", "state", "ops-agent", "custom-integrations")),
+      readdirSync(join(f.root, "infra", "docker", "state", "host", "custom-integrations")),
     ).toEqual([]);
   });
 
@@ -434,7 +426,7 @@ describe("integration store", () => {
         signal,
       ),
     ).rejects.toThrow(message);
-    const custom = join(f.root, "infra", "docker", "state", "ops-agent", "custom-integrations");
+    const custom = join(f.root, "infra", "docker", "state", "host", "custom-integrations");
     expect(readdirSync(custom)).toEqual([]);
   }
   it.each([
@@ -605,21 +597,13 @@ describe("integration store", () => {
     });
     expect(
       existsSync(
-        join(
-          f.root,
-          "infra",
-          "docker",
-          "state",
-          "ops-agent",
-          "custom-integrations",
-          "weather-radar",
-        ),
+        join(f.root, "infra", "docker", "state", "host", "custom-integrations", "weather-radar"),
       ),
     ).toBe(false);
 
     // A copy placed by hand: an extension may not take it over; the operator may replace it.
     mkdirSync(
-      join(f.root, "infra", "docker", "state", "ops-agent", "custom-integrations", "weather-radar"),
+      join(f.root, "infra", "docker", "state", "host", "custom-integrations", "weather-radar"),
     );
     writeFileSync(
       join(
@@ -627,7 +611,7 @@ describe("integration store", () => {
         "infra",
         "docker",
         "state",
-        "ops-agent",
+        "host",
         "custom-integrations",
         "weather-radar",
         "manifest.json",
@@ -666,7 +650,7 @@ describe("integration store", () => {
     const source = await artifact(f, id);
     await f.store.publish({ integrationId: id, source }, signal);
     const infraDir = join(f.root, "infra", "docker");
-    const custom = services.agentStatePaths(infraDir).customIntegrations;
+    const custom = services.hostStatePaths(infraDir).customIntegrations;
     const directory = join(custom, id);
     const moved = join(f.root, "moved");
     renameSync(directory, moved);
@@ -695,7 +679,7 @@ describe("integration store", () => {
         "infra",
         "docker",
         "state",
-        "ops-agent",
+        "host",
         "custom-integrations",
         "weather-radar",
         "manifest.json",
@@ -703,7 +687,7 @@ describe("integration store", () => {
       JSON.stringify(manifest("weather-radar", "us")),
     );
     mkdirSync(
-      join(f.root, "infra", "docker", "state", "ops-agent", "custom-integrations", "hand-placed"),
+      join(f.root, "infra", "docker", "state", "host", "custom-integrations", "hand-placed"),
     );
     const listed = await f.store.list();
     expect(listed.integrations).toMatchObject([
@@ -756,7 +740,7 @@ describe("integration store", () => {
         "infra",
         "docker",
         "state",
-        "ops-agent",
+        "host",
         "custom-integrations",
         `.agent-stage-${"a".repeat(24)}`,
       ),
@@ -767,7 +751,7 @@ describe("integration store", () => {
         "infra",
         "docker",
         "state",
-        "ops-agent",
+        "host",
         "custom-integrations",
         `.agent-backup-gone-itx1_${"b".repeat(24)}`,
       ),
@@ -780,7 +764,7 @@ describe("integration store", () => {
     ]);
     expect(record(f, "weather-radar")).toMatchObject({ pending: null, source: { url: first.url } });
     expect(
-      readdirSync(join(f.root, "infra", "docker", "state", "ops-agent", "custom-integrations")),
+      readdirSync(join(f.root, "infra", "docker", "state", "host", "custom-integrations")),
     ).toEqual(["weather-radar"]);
     expect(update.transactionId).toMatch(/^itx1_/);
   });

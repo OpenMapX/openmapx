@@ -94,7 +94,7 @@ describe("the launcher's context", () => {
       launcherContext(
         {
           OPENMAPX_LAUNCHER_VERSION: "1",
-          OPENMAPX_LAUNCHER_IMAGE: "ghcr.io/openmapx/ops-agent:main",
+          OPENMAPX_LAUNCHER_IMAGE: "ghcr.io/openmapx/cli:main",
           OPENMAPX_ROOT_DIR: "/srv/openmapx",
         },
         host,
@@ -209,7 +209,7 @@ describe("the launcher's arguments", () => {
 
   it("refuses an image without a digest and a release that is not a digest", () => {
     expect(() =>
-      launcherRunArgs(ctx(), { image: "ghcr.io/openmapx/ops-agent:main", release: null, argv: [] }),
+      launcherRunArgs(ctx(), { image: "ghcr.io/openmapx/cli:main", release: null, argv: [] }),
     ).toThrow(/digest/);
     expect(() => launcherRunArgs(ctx(), { image: IMG, release: "v1.2.0", argv: [] })).toThrow(
       /release/,

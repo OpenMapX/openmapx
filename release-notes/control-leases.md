@@ -28,7 +28,7 @@ claims, unfinished operations and lock holders, records the outcome of an
 operation whose outcome is unknown (also settling Data Manager's configuration
 fence for a configuration maintenance), and drops a claim or lock whose holder
 is gone. Every clear and resolve is appended to
-`infra/docker/state/ops-agent/control-audit.jsonl`.
+`infra/docker/state/host/control-audit.jsonl`.
 `services recover-update` is removed.
 
 ## Who is affected

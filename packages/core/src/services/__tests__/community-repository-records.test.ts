@@ -49,7 +49,7 @@ function manifest(
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), "openmapx-community-records-"));
   roots.push(root);
-  const community = join(root, "infra", "docker", "state", "ops-agent", "community");
+  const community = join(root, "infra", "docker", "state", "host", "community");
   const checkout = join(community, REPOSITORY);
   mkdirSync(join(checkout, "svc"), { recursive: true });
   writeFileSync(join(checkout, "svc", "service.json"), manifest("community-one"));
@@ -172,7 +172,7 @@ describe("community repository records", () => {
   });
 
   it("still fails closed on a changed manifest, a missing protocol and an unusable id", () => {
-    const mismatch = `Community repository ${REPOSITORY} no longer matches the service manifests the host recorded when it installed it. Delete infra/docker/state/ops-agent/community/${REPOSITORY} and infra/docker/state/ops-agent/community/.repository-${REPOSITORY}.json, then install its extension again.`;
+    const mismatch = `Community repository ${REPOSITORY} no longer matches the service manifests the host recorded when it installed it. Delete infra/docker/state/host/community/${REPOSITORY} and infra/docker/state/host/community/.repository-${REPOSITORY}.json, then install its extension again.`;
     const changed = fixture();
     changed.write(changed.record());
     writeFileSync(
@@ -541,7 +541,7 @@ describe("community repository records", () => {
         extensionId: "demo-ext",
         services: [{ id: "demo", manifest: plainManifest }],
       });
-      const community = join(rootDir, "infra", "docker", "state", "ops-agent", "community");
+      const community = join(rootDir, "infra", "docker", "state", "host", "community");
       const recordPath = join(community, communityRecordFileName(repository));
       const record = JSON.parse(readFileSync(recordPath, "utf8")) as CommunityRepositoryRecord;
       const nextBytes = Buffer.from(JSON.stringify(privilegedManifest));
@@ -586,7 +586,7 @@ describe("community repository records", () => {
         extensionId: "demo-ext",
         services: [{ id: "demo", manifest: plainManifest }],
       });
-      const community = join(rootDir, "infra", "docker", "state", "ops-agent", "community");
+      const community = join(rootDir, "infra", "docker", "state", "host", "community");
       const recordPath = join(community, communityRecordFileName(repository));
       const record = JSON.parse(readFileSync(recordPath, "utf8")) as CommunityRepositoryRecord;
       const nextBytes = Buffer.from(JSON.stringify(privilegedManifest));

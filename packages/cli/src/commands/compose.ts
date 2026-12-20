@@ -44,10 +44,9 @@ import {
 import { selectedReleaseServiceFiles } from "../lib/release-service-files";
 import { applyServiceSelection } from "../lib/service-selection";
 import { ensureTransitousApiKeysFile } from "../lib/transitous-api-keys";
-import { retireLegacyAgent } from "../release-helper/plan";
 
 const {
-  prepareAgentStateDirectories,
+  prepareHostStateDirectories,
   withConfigurationGenerationWriter,
   embeddedBuiltInIntegrationManifests,
   loadIntegrationSchemas,
@@ -300,17 +299,17 @@ export async function renderComposeWithWriter(
       `Set the deployment's user in infra/docker/.env from the instance directory's owner: UID=${deploymentUser.uid} GID=${deploymentUser.gid}`,
     );
   }
-  prepareAgentStateDirectories(paths.infraDir);
+  prepareHostStateDirectories(paths.infraDir);
   // Prepare owner-only directories before mounting them read-only into the API.
-  coreServices.prepareAgentStores(paths.infraDir);
-  await coreServices.migrateBackupChecks(paths.infraDir);
+  coreServices.prepareHostStores(paths.infraDir);
   // Data Manager's catalog pin store, owner-only, before the generation mounts
   // it.
   ensurePlatformPrivateDirectory(join(paths.infraDir, "catalog-pins"));
-  const erasureDirectory = join(paths.infraDir, "data", "erasure");
+  ensurePlatformPrivateDirectory(join(paths.infraDir, "state", "api"));
+  const erasureDirectory = join(paths.infraDir, "state", "api", "erasure");
   ensurePlatformPrivateDirectory(erasureDirectory);
   // Safe mode and the boot marker survive a restart of the API here.
-  ensurePlatformPrivateDirectory(join(paths.infraDir, "data", "api-runtime"));
+  ensurePlatformPrivateDirectory(join(paths.infraDir, "state", "api", "runtime"));
   ensurePlatformPrivateDirectory(join(paths.infraDir, "backups"));
   const redisPasswordPath = join(paths.infraDir, "secrets", "redis-password");
   const redisAclPath = join(paths.infraDir, "secrets", "redis-acl.conf");
@@ -573,8 +572,6 @@ export function registerComposeCommands(program: Command): void {
         for (const warning of r.selectionWarnings) log.warn(warning);
         for (const warning of r.renderWarnings) log.warn(warning);
         await applyGeneratedHardlinksBeforeStart();
-        if (!release.manifest)
-          await retireLegacyAgent(repoPaths().infraDir, assertCliExecutionAvailable);
       } catch (err) {
         log.err(`Render failed: ${(err as Error).message}`);
         process.exit(1);

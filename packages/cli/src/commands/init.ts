@@ -20,6 +20,10 @@ import { invocationPath, reachableUnderLauncher } from "../lib/paths";
 /** The directories below `infra/docker` an instance keeps, with the modes of the private ones. */
 const LAYOUT: ReadonlyArray<readonly [name: string, mode: number | null]> = [
   ["state", 0o700],
+  ["state/host", 0o700],
+  ["state/api", 0o700],
+  ["state/api/erasure", 0o700],
+  ["state/api/runtime", 0o700],
   ["data", null],
   ["secrets", 0o700],
   ["backups", null],
@@ -146,7 +150,10 @@ export function initInstance(instance: string, options: InitOptions): { envFile:
     const directory = join(infraDir, name);
     // Recovery requires owner-only writes, even on hosts with umask 002.
     mkdirSync(directory, { recursive: true, mode: 0o755 });
-    if (mode !== null) chmodSync(directory, mode);
+    if (mode !== null) {
+      if (!lstatSync(directory).isDirectory()) throw new Error(`${directory} is not a directory`);
+      chmodSync(directory, mode);
+    }
   }
   if (example === null) return { envFile: null };
   // Created exclusively: a .env that appeared meanwhile is never replaced.

@@ -29,7 +29,7 @@ const roots: string[] = [];
 const directory = () => {
   const root = mkdtempSync(join(tmpdir(), "omx-image-pull-"));
   roots.push(root);
-  mkdirSync(join(root, "state", "ops-agent"), { recursive: true, mode: 0o700 });
+  mkdirSync(join(root, "state", "host"), { recursive: true, mode: 0o700 });
   return root;
 };
 afterEach(() => {
@@ -65,7 +65,7 @@ describe("image acquisition", () => {
       {
         args: ["image", "pull", "registry.example/demo@sha256:abc"],
         env: {
-          DOCKER_CONFIG: join(infraDir, "state/ops-agent/registry-anonymous"),
+          DOCKER_CONFIG: join(infraDir, "state/host/registry-anonymous"),
           DOCKER_HOST: "unix:///socket",
         },
       },
@@ -176,7 +176,7 @@ describe("image acquisition", () => {
     );
     expect(lstatSync(join(root, "state"), { throwIfNoEntry: false })).toBeUndefined();
     mkdirSync(join(root, "state"));
-    writeFileSync(join(root, "state", "ops-agent"), "");
+    writeFileSync(join(root, "state", "host"), "");
     expect(() => prepareAnonymousRegistry(root)).toThrow(/missing or belongs to another user/);
   });
 

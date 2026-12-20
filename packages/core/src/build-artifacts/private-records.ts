@@ -28,7 +28,7 @@ export const CONTROL_ROLES = ["ops-agent", "data-manager", "host-cli"] as const;
 const PRIVATE_RECORD_BYTES = 131072;
 /** Where a role keeps its private control records: its own state directory. */
 export function controlPrivateRoot(infraDir: string, role: ControlIssuer): string {
-  return join(infraDir, "state", role, "control");
+  return join(infraDir, "state", role === "ops-agent" ? "host" : role, "control");
 }
 /** Data-manager's private records, as its container mounts them. */
 export const DATA_MANAGER_CONTAINER_PRIVATE_ROOT = "/var/lib/openmapx/control";
@@ -44,7 +44,7 @@ export function provisionControlDirectories(infraDir: string): void {
     try {
       state.directory("leases", true, true).close();
       for (const role of CONTROL_ROLES) {
-        const roleRoot = state.directory(role, true);
+        const roleRoot = state.directory(role === "ops-agent" ? "host" : role, true);
         try {
           roleRoot.directory("control", true, true).close();
         } finally {

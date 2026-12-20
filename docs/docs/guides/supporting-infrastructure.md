@@ -35,7 +35,7 @@ The service ID is `redis`. Valkey stores cached results, rate limits, coordinati
 
 ```bash
 docker compose --env-file infra/docker/.env \
-  -f infra/docker/state/ops-agent/configuration/current/docker-compose.generated.yml \
+  -f infra/docker/state/host/configuration/current/docker-compose.generated.yml \
   exec -T redis sh -c 'REDISCLI_AUTH="$(cat /run/secrets/redis-password)" exec redis-cli ping'
 ```
 
@@ -73,7 +73,7 @@ Check the effective `DOMAIN` and `ACME_EMAIL`, including values managed in **Sys
 
 The public origin sends `/api/` and `/health` to the API while denying `/api/internal/`. It routes `/.well-known/` separately and serves `/tiles/` or `/martin/` when selected. The web app handles other paths. [Managed Dawarich](./dawarich.md) uses its own hostname. Community services receive no automatic public route.
 
-Use [service file overrides](../install/managing-services.md#service-file-overrides) for changes. Rendering replaces generated routes and dynamic files under `infra/docker/state/ops-agent/traefik/dynamic/`. Traefik watches that directory. It reads the static `traefik.yml` on startup.
+Use [service file overrides](../install/managing-services.md#service-file-overrides) for changes. Rendering replaces generated routes and dynamic files under `infra/docker/state/host/traefik/dynamic/`. Traefik watches that directory. It reads the static `traefik.yml` on startup.
 
 The default deployment is public. For staging with basic authentication, prepare both overrides under `infra/docker/overrides/services/traefik/config/` before exposing the site.
 

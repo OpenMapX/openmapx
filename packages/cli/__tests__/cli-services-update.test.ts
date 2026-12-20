@@ -256,7 +256,7 @@ describe("services update pull failures", () => {
     vi.mocked(dockerComposeStream).mockImplementation(async () => {
       const current = services.currentConfigurationGeneration(join(root, "infra/docker"));
       expect(current).not.toBe(seed);
-      const directory = join(root, "infra/docker/state/ops-agent/lifecycle");
+      const directory = join(root, "infra/docker/state/host/lifecycle");
       const [envelopeName] = readdirSync(directory);
       assert.isDefined(envelopeName);
       const raw = JSON.parse(readFileSync(join(directory, envelopeName), "utf8"));

@@ -12,10 +12,10 @@ import { extensionClaims, hostExtensionValues as values } from "../api/contracts
 import { componentIdSchema } from "../component-id";
 import { executionRefSchema } from "../ops/execution-ref";
 import { atomicWrite, fsyncTrustedDirectory } from "../release-files";
-import { agentStatePaths } from "./agent-state";
 import { capabilitySecretKey, PLATFORM_CAPABILITY_CONSUMERS } from "./capability-endpoints";
 import { readOwnedStateFile } from "./deployment";
 import { roleGrantSchema } from "./extension-database-provisioning";
+import { hostStatePaths } from "./host-state";
 import { assertOwnDirectory } from "./integration-records";
 
 const transactionId = z.string().regex(/^txn1_[a-f0-9]{24}$/);
@@ -178,7 +178,7 @@ export type ExtensionDecision = ExtensionRecord["next"];
 const maxBytes = 4 * 1024 * 1024;
 const invalid = () => new Error("Invalid extension record");
 function recordPath(infraDir: string, id: string) {
-  return join(agentStatePaths(infraDir).extensions, `${componentIdSchema.parse(id)}.json`);
+  return join(hostStatePaths(infraDir).extensions, `${componentIdSchema.parse(id)}.json`);
 }
 function ensureDirectory(directory: string) {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -191,13 +191,13 @@ export function writeExtensionRecord(infraDir: string, record: ExtensionRecord) 
   const value = recordSchema.parse(record);
   const bytes = JSON.stringify(value);
   if (Buffer.byteLength(bytes) > maxBytes) throw invalid();
-  ensureDirectory(agentStatePaths(infraDir).extensions);
+  ensureDirectory(hostStatePaths(infraDir).extensions);
   atomicWrite(recordPath(infraDir, value.id), bytes, 0o600);
 }
 
 export function readExtensionRecord(infraDir: string, id: string): ExtensionRecord | null {
   const path = recordPath(infraDir, id);
-  const dir = agentStatePaths(infraDir).extensions;
+  const dir = hostStatePaths(infraDir).extensions;
   if (!existsSync(dir)) return null;
   assertOwnDirectory(dir, process.geteuid?.() ?? 0);
   const bytes = readOwnedStateFile(path, maxBytes, () => true);
@@ -210,7 +210,7 @@ export function readExtensionRecord(infraDir: string, id: string): ExtensionReco
 }
 
 export function extensionRecords(infraDir: string) {
-  const dir = agentStatePaths(infraDir).extensions;
+  const dir = hostStatePaths(infraDir).extensions;
   if (!existsSync(dir)) return [];
   assertOwnDirectory(dir, process.geteuid?.() ?? 0);
   const files = readdirSync(dir)

@@ -29,12 +29,12 @@ import {
 import { atomicWrite, fsyncDirectory } from "../release-files";
 
 /**
- * Release update records: `infra/docker/state/ops-agent/release-updates/<updateId>/`
+ * Release update records: `infra/docker/state/host/release-updates/<updateId>/`
  * holds `update.json`, one `attempt-<n>.json` per helper attempt, and the
  * helper's `progress.json`; plan-mode attempts live under `plans/`. Only the
- * agent's user may own the directories and files; anything else is refused.
+ * instance owner may own the directories and files; anything else is refused.
  */
-const RELEASE_UPDATES_DIRECTORY = "state/ops-agent/release-updates";
+const RELEASE_UPDATES_DIRECTORY = "state/host/release-updates";
 const RECORD_BYTES = 64 * 1024;
 const RETAINED_UPDATES = 16;
 const UPDATE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -131,7 +131,7 @@ export function writeReleaseRecordAtomically(path: string, value: unknown): void
 }
 
 /**
- * Reads a release update record by its file name, as the agent's user wrote
+ * Reads a release update record by its file name, as the instance owner wrote
  * it (owner-only directory and file, one link, bounded), and parses it with
  * that record's schema. Throws on anything else.
  */

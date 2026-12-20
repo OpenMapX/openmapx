@@ -11,8 +11,8 @@ store's `current.json`, `latest.json` and `selections.json` and the release-stor
 lock are gone. `compose release` renders a new generation pinning the resolved
 release. Only the checkout command `pnpm openmapx compose release --clear` renders the
 applied configuration again without pins. Other renders keep the
-applied pins; a start without pins pins the configured release. The agent keeps a cache of the manifests it checked, named by
-digest, under `state/ops-agent/releases/`.
+applied pins; a start without pins pins the configured release. The host keeps a cache of the manifests it checked, named by
+digest, under `state/host/releases/`.
 
 `openmapx control rollback` returns to the configuration that was applied with
 the previous release, with that release's pins, and recreates the services in the

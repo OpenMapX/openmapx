@@ -93,7 +93,7 @@ export function instanceFrom(fixture: string): string {
   const generation = join(infraDir, coreServices.CONFIGURATION_GENERATIONS, revisionId);
   for (const directory of [
     join(infraDir, "state"),
-    join(infraDir, "state", "ops-agent"),
+    join(infraDir, "state", "host"),
     configuration,
     join(infraDir, coreServices.CONFIGURATION_GENERATIONS),
     generation,
@@ -118,11 +118,6 @@ export function releaseWith(
   release = "v1.0.1",
 ): coreServices.ReleaseManifest {
   const raw = JSON.parse(readFileSync(RELEASE_MANIFEST_FIXTURE, "utf8"));
-  // Derive a current release from the frozen version-1 fixture.
-  raw.images.cli = raw.images["ops-agent"].replace("/ops-agent@", "/cli@");
-  delete raw.images["ops-agent"];
-  raw.buildMetadata.images.cli = raw.buildMetadata.images["ops-agent"];
-  delete raw.buildMetadata.images["ops-agent"];
   return coreServices.parseReleaseManifest(
     JSON.stringify({
       ...raw,

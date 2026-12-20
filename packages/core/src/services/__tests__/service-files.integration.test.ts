@@ -144,7 +144,7 @@ describe.runIf(runTests)("containers reading the release's files from the store"
   it("lets nginx's workers and PostGIS's user, neither root nor the deployment's, read them under the agent's 0700 state", async () => {
     stack();
     await render(["well-known", "postgis"]);
-    expect(lstatSync(join(infraDir, "state", "ops-agent")).mode & 0o777).toBe(0o700);
+    expect(lstatSync(join(infraDir, "state", "host")).mode & 0o777).toBe(0o700);
 
     const nginx = docker(
       "run",

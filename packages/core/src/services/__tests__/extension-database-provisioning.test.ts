@@ -2,7 +2,6 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { agentStatePaths } from "../agent-state";
 import {
   type ExtensionRoleHelper,
   provisionExtensionDatabaseRoles,
@@ -11,6 +10,7 @@ import {
   restoreRoleGrants,
   scramSha256Verifier,
 } from "../extension-database-provisioning";
+import { hostStatePaths } from "../host-state";
 import { writeRecordedRepository } from "./__fixtures__/recorded-repository";
 
 const SCRAM_VERIFIER =
@@ -69,7 +69,7 @@ describe("provisionExtensionDatabaseRoles", () => {
       ["provision", "demo_writer", "demo-ext", "demo", "demo,extensions"],
     ]);
     const state = JSON.parse(
-      readFileSync(join(agentStatePaths(infraDir).extensionDatabase, "demo_writer.json"), "utf8"),
+      readFileSync(join(hostStatePaths(infraDir).extensionDatabase, "demo_writer.json"), "utf8"),
     );
     expect(state).toEqual(
       expect.objectContaining({ role: "demo_writer", extensionId: "demo-ext" }),

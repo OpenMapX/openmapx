@@ -816,7 +816,7 @@ it("refuses a manifest of format 2 with the newer release hint", () => {
 it("puts one recovery kit, last, in an instance backup and records its digest and journal", async () => {
   dumpAndTwoTarServices();
   await appendErasureRequest(
-    join(infraDir(), "data/erasure/journal.jsonl"),
+    join(infraDir(), "state/api/erasure/journal.jsonl"),
     Buffer.from(RECOVERY_KIT_TEST_KEYS.erasureJournalKey, "base64url"),
     "erased-user",
   );
@@ -883,7 +883,7 @@ it("refuses an instance backup with an unreadable optional kit file before stopp
 
 it("removes the directory when the kit's journal cannot be read, after starting every service", async () => {
   dumpAndTwoTarServices();
-  writeFileSync(join(infraDir(), "data/erasure/journal.jsonl"), "not a journal\n", {
+  writeFileSync(join(infraDir(), "state/api/erasure/journal.jsonl"), "not a journal\n", {
     mode: 0o600,
   });
   await expect(createBackup({ rootDir: root, name: "kit-fails" })).rejects.toThrow(
@@ -897,7 +897,7 @@ it("removes the directory when the kit's journal cannot be read, after starting 
 
 /** An integration the operations agent installed and recorded. */
 function writeAgentIntegration(integrationId: string, extensionId: string) {
-  const paths = coreServices.agentStatePaths(infraDir());
+  const paths = coreServices.hostStatePaths(infraDir());
   mkdirSync(paths.directory, { recursive: true, mode: 0o700 });
   const store = join(paths.customIntegrations, integrationId);
   mkdirSync(store, { recursive: true, mode: 0o700 });
@@ -964,7 +964,7 @@ it("puts the extension state, listing installed_extension, after the archives an
   });
   expect(
     readFileSync(
-      join(coreServices.agentStatePaths(fresh).customIntegrations, "overlay", "manifest.json"),
+      join(coreServices.hostStatePaths(fresh).customIntegrations, "overlay", "manifest.json"),
       "utf8",
     ),
   ).toBe('{"id":"overlay"}\n');
@@ -1006,7 +1006,7 @@ it("refuses an instance backup whose extension state holds a link before stoppin
   writeAgentIntegration("overlay", "overlay-ext");
   filesystem.symlinkSync(
     "/etc/passwd",
-    join(coreServices.agentStatePaths(infraDir()).customIntegrations, "overlay", "link"),
+    join(coreServices.hostStatePaths(infraDir()).customIntegrations, "overlay", "link"),
   );
   await expect(createBackup({ rootDir: root, name: "linked" })).rejects.toThrow(
     "The extension state holds custom-integrations/overlay/link, which is not a regular file or directory",
@@ -1237,24 +1237,17 @@ describe("the pre-update backup of a host update", () => {
     reads = [];
   });
 
-  it("keeps a legacy failed check when the pre-update backup writes first", async () => {
+  it("keeps an earlier failed check when writing the pre-update backup", async () => {
     preparedFences(() => [ownFence()]);
-    const old = join(infraDir(), "state/ops-agent/backup-checks.json");
-    mkdirSync(join(infraDir(), "state/ops-agent"), { recursive: true });
     mkdirSync(join(backupsRoot(), "prior"), { recursive: true });
     const failed = { ok: false, at: "2026-03-16T04:23:00.000Z" };
-    writeFileSync(
-      old,
-      JSON.stringify({
-        version: 1,
-        backups: { prior: { components: ["a".repeat(64)], integrity: failed, restoreTest: null } },
-      }),
-    );
+    await coreServices.updateBackupChecks(infraDir(), (record) => {
+      record.backups.prior = { components: ["a".repeat(64)], integrity: failed, restoreTest: null };
+    });
     const { manifest } = await underHostLease();
     const record = coreServices.readBackupChecks(infraDir());
     expect(coreServices.checksFor(record, manifest)?.integrity?.ok).toBe(true);
     expect(record.backups.prior?.integrity).toEqual(failed);
-    expect(existsSync(old)).toBe(false);
   });
 
   it("is taken under the update's own prepared fence, read with the fence's identity", async () => {
@@ -1679,8 +1672,8 @@ it.each([true, false])(
       installedExtensions: [{ id: "sample-ext", version: "1.0.0" }],
     });
     const infra = infraDir();
-    coreServices.prepareAgentStores(infra);
-    const { community } = coreServices.agentStatePaths(infra);
+    coreServices.prepareHostStores(infra);
+    const { community } = coreServices.hostStatePaths(infra);
     const url = "https://example.test/one.git";
     const repository = createHash("sha256").update(url).digest("hex").slice(0, 16);
     const svc = "sample-service";

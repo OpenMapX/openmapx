@@ -124,7 +124,7 @@ describe("buildPeliasData", () => {
     expect(readdirSync(join(tmp, "infra", "docker")).sort()).toEqual(["data", "state"]);
     expect(
       existsSync(
-        join(tmp, "infra/docker/state/ops-agent/configuration/.owned-service-generations.json"),
+        join(tmp, "infra/docker/state/host/configuration/.owned-service-generations.json"),
       ),
     ).toBe(true);
     // The copy the applied generation mounts, not the checkout's.

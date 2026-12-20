@@ -928,7 +928,7 @@ export class CrashHost {
         "--env-file",
         join(this.infraDir, ".env"),
         "-f",
-        join(this.infraDir, "state/ops-agent/configuration/current/docker-compose.generated.yml"),
+        join(this.infraDir, "state/host/configuration/current/docker-compose.generated.yml"),
         "config",
         "--format",
         "json",
@@ -2034,9 +2034,9 @@ export class CrashHost {
       });
   }
 
-  /** The host operator's audit entries (`state/ops-agent/control-audit.jsonl`), oldest first. */
+  /** The host operator's audit entries (`state/host/control-audit.jsonl`), oldest first. */
   controlAudit(): Array<Record<string, unknown> & { action: string }> {
-    const file = join(this.infraDir, "state", "ops-agent", "control-audit.jsonl");
+    const file = join(this.infraDir, "state", "host", "control-audit.jsonl");
     if (!existsSync(file)) return [];
     return readFileSync(file, "utf8")
       .split("\n")

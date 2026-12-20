@@ -31,6 +31,28 @@ function checkout(manifests: Record<string, Mount[]>): string {
 const violationsFor = (root: string) =>
   findAuthorityViolations(root).map((violation) => violation.detail);
 
+it.each(["erasure", "runtime"])("limits writable API %s state to its dedicated mount", (name) => {
+  const source = `@infra:state/api/${name}`;
+  const target = `/var/lib/openmapx/${name}`;
+  const mount = { source, target, readOnly: false };
+  expect(violationsFor(checkout({ api: [mount] }))).toEqual([]);
+  expect(
+    violationsFor(
+      checkout({
+        api: [
+          { ...mount, target: "/wrong" },
+          { ...mount, source: "@infra:state/api" },
+        ],
+        "data-manager": [mount],
+      }),
+    ),
+  ).toEqual([
+    `service "api" mounts protected host state (${source})`,
+    'service "api" mounts protected host state (@infra:state/api)',
+    `service "data-manager" mounts protected host state (${source})`,
+  ]);
+});
+
 const UPDATE_STATUS = "@infra:state/web";
 const webWithMount = ({ readOnly }: { readOnly: boolean }) =>
   checkout({
