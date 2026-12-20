@@ -243,7 +243,7 @@ export class MobileAuthHandoffService {
     return { ok: true, oneTimeToken };
   }
 
-  /** Drops rows that can no longer be redeemed. Opportunistic, never required. */
+  /** Drops expired attempts unless a privacy hold preserves them. */
   async scrubExpired(nowMs: number): Promise<void> {
     await withPreservationRetentionLock(this.db, (tx) =>
       tx.delete(mobileAuthHandoff).where(

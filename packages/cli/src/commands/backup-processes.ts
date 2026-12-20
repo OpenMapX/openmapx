@@ -110,6 +110,7 @@ const SIGN_IN_EXCLUSIONS = [
   "public.session",
   "public.session_auth_assurance",
   "public.verification",
+  "public.mobile_auth_handoff",
   "public.oauth_access_token",
   "public.oauth_refresh_token",
   "public.jwks",

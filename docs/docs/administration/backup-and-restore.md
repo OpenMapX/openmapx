@@ -339,7 +339,7 @@ Correct the reported problem, keep `infra/docker/state/restore-instance.json` in
 
 ## Personal data in backups
 
-The database dump excludes sessions, sign-in proofs, verification tokens, issued OAuth tokens and signing keys. It retains linked-provider tokens encrypted under `BETTER_AUTH_SECRET`. Keep `infra/docker/secrets/secrets-key` unchanged to read vault credentials. It must be a single-link file owned by the deployment user, mode `0444`, with 43 bytes and no newline.
+The database dump excludes sessions, sign-in proofs, mobile sign-in handoffs, verification tokens, issued OAuth tokens and signing keys. It retains linked-provider tokens encrypted under `BETTER_AUTH_SECRET`. Keep `infra/docker/secrets/secrets-key` unchanged to read vault credentials. It must be a single-link file owned by the deployment user, mode `0444`, with 43 bytes and no newline.
 
 Deletion does not rewrite existing copies. Preserve the latest `infra/docker/data/erasure/journal.jsonl` and `infra/docker/secrets/erasure-journal-key` as accounts are erased. Never rotate or discard that key while affected backups exist. Journal compaction can make older snapshots unsafe even if you increase retention later. See [erasure checks](./data-subject-requests.md#user-erasure).
 

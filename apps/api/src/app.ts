@@ -133,6 +133,7 @@ import {
   stopAdminJobReconciliation,
 } from "./services/job-reconciliation";
 import { jobRunner } from "./services/job-runner";
+import { MobileAuthHandoffService } from "./services/mobileAuthHandoff";
 import { registerOperationsSweep } from "./services/operations-sweep";
 import {
   COVERAGE_REFRESH_MS,
@@ -388,10 +389,13 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     authUiOrigin: trustedWebOrigins[0],
   });
 
-  // Case retention and the export source spool janitor run on their own loop,
-  // independent of the broad activity cleanup below.
+  const handoffs = new MobileAuthHandoffService();
   const runPrivacyRetention = () => {
-    void Promise.all([runPrivacyDatabaseCleanup({ database: db }), janitorEncryptedSourceSpools()])
+    void Promise.all([
+      runPrivacyDatabaseCleanup({ database: db }),
+      janitorEncryptedSourceSpools(),
+      handoffs.scrubExpired(Date.now()),
+    ])
       .then(() => {
         privacyCleanupProbe = { healthy: true, checkedAt: new Date().toISOString() };
       })
@@ -644,8 +648,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
 
     runRetention();
     intervals.push(setInterval(runRetention, ONE_DAY_MS));
-    // Expired keys and crash-orphaned encrypted source spools need a shorter
-    // cleanup cadence than ordinary account activity.
+    // The handoff retention window is two hours, even when nobody signs in.
     intervals.push(setInterval(runPrivacyRetention, 60 * 60_000).unref());
     stopAccountMailWorker = startAccountMailWorker();
   }

@@ -193,6 +193,11 @@ describe.skipIf(skipDatabase)("MobileAuthHandoffService with PostgreSQL", () => 
         status: "held",
       });
 
+      await service.scrubExpired(NOW + HANDOFF_TTL_MS + 1);
+      expect(
+        await db.select().from(mobileAuthHandoff).where(eq(mobileAuthHandoff.userId, USER)),
+      ).toHaveLength(MAX_OUTSTANDING_PER_USER);
+
       const later = await service.issue({
         userId: USER,
         purpose: "sign-in",
@@ -336,8 +341,21 @@ describe.skipIf(skipDatabase)("MobileAuthHandoffService with PostgreSQL", () => 
   });
 
   describe("MobileAuthHandoffService.scrubExpired", () => {
-    it("drops rows that can no longer be redeemed", async () => {
+    it("drops abandoned and consumed attempts after expiry without another issuance", async () => {
       await issued();
+      const { callbackCode } = await issued();
+      await service.exchange({
+        callbackCode,
+        codeVerifier: VERIFIER,
+        state: "different-state-value",
+        nowMs: NOW,
+      });
+      const before = await db
+        .select()
+        .from(mobileAuthHandoff)
+        .where(eq(mobileAuthHandoff.userId, USER));
+      expect(before).toHaveLength(2);
+      expect(before.filter((row) => row.consumedAt !== null)).toHaveLength(1);
 
       await service.scrubExpired(NOW + HANDOFF_TTL_MS + 1);
 
