@@ -596,6 +596,10 @@ function ProductShell({
             ref={webViewRef}
             source={webSource}
             style={styles.webView}
+            // Our Android WebView patch skips only the top inset handled by ServerPicker.
+            automaticallyAdjustContentInsets={
+              Platform.OS === "android" && !config.feasibilityMode ? false : undefined
+            }
             // A wrapper whitelist miss launches Linking before our policy runs.
             // Route every request to handleNavigationRequest, including custom schemes.
             originWhitelist={["*"]}

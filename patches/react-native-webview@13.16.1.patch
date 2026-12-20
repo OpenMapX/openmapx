@@ -53,3 +53,25 @@ index 0287e1c56b07b6c23b4049f3992d88b86fdc5c79..14a3371c28d3750bec989c444d8bfdc9
        reactWebView.callInjectedJavaScriptBeforeContentLoaded();
      }
  
+diff --git a/android/src/newarch/com/reactnativecommunity/webview/RNCWebViewManager.java b/android/src/newarch/com/reactnativecommunity/webview/RNCWebViewManager.java
+--- a/android/src/newarch/com/reactnativecommunity/webview/RNCWebViewManager.java
++++ b/android/src/newarch/com/reactnativecommunity/webview/RNCWebViewManager.java
+@@ -360,5 +360,16 @@ public class RNCWebViewManager extends ViewGroupManager<RNCWebViewWrapper>
+     @Override
+-    public void setAutomaticallyAdjustContentInsets(RNCWebViewWrapper view, boolean value) {}
++    @ReactProp(name = "automaticallyAdjustContentInsets", defaultBoolean = true)
++    public void setAutomaticallyAdjustContentInsets(RNCWebViewWrapper view, boolean value) {
++        // OpenMapX: the server picker already clears the top system bars and cutout.
++        // Adjust the wrapper's dispatch so WebView still receives IME and edge updates.
++        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(view, value ? null : (v, insets) -> {
++            int types = androidx.core.view.WindowInsetsCompat.Type.systemBars()
++                    | androidx.core.view.WindowInsetsCompat.Type.displayCutout();
++            int top = insets.getInsets(types).top;
++            return top == 0 ? insets : insets.inset(0, top, 0, 0);
++        });
++        view.requestApplyInsets();
++    }
+-
++
+     @Override
+     public void setAutoManageStatusBarEnabled(RNCWebViewWrapper view, boolean value) {}

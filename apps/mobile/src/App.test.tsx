@@ -167,6 +167,29 @@ describe("App WebView policy", () => {
     expect(mockWebViewProps.source).toEqual({ uri: "https://openmapx.com/" });
   });
 
+  it("lets the Android server bar handle the top inset for hosted and bundled pages", async () => {
+    jest.replaceProperty(Platform, "OS", "android");
+    await renderApp();
+    expect(mockWebViewProps.automaticallyAdjustContentInsets).toBe(false);
+    await act(async () => (mockWebViewProps.onError as () => void)());
+    expect(mockWebViewProps.source).toMatchObject({ baseUrl: "about:blank" });
+    expect(mockWebViewProps.automaticallyAdjustContentInsets).toBe(false);
+  });
+
+  it.each([
+    ["android", true],
+    ["ios", false],
+    ["ios", true],
+  ] as const)(
+    "keeps default insets on %s with feasibilityMode=%s",
+    async (platform, feasibilityMode) => {
+      jest.replaceProperty(Platform, "OS", platform);
+      mockManifest = { ...RELEASE_MANIFEST, release: false, feasibilityMode };
+      await renderApp();
+      expect(mockWebViewProps.automaticallyAdjustContentInsets).toBeUndefined();
+    },
+  );
+
   it("forwards app visibility and reapplies it when a document finishes loading", async () => {
     let change: ((status: "active" | "background" | "inactive") => void) | undefined;
     jest.spyOn(AppState, "addEventListener").mockImplementation((type, handler) => {
