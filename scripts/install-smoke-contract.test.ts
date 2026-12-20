@@ -179,6 +179,28 @@ function sourced(body: string, env: Record<string, string> = {}) {
 }
 
 describe("shared smoke helpers", () => {
+  it("reports listeners and publishers only on service start failure", () => {
+    const doubles = `
+      logged() { return "$start_result"; }
+      assert_data_manager_status() { :; }
+      sudo() { return 1; }
+      ss() { echo "listener $*"; }
+      docker() { echo "other  0.0.0.0:443->8443/tcp"; echo "unrelated  0.0.0.0:8080->80/tcp"; }
+    `;
+    const failed = sourced(doubles + "start_result=1; start_infrastructure");
+    expect(failed.status).toBe(1);
+    expect(failed.stderr).toContain("listener -ltnp ( sport = :80 or sport = :443 )");
+    expect(failed.stderr).toContain("other  0.0.0.0:443->8443/tcp");
+    expect(failed.stderr).not.toContain("unrelated");
+    expect(failed.stderr).toContain("services start failed");
+    const ok = sourced(doubles + "start_result=0; start_infrastructure");
+    expect(ok.status).toBe(0);
+    expect(ok.stderr).toBe("");
+    const missing = sourced("PATH=/missing; service_start_failed broken");
+    expect(missing.status).toBe(1);
+    expect(missing.stderr).toContain("Install smoke check failed: broken");
+  });
+
   it("keeps one definition of the administrator session", () => {
     const update = readFileSync(resolve(root, "scripts/ci/update-smoke.sh"), "utf8");
     expect(script).toContain("create_admin_session() {");

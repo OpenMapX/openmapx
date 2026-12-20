@@ -413,8 +413,8 @@ start_pinned_release() {
   install_operator_launcher
   logged "render$suffix" launcher_cli compose render || fail "compose render failed"
   logged "start$suffix" launcher_cli services start postgis redis traefik api data-manager ||
-    fail "services start failed"
-  logged "up$suffix" launcher_cli compose up || fail "compose up failed"
+    service_start_failed "services start failed"
+  logged "up$suffix" launcher_cli compose up || service_start_failed "compose up failed"
   assert_stack_healthy
 }
 
