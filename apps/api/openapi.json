@@ -12890,10 +12890,6 @@
       "description": "Routes under /api/traffic."
     },
     {
-      "name": "transit",
-      "description": "Routes under /api/transit."
-    },
-    {
       "name": "winter-sports",
       "description": "Routes under /api/winter-sports."
     }
@@ -179525,20 +179521,6 @@
           "traffic"
         ],
         "x-openmapx-auth": "public"
-      }
-    },
-    "/api/transit/registry": {
-      "get": {
-        "operationId": "getApiTransitRegistry",
-        "responses": {
-          "200": {
-            "description": "Default Response"
-          }
-        },
-        "tags": [
-          "transit"
-        ],
-        "x-openmapx-auth": "session"
       }
     },
     "/api/vehicles": {

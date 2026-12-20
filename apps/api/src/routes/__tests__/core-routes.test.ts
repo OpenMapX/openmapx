@@ -32,7 +32,6 @@ describe("registerCoreRoutes", () => {
   it.each([
     "/health",
     "/api/id-schemes",
-    "/api/transit/registry",
     "/api/me",
     "/api/capabilities",
     "/api/isochrone",

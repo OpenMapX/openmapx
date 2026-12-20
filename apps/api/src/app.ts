@@ -335,8 +335,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       path.startsWith("/api/admin") ||
       path.startsWith("/admin") ||
       path === "/api/integrations" ||
-      path === "/api/integrations/health" ||
-      path === "/api/transit/registry"
+      path === "/api/integrations/health"
     ) {
       return done(null, payload);
     }

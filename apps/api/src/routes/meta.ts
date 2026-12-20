@@ -1,4 +1,3 @@
-import { registry } from "@integrations/transit-dynamic-registry/registry";
 import {
   MOBILE_PROTOCOL_HEADER,
   MOBILE_PROTOCOL_MAX,
@@ -6,11 +5,10 @@ import {
 } from "@openmapx/core/api-contracts";
 import { listIdSchemeViews } from "@openmapx/place-ids";
 import type { FastifyPluginAsync } from "fastify";
-import { requireAuth } from "../utils/require-auth.js";
 
 /**
  * Small process-level endpoints that belong to no feature area: the health
- * probe Docker and Traefik poll, and two registry dumps used for debugging.
+ * probe Docker and Traefik poll, and the public ID scheme list.
  *
  * They live in a plugin rather than inline on the server instance so that every
  * route the API serves is reachable through `registerCoreRoutes` — the OpenAPI
@@ -67,10 +65,4 @@ export const metaRoute: FastifyPluginAsync = async (fastify) => {
       linkable: typeof buildUrl === "function",
     })),
   );
-
-  // Lists the loaded dynamic transit providers.
-  fastify.get("/api/transit/registry", { config: { auth: "session" } }, async (req) => {
-    await requireAuth(req);
-    return { entries: registry.listEntries(), count: registry.entryCount };
-  });
 };
