@@ -130,7 +130,7 @@ Use `openmapx control clear --op OPERATION_KEY` or `openmapx control clear --loc
 
 After a **completed** update, `openmapx control rollback` prints a plan for the newest retained configuration of an earlier release. Read the plan before running `openmapx control rollback --yes`. This reverts service selection, settings, secrets and routes to the previous configuration. It keeps today's `.env` and file overrides. Check for newly unselected services still running and reapply any intended settings.
 
-Rollback requires a retained release, compatible database and available images. Keep PostGIS running for the schema check. A migration newer than the target release or an incompatible cluster blocks rollback. Prefer fixing forward. If you must return across a schema change, [restore a compatible backup](../administration/backup-and-restore.md#restoring) in a maintenance window, keeping database clients stopped (`--leave-stopped`), then follow the rollback plan.
+Rollback requires a retained release, compatible database and available images. Keep PostGIS running for the schema check. A migration newer than the target release or an incompatible cluster blocks rollback. Prefer fixing forward. If you must return across a schema change, [restore a compatible backup](../administration/backup-and-restore.md#restoring) in a maintenance window, keeping database clients stopped (`--leave-stopped`). Confirm replacement at the terminal or pass `--yes` to `openmapx backup restore <name>` in an unattended recovery. Then follow the rollback plan.
 
 After returning to a release that runs `openmapx-ops-agent`, reinstall its saved launcher before running `openmapx compose up` or other commands for that release.
 

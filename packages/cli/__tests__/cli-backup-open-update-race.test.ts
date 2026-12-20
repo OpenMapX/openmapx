@@ -205,7 +205,10 @@ describe("backup commands that waited for the store lock while an update was pre
 
   it("keeps the backup an update published while delete waited", async () => {
     const dir = backupDir(BACKUP);
-    const result = await runPastGuardWhileLocked(["backup", "delete", BACKUP], publishOpenUpdate);
+    const result = await runPastGuardWhileLocked(
+      ["backup", "delete", BACKUP, "--yes"],
+      publishOpenUpdate,
+    );
     expect(result.error).toBe("exit:1");
     expect(existsSync(dir)).toBe(true);
     expect(printed.join("\n")).toMatch(`update ${U} to v1.0.2 is open`);
@@ -213,7 +216,7 @@ describe("backup commands that waited for the store lock while an update was pre
 
   it("refuses delete when the update records became unreadable while it waited", async () => {
     const dir = backupDir(BACKUP);
-    const result = await runPastGuardWhileLocked(["backup", "delete", BACKUP], () => {
+    const result = await runPastGuardWhileLocked(["backup", "delete", BACKUP, "--yes"], () => {
       publishOpenUpdate();
       writeFileSync(join(services.releaseUpdateDirectory(infraDir, U), "update.json"), "{", {
         mode: 0o600,
@@ -228,7 +231,7 @@ describe("backup commands that waited for the store lock while an update was pre
     const expired = backupDir("expired", new Date("2020-01-01T00:00:00.000Z"));
     const kept = backupDir(BACKUP);
     const result = await runPastGuardWhileLocked(
-      ["backup", "prune", "--retention-days", "30"],
+      ["backup", "prune", "--retention-days", "30", "--yes"],
       publishOpenUpdate,
     );
     expect(result.error).toBe("exit:1");
@@ -240,7 +243,7 @@ describe("backup commands that waited for the store lock while an update was pre
   it("restores nothing once an update published while restore waited under its lease", async () => {
     backupDir(BACKUP);
     const result = await runPastGuardWhileLocked(
-      ["backup", "restore", BACKUP, "--stop-running"],
+      ["backup", "restore", BACKUP, "--stop-running", "--yes"],
       publishOpenUpdate,
     );
     expect(result.error).toBe("exit:1");
@@ -256,7 +259,7 @@ describe("backup commands that waited for the store lock while an update was pre
 
   it("refuses restore when the update records became unreadable while it waited", async () => {
     backupDir(BACKUP);
-    const result = await runPastGuardWhileLocked(["backup", "restore", BACKUP], () => {
+    const result = await runPastGuardWhileLocked(["backup", "restore", BACKUP, "--yes"], () => {
       publishOpenUpdate();
       writeFileSync(join(services.releaseUpdateDirectory(infraDir, U), "update.json"), "{", {
         mode: 0o600,
@@ -270,7 +273,7 @@ describe("backup commands that waited for the store lock while an update was pre
   it("still restores, under its lease and the store lock, after waiting when no update was published", async () => {
     backupDir("b1");
     const result = await runPastGuardWhileLocked(
-      ["backup", "restore", "b1", "--stop-running"],
+      ["backup", "restore", "b1", "--stop-running", "--yes"],
       () => {},
     );
     expect(result.error).toBeNull();
@@ -283,12 +286,18 @@ describe("backup commands that waited for the store lock while an update was pre
 
   it("still deletes and prunes after waiting when no update was published", async () => {
     const dir = backupDir("b1");
-    expect((await runPastGuardWhileLocked(["backup", "delete", "b1"], () => {})).error).toBeNull();
+    expect(
+      (await runPastGuardWhileLocked(["backup", "delete", "b1", "--yes"], () => {})).error,
+    ).toBeNull();
     expect(existsSync(dir)).toBe(false);
     const expired = backupDir("expired", new Date("2020-01-01T00:00:00.000Z"));
     expect(
-      (await runPastGuardWhileLocked(["backup", "prune", "--retention-days", "30"], () => {}))
-        .error,
+      (
+        await runPastGuardWhileLocked(
+          ["backup", "prune", "--retention-days", "30", "--yes"],
+          () => {},
+        )
+      ).error,
     ).toBeNull();
     expect(existsSync(expired)).toBe(false);
   });

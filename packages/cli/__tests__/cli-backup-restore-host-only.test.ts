@@ -106,7 +106,7 @@ describe("backup restore on the host", () => {
     mkdirSync(join(restoreTestLock(), ".."), { recursive: true });
     writeFileSync(restoreTestLock(), JSON.stringify({ ...holder, containerId }));
     const detail = `pid ${holder.pid} in container ab19ab19ab19, since ${new Date(holder.acquiredAt).toISOString()}`;
-    const result = await run(["backup", "restore", "b1", "--stop-running"]);
+    const result = await run(["backup", "restore", "b1", "--stop-running", "--yes"]);
     expect(result.error).toBe("exit:1");
     expect(printed.join("\n")).toContain(detail);
     expect(printed.join("\n")).not.toContain("control clear");
@@ -127,7 +127,7 @@ describe("backup restore on the host", () => {
       held.push({ restoreTest: existsSync(restoreTestLock()), store: existsSync(storeLock()) });
       return { stopped: [] };
     });
-    const result = await run(["backup", "restore", "b1", "--stop-running"]);
+    const result = await run(["backup", "restore", "b1", "--stop-running", "--yes"]);
     expect(result.error).toBeNull();
     expect(withHostTargets).toHaveBeenCalledWith(
       expect.objectContaining({ kind: "backup.restore", targets: "all" }),
@@ -151,7 +151,7 @@ describe("backup restore on the host", () => {
       competing = await startRestoreTest(docker).catch((error: unknown) => error);
       return { stopped: [] };
     });
-    expect((await run(["backup", "restore", "b1"])).error).toBeNull();
+    expect((await run(["backup", "restore", "b1", "--yes"])).error).toBeNull();
     expect(competing).toBeInstanceOf(RestoreTestBusyError);
     expect((competing as Error).message).toContain("A backup restore is running");
     expect((competing as Error).message).toContain(
@@ -163,7 +163,7 @@ describe("backup restore on the host", () => {
 
   it("releases the restore-test lock when the restore fails", async () => {
     vi.mocked(restoreBackup).mockRejectedValueOnce(Error("pg_restore failed"));
-    const result = await run(["backup", "restore", "b1"]);
+    const result = await run(["backup", "restore", "b1", "--yes"]);
     expect(result.error).toBe("exit:1");
     expect(printed.join("\n")).toContain("pg_restore failed");
     expect(existsSync(restoreTestLock())).toBe(false);
@@ -173,7 +173,7 @@ describe("backup restore on the host", () => {
     let result: { error: string | null } | undefined;
     let stillHeld = false;
     await withRestoreTestLock(infraDir, async () => {
-      result = await run(["backup", "restore", "b1", "--stop-running"]);
+      result = await run(["backup", "restore", "b1", "--stop-running", "--yes"]);
       stillHeld = existsSync(restoreTestLock());
     });
     expect(result?.error).toBe("exit:1");
@@ -199,7 +199,7 @@ describe("backup restore on the host", () => {
     let competing: unknown;
     let waitingHeld = false;
     await services.withBackupStoreLock(infraDir, async () => {
-      restore = run(["backup", "restore", "b1"]);
+      restore = run(["backup", "restore", "b1", "--yes"]);
       // The restore holds the restore-test lock and its lease, and waits for the store.
       await vi.waitFor(() => expect(withHostTargets).toHaveBeenCalledOnce());
       waitingHeld = existsSync(restoreTestLock());

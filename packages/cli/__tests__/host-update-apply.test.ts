@@ -1875,7 +1875,7 @@ describe("an update apply stopped before it published its update", () => {
     await expect(command("finish", async () => false)).resolves.toBe(0);
     const name = `pre-update-${updateId}`;
     expect(printed.at(-1)).toBe(
-      `Its pre-update backup ${name} was not completed, so it cannot be restored; openmapx backup delete ${name} removes it.`,
+      `Its pre-update backup ${name} was not completed, so it cannot be restored; openmapx backup delete ${name} --yes removes it.`,
     );
     expect(existsSync(join(infraDir, "backups", name))).toBe(true);
   });

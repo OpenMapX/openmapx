@@ -1,4 +1,3 @@
-import { createInterface } from "node:readline/promises";
 import {
   listAdminExtensionCatalog,
   listAdminInstalledExtensions,
@@ -11,6 +10,7 @@ import { isComponentId } from "@openmapx/core/component-id";
 import { services } from "@openmapx/core/server";
 import type { Command } from "commander";
 import { type AdminSessionOptions, withAdminSessionOptions } from "../lib/admin-session";
+import { confirmDeletion } from "../lib/confirm-deletion";
 import {
   createExtensionAdminClient,
   EXTENSION_READ_TIMEOUT_MS,
@@ -97,26 +97,6 @@ function change(input: Parameters<typeof executeExtensionChange>[0]) {
       log.info("Restart any serve-only API processes to pick up the change.");
     }
   }, hostRefusal);
-}
-
-/**
- * A data deletion goes ahead with --yes, or after a "yes" typed at a
- * terminal. Without a terminal nobody can answer, so it is refused with the
- * flag that confirms it.
- */
-async function confirmDeletion(question: string, yes: boolean | undefined): Promise<boolean> {
-  if (yes) return true;
-  if (!process.stdin.isTTY) {
-    log.err("This deletes data and cannot be undone. Re-run with --yes to confirm.");
-    return false;
-  }
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  try {
-    const answer = (await rl.question(`${question} [y/N] `)).trim().toLowerCase();
-    return answer === "y" || answer === "yes";
-  } finally {
-    rl.close();
-  }
 }
 
 /** The state column of `extensions list`. */
@@ -321,10 +301,7 @@ export function registerExtCommands(program: Command): void {
     )
     .option("--yes", "Confirm without the interactive prompt")
     .action(async (id: string, opts: { yes?: boolean }) => {
-      if (!(await confirmDeletion(`Delete the kept data of ${id}?`, opts.yes))) {
-        process.exitCode = 1;
-        return;
-      }
+      if (!(await confirmDeletion(`Delete the kept data of ${id}?`, opts.yes))) return;
       await change({ action: "purge", id, confirmed: true });
     });
 

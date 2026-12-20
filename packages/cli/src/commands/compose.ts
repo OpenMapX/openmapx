@@ -4,6 +4,7 @@ import { provisionControlDirectories } from "@openmapx/core/build-artifacts";
 import { initializeErasureJournal } from "@openmapx/core/erasure-journal";
 import { services as coreServices } from "@openmapx/core/server";
 import { type Command, Option } from "commander";
+import { confirmDeletion } from "../lib/confirm-deletion";
 import { containerBindMounts } from "../lib/container-mounts";
 import { assertCliDeploymentSecrets } from "../lib/deployment-secret-policy";
 import { dockerComposeStream, engineDocker, localImageIds, pulledImageIds } from "../lib/docker";
@@ -653,7 +654,13 @@ export function registerComposeCommands(program: Command): void {
     .command("down")
     .description("Stop the stack")
     .option("--volumes", "Also remove named volumes (DESTRUCTIVE)")
-    .action(async (options: { volumes?: boolean }) => {
+    .option("--yes", "Confirm without the interactive prompt")
+    .action(async (options: { volumes?: boolean; yes?: boolean }) => {
+      if (
+        options.volumes &&
+        !(await confirmDeletion("Delete the stack’s volumes, including the database?", options.yes))
+      )
+        return;
       const args = ["down"];
       if (options.volumes) args.push("-v");
       const code = await leasedHostEffect("compose.down", "all", () => dockerComposeStream(args));

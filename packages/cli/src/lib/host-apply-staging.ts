@@ -162,7 +162,7 @@ function backupLines(infraDir: string, updateId: string): string[] {
     // Only confirmed absence of the last file proves the backup did not finish.
     if (!lstatSync(manifest, { throwIfNoEntry: false }))
       return [
-        `Its pre-update backup ${name} was not completed, so it cannot be restored; openmapx backup delete ${name} removes it.`,
+        `Its pre-update backup ${name} was not completed, so it cannot be restored; openmapx backup delete ${name} --yes removes it.`,
       ];
     readBackupManifest(manifest);
     return [`Its pre-update backup ${name} was kept.`];

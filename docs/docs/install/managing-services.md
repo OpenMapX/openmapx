@@ -85,7 +85,7 @@ From the instance directory, run `openmapx compose render` to write a configurat
 
 Run `openmapx system converge` to recreate running services that differ from the applied configuration. If data links fail after the configuration is committed, check `openmapx control status` and make sure Data Manager is running before retrying. Complete the link operation before starting consumers.
 
-To start the whole selection, run `openmapx compose up` on the host. This can recreate containers whose configuration changed. Check `openmapx services status` afterwards. To stop the stack, use `openmapx compose down`. Avoid `--volumes` unless you intend to destroy persistent data.
+To start the whole selection, run `openmapx compose up` on the host. This can recreate containers whose configuration changed. Check `openmapx services status` afterwards. To stop the stack, use `openmapx compose down`. When uninstalling, verify a backup first. Run `openmapx compose down --volumes --yes` only if you intend to delete the database and other named volumes.
 
 ### Control record prune and interrupted shutdown
 

@@ -102,12 +102,12 @@ pnpm openmapx backup list
 ```
 
 Use matching recorded Dawarich/PostGIS versions for a restore rehearsal. Stop
-all writers and restore both app files and database:
+all writers. The following restore overwrites both app files and database:
 
 ```bash
 pnpm openmapx services stop dawarich-sidekiq dawarich-app
 pnpm openmapx backup restore dawarich-pre-upgrade \
-  --services dawarich-app dawarich-postgis --stop-running
+  --services dawarich-app dawarich-postgis --stop-running --yes
 pnpm openmapx services start dawarich-app dawarich-sidekiq
 ```
 
@@ -259,6 +259,6 @@ and health checks; disabling does not revoke existing Dawarich browser sessions.
 Purge is destructive. Verify a backup and explicitly confirm the deployment and
 exact volumes to delete. Inspect actual container/volume metadata before
 removing the selection; resolve Compose project prefixes and match only the five
-Dawarich volume keys above. Avoid wildcards and `compose down --volumes`.
+Dawarich volume keys above. Avoid wildcards and `compose down --volumes --yes`.
 Never delete platform PostGIS/Redis or Traefik ACME volumes as part of this purge.
 Connection records and the OAuth client need separate confirmed retirement.
