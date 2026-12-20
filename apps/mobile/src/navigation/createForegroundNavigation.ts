@@ -226,6 +226,7 @@ export async function createForegroundNavigation(
   const scheduler = device.notifications.scheduler;
   const now = () => device.clock();
 
+  let promptingForStart = false;
   let notificationsGranted = false;
   const refreshNotificationGrant = async () => {
     try {
@@ -361,6 +362,7 @@ export async function createForegroundNavigation(
       // The whole flow is one prompt sequence, so no other prompt interleaves.
       requestForStart: () =>
         withPermissionPrompt(async () => {
+          promptingForStart = true;
           const decision = await permissions.requestForStart();
           // The tracking notification and the get-off alert both need the
           // notification permission on Android 13 and later; the start is the
@@ -374,6 +376,8 @@ export async function createForegroundNavigation(
             }
           }
           return decision;
+        }).finally(() => {
+          promptingForStart = false;
         }),
     },
     driver: { isRunning: () => driver.isRunning() },
@@ -502,6 +506,7 @@ export async function createForegroundNavigation(
       await alerts.reconcile(sessionId);
     },
     isAppActive: options.isAppActive,
+    isStartPromptOpen: () => device.platform.os === "android" && promptingForStart,
     now,
     executor,
   });
