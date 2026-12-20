@@ -397,9 +397,9 @@ async function migrateInTransaction(
         throw new Error(`Migration ${file.name} of ${integrationId} changed after it was applied`);
       continue;
     }
-    if (highestRecorded > sequenceNumber(file.name))
+    if (highestRecorded >= sequenceNumber(file.name))
       throw new Error(
-        `Migration ${file.name} of ${integrationId} is older than a migration that was already applied`,
+        `Migration ${file.name} of ${integrationId} must have a higher number than any migration already applied`,
       );
     pending.push(file);
   }
