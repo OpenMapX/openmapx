@@ -14,6 +14,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { readIntegrationFile } from "../integration-files";
 import { isSafeModeActive } from "../safe-mode";
 import { declareRouteAuth } from "../utils/route-auth";
+import { toPublicStatus } from "./public-service-status";
 import { runtimeMetadataJsonSchema } from "./runtime-metadata-schemas";
 
 interface IntegrationsRouteOptions {
@@ -117,17 +118,49 @@ export const integrationsRoute: FastifyPluginAsync<IntegrationsRouteOptions> = a
   });
 
   // Public status reads are cache-only. Only the scheduler and admin sweep run checks.
-  app.get("/api/integrations/health", async () => {
-    const { getCachedIntegrationHealthSnapshot } = await import("../services/integration-health");
-    const getIntegrations =
-      options.getIntegrations ?? (await import("../integration-host")).getAllIntegrations;
-    const all = getIntegrations().filter((i) => i.enabled);
-    const snapshot = getCachedIntegrationHealthSnapshot(all);
-    return {
-      timestamp: new Date(snapshot.updatedAt ?? Date.now()).toISOString(),
-      services: snapshot.results,
-    };
-  });
+  app.get(
+    "/api/integrations/health",
+    {
+      schema: {
+        response: {
+          200: {
+            type: "object",
+            additionalProperties: false,
+            required: ["timestamp", "services"],
+            properties: {
+              timestamp: { type: "string", format: "date-time" },
+              services: {
+                type: "array",
+                items: {
+                  type: "object",
+                  additionalProperties: false,
+                  required: ["id", "name", "category", "status"],
+                  properties: {
+                    id: { type: "string" },
+                    name: { type: "string" },
+                    category: { type: "string" },
+                    status: { type: "string", enum: ["up", "down", "unconfigured"] },
+                    responseTime: { type: "number" },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    async () => {
+      const { getCachedIntegrationHealthSnapshot } = await import("../services/integration-health");
+      const getIntegrations =
+        options.getIntegrations ?? (await import("../integration-host")).getAllIntegrations;
+      const all = getIntegrations().filter((i) => i.enabled);
+      const snapshot = getCachedIntegrationHealthSnapshot(all);
+      return {
+        timestamp: new Date(snapshot.updatedAt ?? Date.now()).toISOString(),
+        services: snapshot.results.map(toPublicStatus),
+      };
+    },
+  );
 
   // Per plugin instance, so routes registered with injected options never share it.
   let memo: { inputs: unknown[]; etag: string; body: IntegrationsResponse } | null = null;

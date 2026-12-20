@@ -3,6 +3,7 @@ import type { FastifyPluginAsync, FastifyReply } from "fastify";
 import { sql } from "../db/index.js";
 import { redis } from "../redis.js";
 import { appLogger } from "../services/app-logger.js";
+import type { ServiceStatus } from "../services/integration-health.js";
 import {
   createStatusSnapshotStore,
   type StatusSnapshotRead,
@@ -10,40 +11,12 @@ import {
 } from "../services/status-snapshot.js";
 import { requireAdmin } from "../utils/require-admin.js";
 import { declareRouteAuth } from "../utils/route-auth.js";
+import { toPublicStatus } from "./public-service-status.js";
 
 const TIMEOUT = 5_000;
 
-export interface ServiceStatus {
-  id: string;
-  name: string;
-  category: string;
-  url: string;
-  status: "up" | "down" | "unconfigured";
-  responseTime?: number;
-  error?: string;
-}
-
-/**
- * The subset of a status entry that is safe for an unauthenticated caller.
- * `url` and `error` are withheld: interpolated health-check URLs can carry
- * third-party credentials, and both fields disclose internal hostnames, ports
- * and database/queue coordinates. Per-service up/down is already public via
- * `/api/capabilities`, so keeping it here adds no new disclosure.
- */
-type PublicServiceStatus = Omit<ServiceStatus, "url" | "error">;
-
 export interface StatusProbeSnapshot {
   services: ServiceStatus[];
-}
-
-function toPublicStatus(service: ServiceStatus): PublicServiceStatus {
-  return {
-    id: service.id,
-    name: service.name,
-    category: service.category,
-    status: service.status,
-    responseTime: service.responseTime,
-  };
 }
 
 function env(name: string): string | undefined {
