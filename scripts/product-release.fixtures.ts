@@ -4,8 +4,8 @@ export function fixture() {
   const names = ["api", "web", "data-manager", "cli", "transitous-runner"];
   const configuration = {
     schemaVersion: 1,
-    version: "0.1.0-alpha.1",
-    notesPath: "docs/docs/releases/0.1.0-alpha.1.md",
+    version: "2027.1.0-beta.1",
+    notesPath: "docs/docs/releases/2027.1.0-beta.1.md",
     compatibility: {
       extensionProtocol: "1.0",
       webExtensionProtocol: "1.0",
@@ -87,7 +87,7 @@ export function fixture() {
   };
   return {
     configuration,
-    notes: "# Intended alpha\n\nExperimental candidate; no release published.\n",
+    notes: "# Intended beta\n\nExperimental candidate; no release published.\n",
     run,
     jobs,
     producerManifest,

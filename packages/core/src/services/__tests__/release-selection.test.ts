@@ -4,7 +4,7 @@ import * as releases from "../release-manifest";
 
 const digest = `sha256:${"a".repeat(64)}`;
 describe("explicit release selection", () => {
-  it.each(["stable", "main", "preview", "v0.1.0-alpha.1", "v0.1.0", "v1.0.0", digest])(
+  it.each(["stable", "main", "preview", "v0.1.0-alpha.1", "v2027.1.0", digest])(
     "resolves %s in the configured namespace",
     (selector) => {
       expect(
@@ -15,11 +15,25 @@ describe("explicit release selection", () => {
           : selector.startsWith("sha256:")
             ? "digest"
             : selector,
-        manifestImage: `registry.example/team/release-manifest${selector.startsWith("sha256:") ? "@" : ":"}${selector}`,
+        manifestImage: `registry.example/team/release-manifest${selector.startsWith("sha256:") ? "@" : ":"}${selector.replace(/^v/, "")}`,
         imagePrefix: "registry.example/team",
       });
     },
   );
+  it("keeps the Git tag as the expected identity when pulling a beta by image tag", () => {
+    const selection = releases.normalizeReleaseSelection("v2027.1.0-beta.1");
+    expect(selection).toMatchObject({
+      manifestImage: "ghcr.io/openmapx/release-manifest:2027.1.0-beta.1",
+      expectedVersion: "v2027.1.0-beta.1",
+    });
+    const beta = {
+      ...manifest,
+      release: "v2027.1.0-beta.1",
+      product: { version: "2027.1.0-beta.1" },
+    };
+    releases.validateResolvedSelection(selection, beta, digest);
+    releases.validateResolvedSelection(releases.normalizeReleaseSelection("preview"), beta, digest);
+  });
   it("accepts stable and defaults to it, permitting only explicit local opt-out", () => {
     expect(releases.normalizeReleaseSelection()).toMatchObject({
       kind: "stable",
@@ -122,7 +136,7 @@ it("refuses a prerelease or unnamed manifest on the stable channel and accepts a
   expect(() =>
     releases.validateResolvedSelection(
       releases.normalizeReleaseSelection("stable"),
-      { ...manifest, release: "v1.0.0-rc.1", product: { version: "1.0.0-rc.1" } },
+      { ...manifest, release: "v2027.1.0-beta.1", product: { version: "2027.1.0-beta.1" } },
       digest,
     ),
   ).toThrow();
@@ -136,7 +150,7 @@ it("refuses a prerelease or unnamed manifest on the stable channel and accepts a
   expect(() =>
     releases.validateResolvedSelection(
       releases.normalizeReleaseSelection("stable"),
-      { ...manifest, release: "v1.0.0", product: { version: "1.0.0" } },
+      { ...manifest, release: "v2027.1.0", product: { version: "2027.1.0" } },
       digest,
     ),
   ).not.toThrow();

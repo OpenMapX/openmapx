@@ -225,7 +225,7 @@ describe("publication state machine (synthetic registries only)", () => {
     "environment",
     "scan",
     "tag-target",
-    "ghcr.io/openmapx/cli:v0.1.0-alpha.1",
+    "ghcr.io/openmapx/cli:2027.1.0-beta.1",
     "publish",
     "attestation",
     "preview",
@@ -250,12 +250,12 @@ describe("publication state machine (synthetic registries only)", () => {
   it("does not downgrade a newer preview during an older retry", async () => {
     const t = setup();
     const approved = await t.stage();
-    t.state.preview = { version: "v0.1.0-alpha.2", digest: `sha256:${"f".repeat(64)}` };
+    t.state.preview = { version: "v2027.1.0-beta.2", digest: `sha256:${"f".repeat(64)}` };
     await publishProductRelease(
       { ...approved, expectedCandidateHash: candidateHash(t.candidate) },
       t.ports,
     );
-    expect(t.state.preview.version).toBe("v0.1.0-alpha.2");
+    expect(t.state.preview.version).toBe("v2027.1.0-beta.2");
   });
   it.each([
     "candidate.json",
@@ -291,7 +291,7 @@ describe("publication state machine (synthetic registries only)", () => {
   it("rejects a conflicting image tag without advancing preview", async () => {
     const t = setup();
     const approved = await t.stage();
-    t.state.tags.set("ghcr.io/openmapx/api:v0.1.0-alpha.1", `sha256:${"f".repeat(64)}`);
+    t.state.tags.set("ghcr.io/openmapx/api:2027.1.0-beta.1", `sha256:${"f".repeat(64)}`);
     await expect(
       publishProductRelease(
         { ...approved, expectedCandidateHash: candidateHash(t.candidate) },
@@ -390,7 +390,7 @@ it("requires every published version alias without repairing missing or changed 
       ).rejects.toThrow();
       expect(t.state.published).toBe(1);
       t.state.fail = "";
-      const reference = `ghcr.io/openmapx/${image}:${t.candidate.version}`;
+      const reference = `ghcr.io/openmapx/${image}:${t.candidate.manifest.product.version}`;
       if (mutation === "missing") t.state.tags.delete(reference);
       else t.state.tags.set(reference, `sha256:${"f".repeat(64)}`);
       await expect(
@@ -431,7 +431,7 @@ describe("prerelease promotion to stable", () => {
     let nextId = 100;
 
     manifests.set(sourceDigest, structuredClone(candidate.manifest));
-    tags.set("ghcr.io/openmapx/release-manifest:v1.4.0-rc.2", sourceDigest);
+    tags.set("ghcr.io/openmapx/release-manifest:1.4.0-rc.2", sourceDigest);
     releases.set("v1.4.0-rc.2", {
       id: 50,
       version: "v1.4.0-rc.2",
@@ -568,7 +568,7 @@ describe("prerelease promotion to stable", () => {
         },
       }),
     ).resolves.toMatchObject({ status: "owner-action-required" });
-    expect(ports.tags()).toEqual(["release-manifest:v1.4.0-rc.2"]);
+    expect(ports.tags()).toEqual(["release-manifest:1.4.0-rc.2"]);
     const source = releases.get("v1.4.0-rc.2");
     if (!source) throw new Error("missing source");
     releases.set("v1.4.0", {
@@ -598,7 +598,7 @@ describe("prerelease promotion to stable", () => {
     }).catch((error: Error) => error);
     expect(first).toMatchObject({ message: "interrupted" });
     releases.delete("v1.4.0");
-    const frozen = ports.manifest("v1.4.0");
+    const frozen = ports.manifest("1.4.0");
     frozen.sourceSequence = 0;
     await expect(promoteProductRelease(promotion, ports)).rejects.toThrow(/conflict/i);
     expect(releases.has("v1.4.0")).toBe(false);
@@ -606,7 +606,7 @@ describe("prerelease promotion to stable", () => {
     await expect(promoteProductRelease(promotion, ports)).resolves.toMatchObject({
       stableAdvanced: true,
     });
-    expect(ports.manifest("v1.4.0").createdAt).toBe("2026-03-01T00:00:00.000Z");
+    expect(ports.manifest("1.4.0").createdAt).toBe("2026-03-01T00:00:00.000Z");
   });
 
   it("refuses retained attachments before assigning aliases or publishing", async () => {
@@ -624,7 +624,7 @@ describe("prerelease promotion to stable", () => {
     if (!draft) throw new Error("missing draft");
     draft.assets.extra = "unexpected";
     await expect(promoteProductRelease(promotion, ports)).rejects.toThrow("Promotion draft assets");
-    expect(ports.tags()).toEqual(["release-manifest:v1.4.0-rc.2"]);
+    expect(ports.tags()).toEqual(["release-manifest:1.4.0-rc.2"]);
     expect(publishedOptions).toEqual([]);
   });
 
@@ -673,8 +673,8 @@ describe("prerelease promotion to stable", () => {
   it("promotes a published prerelease without rebuilding", async () => {
     const { ports, publishedOptions } = promotionSetup();
     const result = await promoteProductRelease({ from: "1.4.0-rc.2", version: "1.4.0" }, ports);
-    const prerelease = ports.manifest("v1.4.0-rc.2");
-    const promoted = ports.manifest("v1.4.0");
+    const prerelease = ports.manifest("1.4.0-rc.2");
+    const promoted = ports.manifest("1.4.0");
     expect(promoted.images).toEqual(prerelease.images);
     expect(promoted).toMatchObject({
       release: "v1.4.0",
@@ -693,12 +693,12 @@ describe("prerelease promotion to stable", () => {
     expect(promoted.createdAt).not.toBe(prerelease.createdAt);
     expect(ports.tags()).toEqual(
       expect.arrayContaining([
-        "release-manifest:v1.4.0",
-        "api:v1.4.0",
-        "web:v1.4.0",
-        "data-manager:v1.4.0",
-        "cli:v1.4.0",
-        "transitous-runner:v1.4.0",
+        "release-manifest:1.4.0",
+        "api:1.4.0",
+        "web:1.4.0",
+        "data-manager:1.4.0",
+        "cli:1.4.0",
+        "transitous-runner:1.4.0",
         "release-manifest:stable",
         "release-manifest:preview",
       ]),
@@ -730,7 +730,7 @@ describe("prerelease promotion to stable", () => {
     const { ports, releases } = promotionSetup();
     await promoteProductRelease({ from: "1.4.0-rc.2", version: "1.4.0" }, ports);
     const promoted = releases.get("v1.4.0");
-    const image = ports.manifest("v1.4.0").images as Record<string, string>;
+    const image = ports.manifest("1.4.0").images as Record<string, string>;
     const launcher = launcherFor(image["cli"] ?? "");
     expect(ports.launcherImages).toEqual([image["cli"]]);
     expect(Object.keys(promoted?.assets ?? {})).toContain("openmapx");
@@ -766,7 +766,7 @@ describe("prerelease promotion to stable", () => {
       await expect(promoteProductRelease({ from: "1.4.0-rc.2", version }, ports)).rejects.toThrow(
         "Promotion target must be the prerelease's release version",
       );
-      expect(ports.tags()).not.toContain(`release-manifest:v${version}`);
+      expect(ports.tags()).not.toContain(`release-manifest:${version}`);
     }
     const { ports } = promotionSetup();
     await expect(

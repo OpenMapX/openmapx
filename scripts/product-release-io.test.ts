@@ -251,7 +251,7 @@ it.each(
   expect(t.read().published).toBe(1);
   t.update((s) => {
     s.previewFailure = false;
-    const ref = `ghcr.io/openmapx/${image}:v0.1.0-alpha.1`;
+    const ref = `ghcr.io/openmapx/${image}:2027.1.0-beta.1`;
     if (mode === "deleted") delete s.registry[ref];
     else s.registry[ref] = `sha256:${"f".repeat(64)}`;
   });
@@ -300,7 +300,7 @@ it("hands mismatched workflow mutations to existing owner authority and resumes 
 
 it("does not create a Git tag during read-only discovery", () => {
   const t = setup();
-  const target = { version: "v0.1.0-alpha.1", revision: "a".repeat(40) };
+  const target = { version: "v2027.1.0-beta.1", revision: "a".repeat(40) };
   expect(t.invoke("verify-tag-target", { ...target, mode: "check" })).toBe(true);
   expect(t.read().tag).toBeUndefined();
   expect(() => t.invoke("verify-tag-target", { ...target, mode: "require" })).toThrow();
@@ -312,11 +312,11 @@ it("promotes a published prerelease to stable with prerelease=false, make_latest
   const t = setup();
   const approved = t.stage();
   expect(t.publish(approved).published).toBe(true);
-  const promoted = t.invoke("promote", { from: "0.1.0-alpha.1", version: "0.1.0" });
+  const promoted = t.invoke("promote", { from: "2027.1.0-beta.1", version: "2027.1.0" });
   expect(promoted.stableAdvanced).toBe(true);
   expect(promoted.previewAdvanced).toBe(true);
   const state = t.read();
-  const stableRelease = state.extraReleases?.find((item) => item.tag_name === "v0.1.0");
+  const stableRelease = state.extraReleases?.find((item) => item.tag_name === "v2027.1.0");
   expect(stableRelease).toMatchObject({
     draft: false,
     prerelease: false,
@@ -326,10 +326,12 @@ it("promotes a published prerelease to stable with prerelease=false, make_latest
   });
   if (!stableRelease) throw new Error("No stable release was created");
   expectLauncherAsset(stableRelease, t.candidate.manifest.images["cli"]);
-  expect(state.registry["ghcr.io/openmapx/release-manifest:v0.1.0"]).toBe(promoted.manifestDigest);
+  expect(state.registry["ghcr.io/openmapx/release-manifest:2027.1.0"]).toBe(
+    promoted.manifestDigest,
+  );
   expect(state.registry["ghcr.io/openmapx/release-manifest:stable"]).toBe(promoted.manifestDigest);
   expect(state.registry["ghcr.io/openmapx/release-manifest:preview"]).toBe(promoted.manifestDigest);
-  expect(state.registry["ghcr.io/openmapx/api:v0.1.0"]).toBe(
+  expect(state.registry["ghcr.io/openmapx/api:2027.1.0"]).toBe(
     t.candidate.manifest.images.api.split("@")[1],
   );
   expect(
@@ -338,7 +340,7 @@ it("promotes a published prerelease to stable with prerelease=false, make_latest
         call.command === "gh" &&
         call.args[0] === "release" &&
         call.args[1] === "verify" &&
-        call.args[2] === "v0.1.0",
+        call.args[2] === "v2027.1.0",
     ),
   ).toBe(true);
   expect(
@@ -347,7 +349,7 @@ it("promotes a published prerelease to stable with prerelease=false, make_latest
         call.command === "gh" &&
         call.args[0] === "release" &&
         call.args[1] === "verify-asset" &&
-        call.args[2] === "v0.1.0",
+        call.args[2] === "v2027.1.0",
     ),
   ).toBe(true);
 });

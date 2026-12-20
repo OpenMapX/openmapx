@@ -620,13 +620,13 @@ describe("Docker release trust gate", () => {
         version: 1,
         upgradeFloor: {
           sourceSequence: 4211,
-          release: "v1.2.0-rc.1",
+          release: "v2028.1.0-beta.1",
           reason: "r".repeat(500),
         },
       });
       expect(withReason.upgradeFloor).toEqual({
         sourceSequence: 4211,
-        release: "v1.2.0-rc.1",
+        release: "v2028.1.0-beta.1",
         reason: "r".repeat(500),
       });
 
@@ -634,12 +634,12 @@ describe("Docker release trust gate", () => {
         version: 1,
         upgradeFloor: {
           sourceSequence: 4000,
-          release: "v1.0.0",
+          release: "v2027.4.1",
         },
       });
       expect(withoutReason.upgradeFloor).toEqual({
         sourceSequence: 4000,
-        release: "v1.0.0",
+        release: "v2027.4.1",
       });
     });
 

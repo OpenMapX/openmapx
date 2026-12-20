@@ -3,6 +3,7 @@
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 
 const redirects = {
+  'releases/0.1.0-alpha.1': 'releases/2027.1.0-beta.1',
   'features/air-quality-eccc': 'features/air-quality#regional-differences',
   'features/air-quality-uk-air': 'features/air-quality#regional-differences',
   'features/air-quality-map': 'features/air-quality#air-quality-monitor-map',
