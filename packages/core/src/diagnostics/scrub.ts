@@ -234,7 +234,6 @@ export function scrubPersonalData(text: string, context: PersonalDataContext): s
 // whole identifier so a different host in the same namespace is still removed.
 const DOTTED_IDENTIFIERS = new Set([
   "backup.copy.run",
-  "backup.export.open",
   "backup.schedule.run",
   "configuration.candidate.read",
   "data.operation.run",

@@ -8,7 +8,7 @@ sidebar_position: 8
 
 Run `openmapx` from the instance directory as its owner. The [launcher](#launcher) runs the CLI in a container with access to the Docker socket, instance directory and working directory. In a source checkout, use `pnpm openmapx` from the repository root.
 
-Use `--help` on any command for the flags supported by your installed version.
+Run `openmapx compose release --status` for the installed product release. `openmapx --version` identifies the CLI package. Use `--help` on any command for the flags supported by your installed version.
 
 ```bash
 openmapx --help

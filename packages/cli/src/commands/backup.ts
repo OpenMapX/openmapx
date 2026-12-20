@@ -60,10 +60,8 @@ import {
   RESTORE_TEST_BUSY_EXIT_CODE,
   RESTORE_TEST_LOCK_NAME,
   RestoreTestBusyError,
-  removeRestoreTestLeftovers,
   restoreTestUnderLock,
   runRestoreTest,
-  withRestoreTestLock,
 } from "../lib/backup-restore-test";
 import { recoverBackupUnderLock, runDueBackup } from "../lib/backup-schedule";
 import {
@@ -1584,21 +1582,6 @@ export function registerBackupCommands(program: Command): void {
       }
       for (const problem of result.problems) log.err(problem);
       process.exit(1);
-    });
-
-  backup
-    .command("remove-test-leftovers", { hidden: true })
-    .description("Remove the containers and volumes that interrupted restore tests left")
-    .action(async () => {
-      try {
-        const removed = await withRestoreTestLock(repoPaths().infraDir, () =>
-          removeRestoreTestLeftovers(defaultRestoreTestDocker),
-        );
-        if (removed > 0) log.ok(`Removed ${removed} leftovers of interrupted restore tests`);
-      } catch (err) {
-        log.err((err as Error).message);
-        process.exit(err instanceof RestoreTestBusyError ? RESTORE_TEST_BUSY_EXIT_CODE : 1);
-      }
     });
 
   backup

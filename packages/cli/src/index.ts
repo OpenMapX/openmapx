@@ -1,6 +1,7 @@
 #!/usr/bin/env -S node --experimental-strip-types --no-warnings
 import { services as coreServices } from "@openmapx/core/server";
 import { Command } from "commander";
+import cliPackage from "../package.json" with { type: "json" };
 import { registerAttentionCommand } from "./commands/attention";
 import { registerBackupCommands } from "./commands/backup";
 import { registerCacheCommands } from "./commands/cache";
@@ -35,7 +36,9 @@ program
   .description(
     "OpenMapX self-hosting CLI — manages services, integrations, compose, data, and repos",
   )
-  .version("1.0.0");
+  .version(
+    `OpenMapX CLI package ${cliPackage.version}\nFor the installed release, run openmapx compose release --status.`,
+  );
 
 registerServicesCommands(program);
 registerUpdateCommands(program);

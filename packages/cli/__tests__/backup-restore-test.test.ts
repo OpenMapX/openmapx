@@ -599,7 +599,6 @@ describe("backup verify --restore-test", () => {
       mkdirSync(dirname(lock), { recursive: true });
       await coreServices.withRecoverableLock(lock, { purpose: "other restore test" }, async () => {
         expect(await runCli(["backup", "verify", "b1", "--restore-test"])).toBe(75);
-        expect(await runCli(["backup", "remove-test-leftovers"])).toBe(75);
       });
       expect(storeLock).not.toHaveBeenCalled();
     } finally {

@@ -28,7 +28,7 @@ import {
   parseReceivedOpsResult,
 } from "./contract";
 
-const issuedAt = "2026-08-23T18:00:00.000Z";
+const _issuedAt = "2026-08-23T18:00:00.000Z";
 /** An inventory entry of an instance backup as the agent lists it. */
 function inventoryEntry(backupId: string) {
   const at = "2026-08-23T18:00:00.000Z";
@@ -74,7 +74,7 @@ const emptyInventory = {
   instanceId: "0b6a3f0e-6a8f-4c3e-9f4a-2d8c1e7b5a90",
 };
 
-const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
+const _samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
   "docker.status": { kind: "docker.status" },
   "stack.status": { kind: "stack.status" },
   "services.inspect": { kind: "services.inspect" },
@@ -93,7 +93,6 @@ const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
   "release.inspect": { kind: "release.inspect" },
   "release.status": { kind: "release.status", updateId: "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f" },
   "backup.list": { kind: "backup.list" },
-  "backup.export.open": { kind: "backup.export.open", backupId: "pre-update-20260823" },
   "system.diagnostics": { kind: "system.diagnostics" },
   "system.inspect": { kind: "system.inspect" },
   "host.storage.inspect": { kind: "host.storage.inspect" },
@@ -237,7 +236,7 @@ describe("ops contract", () => {
       ".hidden",
       "a".repeat(OPS_MAX_BACKUP_ID_LENGTH + 1),
     ]) {
-      expect(() => opsOperationSchema.parse({ kind: "backup.export.open", backupId })).toThrow();
+      expect(() => opsOperationSchema.parse({ kind: "backup.list", cursor: backupId })).toThrow();
     }
     expect(() =>
       opsOperationSchema.parse({ kind: "backup.list", path: "/host/backups" }),
@@ -401,16 +400,6 @@ describe("ops contract", () => {
       labels: {},
       release: null,
     };
-    const opened = {
-      streamId: "0193a8f2-7c4e-4d21-9b3f-5e8a1c2d4f60",
-      capability: "bkcap1.body.signature",
-      contentLength: 10240,
-      encrypted: true,
-      recipients: ["age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz"],
-      manifestSha256: "a".repeat(64),
-      manifest: { ...manifest, scope: "instance" },
-    };
-
     it("accepts an export manifest with a scope this release does not know, and refuses a malformed one", () => {
       expect(backupExportManifestSchema.safeParse({ ...manifest, scope: "instance" }).success).toBe(
         true,
@@ -431,68 +420,6 @@ describe("ops contract", () => {
           release: { release: "v1.0.0", manifestDigest: "b".repeat(64), ociDigest: null },
         }).success,
       ).toBe(true);
-    });
-
-    it("rejects plaintext and empty recipient lists at both ends of a backup export", () => {
-      for (const invalid of [
-        { ...opened, encrypted: false },
-        { ...opened, recipients: [] },
-      ]) {
-        expect(() => parseOpsResult("backup.export.open", invalid)).toThrow();
-        expect(() => parseReceivedOpsResult("backup.export.open", invalid)).toThrow();
-      }
-    });
-
-    it("checks the opened stream strictly, and drops a key a later agent adds when received", () => {
-      expect(parseOpsResult("backup.export.open", opened)).toEqual(opened);
-      expect(() => parseOpsResult("backup.export.open", { ...opened, futureField: 1 })).toThrow();
-      expect(parseReceivedOpsResult("backup.export.open", { ...opened, futureField: 1 })).toEqual(
-        opened,
-      );
-      for (const invalid of [
-        { ...opened, streamId: "s1" },
-        { ...opened, contentLength: -1 },
-        { ...opened, manifestSha256: "A".repeat(64) },
-        { ...opened, capability: "x".repeat(8193) },
-        { ...opened, recipients: Array.from({ length: 9 }, () => `age1${"q".repeat(58)}`) },
-        { ...opened, recipients: ["ssh-ed25519 AAAA"] },
-        { ...opened, manifest: { ...opened.manifest, extra: 1 } },
-      ])
-        expect(() => parseOpsResult("backup.export.open", invalid)).toThrow();
-    });
-
-    it("holds the longest recipients, labels and capability within its result budget", () => {
-      const worst = {
-        ...opened,
-        capability: "x".repeat(8192),
-        contentLength: Number.MAX_SAFE_INTEGER,
-        encrypted: true,
-        recipients: Array.from(
-          { length: MAX_BACKUP_RECIPIENTS },
-          () => `age1${"q".repeat(AGE_RECIPIENT_MAX_LENGTH - 4)}`,
-        ),
-        manifest: {
-          ...opened.manifest,
-          name: "b".repeat(OPS_MAX_BACKUP_ID_LENGTH),
-          scope: `s${"x".repeat(31)}`,
-          labels: Object.fromEntries(
-            Array.from({ length: 32 }, (_, index) => [
-              `a${String(index).padStart(2, "0")}.${"k".repeat(124)}`,
-              '"'.repeat(256),
-            ]),
-          ),
-          release: {
-            release: "r".repeat(128),
-            manifestDigest: "b".repeat(64),
-            ociDigest: "c".repeat(64),
-          },
-        },
-      };
-      const size = new TextEncoder().encode(
-        JSON.stringify(parseOpsResult("backup.export.open", worst)),
-      ).byteLength;
-      expect(size).toBeLessThanOrEqual(OPS_KIND_POLICIES["backup.export.open"].maxResultBytes);
-      expect(parseBoundedOpsResult("backup.export.open", worst)).toEqual(worst);
     });
   });
 
@@ -1236,7 +1163,7 @@ describe("ops contract", () => {
       }
       // Many results are flat (`{ changed }`); the search must still reach the
       // nested objects of the others.
-      expect(withNested).toBe(11);
+      expect(withNested).toBe(10);
     });
 
     it("reads a complete result with later keys as the same result without them", () => {
