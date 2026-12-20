@@ -1687,13 +1687,15 @@ describe("server selection", () => {
   });
 
   it("confirms the exact server, keeps it listed on failure and falls back on retry", async () => {
+    jest.replaceProperty(Platform, "OS", "android");
     const origin = "https://other.example";
     await appDb.runAsync(SELECT_INSTANCE, [origin]);
     const alert = jest.spyOn(Alert, "alert");
-    const clear = jest
-      .spyOn(websiteData, "clearWebsiteData")
-      .mockRejectedValueOnce(new Error("locked"))
-      .mockResolvedValue(undefined);
+    const mountedDuringClear: boolean[] = [];
+    const clear = jest.spyOn(websiteData, "clearWebsiteData").mockImplementation(async () => {
+      mountedDuringClear.push(!!view.queryByTestId("product-webview"));
+      if (mountedDuringClear.length === 1) throw new Error("Site deletion unavailable");
+    });
     const deleteArchives = jest
       .spyOn(instancesModule, "deleteInstanceArchives")
       .mockResolvedValue(undefined);
@@ -1721,12 +1723,74 @@ describe("server selection", () => {
     await fireEvent.press(view.getByText("Remove server"));
     await confirm();
     expect(clear).toHaveBeenCalledWith(origin);
+    expect(mountedDuringClear).toEqual([false, false]);
     expect(deleteArchives).toHaveBeenCalledWith(origin, expect.any(Object));
     expect(mockWebViewProps.source).toEqual({ uri: "https://openmapx.com/" });
     await fireEvent.press(view.getByTestId("open-servers"));
     expect(view.queryByText("Remove server")).toBeNull();
     expect(view.queryByText(origin)).toBeNull();
   });
+
+  it("keeps the active map mounted while removing an unrelated Android site", async () => {
+    jest.replaceProperty(Platform, "OS", "android");
+    const alert = jest.spyOn(Alert, "alert");
+    const clear = jest.spyOn(websiteData, "clearWebsiteData").mockResolvedValue(undefined);
+    jest.spyOn(instancesModule, "deleteInstanceArchives").mockResolvedValue(undefined);
+    const view = await renderApp();
+    const page = view.getByTestId("product-webview");
+    await fireEvent.press(view.getByTestId("open-servers"));
+    await fireEvent.press(view.getByText("Remove server"));
+    await act(async () => {
+      alert.mock.calls.at(-1)?.[2]?.[1]?.onPress?.();
+    });
+    expect(clear).toHaveBeenCalledWith("https://other.example");
+    expect(view.getByTestId("product-webview")).toBe(page);
+    expect(await instancesModule.listInstances(appDb)).toEqual([
+      expect.objectContaining({ origin: RELEASE_MANIFEST.webOrigin }),
+    ]);
+  });
+
+  it.each(["android", "ios"] as const)(
+    "warns before removing a sibling on %s and keeps the selected map mounted",
+    async (platform) => {
+      jest.replaceProperty(Platform, "OS", platform);
+      const active = "https://other.example";
+      const sibling = "https://maps.other.example:8443";
+      await appDb.runAsync(SELECT_INSTANCE, [active]);
+      await appDb.runAsync("INSERT INTO instances VALUES (?,?,2,2)", [
+        sibling,
+        "maps.other.example",
+      ]);
+      const alert = jest.spyOn(Alert, "alert");
+      const clear = jest.spyOn(websiteData, "clearWebsiteData").mockResolvedValue(undefined);
+      const deleteArchives = jest
+        .spyOn(instancesModule, "deleteInstanceArchives")
+        .mockResolvedValue(undefined);
+      const view = await renderApp();
+      const page = view.getByTestId("product-webview");
+      await fireEvent.press(view.getByTestId("open-servers"));
+      await fireEvent.press(view.getByLabelText("Remove server maps.other.example"));
+      expect(alert).toHaveBeenCalledWith(
+        sibling,
+        expect.stringContaining(
+          "sign you out of other servers under the same domain and erase their website data",
+        ),
+        expect.any(Array),
+      );
+      expect(clear).not.toHaveBeenCalled();
+      await act(async () => {
+        alert.mock.calls.at(-1)?.[2]?.[1]?.onPress?.();
+      });
+      expect(clear).toHaveBeenCalledTimes(1);
+      expect(clear).toHaveBeenCalledWith(sibling);
+      expect(deleteArchives).toHaveBeenCalledWith(sibling, expect.any(Object));
+      expect(view.getByTestId("product-webview")).toBe(page);
+      expect(await appDb.getFirstAsync(CURRENT_INSTANCE)).toEqual({ origin: active });
+      expect((await instancesModule.listInstances(appDb)).map((row) => row.origin).sort()).toEqual(
+        [RELEASE_MANIFEST.webOrigin, active].sort(),
+      );
+    },
+  );
 
   it("keeps the selection if a share arrives during website removal", async () => {
     const origin = "https://other.example";

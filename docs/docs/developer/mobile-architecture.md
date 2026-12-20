@@ -68,7 +68,9 @@ During guidance, choosing a different server asks whether to end the trip. **Can
 
 To forget an added server, choose **Remove server** beside its name. Check the address before confirming. End any trip on that server first. Removing the selected server opens the build’s default server, which always stays listed. Removing another server keeps the current selection. Removal deletes local trip records, alerts, cached replies, car destinations and native offline map archives for that server. It leaves the account and data on the server intact.
 
-Removal also clears website data on the phone. On iOS, WebKit can group sites under one registrable domain. Removing `a.example.org` can sign you out of `b.example.org` and erase its website data too. On Android the app requests deletion for the exact origin and expires cookies visible to the map and sign-in endpoints. If clearing fails, the server stays listed. Retry removal even if some website data has already gone.
+Removal also clears website data on the phone, including sign-in cookies, website storage, service workers and cached responses. Android and iOS can group servers under one registrable domain. Removing `a.example.org` can sign you out of `b.example.org` and erase its website data too. If the other server’s map is open, it stays open even if its stored data is gone.
+
+If clearing fails, the server stays listed. Retry removal even if some website data has already gone. Older Android WebViews can only clear some data. Update Android System WebView and try again.
 
 In a debug build, **Servers** → **Clear all website data** clears the app’s website data across servers and reloads the map. The server list, native navigation records and native offline map archives stay on the phone.
 

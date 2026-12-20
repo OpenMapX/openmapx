@@ -3713,7 +3713,7 @@
     "cleanupFailed": "Es ist unklar, ob die Standorterfassung und die Fahrtbenachrichtigungen beendet wurden. Bleib auf diesem Server und versuche es erneut.",
     "activeTrip": "Beende die Navigation, bevor du den Server wechselst.",
     "removeServer": "Server entfernen",
-    "removeDisclosure": "Du entfernst diesen Server und alle zugehörigen heruntergeladenen Karten, lokalen Fahrtdaten, Hinweise und gespeicherten Ziele von diesem Gerät. Das System wird aufgefordert, die Websitedaten einschließlich der Anmelde-Cookies zu löschen. Unter Android bleiben Cookies erhalten, die mit anderen Servern derselben Domain geteilt werden. Unter iOS kann das auch andere Server derselben Domain betreffen. Dein Konto und deine Daten auf dem Server bleiben erhalten.",
+    "removeDisclosure": "Du entfernst diesen Server und alle zugehörigen heruntergeladenen Karten, lokalen Fahrtdaten, Hinweise und gespeicherten Ziele von diesem Gerät. Das System wird aufgefordert, die Websitedaten einschließlich der Anmelde-Cookies zu löschen. Dabei kannst du auch von anderen Servern derselben Domain abgemeldet werden und deren Websitedaten verlieren. Dein Konto und deine Daten auf dem Server bleiben erhalten.",
     "removeTrip": "Beende die Navigation, bevor du diesen Server entfernst.",
     "clearAllWebsiteData": "Alle Websitedaten löschen",
     "clearAllDisclosure": "Websitedaten und Anmelde-Cookies aller Server auf diesem Gerät löschen? Gespeicherte Server und native Navigationsdaten bleiben erhalten.",
