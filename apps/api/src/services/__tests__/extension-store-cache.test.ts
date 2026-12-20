@@ -53,6 +53,7 @@ import {
   isExtensionCompatible,
   listExtensionSources,
   removeExtensionSource,
+  resolveExtensionManifest,
 } from "../extension-store";
 import { PUBLISH_EXTENSION_CATALOG, readExtensionSnapshot } from "../extension-store-cache";
 import {
@@ -180,8 +181,9 @@ describe("extension source and catalog coherence", () => {
       const bad = {
         ...entry,
         version: null,
-        minPlatform: ["1.0"],
-        minWebPlatform: null,
+        ...(from === "source"
+          ? { platform: ["1.0"], webPlatform: null }
+          : { minPlatform: ["1.0"], minWebPlatform: null }),
         summary: 7,
         author: {},
         tags: ["ok", false],
@@ -215,6 +217,26 @@ describe("extension source and catalog coherence", () => {
       expect(entries[1]).toMatchObject(good);
     },
   );
+
+  it("preserves both inline requirements through listing, caching and resolution", async () => {
+    const requirements = { platform: "1.0", webPlatform: "99.0" };
+    const inline = {
+      ...entry,
+      ...requirements,
+      version: "1.0.0",
+      integrations: [
+        { id: "extra", artifact: "https://example.test/a.tgz", sha256: "a".repeat(64) },
+      ],
+    };
+    serve({ [LATEST_CATALOG_URL]: () => listing([inline]) });
+    for (const refresh of [true, false]) {
+      const [listed] = await getExtensionCatalog(refresh);
+      assert.isDefined(listed);
+      expect(listed).toMatchObject({ minPlatform: "1.0", minWebPlatform: "99.0" });
+      expect(isExtensionCompatible(listed)).toBe(false);
+      await expect(resolveExtensionManifest(listed)).resolves.toMatchObject(requirements);
+    }
+  });
 
   it("keeps the winning inline catalog URL across cache hits and source loss", async () => {
     const first = "https://extra.example.test/team/releases/a.json";
