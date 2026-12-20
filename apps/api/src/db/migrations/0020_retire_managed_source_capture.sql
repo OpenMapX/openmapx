@@ -1,2 +1,0 @@
-ALTER TABLE "data_subject_request_preservation" DROP CONSTRAINT "data_subject_request_preservation_status_check";--> statement-breakpoint
-ALTER TABLE "data_subject_request_preservation" ADD CONSTRAINT "data_subject_request_preservation_status_check" CHECK ("data_subject_request_preservation"."status" in ('held', 'action_required', 'captured', 'released'));

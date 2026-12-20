@@ -1,7 +1,4 @@
--- Database objects drizzle-kit cannot generate: roles and grants, the account
--- role CHECK on Better Auth's "user" table, the approved-grants CHECK, the
--- last-administrator invariant and the account erasure trigger. Everything else is declared in the schema
--- code.
+-- Database objects and initial rows that drizzle-kit cannot generate.
 
 -- Data-manager connects as its own role and may change only its own tables.
 -- PostGIS creates the role on every start; a database without that entrypoint
@@ -109,7 +106,7 @@ BEGIN
   -- Privacy cases keep their history and record that the account is gone.
   UPDATE data_subject_request
   SET account_state = 'deleted', version = version + 1, updated_at = now()
-  WHERE user_id = OLD.id AND account_state <> 'deleted';
+  WHERE (user_id = OLD.id OR preservation_user_id = OLD.id) AND account_state <> 'deleted';
   -- Better Auth's pending challenges for the account or its email. Its
   -- emailed codes are stored as `<type>-otp-<address>` with the address in
   -- lower case, and as `change-email-otp-<account id>:<new address>` for a
@@ -162,4 +159,7 @@ BEGIN
   ON CONFLICT DO NOTHING;
   RETURN OLD;
 END $$;--> statement-breakpoint
-CREATE TRIGGER openmapx_erase_user_residue BEFORE DELETE ON "user" FOR EACH ROW EXECUTE FUNCTION openmapx_erase_user_residue();
+CREATE TRIGGER openmapx_erase_user_residue BEFORE DELETE ON "user" FOR EACH ROW EXECUTE FUNCTION openmapx_erase_user_residue();--> statement-breakpoint
+
+-- The first eligible backup slot belongs to the instance, even before anyone signs up.
+INSERT INTO attention_observation (key, since) VALUES ('backup-schedule-origin', now());

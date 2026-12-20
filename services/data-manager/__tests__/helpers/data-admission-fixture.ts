@@ -1,8 +1,8 @@
 /** Admission prerequisites for the existing disposable DB suites. This runs
  * only in those new owned fixtures, never against the retained Task02.3 DB. */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import {
   closeControlInstallation,
   createDataExecutionControlJournal,
@@ -17,20 +17,14 @@ import { createDataExecutionReceiver } from "../../src/jobs/execution/receiver.j
 import { createDataExecutionRuntime } from "../../src/jobs/execution/runtime.js";
 import { createPostgresDataExecutionStore } from "../../src/jobs/execution/store.js";
 import { resolveOperationsProfile } from "../../src/jobs/transitous/operations-profile.js";
+import { installDataManagerSchema } from "./data-manager-schema.js";
+
 export async function installDisposableDataAdmission(
   sql: postgres.Sql,
 ): Promise<() => Promise<void>> {
   const existing = await sql.unsafe("SELECT to_regclass('data_manager.job') AS table_name");
   if (existing[0]?.table_name) throw Error("Admission fixture requires its new disposable schema");
-  // Only the baseline's data_manager statements: the disposable schema has no
-  // API tables, and the custom migration's grants name roles it lacks.
-  const statements = readFileSync(
-    resolve(import.meta.dirname, "../../../../apps/api/src/db/migrations/0000_baseline.sql"),
-    "utf8",
-  )
-    .split("--> statement-breakpoint")
-    .filter((statement) => statement.includes('"data_manager"'));
-  await sql.unsafe(statements.join("\n"));
+  await installDataManagerSchema(sql);
   const root = mkdtempSync(join(tmpdir(), "omx-disposable-admission-"));
   mkdirSync(join(root, "data"), { mode: 0o700 });
   await provisionControlDirectories(root);

@@ -10,7 +10,6 @@ import {
 import { authenticateAs } from "../helpers/authenticated-app.js";
 import { installDisposableDataAdmission } from "../helpers/data-admission-fixture.js";
 import { startPostgis } from "../helpers/postgis-testcontainer.js";
-import { installAmbientSetting } from "./fixture.js";
 
 const request = {
   method: "POST" as const,
@@ -32,7 +31,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       registerAmbientPlacesApi(a, pg.sql);
       registerAmbientPlacesApi(b, pg.sql);
       try {
-        await installAmbientSetting(pg.sql);
         await pg.sql.unsafe(
           buildSearchIndexSchemaDDL("osm_search") + buildSearchIndexIndexesDDL("osm_search"),
         );

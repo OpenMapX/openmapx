@@ -1,5 +1,5 @@
 {
-  "id": "a7c7e398-a1af-437a-9219-342e4f5a31cf",
+  "id": "df93d394-758d-4104-99cf-0dbd82d5e6d3",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -579,12 +579,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "auth_policy_revision": {
-          "name": "auth_policy_revision",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "status": {
           "name": "status",
           "type": "text",
@@ -721,7 +715,7 @@
         },
         "admin_action_reauthentication_purpose_check": {
           "name": "admin_action_reauthentication_purpose_check",
-          "value": "\"admin_action_reauthentication\".\"purpose\" in ('user.email.verify', 'user.password.set', 'user.password_reset.send', 'user.invitation.send', 'credential.export', 'credential.import', 'transit.credential.update', 'platform.domain.apply', 'privacy.export')"
+          "value": "\"admin_action_reauthentication\".\"purpose\" in ('user.email.verify', 'user.password.set', 'user.password_reset.send', 'user.invitation.send', 'credential.export', 'credential.import', 'privacy.export')"
         },
         "admin_action_reauthentication_completed_method_check": {
           "name": "admin_action_reauthentication_completed_method_check",
@@ -914,11 +908,11 @@
       "checkConstraints": {
         "admin_audit_log_action_check": {
           "name": "admin_audit_log_action_check",
-          "value": "\"admin_audit_log\".\"action\" in ('ambient_places.build', 'ambient_places.discard', 'ambient_places.enabled.set', 'ambient_places.resume', 'ambient_places.rollback', 'attention.acknowledge', 'attention.test_notification.send', 'auth.policy.apply', 'backup.copy', 'backup.create', 'backup.delete', 'backup.download', 'backup.prune', 'backup.restore', 'backup.restored', 'backup.verify', 'cache.clear', 'compose.render', 'configuration.migration.apply', 'credential.export', 'credential.import', 'credential.import.preview', 'data.operation.run', 'data_manager.job.cancel', 'dawarich.oidc_secret.rotate', 'dawarich.provision', 'diagnostics.report.download', 'extension.catalog.refresh', 'extension.disable', 'extension.enable', 'extension.install', 'extension.prereleases.set', 'extension.purge', 'extension.remove', 'extension.settings.update', 'extension.source.add', 'extension.source.remove', 'extension.update', 'integration.binding.remove', 'integration.binding.set', 'integration.config.update', 'integration.credential.delete', 'integration.credential.set', 'integration.disable', 'integration.enable', 'integration.reload', 'integration.reload_all', 'job.cancel', 'job.recovery.retry', 'platform.configuration.save', 'provider.reset', 'release.clear', 'safe_mode.leave', 'service.apply', 'service.build', 'service.config.update', 'service.credential.delete', 'service.credential.set', 'service.health.check', 'service.image.pull', 'service.log.read', 'service.restart', 'service.selection.update', 'service.start', 'service.stop', 'service.update', 'setting.test_email.send', 'setting.update', 'standalone.install', 'standalone.preview', 'standalone.remove', 'system.converge', 'system.diagnostics.collect', 'system.revert', 'system.update', 'system.update.check', 'system.update.finish', 'timeline.connect', 'timeline.disconnect', 'timeline.switch', 'timeline.test', 'transit.catalog.activate', 'transit.catalog.cancel', 'transit.catalog.propose', 'transit.catalog.validate', 'transit.credential.update', 'transit.lock.bump', 'transit.source.add', 'transit.source.disable', 'transit.source.enable', 'transit.source.remove', 'user.ban', 'user.create', 'user.delete', 'user.email.verify', 'user.email_verification.send', 'user.impersonate', 'user.invitation.send', 'user.password.reset', 'user.password.set', 'user.password_reset.send', 'user.role.change', 'user.session.revoke', 'user.session.revoke_all', 'user.unban')"
+          "value": "\"admin_audit_log\".\"action\" in ('ambient_places.build', 'ambient_places.discard', 'ambient_places.enabled.set', 'ambient_places.resume', 'ambient_places.rollback', 'attention.acknowledge', 'attention.test_notification.send', 'auth.policy.apply', 'backup.copy', 'backup.delete', 'backup.download', 'backup.restored', 'cache.clear', 'configuration.migration.apply', 'credential.export', 'credential.import', 'credential.import.preview', 'data.operation.run', 'data_manager.job.cancel', 'diagnostics.report.download', 'extension.catalog.refresh', 'extension.disable', 'extension.enable', 'extension.install', 'extension.prereleases.set', 'extension.purge', 'extension.remove', 'extension.settings.update', 'extension.source.add', 'extension.source.remove', 'extension.update', 'integration.binding.remove', 'integration.binding.set', 'integration.config.update', 'integration.credential.delete', 'integration.credential.set', 'integration.disable', 'integration.enable', 'integration.reload', 'integration.reload_all', 'job.cancel', 'provider.reset', 'setting.test_email.send', 'setting.update', 'system.diagnostics.collect', 'timeline.connect', 'timeline.disconnect', 'timeline.switch', 'timeline.test', 'transit.catalog.activate', 'transit.catalog.cancel', 'transit.catalog.propose', 'transit.catalog.validate', 'transit.lock.bump', 'transit.source.add', 'transit.source.disable', 'transit.source.enable', 'transit.source.remove', 'user.ban', 'user.create', 'user.delete', 'user.email.verify', 'user.email_verification.send', 'user.impersonate', 'user.invitation.send', 'user.password.reset', 'user.password.set', 'user.password_reset.send', 'user.role.change', 'user.session.revoke', 'user.session.revoke_all', 'user.unban')"
         },
         "admin_audit_log_target_type_check": {
           "name": "admin_audit_log_target_type_check",
-          "value": "\"admin_audit_log\".\"target_type\" in ('ambient_places', 'auth_policy', 'backup', 'cache', 'configuration', 'configuration_migration', 'credential_transfer', 'data_manager_job', 'data_operation', 'extension', 'integration', 'job', 'personal_timeline_connection', 'platform', 'provider', 'release', 'service', 'setting', 'system', 'transit', 'transit_credential', 'transit_source', 'user')"
+          "value": "\"admin_audit_log\".\"target_type\" in ('ambient_places', 'auth_policy', 'backup', 'cache', 'configuration_migration', 'credential_transfer', 'data_manager_job', 'data_operation', 'extension', 'integration', 'job', 'personal_timeline_connection', 'provider', 'setting', 'system', 'transit', 'transit_source', 'user')"
         }
       },
       "isRLSEnabled": false
@@ -1065,22 +1059,6 @@
           "method": "btree",
           "with": {}
         },
-        "admin_job_active_system_maintenance_key": {
-          "name": "admin_job_active_system_maintenance_key",
-          "columns": [
-            {
-              "expression": "(true)",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"admin_job\".\"type\" IN ('system.update', 'system.converge', 'system.revert') AND \"admin_job\".\"status\" IN ('queued', 'running', 'cancel_pending')",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "admin_job_active_backup_maintenance_key": {
           "name": "admin_job_active_backup_maintenance_key",
           "columns": [
@@ -1092,7 +1070,7 @@
             }
           ],
           "isUnique": true,
-          "where": "\"admin_job\".\"type\" IN ('system.update', 'system.converge', 'system.revert', 'backup.schedule.run') AND NOT (\"admin_job\".\"type\" = 'system.update' AND (\"admin_job\".\"payload\" ->> 'operation') IS NOT DISTINCT FROM 'check') AND \"admin_job\".\"status\" IN ('queued', 'running', 'cancel_pending')",
+          "where": "\"admin_job\".\"type\" IN ('backup.schedule.run') AND \"admin_job\".\"status\" IN ('queued', 'running', 'cancel_pending')",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -1108,7 +1086,7 @@
             }
           ],
           "isUnique": true,
-          "where": "\"admin_job\".\"type\" IN ('backup.copy.run', 'backup.verify.run') AND \"admin_job\".\"status\" IN ('queued', 'running', 'cancel_pending')",
+          "where": "\"admin_job\".\"type\" IN ('backup.copy.run') AND \"admin_job\".\"status\" IN ('queued', 'running', 'cancel_pending')",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -1155,7 +1133,7 @@
         },
         "admin_job_type_check": {
           "name": "admin_job_type_check",
-          "value": "\"admin_job\".\"type\" IN ('artifact.export', 'artifact.import', 'artifact.validate', 'backup.copy.run', 'backup.operation.run', 'backup.prune', 'backup.schedule.run', 'backup.verify.run', 'compose.render', 'compose.start', 'configuration.apply', 'configuration.migration.apply', 'configuration.migration.preview', 'credential.import', 'data.operation.run', 'extension.disable', 'extension.enable', 'extension.install', 'extension.purge', 'extension.remove', 'integration.binding.apply', 'integration.reload', 'platform.apply', 'release.clear', 'service.apply', 'service.batch.run', 'service.core.restart', 'service.image.pull', 'service.restart', 'service.start', 'service.stop', 'standalone.install', 'standalone.preview', 'standalone.remove', 'system.converge', 'system.diagnostics.collect', 'system.revert', 'system.update')"
+          "value": "\"admin_job\".\"type\" IN ('backup.copy.run', 'backup.schedule.run', 'configuration.apply', 'configuration.migration.apply', 'configuration.migration.preview', 'credential.import', 'data.operation.run', 'integration.binding.apply', 'integration.reload', 'service.restart', 'system.diagnostics.collect')"
         }
       },
       "isRLSEnabled": false
@@ -1979,12 +1957,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "consumed_by_job_id": {
-          "name": "consumed_by_job_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -2267,6 +2239,37 @@
       },
       "isRLSEnabled": false
     },
+    "data_manager.ambient_places_setting": {
+      "name": "ambient_places_setting",
+      "schema": "data_manager",
+      "columns": {
+        "singleton": {
+          "name": "singleton",
+          "type": "smallint",
+          "primaryKey": true,
+          "notNull": true,
+          "default": 1
+        },
+        "enabled": {
+          "name": "enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "ambient_places_setting_singleton_check": {
+          "name": "ambient_places_setting_singleton_check",
+          "value": "\"data_manager\".\"ambient_places_setting\".\"singleton\" = 1"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "data_manager.configuration_fence": {
       "name": "configuration_fence",
       "schema": "data_manager",
@@ -2373,7 +2376,7 @@
       "checkConstraints": {
         "configuration_fence_status_check": {
           "name": "configuration_fence_status_check",
-          "value": "(\"data_manager\".\"configuration_fence\".\"status\" = 'prepared' AND \"data_manager\".\"configuration_fence\".\"outcome\" IS NULL AND \"data_manager\".\"configuration_fence\".\"settled_at\" IS NULL) OR (\"data_manager\".\"configuration_fence\".\"status\" = 'settled' AND \"data_manager\".\"configuration_fence\".\"outcome\" IN ('applied','unused','contained') AND \"data_manager\".\"configuration_fence\".\"settled_at\" IS NOT NULL) OR (\"data_manager\".\"configuration_fence\".\"status\" = 'refused' AND \"data_manager\".\"configuration_fence\".\"outcome\" IS NULL AND \"data_manager\".\"configuration_fence\".\"settled_at\" IS NOT NULL)"
+          "value": "(\"data_manager\".\"configuration_fence\".\"status\" = 'prepared' AND \"data_manager\".\"configuration_fence\".\"outcome\" IS NULL AND \"data_manager\".\"configuration_fence\".\"settled_at\" IS NULL) OR (\"data_manager\".\"configuration_fence\".\"status\" = 'settled' AND \"data_manager\".\"configuration_fence\".\"outcome\" IS NOT NULL AND \"data_manager\".\"configuration_fence\".\"outcome\" IN ('applied','unused','contained') AND \"data_manager\".\"configuration_fence\".\"settled_at\" IS NOT NULL) OR (\"data_manager\".\"configuration_fence\".\"status\" = 'refused' AND \"data_manager\".\"configuration_fence\".\"outcome\" IS NULL AND \"data_manager\".\"configuration_fence\".\"settled_at\" IS NOT NULL)"
         }
       },
       "isRLSEnabled": false
@@ -2577,13 +2580,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "execution_agent_operations": {
-          "name": "execution_agent_operations",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
         "execution_admission": {
           "name": "execution_admission",
           "type": "jsonb",
@@ -2736,7 +2732,7 @@
         },
         "job_trigger_check": {
           "name": "job_trigger_check",
-          "value": "\"data_manager\".\"job\".\"trigger\" IN ('api','agent','cli','cron','bootstrap')"
+          "value": "\"data_manager\".\"job\".\"trigger\" IN ('api','cli','cron','bootstrap')"
         },
         "job_triggered_by_user_id_check": {
           "name": "job_triggered_by_user_id_check",
@@ -3402,9 +3398,30 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "preservation_user_id": {
+          "name": "preservation_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
+        "data_subject_request_preservation_user_id_idx": {
+          "name": "data_subject_request_preservation_user_id_idx",
+          "columns": [
+            {
+              "expression": "preservation_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "data_subject_request_user_id_status_idx": {
           "name": "data_subject_request_user_id_status_idx",
           "columns": [
@@ -3501,6 +3518,19 @@
         }
       },
       "foreignKeys": {
+        "data_subject_request_preservation_user_id_fkey": {
+          "name": "data_subject_request_preservation_user_id_fkey",
+          "tableFrom": "data_subject_request",
+          "tableTo": "user",
+          "columnsFrom": [
+            "preservation_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
         "data_subject_request_user_id_fkey": {
           "name": "data_subject_request_user_id_fkey",
           "tableFrom": "data_subject_request",
@@ -3562,7 +3592,7 @@
         },
         "data_subject_request_identity_check": {
           "name": "data_subject_request_identity_check",
-          "value": "(\"data_subject_request\".\"identity_method\" is null and \"data_subject_request\".\"identity_verified_at\" is null) or (\"data_subject_request\".\"identity_method\" in ('account_session', 'manual') and \"data_subject_request\".\"identity_verified_at\" is not null)"
+          "value": "(\"data_subject_request\".\"identity_method\" is null and \"data_subject_request\".\"identity_verified_at\" is null) or (\"data_subject_request\".\"identity_method\" is not null and \"data_subject_request\".\"identity_method\" in ('account_session', 'manual') and \"data_subject_request\".\"identity_verified_at\" is not null)"
         }
       },
       "isRLSEnabled": false
@@ -4102,7 +4132,7 @@
       "checkConstraints": {
         "data_subject_request_preservation_status_check": {
           "name": "data_subject_request_preservation_status_check",
-          "value": "\"data_subject_request_preservation\".\"status\" in ('held', 'source_capture_pending', 'action_required', 'captured', 'released')"
+          "value": "\"data_subject_request_preservation\".\"status\" in ('held', 'action_required', 'captured', 'released')"
         }
       },
       "isRLSEnabled": false
@@ -4240,65 +4270,6 @@
         "data_subject_request_task_source_check": {
           "name": "data_subject_request_task_source_check",
           "value": "\"data_subject_request_task\".\"source\" in ('openmapx-db', 'redis', 'managed-service', 'operator', 'extension')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.extension_advisory_ack": {
-      "name": "extension_advisory_ack",
-      "schema": "",
-      "columns": {
-        "extension_id": {
-          "name": "extension_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "advisory_key": {
-          "name": "advisory_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "acknowledged_at": {
-          "name": "acknowledged_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "extension_advisory_ack_extension_id_fkey": {
-          "name": "extension_advisory_ack_extension_id_fkey",
-          "tableFrom": "extension_advisory_ack",
-          "tableTo": "installed_extension",
-          "columnsFrom": [
-            "extension_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "extension_advisory_ack_pkey": {
-          "name": "extension_advisory_ack_pkey",
-          "columns": [
-            "extension_id",
-            "advisory_key"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "extension_advisory_ack_advisory_key_check": {
-          "name": "extension_advisory_ack_advisory_key_check",
-          "value": "\"extension_advisory_ack\".\"advisory_key\" ~ '^[a-f0-9]{64}$'"
         }
       },
       "isRLSEnabled": false
@@ -4458,7 +4429,7 @@
       "checkConstraints": {
         "extension_name_claim_kind_check": {
           "name": "extension_name_claim_kind_check",
-          "value": "\"extension_name_claim\".\"kind\" in ('service', 'integration', 'database-role', 'database-schema')"
+          "value": "\"extension_name_claim\".\"kind\" in ('extension', 'service', 'integration', 'database-role', 'database-schema')"
         }
       },
       "isRLSEnabled": false
@@ -4742,24 +4713,11 @@
           "notNull": true,
           "default": "'community'"
         },
-        "installation_kind": {
-          "name": "installation_kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'catalog'"
-        },
-        "provenance": {
-          "name": "provenance",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "last_operation_id": {
           "name": "last_operation_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "installed_version": {
           "name": "installed_version",
@@ -4771,7 +4729,7 @@
           "name": "manifest",
           "type": "jsonb",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "installed_at": {
           "name": "installed_at",
@@ -4786,12 +4744,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "installed_by_user_id": {
-          "name": "installed_by_user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "enabled": {
           "name": "enabled",
@@ -4808,38 +4760,8 @@
           "default": "'{}'::jsonb"
         }
       },
-      "indexes": {
-        "installed_extension_installed_by_user_id_idx": {
-          "name": "installed_extension_installed_by_user_id_idx",
-          "columns": [
-            {
-              "expression": "installed_by_user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "installed_extension_installed_by_user_id_fkey": {
-          "name": "installed_extension_installed_by_user_id_fkey",
-          "tableFrom": "installed_extension",
-          "tableTo": "user",
-          "columnsFrom": [
-            "installed_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
+      "indexes": {},
+      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
@@ -4847,14 +4769,6 @@
         "installed_extension_source_trust_check": {
           "name": "installed_extension_source_trust_check",
           "value": "\"installed_extension\".\"source_trust\" in ('built-in','verified','community')"
-        },
-        "installed_extension_installation_kind_check": {
-          "name": "installed_extension_installation_kind_check",
-          "value": "\"installed_extension\".\"installation_kind\" in ('catalog','standalone')"
-        },
-        "installed_extension_standalone_provenance_check": {
-          "name": "installed_extension_standalone_provenance_check",
-          "value": "\"installed_extension\".\"installation_kind\" <> 'standalone' or coalesce((\"installed_extension\".\"source_trust\" = 'community' and \"installed_extension\".\"id\" ~ '^local-[0-9a-f-]{36}$' and jsonb_typeof(\"installed_extension\".\"provenance\") = 'object' and \"installed_extension\".\"provenance\"->>'kind' in ('artifact','source','uploaded-artifact') and \"installed_extension\".\"provenance\"->>'contentDigest' ~ '^[a-f0-9]{64}$'),false)"
         }
       },
       "isRLSEnabled": false
@@ -4974,20 +4888,13 @@
           "name": "repository",
           "type": "text",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "installed_version": {
           "name": "installed_version",
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "source_type": {
-          "name": "source_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'registry'"
         },
         "installed_at": {
           "name": "installed_at",
@@ -5003,60 +4910,19 @@
           "notNull": true,
           "default": "now()"
         },
-        "installed_by_user_id": {
-          "name": "installed_by_user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "last_transaction_id": {
           "name": "last_transaction_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         }
       },
-      "indexes": {
-        "installed_integration_installed_by_user_id_idx": {
-          "name": "installed_integration_installed_by_user_id_idx",
-          "columns": [
-            {
-              "expression": "installed_by_user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "installed_integration_installed_by_user_id_fkey": {
-          "name": "installed_integration_installed_by_user_id_fkey",
-          "tableFrom": "installed_integration",
-          "tableTo": "user",
-          "columnsFrom": [
-            "installed_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
+      "indexes": {},
+      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {
-        "installed_integration_source_type_check": {
-          "name": "installed_integration_source_type_check",
-          "value": "\"installed_integration\".\"source_type\" in ('registry','artifact','source','uploaded-artifact')"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.integration_config": {
@@ -5492,6 +5358,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "ids": {
+          "name": "ids",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -7034,175 +6906,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.parked_location": {
-      "name": "parked_location",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuidv7()"
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "vehicle_id": {
-          "name": "vehicle_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "lat": {
-          "name": "lat",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "lng": {
-          "name": "lng",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "address": {
-          "name": "address",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "note": {
-          "name": "note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "source": {
-          "name": "source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "accuracy_meters": {
-          "name": "accuracy_meters",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "saved_at": {
-          "name": "saved_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "parked_location_vehicle_id_idx": {
-          "name": "parked_location_vehicle_id_idx",
-          "columns": [
-            {
-              "expression": "vehicle_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "parked_location_expires_at_idx": {
-          "name": "parked_location_expires_at_idx",
-          "columns": [
-            {
-              "expression": "expires_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"parked_location\".\"expires_at\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "parked_location_user_id_fkey": {
-          "name": "parked_location_user_id_fkey",
-          "tableFrom": "parked_location",
-          "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "parked_location_vehicle_id_fkey": {
-          "name": "parked_location_vehicle_id_fkey",
-          "tableFrom": "parked_location",
-          "tableTo": "personal_vehicle",
-          "columnsFrom": [
-            "vehicle_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "parked_location_user_id_vehicle_id_key": {
-          "name": "parked_location_user_id_vehicle_id_key",
-          "nullsNotDistinct": true,
-          "columns": [
-            "user_id",
-            "vehicle_id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "parked_location_source_check": {
-          "name": "parked_location_source_check",
-          "value": "\"parked_location\".\"source\" in ('device','manual','arrival')"
-        },
-        "parked_location_lat_check": {
-          "name": "parked_location_lat_check",
-          "value": "\"parked_location\".\"lat\" between -90 and 90"
-        },
-        "parked_location_lng_check": {
-          "name": "parked_location_lng_check",
-          "value": "\"parked_location\".\"lng\" between -180 and 180"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.passkey": {
       "name": "passkey",
       "schema": "",
@@ -7647,176 +7350,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.platform_configuration_preview": {
-      "name": "platform_configuration_preview",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuidv7()"
-        },
-        "actor_user_id": {
-          "name": "actor_user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "operation_key": {
-          "name": "operation_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "request_fingerprint": {
-          "name": "request_fingerprint",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "preview_fingerprint": {
-          "name": "preview_fingerprint",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "auth_policy_revision": {
-          "name": "auth_policy_revision",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source_revision": {
-          "name": "source_revision",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "expected_current_revision_id": {
-          "name": "expected_current_revision_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "preview": {
-          "name": "preview",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "consumed_by_job_id": {
-          "name": "consumed_by_job_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "consumed_at": {
-          "name": "consumed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "retired_at": {
-          "name": "retired_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "platform_configuration_preview_actor_user_id_operation_key_key": {
-          "name": "platform_configuration_preview_actor_user_id_operation_key_key",
-          "columns": [
-            {
-              "expression": "actor_user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "operation_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "platform_configuration_preview_preview_fingerprint_key": {
-          "name": "platform_configuration_preview_preview_fingerprint_key",
-          "columns": [
-            {
-              "expression": "preview_fingerprint",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "platform_configuration_preview_expires_at_idx": {
-          "name": "platform_configuration_preview_expires_at_idx",
-          "columns": [
-            {
-              "expression": "expires_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "platform_configuration_preview_actor_user_id_fkey": {
-          "name": "platform_configuration_preview_actor_user_id_fkey",
-          "tableFrom": "platform_configuration_preview",
-          "tableTo": "user",
-          "columnsFrom": [
-            "actor_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "platform_configuration_preview_bounds_check": {
-          "name": "platform_configuration_preview_bounds_check",
-          "value": "length(\"platform_configuration_preview\".\"operation_key\") between 1 and 128 and \"platform_configuration_preview\".\"request_fingerprint\" ~ '^[a-f0-9]{64}$' and \"platform_configuration_preview\".\"preview_fingerprint\" ~ '^[a-f0-9]{64}$' and \"platform_configuration_preview\".\"auth_policy_revision\" ~ '^[a-f0-9]{64}$' and octet_length(\"platform_configuration_preview\".\"preview\"::text) <= 131072 and jsonb_typeof(\"platform_configuration_preview\".\"preview\") = 'object' and \"platform_configuration_preview\".\"expires_at\" > \"platform_configuration_preview\".\"created_at\" and \"platform_configuration_preview\".\"expires_at\" <= \"platform_configuration_preview\".\"created_at\" + interval '10 minutes' and ((\"platform_configuration_preview\".\"consumed_at\" is null) = (\"platform_configuration_preview\".\"consumed_by_job_id\" is null)) and (\"platform_configuration_preview\".\"retired_at\" is null or (\"platform_configuration_preview\".\"consumed_at\" is not null and \"platform_configuration_preview\".\"retired_at\" >= \"platform_configuration_preview\".\"consumed_at\"))"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.platform_update_check": {
       "name": "platform_update_check",
       "schema": "",
@@ -7847,12 +7380,6 @@
         },
         "last_reported_update_id": {
           "name": "last_reported_update_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "resolve_operation_key": {
-          "name": "resolve_operation_key",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -7905,6 +7432,88 @@
           "value": "\"restore_replay_pending\".\"id\" = 1"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.saved_journey": {
+      "name": "saved_journey",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "intent": {
+          "name": "intent",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "saved_journey_user_id_idx": {
+          "name": "saved_journey_user_id_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "saved_journey_user_id_fkey": {
+          "name": "saved_journey_user_id_fkey",
+          "tableFrom": "saved_journey",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.saved_list": {
@@ -8081,6 +7690,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "ids": {
+          "name": "ids",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -8134,63 +7749,6 @@
         "saved_place_field_contributors_version_check": {
           "name": "saved_place_field_contributors_version_check",
           "value": "(\"saved_place\".\"field_contributors\" is null) = (\"saved_place\".\"field_contributors_version\" is null) and (\"saved_place\".\"field_contributors_version\" is null or \"saved_place\".\"field_contributors_version\" = 1)"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.service_config": {
-      "name": "service_config",
-      "schema": "",
-      "columns": {
-        "service_id": {
-          "name": "service_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "config": {
-          "name": "config",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "owner_extension_id": {
-          "name": "owner_extension_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "schema_version": {
-          "name": "schema_version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "service_config_schema_version_check": {
-          "name": "service_config_schema_version_check",
-          "value": "\"service_config\".\"schema_version\" > 0"
         }
       },
       "isRLSEnabled": false
@@ -8249,119 +7807,6 @@
           ]
         }
       },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.service_secret": {
-      "name": "service_secret",
-      "schema": "",
-      "columns": {
-        "service_id": {
-          "name": "service_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "key": {
-          "name": "key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ciphertext": {
-          "name": "ciphertext",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "iv": {
-          "name": "iv",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tag": {
-          "name": "tag",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "key_version": {
-          "name": "key_version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_by_user_id": {
-          "name": "updated_by_user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "owner_extension_id": {
-          "name": "owner_extension_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "service_secret_updated_by_user_id_idx": {
-          "name": "service_secret_updated_by_user_id_idx",
-          "columns": [
-            {
-              "expression": "updated_by_user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "service_secret_updated_by_user_id_fkey": {
-          "name": "service_secret_updated_by_user_id_fkey",
-          "tableFrom": "service_secret",
-          "tableTo": "user",
-          "columnsFrom": [
-            "updated_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "service_secret_pkey": {
-          "name": "service_secret_pkey",
-          "columns": [
-            "service_id",
-            "key"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -8509,13 +7954,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "origin_independent_password_login": {
-          "name": "origin_independent_password_login",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "authenticated_at": {
           "name": "authenticated_at",
           "type": "timestamp with time zone",
@@ -8623,7 +8061,7 @@
         },
         "target_id": {
           "name": "target_id",
-          "type": "text",
+          "type": "uuid",
           "primaryKey": false,
           "notNull": false
         },
@@ -8983,184 +8421,7 @@
       "checkConstraints": {
         "system_setting_key_check": {
           "name": "system_setting_key_check",
-          "value": "\"system_setting\".\"key\" in ('auth.emailVerificationRequired','auth.sessionDurationHours','auth.twoFaEnabled','auth.passwordMinLength','email.fromAddress','emaillabs.smtpAccount','smtp.host','smtp.port','smtp.user','smtp.security','basemap.provider','dataUse.allowNonCommercial','dataUse.allowGreyArea','extensions.catalogSource','extensions.revocationCheck','extensions.remoteDisable','extensions.prereleaseOptIn','updates.automaticCheck','legal.controller.name','legal.controller.street','legal.controller.postalCode','legal.controller.city','legal.controller.country','legal.controller.email','legal.controller.phone','legal.dataRequestEmail','legal.hosting.provider','legal.hosting.locations','legal.supervisoryAuthority.name','legal.supervisoryAuthority.url','legal.deploymentJurisdiction','legal.privacySources','retention.serverLogDays','retention.privacyCaseDays','retention.auditLogDays','retention.adminJobDays','operations.notifySeverity','operations.notifyEmail','operations.watchdog','backups.scheduleEnabled','backups.scheduleTime','backups.keepLocal','backups.keepOffHost','backups.verifyWeekly','platform.configuration')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.transit_credential_preview": {
-      "name": "transit_credential_preview",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuidv7()"
-        },
-        "actor_user_id": {
-          "name": "actor_user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "operation_key": {
-          "name": "operation_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "intent_fingerprint": {
-          "name": "intent_fingerprint",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ciphertext": {
-          "name": "ciphertext",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "iv": {
-          "name": "iv",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tag": {
-          "name": "tag",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "key_version": {
-          "name": "key_version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "authorization_ciphertext": {
-          "name": "authorization_ciphertext",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "authorization_iv": {
-          "name": "authorization_iv",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "authorization_tag": {
-          "name": "authorization_tag",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "authorization_key_version": {
-          "name": "authorization_key_version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "candidate_id": {
-          "name": "candidate_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "credentials_revision": {
-          "name": "credentials_revision",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "consumed_at": {
-          "name": "consumed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "transit_credential_preview_actor_user_id_operation_key_key": {
-          "name": "transit_credential_preview_actor_user_id_operation_key_key",
-          "columns": [
-            {
-              "expression": "actor_user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "operation_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "transit_credential_preview_expires_at_idx": {
-          "name": "transit_credential_preview_expires_at_idx",
-          "columns": [
-            {
-              "expression": "expires_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "transit_credential_preview_actor_user_id_fkey": {
-          "name": "transit_credential_preview_actor_user_id_fkey",
-          "tableFrom": "transit_credential_preview",
-          "tableTo": "user",
-          "columnsFrom": [
-            "actor_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "transit_credential_preview_bounds_check": {
-          "name": "transit_credential_preview_bounds_check",
-          "value": "octet_length(\"transit_credential_preview\".\"ciphertext\") <= 1500000 and length(\"transit_credential_preview\".\"intent_fingerprint\") = 64 and length(\"transit_credential_preview\".\"iv\") = 16 and length(\"transit_credential_preview\".\"tag\") = 24"
-        },
-        "transit_credential_preview_authorization_check": {
-          "name": "transit_credential_preview_authorization_check",
-          "value": "(\"transit_credential_preview\".\"authorization_ciphertext\" is null and \"transit_credential_preview\".\"authorization_iv\" is null and \"transit_credential_preview\".\"authorization_tag\" is null and \"transit_credential_preview\".\"authorization_key_version\" is null) or (\"transit_credential_preview\".\"authorization_ciphertext\" is not null and \"transit_credential_preview\".\"authorization_iv\" is not null and \"transit_credential_preview\".\"authorization_tag\" is not null and \"transit_credential_preview\".\"authorization_key_version\" is not null)"
+          "value": "\"system_setting\".\"key\" in ('auth.emailVerificationRequired','auth.sessionDurationHours','auth.twoFaEnabled','auth.passwordMinLength','email.fromAddress','emaillabs.smtpAccount','smtp.host','smtp.port','smtp.user','smtp.security','basemap.provider','basemap.hostedFallback','osmQuery.primaryEngine','osmQuery.allowPublicOverpass','dataUse.allowNonCommercial','dataUse.allowGreyArea','extensions.catalogSource','extensions.revocationCheck','extensions.prereleaseOptIn','updates.automaticCheck','legal.controller.name','legal.controller.street','legal.controller.postalCode','legal.controller.city','legal.controller.country','legal.controller.email','legal.controller.phone','legal.dataRequestEmail','legal.hosting.provider','legal.hosting.locations','legal.supervisoryAuthority.name','legal.supervisoryAuthority.url','legal.deploymentJurisdiction','legal.privacySources','retention.serverLogDays','retention.privacyCaseDays','retention.auditLogDays','retention.adminJobDays','operations.notifySeverity','operations.notifyEmail')"
         }
       },
       "isRLSEnabled": false
