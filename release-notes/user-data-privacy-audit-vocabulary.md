@@ -12,8 +12,8 @@ an encrypted value. In OpenMapX's user-data, privacy and audit tables,
 `actor_id` is now `actor_user_id`, `account_action_receipt.target_id` is
 `target_user_id`, `auth_policy_state.activated_by` is `activated_by_user_id`,
 `admin_job.created_by` is `created_by_user_id`, `updated_by`
-is `updated_by_user_id` on system settings and on system, integration and
-service secrets, and `state` is `status` on privacy cases, privacy case notifications and
+is `updated_by_user_id` on system settings and on system and integration
+secrets, and `state` is `status` on privacy cases, privacy case notifications and
 administrator reauthentications. An assisted case's subject locator is stored
 as `locator_ciphertext`, `locator_iv`, `locator_tag` and `locator_key_version`.
 The privacy case API reports a case's `status` instead of `state`.

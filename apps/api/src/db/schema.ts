@@ -135,12 +135,8 @@ export {
   savedPlace,
   savedPlaceRelations,
 } from "./saved-schema";
-// Service config (per-service operator settings, JSON-Schema-shaped)
-export { type ServiceConfigRow, serviceConfig } from "./service-config-schema";
 // Community service repositories
 export { type ServiceRepositoryRow, serviceRepository } from "./service-repository-schema";
-// Encrypted per-service operator secrets (container track)
-export { serviceSecret } from "./service-secret-schema";
 // Revocable public share links for saved lists and routes
 export { shareLink, shareLinkRelations } from "./share-link-schema";
 // Encrypted secret system settings

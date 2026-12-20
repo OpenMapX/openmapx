@@ -107,9 +107,7 @@ describe("extension settings reaching an integration", () => {
       services: [],
       integrations: [],
       env: {},
-      serviceRows: [],
       integrationRows: [{ integrationId: "oc", config: { region: "db-region" } }] as never,
-      serviceSecretRows: [],
       integrationSecretRows: [
         {
           integrationId: "oc",
@@ -130,20 +128,15 @@ describe("extension settings reaching an integration", () => {
     expect(resolved).toEqual(expected);
   });
 
-  it("can prepare an apply after rolling back past new keys and a service", async () => {
+  it("can prepare an apply after rolling back past new integration keys", async () => {
     const { appLogger } = await import("../services/app-logger");
     const { buildConfigurationInput } = await import("../services/configuration-input");
     const { trustedConfigurationPayloadSchema } = await import("@openmapx/core/ops");
     const { services } = await import("@openmapx/core/server");
     const configSchema = {
       type: "object",
-      properties: { PORT: { type: "integer" }, TOKEN: secretField },
+      properties: { PORT: { type: "string" }, TOKEN: secretField },
     };
-    const secret = (serviceId: string, key: string) => ({
-      serviceId,
-      key,
-      ...encrypt("private", secretAad.serviceSecret(serviceId, key)),
-    });
     const warn = vi.spyOn(appLogger, "add").mockImplementation(() => {});
     const read = openAdministrativeConfigurationRead({
       services: [
@@ -167,22 +160,19 @@ describe("extension settings reaching an integration", () => {
       ] as never,
       integrations: [{ id: "oc", manifest, directory }] as never,
       env: {},
-      serviceRows: [
-        { serviceId: "data-manager", config: { PORT: 80, FUTURE: "private" } },
-        { serviceId: "future", config: { VALUE: "private" } },
-        { serviceId: "retained", ownerExtensionId: "demo", config: { VALUE: "private" } },
-      ] as never,
+      extensionSettingRows: [
+        {
+          ...settingRow("port", "PORT", "80", false),
+          targets: [{ component: "service:data-manager", key: "PORT" }],
+        },
+        {
+          ...settingRow("token", "TOKEN", "private", true),
+          targets: [{ component: "service:data-manager", key: "TOKEN" }],
+        },
+      ],
       integrationRows: [
         { integrationId: "oc", config: { region: "db-region", newer: "private" } },
         { integrationId: "missing", config: { region: "private" } },
-      ] as never,
-      serviceSecretRows: [
-        secret("data-manager", "TOKEN"),
-        secret("data-manager", "capability-demo"),
-        secret("data-manager", "RETIRED"),
-        secret("data-manager", "TRANSITOUS_API_KEYS"),
-        secret("demo", "DATABASE_URL"),
-        secret("absent", "TOKEN"),
       ] as never,
       integrationSecretRows: [
         {
@@ -199,7 +189,7 @@ describe("extension settings reaching an integration", () => {
         );
         expect(payload.serviceSecrets).toContainEqual({
           serviceId: "demo",
-          values: { DATABASE_URL: "private" },
+          values: {},
         });
         const { resolved } = services.renderConfiguration({
           infraDir: directory,
@@ -207,10 +197,9 @@ describe("extension settings reaching an integration", () => {
           input: { ...payload, selectedRoots: [] },
           env: {},
         });
-        expect(resolved.serviceConfigs.get("data-manager")).toEqual({ PORT: 80 });
+        expect(resolved.serviceConfigs.get("data-manager")).toEqual({ PORT: "80" });
         expect(resolved.serviceSecrets.get("data-manager")).toEqual({
           TOKEN: "private",
-          "capability-demo": "private",
         });
         expect(payload).not.toHaveProperty("integrationConfigs");
         expect(JSON.stringify(payload)).not.toContain("db-region");
@@ -223,11 +212,9 @@ describe("extension settings reaching an integration", () => {
         expect(resolvedIntegration).not.toHaveProperty("newer");
         await buildConfigurationInput(read);
       });
-      expect(warn).toHaveBeenCalledTimes(8);
+      expect(warn).toHaveBeenCalledTimes(3);
       const logs = JSON.stringify(warn.mock.calls);
-      expect(logs).toContain("TRANSITOUS_API_KEYS");
-      for (const name of ["future", "FUTURE", "RETIRED", "missing", "absent", "gone", "newer"])
-        expect(logs).toContain(name);
+      for (const name of ["missing", "gone", "newer"]) expect(logs).toContain(name);
       expect(logs).not.toContain("private");
     } finally {
       warn.mockRestore();
@@ -238,24 +225,21 @@ describe("extension settings reaching an integration", () => {
     const { buildConfigurationInput } = await import("../services/configuration-input");
     const row = { integrationId: "gone", config: {} };
     const secret = {
-      serviceId: "gone",
+      integrationId: "gone",
       key: "TOKEN",
-      ...encrypt("private", secretAad.serviceSecret("gone", "TOKEN")),
+      ...encrypt("private", secretAad.integrationSecret("gone", "TOKEN")),
     };
     for (const invalid of [
       { integrationRows: [row, row] },
       { integrationRows: [{ ...row, config: [] }] },
-      { serviceRows: [{ serviceId: "gone", config: [] }] },
-      { serviceSecretRows: [secret, secret] },
-      { serviceSecretRows: [{ ...secret, tag: "" }] },
+      { integrationSecretRows: [secret, secret] },
+      { integrationSecretRows: [{ ...secret, tag: "" }] },
     ]) {
       const read = openAdministrativeConfigurationRead({
         services: [],
         integrations: [],
         env: {},
-        serviceRows: [],
         integrationRows: [],
-        serviceSecretRows: [],
         integrationSecretRows: [],
         ...invalid,
       } as never);
@@ -281,9 +265,7 @@ describe("extension settings reaching an integration", () => {
         services: [],
         integrations: [],
         env: {},
-        serviceRows: [],
         integrationRows: [{ integrationId: "oc", config }] as never,
-        serviceSecretRows: [],
         integrationSecretRows: [],
         extensionSettingRows: [],
       });

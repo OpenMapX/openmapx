@@ -11,7 +11,7 @@ it. The binding names the table and the row's natural key, for example
 additional authenticated data, so a ciphertext copied into another row no
 longer decrypts. A value with an unknown key version is refused.
 
-This covers `integration_secret`, `service_secret`, `system_secret`,
+This covers `integration_secret`, `extension_setting`, `system_secret`,
 `personal_timeline_connection` (whose columns are now `api_key_ciphertext`,
 `api_key_iv`, `api_key_tag` and `api_key_key_version`), `account_mail_outbox`,
 `configuration_migration_preview` and assisted

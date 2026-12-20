@@ -51,11 +51,9 @@ export async function configurationSourceFingerprint(
     env: context.env,
     ...coreServices.savedOsmQuerySettings(context),
     files: administrativeConfigurationFileObservations(context),
-    serviceRows: context.serviceRows,
     bindingRows: context.bindingRows,
     bindingRevisionRows: context.bindingRevisionRows,
     integrationRows: context.integrationRows,
-    serviceSecretRows: context.serviceSecretRows,
     integrationSecretRows: context.integrationSecretRows,
   });
 }

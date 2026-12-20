@@ -473,7 +473,6 @@ const registrationDefinitions: SubjectDataRegistration[] = [
     collectorId: "openmapx-administration",
     locators: [
       { type: "updater_id", field: "integration_secret.updated_by_user_id" },
-      { type: "updater_id", field: "service_secret.updated_by_user_id" },
       { type: "updater_id", field: "system_secret.updated_by_user_id" },
       { type: "actor_id", field: "configuration_migration_preview.actor_user_id" },
     ],

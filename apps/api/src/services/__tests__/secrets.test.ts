@@ -128,7 +128,6 @@ describe("crypto layer", () => {
         /cannot be decrypted with the configured secrets key/,
       );
       const vault = encrypt("vault", secretAad.integrationSecret("weather", "apiKey"));
-      expect(() => decrypt(vault, secretAad.serviceSecret("weather", "apiKey"))).toThrow();
       expect(() => decrypt(vault, secretAad.integrationSecret("weather", "token"))).toThrow();
     });
   });

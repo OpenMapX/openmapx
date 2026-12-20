@@ -1,12 +1,8 @@
 // Pure helpers for resolving per-service operator configuration. The renderer
 // (core) stays free of DB/process-env knowledge by accepting a pre-resolved
 // `Map<serviceId, Record<string, unknown>>` in `RenderContext`. This module
-// provides the env-var + defaults side of that map — callers that don't
-// talk to a database (the CLI `compose render` command, tests) can use it
-// directly; callers that do (apps/api) layer DB + vault on top.
-//
-// Precedence shape that the final merger must implement (highest last):
-//   default  →  database  →  vault  →  env
+// resolves defaults and host variables. The API also projects extension
+// settings between those layers.
 //
 // Env pattern is `SERVICE_{ID}_{KEY}`: the id with dashes → underscores,
 // uppercased, and the UPPER_SNAKE config key as is. For service `valhalla`
@@ -81,9 +77,7 @@ export function configSchemaKeys(
 }
 
 /**
- * Resolve service config from defaults and env vars only — no DB access. Used
- * by the CLI `compose render` command where no database is available, and by
- * the API to build the env-only fallback when the DB is unreachable.
+ * Resolve service config from defaults and environment variables.
  *
  * Returns a `{ key: { value, source } }` map. Keys without a default and
  * without an env override are omitted from the result (so the caller can tell
@@ -95,7 +89,7 @@ export function configSchemaKeys(
  * overlaying a schema default on top would only cause drift — e.g., the
  * valhalla-scripted image expects capitalized "True"/"False", but a JSON
  * schema default of `true` would stringify to lowercase "true" and silently
- * replace the manifest value. Env and database overrides are still returned
+ * replace the manifest value. Environment overrides are still returned
  * unconditionally — those are operator intent.
  */
 export function resolveServiceConfigFromEnv(
@@ -117,7 +111,7 @@ export function resolveServiceConfigFromEnv(
     result[key] = { value: defVal, source: "default" };
   }
 
-  // A manifest-owned host interpolation remains authoritative over database values.
+  // A manifest-owned host interpolation remains authoritative over extension settings.
   for (const { key } of keys) {
     const variable = memoryHostVariable(manifest.container?.environment?.[key]);
     if (

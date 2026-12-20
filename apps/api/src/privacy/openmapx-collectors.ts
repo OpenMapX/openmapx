@@ -36,7 +36,6 @@ import {
   savedJourney,
   savedList,
   savedPlace,
-  serviceSecret,
   session,
   sessionAuthAssurance,
   shareLink,
@@ -933,25 +932,6 @@ export async function* streamOpenMapxRegistrationRecords(
             ),
           )
           .orderBy(asc(integrationSecret.integrationId), asc(integrationSecret.key)),
-        { policyCodes: ["secret-value-redacted"] },
-      );
-      yield* emit(
-        database
-          .select({
-            serviceId: serviceSecret.serviceId,
-            key: serviceSecret.key,
-            createdAt: serviceSecret.createdAt,
-            updatedAt: serviceSecret.updatedAt,
-            updatedBy: serviceSecret.updatedByUserId,
-          })
-          .from(serviceSecret)
-          .where(
-            and(
-              eq(serviceSecret.updatedByUserId, context.userId),
-              lte(serviceSecret.createdAt, cutoff),
-            ),
-          )
-          .orderBy(asc(serviceSecret.serviceId), asc(serviceSecret.key)),
         { policyCodes: ["secret-value-redacted"] },
       );
       yield* emit(

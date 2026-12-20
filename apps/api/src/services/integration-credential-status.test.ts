@@ -33,8 +33,6 @@ vi.mock("./administrative-configuration-writer-owner", () => ({
           },
         ],
         env: { ...process.env },
-        serviceRows: [],
-        serviceSecretRows: [],
         integrationRows: [
           {
             integrationId: "fixture",

@@ -8,8 +8,6 @@ import {
   extensionSetting,
   integrationConfig,
   integrationSecret,
-  serviceConfig,
-  serviceSecret,
 } from "../db/schema";
 import { removeIntegrationData } from "../extension-migrations";
 import { releaseNameClaims } from "./extension-name-claims";
@@ -37,13 +35,7 @@ export async function purgeExtensionRows(
   // Counted so the summary names only what there was: a removal that finds
   // nothing left, as a resumed or repeated one does, says so.
   let storedRows = 0;
-  for (const table of [
-    serviceConfig,
-    serviceSecret,
-    integrationConfig,
-    integrationSecret,
-    capabilityBinding,
-  ])
+  for (const table of [integrationConfig, integrationSecret, capabilityBinding])
     storedRows += (
       await tx
         .delete(table)

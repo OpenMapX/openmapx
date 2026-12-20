@@ -568,13 +568,10 @@ integration("schema hygiene", () => {
       SELECT table_name AS table, is_nullable AS nullable FROM information_schema.columns
       WHERE table_schema = 'public' AND column_name = 'owner_extension_id' ORDER BY 1`;
     expect(owned).toEqual(
-      [
-        "capability_binding",
-        "integration_config",
-        "integration_secret",
-        "service_config",
-        "service_secret",
-      ].map((table) => ({ table, nullable: "YES" })),
+      ["capability_binding", "integration_config", "integration_secret"].map((table) => ({
+        table,
+        nullable: "YES",
+      })),
     );
   });
 
@@ -632,14 +629,7 @@ integration("schema hygiene", () => {
   });
 
   it("keys configuration rows and job log lines by their natural keys", async () => {
-    const tables = [
-      "admin_job_log",
-      "integration_config",
-      "integration_secret",
-      "service_config",
-      "service_secret",
-      "system_secret",
-    ];
+    const tables = ["admin_job_log", "integration_config", "integration_secret", "system_secret"];
     const keys = await fixture.sql<{ table: string; constraint: string; columns: string[] }[]>`
       SELECT r.relname AS table, c.conname AS constraint,
         array(
@@ -664,12 +654,6 @@ integration("schema hygiene", () => {
         constraint: "integration_secret_pkey",
         columns: ["integration_id", "key"],
       },
-      { table: "service_config", constraint: "service_config_pkey", columns: ["service_id"] },
-      {
-        table: "service_secret",
-        constraint: "service_secret_pkey",
-        columns: ["service_id", "key"],
-      },
       { table: "system_secret", constraint: "system_secret_pkey", columns: ["key"] },
     ]);
     const surrogates = await fixture.sql<{ table: string }[]>`
@@ -685,9 +669,6 @@ integration("schema hygiene", () => {
       "integration_config_pkey",
       "integration_secret_pkey",
       "integration_secret_updated_by_user_id_idx",
-      "service_config_pkey",
-      "service_secret_pkey",
-      "service_secret_updated_by_user_id_idx",
       "system_secret_pkey",
       "system_secret_updated_by_user_id_idx",
     ]);
@@ -700,23 +681,14 @@ integration("schema hygiene", () => {
       fixture.sql`INSERT INTO integration_config (integration_id, config)
         VALUES ('natural-key', '{}'::jsonb)`,
     ).rejects.toMatchObject({ constraint_name: "integration_config_pkey" });
-    await fixture.sql`INSERT INTO service_config (service_id, config)
-      VALUES ('natural-key', '{}'::jsonb)`;
-    await expect(
-      fixture.sql`INSERT INTO service_config (service_id, config)
-        VALUES ('natural-key', '{}'::jsonb)`,
-    ).rejects.toMatchObject({ constraint_name: "service_config_pkey" });
-    for (const [table, owner] of [
-      ["integration_secret", "integration_id"],
-      ["service_secret", "service_id"],
-    ] as const) {
-      const insert = (key: string) =>
-        fixture.sql`INSERT INTO ${fixture.sql(table)} (${fixture.sql(owner)}, key, ciphertext, iv, tag, key_version)
+    const insert = (key: string) =>
+      fixture.sql`INSERT INTO integration_secret (integration_id, key, ciphertext, iv, tag, key_version)
           VALUES ('natural-key', ${key}, 'c', 'i', 't', 1)`;
-      await insert("TOKEN");
-      await insert("OTHER");
-      await expect(insert("TOKEN")).rejects.toMatchObject({ constraint_name: `${table}_pkey` });
-    }
+    await insert("TOKEN");
+    await insert("OTHER");
+    await expect(insert("TOKEN")).rejects.toMatchObject({
+      constraint_name: "integration_secret_pkey",
+    });
     const [job] = await fixture.sql<{ id: string }[]>`
       INSERT INTO admin_job (type) VALUES ('integration.reload') RETURNING id`;
     const line = (seq: number, sourceEventId: string | null = null) =>
@@ -1119,16 +1091,12 @@ integration("schema hygiene", () => {
 
     it("configuration rows carry an owner and a schema version, and outlive the extension", async () => {
       await demo();
-      await fixture.sql`INSERT INTO service_config (service_id, config, owner_extension_id) VALUES ('demo-engine', '{}'::jsonb, 'demo')`;
+      await fixture.sql`INSERT INTO integration_config (integration_id, config, owner_extension_id) VALUES ('demo-adapter', '{}'::jsonb, 'demo')`;
       expect(
-        await fixture.sql`SELECT schema_version FROM service_config WHERE service_id = 'demo-engine'`,
+        await fixture.sql`SELECT schema_version FROM integration_config WHERE integration_id = 'demo-adapter'`,
       ).toEqual([{ schema_version: 1 }]);
       await refused(
-        fixture.sql`UPDATE service_config SET schema_version = 0 WHERE service_id = 'demo-engine'`,
-        "service_config_schema_version_check",
-      );
-      await refused(
-        fixture.sql`INSERT INTO integration_config (integration_id, config, schema_version) VALUES ('demo-adapter', '{}'::jsonb, 0)`,
+        fixture.sql`UPDATE integration_config SET schema_version = 0 WHERE integration_id = 'demo-adapter'`,
         "integration_config_schema_version_check",
       );
       const targets = JSON.stringify([
@@ -1169,7 +1137,7 @@ integration("schema hygiene", () => {
         await fixture.sql`SELECT 1 FROM extension_setting WHERE extension_id = 'demo'`,
       ).toHaveLength(2);
       expect(
-        await fixture.sql`SELECT owner_extension_id FROM service_config WHERE service_id = 'demo-engine'`,
+        await fixture.sql`SELECT owner_extension_id FROM integration_config WHERE integration_id = 'demo-adapter'`,
       ).toEqual([{ owner_extension_id: "demo" }]);
     });
 

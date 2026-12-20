@@ -363,8 +363,6 @@ function OverviewTab({ data }: { data: ServiceDetailData }) {
 function ConfigTab({ data }: { data: ServiceDetailData }) {
   const t = useAdminTranslations("adminServices");
   const { manifest } = data;
-  // Persisted config from `service_config` table (separate query from the
-  // manifest itself so the config tab doesn't refetch the full LoadedService).
   const configQuery = useServiceConfig(manifest.id);
 
   if (!manifest.configSchema) {

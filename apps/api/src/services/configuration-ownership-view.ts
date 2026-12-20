@@ -15,7 +15,7 @@ import {
 import { managedSettingTargets } from "./extension-settings";
 import { integrationConfigRevision } from "./integration-runtime-evidence";
 import { resolveServiceConfigWithSourcesStrict } from "./service-config-resolver";
-import { resolveServiceVaultSecretsStrict } from "./service-secrets";
+import { resolveManagedServiceSecrets } from "./service-secrets";
 export class IntegrationConfigurationConflict extends Error {
   readonly code = "CONFIGURATION_VERSION_CONFLICT";
   constructor() {
@@ -124,7 +124,7 @@ export async function serviceOwnershipSnapshot(
       },
       context,
     ),
-    vault = await resolveServiceVaultSecretsStrict(serviceId, context),
+    secrets = resolveManagedServiceSecrets(serviceId, context),
     properties = definitions(service.manifest.configSchema),
     managed = managedSettingTargets(context.extensionSettingRows ?? []);
   const grant = coreServices.extensionOsmQueryGrant(
@@ -153,9 +153,9 @@ export async function serviceOwnershipSnapshot(
       };
       continue;
     }
-    if (secret && Object.hasOwn(vault, key) && resolved[key]?.source !== "env")
+    if (secret && Object.hasOwn(secrets, key) && resolved[key]?.source !== "env")
       resolved[key] = {
-        value: vault[key],
+        value: secrets[key],
         source: managed.has(`service:${serviceId}:${key}`) ? "extension" : "vault",
       };
     if (host?.source === "host") resolved[key] = { value: null, source: "env" };

@@ -225,6 +225,13 @@
       "when": 1797794816520,
       "tag": "0031_require_host_extension_inventory",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797794945481,
+      "tag": "0032_drop_unused_service_storage",
+      "breakpoints": true
     }
   ]
 }

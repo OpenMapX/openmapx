@@ -30,8 +30,6 @@ state.read = {
   bindingRows: [],
   bindingRevisionRows: [],
   integrationRows: [],
-  serviceRows: [],
-  serviceSecretRows: [],
   integrationSecretRows: [],
   extensionSettingRows: [managedRow],
   env: {},

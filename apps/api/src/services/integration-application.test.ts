@@ -118,9 +118,7 @@ describe("binding change preparation", () => {
         },
       ],
       env: {},
-      serviceRows: [],
       integrationRows: [],
-      serviceSecretRows: [],
       integrationSecretRows: [],
       bindingRows,
       bindingRevisionRows: [],
@@ -928,8 +926,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         });
         expect(refused.statusCode, refused.body).toBe(404);
       }
-      expect(await state.fixture.sql`SELECT * FROM service_config`).toHaveLength(0);
-      expect(await state.fixture.sql`SELECT * FROM service_secret`).toHaveLength(0);
     }, 90000);
     describe("with the data manager installed", () => {
       it.override("withDataManager", true);
@@ -944,7 +940,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           });
           expect(result.statusCode, result.body).toBe(404);
         }
-        expect(await state.fixture.sql`SELECT * FROM service_secret`).toHaveLength(0);
       });
     });
   },

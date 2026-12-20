@@ -26,7 +26,7 @@ const { decrypt, encrypt, secretAad } = await import("../secrets");
 const { openAdministrativeConfigurationRead, withAdministrativeConfigurationReadScope } =
   await import("../administrative-configuration-context");
 const { resolveServiceConfigWithSourcesStrict } = await import("../service-config-resolver");
-const { resolveServiceVaultSecretsStrict } = await import("../service-secrets");
+const { resolveManagedServiceSecrets } = await import("../service-secrets");
 
 type ExtensionManifest = coreServices.ExtensionManifest;
 type ServiceManifest = coreServices.ServiceManifest;
@@ -225,19 +225,17 @@ afterAll(() => vi.unstubAllEnvs());
 
 function withRead<T>(
   input: { extensionSettingRows: readonly ExtensionSettingRow[] },
-  run: (read: ReturnType<typeof openAdministrativeConfigurationRead>) => Promise<T>,
+  run: (read: ReturnType<typeof openAdministrativeConfigurationRead>) => Promise<T> | T,
 ): Promise<T> {
   const read = openAdministrativeConfigurationRead({
     services: [{ manifest: ingest, directory: "", isBuiltIn: false, enabled: true }] as never,
     integrations: [],
     env: {},
-    serviceRows: [],
     integrationRows: [],
-    serviceSecretRows: [],
     integrationSecretRows: [],
     ...input,
   });
-  return withAdministrativeConfigurationReadScope(read, () => run(read));
+  return withAdministrativeConfigurationReadScope(read, async () => run(read));
 }
 const ingestInput = {
   id: "ingest",
@@ -640,7 +638,7 @@ describe("projecting extension settings", () => {
     );
     expect(
       await withRead({ extensionSettingRows: [removed] }, (read) =>
-        resolveServiceVaultSecretsStrict("ingest", read),
+        resolveManagedServiceSecrets("ingest", read),
       ),
     ).toEqual({});
   });
@@ -675,7 +673,7 @@ describe("projecting extension settings", () => {
     });
     expect(resolved.OPENCONDITIONS_RELAY_TOKEN).toBeUndefined();
     const secrets = await withRead({ extensionSettingRows: rows }, (read) =>
-      resolveServiceVaultSecretsStrict("ingest", read),
+      resolveManagedServiceSecrets("ingest", read),
     );
     const missing = missingRequiredConfiguration(ingest.configSchema, {
       values: Object.fromEntries(
@@ -688,15 +686,15 @@ describe("projecting extension settings", () => {
     expect(missing).toEqual(["OPENCONDITIONS_SECRETS_KEY"]);
   });
 
-  it("overlays managed secrets and capability tokens on a service's vault", async () => {
+  it("projects managed secrets and capability tokens into services", async () => {
     expect(
       await withRead({ extensionSettingRows: rows }, (read) =>
-        resolveServiceVaultSecretsStrict("ingest", read),
+        resolveManagedServiceSecrets("ingest", read),
       ),
     ).toEqual({ OPENCONDITIONS_RELAY_TOKEN: RELAY_TOKEN });
     expect(
       await withRead({ extensionSettingRows: rows }, (read) =>
-        resolveServiceVaultSecretsStrict("data-manager", read),
+        resolveManagedServiceSecrets("data-manager", read),
       ),
     ).toEqual({ [capabilitySecretKey("road-conditions-feed", "demo-ext")]: "operator-token" });
   });

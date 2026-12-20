@@ -69,8 +69,6 @@ describe("effective configuration ownership metadata", () => {
         },
       ],
       env: { INTEGRATION_FIXTURE_TOKEN: "" },
-      serviceRows: [],
-      serviceSecretRows: [],
       integrationRows: [
         {
           integrationId: "fixture",

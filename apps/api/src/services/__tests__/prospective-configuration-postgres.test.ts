@@ -147,13 +147,13 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
             );
             expect(actual.pid).toBe(owner.pid);
             await tx
-              .insert(schema.serviceConfig)
-              .values({ serviceId: "rollback-fixture", config: { WORKERS: 4 } });
+              .insert(schema.integrationConfig)
+              .values({ integrationId: "rollback-fixture", config: { WORKERS: 4 } });
             throw Error("synthetic failure after desired write");
           }),
         ).rejects.toBeInstanceOf(subject.ConfigurationWriteRolledBack);
       });
-      expect(await fixture.db.select().from(schema.serviceConfig)).toEqual([]);
+      expect(await fixture.db.select().from(schema.integrationConfig)).toEqual([]);
     });
 
     it("rejects a nested transaction before it can commit the outer writer's desired row", async () => {
@@ -162,8 +162,8 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       await writer(ctx, [], async (owned) => {
         await expect(
           subject.withConfigurationWriteTransaction(owned, async (tx) => {
-            await tx.insert(schema.serviceConfig).values({
-              serviceId: "nested-rollback-fixture",
+            await tx.insert(schema.integrationConfig).values({
+              integrationId: "nested-rollback-fixture",
               config: { WORKERS: 7 },
             });
             await expect(
@@ -175,7 +175,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           }),
         ).rejects.toBeInstanceOf(subject.ConfigurationWriteRolledBack);
       });
-      expect(await fixture.db.select().from(schema.serviceConfig)).toEqual([]);
+      expect(await fixture.db.select().from(schema.integrationConfig)).toEqual([]);
       expect(nestedEntered).toBe(false);
     });
 

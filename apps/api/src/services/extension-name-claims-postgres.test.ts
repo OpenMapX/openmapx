@@ -53,13 +53,13 @@ dbDescribe("extension name claims on migrated PostgreSQL", () => {
       componentId,
     });
   };
-  const insertServiceSecret = async (
-    serviceId: string,
+  const insertIntegrationSecret = async (
+    integrationId: string,
     key: string,
     options: { ownerExtensionId: string | null },
   ) => {
-    await fixture.db.insert(schema.serviceSecret).values({
-      serviceId,
+    await fixture.db.insert(schema.integrationSecret).values({
+      integrationId,
       key,
       ciphertext: "c",
       iv: "i",
@@ -102,8 +102,6 @@ dbDescribe("extension name claims on migrated PostgreSQL", () => {
     for (const table of [
       "extension_name_claim",
       "extension_setting",
-      "service_secret",
-      "service_config",
       "integration_config",
       "integration_secret",
       "capability_binding",
@@ -242,16 +240,6 @@ dbDescribe("extension name claims on migrated PostgreSQL", () => {
   });
 
   it("refuses components whose retained rows carry another owner", async () => {
-    await insertServiceSecret("openconditions-ingest", "SOME_TOKEN", {
-      ownerExtensionId: "openconditions",
-    });
-    await expect(
-      names.assertNoForeignConfigurationRows("imposter", [
-        { kind: "service", id: "openconditions-ingest" },
-      ]),
-    ).rejects.toThrow(
-      'Stored settings of service "openconditions-ingest" belong to extension "openconditions"',
-    );
     await fixture.db.insert(schema.capabilityBinding).values({
       integrationId: "crowd-reports",
       capability: "relay",
@@ -274,8 +262,6 @@ dbDescribe("extension name claims on migrated PostgreSQL", () => {
   });
 
   it("tags the configuration rows of an extension's components, and leaves another owner's", async () => {
-    await insertServiceSecret("demo", "DEMO_TOKEN", { ownerExtensionId: null });
-    await fixture.db.insert(schema.serviceConfig).values({ serviceId: "demo", config: {} });
     await fixture.db
       .insert(schema.integrationConfig)
       .values({ integrationId: "demo-int", config: {} });
@@ -292,25 +278,23 @@ dbDescribe("extension name claims on migrated PostgreSQL", () => {
       capability: "relay",
       serviceId: "demo",
     });
-    await insertServiceSecret("other", "TOKEN", { ownerExtensionId: "other-ext" });
+    await insertIntegrationSecret("other", "TOKEN", { ownerExtensionId: "other-ext" });
     await fixture.db.transaction((tx) =>
       names.tagOwnedConfigurationRows(tx, "demo-ext", [
         { kind: "service", id: "demo" },
-        { kind: "service", id: "other" },
+        { kind: "integration", id: "other" },
         { kind: "integration", id: "demo-int" },
       ]),
     );
     const owners = await fixture.sql<{ owner: string | null }[]>`
-      SELECT owner_extension_id AS owner FROM service_secret WHERE service_id = 'demo'
-      UNION ALL SELECT owner_extension_id FROM service_config
+      SELECT owner_extension_id AS owner FROM integration_secret WHERE integration_id = 'demo-int'
       UNION ALL SELECT owner_extension_id FROM integration_config
-      UNION ALL SELECT owner_extension_id FROM integration_secret
       UNION ALL SELECT owner_extension_id FROM capability_binding`;
-    expect(owners.map((row) => row.owner)).toEqual(Array(5).fill("demo-ext"));
+    expect(owners.map((row) => row.owner)).toEqual(Array(3).fill("demo-ext"));
     const [other] = await fixture.db
-      .select({ owner: schema.serviceSecret.ownerExtensionId })
-      .from(schema.serviceSecret)
-      .where(eq(schema.serviceSecret.serviceId, "other"));
+      .select({ owner: schema.integrationSecret.ownerExtensionId })
+      .from(schema.integrationSecret)
+      .where(eq(schema.integrationSecret.integrationId, "other"));
     expect(other?.owner).toBe("other-ext");
   });
 
@@ -350,33 +334,31 @@ dbDescribe("extension name claims on migrated PostgreSQL", () => {
   });
 
   it("builds the configuration input although an uninstalled extension left a secret row", async () => {
-    await insertServiceSecret("gone-service", "TOKEN", { ownerExtensionId: "demo-ext" });
-    await fixture.db
-      .insert(schema.serviceConfig)
-      .values({ serviceId: "gone-service", config: {}, ownerExtensionId: "demo-ext" });
+    await insertIntegrationSecret("gone-int", "TOKEN", { ownerExtensionId: "demo-ext" });
     await fixture.db
       .insert(schema.integrationConfig)
       .values({ integrationId: "gone-int", config: {}, ownerExtensionId: "demo-ext" });
     await insertSetting("demo-ext", "relayToken");
     const payload = await configurationInput.buildConfigurationInput();
-    expect(payload.serviceSecrets.map((entry) => entry.serviceId)).not.toContain("gone-service");
-    expect(payload.serviceConfigs.map((entry) => entry.serviceId)).not.toContain("gone-service");
+    expect(JSON.stringify(payload)).not.toContain("gone-int");
   });
 
   it("leaves out a readable orphan row but refuses one it cannot read", async () => {
     // The fixture's ciphertext does not decrypt: an unreadable row stays strict.
-    await insertServiceSecret("gone-service", "TOKEN", { ownerExtensionId: null });
+    await insertIntegrationSecret("gone-int", "TOKEN", { ownerExtensionId: null });
     await expect(configurationInput.buildConfigurationInput()).rejects.toThrow(
       "Configuration acquisition unavailable",
     );
-    await fixture.sql`DELETE FROM service_secret`;
-    await fixture.db.insert(schema.serviceConfig).values({ serviceId: "gone-service", config: {} });
-    const withConfig = await configurationInput.buildConfigurationInput();
-    expect(JSON.stringify(withConfig)).not.toContain("gone-service");
+    await fixture.sql`DELETE FROM integration_secret`;
     await fixture.db
-      .update(schema.serviceConfig)
+      .insert(schema.integrationConfig)
+      .values({ integrationId: "gone-int", config: {} });
+    const withConfig = await configurationInput.buildConfigurationInput();
+    expect(JSON.stringify(withConfig)).not.toContain("gone-int");
+    await fixture.db
+      .update(schema.integrationConfig)
       .set({ ownerExtensionId: "demo-ext" })
-      .where(and(eq(schema.serviceConfig.serviceId, "gone-service")));
+      .where(and(eq(schema.integrationConfig.integrationId, "gone-int")));
     await expect(configurationInput.buildConfigurationInput()).resolves.toBeDefined();
   });
 });

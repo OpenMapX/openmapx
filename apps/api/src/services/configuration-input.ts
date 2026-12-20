@@ -16,7 +16,7 @@ import {
 } from "./administrative-configuration-writer";
 import { decrypt, secretAad } from "./secrets";
 import { resolveAllServiceConfigsStrict } from "./service-config-resolver";
-import { resolveServiceVaultSecretsStrict } from "./service-secrets";
+import { resolveManagedServiceSecrets } from "./service-secrets";
 
 /**
  * Everything a render needs from the database, for every registered service:
@@ -44,42 +44,35 @@ export async function buildConfigurationInput(
     })),
     context,
   );
-  const serviceSecrets = await Promise.all(
-    services.map(async (service) => ({
-      serviceId: service.manifest.id,
-      values: await resolveServiceVaultSecretsStrict(service.manifest.id, context),
-    })),
-  );
-  const serviceIds = new Set(services.map((service) => service.manifest.id));
+  const serviceSecrets = services.map(({ manifest }) => ({
+    serviceId: manifest.id,
+    values: resolveManagedServiceSecrets(manifest.id, context),
+  }));
   const integrationIds = new Set(context.integrations.map((integration) => integration.id));
   // Registered components validate their own rows. An uninstalled extension
   // may retain data deliberately. Check other rows before ignoring them.
   const seen = new Set<string>();
-  const checkRow = (kind: "service" | "integration", id: string, key?: string) => {
-    const identity = JSON.stringify([kind, id, key]);
+  const checkRow = (id: string, key?: string) => {
+    const identity = JSON.stringify([id, key]);
     if (!id || key === "" || seen.has(identity))
       throw new Error("Configuration acquisition unavailable");
     seen.add(identity);
-    warnIgnoredConfiguration(context, kind, id, key);
+    warnIgnoredConfiguration(context, "integration", id, key);
   };
   for (const row of context.integrationRows) {
     if (row.ownerExtensionId || integrationIds.has(row.integrationId)) continue;
     if (!row.config || typeof row.config !== "object" || Array.isArray(row.config))
       throw new Error("Configuration acquisition unavailable");
-    checkRow("integration", row.integrationId);
+    checkRow(row.integrationId);
   }
-  for (const row of [...context.serviceSecretRows, ...context.integrationSecretRows]) {
-    if (row.ownerExtensionId) continue;
-    const service = "serviceId" in row;
-    const id = service ? row.serviceId : row.integrationId;
-    if ((service ? serviceIds : integrationIds).has(id)) continue;
+  for (const row of context.integrationSecretRows) {
+    if (row.ownerExtensionId || integrationIds.has(row.integrationId)) continue;
     try {
-      const aad = service ? secretAad.serviceSecret : secretAad.integrationSecret;
-      decrypt(row, aad(id, row.key));
+      decrypt(row, secretAad.integrationSecret(row.integrationId, row.key));
     } catch {
       throw new Error("Configuration acquisition unavailable");
     }
-    checkRow(service ? "service" : "integration", id, row.key);
+    checkRow(row.integrationId, row.key);
   }
   return trustedConfigurationPayloadSchema.parse({
     domain: resolvePlatformConfiguration({ saved: platform, env: process.env }).values.domain,
