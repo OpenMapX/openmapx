@@ -4,12 +4,14 @@ import NavigationIcon from "@mui/icons-material/Navigation";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
+import { MOBILE_PROTOCOL_MAX, MOBILE_PROTOCOL_MIN } from "@openmapx/core/navigation";
 import { useTranslations } from "next-intl";
 import { type MouseEvent, type ReactNode, useContext, useMemo, useRef } from "react";
 import { DetailChromeContext } from "@/components/panels/sheet/mobileSheetShared";
 import { useMobileSheet, useSheetSentinel } from "@/components/panels/sheet/sheetState";
 import { useDetailFooter } from "@/components/panels/useDetailChrome";
 import { BRAND } from "@/integration-api/runtime/theme";
+import { useMobileRuntimeContext } from "@/lib/mobile/MobileRuntimeProvider";
 import type { StartFailure } from "@/lib/mobile/useStartNavigation";
 
 /**
@@ -52,13 +54,24 @@ export function RouteStartButton({
   );
 }
 
-/** Error feedback below a ground-navigation Start action. */
+/** Error feedback for ground and transit navigation. */
 export function RouteStartError({ error }: { error: StartFailure | null | undefined }) {
   const tNav = useTranslations("navigation");
+  const { handshake } = useMobileRuntimeContext();
   if (!error) return null;
+  let message = tNav("startFailed");
+  if (error === "incompatible") {
+    if (handshake && handshake.maxProtocolVersion < MOBILE_PROTOCOL_MIN) {
+      message = tNav("startUpdateApp");
+    } else if (handshake && handshake.minProtocolVersion > MOBILE_PROTOCOL_MAX) {
+      message = tNav("startUpdateServer");
+    } else {
+      message = tNav("startUpdateRequired");
+    }
+  }
   return (
     <Typography role="alert" sx={{ fontSize: 12, color: "error.main", mt: 0.5 }}>
-      {tNav(error === "incompatible" ? "startUpdateRequired" : "startFailed")}
+      {message}
     </Typography>
   );
 }

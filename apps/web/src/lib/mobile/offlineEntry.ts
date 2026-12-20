@@ -131,7 +131,10 @@ async function start() {
     showGuidance();
   });
   const hello = await client.hello();
-  if (hello.selectedProtocolVersion === null) return;
+  if (hello.selectedProtocolVersion === null) {
+    status.textContent = mobileShell.updateRequired;
+    return;
+  }
   if (hello.activeSession) requestSnapshot();
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) requestSnapshot();

@@ -21,7 +21,7 @@ export type CarPlanError =
   | "unavailable";
 
 export function carPlanError(error: unknown): CarPlanError {
-  // The server no longer serves this build; only a store update helps.
+  // The app or server needs an update before planning can resume.
   if (isUpdateRequired(error)) return "update-required";
   const message = error instanceof Error ? error.message : "";
   if (message === "phone-setup" || message === "location-unavailable" || message === "no-route")

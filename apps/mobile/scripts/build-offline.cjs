@@ -61,7 +61,7 @@ function messages(locale) {
       "offlineMapNotDownloaded",
     ]),
     settings: select("settings", ["offlineVerifying", "noAreas", "overviewTitle"]),
-    mobileShell: select("mobileShell", ["areaUnavailable"]),
+    mobileShell: select("mobileShell", ["areaUnavailable", "updateRequired"]),
   };
 }
 const script = bundle("src/lib/mobile/offlineEntry.ts", {

@@ -57,10 +57,8 @@ export class TransitNavigationProcessor implements NavigationProcessor<"transit"
   private readonly seenSessions = new Set<string>();
 
   /**
-   * A refused protocol stops live refreshes until the app is updated, and only
-   * a new process can run an updated build. So the first tick a process gives a
-   * restored session clears the refusal and tries once more; the same build
-   * gets the refusal again and stays stopped until the next start.
+   * The app or server may have been updated since the refusal. Try once
+   * on the first tick of a restored session, then stop again on another 426.
    */
   private reviveAfterUpdate(session: TransitMobileSession): TransitMobileSession {
     const firstTick = !this.seenSessions.has(session.sessionId);

@@ -76,6 +76,8 @@ export class NativeCommandError extends Error {
 }
 
 export interface HandshakeResult {
+  minProtocolVersion: number;
+  maxProtocolVersion: number;
   selectedProtocolVersion: number | null;
   shellVersion: string;
   platform: "ios" | "android";
@@ -243,8 +245,7 @@ export class BridgeClient {
   /**
    * Negotiates a protocol version.
    *
-   * A shell that answers with no overlap is not an error to retry; it is an old
-   * binary, and the page has to say so rather than keep trying.
+   * Keep the range on a refusal so the page can identify the older side.
    */
   async hello(): Promise<HandshakeResult> {
     const reply = await this.request(
@@ -274,7 +275,7 @@ export class BridgeClient {
       throw new BridgeError("invalid-response");
     }
 
-    this.handshake = hello as HandshakeResult;
+    this.handshake = hello;
     return this.handshake;
   }
 

@@ -76,7 +76,10 @@ export function createNativeShellScope(
             : { ...(payload as Record<string, unknown>), forMessageId: message.messageId };
           handlers.get("openmapx:native")?.({
             detail: {
-              protocolVersion: MOBILE_PROTOCOL_MAX,
+              protocolVersion:
+                detailType === "native.hello" && "maxProtocolVersion" in detailPayload
+                  ? detailPayload.maxProtocolVersion
+                  : MOBILE_PROTOCOL_MAX,
               type: detailType,
               // The envelope schema is strict, so a reply carrying a field it
               // does not name is dropped rather than delivered.

@@ -69,10 +69,10 @@ const MAX_TEXT_LENGTH = 512;
 
 /**
  * Both bounds are the single wire format this build speaks. A page and an
- * installed app that disagree negotiate no version, and the page asks for an
- * app update instead of exchanging messages the other side cannot parse. Raise
- * both whenever a message shape changes; the mobile release gate accepts a
- * raised minimum only when it equals the new maximum.
+ * installed app that disagree negotiate no version, and the page identifies
+ * which side needs an update. Raise both whenever a message shape changes.
+ * The mobile release gate accepts a raised minimum only when it equals the
+ * new maximum.
  *
  * The same number versions the native client contract: the API routes the
  * installed app calls without a WebView (`nativeClientOperations` in the API
@@ -119,7 +119,7 @@ export interface ProtocolRange {
 
 /**
  * Highest version both sides support, or `null` when the ranges do not overlap.
- * A null result must disable installed-app navigation start and ask for a store
+ * A null result must disable installed-app navigation start and ask for an
  * update — never silently fall back to a second navigation engine.
  */
 export function negotiateMobileProtocol(web: ProtocolRange, native: ProtocolRange): number | null {
@@ -546,7 +546,40 @@ export const carDestinationsSchema = z
 export type CarDestination = z.infer<typeof carDestinationSchema>;
 export type CarDestinations = z.infer<typeof carDestinationsSchema>;
 
-export const webToNativeSchema = z.discriminatedUnion("type", [
+// Keep the v3 hello fields readable across releases. A peer can outgrow
+// this build's version ceiling, but only a refusal may use that wider range.
+const peerVersion = z.number().int().positive();
+const peerRange = { minProtocolVersion: peerVersion, maxProtocolVersion: peerVersion };
+
+// Only a disjoint hello may discard fields added by a different version.
+// Preserve the envelope, range and correlation checks even on a refusal.
+function incompatibleHello({
+  protocolVersion,
+  payload,
+}: {
+  protocolVersion: number;
+  payload: { minProtocolVersion: number; maxProtocolVersion: number };
+}) {
+  const { minProtocolVersion: min, maxProtocolVersion: max } = payload;
+  return (
+    min <= protocolVersion &&
+    protocolVersion <= max &&
+    (max < MOBILE_PROTOCOL_MIN || min > MOBILE_PROTOCOL_MAX)
+  );
+}
+
+const webHello = envelope(
+  "web.hello",
+  z
+    .object({
+      webBuildId: boundedId,
+      minProtocolVersion: z.number().int().min(1).max(64),
+      maxProtocolVersion: z.number().int().min(1).max(64),
+    })
+    .strict(),
+);
+
+const webToNativeStrict = z.discriminatedUnion("type", [
   envelope("intake.list", z.object({}).strict()),
   envelope(
     "intake.read",
@@ -666,16 +699,7 @@ export const webToNativeSchema = z.discriminatedUnion("type", [
   ),
   envelope("voice.stop", z.object({ requestId: boundedId }).strict()),
   envelope("voice.cancel", z.object({ requestId: boundedId }).strict()),
-  envelope(
-    "web.hello",
-    z
-      .object({
-        webBuildId: boundedId,
-        minProtocolVersion: z.number().int().min(1).max(64),
-        maxProtocolVersion: z.number().int().min(1).max(64),
-      })
-      .strict(),
-  ),
+  webHello,
   envelope("session.prepare", z.object({ startPackage: navigationStartPackageSchema }).strict()),
   envelope("session.start", z.object({}).strict()),
   envelope(
@@ -765,6 +789,16 @@ export const webToNativeSchema = z.discriminatedUnion("type", [
   ),
 ]);
 
+export const webToNativeSchema = webToNativeStrict.or(
+  webHello
+    .strip()
+    .extend({
+      protocolVersion: peerVersion,
+      payload: webHello.shape.payload.strip().extend(peerRange),
+    })
+    .refine(incompatibleHello),
+);
+
 export const voiceEventSchema = z
   .object({
     requestId: boundedId,
@@ -791,7 +825,33 @@ export const voiceEventSchema = z
 
 export type VoiceEvent = z.infer<typeof voiceEventSchema>;
 
-export const nativeToWebSchema = z.discriminatedUnion("type", [
+const nativeHello = envelope(
+  "native.hello",
+  z
+    .object({
+      shellVersion: boundedId,
+      shellBuild: boundedId,
+      selectedProtocolVersion: z.number().int().min(1).max(64).nullable(),
+      minProtocolVersion: z.number().int().min(1).max(64),
+      maxProtocolVersion: z.number().int().min(1).max(64),
+      platform: z.enum(["ios", "android"]),
+      capabilities: nativeCapabilitiesSchema,
+      permission: permissionStateSchema,
+      locationDriver: z.enum(["expo", "native"]),
+      activeSession: z
+        .object({
+          sessionId: boundedId,
+          revision: safeInteger,
+          kind: z.enum(["ground", "transit"]),
+        })
+        .strict()
+        .nullable(),
+      forMessageId: boundedId,
+    })
+    .strict(),
+);
+
+const nativeToWebStrict = z.discriminatedUnion("type", [
   envelope(
     "intake.items",
     z
@@ -880,31 +940,7 @@ export const nativeToWebSchema = z.discriminatedUnion("type", [
     z.object({ forMessageId: boundedId, available: z.boolean() }).strict(),
   ),
   envelope("voice.event", voiceEventSchema),
-  envelope(
-    "native.hello",
-    z
-      .object({
-        shellVersion: boundedId,
-        shellBuild: boundedId,
-        selectedProtocolVersion: z.number().int().min(1).max(64).nullable(),
-        minProtocolVersion: z.number().int().min(1).max(64),
-        maxProtocolVersion: z.number().int().min(1).max(64),
-        platform: z.enum(["ios", "android"]),
-        capabilities: nativeCapabilitiesSchema,
-        permission: permissionStateSchema,
-        locationDriver: z.enum(["expo", "native"]),
-        activeSession: z
-          .object({
-            sessionId: boundedId,
-            revision: safeInteger,
-            kind: z.enum(["ground", "transit"]),
-          })
-          .strict()
-          .nullable(),
-        forMessageId: boundedId,
-      })
-      .strict(),
-  ),
+  nativeHello,
   envelope("permission.state", z.object({ permission: permissionStateSchema }).strict()),
   envelope(
     "session.prepared",
@@ -1020,6 +1056,20 @@ export const nativeToWebSchema = z.discriminatedUnion("type", [
   ),
   envelope("native.error", z.object({ code: boundedText, forMessageId: boundedId }).strict()),
 ]);
+
+export const nativeToWebSchema = nativeToWebStrict.or(
+  nativeHello
+    .strip()
+    .extend({
+      protocolVersion: peerVersion,
+      payload: nativeHello.shape.payload.strip().extend({
+        ...peerRange,
+        selectedProtocolVersion: z.null(),
+        capabilities: nativeCapabilitiesSchema.strip(),
+      }),
+    })
+    .refine(incompatibleHello),
+);
 
 export const mobileBridgeMessageSchema = z.union([webToNativeSchema, nativeToWebSchema]);
 

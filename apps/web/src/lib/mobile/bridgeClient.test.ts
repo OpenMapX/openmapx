@@ -251,6 +251,45 @@ describe("BridgeClient.hello", () => {
     expect(context.client.negotiated).toBe(result);
   });
 
+  it.each([MOBILE_PROTOCOL_MAX + 1, 99])(
+    "reads an extended v%i refusal without granting any commands",
+    async (version) => {
+      const context = harness();
+      context.client.attach();
+      const pending = context.client.hello();
+      const reply = helloReply(JSON.parse(nth(context.sent, 0)).messageId, {
+        minProtocolVersion: version,
+        maxProtocolVersion: version,
+        selectedProtocolVersion: null,
+        futureField: true,
+      });
+      context.deliver({
+        ...reply,
+        protocolVersion: version,
+        extra: true,
+        payload: {
+          ...reply.payload,
+          capabilities: { ...reply.payload.capabilities, futureCapability: true },
+        },
+      });
+      const result = await pending;
+      expect(result.selectedProtocolVersion).toBeNull();
+      expect(result).not.toHaveProperty("futureField");
+      expect(result.capabilities).not.toHaveProperty("futureCapability");
+      await expect(context.client.request("snapshot.request", {})).rejects.toMatchObject({
+        code: "incompatible",
+      });
+    },
+  );
+
+  it("rejects extra fields on a compatible hello", async () => {
+    const context = harness();
+    context.client.attach();
+    const pending = context.client.hello();
+    deliverHello(context, { futureField: true });
+    await expect(pending).rejects.toMatchObject({ code: "invalid-response" });
+  });
+
   it("times out rather than waiting forever for a shell that never answers", async () => {
     const context = harness();
     context.client.attach();

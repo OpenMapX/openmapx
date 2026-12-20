@@ -183576,9 +183576,66 @@
     "/health": {
       "get": {
         "operationId": "getHealth",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "header",
+            "name": "x-openmapx-mobile-protocol",
+            "required": false
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Default Response"
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "ok"
+                      ]
+                    },
+                    "mobileProtocol": {
+                      "type": "integer",
+                      "description": "Accepted mobile protocol. Omitted for requests without the protocol header."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "MOBILE_PROTOCOL_UNSUPPORTED"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
           }
         },
         "tags": [

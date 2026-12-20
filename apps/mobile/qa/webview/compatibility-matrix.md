@@ -5,14 +5,14 @@ page negotiates it on every load. Intake additionally requires the `nativeIntake
 capability, and native offline map storage requires the `nativeArchiveStore`
 capability. This source matrix does not establish deployed build history. A
 pairing built for different versions disables native navigation without allowing a
-second browser engine, and the page asks for an app update.
+second browser engine. Start identifies the older side when the ranges establish it.
 
 ## Where this is enforced
 
 The protocol contracts are covered by:
 
-- `apps/web/src/lib/mobile/runtimeCompatibility.test.ts` covers the web app's view of
-  current, previous-only, and future-only ranges.
+- `apps/web/src/components/panels/directions/RouteCard.test.tsx` checks update advice for older and newer phones and for a refusal without a clear direction.
+- `apps/web/src/lib/mobile/runtimeCompatibility.test.ts` checks browser navigation authority.
 - `apps/mobile/src/bridge/compatibility.e2e.test.ts` covers the native bridge implementation
   against current and non-overlapping web ranges, through the real bridge.
 - `packages/core/src/navigation/mobileProtocol.test.ts` covers the current vocabulary
@@ -28,15 +28,13 @@ The composed shell reports actual navigation and optional module capabilities.
 | 3      | No overlap | Refused   | Update required; no browser navigation fallback.                               |
 | 3      | Malformed  | Refused   | Channel stays unhandshaken.                                                    |
 
-Ship the web build and the rebuilt native app together. Until an installed app is
-replaced, the page shows the update prompt. Unopened inbox items expire after 24
-hours.
+Coordinate protocol changes across the server, web build and native app. Unopened inbox items expire after 24 hours.
 
 ## Manual checks on a virtual device
 
 Run these when the protocol changes. Use **Servers** to add a second HTTPS server on a different host. Local HTTP requires a development build with a matching network policy.
 
-- [ ] Check that a 426 response from `GET /health` shows the update notice and leaves the current server selected. For the handshake cases below, use a server whose health check succeeds.
+- [ ] Check that a 426 response from `GET /health` shows the update notice and leaves the current server selected. Strip the protocol header at the proxy and verify that a plain health response does not offer confirmation. For the handshake cases below, use a server that acknowledges the requested version.
 - [ ] Check the host and data disclosure before confirming. Switch and relaunch. Verify the new origin and a fresh handshake on both platforms, including iOS without App-Bound Domains.
 - [ ] Try a different port on the first host. Expect refusal. Postpone an incoming GPX file and try switching. Expect the request to open or discard it first.
 - [ ] During guidance, choose another server. Check the target origin, then tap **Cancel**. Expect guidance and alerts to continue on the original server.
@@ -45,12 +43,10 @@ Run these when the protocol changes. Use **Servers** to add a second HTTPS serve
 - [ ] Start another navigation before the first document finishes loading, while a one-shot location prompt or sign-in is pending. Finish the request after the new handshake. Even if the bootstrap nonce was reused, the replacement page must receive no previous result.
 
 - [ ] Point the app at a web build advertising a range below `MOBILE_PROTOCOL_MIN`
-      (today v3). Confirm the update-required copy appears and that Start is disabled.
+      (today v3). Tap **Start** and check that the message directs you to the server operator.
 - [ ] Point it at the current web build (today v3). Confirm that version is selected and the advertised capabilities match actual
       composition. Capabilities must reflect the composed runtime.
-- [ ] Point it at a web build advertising a range above `MOBILE_PROTOCOL_MAX`. Confirm the
-      update-required copy appears, that Start is disabled, and that browsing and
-      route planning still work.
+- [ ] Point it at a web build advertising a range above `MOBILE_PROTOCOL_MAX`. Tap **Start** and check that the message asks for an app update. Verify that browsing and route planning still work.
 - [ ] Reload the WebView during an active session. Confirm a fresh handshake,
       then a full snapshot, then the UI showing the session at its **current**
       revision rather than the one it had before the reload.
@@ -63,6 +59,7 @@ Run these when the protocol changes. Use **Servers** to add a second HTTPS serve
 
 ## Bundled document
 
+- [ ] Pair the bundled document with an incompatible shell. Check for an update notice and no snapshot or archive requests.
 - [ ] On both platforms, test a failed document and a successful service-worker fallback with networking disabled. Confirm protocol 3 negotiates on the new inline channel. Verify only snapshots and the selected server’s archive reads work. Reject writes, partial reads, location, sign-in and session commands.
 - [ ] From a hosted page, request the server’s `/offline` page in a subframe and a popup. Check that the hosted view stays open. Load the same address in the main frame and check that the built-in map opens.
 - [ ] Try a remote link, popup, redirect and back gesture. No remote page should appear inside the local view. Follow a credit in the system browser. Retry the server while a read is pending and check that the new document receives no late reply.

@@ -5,7 +5,6 @@ import {
   nativeToWebSchema,
   type WebToNativeMessage,
 } from "@openmapx/core/navigation";
-import { z } from "zod";
 import { IntakeController } from "../intake/IntakeController";
 import type { NativeIntakePort } from "../intake/nativeIntakeModule";
 import { ChannelRegistry } from "./channel";
@@ -336,40 +335,68 @@ describe("NativeBridge.receive", () => {
       expect(dispatched).toEqual([]);
     });
 
-    it("returns an incompatible hello that the strict v2 page can parse", async () => {
-      const { bridge, registry, injected } = harness({
-        describeShell: () => ({
+    it.each([MOBILE_PROTOCOL_MAX + 1, 99])(
+      "answers an extended v%i hello with the fixed refusal fields",
+      async (version) => {
+        const { bridge, registry, injected } = harness({
+          describeShell: () => ({
+            ...SHELL,
+            activeSession: { sessionId: "private", revision: 1, kind: "ground" },
+            capabilities: { ...SHELL.capabilities, nativeIntake: true, nativeArchiveStore: true },
+          }),
+        });
+        const { nonce } = registry.beginDocumentLoad(NOW);
+        const result = await bridge.receive({
+          url: WEB_ORIGIN,
+          data: command(nonce, {
+            protocolVersion: version,
+            type: "web.hello",
+            payload: {
+              webBuildId: "future",
+              minProtocolVersion: version,
+              maxProtocolVersion: version,
+              extra: true,
+            },
+          }),
+        });
+        expect(result.status).toBe("handled");
+        expect(registry.handshake()).toBeNull();
+        const reply = nativeToWebSchema.parse(decodePayload(injected[0]));
+        expect(reply.type).toBe("native.hello");
+        expect(reply.payload).toEqual({
           ...SHELL,
-          capabilities: { ...SHELL.capabilities, nativeIntake: true, nativeArchiveStore: true },
-        }),
-      });
+          capabilities: {
+            groundNavigation: false,
+            transitNavigation: false,
+            backgroundLocation: false,
+            localNotifications: false,
+            speech: false,
+          },
+          forMessageId: "m1",
+          selectedProtocolVersion: null,
+          minProtocolVersion: MOBILE_PROTOCOL_MIN,
+          maxProtocolVersion: MOBILE_PROTOCOL_MAX,
+        });
+      },
+    );
+
+    it("keeps compatible hello fields strict", async () => {
+      const { bridge, registry } = harness();
       const { nonce } = registry.beginDocumentLoad(NOW);
-      await bridge.receive({
+      const result = await bridge.receive({
         url: WEB_ORIGIN,
         data: command(nonce, {
-          protocolVersion: 2,
           type: "web.hello",
-          payload: { webBuildId: "v2", minProtocolVersion: 2, maxProtocolVersion: 2 },
+          payload: {
+            webBuildId: "current",
+            minProtocolVersion: MOBILE_PROTOCOL_MIN,
+            maxProtocolVersion: MOBILE_PROTOCOL_MAX,
+            extra: true,
+          },
         }),
       });
-
-      // The only hello schema change since v2 is the additional capability.
-      const reply = nativeToWebSchema.parse(decodePayload(injected[0]));
-      if (reply.type !== "native.hello") throw new Error("expected native.hello");
-      const v2Capabilities = z.strictObject({
-        groundNavigation: z.boolean(),
-        transitNavigation: z.boolean(),
-        transitActions: z.boolean().optional(),
-        backgroundLocation: z.boolean(),
-        localNotifications: z.boolean(),
-        speech: z.boolean(),
-        nativeIntake: z.boolean().optional(),
-        carDestinations: z.boolean().optional(),
-      });
-      expect(v2Capabilities.parse(reply.payload.capabilities)).toMatchObject({
-        nativeIntake: true,
-      });
-      expect(reply.payload.selectedProtocolVersion).toBeNull();
+      expect(rejection(result)).toBe("invalid-message");
+      expect(registry.handshake()).toBeNull();
     });
 
     it("answers an incompatible range without selecting a version", async () => {

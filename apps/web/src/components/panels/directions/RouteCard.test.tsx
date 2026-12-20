@@ -608,15 +608,26 @@ describe("RouteCard Start under native authority", () => {
     expect(startTypes(sent)).toEqual(["session.prepare"]);
   });
 
-  it("says the app is too old rather than starting a browser session", async () => {
+  it.each([
+    [HELLO_PAYLOAD.minProtocolVersion - 1, "Update the app to start navigation."],
+    [HELLO_PAYLOAD.maxProtocolVersion + 1, "This server needs an update. Contact its operator."],
+    [HELLO_PAYLOAD.maxProtocolVersion, "Update the app or server to start navigation."],
+  ] as const)("shows the right update for a refusal from version %i", async (version, advice) => {
     const { sent, start, view } = renderInShell((type) =>
-      type === "web.hello" ? { ...HELLO_PAYLOAD, selectedProtocolVersion: null } : undefined,
+      type === "web.hello"
+        ? {
+            ...HELLO_PAYLOAD,
+            selectedProtocolVersion: null,
+            minProtocolVersion: version,
+            maxProtocolVersion: version,
+          }
+        : undefined,
     );
     await negotiated(sent);
 
     fireEvent.click(start());
 
-    expect((await view.findByRole("alert")).textContent).toBe(en.navigation.startUpdateRequired);
+    expect((await view.findByRole("alert")).textContent).toBe(advice);
     expect(startTypes(sent)).toEqual([]);
     expect(useNavigationStore.getState().status).toBe("idle");
   });

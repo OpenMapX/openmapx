@@ -95,7 +95,7 @@ export type RefreshFailure =
   /** The network was simply absent; nothing was sent. */
   | "offline"
   | "retryable"
-  /** The server no longer serves this build's protocol; only a store update helps. */
+  /** The app and server need compatible versions before polling can resume. */
   | "update-required";
 
 /** Rejections are terminal; ambiguous replies retry the same token at most three times. */

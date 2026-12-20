@@ -62,7 +62,16 @@ describe("isUpdateRequired", () => {
 
 describe("server check", () => {
   it.each([
-    [200, '{"status":"ok"}', "ok"],
+    [200, JSON.stringify({ status: "ok", mobileProtocol: MOBILE_PROTOCOL_MAX }), "ok"],
+    [202, JSON.stringify({ status: "ok", mobileProtocol: MOBILE_PROTOCOL_MAX }), "unreachable"],
+    [200, '{"status":"ok"}', "unreachable"],
+    [200, JSON.stringify({ status: "ok", mobileProtocol: MOBILE_PROTOCOL_MAX + 1 }), "unreachable"],
+    [
+      200,
+      JSON.stringify({ status: "ok", mobileProtocol: String(MOBILE_PROTOCOL_MAX) }),
+      "unreachable",
+    ],
+    [200, JSON.stringify({ status: "error", mobileProtocol: MOBILE_PROTOCOL_MAX }), "unreachable"],
     [200, "{}", "unreachable"],
     [426, "", "updateRequired"],
     [500, "", "unreachable"],
