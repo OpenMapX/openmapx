@@ -60,9 +60,7 @@ export function buildClientEnv(
   const preference =
     mapConfig?.hostedBasemapProvider ??
     hostedBasemapProviderSchema.catch("auto").parse(runtime.BASEMAP_PROVIDER);
-  const keyConfigured =
-    mapConfig?.maptilerConfigured ??
-    Boolean(runtime.MAPTILER_API_KEY?.trim() || runtime.NEXT_PUBLIC_MAPTILER_KEY?.trim());
+  const keyConfigured = mapConfig?.maptilerConfigured ?? Boolean(runtime.MAPTILER_API_KEY?.trim());
   const hosted = preference === "auto" ? (keyConfigured ? "maptiler" : "openfreemap") : preference;
   const basemapProvider = tilesUrl ? "selfhosted" : hosted;
   // A custom TileJSON may represent a completely different extract.

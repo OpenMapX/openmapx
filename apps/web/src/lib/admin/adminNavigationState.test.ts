@@ -5,17 +5,17 @@ it("encodes selection, drops arbitrary query values and preserves supported filt
   expect(
     adminQueryHref("/admin/activity", new URLSearchParams("status=failed&page=2&password=never"), {
       job: "a /b",
-      source: "data-manager",
+      jobSource: "data-manager",
       tab: "jobs",
     }),
-  ).toBe("/admin/activity?status=failed&page=2&job=a+%2Fb&source=data-manager&tab=jobs");
+  ).toBe("/admin/activity?status=failed&page=2&job=a+%2Fb&jobSource=data-manager&tab=jobs");
 });
 it("clears only the named selection keys", () => {
   expect(
     adminQueryHref(
       "/admin/activity",
-      new URLSearchParams("tab=jobs&job=a&source=application&status=failed"),
-      { job: null, source: null },
+      new URLSearchParams("tab=jobs&job=a&jobSource=application&status=failed"),
+      { job: null, jobSource: null },
     ),
   ).toBe("/admin/activity?tab=jobs&status=failed");
 });
