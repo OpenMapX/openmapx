@@ -20,6 +20,7 @@ import { useMap } from "@/integration-api/map/MapContext";
 import { registerMapOverlayInteraction } from "@/integration-api/map/mapInteractionArbiter";
 import type { MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
+import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import { useOverlayMinZoom } from "@/integration-api/overlay/overlayZoomGate";
 import { useOverlayLayerVisible } from "@/integration-api/overlay/useOverlayStoreState";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
@@ -105,7 +106,8 @@ function sameArea(a: BoundingBox | null, b: BoundingBox | null): boolean {
  * minute while parked. A marker opens the item in the place card.
  */
 function RoadSourceLayer({ sourceId }: { sourceId: string }) {
-  const { mapRef, mapReady, styleVersion } = useMap();
+  const mapContext = useMap();
+  const { mapRef } = mapContext;
   const overlayVisible = useOverlayLayerVisible(OVERLAY_ID);
   const overlayMinZoom = useOverlayMinZoom(OVERLAY_ID);
   const setSourceStatus = useRoadConditionsStore((s) => s.setSourceStatus);
@@ -147,43 +149,49 @@ function RoadSourceLayer({ sourceId }: { sourceId: string }) {
 
   // Fetch on showing; afterwards camera moves (pans and zooms alike) and the
   // freshness timer decide, through the scheduler.
-  useEffect(() => {
-    void styleVersion;
-    const map = mapRef.current;
-    const scheduler = schedulerRef.current;
-    if (!map || !mapReady || !overlayVisible || !scheduler) {
-      setArea(null);
-      return;
-    }
-    const onMoveEnd = () => {
-      // Crossing the zoom threshold acts at once: the scheduler only compares
-      // areas, and would keep markers below it or leave them off back above.
-      if (map.getZoom() < minZoomRef.current) {
-        if (areaRef.current !== null) setArea(null);
+  useMapStyleEffect(
+    mapContext,
+    (map) => {
+      const scheduler = schedulerRef.current;
+      if (!scheduler) {
+        setArea(null);
         return;
       }
-      if (areaRef.current === null) {
+      const onMoveEnd = () => {
+        // Crossing the zoom threshold acts at once: the scheduler only compares
+        // areas, and would keep markers below it or leave them off back above.
+        if (map.getZoom() < minZoomRef.current) {
+          if (areaRef.current !== null) setArea(null);
+          return;
+        }
+        if (areaRef.current === null) {
+          const view = viewOf(map);
+          scheduler.recordFetch(view);
+          setArea(paddedArea(view));
+          return;
+        }
+        scheduler.markDirty();
+      };
+      map.on("moveend", onMoveEnd);
+      if (map.getZoom() >= minZoom) {
         const view = viewOf(map);
         scheduler.recordFetch(view);
         setArea(paddedArea(view));
-        return;
+      } else {
+        setArea(null);
+        scheduler.markDirty();
       }
-      scheduler.markDirty();
-    };
-    map.on("moveend", onMoveEnd);
-    if (map.getZoom() >= minZoom) {
-      const view = viewOf(map);
-      scheduler.recordFetch(view);
-      setArea(paddedArea(view));
-    } else {
-      setArea(null);
-      scheduler.markDirty();
-    }
-    return () => {
-      map.off("moveend", onMoveEnd);
-      scheduler.dispose();
-    };
-  }, [mapRef, mapReady, styleVersion, overlayVisible, minZoom]);
+      return () => {
+        map.off("moveend", onMoveEnd);
+        scheduler.dispose();
+      };
+    },
+    {
+      enabled: overlayVisible,
+      deps: [minZoom],
+      onInactive: () => setArea(null),
+    },
+  );
 
   useEffect(() => {
     setSourceStatus(sourceId, { state, count });
@@ -266,23 +274,23 @@ function RoadSourceLayer({ sourceId }: { sourceId: string }) {
 
   const listingRef = useRef(listing);
   listingRef.current = listing;
-  useEffect(() => {
-    void styleVersion;
-    const map = mapRef.current;
-    if (!map || !mapReady || !drawn) return;
-    return registerMapOverlayInteraction(map, {
-      id: `road-conditions-${sourceId}`,
-      layerIds: [ids.markers],
-      priority: INTERACTION_PRIORITY,
-      onClick: ({ features }) => {
-        const hit = features.find((feature) => feature.layer?.id === ids.markers);
-        if (!hit) return;
-        const props = hit.properties as { id: string; name: string; kind?: string };
-        const coordinates = (hit.geometry as { coordinates: number[] }).coordinates as LngLat;
-        openDataSourceItem(sourceId, props, coordinates, listingRef.current);
-      },
-    });
-  }, [mapRef, mapReady, styleVersion, drawn, sourceId, ids.markers]);
+  useMapStyleEffect(
+    mapContext,
+    (map) =>
+      registerMapOverlayInteraction(map, {
+        id: `road-conditions-${sourceId}`,
+        layerIds: [ids.markers],
+        priority: INTERACTION_PRIORITY,
+        onClick: ({ features }) => {
+          const hit = features.find((feature) => feature.layer?.id === ids.markers);
+          if (!hit) return;
+          const props = hit.properties as { id: string; name: string; kind?: string };
+          const coordinates = (hit.geometry as { coordinates: number[] }).coordinates as LngLat;
+          openDataSourceItem(sourceId, props, coordinates, listingRef.current);
+        },
+      }),
+    { enabled: drawn, deps: [sourceId, ids.markers] },
+  );
 
   useRenderedMapAttributions(`road-conditions:${sourceId}`, [ids.markers, ids.tracks], drawn, {
     resolveFeatureContributors: (feature) => {

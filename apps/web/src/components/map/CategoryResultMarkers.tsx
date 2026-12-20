@@ -39,6 +39,7 @@ import { useMap } from "@/integration-api/map/MapContext";
 import type { MapLayerGroup, SlottedLayer } from "@/integration-api/map/mapLayerGroup";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
 import { useMapOverlayInteraction } from "@/integration-api/map/useMapOverlayInteraction";
+import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { createBrandMarkerSvg, createMarkerSvg } from "@/lib/markerSvg";
 import { useExploreReachResults } from "@/lib/useExploreReachResults";
@@ -107,6 +108,8 @@ export function brandImageId(qid: string): string {
 }
 
 const brandAssetReceipts = new WeakMap<MaplibreMap, Map<string, readonly Attribution[]>>();
+const EMPTY_BRAND_IDS: ReadonlySet<string> = new Set();
+const EMPTY_BRAND_RECEIPTS: ReadonlyMap<string, readonly Attribution[]> = new Map();
 
 /** Receipts certify only the image currently installed in this map; clone before exposing them. */
 export function loadedBrandMarkerContributors(map: MaplibreMap, qid: string): Attribution[] {
@@ -410,7 +413,8 @@ function useResultLabelDepth(results: readonly CategoryPlace[] | undefined) {
 }
 
 export function CategoryResultMarkers() {
-  const { mapRef, styleVersion, flyTo } = useMap();
+  const mapContext = useMap();
+  const { mapRef, styleVersion, flyTo } = mapContext;
   useRenderedMapAttributions(
     "category-results",
     [LAYER_ID, LABEL_LAYER_ID, TRANSIT_LAYER_ID, TRANSIT_LABEL_LAYER_ID],
@@ -515,27 +519,60 @@ export function CategoryResultMarkers() {
   // never holds markers back. Each finished load re-renders, and the matching
   // pins switch to their logo.
   const [brandLoads, setBrandLoads] = useState(0);
-  const categoryData = useMemo(() => {
-    void brandLoads;
-    void styleVersion;
-    const map = mapRef.current;
-    const loaded = new Set(
-      map
-        ? qids
-            .map(brandImageId)
-            .filter((id) => brandAssetReceipts.get(map)?.has(id) && map.hasImage(id))
-        : [],
-    );
-    return loaded.size === 0 || !map
-      ? categoryGeojson
-      : buildGeoJson(
-          results ?? [],
-          markerImageFor,
-          loaded,
-          mode === "text",
-          brandAssetReceipts.get(map),
-        );
-  }, [brandLoads, styleVersion, mapRef, qids, categoryGeojson, results, markerImageFor, mode]);
+  const [loadedBrands, setLoadedBrands] = useState<{
+    styleVersion: number;
+    ids: ReadonlySet<string>;
+    receipts: ReadonlyMap<string, readonly Attribution[]>;
+  }>(() => ({ styleVersion, ids: EMPTY_BRAND_IDS, receipts: EMPTY_BRAND_RECEIPTS }));
+
+  useMapStyleEffect(
+    mapContext,
+    (map, currentStyleVersion) => {
+      const mapReceipts = brandAssetReceipts.get(map);
+      const nextIds = new Set<string>();
+      const nextReceipts = new Map<string, readonly Attribution[]>();
+      for (const qid of qids) {
+        const id = brandImageId(qid);
+        const receipt = mapReceipts?.get(id);
+        if (receipt && map.hasImage(id)) {
+          nextIds.add(id);
+          nextReceipts.set(id, receipt);
+        }
+      }
+      setLoadedBrands((prev) => {
+        if (
+          prev.styleVersion === currentStyleVersion &&
+          prev.ids.size === nextIds.size &&
+          [...nextIds].every(
+            (id) => prev.ids.has(id) && prev.receipts.get(id) === nextReceipts.get(id),
+          )
+        ) {
+          return prev;
+        }
+        return {
+          styleVersion: currentStyleVersion,
+          ids: nextIds.size === 0 ? EMPTY_BRAND_IDS : nextIds,
+          receipts: nextReceipts.size === 0 ? EMPTY_BRAND_RECEIPTS : nextReceipts,
+        };
+      });
+    },
+    { deps: [brandLoads, qids] },
+  );
+
+  const activeLoadedBrands = loadedBrands.styleVersion === styleVersion ? loadedBrands : null;
+  const categoryData = useMemo(
+    () =>
+      !activeLoadedBrands || activeLoadedBrands.ids.size === 0
+        ? categoryGeojson
+        : buildGeoJson(
+            results ?? [],
+            markerImageFor,
+            activeLoadedBrands.ids,
+            mode === "text",
+            activeLoadedBrands.receipts,
+          ),
+    [activeLoadedBrands, categoryGeojson, results, markerImageFor, mode],
+  );
 
   const mounted = useRef(true);
   useEffect(() => {

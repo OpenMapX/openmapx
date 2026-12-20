@@ -12,7 +12,7 @@ import {
 } from "@openmapx/command-palette";
 import { useCommandPaletteStore, useSearchStore } from "@openmapx/core";
 import { useTranslations } from "next-intl";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
 import { useAnimationFrame } from "@/hooks/useTimers";
 import { clientLog } from "@/lib/clientLog";
@@ -20,6 +20,7 @@ import { CommandPaletteFooter } from "./CommandPaletteFooter";
 import { CommandPaletteInput } from "./CommandPaletteInput";
 import { buildDefaultCommandRows, CommandPaletteList } from "./CommandPaletteList";
 import { COMMAND_PALETTE_LISTBOX_ID, SEARCH_INPUT_ID } from "./constants";
+import { useCommandPaletteDomEffects } from "./useCommandPaletteDomEffects";
 
 interface Props {
   /** Command list — provided by `GlobalKeybindings` so the palette, the
@@ -45,11 +46,18 @@ export function CommandPalette({ commands }: Props) {
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const searchFocusFrame = useAnimationFrame();
-  const selectInputFrame = useAnimationFrame();
   const [highlight, setHighlight] = useState(0);
   // Groups the user has expanded via a "+N more" row in this open session.
   // Reset on each palette open so reopening starts collapsed.
   const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<CommandGroup>>(() => new Set());
+  const [prevOpen, setPrevOpen] = useState(isOpen);
+  if (isOpen !== prevOpen) {
+    setPrevOpen(isOpen);
+    if (isOpen) {
+      setHighlight(0);
+      setExpandedGroups(new Set());
+    }
+  }
 
   const handleQueryChange = useCallback(
     (nextQuery: string) => {
@@ -113,24 +121,12 @@ export function CommandPalette({ commands }: Props) {
   const visible = useMemo(() => ranked ?? defaultRows, [ranked, defaultRows]);
   const noRealMatches = ranked !== null && ranked.length === 1; // only the fallback
 
-  // Reset state on open
-  useEffect(() => {
-    if (!isOpen) return;
-    setHighlight(0);
-    setExpandedGroups(new Set());
-    // Auto-select existing text on re-open
-    selectInputFrame.schedule(() => inputRef.current?.select());
-    return () => selectInputFrame.cancel();
-  }, [isOpen, selectInputFrame]);
-
-  // Keep the highlighted row scrolled into view as the user arrow-keys past the
-  // visible area.
-  useEffect(() => {
-    const cmd = visible[highlight];
-    if (!cmd) return;
-    const el = document.getElementById(`command-row-${cmd.id}`);
-    el?.scrollIntoView({ block: "nearest" });
-  }, [highlight, visible]);
+  useCommandPaletteDomEffects({
+    isOpen,
+    inputRef,
+    visible,
+    highlight,
+  });
 
   const runCommand = useCallback(
     (cmd: Command, event?: { metaKey?: boolean; ctrlKey?: boolean }) => {

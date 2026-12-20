@@ -11,6 +11,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { addLayerInSlot, removeSlottedLayers } from "@/integration-api/map/layerStack";
 import { useMap } from "@/integration-api/map/MapContext";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
+import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import { useSlottedLayersCleanup } from "@/integration-api/map/useSlottedLayersCleanup";
 import { addAttributedRasterSource } from "@/integration-api/overlay/rasterMapContribution";
 import { useContributorResolver } from "@/integration-api/overlay/useContributorResolver";
@@ -51,8 +52,8 @@ interface ReverseGeocodeAnswer {
 }
 
 export function WeatherLayer() {
-  const { mapRef, mapReady, styleVersion } = useMap();
-  const currentMap = mapRef.current;
+  const mapContext = useMap();
+  const { mapRef, mapReady } = mapContext;
   const env = useEnv();
   const layerVisible = useWeatherStore((s) => s.layerVisible);
   const resolve = useContributorResolver();
@@ -192,154 +193,146 @@ export function WeatherLayer() {
   }, [radarActive, radarPlaying, allFrames.length, setRadarFrameIndex]);
 
   // Manage radar tile sources/layers with sliding window
-  useEffect(() => {
-    void styleVersion;
-    const map = currentMap;
-    if (!map || !mapReady) return;
-
-    const removeFrame = (i: number) => {
-      removeSlottedLayers(map, [`${RADAR_LAYER_PREFIX}${i}`], [`${RADAR_SOURCE_PREFIX}${i}`]);
-      mountedRadarFrames.current.delete(i);
-    };
-    const syncLayer = () => {
-      // Catalog indices are reusable; a different path is a new acquisition.
-      // Iterate mounted ownership, not the new (possibly shorter) catalog.
-      for (const [i, path] of mountedRadarFrames.current) {
-        if (allFrames[i]?.path !== path) removeFrame(i);
-      }
-      // The refresh effect may already have retired this catalog in this commit.
-      if (
-        !layerVisible ||
-        activeSubLayer !== "radar" ||
-        allFrames.length === 0 ||
-        !useWeatherStore.getState().radarHost
-      ) {
-        for (const i of mountedRadarFrames.current.keys()) removeFrame(i);
-        return;
-      }
-
-      // During playback, bias the window forward to preload upcoming frames
-      const preloadAhead = radarPlaying ? 2 : 0;
-      const halfWindow = Math.floor(WINDOW_SIZE / 2);
-      const activeFrame = Math.min(radarFrameIndex, allFrames.length - 1);
-      const windowStart = Math.max(0, activeFrame - halfWindow);
-      const windowEnd = Math.min(allFrames.length, windowStart + WINDOW_SIZE + preloadAhead);
-
-      for (const [offset, frame] of allFrames.slice(windowStart, windowEnd).entries()) {
-        const i = windowStart + offset;
-        const sourceId = `${RADAR_SOURCE_PREFIX}${i}`;
-        const layerId = `${RADAR_LAYER_PREFIX}${i}`;
-        mountedRadarFrames.current.set(i, frame.path);
-
-        if (!map.getSource(sourceId)) {
-          const proxyTileUrl = `${env.apiUrl}/api/integrations/overlay-weather/radar/tile/{z}/{x}/{y}?path=${encodeURIComponent(frame.path)}`;
-          addAttributedRasterSource(
-            map,
-            sourceId,
-            {
-              type: "raster",
-              tiles: [proxyTileUrl],
-              tileSize: 256,
-              maxzoom: 7,
-            },
-            resolveRef.current({ sourceIds: ["rainviewer"] }),
-          );
+  useMapStyleEffect(
+    mapContext,
+    (map) => {
+      const removeFrame = (i: number) => {
+        removeSlottedLayers(map, [`${RADAR_LAYER_PREFIX}${i}`], [`${RADAR_SOURCE_PREFIX}${i}`]);
+        mountedRadarFrames.current.delete(i);
+      };
+      const syncLayer = () => {
+        // Catalog indices are reusable; a different path is a new acquisition.
+        // Iterate mounted ownership, not the new (possibly shorter) catalog.
+        for (const [i, path] of mountedRadarFrames.current) {
+          if (allFrames[i]?.path !== path) removeFrame(i);
+        }
+        // The refresh effect may already have retired this catalog in this commit.
+        if (
+          !layerVisible ||
+          activeSubLayer !== "radar" ||
+          allFrames.length === 0 ||
+          !useWeatherStore.getState().radarHost
+        ) {
+          for (const i of mountedRadarFrames.current.keys()) removeFrame(i);
+          return;
         }
 
-        const opacity = i === activeFrame ? 0.7 : 0;
-        if (!map.getLayer(layerId)) {
-          addLayerInSlot(
-            map,
-            {
-              id: layerId,
-              type: "raster",
-              source: sourceId,
-              paint: {
-                "raster-opacity": opacity,
+        // During playback, bias the window forward to preload upcoming frames
+        const preloadAhead = radarPlaying ? 2 : 0;
+        const halfWindow = Math.floor(WINDOW_SIZE / 2);
+        const activeFrame = Math.min(radarFrameIndex, allFrames.length - 1);
+        const windowStart = Math.max(0, activeFrame - halfWindow);
+        const windowEnd = Math.min(allFrames.length, windowStart + WINDOW_SIZE + preloadAhead);
+
+        for (const [offset, frame] of allFrames.slice(windowStart, windowEnd).entries()) {
+          const i = windowStart + offset;
+          const sourceId = `${RADAR_SOURCE_PREFIX}${i}`;
+          const layerId = `${RADAR_LAYER_PREFIX}${i}`;
+          mountedRadarFrames.current.set(i, frame.path);
+
+          if (!map.getSource(sourceId)) {
+            const proxyTileUrl = `${env.apiUrl}/api/integrations/overlay-weather/radar/tile/{z}/{x}/{y}?path=${encodeURIComponent(frame.path)}`;
+            addAttributedRasterSource(
+              map,
+              sourceId,
+              {
+                type: "raster",
+                tiles: [proxyTileUrl],
+                tileSize: 256,
+                maxzoom: 7,
               },
-            },
-            "raster-overlays",
-            20,
-          );
-        } else if (map.getPaintProperty(layerId, "raster-opacity") !== opacity) {
-          // Every styledata reruns this pass; an unconditional setter would
-          // schedule a style update for each frame each time.
-          map.setPaintProperty(layerId, "raster-opacity", opacity);
+              resolveRef.current({ sourceIds: ["rainviewer"] }),
+            );
+          }
+
+          const opacity = i === activeFrame ? 0.7 : 0;
+          if (!map.getLayer(layerId)) {
+            addLayerInSlot(
+              map,
+              {
+                id: layerId,
+                type: "raster",
+                source: sourceId,
+                paint: {
+                  "raster-opacity": opacity,
+                },
+              },
+              "raster-overlays",
+              20,
+            );
+          } else if (map.getPaintProperty(layerId, "raster-opacity") !== opacity) {
+            // Every styledata reruns this pass; an unconditional setter would
+            // schedule a style update for each frame each time.
+            map.setPaintProperty(layerId, "raster-opacity", opacity);
+          }
         }
-      }
 
-      // Remove sources outside the actual mounted window.
-      for (const i of mountedRadarFrames.current.keys()) {
-        if (i < windowStart || i >= windowEnd) removeFrame(i);
-      }
-    };
+        // Remove sources outside the actual mounted window.
+        for (const i of mountedRadarFrames.current.keys()) {
+          if (i < windowStart || i >= windowEnd) removeFrame(i);
+        }
+      };
 
-    return subscribeStyleLoaded(map, syncLayer);
-  }, [
-    mapReady,
-    styleVersion,
-    currentMap,
-    layerVisible,
-    activeSubLayer,
-    allFrames,
-    radarFrameIndex,
-    radarPlaying,
-    env.apiUrl,
-  ]);
+      return subscribeStyleLoaded(map, syncLayer);
+    },
+    {
+      deps: [layerVisible, activeSubLayer, allFrames, radarFrameIndex, radarPlaying, env.apiUrl],
+    },
+  );
 
   // Manage OWM tile layer
-  useEffect(() => {
-    void styleVersion;
-    const map = currentMap;
-    if (!map || !mapReady) return;
+  useMapStyleEffect(
+    mapContext,
+    (map) => {
+      const owmLayerName = OWM_LAYER_MAP[activeSubLayer];
+      let installedSource: ReturnType<typeof map.getSource> | undefined;
 
-    const owmLayerName = OWM_LAYER_MAP[activeSubLayer];
-    let installedSource: ReturnType<typeof map.getSource> | undefined;
+      const syncLayer = () => {
+        if (!layerVisible || !owmLayerName) {
+          removeSlottedLayers(map, [OWM_LAYER_ID], [OWM_SOURCE_ID]);
+          return;
+        }
 
-    const syncLayer = () => {
-      if (!layerVisible || !owmLayerName) {
+        if (
+          installedSource &&
+          map.getSource(OWM_SOURCE_ID) === installedSource &&
+          map.getLayer(OWM_LAYER_ID)
+        )
+          return;
+
+        const tileUrl = `${env.apiUrl}/api/integrations/overlay-weather/tiles/${owmLayerName}/{z}/{x}/{y}.png`;
+
+        // A source left by an earlier sub-layer or API URL has the wrong tiles.
         removeSlottedLayers(map, [OWM_LAYER_ID], [OWM_SOURCE_ID]);
-        return;
-      }
+        addAttributedRasterSource(
+          map,
+          OWM_SOURCE_ID,
+          {
+            type: "raster",
+            tiles: [tileUrl],
+            tileSize: 256,
+          },
+          resolveRef.current({ sourceIds: ["openweathermap"] }),
+        );
 
-      if (
-        installedSource &&
-        map.getSource(OWM_SOURCE_ID) === installedSource &&
-        map.getLayer(OWM_LAYER_ID)
-      )
-        return;
+        addLayerInSlot(
+          map,
+          {
+            id: OWM_LAYER_ID,
+            type: "raster",
+            source: OWM_SOURCE_ID,
+            paint: { "raster-opacity": 0.5 },
+          },
+          "raster-overlays",
+          21,
+        );
+        installedSource = map.getSource(OWM_SOURCE_ID);
+      };
 
-      const tileUrl = `${env.apiUrl}/api/integrations/overlay-weather/tiles/${owmLayerName}/{z}/{x}/{y}.png`;
-
-      // A source left by an earlier sub-layer or API URL has the wrong tiles.
-      removeSlottedLayers(map, [OWM_LAYER_ID], [OWM_SOURCE_ID]);
-      addAttributedRasterSource(
-        map,
-        OWM_SOURCE_ID,
-        {
-          type: "raster",
-          tiles: [tileUrl],
-          tileSize: 256,
-        },
-        resolveRef.current({ sourceIds: ["openweathermap"] }),
-      );
-
-      addLayerInSlot(
-        map,
-        {
-          id: OWM_LAYER_ID,
-          type: "raster",
-          source: OWM_SOURCE_ID,
-          paint: { "raster-opacity": 0.5 },
-        },
-        "raster-overlays",
-        21,
-      );
-      installedSource = map.getSource(OWM_SOURCE_ID);
-    };
-
-    return subscribeStyleLoaded(map, syncLayer);
-  }, [mapReady, styleVersion, currentMap, layerVisible, activeSubLayer, env.apiUrl]);
+      return subscribeStyleLoaded(map, syncLayer);
+    },
+    { deps: [layerVisible, activeSubLayer, env.apiUrl] },
+  );
 
   // Fetch current weather + reverse geocode for viewport center (displayed in legend).
   // Only the latest viewport's answer may reach the legend: a newer move, or

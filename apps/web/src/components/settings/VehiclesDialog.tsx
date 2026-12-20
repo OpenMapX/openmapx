@@ -36,13 +36,14 @@ import {
 import { garageConflictSchema } from "@openmapx/core/garage-sdk";
 import { getVehiclePreset, listVehicles } from "@openmapx/ev-charge-planner";
 import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import Dialog from "@/components/ui/Dialog";
 import {
   mobileFullScreenDialogPaperSx,
   useFullScreenOnMobile,
 } from "@/integration-api/runtime/useFullScreenOnMobile";
 import { Section } from "./settingsPrimitives";
+import { useEditorSession } from "./useEditorSession";
 
 const EV_PRESETS = listVehicles();
 const DEFAULT_CONNECTORS: ConnectorStandard[] = ["ccs2", "type2"];
@@ -164,7 +165,7 @@ export function VehiclesDialog({ open, onClose }: { open: boolean; onClose: () =
   // editor that submitted it is still the current one, so a late completion
   // can never close, lock or flag a newer editor. Not a transport abort: an
   // abandoned save may still persist.
-  const editorSession = useRef(0);
+  const editorSession = useEditorSession();
   const [confirmingDelete, setConfirmingDelete] = useState<string | null>(null);
 
   const rows = vehicles ?? [];
@@ -175,17 +176,10 @@ export function VehiclesDialog({ open, onClose }: { open: boolean; onClose: () =
 
   /** Starts, replaces or (with null) abandons the editor and retires its save. */
   const openEditor = (next: Draft | null) => {
-    editorSession.current += 1;
+    editorSession.advance();
     setDraft(next);
     setSaveState("idle");
   };
-
-  useEffect(
-    () => () => {
-      editorSession.current += 1;
-    },
-    [],
-  );
 
   const applyPreset = (presetId: string | null) => {
     if (!draft) return;
@@ -209,7 +203,7 @@ export function VehiclesDialog({ open, onClose }: { open: boolean; onClose: () =
 
   const handleSave = async () => {
     if (!draft || !payload || saving) return;
-    const session = editorSession.current;
+    const session = editorSession.current();
     setSaveState("saving");
     try {
       if (draft.id) {
@@ -217,11 +211,11 @@ export function VehiclesDialog({ open, onClose }: { open: boolean; onClose: () =
         await update.mutateAsync({ id: draft.id, ...patch });
       } else await create.mutateAsync(payload);
     } catch (error) {
-      if (editorSession.current === session)
+      if (editorSession.current() === session)
         setSaveState(isNameTaken(error) ? "nameTaken" : "failed");
       return;
     }
-    if (editorSession.current === session) openEditor(null);
+    if (editorSession.current() === session) openEditor(null);
   };
 
   return (

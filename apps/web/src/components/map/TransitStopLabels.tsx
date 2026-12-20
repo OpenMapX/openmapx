@@ -3,10 +3,11 @@
 import { useColorScheme } from "@mui/material/styles";
 import type { MapGeoJSONFeature, MapMovementEvent, MapSourceDataEvent } from "maplibre-gl";
 import { useLocale } from "next-intl";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useMap } from "@/integration-api/map/MapContext";
 import type { MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
+import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import { createManagedAnimationFrame, createManagedTimeout } from "@/lib/timers";
 import { resolveLabelName } from "./localizeTextField";
 import {
@@ -43,114 +44,115 @@ function isStop(poiClass: unknown, subclass: unknown) {
  * not OpenMapTiles have no such source, and the layer stays empty.
  */
 export function TransitStopLabels() {
-  const { mapRef, mapReady, styleVersion } = useMap();
+  const mapContext = useMap();
   const locale = useLocale();
   const { mode, systemMode } = useColorScheme();
   const dark = (mode === "system" ? systemMode : mode) === "dark";
   const [features, setFeatures] = useState<StopLabelFeature[]>([]);
 
-  useEffect(() => {
-    void styleVersion;
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
-    const frame = createManagedAnimationFrame();
-    let published = "";
-    const timer = createManagedTimeout();
-    let lastUpdate = -Infinity;
-    let visible = map.getZoom() >= LABEL_MIN_ZOOM;
+  useMapStyleEffect(
+    mapContext,
+    (map) => {
+      const frame = createManagedAnimationFrame();
+      let published = "";
+      const timer = createManagedTimeout();
+      let lastUpdate = -Infinity;
+      let visible = map.getZoom() >= LABEL_MIN_ZOOM;
 
-    const clear = () => {
-      if (published !== "[]") {
-        published = "[]";
-        setFeatures([]);
-      }
-    };
-
-    const update = () => {
-      lastUpdate = Date.now();
-      if (map.getZoom() < LABEL_MIN_ZOOM || !map.getSource(BASEMAP_SOURCE_ID)) {
-        clear();
-        return;
-      }
-      const stops: StopPoint[] = [];
-      const stations: StationPoint[] = [];
-      for (const feature of map.querySourceFeatures(BASEMAP_SOURCE_ID, { sourceLayer: "poi" })) {
-        if (feature.geometry.type !== "Point") continue;
-        const { class: poiClass, subclass, rank } = feature.properties;
-        const name = displayedName(feature.properties, locale);
-        if (!name) continue;
-        const coordinates = feature.geometry.coordinates as [number, number];
-        if (isStop(poiClass, subclass)) {
-          // The map draws only ground-level stops; a stop on another level has no icon to name.
-          if (!onGround(feature.properties)) continue;
-          stops.push({
-            id: typeof feature.id === "number" ? feature.id : undefined,
-            name,
-            poiClass: String(poiClass),
-            subclass: typeof subclass === "string" ? subclass : undefined,
-            rank: typeof rank === "number" ? rank : 9999,
-            coordinates,
-          });
-        } else if (poiClass === "railway" && STATION_SUBCLASSES.has(String(subclass))) {
-          // An underground station still names the stops above it.
-          stations.push({ name, coordinates });
+      const clear = () => {
+        if (published !== "[]") {
+          published = "[]";
+          setFeatures([]);
         }
-      }
-      const next = stopLabelFeatures(stops, stations);
-      const serialized = JSON.stringify(next);
-      if (serialized === published) return;
-      published = serialized;
-      setFeatures(next);
-    };
-    const schedule = () => {
-      timer.cancel();
-      frame.scheduleIfIdle(update);
-    };
-    const scheduleBounded = () => {
-      if (frame.isPending() || timer.isPending() || map.getZoom() < LABEL_MIN_ZOOM) return;
-      const delay = Math.max(0, REFRESH_INTERVAL_MS - (Date.now() - lastUpdate));
-      if (delay === 0) schedule();
-      else timer.schedule(schedule, delay);
-    };
-    const onZoom = () => {
-      const nextVisible = map.getZoom() >= LABEL_MIN_ZOOM;
-      if (nextVisible === visible) return false;
-      visible = nextVisible;
-      schedule();
-      return true;
-    };
-    const onMoveEnd = (event: MapMovementEvent & { programmatic?: boolean }) => {
-      if (onZoom() || !visible) return;
-      // Navigation jumpTo runs every frame, including when it reveals cached
-      // tiles without a source event. Keep a bounded trailing refresh for it.
-      if (event?.programmatic) scheduleBounded();
-      else schedule();
-    };
-    const onSourceData = (event: MapSourceDataEvent) => {
-      if (event.sourceId !== BASEMAP_SOURCE_ID) return;
-      // idle/visibility are source lifecycle notifications, not tile arrivals.
-      // Tile data can omit sourceDataType and arrive before isSourceLoaded.
-      if (
-        event.sourceDataType === "content" ||
-        event.sourceDataType === "metadata" ||
-        event.coord
-      ) {
-        scheduleBounded();
-      }
-    };
+      };
 
-    schedule();
-    map.on("moveend", onMoveEnd);
-    map.on("zoom", onZoom);
-    map.on("sourcedata", onSourceData);
-    return () => {
-      frame.cancel();
-      timer.cancel();
-      map.off("moveend", onMoveEnd);
-      map.off("zoom", onZoom);
-      map.off("sourcedata", onSourceData);
-    };
-  }, [mapRef, mapReady, styleVersion, locale]);
+      const update = () => {
+        lastUpdate = Date.now();
+        if (map.getZoom() < LABEL_MIN_ZOOM || !map.getSource(BASEMAP_SOURCE_ID)) {
+          clear();
+          return;
+        }
+        const stops: StopPoint[] = [];
+        const stations: StationPoint[] = [];
+        for (const feature of map.querySourceFeatures(BASEMAP_SOURCE_ID, { sourceLayer: "poi" })) {
+          if (feature.geometry.type !== "Point") continue;
+          const { class: poiClass, subclass, rank } = feature.properties;
+          const name = displayedName(feature.properties, locale);
+          if (!name) continue;
+          const coordinates = feature.geometry.coordinates as [number, number];
+          if (isStop(poiClass, subclass)) {
+            // The map draws only ground-level stops; a stop on another level has no icon to name.
+            if (!onGround(feature.properties)) continue;
+            stops.push({
+              id: typeof feature.id === "number" ? feature.id : undefined,
+              name,
+              poiClass: String(poiClass),
+              subclass: typeof subclass === "string" ? subclass : undefined,
+              rank: typeof rank === "number" ? rank : 9999,
+              coordinates,
+            });
+          } else if (poiClass === "railway" && STATION_SUBCLASSES.has(String(subclass))) {
+            // An underground station still names the stops above it.
+            stations.push({ name, coordinates });
+          }
+        }
+        const next = stopLabelFeatures(stops, stations);
+        const serialized = JSON.stringify(next);
+        if (serialized === published) return;
+        published = serialized;
+        setFeatures(next);
+      };
+      const schedule = () => {
+        timer.cancel();
+        frame.scheduleIfIdle(update);
+      };
+      const scheduleBounded = () => {
+        if (frame.isPending() || timer.isPending() || map.getZoom() < LABEL_MIN_ZOOM) return;
+        const delay = Math.max(0, REFRESH_INTERVAL_MS - (Date.now() - lastUpdate));
+        if (delay === 0) schedule();
+        else timer.schedule(schedule, delay);
+      };
+      const onZoom = () => {
+        const nextVisible = map.getZoom() >= LABEL_MIN_ZOOM;
+        if (nextVisible === visible) return false;
+        visible = nextVisible;
+        schedule();
+        return true;
+      };
+      const onMoveEnd = (event: MapMovementEvent & { programmatic?: boolean }) => {
+        if (onZoom() || !visible) return;
+        // Navigation jumpTo runs every frame, including when it reveals cached
+        // tiles without a source event. Keep a bounded trailing refresh for it.
+        if (event?.programmatic) scheduleBounded();
+        else schedule();
+      };
+      const onSourceData = (event: MapSourceDataEvent) => {
+        if (event.sourceId !== BASEMAP_SOURCE_ID) return;
+        // idle/visibility are source lifecycle notifications, not tile arrivals.
+        // Tile data can omit sourceDataType and arrive before isSourceLoaded.
+        if (
+          event.sourceDataType === "content" ||
+          event.sourceDataType === "metadata" ||
+          event.coord
+        ) {
+          scheduleBounded();
+        }
+      };
+
+      schedule();
+      map.on("moveend", onMoveEnd);
+      map.on("zoom", onZoom);
+      map.on("sourcedata", onSourceData);
+      return () => {
+        frame.cancel();
+        timer.cancel();
+        map.off("moveend", onMoveEnd);
+        map.off("zoom", onZoom);
+        map.off("sourcedata", onSourceData);
+      };
+    },
+    { deps: [locale] },
+  );
 
   const group = useMemo<MapLayerGroup | null>(
     () =>

@@ -5,13 +5,14 @@ import {
   type RefObject,
   useCallback,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
 } from "react";
 import { useManagedTimeout } from "@/hooks/useTimers";
 import type { useMap } from "@/integration-api/map/MapContext";
-import { useStopSearchStore } from "@/stores/stopSearchStore";
+import { type StopSearchRequest, useStopSearchStore } from "@/stores/stopSearchStore";
 
 /**
  * Collapses the search a moment after focus leaves it, so a click on a
@@ -182,4 +183,49 @@ export function useSuggestionKeyboard({
   };
 
   return { highlightedIndex, highlightAt, highlightRow, handleKeyDown };
+}
+
+/** Triggers `settlePending` whenever suggestion results become ready to submit. */
+export function useSettlePendingSubmission(submitReady: boolean, settlePending: () => void): void {
+  useEffect(() => {
+    if (submitReady) settlePending();
+  }, [submitReady, settlePending]);
+}
+
+/**
+ * Resolves a deferred stop-search Enter once suggestions settle, while
+ * discarding the pending entry if focus, request, or query moved on.
+ */
+export function usePendingStopSelection({
+  pendingStop: pendingStopRef,
+  stopSearch,
+  query,
+  isFocused,
+  settled,
+  onPickFirstStop,
+}: {
+  pendingStop: RefObject<{ request: StopSearchRequest | null; query: string } | null>;
+  stopSearch: StopSearchRequest | null;
+  query: string;
+  isFocused: boolean;
+  settled: boolean;
+  onPickFirstStop: () => void;
+}): void {
+  const pickFirstStop = useEffectEvent(onPickFirstStop);
+
+  useEffect(() => {
+    const pending = pendingStopRef.current;
+    if (!pending) return;
+    if (!isFocused || pending.request !== stopSearch || pending.query !== query) {
+      pendingStopRef.current = null;
+      return;
+    }
+    if (!settled) return;
+    pendingStopRef.current = null;
+    if (
+      useStopSearchStore.getState().request === stopSearch &&
+      useSearchStore.getState().query === query
+    )
+      pickFirstStop();
+  }, [pendingStopRef, stopSearch, query, isFocused, settled]);
 }

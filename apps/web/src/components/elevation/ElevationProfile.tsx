@@ -12,12 +12,12 @@ import { useElevation } from "@openmapx/core";
 import { snapshotContributors } from "@openmapx/mobility-core/contributors";
 import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { ClickableRow } from "@/components/ui/ClickableRow";
 import { BRAND } from "@/integration-api/runtime/theme";
-import { useElevationHover } from "./ElevationHoverContext";
 import { ElevationStats } from "./ElevationStats";
+import { useSyncElevationHoverPoints } from "./useSyncElevationHoverPoints";
 
 const ElevationChart = dynamic(() => import("./ElevationChart").then((m) => m.ElevationChart), {
   ssr: false,
@@ -32,7 +32,6 @@ interface ElevationProfileProps {
 export function ElevationProfile({ route, units }: ElevationProfileProps) {
   const t = useTranslations("elevation");
   const [expanded, setExpanded] = useState(false);
-  const { setPoints } = useElevationHover();
 
   // Auto-expand for walking/cycling when significant elevation
   const shouldAutoExpand = route.mode !== "driving";
@@ -43,17 +42,19 @@ export function ElevationProfile({ route, units }: ElevationProfileProps) {
   });
 
   // Auto-expand for walking/cycling if there's significant elevation change
-  useEffect(() => {
-    if (shouldAutoExpand && profile && profile.stats.totalAscent > 50) {
-      setExpanded(true);
-    }
-  }, [shouldAutoExpand, profile]);
+  const [autoExpandedFor, setAutoExpandedFor] = useState<typeof profile>(null);
+  if (
+    shouldAutoExpand &&
+    profile &&
+    profile.stats.totalAscent > 50 &&
+    autoExpandedFor !== profile
+  ) {
+    setAutoExpandedFor(profile);
+    setExpanded(true);
+  }
 
   // Sync points to hover context whenever profile changes
-  useEffect(() => {
-    setPoints(profile?.points ?? []);
-    return () => setPoints([]);
-  }, [profile, setPoints]);
+  useSyncElevationHoverPoints(profile?.points);
 
   // If no elevation data is available and not loading, hide entirely
   if (!isLoading && !profile && expanded) return null;

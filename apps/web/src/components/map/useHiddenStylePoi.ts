@@ -2,8 +2,8 @@
 
 import type { LngLat } from "@openmapx/core";
 import type { FilterSpecification } from "maplibre-gl";
-import { useEffect } from "react";
 import { useMap } from "@/integration-api/map/MapContext";
+import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import {
   filterWithoutFeature,
   findStylePoiFeatureId,
@@ -32,56 +32,61 @@ function sameFilter(a: unknown, b: unknown): boolean {
  * a POI whose tile has not loaded yet is looked up again on `idle`.
  */
 export function useHiddenStylePoi(place: HiddenStylePoiPlace | null) {
-  const { mapRef, mapReady, styleVersion } = useMap();
+  const mapContext = useMap();
   const lng = place?.coordinates[0];
   const lat = place?.coordinates[1];
   const stylePoiId = place?.stylePoiId;
   const namesKey = place ? JSON.stringify(place.names) : "";
 
-  useEffect(() => {
-    void styleVersion;
-    const map = mapRef.current;
-    if (!map || !mapReady || lng === undefined || lat === undefined) return;
-    const names: string[] = namesKey ? JSON.parse(namesKey) : [];
+  useMapStyleEffect(
+    mapContext,
+    (map) => {
+      if (lng === undefined || lat === undefined) return;
+      const names: string[] = namesKey ? JSON.parse(namesKey) : [];
 
-    const narrowed = new Map<
-      string,
-      { original: FilterSpecification | undefined; applied: FilterSpecification }
-    >();
-    let featureId: number | null = null;
+      const narrowed = new Map<
+        string,
+        { original: FilterSpecification | undefined; applied: FilterSpecification }
+      >();
+      let featureId: number | null = null;
 
-    const apply = () => {
-      if (featureId === null) return;
-      for (const layerId of getStylePoiLayerIds(map)) {
-        const current = map.getFilter(layerId) ?? undefined;
-        const entry = narrowed.get(layerId);
-        if (entry && sameFilter(current, entry.applied)) continue;
-        const applied = filterWithoutFeature(current, featureId);
-        narrowed.set(layerId, { original: current, applied });
-        map.setFilter(layerId, applied);
-      }
-    };
+      const apply = () => {
+        if (featureId === null) return;
+        for (const layerId of getStylePoiLayerIds(map)) {
+          const current = map.getFilter(layerId) ?? undefined;
+          const entry = narrowed.get(layerId);
+          if (entry && sameFilter(current, entry.applied)) continue;
+          const applied = filterWithoutFeature(current, featureId);
+          narrowed.set(layerId, { original: current, applied });
+          map.setFilter(layerId, applied);
+        }
+      };
 
-    const resolve = () => {
-      if (featureId !== null) return;
-      featureId = findStylePoiFeatureId(map, getStylePoiLayerIds(map), {
-        coordinates: [lng, lat],
-        names,
-        stylePoiId,
-      });
-      apply();
-    };
+      const resolve = () => {
+        if (featureId !== null) return;
+        featureId = findStylePoiFeatureId(map, getStylePoiLayerIds(map), {
+          coordinates: [lng, lat],
+          names,
+          stylePoiId,
+        });
+        apply();
+      };
 
-    resolve();
-    map.on("styledata", apply);
-    map.on("idle", resolve);
-    return () => {
-      map.off("styledata", apply);
-      map.off("idle", resolve);
-      for (const [layerId, { original, applied }] of narrowed) {
-        if (!map.getLayer(layerId) || !sameFilter(map.getFilter(layerId), applied)) continue;
-        map.setFilter(layerId, original ?? null);
-      }
-    };
-  }, [mapRef, mapReady, styleVersion, lng, lat, stylePoiId, namesKey]);
+      resolve();
+      map.on("styledata", apply);
+      map.on("idle", resolve);
+      return () => {
+        map.off("styledata", apply);
+        map.off("idle", resolve);
+        for (const [layerId, { original, applied }] of narrowed) {
+          if (!map.getLayer(layerId) || !sameFilter(map.getFilter(layerId), applied)) continue;
+          map.setFilter(layerId, original ?? null);
+        }
+      };
+    },
+    {
+      deps: [lng, lat, stylePoiId, namesKey],
+      enabled: lng !== undefined && lat !== undefined,
+    },
+  );
 }

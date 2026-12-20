@@ -21,6 +21,7 @@ import {
   pickRegisteredMode,
 } from "@/integration-api/map/mapClickOwnership";
 import { bindMapMarkerActivation } from "@/integration-api/map/mapMarkerActivation";
+import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import { closePlaceSelection } from "@/lib/closeSurfaces";
 import { haptics } from "@/lib/haptics";
 import { initializeMapClickModes } from "@/lib/mapClickModes";
@@ -54,17 +55,14 @@ function dismissOnTap(): void {
 }
 
 export function MapClickHandler() {
-  const { mapRef, mapReady, styleVersion } = useMap();
+  const mapContext = useMap();
+  const { mapRef } = mapContext;
   const { clickedLngLat, setClickedLngLat } = useMapClickStore();
   const { selectedPlace } = usePlaceStore();
   const markerRef = useRef<maplibregl.Marker | null>(null);
 
   // Register plain-map click handler
-  useEffect(() => {
-    void styleVersion;
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
-
+  useMapStyleEffect(mapContext, (map) => {
     const onClick = (e: MapMouseEvent) => {
       // The click some browsers fire as a long-press lifts: the pin is down.
       if (consumeLongPressClick()) return;
@@ -127,7 +125,7 @@ export function MapClickHandler() {
       map.off("click", onClick);
       unbindLongPress();
     };
-  }, [mapRef, mapReady, styleVersion]);
+  });
 
   // Clear clicked point when a place is selected externally (search, category click, etc.)
   useEffect(() => {

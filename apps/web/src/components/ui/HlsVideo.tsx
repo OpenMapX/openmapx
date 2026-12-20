@@ -1,7 +1,7 @@
 "use client";
 
-import Hls from "hls.js";
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
+import { useHlsVideo } from "./useHlsVideo";
 
 interface HlsVideoProps {
   src: string;
@@ -23,26 +23,7 @@ export function HlsVideo({
   className,
 }: HlsVideoProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
-
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
-
-    const isHls = src.includes(".m3u8");
-
-    if (isHls && Hls.isSupported()) {
-      const hls = new Hls({ enableWorker: false });
-      hls.loadSource(src);
-      hls.attachMedia(video);
-      return () => {
-        hls.destroy();
-      };
-    }
-
-    // Safari has native HLS support, or it's a regular video URL
-    video.src = src;
-    return undefined;
-  }, [src]);
+  useHlsVideo(videoRef, src);
 
   return (
     <video

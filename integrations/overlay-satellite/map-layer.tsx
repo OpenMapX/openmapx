@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { addLayerInSlot, removeSlottedLayers } from "@/integration-api/map/layerStack";
 import { useMap } from "@/integration-api/map/MapContext";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
+import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import { useSlottedLayersCleanup } from "@/integration-api/map/useSlottedLayersCleanup";
 import { addAttributedRasterSource } from "@/integration-api/overlay/rasterMapContribution";
 import { useContributorResolver } from "@/integration-api/overlay/useContributorResolver";
@@ -21,7 +22,8 @@ function getLayerDef(id: string) {
 }
 
 export function SatelliteLayer() {
-  const { mapRef, mapReady, styleVersion } = useMap();
+  const mapContext = useMap();
+  const { mapRef, mapReady } = mapContext;
   useSlottedLayersCleanup(mapRef, () => ({ layerIds: [LAYER_ID], sourceIds: [SOURCE_ID] }));
   const env = useEnv();
   const layerVisible = useSatelliteStore((s) => s.layerVisible);
@@ -92,80 +94,70 @@ export function SatelliteLayer() {
   }, [activeLayer, capabilities, setDate]);
 
   // Manage map source + layer
-  useEffect(() => {
-    void styleVersion;
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
+  useMapStyleEffect(
+    mapContext,
+    (map) => {
+      if (!layerVisible) {
+        removeSlottedLayers(map, [LAYER_ID], [SOURCE_ID]);
+        prevKeyRef.current = "";
+        return;
+      }
 
-    if (!layerVisible) {
-      removeSlottedLayers(map, [LAYER_ID], [SOURCE_ID]);
-      prevKeyRef.current = "";
-      return;
-    }
+      const def = getLayerDef(activeLayer);
+      const tileUrl = `${env.apiUrl}/api/integrations/overlay-satellite/tiles/${def.id}/${date}/{z}/{y}/{x}`;
+      const key = `${def.id}:${date}`;
 
-    const def = getLayerDef(activeLayer);
-    const tileUrl = `${env.apiUrl}/api/integrations/overlay-satellite/tiles/${def.id}/${date}/{z}/{y}/{x}`;
-    const key = `${def.id}:${date}`;
-
-    const buildLayer = () => {
-      if (prevKeyRef.current !== key) {
-        const prevLayerId = prevKeyRef.current.split(":")[0];
-        prevKeyRef.current = key;
-        const existing = map.getSource(SOURCE_ID);
-        if (existing && prevLayerId === def.id) {
-          // Only the date changed: swap tile URLs in place so the current
-          // imagery stays visible until the new date's tiles arrive. `setTiles`
-          // lives on RasterTileSource, not the Source base type.
-          (existing as maplibregl.RasterTileSource).setTiles([tileUrl]);
-          map.triggerRepaint();
-        } else if (prevLayerId && prevLayerId !== def.id) {
-          // Another product can differ in max zoom, so rebuild the source.
-          removeSlottedLayers(map, [LAYER_ID], [SOURCE_ID]);
+      const buildLayer = () => {
+        if (prevKeyRef.current !== key) {
+          const prevLayerId = prevKeyRef.current.split(":")[0];
+          prevKeyRef.current = key;
+          const existing = map.getSource(SOURCE_ID);
+          if (existing && prevLayerId === def.id) {
+            // Only the date changed: swap tile URLs in place so the current
+            // imagery stays visible until the new date's tiles arrive. `setTiles`
+            // lives on RasterTileSource, not the Source base type.
+            (existing as maplibregl.RasterTileSource).setTiles([tileUrl]);
+            map.triggerRepaint();
+          } else if (prevLayerId && prevLayerId !== def.id) {
+            // Another product can differ in max zoom, so rebuild the source.
+            removeSlottedLayers(map, [LAYER_ID], [SOURCE_ID]);
+          }
         }
-      }
 
-      if (!map.getSource(SOURCE_ID)) {
-        addAttributedRasterSource(
-          map,
-          SOURCE_ID,
-          {
-            type: "raster",
-            tiles: [tileUrl],
-            tileSize: 256,
-            maxzoom: def.maxZoom,
-          },
-          resolve({ sourceIds: ["nasa-gibs"] }),
-        );
-      }
+        if (!map.getSource(SOURCE_ID)) {
+          addAttributedRasterSource(
+            map,
+            SOURCE_ID,
+            {
+              type: "raster",
+              tiles: [tileUrl],
+              tileSize: 256,
+              maxzoom: def.maxZoom,
+            },
+            resolve({ sourceIds: ["nasa-gibs"] }),
+          );
+        }
 
-      if (!map.getLayer(LAYER_ID)) {
-        addLayerInSlot(
-          map,
-          {
-            id: LAYER_ID,
-            type: "raster",
-            source: SOURCE_ID,
-            paint: { "raster-opacity": opacity, "raster-fade-duration": 0 },
-          },
-          "raster-overlays",
-          0,
-        );
-        map.triggerRepaint();
-      }
-    };
+        if (!map.getLayer(LAYER_ID)) {
+          addLayerInSlot(
+            map,
+            {
+              id: LAYER_ID,
+              type: "raster",
+              source: SOURCE_ID,
+              paint: { "raster-opacity": opacity, "raster-fade-duration": 0 },
+            },
+            "raster-overlays",
+            0,
+          );
+          map.triggerRepaint();
+        }
+      };
 
-    return subscribeStyleLoaded(map, buildLayer);
-  }, [
-    mapReady,
-    styleVersion,
-    mapRef,
-    layerVisible,
-    activeLayer,
-    date,
-    opacity,
-    env.apiUrl,
-    resolve,
-  ]);
+      return subscribeStyleLoaded(map, buildLayer);
+    },
+    { deps: [layerVisible, activeLayer, date, opacity, env.apiUrl, resolve] },
+  );
 
   // Update opacity without rebuilding source
   useEffect(() => {

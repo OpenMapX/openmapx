@@ -14,6 +14,7 @@ import {
 } from "@/integration-api/map/mapInteractionArbiter";
 import { buildPopupCard, type PopupCardSpec } from "@/integration-api/map/popupCard";
 import { flowColorExpression } from "@/integration-api/map/trafficFlowExpression";
+import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import { useStyleSyncedLayer } from "@/integration-api/map/useStyleSyncedLayer";
 import {
   flowFeatureContributorKey,
@@ -302,49 +303,50 @@ export function TrafficFlowLayer() {
   // Flow is intentionally lower priority than incidents when both overlays
   // have a rendered hit at the same point. The shared arbiter also owns the
   // pointer cursor and popup replacement for this map.
-  useEffect(() => {
-    void styleVersion;
-    if (!glMap || !mapReady || !showFlow) return;
-
-    const unregister = registerMapOverlayInteraction(glMap, {
-      id: "traffic-flow",
-      layerIds: [COLOR],
-      priority: 10,
-      onClick: ({ event, features }) => {
-        const feature = features[0];
-        if (!feature) return;
-        const properties = (feature.properties ?? {}) as Record<string, unknown>;
-        const popup = new maplibregl.Popup({
-          closeButton: true,
-          maxWidth: "280px",
-          className: "omx-popup",
-        })
-          .setLngLat(event.lngLat)
-          .setHTML(
-            buildPopupCard(POPUP_SPEC, buildPopupProperties(properties, tRef.current), (k) =>
-              tRef.current(k),
-            ),
-          );
-        popupRef.current = popup;
-        setPopupContributors(flowFeatureContributors(properties, "popup"));
-        popup.on("close", () => {
-          if (popupRef.current === popup) {
-            popupRef.current = null;
-            setPopupContributors([]);
-          }
-        });
-        replaceMapOverlayPopup(glMap, popup);
-      },
-    });
-    return () => {
-      unregister();
-      if (popupRef.current) {
-        removeMapOverlayPopup(glMap, popupRef.current);
-        popupRef.current = null;
-      }
-      setPopupContributors([]);
-    };
-  }, [mapReady, glMap, styleVersion, showFlow]);
+  useMapStyleEffect(
+    map,
+    (activeMap) => {
+      const unregister = registerMapOverlayInteraction(activeMap, {
+        id: "traffic-flow",
+        layerIds: [COLOR],
+        priority: 10,
+        onClick: ({ event, features }) => {
+          const feature = features[0];
+          if (!feature) return;
+          const properties = (feature.properties ?? {}) as Record<string, unknown>;
+          const popup = new maplibregl.Popup({
+            closeButton: true,
+            maxWidth: "280px",
+            className: "omx-popup",
+          })
+            .setLngLat(event.lngLat)
+            .setHTML(
+              buildPopupCard(POPUP_SPEC, buildPopupProperties(properties, tRef.current), (k) =>
+                tRef.current(k),
+              ),
+            );
+          popupRef.current = popup;
+          setPopupContributors(flowFeatureContributors(properties, "popup"));
+          popup.on("close", () => {
+            if (popupRef.current === popup) {
+              popupRef.current = null;
+              setPopupContributors([]);
+            }
+          });
+          replaceMapOverlayPopup(activeMap, popup);
+        },
+      });
+      return () => {
+        unregister();
+        if (popupRef.current) {
+          removeMapOverlayPopup(activeMap, popupRef.current);
+          popupRef.current = null;
+        }
+        setPopupContributors([]);
+      };
+    },
+    { enabled: showFlow },
+  );
 
   return null;
 }

@@ -1,3 +1,5 @@
+import { useEffect } from "react";
+
 /** Upper bound for waiting on an idle period before warming anyway. */
 const IDLE_TIMEOUT_MS = 10_000;
 /** Delay used where `requestIdleCallback` is missing (Safari). */
@@ -27,4 +29,12 @@ export function warmChunksOnIdle(loaders: ReadonlyArray<() => Promise<unknown>>)
   }
   const timer = setTimeout(run, FALLBACK_DELAY_MS);
   return () => clearTimeout(timer);
+}
+
+/**
+ * Schedules `warmChunksOnIdle` once for a stable list of chunk loaders and
+ * cancels any pending warm-up on unmount.
+ */
+export function useWarmChunksOnIdle(loaders: ReadonlyArray<() => Promise<unknown>>): void {
+  useEffect(() => warmChunksOnIdle(loaders), [loaders]);
 }

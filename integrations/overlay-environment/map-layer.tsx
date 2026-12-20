@@ -17,6 +17,7 @@ import {
   useMapOverlayInteraction,
   useMapOverlayPopup,
 } from "@/integration-api/map/useMapOverlayInteraction";
+import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import { useOverlayMinZoom } from "@/integration-api/overlay/overlayZoomGate";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
@@ -198,7 +199,8 @@ function environmentGroup(scale: ColorScale, minZoom: number): MapLayerGroup {
 }
 
 export function EnvironmentLayer() {
-  const { mapRef, mapReady, styleVersion } = useMap();
+  const mapContext = useMap();
+  const { mapRef, mapReady, styleVersion } = mapContext;
   const env = useEnv();
   const layerVisible = useEnvironmentStore((s) => s.layerVisible);
   // Declared in this integration's manifest, the same gate the layer selector
@@ -281,16 +283,16 @@ export function EnvironmentLayer() {
     void fetchStations();
   }, 800);
 
-  useEffect(() => {
-    void styleVersion;
-    const map = mapRef.current;
-    if (!map || !mapReady || !layerVisible) return;
-
-    map.on("moveend", debouncedFetch);
-    return () => {
-      map.off("moveend", debouncedFetch);
-    };
-  }, [mapReady, styleVersion, mapRef, layerVisible, debouncedFetch]);
+  useMapStyleEffect(
+    mapContext,
+    (map) => {
+      map.on("moveend", debouncedFetch);
+      return () => {
+        map.off("moveend", debouncedFetch);
+      };
+    },
+    { enabled: layerVisible, deps: [debouncedFetch] },
+  );
 
   // Click popup
   useMapOverlayInteraction({

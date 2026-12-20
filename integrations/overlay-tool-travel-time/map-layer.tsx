@@ -23,6 +23,7 @@ import { claimMapClick } from "@/integration-api/map/mapClickOwnership";
 import { EMPTY_FEATURE_COLLECTION, type MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
+import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { resolveTravelTimeBackend, type TravelTimeMode, useTravelTimeStore } from "./store";
 import { TransitFieldLayer } from "./transit-field-layer";
@@ -147,7 +148,8 @@ function travelTimeGroup(
 }
 
 export function TravelTimeLayer() {
-  const { mapRef, mapReady, styleVersion } = useMap();
+  const mapContext = useMap();
+  const { mapRef, mapReady } = mapContext;
   const currentMap = mapRef.current;
   const isActive = useTravelTimeStore((s) => s.isActive);
   const origin = useTravelTimeStore((s) => s.origin);
@@ -249,53 +251,59 @@ export function TravelTimeLayer() {
 
   // Own WebGL resources for the lifetime of this style/active transit layer.
   // Data and threshold changes below update only the instance buffer.
-  useEffect(() => {
-    void styleVersion;
-    const map = currentMap;
-    if (!map || !mapReady || !isActive || !isTransit) return;
-    const setUnsupported = useTravelTimeStore.getState().setTransitFieldUnsupported;
-    setUnsupported(null);
-    const layer = new TransitFieldLayer({
-      id: TRANSIT_FIELD_LAYER,
-      seeds: [],
-      thresholdsMinutes: [],
-      onUnsupported: setUnsupported,
-    });
-    transitFieldLayerRef.current = layer;
-    // A custom layer is a live object, not a serialisable spec, so it stays
-    // outside the layer group.
-    const unsubscribeStyle = subscribeStyleLoaded(map, () => {
-      if (!map.getLayer(TRANSIT_FIELD_LAYER)) {
-        addLayerInSlot(map, layer, "route-markers", 17);
-      }
-    });
-    return () => {
-      unsubscribeStyle();
-      if (transitFieldLayerRef.current === layer) transitFieldLayerRef.current = null;
-      removeSlottedLayers(map, [TRANSIT_FIELD_LAYER]);
-    };
-  }, [isActive, isTransit, mapReady, currentMap, styleVersion]);
+  useMapStyleEffect(
+    mapContext,
+    (map) => {
+      const setUnsupported = useTravelTimeStore.getState().setTransitFieldUnsupported;
+      setUnsupported(null);
+      const layer = new TransitFieldLayer({
+        id: TRANSIT_FIELD_LAYER,
+        seeds: [],
+        thresholdsMinutes: [],
+        onUnsupported: setUnsupported,
+      });
+      transitFieldLayerRef.current = layer;
+      // A custom layer is a live object, not a serialisable spec, so it stays
+      // outside the layer group.
+      const unsubscribeStyle = subscribeStyleLoaded(map, () => {
+        if (!map.getLayer(TRANSIT_FIELD_LAYER)) {
+          addLayerInSlot(map, layer, "route-markers", 17);
+        }
+      });
+      return () => {
+        unsubscribeStyle();
+        if (transitFieldLayerRef.current === layer) transitFieldLayerRef.current = null;
+        removeSlottedLayers(map, [TRANSIT_FIELD_LAYER]);
+      };
+    },
+    { enabled: isActive && isTransit },
+  );
 
   // The surface is an estimated continuous field rendered from MOTIS
   // one-to-all seeds. The origin seed adds direct walking reach.
-  useEffect(() => {
-    void styleVersion;
-    void currentMap;
-    // Blank the estimated field while polygons are shown so the two never stack
-    // and imply an agreement they do not have.
-    const seeds =
-      origin && !showPolygons
-        ? [
-            { lng: origin[0], lat: origin[1], arrivalSeconds: 0, contributors: [] },
-            ...(transitSurface?.seeds ?? []),
-          ]
-        : [];
-    transitFieldLayerRef.current?.setData(
-      seeds,
-      showPolygons ? [] : selectedMinutes,
-      transitSurface?.contributors ?? [],
-    );
-  }, [currentMap, origin, selectedMinutes, showPolygons, styleVersion, transitSurface]);
+  useMapStyleEffect(
+    mapContext,
+    () => {
+      // Blank the estimated field while polygons are shown so the two never stack
+      // and imply an agreement they do not have.
+      const seeds =
+        origin && !showPolygons
+          ? [
+              { lng: origin[0], lat: origin[1], arrivalSeconds: 0, contributors: [] },
+              ...(transitSurface?.seeds ?? []),
+            ]
+          : [];
+      transitFieldLayerRef.current?.setData(
+        seeds,
+        showPolygons ? [] : selectedMinutes,
+        transitSurface?.contributors ?? [],
+      );
+    },
+    {
+      enabled: isActive && isTransit,
+      deps: [origin, selectedMinutes, showPolygons, transitSurface],
+    },
+  );
 
   const contours = useMemo((): GeoJSON.FeatureCollection => {
     // Sampled transit polygons reuse the street-isochrone fill/outline layers:

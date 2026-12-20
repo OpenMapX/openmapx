@@ -3,6 +3,7 @@ import type * as maplibregl from "maplibre-gl";
 import { useCallback, useEffect, useRef } from "react";
 import { useMapOptional } from "@/integration-api/map/MapContext";
 import { useNavigationSceneStore } from "@/integration-api/map/navigationScene";
+import { type MapStyleTarget, useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import {
   getCameraFrameTarget,
   measureCameraViewport,
@@ -60,9 +61,13 @@ export function useNavCamera(surface?: { padding: ResolvedPadding; maxPitch: num
     return Math.min(pitch, currentSurface?.maxPitch ?? NAV_CAMERA_PROFILE[profile].maxPitch);
   }, []);
   const ctx = useMapOptional();
+  const emptyMapRef = useRef<maplibregl.Map | null>(null);
   const mapRef = ctx?.mapRef ?? null;
-  const mapReady = ctx?.mapReady ?? false;
-  const styleVersion = ctx?.styleVersion ?? 0;
+  const mapTarget: MapStyleTarget = {
+    mapRef: mapRef ?? emptyMapRef,
+    mapReady: ctx?.mapReady ?? false,
+    styleVersion: ctx?.styleVersion ?? 0,
+  };
 
   const status = useNavigationStore((s) => s.status);
   const cameraMode = useNavigationStore((s) => s.cameraMode);
@@ -207,12 +212,14 @@ export function useNavCamera(surface?: { padding: ResolvedPadding; maxPitch: num
   // A replacement map arrives without `mapReady` changing, and starts from its
   // own default camera, so follow is entered again on it. `styleVersion` is what
   // announces it; a style reload on the same map keeps the camera as it is.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: styleVersion and mapReady are the triggers; the body reads the current map and store.
-  useEffect(() => {
-    const map = mapRef?.current;
-    if (!map || !active || cameraMode !== "follow" || followMapRef.current === map) return;
-    enterFollow(map);
-  }, [styleVersion, mapReady]);
+  useMapStyleEffect(
+    mapTarget,
+    (map) => {
+      if (!active || cameraMode !== "follow" || followMapRef.current === map) return;
+      enterFollow(map);
+    },
+    { requireMapReady: false, deps: [mapTarget.mapReady] },
+  );
 
   // Chrome moving under the map (a sheet detent, a rewrapped banner) changes
   // the padding target; the next frame resolves it once and eases toward it.
@@ -221,22 +228,29 @@ export function useNavCamera(surface?: { padding: ResolvedPadding; maxPitch: num
   // it does not merely drop a wake, it freezes the framing for the whole trip.
   // `styleVersion` is what announces a map: `mapRef` is a stable object, and a
   // rebuilt map neither clears `mapReady` nor re-runs anything else here.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: styleVersion is the trigger for re-binding, not a value the body reads.
-  useEffect(() => {
-    const map = mapRef?.current;
-    if (!map || !active) return;
-    return subscribeCameraPaddingTarget(map, () => {
-      frameStateRef.current.paddingTarget = null;
-      requestFrame();
-    });
-  }, [mapRef, active, requestFrame, styleVersion]);
+  useMapStyleEffect(
+    mapTarget,
+    (map) =>
+      subscribeCameraPaddingTarget(map, () => {
+        frameStateRef.current.paddingTarget = null;
+        requestFrame();
+      }),
+    { enabled: active, requireMapReady: false },
+  );
 
   // Inputs the loop reads imperatively rather than through a dependency: they
   // change what the next frame would draw, so each needs an explicit wake.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the values are the trigger, not an input to the body — the frame that runs re-reads them from the map and the stores.
-  useEffect(() => {
-    requestFrame();
-  }, [requestFrame, cameraMode, coasting, mapReady, mapNorthUp, styleVersion]);
+  useMapStyleEffect(
+    mapTarget,
+    () => {
+      requestFrame();
+    },
+    {
+      requireMapReady: false,
+      deps: [cameraMode, coasting, mapTarget.mapReady, mapNorthUp],
+      onInactive: requestFrame,
+    },
+  );
 
   // 3D navigation starting or ending changes the camera profile the next frame
   // eases toward.
@@ -300,9 +314,8 @@ export function useNavCamera(surface?: { padding: ResolvedPadding; maxPitch: num
   }, [active]);
 
   useNavCameraGestures({
-    mapRef,
+    mapTarget,
     active,
-    styleVersion,
     gestureStateRef,
     requestFrame,
   });

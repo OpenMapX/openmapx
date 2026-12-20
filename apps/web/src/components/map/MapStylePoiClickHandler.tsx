@@ -17,7 +17,7 @@ import {
 } from "@openmapx/core";
 import type { MapMouseEvent } from "maplibre-gl";
 import { useLocale } from "next-intl";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AuthDialog } from "@/components/auth/AuthDialog";
 import { SavePlaceDialog } from "@/components/panels/saved/SavePlaceDialog";
@@ -26,6 +26,7 @@ import { INTERACTIVE_LAYER_IDS } from "@/integration-api/map/interactiveLayers";
 import { useMap } from "@/integration-api/map/MapContext";
 import { getMapClickOwner } from "@/integration-api/map/mapClickOwnership";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
+import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import { useMapObstructionInsets } from "@/lib/mapObstructions";
 import { useFinePointer } from "@/lib/useFinePointer";
 import { findStylePoiAtPoint, getStylePoiLayerIds, type StylePoiTarget } from "./mapStylePoiTarget";
@@ -99,7 +100,8 @@ interface HoveredPoi {
  * previews it in a card first.
  */
 export function MapStylePoiClickHandler() {
-  const { mapRef, mapReady, styleVersion } = useMap();
+  const mapContext = useMap();
+  const { mapRef } = mapContext;
   const { setSelectedPlace } = usePlaceStore();
   const locale = useLocale();
   const poiLayerIdsRef = useRef<string[]>([]);
@@ -135,11 +137,7 @@ export function MapStylePoiClickHandler() {
 
   // Discover POI layers from the style and keep the shared interactive-layer
   // registry in sync so MapClickHandler doesn't clear the selection on click.
-  useEffect(() => {
-    void styleVersion;
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
-
+  useMapStyleEffect(mapContext, (map) => {
     let registeredIds: string[] = [];
 
     const syncLayers = () => {
@@ -163,122 +161,112 @@ export function MapStylePoiClickHandler() {
       for (const id of registeredIds) INTERACTIVE_LAYER_IDS.delete(id);
       poiLayerIdsRef.current = [];
     };
-  }, [mapRef, mapReady, styleVersion]);
+  });
 
   // Click handler: open the place details panel for the topmost named POI.
-  useEffect(() => {
-    void styleVersion;
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
+  useMapStyleEffect(
+    mapContext,
+    (map) => {
+      const onClick = (e: MapMouseEvent) => {
+        if (getMapClickOwner(e)) return;
+        const target = findStylePoiAtPoint(
+          map,
+          e.point,
+          poiLayerIdsRef.current,
+          INTERACTIVE_LAYER_IDS,
+          locale,
+        );
+        if (!target) return;
+        openPlace(stylePoiPlace(target), setSelectedPlace);
+      };
 
-    const onClick = (e: MapMouseEvent) => {
-      if (getMapClickOwner(e)) return;
-      const target = findStylePoiAtPoint(
-        map,
-        e.point,
-        poiLayerIdsRef.current,
-        INTERACTIVE_LAYER_IDS,
-        locale,
-      );
-      if (!target) return;
-      openPlace(stylePoiPlace(target), setSelectedPlace);
-    };
-
-    map.on("click", onClick);
-    return () => {
-      map.off("click", onClick);
-    };
-  }, [mapRef, mapReady, styleVersion, setSelectedPlace, locale]);
+      map.on("click", onClick);
+      return () => {
+        map.off("click", onClick);
+      };
+    },
+    { deps: [setSelectedPlace, locale] },
+  );
 
   // Pointer: a pointer cursor over any named style POI and, with a mouse, the
   // hover card after a short rest.
-  useEffect(() => {
-    void styleVersion;
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
+  useMapStyleEffect(
+    mapContext,
+    (map) => {
+      const show = (target: StylePoiTarget) => {
+        cardShownRef.current = true;
+        const point = map.project(target.coordinates);
+        setHovered({ target, place: stylePoiPlace(target), point: { x: point.x, y: point.y } });
+        setLookupReady(false);
+        lookupTimer.schedule(() => setLookupReady(true), LOOKUP_DELAY_MS);
+      };
 
-    const show = (target: StylePoiTarget) => {
-      cardShownRef.current = true;
-      const point = map.project(target.coordinates);
-      setHovered({ target, place: stylePoiPlace(target), point: { x: point.x, y: point.y } });
-      setLookupReady(false);
-      lookupTimer.schedule(() => setLookupReady(true), LOOKUP_DELAY_MS);
-    };
+      const scheduleHide = () => {
+        hideTimer.schedule(() => {
+          if (!overCardRef.current && candidateRef.current === null) dismiss();
+        }, HIDE_GRACE_MS);
+      };
 
-    const scheduleHide = () => {
-      hideTimer.schedule(() => {
-        if (!overCardRef.current && candidateRef.current === null) dismiss();
-      }, HIDE_GRACE_MS);
-    };
+      let ownsCursor = false;
+      const onMouseMove = (e: MapMouseEvent) => {
+        const target = findStylePoiAtPoint(
+          map,
+          e.point,
+          poiLayerIdsRef.current,
+          INTERACTIVE_LAYER_IDS,
+          locale,
+        );
+        // Take back only a pointer this handler set; overlays show their own.
+        if (target || ownsCursor) map.getCanvasContainer().style.cursor = target ? "pointer" : "";
+        ownsCursor = Boolean(target);
+        if (!finePointer) return;
+        // A held button means a drag is starting, which moves the POI away.
+        if (e.originalEvent.buttons !== 0) {
+          dismiss();
+          return;
+        }
+        const key = target?.featureId ?? null;
+        if (key === candidateRef.current) return;
+        candidateRef.current = key;
+        showTimer.cancel();
+        if (!target) {
+          scheduleHide();
+          return;
+        }
+        hideTimer.cancel();
+        // While a card is up, moving to the next POI switches it at once.
+        if (cardShownRef.current) show(target);
+        else showTimer.schedule(() => show(target), SHOW_DELAY_MS);
+      };
 
-    let ownsCursor = false;
-    const onMouseMove = (e: MapMouseEvent) => {
-      const target = findStylePoiAtPoint(
-        map,
-        e.point,
-        poiLayerIdsRef.current,
-        INTERACTIVE_LAYER_IDS,
-        locale,
-      );
-      // Take back only a pointer this handler set; overlays show their own.
-      if (target || ownsCursor) map.getCanvasContainer().style.cursor = target ? "pointer" : "";
-      ownsCursor = Boolean(target);
-      if (!finePointer) return;
-      // A held button means a drag is starting, which moves the POI away.
-      if (e.originalEvent.buttons !== 0) {
-        dismiss();
-        return;
-      }
-      const key = target?.featureId ?? null;
-      if (key === candidateRef.current) return;
-      candidateRef.current = key;
-      showTimer.cancel();
-      if (!target) {
+      const onMouseOut = () => {
+        if (ownsCursor) map.getCanvasContainer().style.cursor = "";
+        ownsCursor = false;
+        candidateRef.current = null;
+        showTimer.cancel();
         scheduleHide();
-        return;
-      }
-      hideTimer.cancel();
-      // While a card is up, moving to the next POI switches it at once.
-      if (cardShownRef.current) show(target);
-      else showTimer.schedule(() => show(target), SHOW_DELAY_MS);
-    };
+      };
 
-    const onMouseOut = () => {
-      if (ownsCursor) map.getCanvasContainer().style.cursor = "";
-      ownsCursor = false;
-      candidateRef.current = null;
-      showTimer.cancel();
-      scheduleHide();
-    };
-
-    map.on("mousemove", onMouseMove);
-    map.on("mouseout", onMouseOut);
-    // The card marks a spot on the map; once the map moves, it would point at
-    // the wrong place.
-    map.on("movestart", dismiss);
-    map.on("mousedown", dismiss);
-    map.on("wheel", dismiss);
-    map.on("click", dismiss);
-    return () => {
-      map.off("mousemove", onMouseMove);
-      map.off("mouseout", onMouseOut);
-      map.off("movestart", dismiss);
-      map.off("mousedown", dismiss);
-      map.off("wheel", dismiss);
-      map.off("click", dismiss);
-      dismiss();
-    };
-  }, [
-    mapRef,
-    mapReady,
-    styleVersion,
-    locale,
-    finePointer,
-    dismiss,
-    showTimer,
-    hideTimer,
-    lookupTimer,
-  ]);
+      map.on("mousemove", onMouseMove);
+      map.on("mouseout", onMouseOut);
+      // The card marks a spot on the map; once the map moves, it would point at
+      // the wrong place.
+      map.on("movestart", dismiss);
+      map.on("mousedown", dismiss);
+      map.on("wheel", dismiss);
+      map.on("click", dismiss);
+      return () => {
+        map.off("mousemove", onMouseMove);
+        map.off("mouseout", onMouseOut);
+        map.off("movestart", dismiss);
+        map.off("mousedown", dismiss);
+        map.off("wheel", dismiss);
+        map.off("click", dismiss);
+        dismiss();
+      };
+    },
+    { deps: [locale, finePointer] },
+  );
 
   // Exactly the lookup the place panel makes for this POI (see useMergedPlace),
   // so its cache entry serves the panel when the hover turns into a click.

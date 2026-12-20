@@ -43,6 +43,7 @@ import { useMap } from "@/integration-api/map/MapContext";
 import type { MapLayerGroup, SlottedLayer } from "@/integration-api/map/mapLayerGroup";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
 import { useMapOverlayInteraction } from "@/integration-api/map/useMapOverlayInteraction";
+import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { dataSourceRecordContributors } from "@/lib/attributionForProviders";
 import { dataSourceBrandImageId, loadDataSourceBrandMarker } from "@/lib/dataSourceBrandMarker";
@@ -99,6 +100,8 @@ function mapContextOutlineLayerId(dsId: string) {
 }
 
 const loadedBrandAssets = new WeakMap<MaplibreMap, Map<string, readonly Attribution[]>>();
+const EMPTY_BRAND_URLS: ReadonlySet<string> = new Set();
+const EMPTY_BRAND_ASSETS: ReadonlyMap<string, readonly Attribution[]> = new Map();
 
 /**
  * Creates a 64x64 SVG (2x for retina): colored circle with white icon path.
@@ -123,7 +126,8 @@ const CONTEXT_INTERACTION_PRIORITY = 15;
 
 export function DataSourceLayer() {
   const t = useTranslations("dataSources");
-  const { mapRef, mapReady, styleVersion, fitBounds } = useMap();
+  const mapContext = useMap();
+  const { mapRef, mapReady, styleVersion, fitBounds } = mapContext;
   const activeSource = useDataSourceStore((s) => s.activeSource);
   const filters = useDataSourceStore((s) => s.filters);
   const selectItem = useDataSourceStore((s) => s.selectItem);
@@ -362,16 +366,52 @@ export function DataSourceLayer() {
     () => [...new Set(geojson.features.map((f) => f.properties.logoUrl).filter(Boolean))],
     [geojson],
   );
+  const [loadedBrands, setLoadedBrands] = useState<{
+    styleVersion: number;
+    urls: ReadonlySet<string>;
+    assets: ReadonlyMap<string, readonly Attribution[]>;
+  }>(() => ({ styleVersion, urls: EMPTY_BRAND_URLS, assets: EMPTY_BRAND_ASSETS }));
+
+  useMapStyleEffect(
+    mapContext,
+    (map, currentStyleVersion) => {
+      const mapAssets = loadedBrandAssets.get(map);
+      const nextUrls = new Set<string>();
+      const nextAssets = new Map<string, readonly Attribution[]>();
+      for (const url of logoUrls) {
+        if (map.hasImage(dataSourceBrandImageId(url))) {
+          nextUrls.add(url);
+          const receipts = mapAssets?.get(url);
+          if (receipts) nextAssets.set(url, receipts);
+        }
+      }
+      setLoadedBrands((prev) => {
+        if (
+          prev.styleVersion === currentStyleVersion &&
+          prev.urls.size === nextUrls.size &&
+          [...nextUrls].every(
+            (url) => prev.urls.has(url) && prev.assets.get(url) === nextAssets.get(url),
+          )
+        ) {
+          return prev;
+        }
+        return {
+          styleVersion: currentStyleVersion,
+          urls: nextUrls.size === 0 ? EMPTY_BRAND_URLS : nextUrls,
+          assets: nextAssets.size === 0 ? EMPTY_BRAND_ASSETS : nextAssets,
+        };
+      });
+    },
+    { deps: [brandLoads, logoUrls] },
+  );
+
+  const activeLoadedBrands = loadedBrands.styleVersion === styleVersion ? loadedBrands : null;
   const brandedData = useMemo(() => {
-    void brandLoads;
-    void styleVersion;
-    const map = mapRef.current;
-    const ready = map ? logoUrls.filter((url) => map.hasImage(dataSourceBrandImageId(url))) : [];
-    if (!map || ready.length === 0) return geojson;
+    if (!activeLoadedBrands || activeLoadedBrands.urls.size === 0) return geojson;
     return {
       ...geojson,
       features: geojson.features.map((feature) =>
-        ready.includes(feature.properties.logoUrl)
+        activeLoadedBrands.urls.has(feature.properties.logoUrl)
           ? {
               ...feature,
               properties: {
@@ -381,7 +421,7 @@ export function DataSourceLayer() {
                   snapshotContributors(
                     readCapturedContributors(feature.properties._mapLogoSelectionAttributions) ??
                       [],
-                    loadedBrandAssets.get(map)?.get(feature.properties.logoUrl) ?? [],
+                    activeLoadedBrands.assets.get(feature.properties.logoUrl) ?? [],
                   ),
                 ),
               },
@@ -389,7 +429,7 @@ export function DataSourceLayer() {
           : feature,
       ),
     };
-  }, [geojson, logoUrls, brandLoads, styleVersion, mapRef]);
+  }, [geojson, activeLoadedBrands]);
 
   const mounted = useRef(true);
   useEffect(() => {
@@ -404,7 +444,6 @@ export function DataSourceLayer() {
 
   const group = useMemo<MapLayerGroup | null>(() => {
     if (!activeSource || !activeMeta || viewportZoom < activeMeta.minZoom) return null;
-    void styleVersion;
     const style = activeMeta.markerStyle;
     const sid = sourceId(activeSource);
     const images: NonNullable<MapLayerGroup["images"]> = {};
@@ -607,7 +646,6 @@ export function DataSourceLayer() {
     activeSource,
     activeMeta,
     viewportZoom,
-    styleVersion,
     logoUrls,
     geojson,
     brandedData,

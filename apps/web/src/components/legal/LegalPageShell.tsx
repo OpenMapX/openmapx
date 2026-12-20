@@ -2,8 +2,8 @@
 
 import Box from "@mui/material/Box";
 import Link from "@mui/material/Link";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useAnimationFrame } from "@/hooks/useTimers";
+import { useCallback, useRef } from "react";
+import { useLegalSectionScroll } from "./useLegalSectionScroll";
 
 export interface LegalSection {
   id: string;
@@ -17,52 +17,14 @@ interface Props {
 
 export function LegalPageShell({ sections, children }: Props) {
   const contentRef = useRef<HTMLDivElement>(null);
-  const hashScrollFrame = useAnimationFrame();
-  const [activeId, setActiveId] = useState(sections[0]?.id ?? "");
-
-  useEffect(() => {
-    const container = contentRef.current;
-    if (!container || sections.length === 0) return;
-
-    const handleScroll = () => {
-      let current = sections[0]?.id ?? "";
-      for (const s of sections) {
-        const el = container.querySelector(`#${CSS.escape(s.id)}`);
-        if (!el) continue;
-        const rect = el.getBoundingClientRect();
-        const containerRect = container.getBoundingClientRect();
-        if (rect.top - containerRect.top <= 80) current = s.id;
-      }
-      setActiveId(current);
-    };
-
-    container.addEventListener("scroll", handleScroll, { passive: true });
-    handleScroll();
-    return () => container.removeEventListener("scroll", handleScroll);
-  }, [sections]);
-
-  // Handle hash navigation (e.g. /terms#data-sources)
-  useEffect(() => {
-    const hash = window.location.hash.slice(1);
-    if (!hash) return;
-    hashScrollFrame.schedule(() => {
-      const el = contentRef.current?.querySelector(`#${CSS.escape(hash)}`);
-      if (el) el.scrollIntoView({ block: "start" });
-    });
-    return () => hashScrollFrame.cancel();
-  }, [hashScrollFrame]);
+  const { activeId, scrollToSection } = useLegalSectionScroll(contentRef, sections);
 
   const handleClick = useCallback(
     (id: string) => (e: React.MouseEvent) => {
       e.preventDefault();
-      const el = contentRef.current?.querySelector(`#${CSS.escape(id)}`);
-      if (el) {
-        el.scrollIntoView({ behavior: "smooth", block: "start" });
-        setActiveId(id);
-        window.history.replaceState(null, "", `#${id}`);
-      }
+      scrollToSection(id);
     },
-    [],
+    [scrollToSection],
   );
 
   return (

@@ -21,6 +21,7 @@ import {
 } from "@/integration-api/map/mapInteractionArbiter";
 import { useGeoJsonSourceDataBridge } from "@/integration-api/map/useGeoJsonSourceDataBridge";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
+import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import { useOverlayMinZoom } from "@/integration-api/overlay/overlayZoomGate";
 import { useOverlayLayerVisible } from "@/integration-api/overlay/useOverlayStoreState";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
@@ -139,7 +140,8 @@ export function buildSources(
 
 export function RoadConditionsLayer() {
   useRestoredRoadConditionsChoices();
-  const { mapRef, mapReady, styleVersion } = useMap();
+  const mapContext = useMap();
+  const { mapRef, mapReady, styleVersion } = mapContext;
   const { apiUrl } = useEnv();
   // Declared in this integration's manifest, the same gate the layer selector
   // applies: below it we skip fetching and keep the layers hidden, so a
@@ -380,77 +382,82 @@ export function RoadConditionsLayer() {
   // effect's cleanup (which disposes stale scheduler timers) runs first and
   // the freshness timer the immediate fetch arms is the one left standing —
   // not the other way around.
-  useEffect(() => {
-    void styleVersion;
-    const map = mapRef.current;
-    const scheduler = schedulerRef.current;
-    if (!map || !mapReady || !layerVisible || !scheduler) return;
-    const handleMoveEnd = () => scheduler.markDirty();
-    map.on("moveend", handleMoveEnd);
-    return () => {
-      map.off("moveend", handleMoveEnd);
-      // Nothing left to coalesce toward while hidden/unmounted/torn down for a
-      // style swap — an idle map must not keep a scheduler timer alive.
-      scheduler.dispose();
-    };
-  }, [mapReady, mapRef, styleVersion, layerVisible]);
+  useMapStyleEffect(
+    mapContext,
+    (map) => {
+      const scheduler = schedulerRef.current;
+      if (!scheduler) return;
+      const handleMoveEnd = () => scheduler.markDirty();
+      map.on("moveend", handleMoveEnd);
+      return () => {
+        map.off("moveend", handleMoveEnd);
+        // Nothing left to coalesce toward while hidden/unmounted/torn down for a
+        // style swap — an idle map must not keep a scheduler timer alive.
+        scheduler.dispose();
+      };
+    },
+    { enabled: layerVisible },
+  );
 
   // Fetch independently from style synchronization. Style swaps should rebuild
   // sources/layers, while filters, viewport movement, and this style version
   // control which request is current.
-  useEffect(() => {
-    void styleVersion;
-
-    const map = mapRef.current;
-    if (!map || !mapReady || !layerVisible) {
-      hasViewportDataRef.current = false;
-      eventsByDisplayIdRef.current = new Map();
-      setViewportFetchStatus("idle");
-      return;
-    }
-    void fetchData();
-  }, [mapReady, mapRef, styleVersion, layerVisible, fetchData, setViewportFetchStatus]);
+  useMapStyleEffect(
+    mapContext,
+    () => {
+      void fetchData();
+    },
+    {
+      enabled: layerVisible,
+      deps: [fetchData],
+      onInactive: () => {
+        hasViewportDataRef.current = false;
+        eventsByDisplayIdRef.current = new Map();
+        setViewportFetchStatus("idle");
+      },
+    },
+  );
 
   // Area markers and lines share one prioritized interaction registration. The
   // arbiter also owns the cursor so traffic flow cannot clear incident hover.
-  useEffect(() => {
-    void styleVersion;
-    const map = mapRef.current;
-    if (!map || !mapReady || !layerVisible) return;
+  useMapStyleEffect(
+    mapContext,
+    (map) => {
+      const unregister = registerMapOverlayInteraction(map, {
+        id: "road-conditions-area",
+        layerIds: [AREA_LAYERS.marker, AREA_LAYERS.line],
+        priority: 100,
+        onClick: (interaction) => {
+          const hits = incidentClickHits(map, AREA_LAYERS.marker, interaction);
+          if (hits.length === 0) return;
 
-    const unregister = registerMapOverlayInteraction(map, {
-      id: "road-conditions-area",
-      layerIds: [AREA_LAYERS.marker, AREA_LAYERS.line],
-      priority: 100,
-      onClick: (interaction) => {
-        const hits = incidentClickHits(map, AREA_LAYERS.marker, interaction);
-        if (hits.length === 0) return;
-
-        const { lngLat } = interaction.event;
-        const selection = {
-          hits,
-          fallbackCoordinates: [lngLat.lng, lngLat.lat] as [number, number],
-        };
-        popupSelectionRef.current = selection;
-        openIncidentPopup(map, popupRef, {
-          ...selection,
-          atMs: Date.now(),
-          needsRefresh: viewNeedsRefreshRef.current,
-          eventsByDisplayId: eventsByDisplayIdRef.current,
-          formatDateTime: dtfRef.current.dateTime,
-          formatDate: dtfRef.current.date,
-          formatRelative: dtfRef.current.relative,
-          creditOptions: creditOptionsRef.current,
-          translate: (key, values) => tRef.current(key, values),
-          locale: localeRef.current,
-        });
-      },
-    });
-    return () => {
-      unregister();
-      closeIncidentPopup(map, popupRef);
-    };
-  }, [mapReady, mapRef, styleVersion, layerVisible]);
+          const { lngLat } = interaction.event;
+          const selection = {
+            hits,
+            fallbackCoordinates: [lngLat.lng, lngLat.lat] as [number, number],
+          };
+          popupSelectionRef.current = selection;
+          openIncidentPopup(map, popupRef, {
+            ...selection,
+            atMs: Date.now(),
+            needsRefresh: viewNeedsRefreshRef.current,
+            eventsByDisplayId: eventsByDisplayIdRef.current,
+            formatDateTime: dtfRef.current.dateTime,
+            formatDate: dtfRef.current.date,
+            formatRelative: dtfRef.current.relative,
+            creditOptions: creditOptionsRef.current,
+            translate: (key, values) => tRef.current(key, values),
+            locale: localeRef.current,
+          });
+        },
+      });
+      return () => {
+        unregister();
+        closeIncidentPopup(map, popupRef);
+      };
+    },
+    { enabled: layerVisible },
+  );
 
   // The area overlay stops at its min zoom; this covers the route at the zooms
   // below it, where a whole trip is on screen.
