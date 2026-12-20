@@ -29,9 +29,7 @@ export async function createConfigurationPostgresFixture(
       "system_setting",
       "integration_application_receipt",
       "integration_binding_revision",
-      "service_config",
       "integration_config",
-      "service_secret",
       "integration_secret",
       ...(options.withConfigurationMigration
         ? ["configuration_migration_preview", "system_secret"]

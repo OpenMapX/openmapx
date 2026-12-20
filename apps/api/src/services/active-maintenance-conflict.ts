@@ -2,11 +2,9 @@ import {
   ACTIVE_BACKUP_LONG_JOB_INDEX,
   ACTIVE_BACKUP_MAINTENANCE_INDEX,
   ACTIVE_DIAGNOSTICS_INDEX,
-  ACTIVE_SYSTEM_MAINTENANCE_INDEX,
 } from "../db/admin-job-schema";
 
 const MAINTENANCE_INDEXES: readonly unknown[] = [
-  ACTIVE_SYSTEM_MAINTENANCE_INDEX,
   ACTIVE_BACKUP_MAINTENANCE_INDEX,
   ACTIVE_BACKUP_LONG_JOB_INDEX,
   ACTIVE_DIAGNOSTICS_INDEX,
@@ -16,7 +14,7 @@ const MAINTENANCE_INDEXES: readonly unknown[] = [
 export const LONG_BACKUP_JOB_RUNNING = "A copy is already running";
 
 /**
- * A system update, diagnostics or scheduled backup job is already queued or
+ * A diagnostics or scheduled backup job is already queued or
  * running, or a copy when one was asked for.
  */
 export class ActiveMaintenanceConflict extends Error {

@@ -63,8 +63,8 @@ path as `OPENMAPX_SECRETS_KEY_FILE` and the expected owner as
 `OPENMAPX_SECRETS_KEY_UID`. The API applies the render's rule exactly, as it
 does for `offline-package-principal-key`: a file with a newline, another mode,
 owner or link count is refused. The API encrypts with it everything it
-stores secret in the database: the credential vault (`integration_secret`,
-`service_secret`), personal timeline credentials, assisted privacy-request
+stores secret in the database: the integration credential vault (`integration_secret`),
+extension settings (`extension_setting`), personal timeline credentials, assisted privacy-request
 locators and secret settings such as the SMTP password (`system_secret`). This
 is the only key format the API accepts; a 64-character hex
 `OPENMAPX_SECRETS_KEY` from older instructions is refused, as is that variable

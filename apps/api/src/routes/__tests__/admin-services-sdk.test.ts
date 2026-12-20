@@ -100,7 +100,6 @@ vi.mock("../../services/trusted-config-operations", () => ({
   buildConfigurationInput: async () => ({}),
   integrationSchemas: () => new Map(),
 }));
-const merge = vi.fn();
 const internalFailures: unknown[] = [];
 vi.mock("../admin-service-contract", async (actual) => {
   const real = await actual<typeof import("../admin-service-contract")>();
@@ -121,9 +120,6 @@ vi.mock("../admin-service-contract", async (actual) => {
       )) as typeof real.registerServiceAdminRoute,
   };
 });
-vi.mock("../../services/service-config-writer", () => ({
-  mergeServiceConfig: (...args: unknown[]) => merge(...args),
-}));
 vi.mock("../../services/service-config-resolver", () => ({
   resolveServiceConfigWithSources: async () => ({
     count: { value: 2, source: "default" },
@@ -139,15 +135,6 @@ vi.mock("../../services/configuration-ownership-view", async (original) => ({
     },
     ownership: {},
   }),
-}));
-const setSecret = vi.fn();
-const deleteSecret = vi.fn();
-vi.mock("../../services/service-secrets", () => ({
-  listServiceSecrets: async () => [
-    { key: "API_KEY", updatedAt: new Date("2026-10-21T00:00:00Z"), updatedBy: null },
-  ],
-  setServiceSecret: (...args: unknown[]) => setSecret(...args),
-  deleteServiceSecret: (...args: unknown[]) => deleteSecret(...args),
 }));
 vi.mock("../../services/secrets", () => ({
   isSecretsConfigured: () => true,

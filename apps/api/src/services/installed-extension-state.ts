@@ -21,7 +21,6 @@ export async function disabledExtensionIntegrationIds(
       integrationId: installedExtensionComponent.componentId,
       extensionId: installedExtension.id,
       enabled: installedExtension.enabled,
-      installationKind: installedExtension.installationKind,
       manifest: installedExtension.manifest,
     })
     .from(installedExtensionComponent)
@@ -35,10 +34,8 @@ export async function disabledExtensionIntegrationIds(
       .filter(
         (row) =>
           !row.enabled ||
-          (row.installationKind === "catalog" &&
-            row.manifest !== null &&
-            incompatibleRequirements([extensionManifestRequirement(row.extensionId, row.manifest)])
-              .length > 0),
+          incompatibleRequirements([extensionManifestRequirement(row.extensionId, row.manifest)])
+            .length > 0,
       )
       .map((row) => row.integrationId),
   );

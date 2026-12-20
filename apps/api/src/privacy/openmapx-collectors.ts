@@ -20,8 +20,6 @@ import {
   dataSubjectRequestEvent,
   dataSubjectRequestNotification,
   dataSubjectRequestTask,
-  installedExtension,
-  installedIntegration,
   integrationApplicationReceipt,
   integrationSecret,
   labeledPlace,
@@ -38,7 +36,6 @@ import {
   savedJourney,
   savedList,
   savedPlace,
-  serviceSecret,
   session,
   sessionAuthAssurance,
   shareLink,
@@ -917,48 +914,6 @@ export async function* streamOpenMapxRegistrationRecords(
         { policyCodes: ["job-payload-review"] },
       );
       return;
-    case "installed-component-attribution":
-      yield* emit(
-        database
-          .select({
-            id: installedExtension.id,
-            name: installedExtension.name,
-            sourceTrust: installedExtension.sourceTrust,
-            installedVersion: installedExtension.installedVersion,
-            installedAt: installedExtension.installedAt,
-            updatedAt: installedExtension.updatedAt,
-          })
-          .from(installedExtension)
-          .where(
-            and(
-              eq(installedExtension.installedByUserId, context.userId),
-              lte(installedExtension.installedAt, cutoff),
-            ),
-          )
-          .orderBy(asc(installedExtension.id)),
-        { policyCodes: ["attribution-safe-metadata"] },
-      );
-      yield* emit(
-        database
-          .select({
-            id: installedIntegration.id,
-            repository: installedIntegration.repository,
-            installedVersion: installedIntegration.installedVersion,
-            sourceType: installedIntegration.sourceType,
-            installedAt: installedIntegration.installedAt,
-            updatedAt: installedIntegration.updatedAt,
-          })
-          .from(installedIntegration)
-          .where(
-            and(
-              eq(installedIntegration.installedByUserId, context.userId),
-              lte(installedIntegration.installedAt, cutoff),
-            ),
-          )
-          .orderBy(asc(installedIntegration.id)),
-        { policyCodes: ["attribution-safe-metadata"] },
-      );
-      return;
     case "secret-update-attribution":
       yield* emit(
         database
@@ -977,25 +932,6 @@ export async function* streamOpenMapxRegistrationRecords(
             ),
           )
           .orderBy(asc(integrationSecret.integrationId), asc(integrationSecret.key)),
-        { policyCodes: ["secret-value-redacted"] },
-      );
-      yield* emit(
-        database
-          .select({
-            serviceId: serviceSecret.serviceId,
-            key: serviceSecret.key,
-            createdAt: serviceSecret.createdAt,
-            updatedAt: serviceSecret.updatedAt,
-            updatedBy: serviceSecret.updatedByUserId,
-          })
-          .from(serviceSecret)
-          .where(
-            and(
-              eq(serviceSecret.updatedByUserId, context.userId),
-              lte(serviceSecret.createdAt, cutoff),
-            ),
-          )
-          .orderBy(asc(serviceSecret.serviceId), asc(serviceSecret.key)),
         { policyCodes: ["secret-value-redacted"] },
       );
       yield* emit(

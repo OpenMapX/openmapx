@@ -11,10 +11,9 @@ lifecycle column and `<prefix>_ciphertext`, `_iv`, `_tag`, `_key_version` for
 an encrypted value. In OpenMapX's user-data, privacy and audit tables,
 `actor_id` is now `actor_user_id`, `account_action_receipt.target_id` is
 `target_user_id`, `auth_policy_state.activated_by` is `activated_by_user_id`,
-`admin_job.created_by` is `created_by_user_id`, `installed_by` is
-`installed_by_user_id` on installed extensions and integrations, `updated_by`
-is `updated_by_user_id` on system settings and on system, integration and
-service secrets, and `state` is `status` on privacy cases, privacy case notifications and
+`admin_job.created_by` is `created_by_user_id`, `updated_by`
+is `updated_by_user_id` on system settings and on system and integration
+secrets, and `state` is `status` on privacy cases, privacy case notifications and
 administrator reauthentications. An assisted case's subject locator is stored
 as `locator_ciphertext`, `locator_iv`, `locator_tag` and `locator_key_version`.
 The privacy case API reports a case's `status` instead of `state`.
@@ -26,8 +25,7 @@ refuses anything else. Among the renamed actions: `integration.enabled` and
 `integration.disabled` are `integration.enable` and `integration.disable`,
 `credential.set` and `credential.delete` are `integration.credential.set` and
 `integration.credential.delete`, `credentials.export` is `credential.export`,
-`settings.update` is `setting.update`, `service.health_check` is
-`service.health.check`,
+`settings.update` is `setting.update`,
 `user.sessions.revoke_all` is `user.session.revoke_all`,
 every data operation records `data.operation.run` with the operation as its
 target, and the nearby-places actions are `ambient_places.*`. Target types are
@@ -37,7 +35,7 @@ Reauthentication purposes follow the same rule and use the name of the audit
 action they confirm (`credential.export`, `credential.import`,
 `user.password_reset.send`,
 `user.invitation.send`); admin job types share these names too
-(`credential.import`, `system.update`, `system.diagnostics.collect`). Account
+(`credential.import`, `system.diagnostics.collect`). Account
 action receipts use the mail kinds `email_verification` and `password_reset`.
 
 Privacy case events record one `status_changed` event, whose payload names the

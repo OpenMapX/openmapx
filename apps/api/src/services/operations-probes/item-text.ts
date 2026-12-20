@@ -58,8 +58,8 @@ const openNotificationSettings: AttentionAction = {
 
 /** Titles, details and actions of every item the operations sweep, watchdog and dispatcher raise. */
 export const OPERATIONS_ITEM_TEXT = {
-  "ops-agent-unreachable": ({ errorClass }: { errorClass: string }): OperationsItemText => ({
-    code: "ops-agent-unreachable",
+  "host-status-stale": ({ errorClass }: { errorClass: string }): OperationsItemText => ({
+    code: "host-status-stale",
     params: { errorClass },
     title: "Host service status is unavailable",
     detail: `Check the host timer for openmapx services recover-due (${errorClass}).`,

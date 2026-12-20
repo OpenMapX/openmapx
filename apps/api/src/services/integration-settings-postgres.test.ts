@@ -511,13 +511,14 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       expect(await state.fixture.sql`SELECT * FROM integration_config`).toHaveLength(0);
     }, 90000);
 
-    it.each(["service-query", "vault", "file"] as const)(
+    it.each(["extension-query", "vault", "file"] as const)(
       "refuses a change when strict %s acquisition is unavailable, writing nothing",
       async (failure) => {
         const expectedRevision = (await credentials()).configurationRevision,
           path = join(state.root, "integrations/secret-test/config.json");
-        if (failure === "service-query")
-          await state.fixture.sql`ALTER TABLE service_config RENAME TO unavailable_service_config`;
+        if (failure === "extension-query")
+          await state.fixture
+            .sql`ALTER TABLE extension_setting RENAME TO unavailable_extension_setting`;
         if (failure === "file") writeFileSync(path, "{malformed");
         if (failure === "vault") {
           const encrypted = (await import("./secrets")).encrypt(
@@ -537,9 +538,9 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           );
           expect(await served()).toEqual({ rotated: false, label: "plain" });
         } finally {
-          if (failure === "service-query")
+          if (failure === "extension-query")
             await state.fixture
-              .sql`ALTER TABLE unavailable_service_config RENAME TO service_config`;
+              .sql`ALTER TABLE unavailable_extension_setting RENAME TO extension_setting`;
         }
       },
       90000,

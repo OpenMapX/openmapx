@@ -96,7 +96,7 @@ for at least two named minor releases and six months, whichever is longer, and
 the release that removes it raises the upgrade floor to the release that
 introduced its replacement.
 
-The database migration removes the `system.revert` and `system.converge` job types and the `system.update`, `system.update.finish`, `system.revert` and `system.converge` audit actions. Existing rows with those types or actions prevent the migration from running. Use a fresh database for the pre-beta installation. Release checks and scheduled backups each have their own slot and can run alongside each other.
+The database migration removes the `system.revert` and `system.converge` job types and the `system.update`, `system.update.finish`, `system.revert` and `system.converge` audit actions. Existing rows with those types or actions prevent the migration from running. Use a fresh database for the pre-beta installation. The host checks releases independently of scheduled backups.
 
 ## Who is affected
 

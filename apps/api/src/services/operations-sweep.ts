@@ -14,7 +14,7 @@ import { createCertificateProbe } from "./operations-probes/certificate-probes";
 import { createIntegrationProbe } from "./operations-probes/integration-probes";
 import { createJobProbe } from "./operations-probes/job-probes";
 import { createNotificationProbe } from "./operations-probes/notification-probes";
-import { createAgentProbe, createServiceProbe } from "./operations-probes/service-probes";
+import { createHostStatusProbe, createServiceProbe } from "./operations-probes/service-probes";
 import { createStorageProbe } from "./operations-probes/storage-probes";
 import { createWatchdogHooks } from "./operations-watchdog";
 import { registerPeriodicTask } from "./scheduler";
@@ -83,7 +83,7 @@ export class UnownedReadingError extends Error {
 
 /** The probes of the sweep, run in this order. */
 export const OPERATIONS_PROBES: Probe[] = [
-  createAgentProbe(),
+  createHostStatusProbe(),
   createServiceProbe(),
   createStorageProbe(),
   createJobProbe(),

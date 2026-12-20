@@ -173,7 +173,7 @@ async function assessInstalledExtensions(
   const assessed: Array<{ extension: InstalledExtension; problems: Incompatibility[] }> = [];
   for (const { id } of await installedExtensionManifests()) {
     const extension = await installedExtensionRecord(id);
-    if (extension?.installationKind !== "catalog") continue;
+    if (!extension) continue;
     const problems = incompatibleRequirements(
       await requirementsOf(extension, async () => community),
     );

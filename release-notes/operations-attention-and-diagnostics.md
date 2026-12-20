@@ -113,13 +113,7 @@ and `sources` lists the sources of the last 30 days. The Application logs tab
 switches between "Since last restart, all levels" and "Stored warnings and
 errors"; stored mode does not poll, and **Refresh** reloads it.
 
-**Service log download.** `GET /api/admin/services/:id/logs` accepts
-`download=true` together with `follow=false` (anything else answers 400
-`Download needs follow=false`) and answers the same snapshot, redacted by the
-operations agent as in the panel, as an attachment named
-`<id>-<UTC yyyymmddThhmmssZ>.log`. Each download is recorded as
-`service.log.read` like any other read and is limited to 12 a minute per
-administrator. The Logs tab has a **Download** button for the selected number of lines.
+**Service logs.** On the host, run `openmapx services logs <id> --tail 100`. Keep the output private because it can contain personal data.
 
 **Shared diagnostic filtering.** Core now provides one filter for service logs
 and free text used by diagnostics and notifications. It keeps only the useful
@@ -173,16 +167,9 @@ deletes acknowledged attention items that only needed acknowledging after
 7 days, stored readings not updated for 7 days, and sent, failed or canceled
 notification records after 30 days.
 
-**Agent and service items.** On a self-hosted instance the sweep raises stored
-attention items, with source `operations`, for the operations agent and the
-services:
+**Host status and service items.** On a self-hosted instance the sweep raises stored attention items with source `operations` for host status and services.
 
-- `ops-agent-unreachable` (warning, critical from the fifth reading) after two
-  minutes in which the agent could not be asked, timed out or refused the API's
-  token or release. A busy agent or pending recovery is not
-  counted. During an update, converge, revert or restore the agent is judged
-  again once the job has run for an hour and the agent has not answered for
-  thirty minutes, and an answer clears the item even while the job still runs.
+- `host-status-stale` after two readings with missing or stale host service status. The warning becomes critical on the fifth reading and clears after two fresh readings. Check the host timer for `openmapx services recover-due`.
 - `service-unhealthy:<id>` after three unhealthy readings, or two while the
   container is restarting; a container that is still starting is not judged.
 - `service-stopped:<id>` after two readings for `api`, `web`, `postgis`,

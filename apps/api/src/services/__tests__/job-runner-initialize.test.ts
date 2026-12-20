@@ -125,14 +125,6 @@ describe("job runner restart initialization", () => {
     expect(AGENT_RECOVERABLE_ADMIN_JOB_TYPES).not.toContain("system.diagnostics.collect");
   });
 
-  it("fails an interrupted update check without invoking host recovery", async () => {
-    const { AGENT_RECOVERABLE_ADMIN_JOB_TYPES, RESTART_FAILS_ADMIN_JOB_TYPES } = await import(
-      "../job-runner"
-    );
-    expect(RESTART_FAILS_ADMIN_JOB_TYPES).toContain("system.update");
-    expect(AGENT_RECOVERABLE_ADMIN_JOB_TYPES).not.toContain("system.update");
-  });
-
   it("lists the backup types in the restart lists", async () => {
     const { AGENT_RECOVERABLE_ADMIN_JOB_TYPES, RESTART_FAILS_ADMIN_JOB_TYPES } = await import(
       "../job-runner"

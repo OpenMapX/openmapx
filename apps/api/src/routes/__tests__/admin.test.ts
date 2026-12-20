@@ -190,9 +190,7 @@ vi.mock("../../services/administrative-configuration-writer-owner", async () => 
         services: [],
         integrations: integrations as never,
         env: {},
-        serviceRows: [],
         integrationRows: [],
-        serviceSecretRows: [],
         integrationSecretRows: secrets.map((row: Record<string, unknown>) => ({
           ...row,
           integrationId: "geocoding-maptiler",

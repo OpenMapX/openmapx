@@ -1,26 +1,6 @@
 import { services as coreServices } from "@openmapx/core/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Mock the DB module before importing the resolver so the real postgres
-// connection is never touched. Each test overrides what the mocked chain
-// returns.
-const selectLimitMock = vi.fn();
-
-vi.mock("../../db", () => {
-  const where = vi.fn().mockImplementation(() => ({ limit: selectLimitMock }));
-  const from = vi.fn().mockImplementation(() => ({ where }));
-  const select = vi.fn().mockImplementation(() => ({ from }));
-  return { db: { select } };
-});
-
-vi.mock("../../db/schema", () => ({
-  serviceConfig: {
-    config: "config",
-    serviceId: "service_id",
-  },
-}));
-
-// Import AFTER the mocks are registered.
 import {
   resolveAllServiceConfigs,
   resolveEffectiveServiceConfig,
@@ -33,7 +13,6 @@ beforeEach(() => {
   }
 });
 afterEach(() => {
-  selectLimitMock.mockReset();
   vi.unstubAllEnvs();
 });
 
@@ -46,8 +25,7 @@ describe("resolveServiceConfigWithSources", () => {
     },
   };
 
-  it("returns defaults when no DB row and no env override", async () => {
-    selectLimitMock.mockResolvedValueOnce([]);
+  it("returns defaults when no env override is set", async () => {
     const r = await resolveServiceConfigWithSources({ id: "test", configSchema: schema });
     expect(r.MEMORY_LIMIT).toEqual({ value: "1g", source: "default" });
     expect(r.workers).toEqual({ value: 4, source: "default" });
@@ -55,40 +33,18 @@ describe("resolveServiceConfigWithSources", () => {
     expect(r.no_default).toBeUndefined();
   });
 
-  it("overlays DB values on top of defaults", async () => {
-    selectLimitMock.mockResolvedValueOnce([{ config: { MEMORY_LIMIT: "2g" } }]);
-    const r = await resolveServiceConfigWithSources({ id: "test", configSchema: schema });
-    expect(r.MEMORY_LIMIT).toEqual({ value: "2g", source: "database" });
-    expect(r.workers).toEqual({ value: 4, source: "default" });
-  });
-
-  it("env vars override DB values (highest priority)", async () => {
-    selectLimitMock.mockResolvedValueOnce([{ config: { MEMORY_LIMIT: "2g" } }]);
+  it("env vars override defaults", async () => {
     vi.stubEnv("SERVICE_TEST_MEMORY_LIMIT", "8g");
     const r = await resolveServiceConfigWithSources({ id: "test", configSchema: schema });
     expect(r.MEMORY_LIMIT).toEqual({ value: "8g", source: "env" });
   });
 
   it("returns effective values without source metadata for readiness consumers", async () => {
-    selectLimitMock.mockResolvedValueOnce([{ config: { MEMORY_LIMIT: "2g", workers: 6 } }]);
     vi.stubEnv("SERVICE_TEST_MEMORY_LIMIT", "8g");
 
     await expect(
       resolveEffectiveServiceConfig({ id: "test", configSchema: schema }),
-    ).resolves.toEqual({ MEMORY_LIMIT: "8g", workers: 6 });
-  });
-
-  it("ignores DB keys not declared in the configSchema", async () => {
-    selectLimitMock.mockResolvedValueOnce([{ config: { unknown_key: "x", MEMORY_LIMIT: "2g" } }]);
-    const r = await resolveServiceConfigWithSources({ id: "test", configSchema: schema });
-    expect(r.unknown_key).toBeUndefined();
-    expect(r.MEMORY_LIMIT).toEqual({ value: "2g", source: "database" });
-  });
-
-  it("falls back to defaults when DB query throws", async () => {
-    selectLimitMock.mockRejectedValueOnce(new Error("pg unreachable"));
-    const r = await resolveServiceConfigWithSources({ id: "test", configSchema: schema });
-    expect(r.MEMORY_LIMIT).toEqual({ value: "1g", source: "default" });
+    ).resolves.toEqual({ MEMORY_LIMIT: "8g", workers: 4 });
   });
 
   it("returns {} for a service with no configSchema", async () => {
@@ -106,18 +62,16 @@ describe("resolveAllServiceConfigs", () => {
   };
 
   it("reports env-sourced keys out of band and never puts their value in the render values", async () => {
-    selectLimitMock.mockResolvedValueOnce([{ config: { workers: 8 } }]);
     vi.stubEnv("SERVICE_TEST_MEMORY_LIMIT", "secret-ish-8g");
     const { values, envKeys } = await resolveAllServiceConfigs([
       { id: "test", configSchema: schema },
     ]);
-    expect(values.get("test")).toEqual({ workers: 8 });
+    expect(values.get("test")).toEqual({});
     expect(envKeys.get("test")).toEqual(["MEMORY_LIMIT"]);
     expect(JSON.stringify([...values])).not.toContain("secret-ish-8g");
   });
 
   it("carries an env-sourced proxy host's value, so the render routes the host the env names", async () => {
-    selectLimitMock.mockResolvedValueOnce([]);
     vi.stubEnv("SERVICE_TEST_APPLICATION_HOSTS", "maps.example.org");
     const manifest = {
       id: "test",
@@ -152,8 +106,7 @@ describe("resolveAllServiceConfigs", () => {
     ).toBe("maps.example.org");
   });
 
-  it("carries only saved values: the render adds the defaults of the manifest it renders", async () => {
-    selectLimitMock.mockResolvedValueOnce([]);
+  it("leaves defaults to the renderer, which adds the defaults of the manifest it renders", async () => {
     const { values, envKeys } = await resolveAllServiceConfigs([
       { id: "test", configSchema: schema },
     ]);
@@ -165,7 +118,6 @@ describe("resolveAllServiceConfigs", () => {
 describe("typed render settings and host ownership", () => {
   it("materializes public numeric resources while retaining legacy host expressions", async () => {
     vi.stubEnv("SERVICE_TEST_OPENMAPX_MEMORY_MIB", "4096");
-    selectLimitMock.mockResolvedValueOnce([{ config: { OPENMAPX_MEMORY_MIB: 1024 } }]);
     const input = {
       id: "test",
       isBuiltIn: true,
@@ -179,7 +131,6 @@ describe("typed render settings and host ownership", () => {
     expect(resolved.envKeys.has("test")).toBe(false);
     vi.stubEnv("SERVICE_TEST_OPENMAPX_MEMORY_MIB", undefined);
     vi.stubEnv("SERVICE_TEST_HOST_MEMORY", "16g");
-    selectLimitMock.mockResolvedValueOnce([{ config: { OPENMAPX_MEMORY_MIB: 1024 } }]);
     const legacy = await resolveAllServiceConfigs([
       { ...input, containerMemory: "${SERVICE_TEST_HOST_MEMORY:-8g}" },
     ]);
@@ -188,7 +139,6 @@ describe("typed render settings and host ownership", () => {
   });
   it("locks direct host knobs and retains their actual manifest interpolation", async () => {
     vi.stubEnv("SERVICE_TEST_ORIGINAL_THREADS", "8");
-    selectLimitMock.mockResolvedValueOnce([{ config: { THREADS: 4 } }]);
     const input = {
       id: "test",
       isBuiltIn: true,
@@ -198,7 +148,6 @@ describe("typed render settings and host ownership", () => {
     expect(await resolveServiceConfigWithSources(input)).toMatchObject({
       THREADS: { value: "8", source: "env", manifestExpression: true },
     });
-    selectLimitMock.mockResolvedValueOnce([{ config: { THREADS: 4 } }]);
     expect((await resolveAllServiceConfigs([input])).values.get("test")).toEqual({});
   });
 });

@@ -46,9 +46,9 @@ it("uses the stored title for incomplete parameters and localizes known actions 
   mount([
     item({ code: "service-unhealthy", params: {}, action: null }),
     item({
-      key: "agent",
-      code: "ops-agent-unreachable",
-      params: { errorClass: "network" },
+      key: "host-status-stale",
+      code: "host-status-stale",
+      params: { errorClass: "stale" },
       detail: "Stored detail",
       action: { label: "Stored label", href: "/admin/system/services" },
     }),
@@ -60,7 +60,7 @@ it("uses the stored title for incomplete parameters and localizes known actions 
       name: /^Host status missing or stale.*openmapx services recover-due/,
     }),
   );
-  expect(await screen.findByText("Last error: network")).toBeVisible();
+  expect(await screen.findByText("Last error: stale")).toBeVisible();
 });
 
 it("keeps the operation key placeholder literal in recovery instructions", async () => {

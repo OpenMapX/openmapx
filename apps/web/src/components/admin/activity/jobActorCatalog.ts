@@ -9,7 +9,6 @@ export const JOB_ACTOR_LABELS: readonly string[] = [
   "API",
   "Bootstrap",
   "Host CLI",
-  "Operations agent",
   "Scheduled",
   "System",
   "Watchdog",

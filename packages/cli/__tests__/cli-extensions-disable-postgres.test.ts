@@ -81,7 +81,7 @@ describe.runIf(process.env.OPENMAPX_RUN_DATABASE_TESTS === "1")("offline extensi
   });
   it("commits the disable and host audit before stopping its own service under the lease", async () => {
     const { sql } = fixture;
-    await sql`INSERT INTO installed_extension (id,name,installed_version) VALUES ('demo','Demo','1.0.0'),('other','Other','1.0.0')`;
+    await sql`INSERT INTO installed_extension (last_operation_id, manifest, id,name,installed_version) VALUES ('tx', '{}', 'demo','Demo','1.0.0'),('tx', '{}', 'other','Other','1.0.0')`;
     await sql`INSERT INTO installed_extension_component (extension_id,kind,component_id) VALUES
       ('demo','service','demo-service'), ('demo','integration','demo-handler'), ('other','service','another')`;
     host.stop.mockImplementationOnce(async () => {

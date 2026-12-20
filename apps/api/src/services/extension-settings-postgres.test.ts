@@ -253,8 +253,7 @@ dbDescribe("extension settings on migrated PostgreSQL", () => {
       ),
     } as ExtensionManifest;
     const install = (installed: ExtensionManifest) => fixture.sql`
-      INSERT INTO installed_extension (id, name, installed_version, manifest)
-      VALUES (${installed.id}, ${installed.name}, ${installed.version}, ${JSON.stringify(installed)}::jsonb)
+      INSERT INTO installed_extension (last_operation_id, id, name, installed_version, manifest) VALUES ('tx', ${installed.id}, ${installed.name}, ${installed.version}, ${JSON.stringify(installed)}::jsonb)
       ON CONFLICT (id) DO UPDATE SET manifest = EXCLUDED.manifest,
         installed_version = EXCLUDED.installed_version`;
     await fixture.sql`DELETE FROM installed_extension`;
@@ -389,8 +388,7 @@ dbDescribe("extension settings on migrated PostgreSQL", () => {
       ),
     } as ExtensionManifest;
     const install = (installed: ExtensionManifest) => fixture.sql`
-      INSERT INTO installed_extension (id, name, installed_version, manifest)
-      VALUES (${installed.id}, ${installed.name}, ${installed.version}, ${JSON.stringify(installed)}::jsonb)
+      INSERT INTO installed_extension (last_operation_id, id, name, installed_version, manifest) VALUES ('tx', ${installed.id}, ${installed.name}, ${installed.version}, ${JSON.stringify(installed)}::jsonb)
       ON CONFLICT (id) DO UPDATE SET manifest = EXCLUDED.manifest`;
     await fixture.sql`DELETE FROM installed_extension`;
     await install(serviceOnly);
@@ -532,8 +530,7 @@ dbDescribe("extension settings on migrated PostgreSQL", () => {
       await fixture.sql`DELETE FROM "user" WHERE id = ${ACTOR}`;
       await fixture.sql`INSERT INTO "user" (id, name, email) VALUES (${ACTOR}, 'Admin', 'admin@settings.test')`;
       await fixture.sql`
-        INSERT INTO installed_extension (id, name, installed_version, manifest)
-        VALUES (${manifest.id}, ${manifest.name}, ${manifest.version}, ${JSON.stringify(routeManifest)}::jsonb)`;
+        INSERT INTO installed_extension (last_operation_id, id, name, installed_version, manifest) VALUES ('tx', ${manifest.id}, ${manifest.name}, ${manifest.version}, ${JSON.stringify(routeManifest)}::jsonb)`;
     });
 
     const put = (instanceId: string) =>

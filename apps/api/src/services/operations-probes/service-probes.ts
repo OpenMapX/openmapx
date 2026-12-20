@@ -16,9 +16,9 @@ export const CRITICAL_SERVICE_IDS = [
   "data-manager",
 ] as const;
 /** The maintenance lease has been held this long … */
-export const AGENT_PAUSE_BOUND_MS = 60 * 60_000;
-/** … and the agent has not answered for this long: the agent probe reads again. */
-export const AGENT_UNREACHABLE_BOUND_MS = 30 * 60_000;
+export const HOST_STATUS_PAUSE_BOUND_MS = 60 * 60_000;
+/** … and host status has been missing this long. Resume monitoring host status. */
+export const HOST_STATUS_STALE_BOUND_MS = 30 * 60_000;
 
 const CRASH_LOOP_SAMPLES = 15;
 const CRASH_LOOP_WINDOW_MS = 10 * 60_000;
@@ -26,14 +26,14 @@ const CRASH_LOOP_RISE = 3;
 const CRASH_LOOP_QUIET_MS = 30 * 60_000;
 const OTHER_SERVICE_STOPPED_MS = 30 * 60_000;
 
-const AGENT_KEY = "ops-agent-unreachable";
+const HOST_STATUS_KEY = "host-status-stale";
 const UNHEALTHY = "service-unhealthy:";
 const STOPPED = "service-stopped:";
 const UNVERIFIED = "service-unverified:";
 const CRASH_LOOP = "service-crash-loop:";
 const SERVICE_PREFIXES = [UNHEALTHY, STOPPED, UNVERIFIED, CRASH_LOOP] as const;
 
-const AGENT_RULE: KeyRule = {
+const HOST_STATUS_RULE: KeyRule = {
   raiseAfter: 2,
   clearAfter: 2,
   escalate: { afterBad: 5, severity: "critical" },
@@ -59,8 +59,8 @@ export interface ServiceProbeInput {
   storedKeys: ReadonlySet<string>;
 }
 
-export interface AgentData {
-  unreachableSince: string | null;
+export interface HostStatusData {
+  staleSince: string | null;
 }
 export interface UnhealthyData {
   containerId: string | null;
@@ -131,58 +131,57 @@ export function suppressedServiceIds(
   return suppressed;
 }
 
-function agentData(observation: StoredObservation | undefined): AgentData {
-  return { unreachableSince: stringOrNull(record(observation?.data)?.unreachableSince) };
+function hostStatusData(observation: StoredObservation | undefined): HostStatusData {
+  return { staleSince: stringOrNull(record(observation?.data)?.staleSince) };
 }
 
 /**
- * Keep the existing attention key when a host snapshot expires. A recent
- * observation can clear the alert. Bound maintenance suppression by the
- * lease deadline and the last time the host published a reading.
+ * Fresh status can clear the alert even during maintenance. Limit suppression
+ * by the duration of both the lease and the missing status.
  */
-export function agentProbeReadings(input: ServiceProbeInput): ProbeOutput {
+export function hostStatusProbeReadings(input: ServiceProbeInput): ProbeOutput {
   if (!input.selfHosted) return EMPTY;
   const { inspect, now } = input;
-  const previous = input.observations.get(AGENT_KEY);
-  const stored = agentData(previous);
-  const data: AgentData = {
-    unreachableSince: inspect.ok
+  const previous = input.observations.get(HOST_STATUS_KEY);
+  const stored = hostStatusData(previous);
+  const data: HostStatusData = {
+    staleSince: inspect.ok
       ? null
       : inspect.failure === "unreachable"
-        ? (stored.unreachableSince ?? now.toISOString())
-        : stored.unreachableSince,
+        ? (stored.staleSince ?? now.toISOString())
+        : stored.staleSince,
   };
   if (input.pause.paused) {
     const pausedSince = input.pause.since?.getTime() ?? null;
-    const unreachableSince = timeOf(data.unreachableSince);
+    const staleSince = timeOf(data.staleSince);
     const outlasted =
       pausedSince !== null &&
-      now.getTime() - pausedSince >= AGENT_PAUSE_BOUND_MS &&
-      unreachableSince !== null &&
-      now.getTime() - unreachableSince >= AGENT_UNREACHABLE_BOUND_MS;
-    // An answer can never raise, so it still clears an item or a bad streak.
+      now.getTime() - pausedSince >= HOST_STATUS_PAUSE_BOUND_MS &&
+      staleSince !== null &&
+      now.getTime() - staleSince >= HOST_STATUS_STALE_BOUND_MS;
+    // Fresh status can never raise, so it still clears an item or a bad streak.
     const clearing =
-      inspect.ok && (input.storedKeys.has(AGENT_KEY) || (previous?.badCount ?? 0) > 0);
+      inspect.ok && (input.storedKeys.has(HOST_STATUS_KEY) || (previous?.badCount ?? 0) > 0);
     if (!outlasted && !clearing) {
-      if (data.unreachableSince === null && stored.unreachableSince === null) return EMPTY;
-      return { readings: [{ key: AGENT_KEY, kind: "data", data }], gone: [] };
+      if (data.staleSince === null && stored.staleSince === null) return EMPTY;
+      return { readings: [{ key: HOST_STATUS_KEY, kind: "data", data }], gone: [] };
     }
   }
-  // An answering agent needs no data, so its row goes once the clear count is reached.
+  // Fresh host status needs no stored timestamp, so its row goes once the clear count is reached.
   if (inspect.ok)
     return {
-      readings: [{ key: AGENT_KEY, kind: "good", rule: AGENT_RULE, data: null }],
+      readings: [{ key: HOST_STATUS_KEY, kind: "good", rule: HOST_STATUS_RULE, data: null }],
       gone: [],
     };
   if (inspect.failure === "refused") return EMPTY;
-  const text = OPERATIONS_ITEM_TEXT[AGENT_KEY]({ errorClass: inspect.errorClass });
+  const text = OPERATIONS_ITEM_TEXT[HOST_STATUS_KEY]({ errorClass: inspect.errorClass });
   return {
     readings: [
       {
-        key: AGENT_KEY,
+        key: HOST_STATUS_KEY,
         kind: "bad",
-        rule: AGENT_RULE,
-        item: item(AGENT_KEY, "warning", text),
+        rule: HOST_STATUS_RULE,
+        item: item(HOST_STATUS_KEY, "warning", text),
         data,
       },
     ],
@@ -304,8 +303,8 @@ const serviceIdOf = (key: string): string | null => {
 
 /**
  * The service probe's readings: unhealthy, stopped, unverified and
- * crash-looping services. Nothing while monitoring is paused or the agent
- * gave no inspection; a suppressed service gets no reading.
+ * crash-looping services. Nothing while monitoring is paused or the host
+ * snapshot is missing; a suppressed service gets no reading.
  */
 export function serviceProbeReadings(input: ServiceProbeInput): ProbeOutput {
   if (!input.selfHosted || input.pause.paused || !input.inspect.ok) return EMPTY;
@@ -353,7 +352,7 @@ const baseInput = (context: SweepContext, inspect: InspectRead): ServiceProbeInp
   storedKeys: context.itemKeys,
 });
 
-async function gatherAgentInput(context: SweepContext): Promise<ServiceProbeInput> {
+async function gatherHostStatusInput(context: SweepContext): Promise<ServiceProbeInput> {
   return baseInput(context, await readServicesInspect());
 }
 
@@ -372,14 +371,14 @@ async function gatherServiceInput(context: SweepContext): Promise<ServiceProbeIn
   return { ...baseInput(context, inspect), services };
 }
 
-/** The probe that raises `ops-agent-unreachable`. */
-export function createAgentProbe(gather: ServiceProbeGather = gatherAgentInput): Probe {
+/** The probe that raises `host-status-stale`. */
+export function createHostStatusProbe(gather: ServiceProbeGather = gatherHostStatusInput): Probe {
   return {
-    name: "agent",
-    prefixes: [AGENT_KEY],
+    name: HOST_STATUS_KEY,
+    prefixes: [HOST_STATUS_KEY],
     async run(context) {
       if (!context.selfHosted) return EMPTY;
-      return agentProbeReadings(await gather(context));
+      return hostStatusProbeReadings(await gather(context));
     },
   };
 }

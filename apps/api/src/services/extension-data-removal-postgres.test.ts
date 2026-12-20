@@ -17,12 +17,6 @@ dbDescribe("removing an extension's data on migrated PostgreSQL", () => {
     const owner = { ownerExtensionId: extensionId };
     const sealed = { ciphertext: "c", iv: "i", tag: "t", keyVersion: 1 };
     await fixture.db
-      .insert(schema.serviceConfig)
-      .values({ serviceId: service, config: {}, ...owner });
-    await fixture.db
-      .insert(schema.serviceSecret)
-      .values({ serviceId: service, key: "TOKEN", ...sealed, ...owner });
-    await fixture.db
       .insert(schema.integrationConfig)
       .values({ integrationId: integration, config: {}, ...owner });
     await fixture.db
@@ -80,13 +74,7 @@ dbDescribe("removing an extension's data on migrated PostgreSQL", () => {
       return result.storedRows;
     };
     expect(await purge()).toBeGreaterThan(0);
-    for (const table of [
-      "service_config",
-      "service_secret",
-      "integration_config",
-      "integration_secret",
-      "capability_binding",
-    ]) {
+    for (const table of ["integration_config", "integration_secret", "capability_binding"]) {
       expect(await count(table, "demo-ext"), table).toBe(0);
       expect(await count(table, "other-ext"), table).toBe(1);
     }

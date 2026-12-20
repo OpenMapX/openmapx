@@ -87,7 +87,6 @@ async function projectInstalled(
       transactionId,
       enabled: next.state === "enabled",
       now: new Date(),
-      installedByUserId: null,
     });
   const projection = services.integrationSettingProjection(manifest);
   // A stable repair may fill a missing host-owned mixed value. Never
@@ -230,8 +229,7 @@ export async function reconcileHostExtension({ id, transactionId, deltas }: Targ
         .for("update");
       if (
         current &&
-        (current.installationKind !== "catalog" ||
-          !current.lastOperationId ||
+        (!current.lastOperationId ||
           (current.lastOperationId !== transactionId &&
             current.lastOperationId !== previous?.transactionId &&
             current.lastOperationId !== pending?.superseded))
@@ -245,7 +243,7 @@ export async function reconcileHostExtension({ id, transactionId, deltas }: Targ
         if (!entry || (entry.secret === true) !== sealed) refuseDecision();
       }
       let projectedChild = false;
-      // Never replace a standalone or legacy child row, even if its parent is missing.
+      // Never replace an unowned child row, even if its parent is missing.
       for (const row of await tx
         .select()
         .from(installedIntegration)

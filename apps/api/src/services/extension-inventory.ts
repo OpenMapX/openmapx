@@ -11,29 +11,21 @@ import {
 import { tagOwnedConfigurationRows } from "./extension-name-claims";
 import type { InstallExtensionOptions } from "./extension-preview";
 
-/** The installer and the host's confirmed decision project the same inventory. */
+/** Project the host's confirmed decision into the database. */
 export async function writeExtensionInventory(
   tx: Pick<typeof db, "select" | "insert" | "update" | "delete">,
   opts: Pick<InstallExtensionOptions, "manifest" | "sourceUrl" | "sourceTrust"> & {
-    transactionId?: string;
+    transactionId: string;
     enabled?: boolean;
     approved: ApprovedGrants;
-    installedByUserId: string | null;
     pendingServiceRepoRows: (typeof serviceRepository.$inferInsert)[];
     pendingIntegrationRows: { id: string; repository: string; transactionId: string }[];
     services: ReadonlyMap<string, { commit: string; manifest: { container: { digest?: string } } }>;
     now: Date;
   },
 ) {
-  const {
-    manifest,
-    pendingIntegrationRows,
-    pendingServiceRepoRows,
-    approved,
-    services,
-    now,
-    installedByUserId,
-  } = opts;
+  const { manifest, pendingIntegrationRows, pendingServiceRepoRows, approved, services, now } =
+    opts;
   const components = coreServices.extensionComponentSummary(manifest);
   for (const row of pendingServiceRepoRows) {
     await tx
@@ -55,10 +47,8 @@ export async function writeExtensionInventory(
         id: row.id,
         repository: row.repository,
         installedVersion: manifest.version,
-        sourceType: "registry",
         installedAt: now,
         updatedAt: now,
-        installedByUserId,
         lastTransactionId: row.transactionId,
       })
       .onConflictDoUpdate({
@@ -66,7 +56,6 @@ export async function writeExtensionInventory(
         set: {
           repository: row.repository,
           installedVersion: manifest.version,
-          sourceType: "registry",
           updatedAt: now,
           lastTransactionId: row.transactionId,
         },
@@ -83,11 +72,10 @@ export async function writeExtensionInventory(
       installedVersion: manifest.version,
       manifest: manifest as unknown as Record<string, unknown>,
       enabled: opts.enabled ?? true,
-      ...(opts.transactionId ? { lastOperationId: opts.transactionId } : {}),
+      lastOperationId: opts.transactionId,
       approvedGrants: approved,
       installedAt: now,
       updatedAt: now,
-      installedByUserId,
     })
     .onConflictDoUpdate({
       target: installedExtension.id,
@@ -98,7 +86,7 @@ export async function writeExtensionInventory(
         installedVersion: manifest.version,
         manifest: manifest as unknown as Record<string, unknown>,
         enabled: opts.enabled ?? true,
-        ...(opts.transactionId ? { lastOperationId: opts.transactionId } : {}),
+        lastOperationId: opts.transactionId,
         approvedGrants: approved,
         updatedAt: now,
       },

@@ -74,7 +74,7 @@ ${id}
 \\.
 WITH disabled AS (
   UPDATE installed_extension e SET enabled = false, updated_at = now()
-  FROM _openmapx_target t WHERE e.id = t.id AND e.installation_kind = 'catalog' RETURNING e.id
+  FROM _openmapx_target t WHERE e.id = t.id RETURNING e.id
 ), logged AS (
   INSERT INTO admin_audit_log (action, target_type, target_id, details)
   SELECT 'extension.disable', 'extension', id, jsonb_build_object('origin','host','offline',true,'operationId','${transactionId}') FROM disabled

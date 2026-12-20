@@ -18,8 +18,6 @@ import {
   extensionSetting,
   integrationConfig,
   integrationSecret,
-  serviceConfig,
-  serviceSecret,
 } from "../db/schema";
 import { ExtensionPreflightError } from "./extension-errors";
 
@@ -265,39 +263,10 @@ export async function claimedExtensionIds(): Promise<string[]> {
   return [...new Set([...claimed, ...configured].map((row) => row.id))].sort();
 }
 
-/** The five configuration tables, each with the column naming its component. */
-function configurationTables() {
-  return [
-    { kind: "service" as const, table: serviceConfig, component: serviceConfig.serviceId },
-    { kind: "service" as const, table: serviceSecret, component: serviceSecret.serviceId },
-    {
-      kind: "integration" as const,
-      table: integrationConfig,
-      component: integrationConfig.integrationId,
-    },
-    {
-      kind: "integration" as const,
-      table: integrationSecret,
-      component: integrationSecret.integrationId,
-    },
-    {
-      kind: "integration" as const,
-      table: capabilityBinding,
-      component: capabilityBinding.integrationId,
-    },
-  ];
-}
-
-function componentIds(
-  components: readonly ExtensionComponentRef[],
-  kind: "service" | "integration",
-) {
-  return [...new Set(components.filter((c) => c.kind === kind).map((c) => c.id))];
-}
+const configurationTables = [integrationConfig, integrationSecret, capabilityBinding];
 
 /**
- * Sets owner_extension_id on the rows of the five tables that belong to these
- * components. A row another extension owns keeps its owner;
+ * Sets owner_extension_id on stored integration settings and bindings. A row another extension owns keeps its owner;
  * `assertNoForeignConfigurationRows` refuses such a component first.
  */
 export async function tagOwnedConfigurationRows(
@@ -305,35 +274,35 @@ export async function tagOwnedConfigurationRows(
   extensionId: string,
   components: readonly ExtensionComponentRef[],
 ): Promise<void> {
-  for (const { kind, table, component } of configurationTables()) {
-    const ids = componentIds(components, kind);
-    if (ids.length === 0) continue;
+  const ids = components.filter((c) => c.kind === "integration").map((c) => c.id);
+  if (!ids.length) return;
+  for (const table of configurationTables) {
     await tx
       .update(table)
       .set({ ownerExtensionId: extensionId })
       .where(
         and(
-          inArray(component, ids),
+          inArray(table.integrationId, ids),
           or(isNull(table.ownerExtensionId), eq(table.ownerExtensionId, extensionId)),
         ),
       );
   }
 }
 
-/** Refuses when rows of the five configuration tables for these components carry another owner. */
+/** Refuses when stored integration settings or bindings carry another owner. */
 export async function assertNoForeignConfigurationRows(
   extensionId: string,
   components: readonly ExtensionComponentRef[],
 ): Promise<void> {
-  for (const { kind, table, component } of configurationTables()) {
-    const ids = componentIds(components, kind);
-    if (ids.length === 0) continue;
+  const ids = components.filter((c) => c.kind === "integration").map((c) => c.id);
+  if (!ids.length) return;
+  for (const table of configurationTables) {
     const [foreign] = await db
-      .select({ id: component, owner: table.ownerExtensionId })
+      .select({ id: table.integrationId, owner: table.ownerExtensionId })
       .from(table)
       .where(
         and(
-          inArray(component, ids),
+          inArray(table.integrationId, ids),
           isNotNull(table.ownerExtensionId),
           ne(table.ownerExtensionId, extensionId),
         ),
@@ -341,7 +310,7 @@ export async function assertNoForeignConfigurationRows(
       .limit(1);
     if (foreign)
       throw new ExtensionPreflightError(
-        `Stored settings of ${kind} "${foreign.id}" belong to extension "${foreign.owner}"`,
+        `Stored settings of integration "${foreign.id}" belong to extension "${foreign.owner}"`,
         "EXTENSION_NAME_OWNED",
       );
   }

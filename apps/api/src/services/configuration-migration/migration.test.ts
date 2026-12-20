@@ -20,7 +20,6 @@ const state = vi.hoisted(() => ({
         },
       },
     ],
-    serviceRows: [],
     env: {},
   },
 }));

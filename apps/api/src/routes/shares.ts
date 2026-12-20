@@ -1,4 +1,4 @@
-import { sharingPublicSchema } from "@openmapx/core/api-contracts";
+import { sharingOwnerSchema, sharingPublicSchema } from "@openmapx/core/api-contracts";
 import { itemAt } from "@openmapx/core/item-at";
 import { httpError } from "@openmapx/integration-framework";
 import { and, desc, eq, sql } from "drizzle-orm";
@@ -70,7 +70,8 @@ export const sharesRoute: FastifyPluginAsync = async (fastify) => {
         );
       }
 
-      if (share.targetId === null) throw gone();
+      if (!share.targetId || !sharingOwnerSchema.shape.targetId.safeParse(share.targetId).success)
+        throw gone();
       const lists = await db
         .select()
         .from(savedList)

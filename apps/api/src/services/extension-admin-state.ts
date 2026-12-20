@@ -96,7 +96,7 @@ export async function admitEnable(
   id: string,
 ): Promise<{ refusal: ExtensionAdminRefusal } | Record<string, never>> {
   const extension = await installedExtensionRecord(id);
-  if (extension?.installationKind !== "catalog")
+  if (!extension)
     return { refusal: refusal(404, "EXTENSION_NOT_INSTALLED", "Extension is not installed") };
   if (extension.enabled)
     return { refusal: refusal(409, "EXTENSION_ALREADY_ENABLED", "Extension is already enabled") };
@@ -145,8 +145,7 @@ export async function admitEnable(
  */
 export async function admitDisable(id: string): Promise<ExtensionAdminRefusal | null> {
   const extension = await installedExtensionRecord(id);
-  if (extension?.installationKind !== "catalog")
-    return refusal(404, "EXTENSION_NOT_INSTALLED", "Extension is not installed");
+  if (!extension) return refusal(404, "EXTENSION_NOT_INSTALLED", "Extension is not installed");
   return null;
 }
 

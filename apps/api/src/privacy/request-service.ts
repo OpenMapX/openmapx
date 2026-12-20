@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { uuidv7 } from "@openmapx/core/ids/uuidv7";
 import {
   ACTIVE_REQUEST_STATUSES,
@@ -171,19 +170,11 @@ export class PrivacyRequestService {
 
   /** The exact account whose data an export contains, or null when an
    * assisted case names someone only by email or another reference. */
-  subjectUserId(
-    request: Pick<RequestRow, "id" | "userId" | "locatorType" | "legacyLinkDigest"> & StoredLocator,
-  ) {
+  subjectUserId(request: Pick<RequestRow, "id" | "userId" | "locatorType"> & StoredLocator) {
     if (request.locatorType !== "user_id" || request.locatorCiphertext === null)
       return request.userId;
     const locator = decodeLocator(request.id, request);
-    // Deletion clears the link. Older links may disagree with the sealed locator.
-    if (
-      (request.userId !== null && request.userId !== locator) ||
-      (request.legacyLinkDigest &&
-        request.legacyLinkDigest !==
-          createHash("sha256").update(`${request.id}:${locator}`).digest("hex"))
-    )
+    if (request.userId !== null && request.userId !== locator)
       throw new PrivacyRequestError("SUBJECT_LOCATOR_CONFLICT", 409);
     return locator;
   }

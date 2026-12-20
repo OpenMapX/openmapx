@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { AUDIT_ACTION_NAMES, AUDIT_ACTIONS, HISTORICAL_AUDIT_ACTIONS } from "./audit-actions";
+import { AUDIT_ACTION_NAMES, AUDIT_ACTIONS } from "./audit-actions";
 
 describe("audit actions", () => {
-  it("keeps historical release-pin rows readable without permitting new entries", () => {
-    expect(HISTORICAL_AUDIT_ACTIONS).toContain("release.clear");
-    expect(AUDIT_ACTION_NAMES).toContain("release.clear");
-    expect(AUDIT_ACTIONS["release.clear"]).toEqual({ targetType: "release" });
+  it("omits release pin clearing", () => {
+    expect(AUDIT_ACTION_NAMES).not.toContain("release.clear");
   });
 
   it("omits the retired request to restore a live backup in Admin", () => {

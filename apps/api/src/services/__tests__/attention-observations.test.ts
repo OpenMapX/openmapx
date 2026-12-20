@@ -68,14 +68,14 @@ describe("stepObservation", () => {
   });
 
   it("escalates from the configured reading", () => {
-    const agent = {
-      key: "ops-agent-unreachable",
+    const hostStatus = {
+      key: "host-status-stale",
       kind: "bad",
       rule: { raiseAfter: 2, clearAfter: 2, escalate: { afterBad: 5, severity: "critical" } },
       item: {
         ...item,
-        key: "ops-agent-unreachable",
-        title: "The operations agent does not answer",
+        key: "host-status-stale",
+        title: "Host service status is unavailable",
       },
     } as const;
     const steps: ObservationStep[] = [];
@@ -83,7 +83,7 @@ describe("stepObservation", () => {
       steps.push(
         stepObservation(
           (steps.at(-1)?.write ?? null) as StoredObservation | null,
-          agent,
+          hostStatus,
           i > 2,
           at(i),
         ),

@@ -116,18 +116,12 @@ async function capture(
       ),
     );
     // Sequential reads belong to this transaction, including disabled and orphan rows.
-    const serviceRows = await tx
-      .select({ ...getTableColumns(schema.serviceConfig), _rowVersion: query<string>`xmin::text` })
-      .from(schema.serviceConfig);
     const integrationRows = await tx
       .select({
         ...getTableColumns(schema.integrationConfig),
         _rowVersion: query<string>`xmin::text`,
       })
       .from(schema.integrationConfig);
-    const serviceSecretRows = await tx
-      .select({ ...getTableColumns(schema.serviceSecret), _rowVersion: query<string>`xmin::text` })
-      .from(schema.serviceSecret);
     const integrationSecretRows = await tx
       .select({
         ...getTableColumns(schema.integrationSecret),
@@ -170,9 +164,7 @@ async function capture(
       services,
       integrations,
       env: Object.freeze({ ...process.env }),
-      serviceRows,
       integrationRows,
-      serviceSecretRows,
       integrationSecretRows,
       extensionSettingRows,
     });

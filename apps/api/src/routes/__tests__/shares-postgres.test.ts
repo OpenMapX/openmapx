@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { shareLink, user } from "../../db/schema";
+import { savedList, shareLink, user } from "../../db/schema";
 import { buildTestApp } from "../../test/app";
 import { createMigratedPostgresFixture } from "../../test/postgres-fixture";
 
@@ -145,6 +145,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       expect(edits.map((response) => response.statusCode)).toEqual([200, 200]);
       const edited = { ...fieldContributors, name: [], lat: [] };
       expect((await read()).fieldContributors).toEqual(edited);
+      const links = new Map<string, string>();
       for (const mode of ["snapshot", "live"]) {
         const shared = await app.inject({
           method: "POST",
@@ -152,6 +153,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           payload: { targetType: "list", targetId: listId, mode },
         });
         expect(shared.statusCode).toBe(201);
+        links.set(mode, shared.json().token);
         const publicView = await app.inject({
           method: "GET",
           url: `/api/shares/resolve/${shared.json().token}`,
@@ -168,6 +170,13 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       expect(JSON.stringify(exported.json().features[0].properties.attribution)).toContain(
         "Distinct coordinate terms",
       );
+      await fixture.db.delete(savedList).where(eq(savedList.id, listId));
+      for (const [mode, token] of links) {
+        const response = await app.inject({ method: "GET", url: `/api/shares/resolve/${token}` });
+        expect(response.statusCode).toBe(mode === "snapshot" ? 200 : 404);
+        if (mode === "snapshot")
+          expect(response.json().places[0].fieldContributors).toEqual(edited);
+      }
       const labeled = await app.inject({
         method: "PUT",
         url: "/api/saved/labels/home",

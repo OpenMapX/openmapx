@@ -103,8 +103,6 @@ export function dataManagerActor(
       return triggeredByUserId
         ? { userId: triggeredByUserId, label: "Administrator" }
         : { userId: null, label: "API" };
-    case "agent":
-      return { userId: null, label: "Operations agent" };
     case "cli":
       return { userId: null, label: "Host CLI" };
     case "cron":

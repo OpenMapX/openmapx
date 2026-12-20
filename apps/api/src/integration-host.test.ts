@@ -1402,14 +1402,12 @@ describe("initIntegrations — loader", () => {
         services: [],
         integrations: getAllIntegrations(),
         env: {},
-        serviceRows: [],
         integrationRows: [
           {
             integrationId: "dormant",
             config: { bucket: "backups" },
           } as unknown as AdministrativeRead["integrationRows"][number],
         ],
-        serviceSecretRows: [],
         integrationSecretRows: [],
         extensionSettingRows: [],
         bindingRows: [],

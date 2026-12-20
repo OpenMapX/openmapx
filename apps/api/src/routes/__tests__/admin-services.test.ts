@@ -176,9 +176,6 @@ vi.mock("../../db/index.js", () => ({
     insert: (...args: unknown[]) => mockDbInsert(...args),
   },
 }));
-vi.mock("../../db/schema.js", () => ({
-  serviceConfig: { serviceId: "serviceId", config: "config" },
-}));
 
 // admin-cli helpers
 const mockGetServiceSelectionSummary = vi.fn().mockReturnValue({
@@ -220,11 +217,6 @@ vi.mock("../../services/configuration-ownership-view.js", async (importActual) =
   }),
 }));
 
-const mockMergeServiceConfig = vi.fn().mockResolvedValue(undefined);
-vi.mock("../../services/service-config-writer.js", () => ({
-  mergeServiceConfig: (...args: unknown[]) => mockMergeServiceConfig(...args),
-}));
-
 // @openmapx/core/server — getProvidedCapabilityNames + serviceConfigEnvPrefix
 vi.mock("@openmapx/core/server", async (original) => ({
   ...(await original<typeof import("@openmapx/core/server")>()),
@@ -254,15 +246,6 @@ const mockIsDockerAvailable = vi.fn().mockResolvedValue(true);
 vi.mock("../../services/admin-ops.js", () => ({
   hostStatus: () => null,
   isDockerAvailable: (...args: unknown[]) => mockIsDockerAvailable(...args),
-}));
-
-const mockSetServiceSecret = vi.fn().mockResolvedValue(undefined);
-const mockDeleteServiceSecret = vi.fn().mockResolvedValue(undefined);
-const mockListServiceSecrets = vi.fn().mockResolvedValue([]);
-vi.mock("../../services/service-secrets.js", () => ({
-  setServiceSecret: (...args: unknown[]) => mockSetServiceSecret(...args),
-  deleteServiceSecret: (...args: unknown[]) => mockDeleteServiceSecret(...args),
-  listServiceSecrets: (...args: unknown[]) => mockListServiceSecrets(...args),
 }));
 
 // Fixtures
@@ -1314,15 +1297,11 @@ describe("service credentials", () => {
 
   beforeEach(() => {
     mockRegistryGet.mockReset().mockReturnValue(SECRET_SERVICE);
-    mockListServiceSecrets.mockReset().mockResolvedValue([]);
     mockIsSecretsConfigured.mockReset().mockReturnValue(true);
     mockIsDockerAvailable.mockReset().mockResolvedValue(true);
-    mockSetServiceSecret.mockReset().mockResolvedValue(undefined);
-    mockDeleteServiceSecret.mockReset().mockResolvedValue(undefined);
     mockJobRunnerEnqueue.mockReset().mockResolvedValue("job-123");
     mockResolveServiceConfigWithSources.mockReset().mockResolvedValue({});
     mockValidateConfigBody.mockReset().mockReturnValue({ updates: {}, errors: [] });
-    mockMergeServiceConfig.mockReset().mockResolvedValue(undefined);
   });
 
   describe("GET /admin/services/:id/config", () => {

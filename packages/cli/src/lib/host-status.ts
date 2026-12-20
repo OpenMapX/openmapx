@@ -241,9 +241,9 @@ export async function checkForUpdates(rootDir: string) {
       : "COALESCE((SELECT value='true'::jsonb FROM public.system_setting WHERE key='updates.automaticCheck'),true)";
     const claimed = await apiDatabaseQuery(
       ctx,
-      `INSERT INTO public.platform_update_check AS checks (id,last_attempt_at,last_error,resolve_operation_key)
-   SELECT 1,now(),NULL,NULL WHERE ${enabled}
-   ON CONFLICT(id) DO UPDATE SET last_attempt_at=now(),last_error=excluded.last_error,resolve_operation_key=NULL
+      `INSERT INTO public.platform_update_check AS checks (id,last_attempt_at,last_error)
+   SELECT 1,now(),NULL WHERE ${enabled}
+   ON CONFLICT(id) DO UPDATE SET last_attempt_at=now(),last_error=excluded.last_error
    WHERE checks.last_attempt_at IS NULL OR checks.last_attempt_at<=now()-interval '24 hours' OR checks.last_attempt_at>clock_timestamp() RETURNING id`,
     );
     if (claimed !== "1") return;

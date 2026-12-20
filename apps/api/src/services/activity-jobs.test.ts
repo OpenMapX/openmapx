@@ -17,7 +17,6 @@ describe("data-manager job actor", () => {
   it.each([
     ["api", "user-1", "user-1", "Administrator"],
     ["api", null, null, "API"],
-    ["agent", null, null, "Operations agent"],
     ["cli", null, null, "Host CLI"],
     ["cron", null, null, "Scheduled"],
     ["bootstrap", null, null, "Bootstrap"],

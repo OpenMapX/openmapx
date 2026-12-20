@@ -158,8 +158,6 @@ integration("database roles", () => {
       "user",
       "session",
       "admin_job",
-      "service_config",
-      "service_secret",
       "integration_config",
       "integration_secret",
       "system_setting",

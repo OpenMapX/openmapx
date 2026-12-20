@@ -271,7 +271,6 @@ describe("host-controlled release actions", () => {
         lastSuccessAt: new Date("2026-12-07T05:00:00.000Z"),
         lastError: "The registry did not answer",
         lastReportedUpdateId: null,
-        resolveOperationKey: null,
       });
       const body = (await app.inject({ method: "GET", url: "/admin/system" })).json();
       expect(body).toMatchObject({
@@ -300,13 +299,12 @@ describe("host-controlled release actions", () => {
       expect(body.nextCheckAt).toBeNull();
     });
 
-    it("does not report a retained agent key as a running check", async () => {
+    it("reports a failed check before the first success", async () => {
       checkRow.mockResolvedValueOnce({
         lastAttemptAt: new Date("2026-12-08T05:00:00.000Z"),
         lastSuccessAt: null,
         lastError: "The registry did not answer",
         lastReportedUpdateId: null,
-        resolveOperationKey: "legacy",
       });
       const body = (await app.inject({ method: "GET", url: "/admin/system" })).json();
       expect(body.lastCheck).toMatchObject({
@@ -770,17 +768,6 @@ describe("host-controlled release actions", () => {
       expect(response.statusCode).toBe(200);
       expect(enqueue).toHaveBeenCalledTimes(1);
       expect(findActive).not.toHaveBeenCalledWith(activeType);
-    });
-
-    it("admits diagnostics beside an update", async () => {
-      activeJob("system.update");
-      const response = await app.inject({
-        method: "POST",
-        url: "/admin/system/diagnostics",
-        payload: { report: true },
-      });
-      expect(response.statusCode).toBe(200);
-      expect(findActive).toHaveBeenCalledExactlyOnceWith("system.diagnostics.collect");
     });
   });
 

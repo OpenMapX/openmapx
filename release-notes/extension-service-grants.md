@@ -174,8 +174,7 @@ Follow the [OpenConditions installation instructions](../docs/docs/administratio
 - The `postgis` service mounts a new script, the extension role helper, and is
   recreated once at the update.
 - A service may now have 512 configuration fields instead of 128.
-- The audit log has the actions `extension.settings.update` and
-  `job.recovery.retry`.
+- The audit log has the action `extension.settings.update`.
 - Pass secrets using `--set-file` or standard input on the host.
 
 ### API changes
@@ -202,7 +201,7 @@ Follow the [OpenConditions installation instructions](../docs/docs/administratio
 ### Database
 
 The API's database baseline is regenerated: its audit-action check gains
-`extension.settings.update` and `job.recovery.retry`. No released version of
+`extension.settings.update`. No released version of
 OpenMapX precedes this baseline.
 
 ## Who is affected

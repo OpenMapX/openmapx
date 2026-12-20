@@ -34,7 +34,7 @@ export const shareLink = pgTable(
      * FK: a deleted list makes a live share resolve 404 while a snapshot
      * share keeps serving its frozen payload.
      */
-    targetId: text("target_id"),
+    targetId: uuid("target_id"),
     mode: text("mode").notNull(), // "live" | "snapshot"
     /** Owner-facing label captured at mint (list name / "A → B"). */
     label: text("label").notNull(),

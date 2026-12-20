@@ -63,8 +63,8 @@ function AttentionRow({
   const detail =
     item.code === "job-recovery-required"
       ? t("recoveryDetail")
-      : item.code === "ops-agent-unreachable" && item.params?.errorClass
-        ? t("lastAgentError", { errorClass: item.params.errorClass })
+      : item.code === "host-status-stale" && item.params?.errorClass
+        ? t("lastHostStatusError", { errorClass: item.params.errorClass })
         : item.detail;
   const format = useAdminFormat();
   const [expanded, setExpanded] = useState(false);

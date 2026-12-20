@@ -111,7 +111,6 @@ export const secretAad = {
   systemSecret: (key: string) => `system_secret:${key}`,
   integrationSecret: (integrationId: string, key: string) =>
     `integration_secret:${integrationId}:${key}`,
-  serviceSecret: (serviceId: string, key: string) => `service_secret:${serviceId}:${key}`,
   extensionSetting: shared.extensionSettingAad,
   personalTimelineConnection: (userId: string) => `personal_timeline_connection:${userId}`,
   configurationMigrationPreview: (id: string) => `configuration_migration_preview:${id}`,

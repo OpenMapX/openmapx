@@ -21,8 +21,21 @@ dbDescribe("the disabled extension gate", () => {
     expect(await disabledExtensionIntegrationIds(database)).toEqual(new Set());
 
     await fixture.db.insert(installedExtension).values([
-      { id: "acme", name: "Acme", installedVersion: "1.0.0", enabled: false },
-      { id: "other", name: "Other", installedVersion: "1.0.0" },
+      {
+        id: "acme",
+        name: "Acme",
+        installedVersion: "1.0.0",
+        lastOperationId: "tx",
+        manifest: { id: "acme", platform: PLATFORM_VERSION },
+        enabled: false,
+      },
+      {
+        id: "other",
+        name: "Other",
+        installedVersion: "1.0.0",
+        lastOperationId: "tx",
+        manifest: { id: "other", platform: PLATFORM_VERSION },
+      },
     ]);
     await fixture.db.insert(installedExtensionComponent).values([
       { extensionId: "acme", kind: "integration", componentId: "acme-places" },
@@ -43,14 +56,14 @@ dbDescribe("the disabled extension gate", () => {
         id: "future",
         name: "Future",
         installedVersion: "1.0.0",
-        installationKind: "catalog",
+        lastOperationId: "tx",
         manifest: { id: "future", platform: "99.0" },
       },
       {
         id: "current",
         name: "Current",
         installedVersion: "1.0.0",
-        installationKind: "catalog",
+        lastOperationId: "tx",
         manifest: { id: "current", platform: PLATFORM_VERSION },
       },
     ]);

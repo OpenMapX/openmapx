@@ -27,7 +27,7 @@ const ports = vi.hoisted(() => ({
   order: [] as string[],
   tx: {
     jobs: [] as { type: string; payload: unknown }[],
-    installed: [] as { installationKind: string }[],
+    installed: [] as { id: string }[],
   },
 }));
 
