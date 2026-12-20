@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { validateRouteShare } from "./share-links";
 
 const base = {
+  version: 2,
   mode: "cycling",
   waypoints: [
     { lat: 50, lng: 6 },
@@ -35,5 +36,7 @@ describe("cycling share snapshots", () => {
   ])("rejects malformed fields %j", (fields) =>
     expect(validateRouteShare({ ...base, ...fields })).toBeNull(),
   );
-  it("keeps legacy snapshots readable", () => expect(validateRouteShare(base)).toEqual(base));
+  it("accepts the plain versioned route", () => expect(validateRouteShare(base)).toEqual(base));
+  it("refuses a route without a version", () =>
+    expect(validateRouteShare({ ...base, version: undefined })).toBeNull());
 });
