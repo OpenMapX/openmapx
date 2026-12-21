@@ -1,16 +1,24 @@
-import { isGooglePhotosImageUrl, resolveGooglePhotosLink } from "@integrations/photos/orchestrator";
 import { fetchWithRedirects, USER_AGENT } from "@openmapx/core";
 import {
   createPinnedFetchTransport,
   resolvePublicConnectionAddresses,
 } from "@openmapx/core/http/safe-download";
 import type { FastifyPluginAsync, FastifyReply } from "fastify";
-import { policyChanged, providerPolicyInstalled } from "../services/provider-access";
+import {
+  policyChanged,
+  providerPolicyInstalled,
+  revalidateProviderAccess,
+} from "../services/provider-access";
 import { configuredTrustedWebOrigins } from "../utils/csrf.js";
 import { requestNetworkKey } from "../utils/rate-limit.js";
 import { declareRouteAuth } from "../utils/route-auth.js";
 import { safeErrorClass, summarizeExternalUrl } from "../utils/safe-log-fields.js";
-import { isAllowedHost, isCameraHost, panoramaxRedirectPolicy } from "./image-hosts.js";
+import {
+  cameraRedirectAllowed,
+  isAllowedHost,
+  isCameraHost,
+  panoramaxRedirectPolicy,
+} from "./image-hosts.js";
 import { createImageProxyBudgetFromEnv } from "./image-proxy-budget.js";
 
 /**
@@ -180,26 +188,10 @@ export const imageProxyRoute: FastifyPluginAsync = async (fastify) => {
       const transport = createPinnedFetchTransport();
 
       try {
-        // Google Photos share links are not direct images — resolve to actual image URL
-        let imageUrl = url;
-        let resolvedGooglePhotos = false;
-        // A Panoramax catalogue's picture endpoint redirects to the federated
-        // instance or bucket that holds the file, which no allowlist can know.
+        const imageUrl = providerPolicyInstalled()
+          ? (parsed.href.split("#")[0] ?? parsed.href)
+          : url;
         const panoramaxRedirect = panoramaxRedirectPolicy(parsed);
-        if (parsed.hostname === "photos.app.goo.gl" || parsed.hostname === "photos.google.com") {
-          const [resolvedUrl] = await resolveGooglePhotosLink(url);
-          if (resolvedUrl === undefined) {
-            return reply.status(404).send({ error: "Could not resolve Google Photos link" });
-          }
-          imageUrl = resolvedUrl;
-          resolvedGooglePhotos = true;
-          // The resolver is a dependency, not an allowlist bypass. Validate its
-          // initial output independently before the first socket is opened.
-          if (!isGooglePhotosImageUrl(imageUrl)) {
-            return reply.status(403).send({ error: "Domain not allowed" });
-          }
-        }
-
         try {
           // Manual redirect handling — each Location target is re-checked against
           // the allowlist, so an allowed host cannot redirect out to an arbitrary
@@ -213,7 +205,9 @@ export const imageProxyRoute: FastifyPluginAsync = async (fastify) => {
             maxRedirects: 5,
             validateRedirectUrl: (next, previous) => {
               if (policyChanged()) return false;
-              if (resolvedGooglePhotos) return isGooglePhotosImageUrl(next);
+              // A reference authorizes only this exact photo, never a new
+              // target chosen by the publisher.
+              if (providerPolicyInstalled()) return cameraRedirectAllowed(parsed, next);
               // Asked on every redirect, so it counts the whole chain.
               const federated = panoramaxRedirect?.(next, previous) ?? false;
               return (
@@ -223,7 +217,18 @@ export const imageProxyRoute: FastifyPluginAsync = async (fastify) => {
               );
             },
             resolveConnectionAddresses: resolvePublicConnectionAddresses,
-            pinnedFetchImplementation: withPublisherHeaders(transport.fetch),
+            pinnedFetchImplementation: withPublisherHeaders(async (input, addresses, init) => {
+              await revalidateProviderAccess();
+              if (
+                providerPolicyInstalled() &&
+                (!isAllowedHost(parsed) ||
+                  (new URL(input).href !== imageUrl &&
+                    !cameraRedirectAllowed(parsed, new URL(input))))
+              ) {
+                throw new Error("Media policy changed");
+              }
+              return transport.fetch(input, addresses, init);
+            }),
             releaseResponse: transport.releaseResponse,
           });
 
@@ -312,6 +317,11 @@ export const imageProxyRoute: FastifyPluginAsync = async (fastify) => {
             for (;;) {
               const { done, value } = await reader.read();
               if (done) break;
+              if (providerPolicyInstalled() && !isAllowedHost(parsed)) {
+                await reader.cancel().catch(() => {});
+                reply.raw.destroy(new Error("Media policy changed"));
+                return reply;
+              }
               total += value.byteLength;
               if (total > MAX_SIZE) {
                 await reader.cancel().catch(() => {});

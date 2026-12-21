@@ -3,6 +3,11 @@ import { licensingFromDeclaration } from "@openmapx/mobility-core/licensing";
 import * as placeIds from "@openmapx/place-ids";
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterAll, afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  enterProviderRequest,
+  installProviderAccess,
+  providerNamespace,
+} from "../../services/provider-access";
 
 /** Complete controlled Commons fixture; licensing tests elsewhere keep unknown files unknown. */
 function licensedPhoto<
@@ -179,6 +184,7 @@ async function withPhotoIntegrations(run: () => Promise<void>) {
     manifest: { id, domains: ["photos"] },
     providers: new Map([["photos", [{ id: providerId, name: providerId, search: vi.fn() }]]]),
   });
+  vi.mocked(host.getProviderOrder).mockReturnValue(["photos-acme", "photos-other"]);
   vi.mocked(host.getIntegrationsByDomain).mockImplementation(((domain: string) =>
     domain === "photos"
       ? [photoIntegration("photos-acme", "acme"), photoIntegration("photos-other", "other")]
@@ -186,6 +192,7 @@ async function withPhotoIntegrations(run: () => Promise<void>) {
   try {
     await run();
   } finally {
+    vi.mocked(host.getProviderOrder).mockReturnValue([]);
     vi.mocked(host.getIntegrationsByDomain).mockReturnValue([]);
   }
 }
@@ -243,6 +250,109 @@ describe("POST /places/card-enrichment", () => {
     coordinates: [6.0839593, 50.7747522],
     photoTags: { wikimedia_commons: "File:Around_Aachener_Dom.JPG" },
   };
+
+  it("starts queued card jobs in their original policy scope", async () => {
+    const { enrichCard } = await import("../../services/place-details/card-cache.js");
+    const snapshot = {
+      revision: ":first",
+      ready: true,
+      localOnly: false,
+      approved: new Set<string>(),
+      enabled: new Set<string>(),
+      denied: new Set<string>(),
+      blocked: new Set<string>(),
+    };
+    const dispose = installProviderAccess(() => snapshot);
+    const pending = Promise.withResolvers<void>();
+    const revisions: string[] = [];
+    mockFetchAggregate.mockImplementation(async () => {
+      revisions.push(providerNamespace());
+      await pending.promise;
+      return null;
+    });
+    const results: Promise<unknown>[] = [];
+    function start(id: string) {
+      enterProviderRequest(() => {
+        results.push(
+          enrichCard({ ...place, name: id, coordinates: [6, 50], fields: ["rating"] }, undefined, {
+            client: "scope-test",
+            deadlineAt: Date.now() + 5000,
+            signal: new AbortController().signal,
+          }),
+        );
+      });
+    }
+    try {
+      for (let i = 0; i < 4; i++) start(`initial-${i}`);
+      await vi.waitFor(() => expect(revisions).toHaveLength(4));
+      snapshot.revision = ":second";
+      start("queued");
+      await vi.waitFor(() => expect(mockCacheGet).toHaveBeenCalledTimes(5));
+      pending.resolve();
+      await Promise.all(results);
+      expect(revisions.at(4)).toBe(":second");
+    } finally {
+      pending.resolve();
+      await Promise.all(results);
+      dispose();
+    }
+  });
+
+  it("isolates pending cards and place details and reads only current cache entries", async () => {
+    const snapshot = {
+      revision: ":first",
+      ready: true,
+      localOnly: false,
+      approved: new Set<string>(),
+      enabled: new Set<string>(),
+      denied: new Set<string>(),
+      blocked: new Set<string>(),
+    };
+    const dispose = installProviderAccess(() => snapshot);
+    const pending = Promise.withResolvers<void>();
+    const card = () =>
+      app
+        .inject({ method: "POST", url: "/places/card-enrichment", payload: { places: [place] } })
+        .then((r) => r.statusCode);
+    const detail = () =>
+      app.inject({ method: "GET", url: "/places/osm%3Anode%2F12345" }).then((r) => r.statusCode);
+    mockFetchAggregate.mockImplementationOnce(async () => {
+      await pending.promise;
+      return null;
+    });
+    mockSearchHeroPhotos.mockImplementationOnce(async () => {
+      await pending.promise;
+      return [];
+    });
+    mockLookupByOsmRef
+      .mockImplementationOnce(async () => {
+        await pending.promise;
+        return MOCK_PLACE;
+      })
+      .mockResolvedValue(MOCK_PLACE);
+    mockGetPlaceKnowledge.mockResolvedValue(MOCK_ENRICHMENT);
+    const first = Promise.all([card(), detail()]);
+    try {
+      await vi.waitFor(() => {
+        expect(mockFetchAggregate).toHaveBeenCalled();
+        expect(mockSearchHeroPhotos).toHaveBeenCalled();
+        expect(mockLookupByOsmRef).toHaveBeenCalled();
+      });
+      expect(mockCacheGet.mock.calls.every(([key]) => key.endsWith(":first"))).toBe(true);
+      snapshot.revision = ":second";
+      const second = Promise.all([card(), detail()]);
+      await vi.waitFor(() => {
+        expect(mockLookupByOsmRef).toHaveBeenCalledTimes(2);
+        expect(mockFetchAggregate.mock.calls.length).toBeGreaterThanOrEqual(3);
+        expect(mockSearchHeroPhotos.mock.calls.length).toBeGreaterThanOrEqual(2);
+      });
+      expect(await second).toEqual([200, 200]);
+    } finally {
+      pending.resolve();
+      await first;
+      dispose();
+    }
+  });
 
   it("validates a nonempty unique field subset and only runs requested fields", async () => {
     for (const fields of [[], ["photo", "photo"], ["other"], "photo"]) {

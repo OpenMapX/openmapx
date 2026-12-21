@@ -1,16 +1,18 @@
 import { get } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Writable } from "node:stream";
+import { proxyImageUrl, withPhotoContributors } from "@openmapx/core";
+import { licensingFromDeclaration } from "@openmapx/mobility-core/licensing";
 import Fastify, { type FastifyInstance } from "fastify";
 import pino from "pino";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { installProviderAccess } from "../../services/provider-access";
 import { callArg } from "../../test/mock-calls";
 
-// Upstream fetch + Google Photos resolution are mocked so the proxy never hits
+// Upstream fetch is mocked so the proxy never hits
 // the network; the variables are `mock`-prefixed so Vitest's hoisting allows
 // them inside the (hoisted) vi.mock factories.
 const mockFetchWithRedirects = vi.fn();
-const mockResolveGooglePhotosLink = vi.fn();
 const mockLookup = vi.fn();
 
 // The proxy's private-address guard resolves each hop's host itself; stubbing
@@ -18,13 +20,10 @@ const mockLookup = vi.fn();
 vi.mock("node:dns/promises", () => ({
   lookup: (...args: unknown[]) => mockLookup(...args),
 }));
-vi.mock("@openmapx/core", () => ({
+vi.mock("@openmapx/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@openmapx/core")>()),
   fetchWithRedirects: (...args: unknown[]) => mockFetchWithRedirects(...args),
   USER_AGENT: "test-agent",
-}));
-vi.mock("@integrations/photos/orchestrator", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@integrations/photos/orchestrator")>()),
-  resolveGooglePhotosLink: (...args: unknown[]) => mockResolveGooglePhotosLink(...args),
 }));
 
 import {
@@ -39,6 +38,7 @@ import {
   isAllowedHost,
   isCameraHost,
   isStaticImageHost,
+  projectPhoto,
   setCameraMediaSources,
   setGatedImageSourceResolver,
 } from "../image-hosts.js";
@@ -248,7 +248,6 @@ describe("image-proxy route", () => {
   beforeEach(async () => {
     vi.stubEnv("CORS_ORIGIN", "http://localhost:3000");
     mockFetchWithRedirects.mockReset();
-    mockResolveGooglePhotosLink.mockReset();
     app = await buildTestApp(imageProxyRoute);
   });
   afterEach(async () => {
@@ -840,39 +839,134 @@ describe("image-proxy route", () => {
   });
 
   it.each([
-    "https://evil.attacker.com/stolen.png",
-    "http://lh3.googleusercontent.com/downgraded.png",
-    "https://photos.google.com/share/not-an-image",
-  ])("rejects an unsafe Google Photos resolution before fetching %s", async (resolved) => {
-    mockResolveGooglePhotosLink.mockResolvedValue([resolved]);
-
-    const res = await inject({
-      referer: ALLOWED_REFERER,
-      url: "https://photos.app.goo.gl/valid-share-id",
-    });
-
-    expect(res.statusCode).toBe(403);
-    expect(mockFetchWithRedirects).not.toHaveBeenCalled();
+    "https://photos.app.goo.gl/valid-share-id",
+    "https://photos.google.com/share/abc",
+    "https://lh3.googleusercontent.com/preview",
+    "https://live.staticflickr.com/image.jpg",
+    "https://upload.wikimedia.org/wikipedia/commons/a/ab/Test.jpg",
+    "https://scontent.xx.fbcdn.net/maps.jpg",
+    "https://files.mangrove.reviews/a.jpg",
+    "https://api.panoramax.xyz/api/pictures/00000000-0000-0000-0000-000000000001/sd.jpg",
+    "https://api.entur.io/mobility/assets/image.png",
+    "https://tile.openstreetmap.org/1/1/1.png",
+    "https://www.gravatar.com/avatar/id",
+  ])("rejects raw image targets before fetching %s even with source approval", async (url) => {
+    const dispose = installProviderAccess(() => ({
+      revision: "v1",
+      ready: true,
+      localOnly: false,
+      denied: new Set(),
+      blocked: new Set(),
+      approved: new Set([
+        "flickr",
+        "panoramax",
+        "mapillary",
+        "mangrove",
+        "wikimedia",
+        "entur-mobility",
+      ]),
+      enabled: new Set([
+        "photos-flickr",
+        "photos-panoramax",
+        "photos-mapillary",
+        "reviews-mangrove",
+        "photos-wikimedia",
+      ]),
+    }));
+    try {
+      const res = await inject({ referer: ALLOWED_REFERER, url });
+      expect(res.statusCode).toBe(403);
+      expect(mockFetchWithRedirects).not.toHaveBeenCalled();
+    } finally {
+      dispose();
+    }
   });
 
-  it("keeps every redirect from a resolved Google image on HTTPS Google image hosts", async () => {
-    mockResolveGooglePhotosLink.mockResolvedValue([
-      "https://lh3.googleusercontent.com/long-enough-image-id=w1200",
-    ]);
-    mockFetchWithRedirects.mockResolvedValue({ ok: false, status: 404, headers: new Headers() });
-
-    await inject({
-      referer: ALLOWED_REFERER,
-      url: "https://photos.app.goo.gl/valid-share-id",
-    });
-
-    const opts = callArg(mockFetchWithRedirects, 0, 1) as {
-      validateRedirectUrl: (url: URL) => boolean;
+  it("binds the proxy and its cache to the exact trusted provider result, expiry and policy", async () => {
+    const snapshot = {
+      revision: "v1",
+      ready: true,
+      localOnly: false,
+      denied: new Set<string>(),
+      blocked: new Set<string>(),
+      approved: new Set(["flickr", "panoramax"]),
+      enabled: new Set(["photos-flickr", "photos-panoramax", "photos"]),
     };
-    expect(opts.validateRedirectUrl(new URL("https://lh4.googleusercontent.com/next"))).toBe(true);
-    expect(opts.validateRedirectUrl(new URL("http://lh4.googleusercontent.com/next"))).toBe(false);
-    expect(opts.validateRedirectUrl(new URL("https://photos.google.com/share/next"))).toBe(false);
-    expect(opts.validateRedirectUrl(new URL("https://evil.attacker.com/next"))).toBe(false);
+    const dispose = installProviderAccess(() => snapshot);
+    const photo = withPhotoContributors(
+      {
+        url: "https://live.staticflickr.com/1/1_id.jpg",
+        thumbnailUrl: "https://live.staticflickr.com/1/1_small.jpg",
+        source: "flickr",
+        licensing: licensingFromDeclaration(
+          "CC BY 4.0",
+          "https://creativecommons.org/licenses/by/4.0/",
+        ),
+      },
+      "Flickr",
+    );
+    const request = (url: string) => inject({ referer: ALLOWED_REFERER, url });
+    try {
+      expect(projectPhoto(photo)).toBeNull();
+      expect(projectPhoto(photo, "photos")).toBeNull();
+      expect(projectPhoto(photo, "")).toBeNull();
+      expect(projectPhoto({ ...photo, contributors: [] }, "photos-flickr")).toBeNull();
+      const projected = projectPhoto(photo, "photos-flickr");
+      if (!projected?.thumbnailUrl) throw new Error("Missing signed photo");
+      const target = new URL(proxyImageUrl(projected.url), "https://localhost").searchParams.get(
+        "url",
+      );
+      expect(target).toBe(projected.url);
+      expect(isAllowedHost(new URL(projected.thumbnailUrl))).toBe(true);
+      expect((await request(projected.url.replace("1_id", "2_id"))).statusCode).toBe(403);
+      mockFetchWithRedirects.mockResolvedValueOnce(imageResponse(20));
+      const response = await request(projected.url);
+      expect(response.statusCode).toBe(200);
+      expect(response.headers["cache-control"]).toContain("no-store");
+      expect(callArg(mockFetchWithRedirects, 0, 0)).toBe(photo.url);
+      const opts = callArg(mockFetchWithRedirects, 0, 1) as {
+        validateRedirectUrl: (url: URL, from: URL) => boolean;
+      };
+      expect(opts.validateRedirectUrl(new URL(projected.thumbnailUrl), new URL(photo.url))).toBe(
+        false,
+      );
+      const panorama = projectPhoto(
+        withPhotoContributors(
+          {
+            url: "https://api.panoramax.xyz/api/pictures/00000000-0000-0000-0000-000000000001/sd.jpg",
+            licensing: photo.licensing,
+            source: "panoramax",
+          },
+          "Panoramax",
+        ),
+        "photos-panoramax",
+      );
+      if (!panorama) throw new Error("Missing Panoramax photo");
+      mockFetchWithRedirects.mockResolvedValueOnce(imageResponse(20));
+      await request(panorama.url);
+      const redirects = callArg(mockFetchWithRedirects, 1, 1) as typeof opts;
+      expect(
+        redirects.validateRedirectUrl(
+          new URL("https://unrelated.example/file.jpg"),
+          new URL(panorama.url),
+        ),
+      ).toBe(false);
+      snapshot.approved.delete("flickr");
+      expect(projectPhoto(projected)).toBeNull();
+      expect((await request(projected.url)).statusCode).toBe(403);
+      snapshot.approved.add("flickr");
+      snapshot.revision = "v2";
+      expect(projectPhoto(projected)).toBeNull();
+      expect((await request(projected.url)).statusCode).toBe(403);
+      snapshot.revision = "v1";
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.advanceTimersByTime(16 * 60_000);
+      expect((await request(projected.url)).statusCode).toBe(403);
+      expect(mockFetchWithRedirects).toHaveBeenCalledTimes(2);
+    } finally {
+      dispose();
+      vi.useRealTimers();
+    }
   });
 
   it("logs only a branded host/digest summary and safe error class for a failed source", async () => {

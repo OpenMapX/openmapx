@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { isDisplayablePhoto } from "@openmapx/core";
 import { type HostIntegrationContext, scalarQueries } from "@openmapx/integration-framework";
+import { projectPhotos } from "./media.js";
 import {
   createOsmImagePhotoProvider,
   disallowedPhotoIntegrationIds,
@@ -48,19 +49,20 @@ export function setup(ctx: HostIntegrationContext): void {
         .slice(0, 16);
       const cacheKey = `cache:photos:v3:${lat.toFixed(4)}:${lng.toFixed(4)}:${limit}${nameKey}${placeKey}:${policyKey}:${ctx.getProviderOrderFingerprint("photos")}`;
       const photos = await ctx.cache.withCache(cacheKey, 3600, async (signal) => {
+        const providers = await getPhotoProviders(source);
+        if (providers.length === 0) return [];
         // If placeId is provided, resolve OSM tags for tag-based photo lookups
         let osmTags: Record<string, string> | undefined;
         if (placeId) {
           osmTags = await resolveOsmTags(placeId, name, lat, lng);
         }
-        const providers = await getPhotoProviders(source);
         return searchPhotos({ lat, lng, name, limit, osmTags, signal }, providers);
       });
 
-      reply.header("Cache-Control", "public, max-age=3600");
+      reply.header("Cache-Control", "private, no-store");
       const disallowed = (await ctx.getDisallowedSourceIds?.()) ?? new Set<string>();
       reply.send({
-        photos: photos.filter(
+        photos: projectPhotos(photos).filter(
           (photo) =>
             isDisplayablePhoto(photo) &&
             !disallowed.has(photo.source) &&

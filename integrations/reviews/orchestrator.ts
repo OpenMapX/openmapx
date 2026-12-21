@@ -12,8 +12,7 @@ import type {
 } from "@openmapx/provider-kit/reviews";
 
 /**
- * Review providers in the operator's order (unlisted ones in registration
- * order), each wrapped to credit the sources its integration declares.
+ * Only the operator's selected review providers, each wrapped to credit the sources its integration declares.
  */
 export function getReviewProviders(
   source: Pick<HostIntegrationContext, "getProviderOrder" | "getIntegrationsByDomain">,
@@ -21,12 +20,12 @@ export function getReviewProviders(
   const integrations = new Map(
     source.getIntegrationsByDomain("reviews").map((integration) => [integration.id, integration]),
   );
-  return collectOrderedProviders<ReviewProvider>(source, "reviews").flatMap(
-    ({ integrationId, provider }) => {
-      const integration = integrations.get(integrationId);
-      return integration ? [captureReviewProviderContributors(integration, provider)] : [];
-    },
-  );
+  return collectOrderedProviders<ReviewProvider>(source, "reviews", {
+    unlisted: "exclude",
+  }).flatMap(({ integrationId, provider }) => {
+    const integration = integrations.get(integrationId);
+    return integration ? [captureReviewProviderContributors(integration, provider)] : [];
+  });
 }
 
 /**

@@ -67,6 +67,7 @@ describe("photo search route", () => {
     })) as unknown as LoadedIntegration[];
     const keys: string[] = [];
     const ctx = createMockIntegrationContext({ id: "photos" });
+    ctx.getProviderOrder = () => ["photos-acme", "photos-other"];
     ctx.getIntegrationsByDomain = (domain) => (domain === "photos" ? integrations : []);
     ctx.cache.withCache = async <T>(
       key: string,

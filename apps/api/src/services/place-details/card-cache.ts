@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { projectPhotos } from "@integrations/photos/media";
 import {
   deduplicatePhotos,
   disallowedPhotoIntegrationIds,
@@ -19,6 +21,7 @@ import { BoundedWorkQueue } from "../../utils/bounded-work-queue.js";
 import { cacheGet, hashKey, TTL, withCache } from "../../utils/cache.js";
 import { getPlaceKnowledge } from "../knowledge/index";
 import { recordCardEnrichment } from "../metrics/index";
+import { providerNamespace } from "../provider-access";
 import { photoProviderHost } from "./enrichment.js";
 
 /** Card photo budget measured from admission; queue time counts toward it. */
@@ -87,21 +90,26 @@ function throwIfCoolingDown(key: string): void {
  */
 async function admitCardWork<T>(
   queue: BoundedWorkQueue,
-  key: string,
+  cacheKey: string,
   ttlSeconds: number,
   request: CardRequest,
-  fetch: (signal: AbortSignal, deadlineAt: number) => Promise<T>,
+  fetch: (signal: AbortSignal, deadlineAt: number, key: string) => Promise<T>,
 ): Promise<T> {
+  const key = cacheKey + providerNamespace();
   throwIfCoolingDown(key);
   const cached = await cacheGet<T>(key);
   if (cached !== null) return cached;
   return queue.run(
     { key, client: request.client, deadlineAt: request.deadlineAt, signal: request.signal },
-    (signal, deadlineAt) => withCardCache(key, ttlSeconds, signal, () => fetch(signal, deadlineAt)),
+    // The queue may drain from a different caller’s policy scope.
+    AsyncLocalStorage.bind((signal: AbortSignal, deadlineAt: number) =>
+      withCardCache(cacheKey, key, ttlSeconds, signal, () => fetch(signal, deadlineAt, key)),
+    ),
   );
 }
 
 async function withCardCache<T>(
+  cacheKey: string,
   key: string,
   ttlSeconds: number,
   signal: AbortSignal,
@@ -109,7 +117,7 @@ async function withCardCache<T>(
 ): Promise<T> {
   throwIfCoolingDown(key);
   try {
-    return await withCache(key, ttlSeconds, fn);
+    return await withCache(cacheKey, ttlSeconds, fn);
   } catch (error) {
     // Work cancelled because every caller left says nothing about the provider.
     const delay =
@@ -298,7 +306,7 @@ async function cardPhoto(
     Object.entries(input.photoTags ?? {}).sort(([left], [right]) => left.localeCompare(right)),
   ) as Record<string, string>;
   if (Object.keys(tags).length === 0) return null;
-  const key = hashKey("cache:card-photo:v3", {
+  const cacheKey = hashKey("cache:card-photo:v3", {
     id: input.id,
     coordinates: input.coordinates,
     name: input.name,
@@ -309,10 +317,10 @@ async function cardPhoto(
   });
   const { photo } = await admitCardWork(
     cardPhotoQueue,
-    key,
+    cacheKey,
     TTL.photos,
     request,
-    async (abandoned, deadlineAt) => {
+    async (abandoned, deadlineAt, key) => {
       await awaitAbandonedWork(pendingCardPhoto, key, abandoned, deadlineAt);
       if (pendingCardPhoto.has(key)) throw new Error("Previous photo request is still settling");
       if (pendingCardPhoto.size >= 4) throw new Error("Photo providers are still settling");
@@ -410,7 +418,7 @@ async function cardPhoto(
       }
     },
   );
-  return photo;
+  return photo ? (projectPhotos([photo])[0] ?? null) : null;
 }
 
 async function cardRating(
@@ -425,13 +433,13 @@ async function cardRating(
     name: input.name,
     osmId: match ? `${match[1]}/${match[2]}` : undefined,
   };
-  const key = hashKey("cache:card-rating:v3-contributors", subject);
+  const cacheKey = hashKey("cache:card-rating:v3-contributors", subject);
   const { rating } = await admitCardWork(
     cardRatingQueue,
-    key,
+    cacheKey,
     600,
     request,
-    async (abandoned, deadlineAt) => {
+    async (abandoned, deadlineAt, key) => {
       await awaitAbandonedWork(pendingCardRating, key, abandoned, deadlineAt);
       if (pendingCardRating.has(key)) throw new Error("Previous rating request is still settling");
       if (pendingCardRating.size >= 4) throw new Error("Rating providers are still settling");

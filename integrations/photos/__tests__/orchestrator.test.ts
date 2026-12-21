@@ -48,7 +48,7 @@ function loadedIntegration(
 /** A host-like context over `integrations`, as the host's own accessors filter them. */
 function hostLike(
   integrations: LoadedIntegration[],
-  order: readonly string[] = [],
+  order: readonly string[] = integrations.map((entry) => entry.id),
   disallowed: ReadonlySet<string> = new Set(),
 ) {
   const ctx = createMockIntegrationContext({ id: "photos", providerOrder: { photos: order } });
@@ -76,7 +76,7 @@ describe("getPhotoProviders", () => {
     expect(providers.map((p) => p.id)).toEqual(["enabled-photo"]);
   });
 
-  it("sorts street-level imagery providers after editorial providers", async () => {
+  it("preserves registration order within explicitly chosen integrations", async () => {
     const mapillary = photoProvider("mapillary");
     const flickr = photoProvider("flickr");
     const panoramax = photoProvider("panoramax");
@@ -90,14 +90,14 @@ describe("getPhotoProviders", () => {
     );
 
     expect(providers.map((p) => p.id)).toEqual([
-      "flickr",
-      "wikimedia-commons",
       "mapillary",
+      "flickr",
       "panoramax",
+      "wikimedia-commons",
     ]);
   });
 
-  it("orders photo sources by the operator's list and keeps the deprioritised ones last", async () => {
+  it("serves only ordered providers and keeps unlisted providers available for selection", async () => {
     const integrations = [
       loadedIntegration("photos-mapillary", ["photos"], true, [photoProvider("mapillary")]),
       loadedIntegration("photos-flickr", ["photos"], true, [photoProvider("flickr")]),
@@ -108,14 +108,20 @@ describe("getPhotoProviders", () => {
     const order = ["photos-panoramax", "photos-acme", "ghost"];
     const ctx = hostLike(integrations, order);
     const served = (await getPhotoProviders(ctx)).map((p) => p.id);
-    expect(served).toEqual(["panoramax", "acme", "flickr", "wikimedia", "mapillary"]);
+    expect(served).toEqual(["panoramax", "acme"]);
     expect(
       effectiveProviderOrder(
         order,
         integrations.filter((entry) => entry.enabled),
         "photos",
       ).map((entry) => entry.integrationId),
-    ).toEqual(served.map((id) => `photos-${id}`));
+    ).toEqual([
+      "photos-panoramax",
+      "photos-acme",
+      "photos-flickr",
+      "photos-wikimedia",
+      "photos-mapillary",
+    ]);
     expect(ctx.getProviderOrderFingerprint("photos")).toBe(
       createHash("sha256")
         .update(JSON.stringify(served.map((id) => [`photos-${id}`, id])))
@@ -124,19 +130,14 @@ describe("getPhotoProviders", () => {
     );
   });
 
-  it("serves the built-in order with the default configuration", async () => {
+  it("sends no coordinates when the order is empty", async () => {
     const integrations = [
       loadedIntegration("photos-mapillary", ["photos"], true, [photoProvider("mapillary")]),
       loadedIntegration("photos", ["photos"], true, [photoProvider("osm-images")]),
       loadedIntegration("photos-panoramax", ["photos"], true, [photoProvider("panoramax")]),
       loadedIntegration("photos-wikimedia", ["photos"], true, [photoProvider("wikimedia")]),
     ];
-    expect((await getPhotoProviders(hostLike(integrations))).map((p) => p.id)).toEqual([
-      "osm-images",
-      "wikimedia",
-      "mapillary",
-      "panoramax",
-    ]);
+    expect((await getPhotoProviders(hostLike(integrations, []))).map((p) => p.id)).toEqual([]);
   });
 
   it("reads the data-use policy itself and leaves out a disallowed integration", async () => {
@@ -144,7 +145,7 @@ describe("getPhotoProviders", () => {
       loadedIntegration("photos-acme", ["photos"], true, [photoProvider("acme")]),
       loadedIntegration("photos-flickr", ["photos"], true, [photoProvider("flickr")]),
     ];
-    const ctx = hostLike(integrations, [], new Set(["photos-acme"]));
+    const ctx = hostLike(integrations, ["photos-acme", "photos-flickr"], new Set(["photos-acme"]));
     expect((await getPhotoProviders(ctx)).map((p) => p.id)).toEqual(["flickr"]);
   });
 });
