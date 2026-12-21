@@ -161,7 +161,7 @@ describe("downloadOfflinePackage", () => {
     expect(Array.from(await file.read(0, bytes.byteLength))).toEqual(Array.from(bytes));
   });
 
-  it("resumes only from a matching ETag and verified prefix", async () => {
+  async function pausedDownload() {
     const bytes = new TextEncoder().encode("abcdef");
     const current = manifest(bytes);
     const storage = new MemoryOfflinePackageStorage();
@@ -179,6 +179,11 @@ describe("downloadOfflinePackage", () => {
     const partial = await storage.openPartial(packageId);
     await partial.append(bytes.subarray(0, 3));
     await partial.close();
+    return { bytes, current, storage };
+  }
+
+  it("resumes only from a matching ETag and verified prefix", async () => {
+    const { bytes, current, storage } = await pausedDownload();
     const api = {
       openArchive: vi.fn(async (...args: unknown[]) => {
         const range = args[1] as { start: number; etag: string } | undefined;
@@ -193,6 +198,51 @@ describe("downloadOfflinePackage", () => {
     expect(result.status).toBe("ready");
     expect(api.openArchive).toHaveBeenCalledTimes(1);
   });
+
+  it.each([429, 503])(
+    "keeps the verified prefix after a resume returns HTTP %i",
+    async (status) => {
+      const { bytes, current, storage } = await pausedDownload();
+      const api = apiFor(response(new Uint8Array(), status));
+      await expect(downloadOfflinePackage(api, storage, current)).rejects.toMatchObject({ status });
+      expect(await storage.get(packageId)).toMatchObject({
+        status: "error",
+        lastError: { code: `HTTP_${status}` },
+        bytesReceived: 3,
+        verifiedPrefixBytes: 3,
+      });
+      expect(api.openArchive).toHaveBeenCalledTimes(1);
+
+      const retry = apiFor(
+        response(bytes.subarray(3), 206, {
+          etag: current.archive.etag,
+          "content-range": "bytes 3-5/6",
+        }),
+      );
+      expect((await downloadOfflinePackage(retry, storage, current)).status).toBe("ready");
+      expect(retry.openArchive).toHaveBeenCalledWith(
+        packageId,
+        { start: 3, etag: current.archive.etag },
+        undefined,
+      );
+    },
+  );
+
+  it.each([200, 206, 416])(
+    "restarts when HTTP %i cannot supply the requested range",
+    async (status) => {
+      const { bytes, current, storage } = await pausedDownload();
+      const api = apiFor(response(bytes, 200, { etag: current.archive.etag }));
+      vi.mocked(api.openArchive).mockResolvedValueOnce(
+        response(bytes, status, {
+          etag: current.archive.etag,
+          "content-range": "bytes 0-5/6",
+        }),
+      );
+      expect((await downloadOfflinePackage(api, storage, current)).status).toBe("ready");
+      expect(api.openArchive).toHaveBeenNthCalledWith(2, packageId, undefined, undefined);
+    },
+  );
 
   it("does not mark a checksum failure as ready", async () => {
     const bytes = new TextEncoder().encode("abcdef");
@@ -338,23 +388,7 @@ describe("downloadOfflinePackage", () => {
   });
 
   it("calculates resumed transfer speed from bytes received in the current attempt", async () => {
-    const bytes = new TextEncoder().encode("abcdef");
-    const current = manifest(bytes);
-    const storage = new MemoryOfflinePackageStorage();
-    await storage.put({
-      id: packageId,
-      name: "Fixture",
-      manifest: current,
-      status: "paused",
-      bytesReceived: 3,
-      bytesTotal: 6,
-      verifiedPrefixBytes: 3,
-      createdAt: 1,
-      updatedAt: 1,
-    });
-    const partial = await storage.openPartial(packageId);
-    await partial.append(bytes.subarray(0, 3));
-    await partial.close();
+    const { bytes, current, storage } = await pausedDownload();
     let now = 1_000;
     Date.now = () => now;
     const api = {

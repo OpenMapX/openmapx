@@ -1,3 +1,4 @@
+import { locks } from "node:worker_threads";
 import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, userEvent, waitFor } from "@/test";
@@ -136,6 +137,43 @@ describe("OfflineSettingsClient download dialog", () => {
     expect(await screen.findByText(en.settings.offlineDeleteFailed)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: en.settings.remove }));
     expect(mocks.storage.delete).toHaveBeenLastCalledWith("future");
+  });
+
+  it("refuses removal during another tab's download and allows retry once it finishes", async ({
+    onTestFinished,
+  }) => {
+    vi.stubGlobal("navigator", { ...navigator, locks });
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const id = `omp2-${"a".repeat(64)}`;
+    mocks.storage.list.mockResolvedValue([
+      {
+        id,
+        name: "Berlin",
+        status: "downloading",
+        manifest: {
+          packageId: id,
+          archive: { byteLength: 1024 },
+          coverage: { minZoom: 10, maxZoom: 14 },
+        },
+        bytesReceived: 256,
+        bytesTotal: 1024,
+      },
+    ]);
+    const user = userEvent.setup();
+    renderSettings();
+    await user.click(await screen.findByRole("button", { name: en.settings.remove }));
+    await locks.request(`openmapx-offline-package:${id}`, async () => {
+      await user.click(await screen.findByRole("button", { name: en.settings.remove }));
+      expect(mocks.storage.delete).not.toHaveBeenCalled();
+      expect(await screen.findByText(en.settings.offlineDeleteFailed)).toBeInTheDocument();
+    });
+
+    mocks.storage.list.mockResolvedValue([]);
+    await user.click(screen.getByRole("button", { name: en.settings.remove }));
+    expect(await screen.findByText(en.settings.noAreas)).toBeInTheDocument();
+    expect(mocks.storage.delete).toHaveBeenCalledWith(id);
   });
 
   it("keeps local areas available but never opens remote preparation while signed out", async () => {

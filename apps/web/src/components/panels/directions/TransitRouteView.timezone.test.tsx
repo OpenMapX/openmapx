@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { nth } from "@/test";
 import { TransitItineraryCard } from "./TransitRouteView";
 import { SAMPLE_TRANSIT_ITINERARY } from "./TransitRouteView.fixtures";
+import { arrivalClock, useTripTimeZones } from "./useTripTimeZones";
 
 // A deterministic 24h clock, timezone-aware exactly like the real
 // useDateTimeFormat -> formatClockTime, but pinned off locale/settings-store
@@ -15,7 +16,7 @@ vi.mock("@/integration-api/runtime/useDateTimeFormat", () => ({
         hour: "2-digit",
         minute: "2-digit",
         hourCycle: "h23",
-        ...(opts?.timeZone ? { timeZone: opts.timeZone } : {}),
+        timeZone: opts?.timeZone ?? "Europe/Berlin",
       }).format(new Date(value)),
     date: (v: string | number | Date) => String(v),
     dateTime: (v: string | number | Date) => String(v),
@@ -46,6 +47,7 @@ vi.mock("@openmapx/core", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@openmapx/core")>();
   return {
     ...actual,
+    viewerTimeZone: () => "Europe/Berlin",
     formatMeasurementDistance: (distance: number) => `${distance} m`,
     formatOverviewDistance: (distance: number) => `${distance} m`,
     formatDuration: (duration: number) => `${duration}s`,
@@ -90,6 +92,31 @@ const itinerary = {
 };
 
 describe("TransitItineraryCard destination time zone", () => {
+  it("shows both ends of a trip within Tokyo in Tokyo time without a zone-change chip", () => {
+    function Trip() {
+      const zones = useTripTimeZones([139.7671, 35.6812], [139.7, 35.69]);
+      return (
+        <TransitItineraryCard
+          itinerary={{ ...itinerary, endTime: "2026-07-15T00:30:00Z", legs: [] }}
+          active={false}
+          originTimeZone={zones.originTimeZone}
+          destinationTimeZone={zones.destinationTimeZone}
+          onSelect={() => {}}
+          onDetails={() => {}}
+        />
+      );
+    }
+    const markup = renderToStaticMarkup(<Trip />);
+    expect(markup).toContain("09:00 – 09:30");
+    expect(markup).not.toContain("UTC+9");
+  });
+
+  it("only annotates destinations whose offset differs on the travel date", () => {
+    const zones = { originTimeZone: "Europe/London", destinationTimeZone: "Atlantic/Reykjavik" };
+    expect(arrivalClock("2027-01-15T12:00:00Z", zones).label).toBeNull();
+    expect(arrivalClock("2027-07-15T12:00:00Z", zones).label).toBe("UTC");
+  });
+
   it("renders the arrival in the destination zone with an offset chip when the zones differ", () => {
     const markup = renderToStaticMarkup(
       <TransitItineraryCard

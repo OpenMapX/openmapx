@@ -195,6 +195,14 @@ function waiting(nowMs: number, untilMs: number, longestMs: number): boolean {
   return nowMs < untilMs && untilMs - nowMs <= longestMs;
 }
 
+function awaitingReroute(runtime: RerouteRuntime, nowMs: number): boolean {
+  return (
+    runtime.status === "in-flight" &&
+    runtime.requestedAtMs !== undefined &&
+    waiting(nowMs, runtime.requestedAtMs + REROUTE_IN_FLIGHT_STALE_MS, REROUTE_IN_FLIGHT_STALE_MS)
+  );
+}
+
 /** Whether a reroute the engine asked for may be requested now. */
 export function canRequestReroute(
   runtime: RerouteRuntime,
@@ -202,11 +210,7 @@ export function canRequestReroute(
   connectivity: "online" | "offline" | "unknown",
   nowMs: number,
 ): RerouteDecision {
-  if (
-    runtime.status === "in-flight" &&
-    runtime.requestedAtMs !== undefined &&
-    waiting(nowMs, runtime.requestedAtMs + REROUTE_IN_FLIGHT_STALE_MS, REROUTE_IN_FLIGHT_STALE_MS)
-  ) {
+  if (awaitingReroute(runtime, nowMs)) {
     return { allow: false, reason: "in-flight" };
   }
   if (connectivity === "offline") return { allow: false, reason: "offline" };
@@ -305,11 +309,11 @@ export function onRerouteSucceeded(): RerouteRuntime {
 }
 
 /**
- * Back on route, the trouble is over. A request still open is left alone: its
- * answer is applied or dropped when it arrives.
+ * Keep a live request when back on route. Once its wait expires, drop the
+ * request ID so a lost request cannot block coasting or accept a late answer.
  */
-export function onBackOnRoute(runtime: RerouteRuntime): RerouteRuntime {
-  return runtime.status === "idle" || runtime.status === "in-flight"
+export function onBackOnRoute(runtime: RerouteRuntime, nowMs: number): RerouteRuntime {
+  return runtime.status === "idle" || awaitingReroute(runtime, nowMs)
     ? runtime
     : { status: "idle", attempts: 0 };
 }

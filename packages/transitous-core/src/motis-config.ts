@@ -30,10 +30,24 @@ function countRealtimeFeeds(datasets: Record<string, unknown>): number {
   return count;
 }
 
-/** Decode the stable MOTIS config features used by candidates, health and admin. */
-export function parseMotisConfigExpectations(configText: string): MotisConfigExpectations {
+function parseMotisConfig(configText: string) {
   const parsed = parseYaml(configText);
   if (!isRecord(parsed)) throw new Error("MOTIS config must decode to a YAML object");
+  return parsed;
+}
+
+/** A transit-only config omits the top-level street extract. */
+export function parseMotisOsmInput(configText: string): string | undefined {
+  if (!configText.trim()) return undefined;
+  const { osm } = parseMotisConfig(configText);
+  if (osm !== undefined && (typeof osm !== "string" || !osm))
+    throw Error("MOTIS osm must name a street extract");
+  return osm;
+}
+
+/** Decode the stable MOTIS config features used by candidates, health and admin. */
+export function parseMotisConfigExpectations(configText: string): MotisConfigExpectations {
+  const parsed = parseMotisConfig(configText);
   const timetable = asRecord(parsed.timetable);
   const datasets = asRecord(timetable.datasets);
   const gbfs = asRecord(parsed.gbfs);

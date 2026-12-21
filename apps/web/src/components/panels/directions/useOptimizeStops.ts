@@ -8,7 +8,7 @@ import {
   useSettingsStore,
 } from "@openmapx/core";
 import { useTranslations } from "next-intl";
-import { useShallow } from "zustand/react/shallow";
+import { shallow } from "zustand/shallow";
 
 /** Whether two itineraries hold the same stops, at the same places, in the same order. */
 function sameStops(a: readonly Waypoint[], b: readonly Waypoint[]): boolean {
@@ -23,6 +23,20 @@ function sameStops(a: readonly Waypoint[], b: readonly Waypoint[]): boolean {
   );
 }
 
+function optimizationOptions(s: ReturnType<typeof useDirectionsStore.getState>) {
+  return {
+    mode: s.mode,
+    avoidHighways: s.avoidHighways,
+    avoidTolls: s.avoidTolls,
+    avoidFerries: s.avoidFerries,
+    bikeProfile: s.bikeProfile,
+    bikeHillPreference: s.bikeHillPreference,
+    bikePreferQuietRoads: s.bikePreferQuietRoads,
+    bikePreferSmoothSurfaces: s.bikePreferSmoothSurfaces,
+    bikeSpeedKmh: s.bikeSpeedKmh,
+  };
+}
+
 /**
  * Asks for the shortest order of a trip's stops and applies it. The caller must
  * stay mounted while details views replace the main view, so an answer that
@@ -30,41 +44,35 @@ function sameStops(a: readonly Waypoint[], b: readonly Waypoint[]): boolean {
  */
 export function useOptimizeStops(routeWaypoints: LngLat[], onNotify: (message: string) => void) {
   const t = useTranslations("directions");
-  const routeOptions = useDirectionsStore(
-    useShallow((s) => ({
-      avoidHighways: s.avoidHighways,
-      avoidTolls: s.avoidTolls,
-      avoidFerries: s.avoidFerries,
-      bikeProfile: s.bikeProfile,
-      bikeHillPreference: s.bikeHillPreference,
-      bikePreferQuietRoads: s.bikePreferQuietRoads,
-      bikePreferSmoothSurfaces: s.bikePreferSmoothSurfaces,
-      bikeSpeedKmh: s.bikeSpeedKmh,
-    })),
-  );
   const units = useSettingsStore((s) => s.units);
   const optimizeMutation = useOptimizeRoute(CALLER_SHOWS_ERRORS);
 
   const optimize = () => {
     if (routeWaypoints.length < 3) return;
-    const { waypoints: requestedStops, mode } = useDirectionsStore.getState();
+    const requested = useDirectionsStore.getState();
+    const routeOptions = optimizationOptions(requested);
+    const isCurrent = () => {
+      const current = useDirectionsStore.getState();
+      return (
+        sameStops(requested.waypoints, current.waypoints) &&
+        shallow(routeOptions, optimizationOptions(current))
+      );
+    };
     optimizeMutation.mutate(
-      { waypoints: routeWaypoints, mode, ...routeOptions, units },
+      { waypoints: routeWaypoints, ...routeOptions, units },
       {
         onSuccess: (result) => {
-          if (!result.optimizedOrder) return;
-          const directions = useDirectionsStore.getState();
-          // The order answers the stops as they were when asked. If the user
-          // moved, replaced or reordered a stop since, it no longer applies.
-          if (!sameStops(requestedStops, directions.waypoints)) return;
+          if (!result.optimizedOrder || !isCurrent()) return;
           // Moves each waypoint whole, so a stop's dwell travels with it.
           onNotify(
-            directions.applyWaypointOrder(result.optimizedOrder)
+            useDirectionsStore.getState().applyWaypointOrder(result.optimizedOrder)
               ? t("routeOptimized")
               : t("scheduleOptimizeBlocked"),
           );
         },
-        onError: () => onNotify(t("noRoutesFound")),
+        onError: () => {
+          if (isCurrent()) onNotify(t("noRoutesFound"));
+        },
       },
     );
   };

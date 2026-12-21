@@ -142,6 +142,29 @@ describe("waypoint schedules", () => {
     useDirectionsStore.getState().close();
   });
 
+  it.each([false, true])(
+    "moves an appointment to the replacement stop's local zone (clear first: %s)",
+    (clearFirst) => {
+      const s = useDirectionsStore.getState();
+      s.setWaypoint(1, [13.4, 52.52], "Berlin");
+      s.setWaypointSchedule(1, { fixedAt: "2027-01-15T14:00", timeZone: "Europe/Berlin" });
+      if (clearFirst) s.setWaypoint(1, null, "");
+      s.setWaypoint(1, [-0.1276, 51.5072], "London");
+      expect(useDirectionsStore.getState().waypoints[1]?.schedule).toEqual({
+        fixedAt: "2027-01-15T14:00",
+        timeZone: "Europe/London",
+      });
+    },
+  );
+
+  it("preserves an explicit time zone when only a stop's label changes", () => {
+    const s = useDirectionsStore.getState();
+    s.setWaypoint(1, [13.4, 52.52], "Berlin");
+    s.setWaypointSchedule(1, { fixedAt: "2027-01-15T14:00", timeZone: "UTC" });
+    s.setWaypoint(1, [13.4, 52.52], "Meeting");
+    expect(useDirectionsStore.getState().waypoints[1]?.schedule?.timeZone).toBe("UTC");
+  });
+
   it("sets and clears a waypoint schedule", () => {
     const state = useDirectionsStore.getState();
     expect(state.timeMode).toBe("now");

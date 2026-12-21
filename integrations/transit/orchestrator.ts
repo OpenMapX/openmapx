@@ -686,7 +686,10 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
     );
     if (!outcome.ok) throw new Error("Transit timetable source unavailable");
     const base = outcome.value;
-    return enrichDeparturesWithRealtime({ ctx, timed: boundTimed }, base, { stopId });
+    return enrichDeparturesWithRealtime({ ctx, timed: boundTimed }, base, {
+      stopId,
+      board: "arrival",
+    });
   }
 
   async function getStop(stopId: string): Promise<MobilityResult<TransitStop | null>> {

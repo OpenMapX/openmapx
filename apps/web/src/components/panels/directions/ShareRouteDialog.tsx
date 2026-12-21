@@ -18,7 +18,7 @@ import { ShareLinkCreated } from "@/components/share/ShareLinkCreated";
 import Dialog from "@/components/ui/Dialog";
 
 /** Reads the current directions inputs and mints a revocable snapshot link. */
-export function ShareRouteDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function ShareRouteDialog({ onClose }: { onClose: () => void }) {
   const t = useTranslations("share");
   const tCommon = useTranslations("common");
   const [mintedToken, setMintedToken] = useState<string | null>(null);
@@ -41,14 +41,8 @@ export function ShareRouteDialog({ open, onClose }: { open: boolean; onClose: ()
     );
   };
 
-  const handleClose = () => {
-    setMintedToken(null);
-    setError(false);
-    onClose();
-  };
-
   return (
-    <Dialog open={open} onClose={handleClose} fullWidth maxWidth="xs">
+    <Dialog open onClose={onClose} fullWidth maxWidth="xs">
       <DialogTitle>{t("shareRoute")}</DialogTitle>
       <DialogContent>
         {mintedToken ? (
@@ -73,7 +67,7 @@ export function ShareRouteDialog({ open, onClose }: { open: boolean; onClose: ()
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={handleClose} sx={{ textTransform: "none" }}>
+        <Button onClick={onClose} sx={{ textTransform: "none" }}>
           {tCommon("close")}
         </Button>
       </DialogActions>

@@ -51,7 +51,7 @@ export function DirectionsPanelHeader({
   const [trip, setTrip] = useState<{ owner: string; intent: JourneyIntent } | null>(null);
   const tShare = useTranslations("share");
   const [shareMenuAnchor, setShareMenuAnchor] = useState<HTMLElement | null>(null);
-  const [shareRouteDialogOpen, setShareRouteDialogOpen] = useState(false);
+  const [shareOwner, setShareOwner] = useState<string | null>(null);
   const { data: session } = useSession();
 
   const handleCopyCurrentView = async () => {
@@ -159,16 +159,15 @@ export function DirectionsPanelHeader({
         <MenuItem
           onClick={() => {
             setShareMenuAnchor(null);
-            setShareRouteDialogOpen(true);
+            setShareOwner(session?.user?.id ?? null);
           }}
         >
           {tShare("createShareLink")}
         </MenuItem>
       </Menu>
-      <ShareRouteDialog
-        open={shareRouteDialogOpen}
-        onClose={() => setShareRouteDialogOpen(false)}
-      />
+      {shareOwner && shareOwner === session?.user?.id && (
+        <ShareRouteDialog onClose={() => setShareOwner(null)} />
+      )}
     </>
   );
 }
