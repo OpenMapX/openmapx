@@ -18,6 +18,7 @@ export const CapabilitiesResponse = zod.strictObject({
   ),
   features: zod.strictObject({
     osmContributions: zod.boolean(),
+    elevationSampling: zod.boolean().optional(),
   }),
 });
 

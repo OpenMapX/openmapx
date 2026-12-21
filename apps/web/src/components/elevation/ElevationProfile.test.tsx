@@ -3,9 +3,10 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { ElevationProfile } from "./ElevationProfile";
 
-const state = vi.hoisted(() => ({ profile: null as Profile | null }));
+const state = vi.hoisted(() => ({ profile: null as Profile | null, sampling: true }));
 vi.mock("@openmapx/core", async (original) => ({
   ...(await original<typeof import("@openmapx/core")>()),
+  useCapabilities: () => ({ data: { features: { elevationSampling: state.sampling } } }),
   useElevation: () => ({ data: state.profile, isLoading: false }),
 }));
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
@@ -30,6 +31,7 @@ const receipt = {
   attributionText: "Captured mandatory notice",
 };
 beforeEach(() => {
+  state.sampling = true;
   state.profile = null;
 });
 function profile(count: number): Profile {
@@ -50,6 +52,15 @@ function profile(count: number): Profile {
     contributors: [receipt],
   };
 }
+it("hides unavailable driving elevation but keeps inline walking profiles", () => {
+  state.sampling = false;
+  state.profile = profile(2);
+  const { rerender } = render(<ElevationProfile route={route} units="metric" />);
+  expect(screen.queryByText("title")).toBeNull();
+  rerender(<ElevationProfile route={{ ...route, mode: "walking" }} units="metric" />);
+  expect(screen.getByText("title")).toBeInTheDocument();
+});
+
 it("credits the profile's captured input receipt when compact stats or expanded chart are visible", () => {
   state.profile = profile(2);
   render(<ElevationProfile route={route} units="metric" />);

@@ -8,7 +8,7 @@ import CircularProgress from "@mui/material/CircularProgress";
 import Divider from "@mui/material/Divider";
 import Typography from "@mui/material/Typography";
 import type { Route } from "@openmapx/core";
-import { useElevation } from "@openmapx/core";
+import { useCapabilities, useElevation } from "@openmapx/core";
 import { snapshotContributors } from "@openmapx/mobility-core/contributors";
 import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
@@ -30,6 +30,12 @@ interface ElevationProfileProps {
 }
 
 export function ElevationProfile({ route, units }: ElevationProfileProps) {
+  const { data } = useCapabilities();
+  if (route.mode === "driving" && !data?.features.elevationSampling) return null;
+  return <AvailableElevationProfile route={route} units={units} />;
+}
+
+function AvailableElevationProfile({ route, units }: ElevationProfileProps) {
   const t = useTranslations("elevation");
   const [expanded, setExpanded] = useState(false);
 

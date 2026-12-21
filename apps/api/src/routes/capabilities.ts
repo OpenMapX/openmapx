@@ -8,6 +8,7 @@ import { getAllIntegrations } from "../integration-host.js";
 import { isIntegrationHealthy } from "../services/integration-health.js";
 import { osmContributionsPubliclyEnabled } from "../utils/osm-config.js";
 import { declareRouteAuth } from "../utils/route-auth.js";
+import { valhallaEndpoint } from "../utils/valhalla-endpoint.js";
 import { runtimeMetadataJsonSchema } from "./runtime-metadata-schemas";
 
 /**
@@ -56,12 +57,13 @@ export const capabilitiesRoute: FastifyPluginAsync = async (fastify) => {
       }
 
       reply.header("Cache-Control", "public, max-age=60");
-      // A bounded feature bit so a signed-out client can hide unreleased UI.
-      // It reflects only the master flag and OAuth configuration — never the
-      // direct-write kill switch and never a person's linked-account state.
       const parsed = capabilitiesResponseSchema.safeParse({
         services,
-        features: { osmContributions: osmContributionsPubliclyEnabled() },
+        features: {
+          // Only the master flag and OAuth configuration, never account state.
+          osmContributions: osmContributionsPubliclyEnabled(),
+          elevationSampling: valhallaEndpoint("/height") !== null,
+        },
       });
       if (!parsed.success) throw new Error("Invalid capability metadata");
       return reply.send(parsed.data);

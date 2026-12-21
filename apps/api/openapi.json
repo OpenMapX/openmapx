@@ -138,6 +138,9 @@
             "properties": {
               "osmContributions": {
                 "type": "boolean"
+              },
+              "elevationSampling": {
+                "type": "boolean"
               }
             },
             "required": [

@@ -141,13 +141,24 @@ describe("GET /api/capabilities", () => {
     expect(response.headers["cache-control"]).toBe("public, max-age=60");
   });
 
+  it.each([
+    ["", "leftover", false],
+    ["https://api.stadiamaps.com", "", false],
+    ["https://height.example", "", true],
+  ])("exposes only the sampling capability for %s", async (url, key, enabled) => {
+    const response = await capabilities({ VALHALLA_URL: url, VALHALLA_API_KEY: key });
+    expect(response.json().features.elevationSampling).toBe(enabled);
+    expect(response.body).not.toContain("height.example");
+    expect(response.body).not.toContain("leftover");
+  });
+
   it("reports the OSM contribution feature as off by default", async () => {
     const response = await capabilities({
       OSM_CONTRIBUTIONS_ENABLED: undefined,
       OSM_CLIENT_ID: undefined,
       OSM_CLIENT_SECRET: undefined,
     });
-    expect(response.json().features).toEqual({ osmContributions: false });
+    expect(response.json().features.osmContributions).toBe(false);
   });
 
   it("stays off when the flag is on but OAuth is unconfigured", async () => {
@@ -176,7 +187,7 @@ describe("GET /api/capabilities", () => {
       OSM_CLIENT_SECRET: "secret",
     });
     const body = response.json();
-    expect(Object.keys(body.features)).toEqual(["osmContributions"]);
+    expect(Object.keys(body.features).sort()).toEqual(["elevationSampling", "osmContributions"]);
     expect(response.body).not.toContain("directEditing");
     expect(response.body).not.toContain("linked");
     expect(response.body).not.toContain("secret");
