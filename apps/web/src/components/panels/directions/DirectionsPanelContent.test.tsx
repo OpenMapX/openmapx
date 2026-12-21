@@ -1528,7 +1528,7 @@ it("credits scheduled cards, the ordinary mode-button duration and selected deta
   renderPanel();
   expect(screen.getByText("Scheduled first source")).toBeTruthy();
   expect(screen.getByText("Scheduled alternate source")).toBeTruthy();
-  const footer = screen.getByRole("contentinfo", { name: "Data sources" });
+  const footer = screen.getByRole("button", { name: "footer.attributions" });
   const modes = screen.getByRole("radiogroup", { name: "directions.travelMode" });
   expect(modes.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(screen.getAllByRole("button", { name: "footer.attributions" })).toHaveLength(1);

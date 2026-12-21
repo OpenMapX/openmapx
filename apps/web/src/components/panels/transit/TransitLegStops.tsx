@@ -9,7 +9,8 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { useVehicleJourney } from "@openmapx/core";
 import { sliceJourneyToLeg } from "@openmapx/core/navigation";
-import { contributorsForRecords } from "@openmapx/mobility-core/contributors";
+import type { Attribution } from "@openmapx/mobility-core/attribution";
+import { contributorKey, contributorsForRecords } from "@openmapx/mobility-core/contributors";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
@@ -18,6 +19,7 @@ import { stopTransitTime } from "@/lib/transitTime";
 import { DepartureTime } from "./DepartureTime";
 
 interface TransitLegStopsProps {
+  covered?: readonly Attribution[];
   tripId?: string;
   /** Number of intermediate stops between from/to — shown before expansion. */
   stopCount?: number;
@@ -27,7 +29,13 @@ interface TransitLegStopsProps {
   toStopId?: string;
 }
 
-export function TransitLegStops({ tripId, stopCount, fromStopId, toStopId }: TransitLegStopsProps) {
+export function TransitLegStops({
+  covered,
+  tripId,
+  stopCount,
+  fromStopId,
+  toStopId,
+}: TransitLegStopsProps) {
   const tc = useTranslations("common");
   const tNav = useTranslations("navigation");
   const [expanded, setExpanded] = useState(false);
@@ -42,6 +50,10 @@ export function TransitLegStops({ tripId, stopCount, fromStopId, toStopId }: Tra
   const allStops = journey?.stops ?? [];
   const legStops = sliceJourneyToLeg(allStops, fromStopId, toStopId);
 
+  const represented = new Set(covered?.map(contributorKey));
+  const stopCredits = contributorsForRecords(legStops).filter(
+    (a) => !represented.has(contributorKey(a)),
+  );
   const intermediateStops = legStops.slice(1, -1);
 
   // Use actual intermediate count from journey when available, otherwise fall back to planning.
@@ -67,7 +79,7 @@ export function TransitLegStops({ tripId, stopCount, fromStopId, toStopId }: Tra
         >
           {label}
         </Typography>
-        <AttributionStrip attributions={contributorsForRecords(legStops)} variant="inline" />
+        <AttributionStrip attributions={stopCredits} variant="inline" />
       </Box>
     );
   }
@@ -94,7 +106,7 @@ export function TransitLegStops({ tripId, stopCount, fromStopId, toStopId }: Tra
         )}
         <Typography variant="caption">{label}</Typography>
       </ClickableRow>
-      <AttributionStrip attributions={contributorsForRecords(legStops)} variant="inline" />
+      <AttributionStrip attributions={stopCredits} variant="inline" />
       <Collapse in={expanded}>
         <Box sx={{ mt: 0.25, mb: 0.25 }}>
           {intermediateStops.map((stop, i) => {

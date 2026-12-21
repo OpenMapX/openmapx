@@ -121,7 +121,25 @@ export function buildRuntimeAttributionHtml(
     : nameLink;
   const shown =
     attribution.licensing && creditLicensing(attribution.licensing, { keepLinked: true });
-  const licensing = shown ? buildLicensingHtml(shown, options) : "";
+  // Don't append an anonymous "Terms" link already present in the credit.
+  // Named grants, additional notices and conditions remain independent duties.
+  const linked = new Set(parseAttributionHtml(credit).links.map(({ url }) => url));
+  const licensing = shown
+    ? buildLicensingHtml(
+        {
+          ...shown,
+          bindings: shown.bindings.filter(
+            (b) =>
+              !isUnstatedLicence(b.license) ||
+              !b.license.url ||
+              !linked.has(b.license.url) ||
+              b.notice ||
+              b.conditions?.length,
+          ),
+        },
+        options,
+      )
+    : "";
   return licensing ? `${credit} (${licensing})` : credit;
 }
 

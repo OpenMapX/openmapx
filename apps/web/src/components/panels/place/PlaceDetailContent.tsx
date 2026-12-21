@@ -284,53 +284,56 @@ function PlaceDetailContentInner({ place, isLoading, onClose }: Props) {
 
   if (isStopMode) {
     return (
-      <Box>
-        {/* Minimal stop header */}
-        <Box
-          sx={{
-            display: "flex",
-            alignItems: "flex-start",
-            justifyContent: "space-between",
-            px: 2,
-            pt: searchBarClearance ?? 2,
-            pb: 1,
-          }}
-        >
-          <Typography
-            variant="h6"
+      <AttributionDetailsGroup key={place.id} placement="footer">
+        <Box>
+          {/* Minimal stop header */}
+          <Box
             sx={{
-              fontWeight: 600,
-              flex: 1,
-              minWidth: 0,
-              pr: 1,
+              display: "flex",
+              alignItems: "flex-start",
+              justifyContent: "space-between",
+              px: 2,
+              pt: searchBarClearance ?? 2,
+              pb: 1,
             }}
           >
-            {place.name}
-          </Typography>
-          {onClose && (
-            <IconButton onClick={onClose} aria-label={tc("close")} size="small" sx={{ mt: -0.5 }}>
-              <CloseIcon />
-            </IconButton>
-          )}
+            <Typography
+              variant="h6"
+              sx={{
+                fontWeight: 600,
+                flex: 1,
+                minWidth: 0,
+                pr: 1,
+              }}
+            >
+              {place.name}
+            </Typography>
+            {onClose && (
+              <IconButton onClick={onClose} aria-label={tc("close")} size="small" sx={{ mt: -0.5 }}>
+                <CloseIcon />
+              </IconButton>
+            )}
+          </Box>
+          <AttributionStrip inset attributions={contributorsForRecordFields(place, ["name"])} />
+          {/* Transit section is the primary content */}
+          <PlaceTransitSection
+            place={place}
+            onOpenDepartures={(mode) => {
+              setDeparturesModeFilter(mode ?? null);
+              setShowDepartures(true);
+            }}
+            onOpenLineDetail={(route) => {
+              setDeparturesModeFilter(null);
+              setSelectedRoute(route);
+            }}
+            onOpenTripDetail={(dep) => setActiveTripDep(dep)}
+          />
+          <StopInfrastructureSection
+            place={place}
+            onOpenStopBoard={(stopId, title) => setActiveStopBoard({ stopId, title })}
+          />
         </Box>
-        {/* Transit section is the primary content */}
-        <PlaceTransitSection
-          place={place}
-          onOpenDepartures={(mode) => {
-            setDeparturesModeFilter(mode ?? null);
-            setShowDepartures(true);
-          }}
-          onOpenLineDetail={(route) => {
-            setDeparturesModeFilter(null);
-            setSelectedRoute(route);
-          }}
-          onOpenTripDetail={(dep) => setActiveTripDep(dep)}
-        />
-        <StopInfrastructureSection
-          place={place}
-          onOpenStopBoard={(stopId, title) => setActiveStopBoard({ stopId, title })}
-        />
-      </Box>
+      </AttributionDetailsGroup>
     );
   }
 
@@ -362,7 +365,7 @@ function PlaceDetailContentInner({ place, isLoading, onClose }: Props) {
   };
 
   return (
-    <AttributionDetailsGroup placement="footer">
+    <AttributionDetailsGroup key={place.id} placement="footer">
       {/* Header photo with "View photos" — hidden at peek so the collapsed
           sheet shows the marked [data-omx-peek] subtree (title + chips)
           instead of a cropped slice of the photo. The photo sits ABOVE that

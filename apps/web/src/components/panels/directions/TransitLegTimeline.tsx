@@ -447,6 +447,7 @@ export function TransitLegTimeline({
                   )}
                   {stops === undefined && (
                     <TransitLegStops
+                      covered={selectedAttributions}
                       tripId={liveTrip(leg.tripId)}
                       stopCount={leg._intermediateStopCount}
                       fromStopId={leg.from.stopId}
