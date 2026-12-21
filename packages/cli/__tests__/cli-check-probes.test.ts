@@ -169,6 +169,10 @@ it("checks MOTIS serving state against the committed epoch and regional file", a
       status: "ok",
       detail: expect.stringContaining("epoch1"),
     });
+    const extraLink = join(dir, "extra-link");
+    linkSync(join(dir, "serving-live.json"), extraLink);
+    expect((await probe())?.status).toBe("warn");
+    rmSync(extraLink);
     writeFileSync(osm + ".next", "new");
     renameSync(osm + ".next", osm);
     expect(await probe()).toMatchObject({

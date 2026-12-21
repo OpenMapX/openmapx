@@ -17,6 +17,7 @@ export { fetchIntegrationMetadata } from "./api/integrations";
 export { fetchLegalConfig, type PublicLegalConfig } from "./api/legal-config";
 export { serverApiUrl } from "./api/server-url";
 export { buildAttributionHtml } from "./attribution/attribution";
+export { readBoundedRegularFile } from "./bounded-regular-file";
 export {
   DELIVERY_PROVIDER_HOSTS,
   deliveryProviderIdForHost,

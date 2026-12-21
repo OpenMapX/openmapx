@@ -225,10 +225,11 @@ describe("assemble-staging run()", () => {
     expect(result.status).toBe("succeeded");
     expect(result.artifacts?.osmSource).toBe("regional");
     const staged = join(fx.stagingDir, osm);
-    expect(statSync(staged).ino).toBe(statSync(current).ino);
+    const original = statSync(current);
     writeFileSync(current + ".new", "next");
     renameSync(current + ".new", current);
     expect(readFileSync(staged, "utf8")).toBe("fresh");
+    expect(statSync(staged)).toMatchObject({ dev: original.dev, ino: original.ino });
     expect(readFileSync(join(fx.liveDir, osm), "utf8")).toBe("fake-osm-data");
   });
 

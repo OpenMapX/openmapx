@@ -2,9 +2,9 @@
  * What `openmapx check` reads from the host, the checkout and Docker. The
  * checks themselves are derived from these facts in `check-results.ts`.
  */
-import { lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { services as coreServices } from "@openmapx/core/server";
+import { services as coreServices, readBoundedRegularFile } from "@openmapx/core/server";
 import { instanceStorageRoots, measureStorage, type StorageStatus } from "@openmapx/core/storage";
 import { execa } from "execa";
 import { z } from "zod";
@@ -294,10 +294,11 @@ function valhallaProbe(body: string, infraDir?: string): ProbeResult {
 function motisProbe(infraDir: string): ProbeResult {
   const root = join(infraDir, "data", "motis");
   const read = (name: string): unknown => {
-    const file = join(root, name);
-    const stat = lstatSync(file);
-    if (!stat.isFile() || stat.size > 4 * 1024 ** 2) throw Error("Invalid MOTIS state");
-    return JSON.parse(readFileSync(file, "utf8"));
+    const { bytes } = readBoundedRegularFile(join(root, name), {
+      label: "MOTIS state",
+      maxBytes: 4 * 1024 ** 2,
+    });
+    return JSON.parse(bytes.toString("utf8"));
   };
   try {
     const slot = z.enum(["A", "B"]);
