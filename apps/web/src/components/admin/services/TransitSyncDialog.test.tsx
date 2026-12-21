@@ -23,7 +23,6 @@ const policy = {
   hostedRuntimeFallbackAllowed: true,
   gbfsSelection: "explicit-countries",
   maxFeedCount: 500,
-  retentionGenerations: 2,
   resourceEnvelope: {
     minimumMemoryGb: 16,
     minimumCpu: 4,

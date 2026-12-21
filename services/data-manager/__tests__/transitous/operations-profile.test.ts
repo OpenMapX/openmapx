@@ -1,7 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { resolveOperationsProfile } from "../../src/jobs/transitous/operations-profile.js";
+import {
+  resolveOperationsProfile,
+  resolveOperationsProfileFromEnv,
+} from "../../src/jobs/transitous/operations-profile.js";
 
 describe("MOTIS operations profiles", () => {
+  it("ignores the removed rollback estimate setting", () => {
+    const policy = resolveOperationsProfileFromEnv({
+      TRANSITOUS_COUNTRIES: "de",
+      MOTIS_RETENTION_GENERATIONS: "3",
+    });
+    expect(policy).not.toHaveProperty("retentionGenerations");
+  });
+
   it("resolves the default regional-assisted policy explicitly", () => {
     expect(resolveOperationsProfile({ countries: ["DE", "de"], source: "mirror" })).toMatchObject({
       profile: "regional-assisted",

@@ -1,7 +1,9 @@
-import { existsSync, statfsSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, lstatSync, readdirSync, statfsSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
 import { atomicWriteJsonSync } from "../../utils/atomic-write.js";
+import { datasetIdFromArchive, GTFS_ARCHIVE_RE } from "./internal.js";
 import { isTransitousHostname, type MotisOperationsPolicy } from "./operations-profile.js";
+import { motisSlotPaths, readMotisSlotState } from "./slot-state.js";
 import { writeTransitSourceManifest } from "./source-manifest.js";
 import type { StageFn, StageResult } from "./types.js";
 
@@ -41,6 +43,7 @@ export interface RunMotisPreflightInput {
   policy: MotisOperationsPolicy;
   feedCount: number;
   measuredCompressedBytes?: number;
+  unknownFeedCount?: number;
   osmBytes?: number;
   osmAvailable: boolean;
   capacity: MotisCapacityInput;
@@ -61,21 +64,98 @@ function hasDeclaredLicense(license: Record<string, unknown> | undefined): boole
   );
 }
 
-export function estimateMotisInputs(input: {
-  policy: MotisOperationsPolicy;
-  feedCount: number;
-  measuredCompressedBytes?: number;
-  osmBytes?: number;
-}): MotisInputEstimate {
+/** The producer and active slot can have different archives after a failed sync.
+ * Use the larger observation, including GTFS/NeTEx mirror substitutions. */
+export function measureTransitInputs(
+  dataDir: string,
+  sources: readonly { region: string; name: string }[],
+  osmInput?: string,
+) {
+  const producer = join(dataDir, "gtfs");
+  const active = readMotisSlotState(dataDir)?.activeSlot;
+  const dirs = active ? [producer, motisSlotPaths(dataDir).slots[active]] : [producer];
+  const selected = sources.map(({ region, name }) => `${region}_${name}`.toLowerCase());
+  const sizes = new Map<string, number>(selected.map((key) => [key, 0] as const));
+  let osmBytes: number | undefined;
+  for (const dir of dirs) {
+    if (!existsSync(dir)) continue;
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (!entry.isFile() || !GTFS_ARCHIVE_RE.test(entry.name)) continue;
+      const key = datasetIdFromArchive(entry.name).toLowerCase();
+      const previous = sizes.get(key);
+      if (previous !== undefined)
+        sizes.set(key, Math.max(previous, lstatSync(join(dir, entry.name)).size));
+    }
+    if (
+      osmBytes === undefined &&
+      osmInput &&
+      !isAbsolute(osmInput) &&
+      !osmInput.split(/[\\/]/).includes("..")
+    ) {
+      const file = join(dir, osmInput);
+      if (existsSync(file)) {
+        const stat = lstatSync(file);
+        if (stat.isFile()) osmBytes = stat.size;
+      }
+    }
+  }
+  let measuredCompressedBytes = 0;
+  let unknownFeedCount = 0;
+  for (const key of selected) {
+    const bytes = sizes.get(key);
+    if (bytes) measuredCompressedBytes += bytes;
+    else unknownFeedCount++;
+  }
+  return {
+    feedCount: sources.length,
+    measuredCompressedBytes,
+    unknownFeedCount,
+    osmBytes,
+    osmAvailable: osmBytes !== undefined,
+  };
+}
+
+// An operator quota can lower available space, never invent free blocks.
+export function availableTransitBytes(filesystem: { bavail: number; bsize: number }) {
+  const available = filesystem.bavail * filesystem.bsize;
+  return Math.min(available, envNumber("MOTIS_FREE_DISK_BYTES", available));
+}
+
+// Allow for a cold rebuild of timetable, street and address indexes even when
+// the inactive slot happens to contain a reusable import cache.
+function importBudget(compressed: number, osm: number) {
+  const imported = 7 * compressed + 3 * osm;
+  const proxy = Math.max(512 * 1024 ** 2, Math.ceil(compressed * 0.25));
+  return { imported, proxy };
+}
+
+export function checkStagedImport(stagingDir: string, compressed: number, osm: number) {
+  const { imported, proxy } = importBudget(compressed, osm);
+  const required = Math.ceil((imported + proxy) * 1.2);
+  const available = availableTransitBytes(statfsSync(stagingDir));
+  if (available < required)
+    throw Error(
+      `Insufficient disk for staged MOTIS import: ${required} bytes required, ${available} available`,
+    );
+}
+
+function estimateMotisInputs(input: RunMotisPreflightInput): MotisInputEstimate {
   const measured = Math.max(0, input.measuredCompressedBytes ?? 0);
-  const compressed = Math.max(measured, input.feedCount * 25 * 1024 ** 2);
+  const unknown = input.unknownFeedCount ?? (measured ? 0 : input.feedCount);
+  const compressed = measured + unknown * 25 * 1024 ** 2;
   const expanded = compressed * 4;
-  const imported = expanded * 1.75;
-  const osm = input.osmBytes ?? (input.policy.profile === "planet" ? 90 * GIB : 4 * GIB);
-  const proxy = Math.max(512 * 1024 ** 2, compressed * 0.25);
-  const oneGeneration = compressed + expanded + imported + osm + proxy;
-  // Active + full candidate + retained rollback generations, with 20% headroom.
-  const required = oneGeneration * (2 + input.policy.retentionGenerations) * 1.2;
+  const planet = input.policy.profile === "planet";
+  const osm =
+    input.osmBytes ??
+    (planet ? 90 * GIB : input.osmAvailable || input.policy.osmInput ? 4 * GIB : 0);
+  const { imported, proxy } = importBudget(compressed, osm);
+  // Only new work needs free blocks. The live slot and retained copies already
+  // occupy disk. Include a possible OSM copy when staging cannot hardlink it.
+  const workspace = compressed + expanded + imported + osm + proxy;
+  const required = Math.max(
+    workspace * 1.2,
+    planet ? input.policy.resourceEnvelope.minimumDiskGb * GIB : 0,
+  );
   return {
     feedCount: input.feedCount,
     measuredCompressedBytes: measured,
@@ -155,7 +235,7 @@ export function runMotisPreflight(input: RunMotisPreflightInput): MotisPreflight
   }
   if (input.capacity.freeDiskBytes < estimate.requiredDiskBytes) {
     blockers.push(
-      `insufficient disk: requires ${estimate.requiredDiskBytes} bytes including candidate/rollback headroom`,
+      `insufficient disk: requires ${estimate.requiredDiskBytes} bytes for the next MOTIS build, ${input.capacity.freeDiskBytes} available`,
     );
   }
   const minimumInodes = Math.max(100_000, input.feedCount * 1_000);
@@ -178,8 +258,8 @@ export function runMotisPreflight(input: RunMotisPreflightInput): MotisPreflight
   if (input.capacity.buildTimeoutHours < input.policy.updateCadenceHours / 2) {
     warnings.push("build timeout is short relative to the profile update cadence");
   }
-  if (estimate.basis === "conservative-defaults") {
-    warnings.push("size estimate uses conservative defaults until measured history is available");
+  if (estimate.basis === "conservative-defaults" || input.unknownFeedCount) {
+    warnings.push("size estimate uses conservative defaults for feeds without measured history");
   }
   return {
     ok: blockers.length === 0,
@@ -210,27 +290,12 @@ export const run: StageFn = async (ctx) => {
   });
 
   const filesystem = statfsSync(ctx.dataDir);
-  const measuredCompressedBytes = (ctx.state.selectedFeedFiles ?? []).reduce((sum, feed) => {
-    const candidate = join(ctx.outDir, `${feed.id}.gtfs.zip`);
-    return sum + (existsSync(candidate) ? statSync(candidate).size : 0);
-  }, 0);
-  const osmInput = ctx.operationsPolicy.osmInput;
-  const osmCandidates = osmInput
-    ? [join(ctx.outDir, osmInput), join(ctx.motisDataDir, osmInput)]
-    : [];
-  const osmPath = osmCandidates.find(existsSync);
+  const sources = (ctx.state.selectedFeedFiles ?? []).flatMap((feed) => feed.activeScheduleSources);
   const result = runMotisPreflight({
     policy: ctx.operationsPolicy,
-    feedCount: ctx.state.selectedCount ?? ctx.state.selectedFeedFiles?.length ?? 0,
-    measuredCompressedBytes,
-    osmBytes: osmPath ? statSync(osmPath).size : undefined,
-    osmAvailable: Boolean(osmPath),
+    ...measureTransitInputs(ctx.dataDir, sources, ctx.operationsPolicy.osmInput),
     capacity: {
-      // Measured from the data volume by default. Overridable (like the other
-      // capacity inputs below) for environments where statfs doesn't reflect the
-      // real quota — a containerized slot, a network mount, or a CI runner where
-      // unit tests drive the pipeline and must not depend on incidental free disk.
-      freeDiskBytes: envNumber("MOTIS_FREE_DISK_BYTES", filesystem.bavail * filesystem.bsize),
+      freeDiskBytes: availableTransitBytes(filesystem),
       freeInodes: filesystem.ffree,
       slotMemoryGb: envNumber("MOTIS_SLOT_MEMORY_GB", 16),
       slotCpu: envNumber("MOTIS_SLOT_CPU", 4),
@@ -238,14 +303,12 @@ export const run: StageFn = async (ctx) => {
       buildTimeoutHours: envNumber("MOTIS_BUILD_TIMEOUT_HOURS", 12),
     },
     selectedFeedIds: [...(ctx.state.expectedFeedIds ?? [])],
-    selectedSources: (ctx.state.selectedFeedFiles ?? []).flatMap((feed) =>
-      feed.activeScheduleSources.map((source) => ({
-        id: source.id,
-        artifactId: `${source.region}_${source.name}`.toLowerCase(),
-        originUrl: source.originUrl,
-        license: source.license,
-      })),
-    ),
+    selectedSources: sources.map((source) => ({
+      id: source.id,
+      artifactId: `${source.region}_${source.name}`.toLowerCase(),
+      originUrl: source.originUrl,
+      license: source.license,
+    })),
   });
   const statusPath = join(ctx.dataDir, "motis", "preflight.json");
   atomicWriteJsonSync(

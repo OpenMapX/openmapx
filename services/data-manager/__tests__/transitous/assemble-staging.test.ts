@@ -5,11 +5,12 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  truncateSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseConfigInputs, run } from "../../src/jobs/transitous/assemble-staging.js";
 import { CANDIDATE_PROXY_DIRNAME } from "../../src/jobs/transitous/candidate.js";
 import { buildJobContext } from "../../src/jobs/transitous/pipeline.js";
@@ -206,6 +207,27 @@ function makeCtx(dataDir: string) {
 // run() behaviour tests
 
 describe("assemble-staging run()", () => {
+  it("stops before import when the downloaded feeds outgrow the remaining disk budget", async () => {
+    const fx = setupFixture({
+      withConfig: true,
+      feeds: ["large.gtfs.zip"],
+      osmInLive: "area.osm.pbf",
+    });
+    const live = join(fx.liveDir, "area.osm.pbf");
+    const before = readFileSync(live);
+    vi.stubEnv("MOTIS_FREE_DISK_BYTES", String(1000 * 1024 ** 2));
+    try {
+      // Sparse archive simulates a first download much larger than its initial allowance.
+      truncateSync(join(fx.outDir, "large.gtfs.zip"), 50 * 1024 ** 2);
+      const result = await run(makeCtx(fx.dataDir));
+      expect(result.status).toBe("failed");
+      expect(result.message).toMatch(/disk/);
+      expect(readFileSync(live)).toEqual(before);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("keeps candidate metadata immutable when the producer rewrites its next config", async () => {
     const fx = setupFixture({ withConfig: true, feeds: ["feed.gtfs.zip"] });
     expect((await run(makeCtx(fx.dataDir))).status).toBe("succeeded");

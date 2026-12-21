@@ -19,7 +19,11 @@ For a sovereign installation set `TRANSIT_SOURCE=build` and disable `hostedRunti
 
 ## Check capacity
 
-Review the sync preview before downloading. Budget for compressed and expanded feeds, street data, proxy cache, the active index, a replacement, rollback copies and 20% headroom. Resolve warnings about memory, CPU, inodes, free space, file descriptors, countries, source count and missing credentials. Estimates without historical measurements use conservative defaults.
+Review the sync preview in **Admin → Data → Transit**. The disk estimate is the free space needed for the next build. The current timetable and any rollback copies already occupy space on the volume. Keep both slots intact.
+
+OpenMapX uses the selected archives in the feed directory and the active slot. It allows 25 MiB for each feed with no size history, estimates space for downloads, temporary files, timetable and street indexes, a possible copy of the street extract and the proxy cache, then adds 20% headroom. It checks free space again against the actual staged inputs before import. A first download or a growing feed can still exceed the estimate. If the check fails, free space or select fewer sources and repeat the preview. If a volume quota is lower than the free space the filesystem reports, set `MOTIS_FREE_DISK_BYTES` to cap the estimate of available space.
+
+Before a refresh can rewrite inputs shared with a running timetable, Data Manager copies the shared files. A catalog validation can also copy the previous healthy slot for rollback. Each copy has a separate check for the larger of the copy size and the profile minimum (40 GiB for regional operation), plus 64 MiB. Check the peak disk and memory use during a second sync while the first timetable serves journeys.
 
 Set `MOTIS_SLOT_MEMORY` to the Docker ceiling and `MOTIS_SLOT_MEMORY_GB` to the corresponding capacity for the check. Size both slots. If you enable `MOTIS_ROUTE_SHAPES=missing` for feeds lacking geometry, measure its extra memory, disk and import time on staging first.
 

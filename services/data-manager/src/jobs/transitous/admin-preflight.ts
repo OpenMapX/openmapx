@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import { lstatSync, statfsSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { type StatsFs, statfsSync } from "node:fs";
+import { join } from "node:path";
 import { readCatalogPins } from "@openmapx/core/catalog-pins";
 import type { TransitSourceRow } from "@openmapx/core/data-manager-contracts";
 import { canonicalJson } from "@openmapx/core/ops";
@@ -12,7 +12,7 @@ import {
   sourceIdForFailure,
 } from "./internal.js";
 import { type MotisOperationsPolicy, transitAllowedCountries } from "./operations-profile.js";
-import { runMotisPreflight } from "./preflight.js";
+import { availableTransitBytes, measureTransitInputs, runMotisPreflight } from "./preflight.js";
 
 const hash = (value: unknown) => createHash("sha256").update(canonicalJson(value)).digest("hex");
 const fail = (message: string, statusCode = 409) =>
@@ -79,7 +79,7 @@ export async function collectTransitPreflight(
     fileDescriptorLimit: configuredNumber("MOTIS_FILE_DESCRIPTOR_LIMIT"),
     buildTimeoutHours: configuredNumber("MOTIS_BUILD_TIMEOUT_HOURS"),
   };
-  let filesystem: ReturnType<typeof statfsSync> | undefined;
+  let filesystem: StatsFs | undefined;
   try {
     filesystem = statfsSync(options.dataDir);
   } catch {
@@ -87,30 +87,12 @@ export async function collectTransitPreflight(
   }
   const capacity = {
     ...resourceConfig,
-    freeDiskBytes: filesystem ? Number(filesystem.bavail) * Number(filesystem.bsize) : 0,
-    ...(filesystem ? { freeInodes: Number(filesystem.ffree) } : {}),
+    freeDiskBytes: filesystem ? availableTransitBytes(filesystem) : 0,
+    ...(filesystem ? { freeInodes: filesystem.ffree } : {}),
   };
-  const osmInput = options.policy.osmInput;
-  let osmBytes: number | undefined;
-  if (osmInput && !isAbsolute(osmInput) && !osmInput.split(/[\\/]/).includes("..")) {
-    for (const dir of ["gtfs", "motis"]) {
-      try {
-        const stat = lstatSync(join(options.dataDir, dir, osmInput));
-        if (stat.isFile()) {
-          osmBytes = stat.size;
-          break;
-        }
-      } catch {
-        /* Missing input stays unavailable. */
-      }
-    }
-  }
   const result = runMotisPreflight({
     policy: { ...options.policy, countries: selected },
-    feedCount: sources.length,
-    measuredCompressedBytes: sources.reduce((total, s) => total + (s.artifact?.sizeBytes ?? 0), 0),
-    osmBytes,
-    osmAvailable: osmBytes !== undefined,
+    ...measureTransitInputs(options.dataDir, sources, options.policy.osmInput),
     capacity,
     selectedFeedIds: sources.map((s) => s.id),
     selectedSources: sources.map((s) => ({

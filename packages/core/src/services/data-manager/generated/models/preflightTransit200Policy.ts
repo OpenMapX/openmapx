@@ -17,8 +17,6 @@ export type PreflightTransit200Policy = {
   gbfsSelection: PreflightTransit200PolicyGbfsSelection;
   /** @minimum 0 */
   maxFeedCount: number;
-  /** @minimum 0 */
-  retentionGenerations: number;
   resourceEnvelope: PreflightTransit200PolicyResourceEnvelope;
   /** @minimum 0 */
   updateCadenceHours: number;

@@ -19,7 +19,6 @@ export interface MotisOperationsPolicy {
   osmInput?: string;
   gbfsSelection: "explicit-countries" | "explicit-feeds" | "allow-listed-batches";
   maxFeedCount: number;
-  retentionGenerations: number;
   resourceEnvelope: {
     minimumMemoryGb: number;
     minimumCpu: number;
@@ -39,7 +38,6 @@ export interface ResolveOperationsProfileInput {
   osmInput?: string;
   confirmPlanet?: boolean;
   maxFeedCount?: number;
-  retentionGenerations?: number;
   allowEmptyRegional?: boolean;
 }
 
@@ -121,11 +119,6 @@ export function resolveOperationsProfile(
         ? "explicit-feeds"
         : "explicit-countries",
     maxFeedCount: positiveInteger(input.maxFeedCount, planet ? 10_000 : 500, "maxFeedCount"),
-    retentionGenerations: positiveInteger(
-      input.retentionGenerations,
-      planet ? 3 : 2,
-      "retentionGenerations",
-    ),
     resourceEnvelope: {
       minimumMemoryGb: planet ? 64 : 16,
       minimumCpu: planet ? 8 : 4,
@@ -161,7 +154,6 @@ export function resolveOperationsProfileFromEnv(
     osmInput: env.MOTIS_OSM_REGION ?? env.MOTIS_OSM_FILE,
     confirmPlanet: env.MOTIS_PLANET_CONFIRM === "true",
     maxFeedCount: number("MOTIS_MAX_FEED_COUNT"),
-    retentionGenerations: number("MOTIS_RETENTION_GENERATIONS"),
     ...overrides,
   });
 }

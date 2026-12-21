@@ -1,6 +1,11 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { resolveOperationsProfile } from "../../src/jobs/transitous/operations-profile.js";
-import { runMotisPreflight } from "../../src/jobs/transitous/preflight.js";
+import { buildJobContext } from "../../src/jobs/transitous/pipeline.js";
+import { run, runMotisPreflight } from "../../src/jobs/transitous/preflight.js";
+import { StateStore } from "../../src/state.js";
 
 const regional = resolveOperationsProfile({ countries: ["de"], source: "mirror" });
 
@@ -24,6 +29,71 @@ function preflight(overrides: Partial<Parameters<typeof runMotisPreflight>[0]> =
 }
 
 describe("MOTIS capacity preflight", () => {
+  it("admits a single replacement alongside the live data and refuses a shortfall", () => {
+    const capacity = preflight().capacity;
+    const result = preflight({ capacity: { ...capacity, freeDiskBytes: 30 * 1024 ** 3 } });
+    expect(result.ok).toBe(true);
+    // Allow room for the street indexes as well as feeds, copying and headroom.
+    expect(result.estimate.requiredDiskBytes).toBeGreaterThan(18 * 1024 ** 3);
+    const short = preflight({
+      capacity: { ...capacity, freeDiskBytes: result.estimate.requiredDiskBytes - 1 },
+    });
+    expect(short.blockers.join(" ")).toMatch(/disk/);
+  });
+
+  it("charges the fallback only for missing sources and finds subdivision and mirrored archives", async () => {
+    const root = mkdtempSync(join(tmpdir(), "omx-motis-sizes-"));
+    try {
+      const ctx = buildJobContext({
+        dataDir: root,
+        store: new StateStore(root),
+        countries: ["de"],
+      });
+      mkdirSync(ctx.outDir, { recursive: true });
+      const sources = ["City.East", "West", "New"].map((name) => ({
+        id: name,
+        sourceId: name,
+        name,
+        region: "de-be",
+        format: "gtfs" as const,
+        origin: "catalog" as const,
+      }));
+      ctx.state.selectedFeedFiles = [
+        { id: "de-be", country: "de", path: "", url: "", activeScheduleSources: sources },
+      ];
+      ctx.state.selectedCount = 3;
+      writeFileSync(join(ctx.outDir, "de-be_City.East.gtfs.zip"), "12345");
+      writeFileSync(join(ctx.outDir, "de-be_West.netex.zip"), "123");
+      writeFileSync(join(ctx.outDir, "de-be_unselected.gtfs.zip"), "irrelevant");
+      const result = await run(ctx);
+      expect(result.artifacts?.estimate).toMatchObject({
+        measuredCompressedBytes: 8,
+        compressedBytes: 25 * 1024 ** 2 + 8,
+      });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("retains the independent planet capacity floor for small source selections", () => {
+    const policy = resolveOperationsProfile({ profile: "planet", confirmPlanet: true });
+    const result = preflight({
+      policy,
+      capacity: {
+        ...preflight().capacity,
+        freeDiskBytes: 499 * 1024 ** 3,
+        slotMemoryGb: 64,
+        slotCpu: 8,
+      },
+    });
+    expect(result.blockers.join(" ")).toMatch(/disk/);
+  });
+
+  it("does not reserve a phantom street graph for timetable-only jobs", () => {
+    const result = preflight({ osmAvailable: false, osmBytes: undefined });
+    expect(result.estimate.osmBytes).toBe(0);
+  });
+
   it("passes a provisioned regional dry run and exposes estimates", () => {
     const result = preflight();
     expect(result.ok).toBe(true);

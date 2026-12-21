@@ -73,7 +73,27 @@ it("normalizes a checked country subset without accepting empty or unauthorized 
   expect(() => normalizeTransitPreflightCountries([], policy())).toThrow(/Select/);
   expect(() => normalizeTransitPreflightCountries(["de", "us"], policy())).toThrow(/scope/);
 });
+it("uses the live slot street extract and producer archive for preview and honors a lower disk quota", async () => {
+  const options = {
+    dataDir: root,
+    policy: resolveOperationsProfile({ countries: ["de"], osmInput: "de.osm.pbf" }),
+  };
+  mkdirSync(join(root, "motis/slots/B"), { recursive: true });
+  writeFileSync(
+    join(root, "motis/slot-state.json"),
+    JSON.stringify({ schemaVersion: 1, activeSlot: "B" }),
+  );
+  writeFileSync(join(root, "motis/slots/B/de.osm.pbf"), "12345");
+  mkdirSync(join(root, "gtfs"));
+  writeFileSync(join(root, "gtfs/de_catalog.gtfs.zip"), "123");
+  vi.stubEnv("MOTIS_FREE_DISK_BYTES", "100");
+  const { result } = await createTransitPreflightController(options).inspect(["de"]);
+  expect(result.estimate).toMatchObject({ osmBytes: 5, compressedBytes: 3 });
+  expect(result.ok).toBe(false);
+  expect(result.capacity.freeDiskBytes).toBe(100);
+});
 it("derives a bounded preview from actual desired sources, pins and capacity", async () => {
+  vi.stubEnv("MOTIS_FREE_DISK_BYTES", String(2 ** 44));
   const controller = createTransitPreflightController({ dataDir: root, policy: policy() });
   const preview = await controller.inspect(["DE", "de"]);
   expect(preview.countries).toEqual(["de"]);

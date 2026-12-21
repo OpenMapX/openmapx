@@ -45,7 +45,7 @@ Choose the smallest region covering the routes and searches you need. Start larg
 | regol-server      | 8 GiB                    | One PBF, two retained GOLs, at least 2.5 × PBF free for the next build plus spill space      |
 | Overpass          | 32 GiB                   | Converted OSM input, database, and update working space                                      |
 | Valhalla          | 16 GiB                   | Routing tiles, elevation, administrative and time-zone data                                  |
-| MOTIS             | 16 GiB **per slot**      | Active and candidate imports, rollback generations, feed-proxy cache                         |
+| MOTIS             | 16 GiB **per slot**      | Two slots, temporary build files, catalog rollback copies and feed-proxy cache               |
 | OTP               | 16 GiB runtime           | Separate build helper defaults to a 24 GiB Java heap                                         |
 | Photon            | 8 GiB                    | Prebuilt index and room for both copies during parallel refresh                              |
 | OSRM              | 8 GiB runtime            | Extract, graph, and preprocessing working files                                              |

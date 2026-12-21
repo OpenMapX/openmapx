@@ -17,8 +17,6 @@ export type PostApiDataManagerTransitSyncPreflight200ResultPolicy = {
   gbfsSelection: PostApiDataManagerTransitSyncPreflight200ResultPolicyGbfsSelection;
   /** @minimum 0 */
   maxFeedCount: number;
-  /** @minimum 0 */
-  retentionGenerations: number;
   resourceEnvelope: PostApiDataManagerTransitSyncPreflight200ResultPolicyResourceEnvelope;
   /** @minimum 0 */
   updateCadenceHours: number;

@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
 } from "node:fs";
 import { join } from "node:path";
 import {
@@ -18,33 +19,13 @@ import { pinnedAtlasCommit, pinnedTransitousCommit } from "@openmapx/core/catalo
 import { parseFeedCredentialMapJson } from "@openmapx/transitous-core/feed-credentials";
 import { CANDIDATE_PROXY_DIRNAME, createCandidateManifestAsync } from "./candidate.js";
 import { GTFS_ARCHIVE_RE, resolveTransitousApiKeysPath } from "./internal.js";
+import { checkStagedImport } from "./preflight.js";
 import { readTransitSourceManifest, TRANSIT_SOURCE_MANIFEST_FILENAME } from "./source-manifest.js";
 import type { StageFn, StageResult } from "./types.js";
 
-/**
- * Materialise a self-contained MOTIS working directory the staging container can
- * import from, populated from the Transitous build output (`ctx.outDir`, aka
- * `out/` — a symlink to `data/gtfs`).
- *
- * Why this stage exists: `gen-full-config` writes `config.yml` (+ `scripts/`,
- * `license.json`) into `out/`, and `fetch` drops the GTFS archives there too,
- * but nothing previously copied that into the dir the `motis-staging` container
- * actually mounts. The container imports its working dir in place and writes the
- * (expensive) compiled timetable into a `data/` subdir there, and `promote`
- * atomically renames the whole staging dir over the live dir — so the staging
- * dir, not `out/`, is the unit the swap operates on.
- *
- * A complete MOTIS dir holds, at top level: `config.yml`, the GTFS archives the
- * config references, the OSM extract (`osm:` in the config) when street routing
- * is enabled, `scripts/` (per-feed colouring lua), and `license.json`. We
- * hardlink the bulky inputs (zero-copy on the shared `/data` tree) and copy the
- * small text files. The OSM extract isn't part of the Transitous GTFS output, so
- * we carry it forward from the current live dir when the config asks for one.
- *
- * Idempotent + rebuild-safe: re-laid every run, stale feed archives pruned, and
- * the container-written `data/` output subdir left intact so MOTIS's import cache
- * survives between cycles.
- */
+// Reuse the inactive slot and its compiled data/ cache. New inputs come from
+// the producer or, for unchanged street data, the live slot. Promotion switches
+// the live alias after the staging server has imported and passed its probes.
 
 /** Overwrite `dest` with a hardlink to `src`, falling back to a copy across devices. */
 function linkOrCopy(src: string, dest: string): void {
@@ -224,6 +205,14 @@ export const run: StageFn = async (ctx) => {
       ctx.now(),
       ctx.operationsPolicy,
       ctx.abortSignal,
+    );
+
+    // A cold fetch or changed feed can exceed its preview. Check the actual
+    // staged inputs before switching the proxy or starting the importer.
+    checkStagedImport(
+      stagingDir,
+      manifest.artifacts.datasets.reduce((sum, file) => sum + file.sizeBytes, 0),
+      osm && osmSource !== "missing" ? statSync(join(stagingDir, osm)).size : 0,
     );
 
     // Only the successful real assembly may retain a portable recipe. Unsupported
