@@ -7,7 +7,12 @@ import {
 import { serializeAttributionDetail } from "@openmapx/core/attribution";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import type { PopupCreditsOptions } from "@openmapx/web-sdk";
-import { creditHref, creditLabel, dedupeCreditsForDisplay } from "@/lib/attributionCredits";
+import {
+  creditHref,
+  creditLabel,
+  dedupeCreditsForDisplay,
+  linkPlainNotice,
+} from "@/lib/attributionCredits";
 import {
   type AttributionLogoAsset,
   hostAttributionLogo,
@@ -50,9 +55,10 @@ export function renderPopupCredits(
   const { surface = "content", dark = false } = options;
   const items = dedupeCreditsForDisplay(attributions);
   if (items.length === 0) return "";
-  const presentations = items.map((attr) =>
-    buildAttributionPresentation(attr, surface, options.labels),
-  );
+  const presentations = items.map((attr) => {
+    const entry = buildAttributionPresentation(attr, surface, options.labels);
+    return mode === "details" ? linkPlainNotice(entry) : entry;
+  });
   const group = projectAttributionPresentations(presentations);
   // Without the viewer's resolver only the host's reviewed assets resolve.
   const resolve = options.logoAssets ?? hostAttributionLogo;
@@ -61,7 +67,7 @@ export function renderPopupCredits(
     const logos = resolveAttributionLogos(notice.logos, resolve);
     // A notice that names its source without linking it links as a whole, as in panels.
     const html =
-      attr && !notice.html.includes("<a ") && logos.length === 0
+      mode === "chips" && attr && !notice.html.includes("<a ") && logos.length === 0
         ? link(creditHref(attr), notice.html)
         : notice.html;
     const prominent = notice.prominence === "normal" ? " omx-credits__notice--prominent" : "";

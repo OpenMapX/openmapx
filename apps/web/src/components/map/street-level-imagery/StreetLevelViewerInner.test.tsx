@@ -15,7 +15,10 @@ const fixture = vi.hoisted(() => ({
     url: "https://supplier.test/captured-terms",
   },
 }));
-vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
+vi.mock("next-intl", () => ({
+  useLocale: () => "en",
+  useTranslations: () => (key: string) => key,
+}));
 vi.mock("@/integration-api/runtime/EnvProvider", () => ({
   useEnv: () => fixture.env,
   useOptionalEnv: () => fixture.env,

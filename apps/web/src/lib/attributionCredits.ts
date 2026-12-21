@@ -1,4 +1,5 @@
-import { creditLicensing, safeHref } from "@openmapx/core";
+import { creditLicensing, escapeHtml, safeHref } from "@openmapx/core";
+import type { AttributionPresentation } from "@openmapx/core/attribution";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 
 import { DISPLAY_LICENSE_SCOPES, formatLicensing } from "@openmapx/mobility-core/licensing";
@@ -10,6 +11,19 @@ import { DISPLAY_LICENSE_SCOPES, formatLicensing } from "@openmapx/mobility-core
  */
 
 export { ATTRIBUTION_LOGO_ASSETS } from "./attributionLogoAssets";
+/** Attach the captured destination before grouping so two sources with
+ * identical wording cannot borrow each other's links. Leave authored links intact. */
+export function linkPlainNotice(entry: AttributionPresentation): AttributionPresentation {
+  const { visibleHtml, detail } = entry;
+  if (!visibleHtml || visibleHtml.includes("<a ")) return entry;
+  const href = safeHref(detail?.url);
+  if (!href || !/^https?:\/\//i.test(href)) return entry;
+  return {
+    ...entry,
+    visibleHtml: `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${visibleHtml}</a>`,
+  };
+}
+
 /** The external credit URL when safe to follow, or the in-app licenses anchor. */
 export function creditHref(attr: Attribution): { href: string; external: boolean } {
   const external = safeHref(attr.url);

@@ -18,7 +18,12 @@ import { contributorKey } from "@openmapx/mobility-core/contributors";
 import type { AttributionSurface } from "@openmapx/mobility-core/licensing";
 import { useTranslations } from "next-intl";
 import { type JSX, useState } from "react";
-import { creditHref, creditLabel, dedupeCreditsForDisplay } from "@/lib/attributionCredits";
+import {
+  creditHref,
+  creditLabel,
+  dedupeCreditsForDisplay,
+  linkPlainNotice,
+} from "@/lib/attributionCredits";
 import { useAttributionLabels } from "@/lib/attributionLabels";
 import { resolveAttributionLogos, useAttributionLogoAssets } from "@/lib/useAttributionLogoAssets";
 import { AttributionDetails } from "./AttributionDetails";
@@ -98,7 +103,10 @@ export function AttributionStrip({
 
   const isPanelHeader = variant === "panel-header";
   const isPlain = variant === "plain";
-  const presentations = items.map((attr) => buildAttributionPresentation(attr, surface, labels));
+  const presentations = items.map((attr) => {
+    const entry = buildAttributionPresentation(attr, surface, labels);
+    return navigable && provenanceDisplay === "details" ? linkPlainNotice(entry) : entry;
+  });
   const group = presentations.length
     ? projectAttributionPresentations(presentations)
     : { details: [], visible: [] };

@@ -244,7 +244,7 @@ it("retains every literal destination once and refuses mandatory interactive lin
       carCreditText([buildAttributionPresentation({ ...receipt, ...extra }, "map")]),
     ).toBeNull();
   }
-  expect(text?.match(/https:\/\/example.com\//g)).toHaveLength(1);
+  expect(text?.split("https://example.com/")).toHaveLength(2);
   expect(text).toContain("https://logo.example/");
   expect(
     carCreditText([{ ...entry, detail: { ...receipt, notes: "A clickable link is required" } }]),

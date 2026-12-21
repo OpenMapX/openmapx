@@ -5,6 +5,8 @@ import { useWinterSportsStore } from "@integrations/overlay-winter-sports/store"
 import { expect, it, vi } from "vitest";
 import { createFakeMap, render } from "@/test";
 
+vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
+
 let fake = createFakeMap({ styleLoaded: false });
 const ref = {
   get current() {
@@ -15,6 +17,7 @@ vi.mock("@/integration-api/map/MapContext", () => ({
   useMap: () => ({ mapRef: ref, mapReady: true, styleVersion: 0 }),
 }));
 vi.mock("@/integration-api/runtime/EnvProvider", () => ({
+  useOptionalEnv: () => null,
   useEnv: () => ({ apiUrl: "https://api.example.test" }),
 }));
 vi.mock("@/integration-api/overlay/useContributorResolver", () => ({
