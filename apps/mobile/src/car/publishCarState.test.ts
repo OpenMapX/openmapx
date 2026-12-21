@@ -51,3 +51,58 @@ it("publishes without a phone, drops stale revisions, coalesces and clears on te
   });
   jest.useRealTimers();
 });
+
+it("publishes a full snapshot when only ownership of a route field changes", async () => {
+  const publish = jest.fn(async (_json: string) => {});
+  (nativeCar as jest.Mock).mockReturnValue({ publish });
+  const session = groundSessionFixture();
+  const repository = {
+    instance: "https://credits.example",
+    loadActive: async () => ({ ...session, kind: "ground", status: "active" }),
+  } as unknown as SessionRepository;
+  await publishCarState(repository, 1000, true);
+  session.revision++;
+  session.payload.startPackage.route.fieldContributors = {
+    geometry: [{ sourceId: "r", name: "Replacement" }],
+  };
+  await publishCarState(repository, 3000);
+  expect(JSON.parse(publish.mock.calls[1]?.[0] ?? "{}").message.payload.snapshot).toMatchObject({
+    type: "full",
+    route: { fieldContributors: { geometry: [{ name: "Replacement" }] } },
+  });
+});
+
+it.each([true, false])(
+  "publishes the replacement directly or flushes the old stop on failure, started=%s",
+  async (started) => {
+    const { withCarReplacement } = require("./publishCarState");
+    const publish = jest.fn(async (_json: string) => {});
+    (nativeCar as jest.Mock).mockReturnValue({ publish });
+    let session: ReturnType<typeof groundSessionFixture> | null = groundSessionFixture({
+      sessionId: "old",
+      status: "active",
+    });
+    const repository = {
+      instance: "https://swap.example",
+      loadActive: async () => session,
+      ownsDeviceWork: async () => true,
+      readTerminalAck: async () => ({ finalStatus: "stopped", finalRevision: 2 }),
+    } as unknown as SessionRepository;
+    await publishCarState(repository, 1000, true);
+    await withCarReplacement(repository.instance, "old", async () => {
+      session = null;
+      await publishCarState(repository, 2000, true);
+      expect(publish).toHaveBeenCalledTimes(1);
+      if (started) {
+        session = groundSessionFixture({ sessionId: "new", status: "active" });
+        await publishCarState(repository, 3000, true);
+      }
+    });
+    expect(publish).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(publish.mock.calls[1]?.[0] ?? "{}").message).toMatchObject(
+      started
+        ? { type: "snapshot.update", sessionId: "new" }
+        : { type: "session.stopped", payload: { sessionId: "old" } },
+    );
+  },
+);

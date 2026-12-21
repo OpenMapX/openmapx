@@ -14,7 +14,7 @@ const mockDriver = {
   getCurrentFix: jest.fn(async () => ({ coords: [6.0834, 50.7753], timestampMs: 0, accuracy: 9 })),
 };
 jest.mock("../bridge/receiveCarDestinations", () => ({
-  readCarDestinations: jest.fn(async () => mockPreferences),
+  readCarDestinations: jest.fn(() => mockPreferences),
 }));
 jest.mock("../location/createLocationDriver", () => ({ createLocationDriver: () => mockDriver }));
 
@@ -62,6 +62,8 @@ function native() {
       previews.push(JSON.parse(json));
     }),
     startEligible: jest.fn(async () => true),
+    requestCredits: jest.fn(async () => "probe1"),
+    creditsCurrent: jest.fn(() => true),
   } as unknown as NativeCar;
   return { car, results, previews };
 }
@@ -84,17 +86,23 @@ test("sends each route's time and distance with the preview", async () => {
         [6, 50],
         [13.4, 52.5],
       ],
+      contributors: [],
+      credit: "",
       durationSeconds: 23820,
       distanceMeters: 637000,
     },
   ]);
-  await commands(car).handle(`car:${JSON.stringify({ action: "plan", destination })}`);
+  await commands(car).handle(
+    `car:${JSON.stringify({ action: "plan", planId: "p1", destination })}`,
+  );
   expect(previews).toEqual([
     {
       v: 1,
       type: "car-preview",
+      planId: "p1",
       routes: [
         {
+          contributors: [],
           coordinates: [
             [6, 50],
             [13.4, 52.5],
@@ -106,8 +114,11 @@ test("sends each route's time and distance with the preview", async () => {
   ]);
   expect(results).toEqual([
     {
+      planId: "p1",
       routes: [
         {
+          index: 0,
+          credit: "",
           durationSeconds: 23820,
           distanceMeters: 637000,
           // The phone banner's rounding, shown by the car as is.
@@ -121,9 +132,24 @@ test("sends each route's time and distance with the preview", async () => {
 test("reports why planning failed instead of always asking for phone setup", async () => {
   const { car, results } = native();
   mockPlan.mockRejectedValue(new Error("location-unavailable"));
-  await commands(car).handle(`car:${JSON.stringify({ action: "plan", destination })}`);
+  await commands(car).handle(
+    `car:${JSON.stringify({ action: "plan", planId: "p1", destination })}`,
+  );
   expect(results).toEqual([{ error: "location-unavailable" }]);
 });
+
+const shortRoute = {
+  coordinates: [
+    [6, 50],
+    [7.5, 51],
+  ],
+  contributors: [],
+  credit: "",
+  durationSeconds: 25,
+  distanceMeters: 30,
+};
+const planCommand = `car:${JSON.stringify({ action: "plan", planId: "p1", destination })}`;
+const startCommand = `car:${JSON.stringify({ action: "start", planId: "p1", index: 0 })}`;
 
 test("re-highlights a selected route and clears the preview once the trip starts", async () => {
   const { car, results, previews } = native();
@@ -133,17 +159,21 @@ test("re-highlights a selected route and clears the preview once the trip starts
         [6, 50],
         [7, 51],
       ],
+      contributors: [],
+      credit: "",
       durationSeconds: 1,
       distanceMeters: 1,
     },
+    shortRoute,
   ]);
   mockStart.mockResolvedValue({ type: "session.started", payload: {} });
   const c = commands(car);
-  await c.handle(`car:${JSON.stringify({ action: "plan", destination })}`);
-  await c.handle(`car:${JSON.stringify({ action: "select", index: 1 })}`);
+  await c.handle(`car:${JSON.stringify({ action: "plan", planId: "p1", destination })}`);
+  await c.handle(`car:${JSON.stringify({ action: "select", planId: "p1", index: 1 })}`);
   expect(previews.at(-1)).toMatchObject({ type: "car-preview", selected: 1 });
-  await c.handle(`car:${JSON.stringify({ action: "start", index: 1 })}`);
-  expect(mockStart).toHaveBeenCalledWith(1, undefined);
+  await c.handle(`car:${JSON.stringify({ action: "start", planId: "p1", index: 1 })}`);
+  expect(car.requestCredits).toHaveBeenCalledWith("p1", 1);
+  expect(mockStart).toHaveBeenCalledWith(1, undefined, expect.any(Function));
   expect(previews.at(-1)).toEqual({ v: 1, type: "car-preview", routes: [] });
   expect(results.at(-1)).toEqual({ started: true });
 });
@@ -155,7 +185,10 @@ test("only refusals the phone can fix ask for phone setup", async () => {
   ] as const) {
     const { car, results } = native();
     mockStart.mockResolvedValue({ type: "native.error", payload: { code } });
-    await commands(car).handle(`car:${JSON.stringify({ action: "start", index: 0 })}`);
+    const c = commands(car);
+    mockPlan.mockResolvedValue([shortRoute]);
+    await c.handle(planCommand);
+    await c.handle(startCommand);
     expect(results.at(-1)).toEqual({ started: false, error });
   }
 });
@@ -211,6 +244,8 @@ describe("Android Auto test-drive mode", () => {
       [13.41, 52.52],
       [13.38, 52.52],
     ],
+    contributors: [],
+    credit: "",
     durationSeconds: 300,
     distanceMeters: 2500,
   };
@@ -232,10 +267,10 @@ describe("Android Auto test-drive mode", () => {
     );
     expect(await c.handle("auto-drive")).toBe(true);
     mockPlan.mockResolvedValue([route]);
-    await c.handle(`car:${JSON.stringify({ action: "plan", destination })}`);
+    await c.handle(`car:${JSON.stringify({ action: "plan", planId: "p1", destination })}`);
     expect(mockPlan).toHaveBeenCalledWith(destination, mockPreferences, AUTO_DRIVE_ORIGIN);
     mockStart.mockResolvedValue({ type: "session.started", payload: {} });
-    await c.handle(`car:${JSON.stringify({ action: "start", index: 0 })}`);
+    await c.handle(`car:${JSON.stringify({ action: "start", planId: "p1", index: 0 })}`);
     expect(prepare).toHaveBeenCalledWith([
       [13.41, 52.52],
       [13.38, 52.52],
@@ -258,8 +293,10 @@ describe("Android Auto test-drive mode", () => {
       stop,
     );
     await c.handle("auto-drive");
+    mockPlan.mockResolvedValue([route]);
+    await c.handle(planCommand);
     mockStart.mockResolvedValue({ type: "native.error", payload: { code: "session-active" } });
-    await c.handle(`car:${JSON.stringify({ action: "start", index: 0 })}`);
+    await c.handle(`car:${JSON.stringify({ action: "start", planId: "p1", index: 0 })}`);
     expect(stop).toHaveBeenCalledTimes(1);
   });
 
@@ -276,10 +313,10 @@ describe("Android Auto test-drive mode", () => {
       prepare,
     );
     mockPlan.mockResolvedValue([route]);
-    await c.handle(`car:${JSON.stringify({ action: "plan", destination })}`);
+    await c.handle(`car:${JSON.stringify({ action: "plan", planId: "p1", destination })}`);
     expect(mockPlan).toHaveBeenCalledWith(destination, mockPreferences, undefined);
     mockStart.mockResolvedValue({ type: "session.started", payload: {} });
-    await c.handle(`car:${JSON.stringify({ action: "start", index: 0 })}`);
+    await c.handle(`car:${JSON.stringify({ action: "start", planId: "p1", index: 0 })}`);
     expect(prepare).not.toHaveBeenCalled();
   });
 });
@@ -302,6 +339,8 @@ test("a search still in flight does not overwrite the plan's result", async () =
           [6, 50],
           [7, 51],
         ],
+        contributors: [],
+        credit: "",
         durationSeconds: 1,
         distanceMeters: 1,
       },
@@ -309,7 +348,7 @@ test("a search still in flight does not overwrite the plan's result", async () =
     const c = commands(car);
     await c.handle(`car:${JSON.stringify({ action: "search", query: "berlin" })}`);
     await jest.advanceTimersByTimeAsync(400);
-    await c.handle(`car:${JSON.stringify({ action: "plan", destination })}`);
+    await c.handle(`car:${JSON.stringify({ action: "plan", planId: "p1", destination })}`);
     answer?.({ ok: true, status: 200, headers: new Headers(), json: async () => [] });
     await jest.advanceTimersByTimeAsync(100);
     expect(results.at(-1)).toMatchObject({ routes: [expect.anything()] });
@@ -317,4 +356,155 @@ test("a search still in flight does not overwrite the plan's result", async () =
     globalThis.fetch = realFetch;
     jest.useRealTimers();
   }
+});
+
+it("starts the confirmed replacement only after probing its exact candidate", async () => {
+  const { car, results } = native();
+  const c = commands(car);
+  mockPlan.mockResolvedValue([shortRoute]);
+  mockStart.mockResolvedValue({ type: "session.started" });
+  await c.handle(planCommand);
+  await c.handle('car:{"action":"start","planId":"p1","index":0,"replaceSessionId":"running"}');
+  expect(car.requestCredits).toHaveBeenCalledWith("p1", 0);
+  expect(mockStart).toHaveBeenCalledWith(0, "running", expect.any(Function));
+  expect(results.at(-1)).toEqual({ started: true });
+});
+it("keeps lists with original route indices and clears the entire preview after missing evidence or failed transport", async () => {
+  for (const bad of [{ ...shortRoute, contributors: undefined }, shortRoute]) {
+    const { car, results, previews } = native();
+    if (bad === shortRoute) (car.preview as jest.Mock).mockRejectedValueOnce(new Error("lost"));
+    const c = commands(car);
+    mockPlan.mockResolvedValue([shortRoute, bad]);
+    await c.handle(planCommand);
+    expect(previews.at(-1)).toEqual({ v: 1, type: "car-preview", routes: [] });
+    expect(results.at(-1)).toMatchObject({
+      routes: [
+        { index: 0, credit: "" },
+        { index: 1, credit: "" },
+      ],
+    });
+    await c.handle(startCommand);
+    expect(mockStart).not.toHaveBeenCalled();
+  }
+});
+it("strips upstream search receipts from the destination and retains empty label overrides", async () => {
+  jest.useFakeTimers();
+  const save = globalThis.fetch;
+  const ignored = { name: "Ignored", sourceId: "other" };
+  globalThis.fetch = jest.fn(
+    async () =>
+      new Response(
+        JSON.stringify([
+          {
+            ...destination,
+            contributors: [ignored],
+            fieldContributors: {
+              label: [{ name: "Label", sourceId: "a", url: "https://example.com/" }],
+            },
+          },
+          { ...destination, contributors: [ignored], fieldContributors: { label: [] } },
+          destination,
+        ]),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+  );
+  try {
+    const { car, results } = native();
+    await commands(car).handle('car:{"action":"search","query":"Berlin"}');
+    await jest.advanceTimersByTimeAsync(500);
+    expect(results.at(-1)).toEqual({
+      results: [
+        { destination, credit: "Label (https://example.com/)" },
+        { destination, credit: "" },
+        { credit: null },
+      ],
+    });
+  } finally {
+    globalThis.fetch = save;
+    jest.useRealTimers();
+  }
+});
+it("does not start or leave a pending decision after a missing or timed-out renderer", async () => {
+  jest.useFakeTimers();
+  try {
+    const { car, results } = native();
+    const c = commands(car);
+    mockPlan.mockResolvedValue([shortRoute]);
+    await c.handle(planCommand);
+    (car.requestCredits as jest.Mock).mockImplementation(() => new Promise(() => {}));
+    const pending = c.handle(startCommand);
+    await jest.advanceTimersByTimeAsync(2000);
+    await pending;
+    expect(results.at(-1)).toMatchObject({ started: false, error: "credit-unavailable" });
+    expect(mockStart).not.toHaveBeenCalled();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+it.each(["disconnect", "destinations-changed", "select", "plan", "cancel"])(
+  "discards a late positive decision after %s",
+  async (action) => {
+    const { car } = native();
+    const c = commands(car);
+    mockPlan.mockResolvedValue([shortRoute, shortRoute]);
+    await c.handle(planCommand);
+    let done: (answer: string) => void = () => {};
+    const requested = new Promise<void>((ready) => {
+      (car.requestCredits as jest.Mock).mockImplementation(() => {
+        ready();
+        return new Promise((resolve) => {
+          done = resolve;
+        });
+      });
+    });
+    const pending = c.handle(startCommand);
+    await Promise.race([requested, pending]);
+    if (action === "disconnect") c.disconnect();
+    else if (action === "destinations-changed") await c.handle(action);
+    else if (action === "plan") await c.handle(planCommand.replace("p1", "p2"));
+    else if (action === "cancel") c.cancel();
+    else
+      for (const index of [1, 0])
+        await c.handle(`car:${JSON.stringify({ action: "select", planId: "p1", index })}`);
+    done("late");
+    await pending;
+    expect(mockStart).not.toHaveBeenCalled();
+  },
+);
+it("tears down a prepared simulation if the credited document changes before submission", async () => {
+  const { car } = native();
+  const stop = jest.fn(async () => {});
+  const c = new CarCommands(
+    car,
+    "",
+    "",
+    jest.fn(),
+    async () => {
+      (car.creditsCurrent as jest.Mock).mockReturnValue(false);
+    },
+    stop,
+  );
+  mockPlan.mockResolvedValue([shortRoute]);
+  await c.handle("auto-drive");
+  await c.handle(planCommand);
+  await c.handle(startCommand);
+  expect(mockStart).not.toHaveBeenCalled();
+  expect(stop).toHaveBeenCalledTimes(1);
+});
+
+it("does not deliver an unsupported route or signed trip metadata through a preview", async () => {
+  const { car, previews, results } = native();
+  const c = commands(car);
+  mockPlan.mockResolvedValue([
+    {
+      ...shortRoute,
+      contributors: [{ sourceId: "x", name: "Provider", notes: "A clickable link is required" }],
+      tripSecret: "secret",
+    },
+  ]);
+  await c.handle(planCommand);
+  expect(previews).toEqual([{ v: 1, type: "car-preview", routes: [] }]);
+  expect(results[0]).toMatchObject({ routes: [{ index: 0, credit: "" }] });
+  await c.handle(startCommand);
+  expect(car.requestCredits).not.toHaveBeenCalled();
 });

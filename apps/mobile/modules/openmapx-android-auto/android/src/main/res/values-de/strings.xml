@@ -20,4 +20,6 @@
     <string name="car_search_none">Keine Orte gefunden.</string>
     <string name="car_overview">Routenübersicht</string>
     <string name="car_auto_drive_destination">Testfahrt: Brandenburger Tor, Berlin</string>
+    <string name="car_result_unavailable">Ergebnis nicht verfügbar</string>
+    <string name="car_credit_unavailable">Start auf diesem Display nicht möglich</string>
 </resources>

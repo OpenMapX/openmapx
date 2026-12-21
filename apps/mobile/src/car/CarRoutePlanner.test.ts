@@ -88,7 +88,7 @@ it("fetches outside the authority, omits credentials, preserves preferences and 
   );
 });
 it("validates a real route package and starts only through the shared coordinator", async () => {
-  const route = groundSessionFixture().payload.startPackage.route;
+  const route = { ...groundSessionFixture().payload.startPackage.route, contributors: [] };
   (createLocationDriver as jest.Mock).mockReturnValue({
     getPermissionState: async () => "background",
     getCurrentFix: async () => ({ coords: [12, 51], timestampMs: Date.now(), accuracy: 5 }),
@@ -103,9 +103,15 @@ it("validates a real route package and starts only through the shared coordinato
   );
   const preview = await planner.plan(destination, preferences);
   expect(preview).toEqual([
-    { coordinates: route.geometry, durationSeconds: 300, distanceMeters: 1200 },
+    {
+      coordinates: route.geometry,
+      contributors: [],
+      credit: "",
+      durationSeconds: 300,
+      distanceMeters: 1200,
+    },
   ]);
-  expect(planner.previewRoutes()).toEqual([{ coordinates: route.geometry }]);
+  expect(planner.previewRoutes()).toEqual([{ coordinates: route.geometry, contributors: [] }]);
   await planner.start(0, "previous-session");
   expect(startCarTrip).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -146,7 +152,7 @@ test("maps planning failures to the car's distinct messages", () => {
 });
 
 it("plans a test drive from the given origin without reading the phone's position", async () => {
-  const route = groundSessionFixture().payload.startPackage.route;
+  const route = { ...groundSessionFixture().payload.startPackage.route, contributors: [] };
   const getCurrentFix = jest.fn();
   (createLocationDriver as jest.Mock).mockReturnValue({
     getPermissionState: async () => "background",
@@ -167,4 +173,53 @@ it("plans a test drive from the given origin without reading the phone's positio
   );
   expect(planner.candidateGeometry(0)).toEqual(route.geometry);
   expect(planner.candidateGeometry(5)).toBeNull();
+});
+
+it("keeps eight candidates, field-specific metrics and geometry spans independently", async () => {
+  const provider = { sourceId: "p", name: "Provider" };
+  const edge = { sourceId: "e", name: "Geometry" };
+  const route = {
+    ...groundSessionFixture().payload.startPackage.route,
+    contributors: [{ sourceId: "unused", name: "Not a displayed value" }],
+    fieldContributors: { duration: [], distance: [provider, provider] },
+    geometryContributors: [{ startIndex: 0, endIndex: 1, contributors: [edge] }],
+  };
+  (createLocationDriver as jest.Mock).mockReturnValue({
+    getPermissionState: async () => "background",
+  });
+  (fetchDirections as jest.Mock).mockResolvedValue({ routes: Array(9).fill(route) });
+  const planner = new CarRoutePlanner("https://example.com", jest.fn(), () => ({
+    kind: "background",
+  }));
+  const rows = await planner.plan(destination, preferences, [12, 51]);
+  expect(rows).toHaveLength(8);
+  expect(rows?.[0]).toMatchObject({ credit: "Provider" });
+  const preview = planner.previewRoutes();
+  expect(preview[0]).toEqual({
+    coordinates: route.geometry,
+    contributors: route.contributors,
+    fieldContributors: { duration: [], distance: [provider] },
+    geometryContributors: route.geometryContributors,
+  });
+  expect(preview[7]).toEqual(preview[0]);
+});
+
+it("retains the captured OSM and routing destinations in templates and never applies that minimum to a changed licence", () => {
+  const { carRowCredit } = require("./carRowCredit");
+  const { dataSourceToAttribution } = require("@openmapx/mobility-core/contributors");
+  const photon = dataSourceToAttribution(
+    require("../../../../integrations/geocoding-photon/manifest.json").dataSources[0],
+  );
+  const valhalla = dataSourceToAttribution(
+    require("../../../../integrations/routing-valhalla/manifest.json").dataSources[0],
+  );
+  const osm = "© OpenStreetMap contributors (https://www.openstreetmap.org/copyright)";
+  expect(carRowCredit({ contributors: [photon] }, ["label"], "en")).toBe(osm);
+  expect(carRowCredit({ contributors: [valhalla] }, ["duration", "distance"], "de")).toBe(
+    `Routing: Valhalla (https://github.com/valhalla/valhalla), ${osm}`,
+  );
+  valhalla.licensing.bindings[1].notice = "Additional mandatory notice";
+  expect(carRowCredit({ contributors: [valhalla] }, ["duration", "distance"], "en")).toContain(
+    "Additional mandatory notice",
+  );
 });

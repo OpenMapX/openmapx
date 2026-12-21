@@ -13,7 +13,36 @@ let last: {
   revision: number;
   at: number;
   fingerprint?: string;
+  ownership?: string;
 } | null = null;
+interface Replacement {
+  sessionId: string;
+  stopped?: () => Promise<void>;
+}
+const replacements = new Map<string, Replacement>();
+
+/**
+ * The serial coordinator first ends the confirmed trip and then commits its
+ * replacement. Showing the intervening empty map would revoke the renderer
+ * decision for this very command. Coalesce only that trip's stop, flushing
+ * it if no replacement snapshot was delivered. Phone updates are independent.
+ */
+export async function withCarReplacement<T>(
+  instance: string,
+  sessionId: string | undefined,
+  work: () => Promise<T>,
+): Promise<T> {
+  if (sessionId === undefined) return work();
+  const replacement: Replacement = { sessionId };
+  replacements.set(instance, replacement);
+  try {
+    return await work();
+  } finally {
+    replacements.delete(instance);
+    await replacement.stopped?.().catch(() => {});
+  }
+}
+
 /** Read committed state independently of whether the phone document accepted its message. */
 export function publishCarState(
   repository: SessionRepository,
@@ -36,6 +65,7 @@ async function publish(
   const session = await repository.loadActive(now);
   if (!session && !(await repository.ownsDeviceWork())) return;
   if (last && last.instance !== repository.instance) last = null;
+  const replacement = replacements.get(repository.instance);
   if (session?.kind !== "ground" || session.status !== "active") {
     if (pending) clearTimeout(pending);
     pending = null;
@@ -49,28 +79,34 @@ async function publish(
       (terminalSession
         ? { id: terminalSession.sessionId, revision: terminalSession.revision, at: now }
         : null);
-    last = null;
     const ack = previous ? await repository.readTerminalAck(previous.id) : null;
-    await native.publish(
-      JSON.stringify({
-        origin: repository.instance,
-        projection: null,
-        message: previous
-          ? {
-              protocolVersion: MOBILE_PROTOCOL_MAX,
-              type: "session.stopped",
-              messageId: `car-${++sequence}`,
-              channelNonce: "car-native",
-              sentAtMs: now,
-              payload: {
-                sessionId: previous.id,
-                revision: ack?.finalRevision ?? terminalSession?.revision ?? previous.revision,
-                finalStatus: ack?.finalStatus ?? terminalSession?.status ?? "stopped",
-              },
-            }
-          : null,
-      }),
-    );
+    const terminal = JSON.stringify({
+      origin: repository.instance,
+      projection: null,
+      message: previous
+        ? {
+            protocolVersion: MOBILE_PROTOCOL_MAX,
+            type: "session.stopped",
+            messageId: `car-${++sequence}`,
+            channelNonce: "car-native",
+            sentAtMs: now,
+            payload: {
+              sessionId: previous.id,
+              revision: ack?.finalRevision ?? terminalSession?.revision ?? previous.revision,
+              finalStatus: ack?.finalStatus ?? terminalSession?.status ?? "stopped",
+            },
+          }
+        : null,
+    });
+    if (replacement && replacement.sessionId === previous?.id && ack?.finalStatus === "stopped") {
+      replacement.stopped = async () => {
+        last = null;
+        await native.publish(terminal);
+      };
+      return;
+    }
+    last = null;
+    await native.publish(terminal);
     return;
   }
   if (last?.id === session.sessionId) {
@@ -90,8 +126,22 @@ async function publish(
   if (pending) clearTimeout(pending);
   pending = null;
   const fingerprint = routeFingerprint(session.payload.startPackage.route.geometry);
+  // A geometry fingerprint alone misses replacement receipts on the same road.
+  const ownership = JSON.stringify(
+    [session.payload.startPackage.route, ...session.payload.startPackage.alternatives].map(
+      ({ contributors, fieldContributors, geometryContributors }) => [
+        contributors,
+        fieldContributors,
+        geometryContributors,
+      ],
+    ),
+  );
   const fullNeeded =
-    forceFull || immediate || last?.id !== session.sessionId || last.fingerprint !== fingerprint;
+    forceFull ||
+    immediate ||
+    last?.id !== session.sessionId ||
+    last.fingerprint !== fingerprint ||
+    last.ownership !== ownership;
   const snapshot = fullNeeded ? groundFullSnapshot(session) : groundProgressSnapshot(session);
   const next = {
     instance: repository.instance,
@@ -99,6 +149,7 @@ async function publish(
     revision: session.revision,
     at: now,
     fingerprint,
+    ownership,
   };
   await native.publish(
     JSON.stringify({
@@ -124,5 +175,6 @@ async function publish(
       },
     }),
   );
+  if (replacement) replacement.stopped = undefined;
   last = next;
 }

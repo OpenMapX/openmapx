@@ -1149,6 +1149,29 @@ describe("car starts share the coordinator authority", () => {
       await h.close();
     }
   });
+  it("preserves the current trip when a replacement loses authority during permission checks", async () => {
+    const h = await harness({ appActive: false, permission: "background" });
+    try {
+      const startPackage = groundSessionFixture().payload.startPackage;
+      const first = await h.coordinator.startCarTrip(startPackage, context, () => true);
+      let valid = true;
+      h.deps.permissions.state = async () => {
+        valid = false;
+        return "background";
+      };
+      const response = await h.coordinator.startCarTrip(
+        startPackage,
+        context,
+        () => valid,
+        first?.sessionId,
+      );
+      expect(response?.type).toBe("native.error");
+      expect((await h.repository.loadActive(NOW))?.sessionId).toBe(first?.sessionId);
+      expect(h.effectLog).not.toContain("driver.stop");
+    } finally {
+      await h.close();
+    }
+  });
   it("requires the background grant even when a host is connected", async () => {
     const h = await harness({ appActive: false, permission: "foreground-only" });
     h.deps.permissions.state = async () => "foreground";

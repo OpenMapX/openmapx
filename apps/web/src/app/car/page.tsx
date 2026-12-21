@@ -37,10 +37,13 @@ const initialViewport: CarViewport = {
 
 function Surface({ host, harness }: { host?: CarHost; harness: boolean }) {
   const [viewport, setViewport] = useState(initialViewport);
+  const [probe, setProbe] = useState<Extract<
+    CarNativeToWebMessage,
+    { type: "car-credit-probe" }
+  > | null>(null);
   const [preview, setPreview] = useState<CarPreview | null>(null);
   const [position, setPosition] = useState<CarPosition | null>(null);
-  const viewportRef = useRef(viewport);
-  viewportRef.current = viewport;
+  const frame = useRef(viewport.stable);
   const [locale, setLocale] = useState<"en" | "de">("en");
   const [units, setUnits] = useState<"metric" | "imperial">("metric");
   const messages = useMessages();
@@ -61,16 +64,21 @@ function Surface({ host, harness }: { host?: CarHost; harness: boolean }) {
           setViewport((v) => ({ ...v, dark: message.dark }));
           break;
         case "car-viewport":
+          setProbe(null);
           setViewport(message);
           break;
+        case "car-credit-probe":
+          setProbe(message);
+          break;
         case "car-preview":
+          setProbe(null);
           setPreview(message);
           useNavigationStore
             .getState()
             .setCameraMode(message.routes.length ? "overview" : "follow");
           break;
         case "car-camera":
-          applyCarCamera(mapRef.current, message, viewportRef.current.stable);
+          applyCarCamera(mapRef.current, message, frame.current);
           break;
         case "car-position":
           setPosition(message);
@@ -130,6 +138,9 @@ function Surface({ host, harness }: { host?: CarHost; harness: boolean }) {
           <CarMap
             viewport={viewport}
             preview={preview}
+            send={send}
+            probe={probe}
+            frame={frame}
             position={position}
             units={units}
             error={error}

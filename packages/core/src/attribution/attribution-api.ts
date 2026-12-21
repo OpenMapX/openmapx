@@ -7,3 +7,4 @@ export {
 } from "./attribution-detail";
 export { staticAttributionText } from "./attribution-html";
 export * from "./attribution-presentation";
+export { carCreditText, supportsStaticCarCredit } from "./carCredits";

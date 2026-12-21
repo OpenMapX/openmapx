@@ -7,6 +7,7 @@ import {
   type WebToNativeMessage,
 } from "@openmapx/core/navigation";
 import { type ReplyTarget, replyTo } from "../bridge/channel";
+import { withCarReplacement } from "../car/publishCarState";
 import type { CommitResult } from "../storage/SessionRepository";
 import { referenceRequestEffects } from "./ground/groundReferences";
 import {
@@ -153,46 +154,55 @@ export async function executeCarTripStart(
     channelNonce: NATIVE_CHANNEL,
     sentAtMs: now,
   };
-  if (current && !isTerminalSession(current)) {
-    // The latest intent wins over a preparation that was never started, as
-    // it does for a page's own prepare. A running trip yields only when the
-    // car names it. Either way the page did not ask for this end, so it is
-    // told, and a phone page still showing the preparation resets.
-    if (current.status !== "preparing" && current.sessionId !== replaceSessionId)
-      return errorResponse("session-active");
-    await ops.endSession(current, "stopped", now, "native");
-  }
-  if (!valid()) return errorResponse("invalid-state");
-  const prepared = await prepareSession(
-    deps,
-    ops,
-    { ...base, type: "session.prepare", payload: { startPackage } },
-    now,
-  );
-  if (prepared.type !== "session.prepared") return prepared;
-  if (!valid()) {
-    const preparing = await deps.repository.loadActive(now);
-    // Never shown to the page, so only the car's own answer reports it.
-    if (preparing && preparing.sessionId === prepared.sessionId)
-      await ops.endSession(preparing, "stopped", now, "command");
+  if (
+    replaceSessionId !== undefined &&
+    (!current || current.sessionId !== replaceSessionId || isTerminalSession(current))
+  )
     return errorResponse("invalid-state");
-  }
-  const response = await startSession(
-    deps,
-    ops,
-    {
-      ...base,
-      type: "session.start",
-      payload: {},
-      sessionId: prepared.sessionId,
-      revision: prepared.revision,
-    },
-    now,
-    context(),
-    valid,
-  );
-  replyToCommand(deps, response, base);
-  return response;
+  return withCarReplacement(deps.repository.instance, replaceSessionId, async () => {
+    if (current && !isTerminalSession(current)) {
+      // The latest intent wins over a preparation that was never started, as
+      // it does for a page's own prepare. A running trip yields only when the
+      // car names it. Either way the page did not ask for this end, so it is
+      // told, and a phone page still showing the preparation resets.
+      if (current.status !== "preparing" && current.sessionId !== replaceSessionId)
+        return errorResponse("session-active");
+      // Permission and session reads may outlive the car document that authorized replacement.
+      if (!valid()) return errorResponse("invalid-state");
+      await ops.endSession(current, "stopped", now, "native");
+    }
+    if (!valid()) return errorResponse("invalid-state");
+    const prepared = await prepareSession(
+      deps,
+      ops,
+      { ...base, type: "session.prepare", payload: { startPackage } },
+      now,
+    );
+    if (prepared.type !== "session.prepared") return prepared;
+    if (!valid()) {
+      const preparing = await deps.repository.loadActive(now);
+      // Never shown to the page, so only the car's own answer reports it.
+      if (preparing && preparing.sessionId === prepared.sessionId)
+        await ops.endSession(preparing, "stopped", now, "command");
+      return errorResponse("invalid-state");
+    }
+    const response = await startSession(
+      deps,
+      ops,
+      {
+        ...base,
+        type: "session.start",
+        payload: {},
+        sessionId: prepared.sessionId,
+        revision: prepared.revision,
+      },
+      now,
+      context(),
+      valid,
+    );
+    replyToCommand(deps, response, base);
+    return response;
+  });
 }
 
 async function routeCommand(

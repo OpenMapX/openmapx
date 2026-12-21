@@ -4,12 +4,14 @@ import {
   carDestinationSchema,
   encodeJourneyIntent,
   type GroundNavigationStartPackage,
+  navigationRouteSchema,
 } from "@openmapx/core/navigation";
 import { fetchDirections } from "@openmapx/core/navigation/api";
 import { createNativeApiClient, isUpdateRequired } from "../api/nativeApiClient";
 import { createLocationDriver } from "../location/createLocationDriver";
 import type { NavigationCoordinator } from "../navigation/NavigationCoordinator";
 import type { NavigationStartContext } from "../navigation/startContext";
+import { carRowCredit, distinctReceipts } from "./carRowCredit";
 
 /** Car-facing failure codes; the car shows a distinct message for each. */
 export type CarPlanError =
@@ -39,7 +41,7 @@ export function carPlanError(error: unknown): CarPlanError {
 export class CarRoutePlanner {
   private generation = 0;
   private controller: AbortController | null = null;
-  private candidates: GroundNavigationStartPackage[] = [];
+  private candidates: (GroundNavigationStartPackage | null)[] = [];
   constructor(
     private readonly apiOrigin: string,
     private readonly coordinator: () => Promise<NavigationCoordinator>,
@@ -99,7 +101,10 @@ export class CarRoutePlanner {
       avoidFerries: preferences.avoidFerries,
     });
     if (!journey) throw new Error("no-route");
-    this.candidates = result.routes.slice(0, 8).flatMap((route) => {
+    // Retain the provider's route indices. An unusable candidate must not
+    // shift a later route's badge or let a stale click start the next route.
+    this.candidates = result.routes.slice(0, 8).map((route) => {
+      if (!navigationRouteSchema.safeParse(route).success) return null;
       const built = buildGroundNavigationPackage({
         route,
         journey,
@@ -121,32 +126,54 @@ export class CarRoutePlanner {
           voiceTiming: preferences.voiceTiming,
         },
       });
-      return built.ok ? [built.startPackage] : [];
+      return built.ok ? built.startPackage : null;
     });
-    if (!this.candidates.length) throw new Error("no-route");
-    return this.candidates.map((candidate) => ({
-      coordinates: candidate.route.geometry,
-      durationSeconds: Math.max(0, Math.round(candidate.route.duration ?? 0)),
-      distanceMeters: Math.max(0, Math.round(candidate.route.distance ?? 0)),
-    }));
+    if (!this.candidates.some(Boolean)) throw new Error("no-route");
+    return this.previewRoutes().map((preview, index) => {
+      const route = this.candidates[index]?.route;
+      return {
+        ...preview,
+        credit: route ? carRowCredit(route, ["duration", "distance"], preferences.locale) : null,
+        durationSeconds: Math.max(0, Math.round(route?.duration ?? 0)),
+        distanceMeters: Math.max(0, Math.round(route?.distance ?? 0)),
+      };
+    });
   }
-  /** Preview lines of the current candidates, for re-highlighting another one. */
+  /** Deliberately omit trip, step, session and engine fields from the renderer wire. */
   previewRoutes() {
-    return this.candidates.map((candidate) => ({ coordinates: candidate.route.geometry }));
+    return this.candidates.map((candidate) => {
+      if (!candidate) return { coordinates: [] };
+      const { geometry, contributors, fieldContributors, geometryContributors } = candidate.route;
+      return {
+        coordinates: geometry,
+        contributors: contributors && distinctReceipts(contributors),
+        fieldContributors:
+          fieldContributors &&
+          Object.fromEntries(
+            Object.entries(fieldContributors).map(([field, list]) => [
+              field,
+              distinctReceipts(list),
+            ]),
+          ),
+        geometryContributors: geometryContributors?.map((span) => ({
+          ...span,
+          contributors: distinctReceipts(span.contributors),
+        })),
+      };
+    });
   }
   /** The geometry a start of candidate `index` would drive. */
   candidateGeometry(index: number) {
     return this.candidates[index]?.route.geometry ?? null;
   }
-  async start(index: number, replaceSessionId?: string) {
+  async start(index: number, replaceSessionId?: string, authorized: () => boolean = () => true) {
     const candidate = this.candidates[index];
     const generation = this.generation;
     if (!candidate) return null;
-    return (await this.coordinator()).startCarTrip(
-      candidate,
-      this.context,
-      () => generation === this.generation,
-      replaceSessionId,
-    );
+    const coordinator = await this.coordinator();
+    const valid = () =>
+      generation === this.generation && candidate === this.candidates[index] && authorized();
+    if (!valid()) return null;
+    return coordinator.startCarTrip(candidate, this.context, valid, replaceSessionId);
   }
 }

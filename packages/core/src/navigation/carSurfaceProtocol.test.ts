@@ -6,6 +6,7 @@ const parse = (v: unknown) => parseCarSurfaceMessage(JSON.stringify(v));
 describe("car surface protocol", () => {
   it.each([
     { type: "car-ready" },
+    { type: "car-ready", previewCredits: true },
     { type: "car-map-state", following: true },
     { type: "car-error", code: "webgl-lost" },
     { type: "car-hello", locale: "de", units: "imperial", dark: true },
@@ -20,8 +21,10 @@ describe("car surface protocol", () => {
     { type: "car-preview", routes: [] },
     {
       type: "car-preview",
+      planId: "a",
       routes: [
         {
+          contributors: [],
           coordinates: [
             [13, 52],
             [14, 53],
@@ -53,8 +56,10 @@ describe("car surface protocol", () => {
     {
       v: 1,
       type: "car-preview",
+      planId: "a",
       routes: [
         {
+          contributors: [],
           coordinates: [
             [13, 52],
             [14, 53],
@@ -66,8 +71,10 @@ describe("car surface protocol", () => {
     {
       v: 1,
       type: "car-preview",
+      planId: "a",
       routes: [
         {
+          contributors: [],
           coordinates: [
             [181, 52],
             [14, 53],
@@ -91,9 +98,14 @@ describe("car surface protocol", () => {
         v: 1,
         type: "car-preview",
         selected: 0,
+        planId: "a",
         routes: [
-          { coordinates: Array.from({ length: MAX_TOTAL_COORDINATES }, () => [0, 0]) },
           {
+            contributors: [],
+            coordinates: Array.from({ length: MAX_TOTAL_COORDINATES }, () => [0, 0]),
+          },
+          {
+            contributors: [],
             coordinates: [
               [0, 0],
               [1, 1],
@@ -127,4 +139,96 @@ describe("car surface protocol", () => {
       }),
     ).toEqual({ ok: false, error: { code: "too-many-coordinates" } });
   });
+});
+
+describe("credited car preview", () => {
+  const coordinates = [
+    [0, 0],
+    [0, 1],
+    [0, 2],
+  ];
+  const candidate = { coordinates, contributors: [] };
+  const message = { v: 1, type: "car-preview", planId: "p1", routes: [candidate], selected: 0 };
+  const probe = {
+    v: 1,
+    type: "car-credit-probe",
+    documentGeneration: 2,
+    probeId: 7,
+    planId: "p1",
+    selected: 0,
+    viewportRevision: 4,
+  };
+  const status = { ...probe, type: "car-credit-status", creditRevision: 9, fits: true };
+  it("accepts explicit empty evidence and rejects coordinate-only replacements, uncovered edges and payload smuggling", () => {
+    expect(parse(message).ok).toBe(true);
+    expect(
+      parse({ ...message, routes: [{ coordinates, fieldContributors: { geometry: [] } }] }).ok,
+    ).toBe(true);
+    expect(parse({ ...message, routes: [{ coordinates }] }).ok).toBe(false);
+    expect(parse({ ...message, planId: undefined }).ok).toBe(false);
+    for (const extra of [
+      { tripSecret: "secret" },
+      { geometryContributors: [{ startIndex: 1, endIndex: 2, contributors: [] }] },
+      { geometryContributors: [{ startIndex: 0, endIndex: 3, contributors: [] }] },
+      { fieldContributors: { geometry: [{}] } },
+    ])
+      expect(parse({ ...message, routes: [{ ...candidate, ...extra }] }).ok).toBe(false);
+    expect(parse({ ...message, routes: [], selected: undefined }).ok).toBe(false);
+  });
+  it("accepts nine routes and exactly 100000 coordinates", () => {
+    expect(parse({ ...message, routes: Array(9).fill(candidate), selected: 8 }).ok).toBe(true);
+    expect(parse({ ...message, routes: Array(10).fill(candidate) }).ok).toBe(false);
+    expect(
+      parse({ ...message, routes: [{ ...candidate, coordinates: Array(100000).fill([0, 0]) }] }).ok,
+    ).toBe(true);
+  });
+  it("limits the entire UTF-8 envelope, including multibyte notices", () => {
+    const credit = { sourceId: "x", name: "Provider", notes: "" };
+    const value = {
+      ...message,
+      routes: [{ ...candidate, contributors: [credit] }],
+    };
+    const n = MAX_MESSAGE_BYTES - JSON.stringify(value).length;
+    credit.notes = "ü".repeat(Math.floor(n / 2)) + "a".repeat(n % 2);
+    expect(parse(value).ok).toBe(true);
+    credit.notes += "a";
+    expect(parse(value)).toMatchObject({ ok: false, error: { code: "payload-too-large" } });
+  });
+  it("requires a complete correlated fit decision within 4096 characters", () => {
+    expect(parse(probe).ok).toBe(true);
+    expect(parse(status).ok).toBe(true);
+    expect(parse({ ...status, fits: false }).ok).toBe(true);
+    for (const change of [
+      { fits: 1 },
+      { planId: "" },
+      { selected: 9 },
+      { viewportRevision: -1 },
+      { documentGeneration: "2" },
+      { creditRevision: undefined },
+      { probeId: 0 },
+      { extra: true },
+    ])
+      expect(parse({ ...status, ...change }).ok).toBe(false);
+    expect(parseCarSurfaceMessage(JSON.stringify(status).padEnd(4097)).ok).toBe(false);
+  });
+});
+
+it("retains every literal destination once and refuses mandatory interactive links on a static projection", async () => {
+  const { carCreditText } = await import("../attribution/carCredits");
+  const { buildAttributionPresentation } = await import("../attribution/attribution");
+  const receipt = {
+    sourceId: "x",
+    name: "Agency",
+    url: "https://example.com/",
+    attributionText: '<a href="https://example.com/">Source</a>',
+    notes: "Notice",
+  };
+  const entry = buildAttributionPresentation(receipt, "map");
+  const text = carCreditText([entry], ["https://example.com/", "https://logo.example/"]);
+  expect(text).toContain("Notice");
+  expect(text?.match(/https:\/\/example.com\//g)).toHaveLength(1);
+  expect(text).toContain("https://logo.example/");
+  expect(
+    carCreditText([{ ...entry, detail: { ...receipt, notes: "A clickable link is required" } }]),
+  ).toBeNull();
 });
