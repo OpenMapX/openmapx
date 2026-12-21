@@ -45,7 +45,7 @@ export const elevationRoute: FastifyPluginAsync = async (fastify) => {
           [Math.round(lng * 1e4) / 1e4, Math.round(lat * 1e4) / 1e4] as [number, number],
       );
       const key = hashKey("cache:elevation:v3", {
-        endpoint,
+        endpoint: endpoint.url,
         coords: rounded,
         dist: routeDistance,
       });

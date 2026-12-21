@@ -82,10 +82,13 @@ export const elevationService = {
         shape_format: "polyline6",
       };
 
-      const contributors = heightProviderContributors(endpoint);
+      const contributors = heightProviderContributors(endpoint.url);
+      const requestUrl = endpoint.apiKey
+        ? `${endpoint.url}?api_key=${encodeURIComponent(endpoint.apiKey)}`
+        : endpoint.url;
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 10_000);
-      const res = await fetch(endpoint, {
+      const res = await fetch(requestUrl, {
         method: "POST",
         redirect: "error",
         headers: { "Content-Type": "application/json" },

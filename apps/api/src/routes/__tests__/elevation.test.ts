@@ -61,6 +61,41 @@ const MOCK_ELEVATION_RESULT = {
 // Tests
 
 describe("POST /elevation", () => {
+  it("uses only the height server and path for cache identity across key rotations", async () => {
+    const { hashKey } = await import("../../utils/cache.js");
+    mockGetElevation.mockResolvedValue(MOCK_ELEVATION_RESULT);
+    for (const key of ["first/key", "replacement"]) {
+      vi.stubEnv("VALHALLA_API_KEY", key);
+      const res = await app.inject({
+        method: "POST",
+        url: "/elevation",
+        payload: { coordinates: VALID_COORDINATES },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(hashKey).toHaveBeenLastCalledWith("cache:elevation:v3", {
+        endpoint: "https://height.example/height",
+        coords: VALID_COORDINATES,
+        dist: undefined,
+      });
+    }
+  });
+
+  it.each(["https://name:pass@height.example", "https://height.example?api_key=embedded"])(
+    "rejects credentials embedded in the base URL before cache lookup (%s)",
+    async (url) => {
+      vi.stubEnv("VALHALLA_URL", url);
+      const { hashKey } = await import("../../utils/cache.js");
+      const res = await app.inject({
+        method: "POST",
+        url: "/elevation",
+        payload: { coordinates: VALID_COORDINATES },
+      });
+      expect(res.statusCode).toBe(503);
+      expect(hashKey).not.toHaveBeenCalled();
+      expect(mockGetElevation).not.toHaveBeenCalled();
+    },
+  );
+
   it("returns 503 without consulting the cache when height sampling is unconfigured", async () => {
     vi.stubEnv("VALHALLA_URL", "");
     const { withCache } = await import("../../utils/cache.js");
@@ -86,11 +121,9 @@ describe("POST /elevation", () => {
     expect(res.statusCode).toBe(200);
     const body = res.json();
     expect(body).toEqual(MOCK_ELEVATION_RESULT);
-    expect(mockGetElevation).toHaveBeenCalledWith(
-      VALID_COORDINATES,
-      undefined,
-      "https://height.example/height",
-    );
+    expect(mockGetElevation).toHaveBeenCalledWith(VALID_COORDINATES, undefined, {
+      url: "https://height.example/height",
+    });
     expect(res.headers["cache-control"]).toBe("public, max-age=86400");
   });
 
@@ -123,11 +156,9 @@ describe("POST /elevation", () => {
       payload: { coordinates: VALID_COORDINATES, routeDistance: 1500 },
     });
 
-    expect(mockGetElevation).toHaveBeenCalledWith(
-      VALID_COORDINATES,
-      1500,
-      "https://height.example/height",
-    );
+    expect(mockGetElevation).toHaveBeenCalledWith(VALID_COORDINATES, 1500, {
+      url: "https://height.example/height",
+    });
   });
 
   it("returns 502 when elevation service returns null", async () => {

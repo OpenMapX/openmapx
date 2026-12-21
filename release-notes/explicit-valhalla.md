@@ -16,4 +16,4 @@ Update the API and web app together. Clients that strictly validate the older ca
 
 Before upgrading, check routing provider order and disable any fallback that must not receive trips. Select the managed Valhalla service or set a compatible endpoint in Valhalla Routing. Check that any hosted agreement permits backend requests and server-side caching. Clear old credentials before switching servers.
 
-Separate elevation sampling uses the managed service or `VALHALLA_URL`. An explicit URL can receive full route geometry and the optional `VALHALLA_API_KEY`. Use the final URL because elevation requests reject redirects. Apply the updated API service configuration and verify directions and elevation separately.
+Separate elevation sampling uses the managed service or `VALHALLA_URL`. An explicit URL can receive full route geometry and the optional `VALHALLA_API_KEY`. Use the final base URL without credentials, a query string or a fragment. Elevation requests reject redirects. Apply the updated API service configuration and verify directions and elevation separately.
