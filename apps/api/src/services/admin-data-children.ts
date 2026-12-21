@@ -217,7 +217,20 @@ export async function runAdminDataOperation(ctx: JobContext, operation: DataOper
   // any later link to exactly those files, even when the filenames are reused.
   const expectedSources: { osm?: string; fonts?: string } = {};
   for (const [index, item] of inputs.entries()) {
-    const input = plan && item.kind === "link-current" ? { ...item, expectedSources } : item;
+    let input = item;
+    if (plan && item.kind === "link-current") input = { ...item, expectedSources };
+    if (plan && item.kind === "transit-sync") {
+      const osm = children.find((child) => child.kind === "download-osm");
+      if (plan.update.steps.includes("osm") && !osm)
+        throw new JobObservationPending("invalid_identity");
+      input = {
+        ...item,
+        refresh: {
+          revisionId: plan.update.revisionId,
+          ...(osm ? { osmOperationKey: osm.operationKey } : {}),
+        },
+      };
+    }
     const blocked =
       failed &&
       (operation.failFast ||

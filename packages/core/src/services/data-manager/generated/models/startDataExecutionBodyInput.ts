@@ -87,6 +87,12 @@ export type StartDataExecutionBodyInput =
        * @items.pattern ^[A-Za-z]{2,3}$
        */
       countries: string[];
+      refresh?: {
+        /** @pattern ^cfg1_[A-Za-z0-9_-]{43}$ */
+        revisionId: string;
+        /** @pattern ^opk1_[A-Za-z0-9_-]{16,64}$ */
+        osmOperationKey?: string;
+      };
       sourceMutation?:
         | {
             action: "add";

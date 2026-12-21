@@ -106,6 +106,13 @@ export function dataUpdateAddress(key: string, purpose: string) {
   const h = b.toString("hex");
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
+/** Reservations and requests must name the same download, even before its result exists. */
+export function refreshTransitBinding(revisionId: string, rootKey: string, includesOsm: boolean) {
+  return {
+    revisionId,
+    ...(includesOsm ? { osmOperationKey: controlChildOperationKey(rootKey, "osm", 0) } : {}),
+  };
+}
 export function createDataUpdatePlan(
   options: Pick<
     DataUpdatePlan,
@@ -119,7 +126,18 @@ export function createDataUpdatePlan(
   if (!selection) throw Error("Full Update must be bound to the applied selection");
   const inputs = [
     { phase: "osm" as const, input: { kind: "download-osm", region: options.region } },
-    { phase: "transit" as const, input: { kind: "transit-sync", countries: options.countries } },
+    {
+      phase: "transit" as const,
+      input: {
+        kind: "transit-sync",
+        countries: options.countries,
+        refresh: refreshTransitBinding(
+          options.revisionId,
+          root.operationKey,
+          selection.steps.includes("osm"),
+        ),
+      },
+    },
     { phase: "fonts" as const, input: { kind: "download-fonts" } },
   ];
   const dataChildren = inputs

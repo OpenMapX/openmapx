@@ -48,14 +48,17 @@ export function previewCliDataUpdate(options: { region?: string; countries?: str
     }
   };
   if (
-    selected.enabled.includes("regol-server") &&
+    (selected.enabled.includes("regol-server") ||
+      (selected.linkStreets && selected.enabled.includes("nominatim"))) &&
     selected.region &&
     files("osm").some(
       (name) =>
-        name.endsWith(".pbf") && name !== selected.region?.replaceAll("/", "-") + ".osm.pbf",
+        name.endsWith(".pbf") && name !== `${selected.region?.replaceAll("/", "-")}.osm.pbf`,
     )
   )
-    throw Error("Regol requires one regional PBF. Resolve other extracts before updating.");
+    throw Error(
+      "Regional search requires one matching PBF. Resolve other extracts before updating.",
+    );
   if (
     selected.builds.includes("otp") &&
     !selected.steps.includes("transit") &&
@@ -222,6 +225,7 @@ export async function runCliDataUpdate(options: {
       {
         steps,
         buildIds: builds,
+        revisionId: plan.revisionId,
         region: plan.region,
         countries: plan.countries,
         failFast: plan.operation.kind === "data.update" && plan.operation.failFast === true,

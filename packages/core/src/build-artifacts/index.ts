@@ -43,6 +43,7 @@ export {
   dataUpdatePlanSchema,
   type HostDataCommand,
   hostDataCommandFingerprint,
+  refreshTransitBinding,
 } from "./data-update-records";
 export * from "./descriptor-file";
 export {

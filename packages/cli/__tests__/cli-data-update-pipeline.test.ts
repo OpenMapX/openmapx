@@ -20,6 +20,7 @@ const execution: ExecutionRef = {
 const options = {
   steps: ["osm", "transit", "fonts"] as const,
   buildIds: ["tileserver"],
+  revisionId: `cfg1_${"r".repeat(43)}`,
   region: "europe/germany",
   countries: ["DE"],
   failFast: false,
@@ -91,6 +92,14 @@ it("checkpoints and completes data -> graphs -> generation/hardlinks in order", 
   const e = effects();
   const receipt = await runDataUpdate(options, e);
   expect(e.runDataStep.mock.calls.map(([step]) => step)).toEqual(["osm", "transit", "fonts"]);
+  expect(e.runDataStep).toHaveBeenCalledWith("transit", {
+    kind: "transit-sync",
+    countries: ["de"],
+    refresh: {
+      revisionId: options.revisionId,
+      osmOperationKey: controlChildOperationKey(execution.operationKey, "osm", 0),
+    },
+  });
   expect(e.runDataStep).toHaveBeenCalledBefore(e.build);
   expect(e.build).toHaveBeenCalledBefore(e.prepare);
   expect(e.build).toHaveBeenCalledWith({ region: options.region, continueOnError: true });

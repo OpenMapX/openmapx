@@ -12,6 +12,7 @@ import {
   cleanupTypes,
   currentPlan,
   linkCurrent,
+  verifyAcquiredSources,
 } from "../../data-operations.js";
 import { asJobLogger, jobChildLogger } from "../../logger.js";
 import type { StateStore } from "../../state.js";
@@ -197,6 +198,30 @@ export function createDataExecutionDispatcher(deps: {
         return { kind: input.kind, region: input.region, sizeBytes: result.sizeBytes };
       }
       case "transit-sync": {
+        if (input.refresh) {
+          // A different download or configuration may have won the gap
+          // between the caller's last read and our acquisition of the lease.
+          ownedLease(context);
+          const { revisionId, osmOperationKey } = input.refresh;
+          const source = osmOperationKey
+            ? (await context.store.lookup(osmOperationKey))?.status
+            : null;
+          await context.assertForward();
+          currentPlan(revisionId, deps.configurationInfraDir);
+          if (osmOperationKey) {
+            if (
+              source?.operationKey !== osmOperationKey ||
+              source.kind !== "download-osm" ||
+              source.status !== "succeeded" ||
+              source.publication !== "committed" ||
+              source.result?.kind !== "download-osm"
+            )
+              throw Error("Street acquisition could not be verified before transit refresh");
+            verifyAcquiredSources(context.dataRoot, ["osm-pbf"], {
+              osm: source.result.sourceIdentity,
+            });
+          }
+        }
         if (input.preflight)
           await verifyTransitPreflightBinding(
             { dataDir: deps.dataDir, policy: deps.operationsPolicy },

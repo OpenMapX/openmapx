@@ -1,4 +1,4 @@
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createDataManagerTransport } from "@openmapx/core/data-manager-sdk";
 import { expect, it, vi } from "vitest";
@@ -82,6 +82,22 @@ it("previews and executes an empty update without a coordinator, Docker or a hos
   }
 });
 
+it("refuses ambiguous Nominatim input before downloading a second PBF", async () => {
+  const host = await ownedServiceHost({
+    region: "europe/germany",
+    withHardlinks: true,
+    extraServiceIds: ["nominatim"],
+  });
+  try {
+    vi.stubEnv("OPENMAPX_ROOT_DIR", host.root);
+    mkdirSync(join(host.infraDir, "data/osm"), { recursive: true });
+    writeFileSync(join(host.infraDir, "data/osm/other.pbf"), "other");
+    expect(() => previewCliDataUpdate({ countries: ["DE"] })).toThrow(/one matching PBF/);
+  } finally {
+    vi.unstubAllEnvs();
+    rmSync(host.cleanupRoot, { force: true, recursive: true });
+  }
+});
 function worker(revisionId?: string) {
   const receipts = new Map();
   const transport = createDataManagerTransport({
@@ -123,7 +139,12 @@ function worker(revisionId?: string) {
           diagnostics: { tail: [], truncated: false },
           result:
             input.kind === "transit-sync"
-              ? { ...input, sourceRevision: "fixture", finalStatus: "succeeded" }
+              ? {
+                  kind: input.kind,
+                  countries: input.countries,
+                  sourceRevision: "fixture",
+                  finalStatus: "succeeded",
+                }
               : input.kind === "download-osm"
                 ? { ...input, sizeBytes: 1, sourceIdentity: "a".repeat(64) }
                 : { ...input, completed: true },

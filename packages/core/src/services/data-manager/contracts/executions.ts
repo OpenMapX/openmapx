@@ -73,6 +73,12 @@ const ordinaryInputs = [
   z.strictObject({
     kind: z.literal("transit-sync"),
     countries,
+    refresh: z
+      .strictObject({
+        revisionId: dataRevisionSchema,
+        osmOperationKey: dataOperationKeySchema.optional(),
+      })
+      .optional(),
     sourceMutation: transitDesiredSourceMutationSchema.optional(),
     preflight: transitPreflightBindingSchema.optional(),
   }),

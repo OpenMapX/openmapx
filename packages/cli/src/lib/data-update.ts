@@ -1,4 +1,8 @@
-import { controlChildOperationKey, fixedDataBodyFingerprint } from "@openmapx/core/build-artifacts";
+import {
+  controlChildOperationKey,
+  fixedDataBodyFingerprint,
+  refreshTransitBinding,
+} from "@openmapx/core/build-artifacts";
 import {
   type DataExecutionInput,
   type DataExecutionStatus,
@@ -20,6 +24,7 @@ type DataStep = "osm" | "transit" | "fonts";
 export interface DataUpdateOptions {
   steps: readonly DataStep[];
   buildIds: readonly string[];
+  revisionId: string;
   region: string;
   countries: string[];
   failFast: boolean;
@@ -97,7 +102,18 @@ export async function runDataUpdate(
   try {
     const steps: [DataStep, DataExecutionInput][] = [
       ["osm", { kind: "download-osm", region: options.region }],
-      ["transit", { kind: "transit-sync", countries: options.countries }],
+      [
+        "transit",
+        {
+          kind: "transit-sync",
+          countries: options.countries,
+          refresh: refreshTransitBinding(
+            options.revisionId,
+            options.execution.operationKey,
+            options.steps.includes("osm"),
+          ),
+        },
+      ],
       ["fonts", { kind: "download-fonts" }],
     ];
     for (const [step, raw] of steps) {

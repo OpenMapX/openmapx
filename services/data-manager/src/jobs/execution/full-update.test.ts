@@ -227,6 +227,13 @@ it.skipIf(
       expect(existsSync(source)).toBe(true);
       const rows = await ownRows();
       expect(rows).toHaveLength(5);
+      const osm = rows.find((row) => row.input.kind === "download-osm");
+      expect(rows.find((row) => row.input.kind === "transit-sync")?.input).toMatchObject({
+        refresh: {
+          revisionId: host.initial.revisionId,
+          osmOperationKey: osm?.execution.operationKey,
+        },
+      });
       expect(
         rows.every((r) => r.trigger === "api" && r.status.status === "succeeded" && !r.parent),
       ).toBe(true);

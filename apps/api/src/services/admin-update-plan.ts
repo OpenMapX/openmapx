@@ -96,7 +96,8 @@ export function previewUpdatePlan(operation: DataOperation, response: unknown) {
     throw new UpdateConflict("Transit countries outside the deployment allow-list.");
   if (
     region &&
-    applied.facts.enabled.includes("regol-server") &&
+    (applied.facts.enabled.includes("regol-server") ||
+      (plan.update.links.includes("osm") && applied.facts.enabled.includes("nominatim"))) &&
     existingExtracts.some((name) => name !== `${region.replaceAll("/", "-")}.osm.pbf`)
   )
     throw new UpdateConflict(
