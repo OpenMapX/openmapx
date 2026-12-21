@@ -38,13 +38,18 @@ strong, body > div:not(:empty) {
   max-height: 18vh;
 }
 footer {
-  max-height: 12vh;
-  overflow: auto;
+  flex: none;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
   font-size: 12px;
   text-align: center;
   /* The app draws edge to edge: keep the credits above the gesture bar. */
   padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
 }
-a {
-  color: inherit;
-}
+footer .normal {font-size:1rem}
+footer button {min-width:44px;text-decoration:underline;padding-inline:12px}
+footer picture {display:inline-flex;vertical-align:middle;margin-inline:6px}
+footer dialog {max-width:min(36rem,85vw);max-height:75dvh;padding:0 16px 16px;text-align:start;font-size:1rem}
+footer dialog::backdrop {background:#0007}
+footer dialog button {position:sticky;top:0;background:Canvas;color:CanvasText;width:100%;text-align:end}
+footer button:focus-visible {outline:2px solid currentColor;outline-offset:-2px}

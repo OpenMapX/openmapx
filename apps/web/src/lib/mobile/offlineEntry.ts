@@ -1,11 +1,10 @@
 import { measurementDistanceParts, upcomingManeuverIndex } from "@openmapx/core/navigation";
-import { contributorsForRecordFields } from "@openmapx/mobility-core/contributors";
 import * as libre from "maplibre-gl";
 import dark from "../../../public/styles/openmapx-dark.json";
 import light from "../../../public/styles/openmapx-streets.json";
 import { fitPackageBbox } from "../../app/settings/offline/fitPackageBbox";
 import { routeGeometryFeatures } from "../../components/map/layers/routeGeometryFeatures";
-import { offlineMapCredits } from "../map";
+import type { offlineMapCredits } from "../map";
 import { NativeOfflinePackageStorage } from "../offlineAreas/nativeArchiveStorage";
 import { registerOfflinePmtilesProtocol } from "../offlineAreas/packageProtocol";
 import { createOfflinePackageResolver } from "../offlineAreas/packageResolver";
@@ -19,17 +18,33 @@ import {
   type NativeReadModel,
   projectionOf,
 } from "./nativeSnapshotReducer";
+import { offlineCredits, renderOfflineCredits, supportsPackageCredits } from "./offlineCredits";
 
 declare const OFFLINE_WORKER: string;
 declare const OFFLINE_SPRITES: Record<string, string>;
 declare const OFFLINE_LATIN: string;
+declare const OFFLINE_LOGOS: Record<string, string>;
 declare const OFFLINE_COPY: Record<
   "de" | "en",
-  Pick<typeof import("@openmapx/i18n").en, "navigation" | "settings" | "mobileShell">
+  Pick<
+    typeof import("@openmapx/i18n").en,
+    "navigation" | "settings" | "mobileShell" | "common" | "footer"
+  >
 >;
 
 const locale = navigator.language.startsWith("de") ? "de" : "en";
-const { navigation, settings, mobileShell } = OFFLINE_COPY[locale];
+const { navigation, settings, mobileShell, common, footer: messages } = OFFLINE_COPY[locale];
+const labels = {
+  modified: common.dataModified,
+  credits: messages.attributions,
+  close: common.close,
+  terms: messages.terms,
+  termsOfUse: messages.termsOfUse,
+  varies: messages.licenceVariesByItem,
+  source: messages.sourceLink,
+  additionalSource: messages.additionalSource,
+  retrieved: messages.retrieved,
+};
 document.documentElement.lang = locale;
 const status = document.querySelector('[role="status"]') as HTMLElement;
 const banner = document.querySelector("strong") as HTMLElement;
@@ -42,7 +57,7 @@ let marker: libre.Marker | undefined;
 let current: NativeReadModel | null = null;
 let following = true;
 let drawnRoute: string | undefined;
-const routeCredits = document.createElement("span");
+let activePackages: Parameters<typeof offlineMapCredits>[0] = [];
 const coverage = document.createElement("div");
 banner.after(coverage);
 
@@ -56,16 +71,13 @@ function drawRoute() {
     type: "FeatureCollection",
     features: route?.geometry?.length ? routeGeometryFeatures(route, {}) : [],
   });
-  routeCredits.textContent = route
-    ? contributorsForRecordFields(route, ["geometry", "steps"])
-        .map((credit) => credit.name)
-        .join(" · ")
-    : "";
 }
 
 function showGuidance() {
   drawRoute();
   const view = current && projectionOf(current, "full");
+  const credits = offlineCredits(activePackages, view, Boolean(map?.getSource("guidance")), labels);
+  renderOfflineCredits(footer, credits, labels, OFFLINE_LOGOS);
   const point = view?.progress?.snapped ?? view?.transitProgress?.position;
   banner.hidden = !view;
   recenter.hidden = !point || !map;
@@ -163,7 +175,14 @@ async function start() {
   await resolver.refresh();
   const packages = resolver.compatiblePackageIds().flatMap((packageId) => {
     const record = resolver.get(packageId);
-    return record ? [record] : [];
+    if (!record) return [];
+    if (!supportsPackageCredits(record.manifest.attribution)) {
+      resolver.exclude(packageId);
+      corrupt = true;
+      unavailable();
+      return [];
+    }
+    return [record];
   });
   if (!corrupt) status.textContent = packages.length ? "" : settings.noAreas;
   if (!packages.length) return;
@@ -205,7 +224,8 @@ async function start() {
       paint: { "line-color": "#3176de", "line-width": 5 },
     });
     drawnRoute = undefined;
-    drawRoute();
+    activePackages = packages.filter((p) => resolver.get(p.id));
+    showGuidance();
   });
   function updateCoverage() {
     if (!map) return;
@@ -214,13 +234,8 @@ async function start() {
       : navigation.offlineMapNotDownloaded;
   }
   map.on("moveend", updateCoverage);
-  for (const credit of offlineMapCredits(packages)) {
-    const link = document.createElement("a");
-    link.textContent = credit.name;
-    if (credit.url) link.href = credit.url;
-    footer.append(link, " ");
-  }
-  footer.append(routeCredits);
+  activePackages = packages;
+  new ResizeObserver(() => map?.resize()).observe(footer);
   areas.ariaLabel = settings.overviewTitle;
   for (const area of packages) {
     const option = new Option(area.name, area.id);

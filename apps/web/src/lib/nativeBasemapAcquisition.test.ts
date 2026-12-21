@@ -36,7 +36,7 @@ it("selected offline source omits unused online service but preserves acquired s
     request
       .bind(style, true, [{ manifest: { attribution: ["OpenFreeMap", "<x>"] } }])
       .sourceContributors.openmaptiles?.map((r) => r.sourceId),
-  ).toEqual(["openstreetmap", "openfreemap"]);
+  ).toEqual(["openstreetmap", "openfreemap", "offline-package"]);
   expect(request.bind(style, true).styleContributors.map((r) => r.sourceId)).toEqual([
     "openmaptiles",
   ]);

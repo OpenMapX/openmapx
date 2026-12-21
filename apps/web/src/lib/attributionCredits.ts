@@ -1,11 +1,7 @@
 import { creditLicensing, safeHref } from "@openmapx/core";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 
-import {
-  type AttributionLogo,
-  DISPLAY_LICENSE_SCOPES,
-  formatLicensing,
-} from "@openmapx/mobility-core/licensing";
+import { DISPLAY_LICENSE_SCOPES, formatLicensing } from "@openmapx/mobility-core/licensing";
 
 /**
  * How a credit reads and links wherever OpenMapX shows one: React credit
@@ -13,26 +9,7 @@ import {
  * behaves the same in a panel, a popup and the map credits.
  */
 
-/** Required branding, from reviewed local assets, never provider image URLs. */
-export const ATTRIBUTION_LOGO_ASSETS: Record<
-  AttributionLogo,
-  { src: string; darkSrc?: string; name: string; href: string }
-> = {
-  openweather: {
-    src: "/attribution/openweather.png",
-    darkSrc: "/attribution/openweather-white.png",
-    name: "OpenWeather",
-    href: "https://openweathermap.org/",
-  },
-  mapillary: { src: "/mapillary-logo.svg", name: "Mapillary", href: "https://www.mapillary.com/" },
-  maptiler: {
-    src: "/attribution/maptiler.svg",
-    name: "MapTiler",
-    href: "https://www.maptiler.com/",
-  },
-  tdx: { src: "/attribution/tdx.png", name: "TDX", href: "https://tdx.transportdata.tw/" },
-};
-
+export { ATTRIBUTION_LOGO_ASSETS } from "./attributionLogoAssets";
 /** The external credit URL when safe to follow, or the in-app licenses anchor. */
 export function creditHref(attr: Attribution): { href: string; external: boolean } {
   const external = safeHref(attr.url);

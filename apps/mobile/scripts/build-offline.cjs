@@ -52,6 +52,16 @@ function messages(locale) {
       }),
     );
   return {
+    common: select("common", ["close", "dataModified"]),
+    footer: select("footer", [
+      "attributions",
+      "terms",
+      "termsOfUse",
+      "licenceVariesByItem",
+      "sourceLink",
+      "additionalSource",
+      "retrieved",
+    ]),
     navigation: select("navigation", [
       "recenter",
       "waitingForGps",
@@ -65,6 +75,20 @@ function messages(locale) {
   };
 }
 const script = bundle("src/lib/mobile/offlineEntry.ts", {
+  OFFLINE_LOGOS: JSON.stringify(
+    Object.fromEntries(
+      [
+        "/attribution/openweather.png",
+        "/attribution/openweather-white.png",
+        "/attribution/maptiler.svg",
+        "/attribution/tdx.png",
+        "/mapillary-logo.svg",
+      ].map((path) => [
+        path,
+        data("public" + path, path.endsWith(".svg") ? "image/svg+xml" : "image/png"),
+      ]),
+    ),
+  ),
   OFFLINE_COPY: JSON.stringify({ de: messages("de"), en: messages("en") }),
   OFFLINE_WORKER: JSON.stringify(worker),
   OFFLINE_SPRITES: JSON.stringify(sprites),
