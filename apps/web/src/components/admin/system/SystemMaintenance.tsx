@@ -4,7 +4,7 @@ import Alert from "@mui/material/Alert";
 import AlertTitle from "@mui/material/AlertTitle";
 import Box from "@mui/material/Box";
 import Chip from "@mui/material/Chip";
-import Paper from "@mui/material/Paper";
+
 import Stack from "@mui/material/Stack";
 import Table from "@mui/material/Table";
 import TableBody from "@mui/material/TableBody";
@@ -22,6 +22,7 @@ import type { ReactNode } from "react";
 import { useActivityClient } from "@/lib/admin/activityQueries";
 import { AdminTableSurface } from "../shared/AdminTableSurface";
 import { ErrorState } from "../shared/ErrorState";
+import { HostCommand } from "../shared/HostCommand";
 import {
   CandidateDetails,
   EngineHolds,
@@ -64,8 +65,7 @@ function ImageStatusChip({ image }: { image: AdminSystemImage }) {
   const t = useTranslations("adminSystem.maintenance");
   const label = t("imageStatus", { status: image.status.replaceAll("-", "_") });
   if (image.status === "update-available") return <Chip color="warning" label={label} />;
-  if (image.status === "up-to-date")
-    return <Chip color="success" variant="outlined" label={label} />;
+  if (image.status === "up-to-date") return <Typography variant="body2">{label}</Typography>;
   if (image.status === "not-running") return <Chip label={label} />;
   return <Chip color="warning" variant="outlined" label={label} />;
 }
@@ -114,18 +114,24 @@ export function SystemMaintenance() {
     ),
   ];
 
-  if (statusQuery.isError) {
-    return <ErrorState message={t("loadFailed")} onRetry={() => statusQuery.refetch()} />;
-  }
-
-  const hostCommand = "openmapx update check";
+  const routine = !updateOpen && !updating && !hostHeld && !updateUnreadable;
   return (
-    <Stack sx={{ gap: 2 }}>
+    <Stack sx={{ gap: 2, overflowWrap: "anywhere" }}>
+      {statusQuery.isError && (
+        <>
+          <ErrorState message={t("loadFailed")} onRetry={() => statusQuery.refetch()} />
+          <Typography variant="body2">{t("offlineStatus")}</Typography>
+          <HostCommand command="openmapx update status" />
+          {!status && <Typography variant="body2">{t.rich("hostCliHint", { code })}</Typography>}
+        </>
+      )}
       {status && !status.deployment.maintenanceReady && (
         <Alert severity="warning" sx={{ minWidth: 0 }}>
           <AlertTitle>{t("hostUnavailableTitle")}</AlertTitle>
           <Typography variant="body2">{t("hostUnavailable")}</Typography>
-          <Typography variant="body2">{t.rich("hostCliHint", { code })}</Typography>
+          {routine && !hostCandidate && (
+            <Typography variant="body2">{t.rich("hostCliHint", { code })}</Typography>
+          )}
         </Alert>
       )}
 
@@ -165,13 +171,11 @@ export function SystemMaintenance() {
         </>
       )}
 
-      {!updateOpen && !hostHeld && (
-        <Paper
+      {status && routine && (
+        <Box
           id="release-selector"
           component="section"
-          variant="outlined"
           sx={{
-            p: 2,
             overflowWrap: "anywhere",
             display: "flex",
             flexDirection: "column",
@@ -179,7 +183,12 @@ export function SystemMaintenance() {
           }}
         >
           <Typography component="h2" variant="subtitle1">
-            {t("releaseSelection")}
+            {hostCandidate && release?.currentReleaseId && release.configuredSelector !== undefined
+              ? t("availableRelease", {
+                  current: release.currentVersion ?? release.currentReleaseId,
+                  checked: release.availableVersion ?? hostCandidate.releaseId,
+                })
+              : t("releaseSelection")}
           </Typography>
           <Box
             sx={{
@@ -188,7 +197,7 @@ export function SystemMaintenance() {
               gap: 1.5,
             }}
           >
-            <Box>
+            <Box sx={{ color: "text.secondary" }}>
               <Typography variant="body2">
                 {release?.configuredSelector === undefined
                   ? t("configuredChannelUnknown")
@@ -228,6 +237,16 @@ export function SystemMaintenance() {
               }
             />
           )}
+          {hostCandidate ? (
+            <HostApplySteps releaseId={hostCandidate.releaseId} digest={hostCandidate.digest} />
+          ) : (
+            status.deployment.maintenanceReady && (
+              <Box>
+                <Typography variant="body2">{t("hostCheck")}</Typography>
+                <HostCommand command="openmapx update check" />
+              </Box>
+            )
+          )}
           {status?.drift === null && (
             <Typography variant="body2" sx={{ color: "text.secondary" }}>
               {t("driftUnknown")}
@@ -254,7 +273,7 @@ export function SystemMaintenance() {
             >
               {t("releaseDetails")}
             </Typography>
-            {release?.availableDigest && (
+            {!hostCandidate && release?.availableDigest && (
               <Typography
                 variant="caption"
                 sx={{ display: "block", mb: 1, fontFamily: "monospace", overflowWrap: "anywhere" }}
@@ -266,17 +285,9 @@ export function SystemMaintenance() {
               {t("releaseSelectionHelp")}
             </Typography>
           </Box>
-        </Paper>
+        </Box>
       )}
-
-      {!updateOpen && hostCandidate && (
-        <HostApplySteps releaseId={hostCandidate.releaseId} digest={hostCandidate.digest} />
-      )}
-
-      <Typography variant="body2">
-        {t("hostCheck")} <code>{hostCommand}</code>
-      </Typography>
-      {!updateOpen && (
+      {status && !updateOpen && (
         <AdminTableSurface
           title={t("applicationTitle")}
           description={t("applicationDescription")}
@@ -299,7 +310,26 @@ export function SystemMaintenance() {
           }
         >
           <TableContainer>
-            <Table>
+            <Table
+              sx={{
+                "& th, & td": { px: 1, overflowWrap: "anywhere" },
+                tableLayout: "fixed",
+                "& .MuiChip-root": { maxWidth: "100%", height: "auto" },
+                "& .MuiChip-label": { whiteSpace: "normal" },
+                "@media(max-width:750px)": {
+                  "& tbody, & tr, & td": { display: "block" },
+                  "& tr": { py: 1, borderBottom: 1, borderColor: "divider" },
+                  "& td": { border: 0, py: 0.25 },
+                  "& thead": {
+                    position: "absolute",
+                    clipPath: "inset(50%)",
+                    width: 1,
+                    height: 1,
+                    overflow: "hidden",
+                  },
+                },
+              }}
+            >
               <TableHead>
                 <TableRow>
                   <TableCell>{t("component")}</TableCell>
@@ -322,9 +352,21 @@ export function SystemMaintenance() {
                     </TableCell>
                     <TableCell sx={{ fontFamily: "monospace" }}>{image.image ?? "—"}</TableCell>
                     <TableCell sx={{ fontFamily: "monospace" }}>
+                      <Box
+                        component="span"
+                        sx={{ display: "none", "@media(max-width:750px)": { display: "inline" } }}
+                      >
+                        {t("running")} ·{" "}
+                      </Box>
                       {digest(image.runningImageId)}
                     </TableCell>
                     <TableCell sx={{ fontFamily: "monospace" }}>
+                      <Box
+                        component="span"
+                        sx={{ display: "none", "@media(max-width:750px)": { display: "inline" } }}
+                      >
+                        {t("downloaded")} ·{" "}
+                      </Box>
                       {digest(image.localImageId)}
                     </TableCell>
                     <TableCell>
