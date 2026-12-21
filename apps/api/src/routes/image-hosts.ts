@@ -169,6 +169,13 @@ function photoSource(owner: string, url: URL): string | null {
         hostedSourceAllowed("wikimedia-commons")
         ? "wikimedia-commons"
         : null;
+    case "reviews-mangrove":
+      return host === "files.mangrove.reviews" &&
+        !url.search &&
+        /^\/[a-zA-Z0-9_-][a-zA-Z0-9._-]{0,255}$/.test(url.pathname) &&
+        hostedSourceAllowed("mangrove", true)
+        ? "mangrove"
+        : null;
     case "photos-flickr":
       return host === "live.staticflickr.com" && hostedSourceAllowed("flickr", true)
         ? "flickr"
@@ -208,6 +215,19 @@ function signature(url: URL, owner: string, expiry: string) {
     .digest("base64url");
 }
 
+function signImage(url: URL, owner: string, expiry: string): string {
+  url.hash = `omx=${owner}.${expiry}.${signature(url, owner, expiry)}`;
+  return url.href;
+}
+
+/** Only verified review results and successful uploads receive a display reference. */
+export function mangrovePreview(src: string): string | undefined {
+  if (!providerPolicyInstalled() || !hostedSourceAllowed("media")) return;
+  const url = URL.parse(src);
+  if (!url || url.hash || photoSource("reviews-mangrove", url) !== "mangrove") return;
+  return signImage(url, "reviews-mangrove", String(Date.now() + referenceLifetime));
+}
+
 function verifiedOwner(url: URL, cached = false): string | null {
   const match = /^#omx=([a-z-]+)\.(\d{13})\.([a-zA-Z0-9_-]{43})$/.exec(url.hash);
   if (!match) return null;
@@ -236,8 +256,7 @@ export function projectPhoto(photo: PlacePhoto, owner?: string): PlacePhoto | nu
     if (!url) return null;
     const producer = owner ?? verifiedOwner(url, true);
     if (!producer || photoSource(producer, url) !== photo.source) return null;
-    url.hash = `omx=${producer}.${expiry}.${signature(url, producer, expiry)}`;
-    return url.href;
+    return signImage(url, producer, expiry);
   }
   const url = bind(photo.url);
   if (!url) return null;

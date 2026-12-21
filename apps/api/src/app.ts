@@ -7,6 +7,7 @@ import { join } from "node:path";
 import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
 import { installPhotoProjection } from "@integrations/photos/media";
+import { installMangrovePreview } from "@integrations/reviews-mangrove/media";
 import { assertNoPendingRestoreReplay, RestoreReplayPendingError } from "@openmapx/core/jobs";
 import { envInt, envString } from "@openmapx/core/server-env";
 import { integrationIncompatibility } from "@openmapx/extension-contracts/platform";
@@ -53,6 +54,7 @@ import { createPrivacyOperationsMonitor } from "./privacy/operations-monitor.js"
 import { processLogger } from "./process-logger";
 import {
   cameraMediaSourcesOf,
+  mangrovePreview,
   projectPhoto,
   setCameraMediaSources,
   setGatedImageSourceResolver,
@@ -364,6 +366,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   // data the response filter would only have to strip. The integration-keyed
   // variant serves transit / knowledge, whose items aren't tagged with a `source`.
   installPhotoProjection(projectPhoto);
+  installMangrovePreview(mangrovePreview);
   // A serve-only replica can miss a notification, or run without Redis.
   // Compare committed row identities, without reading any credential values.
   // A save during reload is observed again on the next policy read.

@@ -79,7 +79,7 @@ export function useUploadReviewImage(options: { meta?: MutationMeta } = {}) {
   const transport = useMangroveTransport();
   return useMutation({
     ...options,
-    mutationFn: async (file: File): Promise<{ src: string }> => {
+    mutationFn: async (file: File): Promise<{ src: string; previewSrc?: string }> => {
       if (file.size > 5 * 1024 * 1024) {
         throw new Error("Image exceeds 5 MB");
       }

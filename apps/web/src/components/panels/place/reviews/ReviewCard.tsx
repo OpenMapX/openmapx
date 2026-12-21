@@ -15,22 +15,13 @@ import ListItemIcon from "@mui/material/ListItemIcon";
 import ListItemText from "@mui/material/ListItemText";
 import MenuItem from "@mui/material/MenuItem";
 import Typography from "@mui/material/Typography";
-import { formatRelativeTime, proxyImageUrl, type Review, safeHref } from "@openmapx/core";
+import { formatRelativeTime, type Review, safeHref } from "@openmapx/core";
 import { fingerprintPem } from "@openmapx/mangrove-client";
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 import Menu from "@/components/ui/Menu";
+import { proxiedThumbnailUrl } from "./reviewThumbnail";
 import { StarDisplay } from "./StarDisplay";
-
-/**
- * A review image is safe for CSS only after the backend proxy has rewritten it.
- * The proxy percent-encodes the original URL, so anything it declines to
- * rewrite is dropped instead of being interpolated into a CSS declaration.
- */
-function proxiedThumbnailUrl(src: string): string | null {
-  const proxied = proxyImageUrl(src);
-  return proxied === src ? null : proxied;
-}
 
 interface Props {
   review: Review;
@@ -133,7 +124,7 @@ export function ReviewCard({ review, currentUserPem, onEdit, onDelete, onReport 
           }}
         >
           {review.images.map((img) => {
-            const thumbnailSrc = proxiedThumbnailUrl(img.src);
+            const thumbnailSrc = proxiedThumbnailUrl(img);
             if (!thumbnailSrc) return null;
             return (
               <Box

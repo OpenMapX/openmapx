@@ -39,6 +39,7 @@ import {
   isAllowedHost,
   isCameraHost,
   isStaticImageHost,
+  mangrovePreview,
   projectPhoto,
   setCameraMediaSources,
   setGatedImageSourceResolver,
@@ -904,6 +905,47 @@ describe("image-proxy route", () => {
       const res = await inject({ referer: ALLOWED_REFERER, url });
       expect(res.statusCode).toBe(403);
       expect(mockFetchWithRedirects).not.toHaveBeenCalled();
+    } finally {
+      dispose();
+    }
+  });
+
+  it("proxies only the approved Mangrove attachment and drops its reference upstream", async () => {
+    const snapshot = {
+      revision: "v1",
+      ready: true,
+      localOnly: false,
+      denied: new Set<string>(),
+      blocked: new Set<string>(),
+      approved: new Set<string>(),
+      enabled: new Set(["reviews-mangrove"]),
+    };
+    const dispose = installProviderAccess(() => snapshot);
+    const src = "https://files.mangrove.reviews/photo-1.jpg";
+    const request = (url: string) => inject({ referer: ALLOWED_REFERER, url });
+    try {
+      expect(mangrovePreview(src)).toBeUndefined();
+      snapshot.approved.add("mangrove");
+      for (const invalid of [
+        "https://other.files.mangrove.reviews/photo",
+        "https://files.mangrove.reviews/folder/photo",
+        "https://files.mangrove.reviews/photo?redirect=1",
+        "https://files.mangrove.reviews/photo#external",
+        "https://upload.mangrove.reviews/photo",
+      ])
+        expect(mangrovePreview(invalid)).toBeUndefined();
+      const preview = mangrovePreview(src);
+      if (!preview) throw new Error("Missing review preview");
+      expect((await request(preview.replace("photo-1", "photo-2"))).statusCode).toBe(403);
+      mockFetchWithRedirects.mockResolvedValueOnce(imageResponse(20));
+      expect((await request(preview)).statusCode).toBe(200);
+      expect(callArg(mockFetchWithRedirects, 0, 0)).toBe(src);
+      snapshot.approved.clear();
+      expect((await request(preview)).statusCode).toBe(403);
+      snapshot.approved.add("mangrove");
+      snapshot.enabled.clear();
+      expect((await request(preview)).statusCode).toBe(403);
+      expect(mockFetchWithRedirects).toHaveBeenCalledTimes(1);
     } finally {
       dispose();
     }

@@ -18,6 +18,17 @@ describe("shared Mangrove signing payload", () => {
       metadata: { client_id: "https://maps.test" },
     });
   });
+  it("omits display references before signing or sharing a review", () => {
+    const src = "https://files.mangrove.reviews/photo";
+    const image = { src, label: "Cafe", previewSrc: `${src}#omx=private` };
+    const expected = normalizeMangrovePayload({
+      sub: "urn:maresi:exact",
+      images: [image, { src }],
+    });
+    expect(expected.images).toStrictEqual([{ src, label: "Cafe" }, { src }]);
+    expect(matchesMangrovePayload({ ...expected, iat: 1 }, expected)).toBe(true);
+  });
+
   it("allows only issue time and equivalent geo number formatting to change", () => {
     const expected = normalizeMangrovePayload({
       sub: "geo:50.000000,6.000000?q=Some%20Place&u=30",

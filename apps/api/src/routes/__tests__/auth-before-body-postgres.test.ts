@@ -332,7 +332,11 @@ describeDatabase("authentication before the request body, through createApp()", 
     try {
       const response = await upload();
       expect(response.statusCode, response.body).toBe(200);
-      expect(response.json()).toEqual({ src: "https://files.mangrove.reviews/uploaded-image" });
+      const { src, previewSrc } = response.json();
+      expect(src).toBe("https://files.mangrove.reviews/uploaded-image");
+      expect(previewSrc).toMatch(
+        /^https:\/\/files\.mangrove\.reviews\/uploaded-image#omx=reviews-mangrove\./,
+      );
       expect(uploads).toEqual([5 * MIB]);
     } finally {
       vi.stubEnv("DATA_USE_APPROVED_SOURCES", "");

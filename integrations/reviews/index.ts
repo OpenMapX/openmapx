@@ -131,7 +131,7 @@ export function setup(ctx: HostIntegrationContext): void {
   /**
    * POST /image — accepts `{ dataUrl, filename? }` where dataUrl is a base64 data URL.
    * Decodes and streams to the upstream provider's image endpoint.
-   * Response: { src } — the absolute URL to reference in a review's `images`.
+   * Response: { src, previewSrc? }. Only src belongs in the published review.
    *
    * Requires auth so anonymous callers can't burn the Mangrove upload quota.
    */
