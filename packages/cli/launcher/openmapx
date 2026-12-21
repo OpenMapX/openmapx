@@ -141,16 +141,17 @@ if [ "${1:-}" = --release ]; then
   shift 2
 fi
 
-# The directory `init` names: its first argument that is not an option.
+# Skip init and its option values. Pass every argument to the CLI unchanged.
 init_dir=
 if [ "${1:-}" = init ]; then
-  first=1
+  skip=1
   for arg in "$@"; do
-    if [ "$first" = 1 ]; then
-      first=0
+    if [ "$skip" = 1 ]; then
+      skip=0
       continue
     fi
     case $arg in
+      --map | --search | --routing | --region) skip=1 ;;
       -*) ;;
       *)
         init_dir=$arg
