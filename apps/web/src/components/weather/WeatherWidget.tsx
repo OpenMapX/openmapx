@@ -8,9 +8,9 @@ import Typography from "@mui/material/Typography";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { compassPoint, parseAttributionHtml, weatherCodeToInfo } from "@openmapx/core";
 import { CHIP_ROW_END } from "@/components/search/floatingChipSx";
+import { AttributionStrip } from "@/integration-api/components/AttributionStrip";
 import { WeatherIcon } from "@/integration-api/components/WeatherIcon";
 import { useContributorResolver } from "@/integration-api/overlay/useContributorResolver";
-import { useMapAttributions } from "@/integration-api/overlay/useMapAttributions";
 import { SEARCH_BAR_INSET, topInset } from "@/lib/layout";
 import { useMapCenterWeather } from "./useMapCenterWeather";
 
@@ -21,17 +21,15 @@ export function WeatherWidget() {
   const { data, zoom } = useMapCenterWeather({ enabled: !isMobile });
 
   const resolve = useContributorResolver();
-  const widgetVisible = !isMobile && !!data && zoom >= 8;
-  const weatherAttributions =
-    widgetVisible && data
-      ? resolve({ contributors: data.contributors, sourceIds: [data.source] })
-      : [];
+  if (isMobile || !data || zoom < 8) return null;
+
+  const weatherAttributions = resolve({
+    contributors: data.contributors,
+    sourceIds: [data.source],
+  });
   const attrText = weatherAttributions
     .map((attr) => parseAttributionHtml(attr.attributionText ?? attr.name).text)
     .join(" · ");
-  useMapAttributions("weather", weatherAttributions);
-
-  if (isMobile || !data || zoom < 8) return null;
 
   const { current } = data;
   const info = weatherCodeToInfo(current.weatherCode, current.isDay);
@@ -57,60 +55,65 @@ export function WeatherWidget() {
         width: { xs: "calc(100% - 110px)", sm: "auto" },
       }}
     >
-      <Tooltip title={attrText} placement="bottom-start">
-        <Paper
-          elevation={1}
-          sx={{
-            display: "flex",
-            alignItems: "center",
-            gap: 0.75,
-            width: { xs: "100%", sm: 376 },
-            px: 1.5,
-            py: 0.75,
-            borderRadius: "20px",
-            bgcolor: "background.paper",
-            cursor: "default",
-            userSelect: "none",
-            transition: "opacity 0.3s",
-          }}
-        >
-          <WeatherIcon
-            code={current.weatherCode}
-            isDay={current.isDay}
-            time={current.time}
-            location={data.location}
-            size={20}
-          />
-          <Typography sx={{ fontWeight: 600, fontSize: 14, lineHeight: 1 }}>
-            {Math.round(current.temperature)}°C
-          </Typography>
-          <Typography
-            sx={{
-              fontSize: 13,
-              color: "text.secondary",
-              lineHeight: 1,
-              display: { xs: "none", sm: "inline" },
-              flex: 1,
-              minWidth: 0,
-            }}
-          >
-            {info.description}
-          </Typography>
-          <Typography
-            sx={{
-              fontSize: 12,
-              color: "text.secondary",
-              lineHeight: 1,
-              display: { xs: "none", sm: "inline" },
-              ml: "auto",
-              textAlign: "right",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {readings.join(" ")}
-          </Typography>
-        </Paper>
-      </Tooltip>
+      <Paper
+        elevation={1}
+        sx={{
+          width: { xs: "100%", sm: 376 },
+          px: 2,
+          py: 0.75,
+          borderRadius: "20px",
+          bgcolor: "background.paper",
+          cursor: "default",
+          userSelect: "none",
+          transition: "opacity 0.3s",
+        }}
+      >
+        <Tooltip title={attrText} placement="bottom-start">
+          <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
+            <WeatherIcon
+              code={current.weatherCode}
+              isDay={current.isDay}
+              time={current.time}
+              location={data.location}
+              size={20}
+            />
+            <Typography sx={{ fontWeight: 600, fontSize: 14, lineHeight: 1 }}>
+              {Math.round(current.temperature)}°C
+            </Typography>
+            <Typography
+              sx={{
+                fontSize: 13,
+                color: "text.secondary",
+                lineHeight: 1,
+                display: { xs: "none", sm: "inline" },
+                flex: 1,
+                minWidth: 0,
+              }}
+            >
+              {info.description}
+            </Typography>
+            <Typography
+              sx={{
+                fontSize: 12,
+                color: "text.secondary",
+                lineHeight: 1,
+                display: { xs: "none", sm: "inline" },
+                ml: "auto",
+                textAlign: "right",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {readings.join(" ")}
+            </Typography>
+          </Box>
+        </Tooltip>
+        <AttributionStrip
+          keepVisibleWithContent
+          variant="plain"
+          provenanceDisplay="details"
+          attributions={weatherAttributions}
+        />
+      </Paper>
     </Box>
   );
 }

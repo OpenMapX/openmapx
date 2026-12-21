@@ -251,6 +251,17 @@ it("isolates old weather caches and keeps the acquired receipt on retained respo
   source.attribution = "Changed live notice";
   await route?.handler({ query: { lat: "51", lng: "6" } } as never, reply as never);
   expect(sent).toHaveLength(2);
+  const forecast = ctx.registered.routes.find((row) => row.path === "/forecast");
+  await forecast?.handler(
+    { query: { lat: "51", lng: "6" } } as never,
+    { ...reply, send: () => {} } as never,
+  );
+  expect([...entries.keys()]).toContainEqual(
+    expect.stringContaining("weather:current:contributors-v4:"),
+  );
+  expect([...entries.keys()]).toContainEqual(
+    expect.stringContaining("weather:forecast:contributors-v3:"),
+  );
   for (const data of sent)
     expect(data).toMatchObject({
       contributors: [{ sourceId: "winner", attributionText: "Original notice" }],
@@ -286,7 +297,15 @@ it("credits a provider's data as modified where its service changes the source's
                 }),
                 getHourlyForecast: async () => ({
                   source: "changed",
-                  points: [{ time: "2026-10-31T12:00:00Z", temperature: 10 }],
+                  points: [
+                    { time: "2026-10-31T12:00:00Z", temperature: 10 },
+                    {
+                      time: "2026-10-31T13:00:00Z",
+                      temperature: 12,
+                      contributors: [{ sourceId: "other", name: "Other" }],
+                    },
+                    { time: "2026-10-31T14:00:00Z", temperature: 15, contributors: [] },
+                  ],
                 }),
               },
             ],
@@ -302,6 +321,8 @@ it("credits a provider's data as modified where its service changes the source's
   expect(current?.contributors?.map((c) => c.modified)).toEqual([true]);
   const hourly = await weather.getHourlyForecast([6, 51], 1);
   expect(hourly.points[0]?.contributors?.map((c) => c.modified)).toEqual([true]);
+  expect(hourly.points[1]?.contributors).toMatchObject([{ sourceId: "other", modified: true }]);
+  expect(hourly.points[2]?.contributors).toEqual([]);
   ctx.getIntegrationsByDomain = () => integration(false);
   const plain = await createWeatherOrchestrator(ctx).getCurrentWeather([6, 51]);
   expect(plain?.contributors?.map((c) => c.modified)).toEqual([undefined]);

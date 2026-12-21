@@ -31,7 +31,7 @@
       "sourceId": "bright-sky",
       "name": "Bright Sky (DWD data)",
       "url": "https://brightsky.dev/",
-      "attribution": "<a href=\"https://www.dwd.de/\">DWD</a> via <a href=\"https://brightsky.dev/\">Bright Sky</a>",
+      "attribution": "Quelle: <a href=\"https://www.dwd.de/\">Deutscher Wetterdienst</a> via <a href=\"https://brightsky.dev/\">Bright Sky</a>",
       "commercialUse": "yes",
       "providerCountry": "DE",
       "providerPrivacyUrl": "-",
@@ -61,13 +61,13 @@
               "placement": "visible",
               "surfaces": ["map", "content"],
               "basis": "recommendation",
-              "reviewedAt": "2026-10-14",
+              "reviewedAt": "2026-12-21",
               "evidenceUrls": [
                 "https://www.wettergefahren.de/vorlagen_quellenangabe.html",
                 "https://brightsky.dev/"
               ],
               "reason": "DWD asks for source credit directly beside its data; ordinary format conversion does not establish extensive modification",
-              "compactText": "<a href=\"https://www.dwd.de/\">DWD</a> via <a href=\"https://brightsky.dev/\">Bright Sky</a>"
+              "compactText": "Quelle: <a href=\"https://www.dwd.de/\">Deutscher Wetterdienst</a> via <a href=\"https://brightsky.dev/\">Bright Sky</a>"
             }
           },
           {
@@ -84,13 +84,13 @@
               "placement": "visible",
               "surfaces": ["map", "content"],
               "basis": "recommendation",
-              "reviewedAt": "2026-10-14",
+              "reviewedAt": "2026-12-21",
               "evidenceUrls": [
                 "https://www.wettergefahren.de/vorlagen_quellenangabe.html",
                 "https://brightsky.dev/"
               ],
               "reason": "DWD asks for source credit directly beside its data; ordinary format conversion does not establish extensive modification",
-              "compactText": "<a href=\"https://www.dwd.de/\">DWD</a> via <a href=\"https://brightsky.dev/\">Bright Sky</a>"
+              "compactText": "Quelle: <a href=\"https://www.dwd.de/\">Deutscher Wetterdienst</a> via <a href=\"https://brightsky.dev/\">Bright Sky</a>"
             }
           }
         ],

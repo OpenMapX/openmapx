@@ -302,6 +302,7 @@ it("weather credits effective radar, excluding unavailable OWM and transparent p
   loaded.add("weather-radar-0");
   flush();
   expect(html()).toContain("RainViewer");
+  expect(html()).toContain("https://www.rainviewer.com/");
   expect(html()).not.toContain("OpenWeather");
   act(() => useWeatherStore.setState({ owmAvailable: true }));
   loaded.add("weather-owm-source");

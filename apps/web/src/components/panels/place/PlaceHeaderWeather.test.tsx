@@ -63,8 +63,10 @@ it("keeps weather and its credit when the browser cannot format the looked-up zo
 });
 
 it("visibly credits the compact city weather response on mobile and keeps authoritative empty receipts", () => {
-  const { rerender } = render(<PlaceHeaderWeather lat={51} lng={6} />);
+  const { container, rerender } = render(<PlaceHeaderWeather lat={51} lng={6} />);
   expect(screen.getByRole("link", { name: "Actual supplier" })).toBeVisible();
+  expect(container.lastElementChild).toHaveStyle({ gridColumn: "1 / -1" });
+  expect(container.firstElementChild).not.toHaveTextContent("Actual supplier");
   response = { ...response, contributors: [] };
   rerender(<PlaceHeaderWeather lat={51} lng={6} />);
   expect(screen.queryByRole("contentinfo")).not.toBeInTheDocument();
