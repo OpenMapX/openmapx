@@ -511,6 +511,11 @@ function SettingsGroupPanel({
   const [secretValues, setSecretValues] = useState<Record<string, unknown>>({});
   const [invalidSerialized, setInvalidSerialized] = useState<Record<string, string>>({});
   const [resetVersion, setResetVersion] = useState(0);
+  // A masked credential can change without changing any returned settings value.
+  // Scope delivery tests to successful saves, independently of edits and discards.
+  const [delivery, setDelivery] = useState<{ version: number; failedProvider?: string }>({
+    version: 0,
+  });
   const [expanded, setExpanded] = useState(!!jump || (defaultExpanded ?? group.id === "general"));
   const hasFocusKey = group.settings.some((setting) => setting.key === focusKey);
   const activeFocusKey = focusKey && hasFocusKey ? focusKey : undefined;
@@ -586,6 +591,7 @@ function SettingsGroupPanel({
     onSuccess: ({ body, execution, executingApiUrl }) => {
       void qc.invalidateQueries({ queryKey: ["admin", "settings", executingApiUrl] });
       if (!execution.active) return;
+      if (testChannel) setDelivery((previous) => ({ version: previous.version + 1 }));
       setSecretValues((current) =>
         Object.fromEntries(Object.entries(current).filter(([key, value]) => body[key] !== value)),
       );
@@ -595,15 +601,21 @@ function SettingsGroupPanel({
 
   const emailGroup = group.settings.some((setting) => setting.group === "email");
   const emailProvider = savedEmailProvider(serverValues);
-  const [failedProvider, setFailedProvider] = useState<string>();
   const extra =
     testChannel === "email" ? (
       <TestEmailSection
+        key={delivery.version}
         text={text}
-        onFailureChange={(failed) => setFailedProvider(failed ? emailProvider : undefined)}
+        onFailureChange={(failed) =>
+          setDelivery((current) =>
+            current.version === delivery.version
+              ? { ...current, failedProvider: failed ? emailProvider : undefined }
+              : current,
+          )
+        }
       />
     ) : testChannel === "notifications" ? (
-      <TestNotificationSection />
+      <TestNotificationSection key={delivery.version} />
     ) : undefined;
   const visibleSettings = group.settings.filter((s) => isVisible(s, renderedValues));
   const sections = groupBySubgroup(visibleSettings);
@@ -672,7 +684,7 @@ function SettingsGroupPanel({
           <Stack key={section.subgroup ?? "__"} sx={{ minWidth: 0 }}>
             <EmailSettingsSection
               error={
-                (!!failedProvider && section.subgroup === failedProvider) ||
+                (!!delivery.failedProvider && section.subgroup === delivery.failedProvider) ||
                 section.settings.some(
                   (s) =>
                     (s.unreadable && renderedValues[s.key] === s.value) ||
@@ -1201,16 +1213,28 @@ export function SystemSettings({
     );
   }
 
+  // Standalone guidance (such as the email setup link) does not depend on
+  // a successful read or on the preceding section having any editable fields.
+  const standaloneSteps = sections
+    ?.filter(
+      (section) => section.after && !panels.some((panel) => panel.section?.id === section.id),
+    )
+    .map((section) => <Fragment key={section.id}>{section.after}</Fragment>);
   if (!data) {
-    return accessChanged ? (
-      <Alert
-        severity="warning"
-        action={<Button onClick={() => window.location.reload()}>{t("reload")}</Button>}
-      >
-        {t("accessChanged")}
-      </Alert>
-    ) : (
-      <ErrorState message={text.loadFailed} onRetry={() => void refetch()} />
+    return (
+      <>
+        {accessChanged ? (
+          <Alert
+            severity="warning"
+            action={<Button onClick={() => window.location.reload()}>{t("reload")}</Button>}
+          >
+            {t("accessChanged")}
+          </Alert>
+        ) : (
+          <ErrorState message={text.loadFailed} onRetry={() => void refetch()} />
+        )}
+        {standaloneSteps}
+      </>
     );
   }
 
@@ -1233,6 +1257,7 @@ export function SystemSettings({
           {t("editor.empty")}
         </Alert>
       )}
+      {standaloneSteps}
       {panels.map(({ group, section }) => (
         <Fragment key={section?.id ?? group.id}>
           <SettingsGroupPanel

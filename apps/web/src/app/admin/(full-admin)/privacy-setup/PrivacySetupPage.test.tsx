@@ -185,3 +185,17 @@ it("jumps to the open section in checklist order and focuses it again after coll
   expect(retention).toHaveFocus();
   window.history.replaceState(null, "", window.location.pathname);
 });
+
+it("keeps the notification step reachable when the operator settings read fails", async () => {
+  fetchMock.mockResolvedValueOnce(Response.json({ error: "unavailable" }, { status: 500 }));
+  render(<PrivacySetupPage />, { wrapper: createQueryWrapper() });
+  await screen.findByText("privacySetup.editor.loadFailed");
+  fireEvent.click(screen.getByRole("link", { name: "privacySetup.steps.notifications.title" }));
+  const heading = screen.getByRole("heading", { name: "privacySetup.steps.notifications.title" });
+  await waitFor(() => expect(heading).toHaveFocus());
+  expect(screen.getByRole("link", { name: "privacySetup.openEmailSettings" })).toHaveAttribute(
+    "href",
+    "/admin/settings/email",
+  );
+  window.history.replaceState(null, "", window.location.pathname);
+});

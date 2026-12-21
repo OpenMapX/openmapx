@@ -1,5 +1,13 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, createQueryWrapper, fireEvent, render, screen, waitFor } from "@/test";
+import {
+  cleanup,
+  createQueryWrapper,
+  createTestQueryClient,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@/test";
 import { savedEmailProvider } from "./EmailSettingsSection";
 import { SystemSettings } from "./SystemSettings";
 
@@ -131,6 +139,7 @@ it("reopens the saved provider on a failed test without saving the draft", async
     "fetch",
     vi.fn(async (_input: unknown, init?: RequestInit) => {
       methods.push(init?.method ?? "GET");
+      if (init?.method === "PATCH") return Response.json({ ok: true, groups });
       return init?.method === "POST"
         ? Response.json({ error: "unavailable" }, { status: 500 })
         : Response.json({ groups });
@@ -148,4 +157,59 @@ it("reopens the saved provider on a failed test without saving the draft", async
   expect(account.closest("details")).toHaveAttribute("open");
   expect(account).toHaveValue("changed");
   expect(methods).not.toContain("PATCH");
+  expect(screen.getByText("Check settings")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() => expect(screen.queryByText(/Could not send the test email/)).toBeNull());
+  expect(screen.queryByText("Check settings")).toBeNull();
+});
+
+it("forgets the SMTP test and ignores its late failure after saving EmailLabs credentials", async () => {
+  const cache = createTestQueryClient();
+  let resolveLate!: (response: Response) => void;
+  const late = new Promise<Response>((resolve) => {
+    resolveLate = resolve;
+  });
+  let sent = 0,
+    saved = false;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (_input: unknown, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        sent++;
+        return sent === 2 ? late : Response.json({ ok: true, message: "sent" });
+      }
+      const patch = init?.method === "PATCH";
+      if (patch) saved = true;
+      const settings = fields
+        .filter((field) => field.subgroup !== "lettermint")
+        .map((field) =>
+          !saved && field.key === "emaillabs.appKey" ? { ...field, value: "" } : field,
+        );
+      return Response.json({
+        ...(patch ? { ok: true } : {}),
+        groups: [{ id: "email", label: "Email", settings }],
+      });
+    }),
+  );
+  render(<SystemSettings showHeader={false} showTransfer={false} flatSections />, {
+    wrapper: createQueryWrapper(cache),
+  });
+  await screen.findByText("Saved provider: SMTP");
+  const test = () => fireEvent.click(screen.getByRole("button", { name: "Test saved settings" }));
+  test();
+  await screen.findByText("Test email sent");
+  test();
+  await waitFor(() => expect(sent).toBe(2));
+  fireEvent.click(screen.getByText("EmailLabs (priority 1)"));
+  fireEvent.change(screen.getByLabelText("App Key"), { target: { value: "new-key" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await screen.findByText("Saved provider: EmailLabs");
+  expect(screen.queryByText("Test email sent")).toBeNull();
+  test();
+  await screen.findByText("Test email sent");
+  resolveLate(Response.json({ error: "unavailable" }, { status: 500 }));
+  await waitFor(() => expect(cache.isMutating()).toBe(0));
+  expect(screen.getByText("Test email sent")).toBeVisible();
+  expect(screen.queryByText("Check settings")).toBeNull();
+  expect(screen.queryByText(/Could not send the test email/)).toBeNull();
 });

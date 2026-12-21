@@ -91,6 +91,9 @@ function renderNotifications(state: NotificationState, testStatus = 200) {
           { error: "Too many requests", retryAfter: 15 },
           { status: testStatus },
         );
+      if (request.method === "PATCH" && pathname === "/api/admin/settings") {
+        return Response.json({ ok: true, ...settings(pathname, "GET")?.body });
+      }
       const answer =
         settings(pathname, request.method) ?? attention(pathname, request.method) ?? undefined;
       return answer
@@ -128,6 +131,20 @@ describe("notifications settings", () => {
     expect(email).toBeChecked();
     expect(save).toBeDisabled();
     expect(screen.queryByText("Unsaved change")).toBeNull();
+  });
+
+  it("clears notification test results after replacing a masked webhook", async () => {
+    renderNotifications("webhook");
+    const user = userEvent.setup();
+    const webhook = await screen.findByLabelText("Notification webhook URL");
+    await user.click(screen.getByRole("button", { name: "Test saved alert channels" }));
+    await screen.findByText("Webhook: Sent");
+    await user.clear(webhook);
+    await user.type(webhook, "https://replacement.test/hook");
+    expect(screen.getByText("Webhook: Sent")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(screen.queryByText("Webhook: Sent")).toBeNull());
+    expect(webhook).toHaveValue("***");
   });
 
   it("lists the four settings and masks the webhook URL as a secret", async () => {
