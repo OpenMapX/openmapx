@@ -276,10 +276,12 @@ function linkFileAt(
 // the identity of an otherwise complete download.
 function consumerFile(entry: HardlinkEntry, name: string): boolean {
   if (entry.dataType !== "osm-pbf") return true;
-  if (name.endsWith(".osm.pbf.openmapx.json") || /\.osm\.pbf\.tmp\.[a-z0-9]*$/.test(name))
+  if (name.endsWith(".osm.pbf.openmapx.json") || /\.osm\.pbf\.tmp\.[a-z0-9]{0,8}$/.test(name))
     return false;
+  // AnchoredDirectory.write publishes the checksum sidecar from .write-<UUID>.
+  if (/^\.write-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(name)) return false;
   if (!name.endsWith(".pbf"))
-    throw Error("Missing or ambiguous source for " + entry.consumerService);
+    throw Error(`Missing or ambiguous source for ${entry.consumerService}`);
   return true;
 }
 

@@ -240,10 +240,15 @@ describe("applyHardlinkPlan", () => {
     const identity = refreshSourceIdentity(plan, root);
     writeFileSync(`${source}.tmp.abc12345`, "partial");
     writeFileSync(`${source}.openmapx.json`, "evidence");
+    // A kill during checksum publication can also strand AnchoredDirectory's temporary.
+    writeFileSync(
+      join(root, "osm/.write-8ac58223-8c43-4045-8876-0829aee3f166"),
+      "partial evidence",
+    );
     expect(refreshSourceIdentity(plan, root)).toBe(identity);
     expect(applyHardlinkPlan(plan, { rootDir: root }).linked).toBe(1);
     expect(readFileSync(join(root, "tgt/data.osm.pbf"), "utf8")).toBe("complete");
-    for (const other of ["fr.pbf", "unrelated"]) {
+    for (const other of ["fr.pbf", "unrelated", ".write-unrelated"]) {
       writeFileSync(join(root, "osm", other), "other");
       expect(() => refreshSourceIdentity(plan, root)).toThrow();
       expect(() => applyHardlinkPlan(plan, { rootDir: root })).toThrow();
