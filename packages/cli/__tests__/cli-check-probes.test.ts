@@ -1,4 +1,12 @@
-import { linkSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  linkSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -81,7 +89,7 @@ it.each(["changed", "unknown", "current"])(
     );
     expect(probes.get("valhalla")?.status).toBe(state === "current" ? "ok" : "warn");
     expect(probes.get("valhalla")?.detail).toContain(
-      state === "current" ? "de.osm.pbf" : "openmapx services restart valhalla",
+      state === "current" ? "de.osm.pbf" : "openmapx data activate-valhalla",
     );
   },
 );
@@ -206,7 +214,7 @@ it("reports loaded Tachyon data and cumulative reloads without treating past fai
     async () => {},
   );
   expect(probes.get("tachyon")).toEqual({
-    status: "warn",
+    status: "ok",
     detail:
       "Serving de, at, world (2026-12-10 to 2026-12-13, 1 undated). Reloads since start: 2 succeeded, 1 failed.",
   });
@@ -240,7 +248,52 @@ it("reports an unlinked replacement even while Regol serves a healthy index", as
       )
     ).get("regol-server");
   };
+  expect((await probe())?.status).toBe("warn");
+  const folder = join(root, "data/regol-server");
+  mkdirSync(folder);
+  const st = lstatSync(source, { bigint: true });
+  const published = `{"source":{"dev":${st.dev},"ino":${st.ino},"size":${st.size},"mtimeNs":${st.mtimeNs}},"gol":"osm-20261210T132000Z.gol"}`;
+  writeFileSync(join(folder, "state.json"), published);
   expect((await probe())?.status).toBe("ok");
+  writeFileSync(
+    join(folder, "state.json"),
+    published.replace(String(st.mtimeNs), String(st.mtimeNs + 1n)),
+  );
+  expect((await probe())?.status).toBe("warn");
+  writeFileSync(join(folder, "state.json"), published);
+  const state = join(root, "data/geors/state");
+  mkdirSync(join(state, "pair-00aAbB"), { recursive: true });
+  const generation = join(state, "pair-00aAbB", "generation.json");
+  const pair = async (pointer: string, record: string, gol = "osm-20261210T132000Z.gol") => {
+    writeFileSync(join(state, "current"), pointer);
+    writeFileSync(generation, `{"published":${record}}`);
+    vi.mocked(dockerRun)
+      .mockResolvedValueOnce({
+        exitCode: 0,
+        stderr: "",
+        stdout:
+          "2 slots available now.\nregol: data 2026-12-10T12:00:00Z\nregol: gol osm-20261210T132000Z.gol\nregol: build idle",
+      })
+      .mockResolvedValueOnce({
+        exitCode: 0,
+        stderr: "",
+        stdout: JSON.stringify({ gol, stale: false }),
+      });
+    return (
+      await probeRunningServices(
+        ["regol-server", "geors"].map((Service) => ({ Service, State: "running" })),
+        "network",
+        async () => {},
+        root,
+      )
+    ).get("geors")?.status;
+  };
+  expect(await pair("pair-00aAbB", published)).toBe("ok");
+  expect(
+    await pair("pair-00aAbB", published.replace(String(st.mtimeNs), String(st.mtimeNs + 1n))),
+  ).toBe("warn");
+  expect(await pair("pair-00aAbB", published, "osm-20261209T132000Z.gol")).toBe("warn");
+  expect(await pair("../pair-00aAbB", published)).toBe("warn");
   writeFileSync(source + ".new", "new");
   renameSync(source + ".new", source);
   expect(await probe()).toMatchObject({

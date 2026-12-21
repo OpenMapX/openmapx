@@ -133,10 +133,17 @@ function audit(entry: Record<string, unknown>): void {
 }
 
 function describe(lease: StoredLeaseRecord): string[] {
+  const now = Date.now();
   const lines = [
     `${lease.owner.executor} ${lease.ownerKind} ${lease.owner.operationKey} (${lease.state})`,
     `  lease ${lease.leaseId}, since ${new Date(lease.createdAt).toISOString()}`,
     `  targets: ${lease.targets.join(", ")}`,
+    `  observed ${new Date(now).toISOString()}, deadline ${new Date(lease.owner.deadlineAt).toISOString()}`,
+    ...(lease.owner.deadlineAt <= now
+      ? [
+          "  Deadline passed. Check the original operation and its containers before resolving. Expiry does not confirm that work stopped. Check scheduled backups in Admin.",
+        ]
+      : []),
   ];
   for (const child of lease.children)
     lines.push(

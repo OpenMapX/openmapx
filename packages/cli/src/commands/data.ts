@@ -24,7 +24,7 @@ import {
 } from "../lib/data-local";
 import { cliDataManagerToken } from "../lib/data-manager-token";
 import { dataManagerUrl } from "../lib/data-manager-url";
-import { runCliDataUpdate } from "../lib/data-update-command";
+import { previewCliDataUpdate, runCliDataUpdate } from "../lib/data-update-command";
 import { runningComposeServicesStrict } from "../lib/docker";
 import {
   OPENMAPX_REGION_ENV,
@@ -35,6 +35,7 @@ import {
 } from "../lib/env-defaults";
 import { cliAcquisitionOptions, constrainCliDataManagerTransport } from "../lib/execution-deadline";
 import { applyGeneratedHardlinks, logAppliedHardlinks } from "../lib/hardlinks";
+import { HostTargetsBusyError, withHostTargets } from "../lib/host-effect";
 import { openUpdateRefusal } from "../lib/open-update-guard";
 import { activeWorld, manageWorld, worldFile, worldHealth, worldState } from "../lib/openfreemap";
 import { availableBytes, resolvePlanetRelease } from "../lib/openfreemap-download";
@@ -42,6 +43,7 @@ import { formatBytes, log, routeLogsToStderr, table } from "../lib/output";
 import { repoPaths } from "../lib/paths";
 import { changeTachyon, tachyonStatus } from "../lib/tachyon";
 import { generateTransitousApiKeys } from "../lib/transitous-api-keys";
+import { registerValhallaActivation } from "../lib/valhalla-activation";
 import { renderComposeForRepo } from "./compose";
 
 function createCliTransport() {
@@ -190,6 +192,7 @@ function dataManagerHint(): void {
 
 export function registerDataCommands(program: Command): void {
   const data = program.command("data").description("Manage source data");
+  registerValhallaActivation(data);
 
   const world = data
     .command("openfreemap")
@@ -265,14 +268,18 @@ export function registerDataCommands(program: Command): void {
         };
         guard();
         log.info(
-          await manageWorld(
-            dataDir,
-            name === "prune" ? (options.previous ? "previous" : "staged") : name,
-            {
-              guard,
-              signal,
-              health: worldHealth(Number(process.env.TILESERVER_HOST_PORT || 8080)),
-            },
+          await withHostTargets(
+            { kind: "data.openfreemap." + name, targets: ["tileserver"], budgetMs: 24 * 3600_000 },
+            () =>
+              manageWorld(
+                dataDir,
+                name === "prune" ? (options.previous ? "previous" : "staged") : name,
+                {
+                  guard,
+                  signal,
+                  health: worldHealth(Number(process.env.TILESERVER_HOST_PORT || 8080)),
+                },
+              ),
           ),
         );
       } catch (error) {
@@ -294,8 +301,15 @@ export function registerDataCommands(program: Command): void {
     .description("Check for new releases of CLI-managed Tachyon indexes from a host timer")
     .action(async () => {
       try {
-        await changeTachyon(repoPaths().infraDir, "refresh", []);
+        await withHostTargets(
+          { kind: "data.tachyon.refresh", targets: ["tachyon"], budgetMs: 24 * 3600_000 },
+          () => changeTachyon(repoPaths().infraDir, "refresh", []),
+        );
       } catch (error) {
+        if (error instanceof HostTargetsBusyError) {
+          log.info("Tachyon refresh deferred during host maintenance.");
+          return;
+        }
         log.err((error as Error).message);
         completeCliCommand(1);
       }
@@ -314,7 +328,13 @@ export function registerDataCommands(program: Command): void {
             .description("Restore previous files for the given codes");
     command.action(async (indexes: string[], options: { dryRun?: boolean }) => {
       try {
-        await changeTachyon(repoPaths().infraDir, action, indexes, options.dryRun);
+        const run = () => changeTachyon(repoPaths().infraDir, action, indexes, options.dryRun);
+        if (options.dryRun) await run();
+        else
+          await withHostTargets(
+            { kind: "data.tachyon." + action, targets: ["tachyon"], budgetMs: 24 * 3600_000 },
+            run,
+          );
       } catch (error) {
         log.err((error as Error).message);
         completeCliCommand(1);
@@ -476,26 +496,45 @@ export function registerDataCommands(program: Command): void {
 
   data
     .command("update [region]")
-    .description(
-      "Run the full data refresh sequence: download OSM + GTFS + fonts, build all prepared artifacts, then render compose and refresh hardlinks",
-    )
+    .description("Refresh source data and prepared artifacts for the applied service selection")
     .option(
       "--countries <list>",
       `Comma-separated GTFS country codes (default: $${TRANSITOUS_COUNTRIES_ENV})`,
     )
-    .option("--fail-fast", "Stop build-all after the first build failure")
+    .option("--allow-transit-restart", "Allow timetable promotion to restart the live MOTIS server")
+    .option("--preview", "Show selected inputs, builds and follow-up without changing data")
+    .option("--fail-fast", "Stop after the first build failure")
     .action(
-      async (region: string | undefined, options: { countries?: string; failFast?: boolean }) => {
+      async (
+        region: string | undefined,
+        options: {
+          countries?: string;
+          failFast?: boolean;
+          preview?: boolean;
+          allowTransitRestart?: boolean;
+        },
+      ) => {
         try {
+          const countries =
+            options.countries === undefined
+              ? undefined
+              : resolveTransitousCountries(options.countries).values;
+          if (options.preview) {
+            const plan = previewCliDataUpdate({ region, countries });
+            log.info(JSON.stringify(plan, null, 2));
+            return;
+          }
           const receipt = await runCliDataUpdate({
             region,
-            countries: resolveTransitousCountries(options.countries).values,
+            countries,
+            allowTransitRestart: options.allowTransitRestart,
             failFast: options.failFast === true,
             transport: createCliTransport(),
           });
-          if (receipt.phase === "complete")
+          if (receipt.phase === "empty") log.info("No source data or prepared builds selected.");
+          else if (receipt.phase === "complete")
             log.ok(
-              "Data prepared and linked. Run openmapx check to verify serving engines. Restart Valhalla during maintenance if its graph is stale. Tachyon refreshes separately.",
+              "Data prepared and linked. Run openmapx check to verify serving engines. For changed Valhalla inputs, review openmapx data activate-valhalla during maintenance. Tachyon refreshes separately.",
             );
           else log.info("Source data complete; preparing graph builds");
         } catch (error) {
@@ -873,9 +912,15 @@ export function registerDataCommands(program: Command): void {
     .action(async (target: string, options: { yes?: boolean }) => {
       if (!(await confirmDeletion(`Delete local data for ${target}?`, options.yes))) return;
       try {
-        const plan = await planDataCleanup(target);
-        const statePrune = pruneDataManagerStateForCleanup(plan);
-        const result = applyDataCleanup(plan.paths);
+        const { plan, statePrune, result } = await withHostTargets(
+          { kind: "data.clean", targets: "all" },
+          async () => {
+            const plan = await planDataCleanup(target);
+            const statePrune = pruneDataManagerStateForCleanup(plan);
+            const result = applyDataCleanup(plan);
+            return { plan, statePrune, result };
+          },
+        );
         const shouldReloadDatasets = statePrune.updated || (plan.all && result.removedPaths > 0);
 
         if (result.removedPaths === 0 && !statePrune.updated) {

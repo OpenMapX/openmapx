@@ -4,6 +4,7 @@
  */
 import { lstatSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { AnchoredDirectory } from "@openmapx/core/build-artifacts";
 import { services as coreServices, readBoundedRegularFile } from "@openmapx/core/server";
 import { instanceStorageRoots, measureStorage, type StorageStatus } from "@openmapx/core/storage";
 import { execa } from "execa";
@@ -203,14 +204,106 @@ function tachyonProbe(body: string, infraDir?: string): ProbeResult {
   if (first && dates.length < shards.length) range += `, ${shards.length - dates.length} undated`;
   // Both counts are cumulative. A failure may predate the last successful reload.
   return {
-    status: problem ? "fail" : health.reloadFailed ? "warn" : "ok",
+    status: problem ? "fail" : "ok",
     detail:
       `Serving ${coverage} (${range}). Reloads since start: ${health.reloads} succeeded, ${health.reloadFailed} failed.` +
       (problem ? ` ${problem}.` : ""),
   };
 }
 
-function regolProbe(body: string, infraDir?: string): ProbeResult {
+const publishedSearch = z.object({
+  gol: z.string().regex(/^osm-\d{8}T\d{6}Z(?:-\d+)?\.gol$/),
+  source: z.object({ dev: z.bigint(), ino: z.bigint(), size: z.bigint(), mtimeNs: z.bigint() }),
+  builtAt: z.string().optional(),
+  fingerprint: z.string().optional(),
+});
+// Regol serializes u64 inode numbers and nanoseconds as bare JSON integers.
+// A runtime without reviver source support cannot attest this pair.
+function parseSearchRecord(text: string): unknown {
+  return JSON.parse(text, (_key: string, value: unknown, context?: { source?: string }) => {
+    if (typeof value === "number" && context?.source && /^-?\d+$/.test(context.source))
+      return BigInt(context.source);
+    return value;
+  });
+}
+function verifySearch(
+  infraDir: string,
+  probes: Map<string, ProbeResult>,
+  observed: Map<string, string>,
+) {
+  function uncertain(id: string) {
+    const probe = probes.get(id);
+    if (probe?.status === "ok")
+      probes.set(id, {
+        status: "warn",
+        detail:
+          probe.detail +
+          " Cannot verify the current regional input. Check the index build and input mount.",
+      });
+  }
+  let verified = false;
+  try {
+    const root = new AnchoredDirectory(join(infraDir, "data"), undefined, "shared-data");
+    try {
+      const read = (...parts: string[]) =>
+        root.withParent(parts, (path) =>
+          readBoundedRegularFile(path, { label: "Regional index", maxBytes: 65536 }).bytes.toString(
+            "utf8",
+          ),
+        );
+      const publication = () => read("regol-server", "state.json");
+      const record = publication();
+      const published = publishedSearch.parse(parseSearchRecord(record));
+      const matches = (a: typeof published.source, b: typeof published.source) =>
+        a.dev === b.dev && a.ino === b.ino && a.size === b.size && a.mtimeNs === b.mtimeNs;
+      const linked = () =>
+        root.withParent([".inputs", "regol-server", "osm-pbf", "data.osm.pbf"], (path) => {
+          const file = lstatSync(path, { bigint: true });
+          return file.isFile() && matches(published.source, file);
+        });
+      if (
+        !linked() ||
+        published.gol !== observed.get("regol-server") ||
+        probes.get("regol-server")?.status !== "ok"
+      )
+        return;
+      verified = true;
+      if (observed.has("geors")) {
+        const pointer = () => read("geors", "state", "current");
+        const pair = z
+          .string()
+          .regex(/^pair-[a-zA-Z0-9]{6}$/)
+          .parse(pointer());
+        const snapshot = read("geors", "state", pair, "generation.json");
+        const { published: geo } = z
+          .object({ published: publishedSearch })
+          .parse(parseSearchRecord(snapshot));
+        if (
+          pair !== pointer() ||
+          geo.gol !== published.gol ||
+          geo.gol !== observed.get("geors") ||
+          geo.fingerprint !== published.fingerprint ||
+          geo.builtAt !== published.builtAt ||
+          !matches(published.source, geo.source)
+        )
+          uncertain("geors");
+      }
+      verified = false;
+      verified =
+        publication() === record && linked() && streetLinksCurrent(infraDir, "regol-server");
+    } finally {
+      root.close();
+    }
+  } catch {
+    uncertain("geors");
+  } finally {
+    if (!verified) {
+      uncertain("regol-server");
+      uncertain("geors");
+    }
+  }
+}
+function regolProbe(body: string, observed: Map<string, string>, infraDir?: string): ProbeResult {
   // Never forward the build error text, which can include local paths.
   const data = /^regol: data (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ(?: \(the PBF's mtime\))?)$/m.exec(
     body,
@@ -218,10 +311,11 @@ function regolProbe(body: string, infraDir?: string): ProbeResult {
   const gol = /^regol: gol (osm-\d{8}T\d{6}Z(?:-\d+)?\.gol)$/m.exec(body)?.[1];
   const build = /^regol: build (idle|building|failed)\b/m.exec(body)?.[1];
   if (!data || !gol || !build) return { status: "fail", detail: "invalid regol status response" };
+  observed.set("regol-server", gol);
   const staleLink = infraDir && !streetLinksCurrent(infraDir, "regol-server");
   const state = build === "building" ? "Rebuilding" : `Build ${build}`;
   return {
-    status: build === "failed" || staleLink ? "warn" : "ok",
+    status: build !== "idle" || staleLink ? "warn" : "ok",
     detail:
       `Serving ${gol}, data ${data}. ${state}.` +
       (staleLink ? " Check for a single regional extract and run openmapx data link." : ""),
@@ -229,7 +323,7 @@ function regolProbe(body: string, infraDir?: string): ProbeResult {
 }
 
 const streetFilename = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]*\.pbf$/);
-function streetLinksCurrent(infraDir: string, engine: "regol-server" | "valhalla") {
+export function streetLinksCurrent(infraDir: string, engine: "regol-server" | "valhalla") {
   const sources = join(infraDir, "data/osm");
   const single = engine === "regol-server";
   const linked = join(
@@ -243,8 +337,8 @@ function streetLinksCurrent(infraDir: string, engine: "regol-server" | "valhalla
       (single ? expected.length === 1 : expected.length > 0) &&
       expected.length === files(linked).length &&
       expected.every((name) => {
-        const source = lstatSync(join(sources, name));
-        const target = lstatSync(join(linked, single ? "data.osm.pbf" : name));
+        const source = lstatSync(join(sources, name), { bigint: true });
+        const target = lstatSync(join(linked, single ? "data.osm.pbf" : name), { bigint: true });
         return (
           source.isFile() &&
           target.isFile() &&
@@ -263,7 +357,7 @@ function valhallaProbe(body: string, infraDir?: string): ProbeResult {
     return {
       status: "warn",
       detail:
-        "Cannot match the linked Valhalla inputs to the regional downloads. Check the extracts, run openmapx data link and verify again before restarting.",
+        "Cannot match the linked Valhalla inputs to the regional downloads. Check the extracts, run openmapx data link and verify again before activation.",
     };
   try {
     const { openmapx_osm: osm } = z
@@ -279,7 +373,7 @@ function valhallaProbe(body: string, infraDir?: string): ProbeResult {
     if (osm.state === "changed")
       return {
         status: "warn",
-        detail: `Serving the previous graph (${osm.files.join(", ")}). During maintenance run openmapx services restart valhalla.`,
+        detail: `Serving the previous graph (${osm.files.join(", ")}). During maintenance stop Valhalla and run openmapx data activate-valhalla.`,
       };
   } catch {
     // Older supervisors cannot attest the PBF used to build the graph.
@@ -287,7 +381,7 @@ function valhallaProbe(body: string, infraDir?: string): ProbeResult {
   return {
     status: "warn",
     detail:
-      "Graph input unverified. Check tile-only settings before running openmapx services restart valhalla during maintenance.",
+      "Graph input unverified. Check tile-only settings before running openmapx data activate-valhalla during maintenance.",
   };
 }
 
@@ -348,6 +442,7 @@ async function runDeepProbe(
   serviceId: string,
   network: string,
   probe: DeepProbe,
+  observed: Map<string, string>,
   infraDir?: string,
 ): Promise<ProbeResult> {
   const url = `http://${coreServices.serviceNetworkAlias(serviceId)}:${probe.port}${probe.path}`;
@@ -362,7 +457,7 @@ async function runDeepProbe(
   if (serviceId === "tachyon") return tachyonProbe(result.stdout, infraDir);
   if (serviceId === "valhalla") return valhallaProbe(result.stdout, infraDir);
   if (serviceId === "motis" && infraDir) return motisProbe(infraDir);
-  if (serviceId === "regol-server") return regolProbe(result.stdout, infraDir);
+  if (serviceId === "regol-server") return regolProbe(result.stdout, observed, infraDir);
   if (serviceId === "geors") {
     try {
       const { gol, stale } = z
@@ -371,6 +466,7 @@ async function runDeepProbe(
           stale: z.boolean(),
         })
         .parse(JSON.parse(result.stdout));
+      observed.set("geors", gol);
       return {
         status: stale ? "warn" : "ok",
         detail: stale
@@ -396,6 +492,7 @@ export async function probeRunningServices(
   infraDir?: string,
 ): Promise<Map<string, ProbeResult>> {
   const probes = new Map<string, ProbeResult>();
+  const observed = new Map<string, string>();
   let image: { ready: true } | { ready: false; detail: string } | undefined;
   for (const row of rows) {
     const service = row.Service ?? "(unknown)";
@@ -415,8 +512,9 @@ export async function probeRunningServices(
       probes.set(service, { status: "fail", detail: image.detail });
       continue;
     }
-    probes.set(service, await runDeepProbe(service, network, probe, infraDir));
+    probes.set(service, await runDeepProbe(service, network, probe, observed, infraDir));
   }
+  if (infraDir && observed.size) verifySearch(infraDir, probes, observed);
   return probes;
 }
 

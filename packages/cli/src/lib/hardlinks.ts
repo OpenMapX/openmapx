@@ -19,6 +19,7 @@ import {
   type ApplyHardlinkResult,
   type HardlinkEntry,
   hardlinkPlanHasWork,
+  refreshSourceIdentity,
 } from "@openmapx/hardlinks";
 import { cliDataManagerToken } from "./data-manager-token";
 import { dataManagerUrl } from "./data-manager-url";
@@ -52,6 +53,7 @@ export class DataManagerBusyError extends Error {
 export interface ApplyGeneratedHardlinkOptions {
   /** Refuse a different generation while holding the configuration writer. */
   expectedRevisionId?: string;
+  refreshTypes?: Parameters<typeof control.linkGeneration>[0]["refreshTypes"];
   rootDir?: string;
   prune?: boolean;
   /**
@@ -154,7 +156,11 @@ async function applyCurrentHardlinks(
   if (!revisionId) throw new Error(`No applied configuration generation names ${planPath}`);
   if (opts.expectedRevisionId !== undefined && opts.expectedRevisionId !== revisionId)
     throw new Error("The applied configuration changed before its data links could be applied.");
-  const { plan } = control.readGenerationHardlinkPlan(infraDir, revisionId);
+  const frozen = control.readGenerationHardlinkPlan(infraDir, revisionId);
+  const types = opts.refreshTypes;
+  const plan = types
+    ? frozen.plan.filter((entry) => types.some((t) => t === entry.dataType))
+    : frozen.plan;
   const dataRoot = join(infraDir, "data");
   // Pre-create the host data root as the invoking user so docker doesn't
   // auto-create it as root on first compose up. Its mode is explicit rather
@@ -163,6 +169,7 @@ async function applyCurrentHardlinks(
 
   const baseUrl = opts.dataManagerUrl ?? dataManagerUrl();
   const timeout = opts.reachabilityTimeoutMs ?? 1500;
+  const identity = types ? refreshSourceIdentity(plan, dataRoot) : undefined;
   if (!hardlinkPlanHasWork(plan, { rootDir: dataRoot })) {
     return {
       applied: false,
@@ -216,6 +223,14 @@ async function applyCurrentHardlinks(
       revisionId,
       plan,
       prune: opts.prune ?? false,
+      refreshTypes: types,
+      verifyRetry: () => {
+        try {
+          return !types || identity === refreshSourceIdentity(plan, dataRoot);
+        } catch {
+          return false;
+        }
+      },
       leaseId,
       signal: cliAcquisitionOptions().signal,
     });
@@ -257,4 +272,15 @@ export function logAppliedHardlinks(linked: ApplyGeneratedHardlinkResult): void 
   log.ok(
     `Applied hardlinks: ${linked.linked} linked, ${linked.skipped} already linked, ${linked.pruned} stale file${linked.pruned === 1 ? "" : "s"} pruned`,
   );
+}
+
+export function buildLinkTypes(builds: readonly string[]) {
+  return [
+    ...(builds.includes("osrm") ? ["osrm-graph" as const] : []),
+    ...(builds.includes("otp") ? ["otp-graph" as const] : []),
+    ...(builds.includes("tileserver") ? ["tile-mbtiles" as const] : []),
+    ...(builds.includes("pelias")
+      ? ["pelias-whosonfirst-data" as const, "pelias-placeholder-data" as const]
+      : []),
+  ];
 }

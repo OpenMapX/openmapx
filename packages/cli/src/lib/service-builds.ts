@@ -42,7 +42,7 @@ import { buildTileMbtiles, tileserverBasemapMode } from "./tile-mbtiles";
  * in {@link BUILD_ARTIFACTS}) is up keeps that window explicit — nothing in
  * this project supports live rebuilds.
  */
-function consumersBlockingBuild(ids: readonly string[]): string[] {
+export function consumersBlockingBuild(ids: readonly string[]): string[] {
   return [
     ...new Set(
       ids.flatMap(

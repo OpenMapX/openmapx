@@ -17,6 +17,7 @@ import { services } from "@openmapx/core/server";
 import { z } from "zod";
 import { hostLeases } from "./backup-schedule";
 import { assertCliExecutionAvailable } from "./execution-deadline";
+import { currentHostLease } from "./host-effect";
 import { openUpdateRefusal } from "./open-update-guard";
 import { availableBytes } from "./openfreemap-download";
 import { log } from "./output";
@@ -174,7 +175,13 @@ function refreshEnabled(infraDir: string) {
 function refreshAllowed(infraDir: string) {
   if (!refreshEnabled(infraDir)) return false;
   const leases = hostLeases(infraDir);
-  if (leases === "busy" || leases.some(({ targets }) => targets.includes("tachyon"))) {
+  if (
+    leases === "busy" ||
+    leases.some(
+      ({ targets, leaseId }) =>
+        leaseId !== currentHostLease()?.leaseId && targets.includes("tachyon"),
+    )
+  ) {
     log.info("Tachyon refresh deferred during host maintenance.");
     return false;
   }

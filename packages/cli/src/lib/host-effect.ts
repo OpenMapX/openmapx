@@ -46,12 +46,14 @@ export function hostEffectUnreported(error: unknown): boolean {
     signal?: unknown;
     timedOut?: unknown;
     isTerminated?: unknown;
+    interrupted?: boolean;
   };
   return (
     (typeof value?.exitCode === "number" && exitOutcome(value.exitCode) === "unknown") ||
     Boolean(value?.signal) ||
     value?.timedOut === true ||
     value?.isTerminated === true ||
+    value?.interrupted === true ||
     error instanceof GenerationLinkUnknown
   );
 }

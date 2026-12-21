@@ -1,7 +1,8 @@
-import { type Dirent, existsSync, readdirSync, rmSync, statSync } from "node:fs";
+import { type Dirent, existsSync, lstatSync, readdirSync, rmSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import { DatasetStateStore } from "@openmapx/core/build-artifacts";
+import { AnchoredDirectory, DatasetStateStore } from "@openmapx/core/build-artifacts";
 import { services as coreServices } from "@openmapx/core/server";
+import { managedValhallaInputs } from "@openmapx/hardlinks";
 import { repoPaths } from "./paths";
 
 const { ServiceRegistry } = coreServices;
@@ -249,11 +250,17 @@ export async function planDataCleanup(target: string, rootDir?: string): Promise
 
     for (const consumes of svc.manifest.consumes ?? []) {
       if (!typeSet.has(consumes.type)) continue;
+      if (svc.manifest.id === "valhalla" && consumes.type === "osm-pbf") {
+        for (const name of managedValhallaInputs(dataRoot)) pathSet.add(join(dataRoot, name));
+        continue;
+      }
       const path = ensureInsideDataRoot(
         dataRoot,
-        consumes.instance
-          ? join(dataRoot, svc.manifest.id, consumes.type, consumes.instance)
-          : join(dataRoot, svc.manifest.id, consumes.type),
+        svc.manifest.id === "regol-server" && consumes.type === "osm-pbf"
+          ? join(dataRoot, ".inputs/regol-server/osm-pbf/data.osm.pbf")
+          : consumes.instance
+            ? join(dataRoot, svc.manifest.id, consumes.type, consumes.instance)
+            : join(dataRoot, svc.manifest.id, consumes.type),
       );
       if (path) pathSet.add(path);
     }
@@ -269,18 +276,38 @@ export async function planDataCleanup(target: string, rootDir?: string): Promise
   };
 }
 
-export function applyDataCleanup(paths: string[]): DataCleanupResult {
+export function applyDataCleanup({
+  paths,
+  dataRoot,
+}: Pick<DataCleanupPlan, "paths" | "dataRoot">): DataCleanupResult {
   let removedPaths = 0;
   let removedFiles = 0;
   let removedBytes = 0;
 
-  for (const path of paths) {
-    if (!existsSync(path)) continue;
-    const summary = summarizePath(path);
-    rmSync(path, { recursive: true, force: true });
-    removedPaths += 1;
-    removedFiles += summary.files;
-    removedBytes += summary.sizeBytes;
+  if (!existsSync(dataRoot)) return { removedPaths, removedFiles, removedBytes };
+  const root = new AnchoredDirectory(dataRoot, undefined, "shared-data");
+  try {
+    for (const path of paths) {
+      const parts = relative(dataRoot, path).split(sep);
+      try {
+        root.withParent(parts, (name) => {
+          const stat = lstatSync(name);
+          if (stat.isSymbolicLink()) throw Error("Refusing to clean a symlink");
+          const summary = summarizePath(name);
+          rmSync(name, {
+            recursive: parts[0] !== ".inputs" && parts[0] !== "valhalla",
+            force: true,
+          });
+          removedPaths += 1;
+          removedFiles += summary.files;
+          removedBytes += summary.sizeBytes;
+        });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+    }
+  } finally {
+    root.close();
   }
 
   return {
