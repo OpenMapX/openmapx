@@ -243,7 +243,8 @@ export function applyRouteShapesOverride(configPath: string, logger: JobLogger):
 /**
  * Point the generated config's `osm:` line at the OSM extract for the
  * deployment's build region, so MOTIS imports the same area as the rest of the
- * stack (osrm/otp/overpass/...). The region resolves from `MOTIS_REGION` then
+ * stack (osrm/otp/overpass/...). Full Update passes its verified download.
+ * Otherwise the region resolves from `MOTIS_REGION` then
  * `OPENMAPX_REGION`, and maps to a filename via {@link motisOsmInputFromEnv} (e.g. `europe/germany` →
  * `europe-germany.osm.pbf`). Upstream Transitous templates `planet-latest.osm.pbf`
  * because it builds a global instance; a regional deployment overrides it here.
@@ -253,8 +254,11 @@ export function applyRouteShapesOverride(configPath: string, logger: JobLogger):
  *
  * Returns `true` iff the file was modified.
  */
-export function applyOsmRegionOverride(configPath: string, logger: JobLogger): boolean {
-  const desired = motisOsmInputFromEnv(process.env);
+export function applyOsmRegionOverride(
+  configPath: string,
+  logger: JobLogger,
+  desired = motisOsmInputFromEnv(process.env),
+): boolean {
   if (!desired) return false;
   const text = readConfig(configPath, logger, "apply osm region override");
   if (text === null) return false;
@@ -327,9 +331,13 @@ export interface ConfigOverrideFlags {
  * Apply every MOTIS config post-processor to `configPath`, returning which ones
  * changed the candidate before staging and promotion.
  */
-export function applyConfigOverrides(configPath: string, logger: JobLogger): ConfigOverrideFlags {
+export function applyConfigOverrides(
+  configPath: string,
+  logger: JobLogger,
+  refreshOsmInput?: string,
+): ConfigOverrideFlags {
   return {
-    osmRegionOverridden: applyOsmRegionOverride(configPath, logger),
+    osmRegionOverridden: applyOsmRegionOverride(configPath, logger, refreshOsmInput),
     incrementalRtOverridden: applyIncrementalRtOverride(configPath, logger),
     elevatorsOverridden: applyElevatorsOverride(configPath, logger),
     osrFootpathOverridden: applyOsrFootpathOverride(configPath, logger),

@@ -32,6 +32,8 @@ During a trip, the phone keeps guiding you. If tracking has stopped, choose **Re
 
 ### Browser storage
 
+If you cannot remove an area, check whether another tab is downloading it. Wait for the download to finish or choose **Pause** in that tab, then try removing the area again.
+
 Browser downloads belong to this browser and device. They are not synchronized through your account, and clearing site data can remove them. Signing out leaves already-downloaded areas available locally. On a shared device, remove those areas separately if you do not want them retained. Browser storage can be evicted under storage pressure; use **Protect offline storage** where available and check your areas before a trip.
 
 ### Recent map data

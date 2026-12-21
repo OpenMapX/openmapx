@@ -271,10 +271,18 @@ function linkFileAt(
   return { linked: 1, skipped: 0 };
 }
 
-// The downloader keeps private checksum evidence beside each extract. It
-// must remain single-linked, and is never a second consumer input.
+// The downloader keeps private checksum evidence and unpublished temporary
+// files beside each extract. Neither can replace a serving input or change
+// the identity of an otherwise complete download.
 function consumerFile(entry: HardlinkEntry, name: string): boolean {
-  return entry.dataType !== "osm-pbf" || !name.endsWith(".osm.pbf.openmapx.json");
+  if (entry.dataType !== "osm-pbf") return true;
+  if (name.endsWith(".osm.pbf.openmapx.json") || /\.osm\.pbf\.tmp\.[a-z0-9]{0,8}$/.test(name))
+    return false;
+  // AnchoredDirectory.write publishes the checksum sidecar from .write-<UUID>.
+  if (/^\.write-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(name)) return false;
+  if (!name.endsWith(".pbf"))
+    throw Error(`Missing or ambiguous source for ${entry.consumerService}`);
+  return true;
 }
 
 function collectSourceFiles(sourceDir: string, relBase = ""): string[] {
@@ -301,11 +309,7 @@ export function refreshSourceIdentity(plan: readonly HardlinkEntry[], rootDir: s
     const names = collectSourceFiles(dir)
       .filter((name) => consumerFile(entry, name))
       .sort();
-    if (
-      !names.length ||
-      (entry.targetFilename && names.length !== 1) ||
-      (entry.dataType === "osm-pbf" && names.some((name) => !name.endsWith(".pbf")))
-    )
+    if (!names.length || (entry.targetFilename && names.length !== 1))
       throw Error("Missing or ambiguous source for " + entry.consumerService);
     for (const name of names) {
       const file = statSync(join(dir, name), { bigint: true });

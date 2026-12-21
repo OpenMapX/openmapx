@@ -27,7 +27,7 @@ vi.mock("node:fs", async (importOriginal) => {
 
 it("keeps the previous complete file visible to readers until replacement succeeds", () => {
   const rootDir = mkdtempSync(join(tmpdir(), "link-replace-"));
-  const source = join(rootDir, "source/input"),
+  const source = join(rootDir, "source/input.pbf"),
     target = join(rootDir, "target/data.osm.pbf");
   const apply = () =>
     applyHardlinkPlan(

@@ -1,8 +1,12 @@
 import { Blob } from "node:buffer";
+import { locks } from "node:worker_threads";
 import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nth } from "@/test";
 import { createPlatformOpfs } from "../../test/platformOpfs";
+import { clearPrivateDeviceData } from "../accountDeletionCleanup";
+import { createOfflinePackageApi } from "./packageApi";
+import { downloadOfflinePackage } from "./packageDownload";
 import {
   createOfflinePackageStorage,
   IndexedDbOfflinePackageStorage,
@@ -12,9 +16,9 @@ import {
 import type { OfflinePackageRecord } from "./types";
 
 const packageId = `omp2-${"a".repeat(64)}`;
-function record(): OfflinePackageRecord {
+function record(id = packageId): OfflinePackageRecord {
   return {
-    id: packageId,
+    id,
     name: "Fixture",
     status: "paused",
     bytesReceived: 3,
@@ -24,7 +28,7 @@ function record(): OfflinePackageRecord {
     updatedAt: 2,
     manifest: {
       schemaVersion: 2,
-      packageId,
+      packageId: id,
       requestKey: "fixture",
       dataset: {
         id: "openmapx",
@@ -35,7 +39,7 @@ function record(): OfflinePackageRecord {
       },
       coverage: { bbox: { west: 0, south: 0, east: 1, north: 1 }, minZoom: 1, maxZoom: 14 },
       archive: {
-        url: `/api/offline/packages/${packageId}/archive`,
+        url: `/api/offline/packages/${id}/archive`,
         contentType: "application/vnd.pmtiles",
         byteLength: 3,
         sha256: "a".repeat(64),
@@ -228,6 +232,36 @@ for (const backend of ["blob", "opfs-move", "opfs-copy"] as const) {
     }
   });
 }
+
+it.each([true, false])(
+  "reports incomplete account cleanup during a download (Web Locks: %s)",
+  async (webLocks) => {
+    if (webLocks) vi.stubGlobal("navigator", { storage: {}, locks });
+    const storage = createOfflinePackageStorage();
+    const other = record(`omp2-${"b".repeat(64)}`);
+    await storage.put(other);
+    const cleanup = () =>
+      clearPrivateDeviceData({
+        queryClient: { clear: vi.fn() },
+        clearIdb: async () => {},
+        clearExtensionDatabases: async () => {},
+      });
+    let duringDownload: { failures: number } | undefined;
+    const api = createOfflinePackageApi();
+    api.openArchive = async () => {
+      duringDownload = await cleanup();
+      return new Response(null, { status: 503 });
+    };
+    await expect(downloadOfflinePackage(api, storage, record().manifest)).rejects.toMatchObject({
+      status: 503,
+    });
+    expect(duringDownload).toEqual({ failures: 1 });
+    expect(await storage.get(other.id)).toBeUndefined();
+    expect((await storage.get(packageId))?.status).toBe("error");
+    expect(await cleanup()).toEqual({ failures: 0 });
+    expect(await reopen().get(packageId)).toBeUndefined();
+  },
+);
 
 it("uses durable factory only when IndexedDB is available", () => {
   expect(createOfflinePackageStorage()).toBeInstanceOf(IndexedDbOfflinePackageStorage);

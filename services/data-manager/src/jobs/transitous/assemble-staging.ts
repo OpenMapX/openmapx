@@ -9,6 +9,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
 import {
@@ -17,7 +18,9 @@ import {
   producePortableMotisRecipe,
 } from "@openmapx/core/build-artifacts/motis-portable";
 import { pinnedAtlasCommit, pinnedTransitousCommit } from "@openmapx/core/catalog-pins";
+import { parseMotisOsmInput } from "@openmapx/transitous-core";
 import { parseFeedCredentialMapJson } from "@openmapx/transitous-core/feed-credentials";
+import { verifyAcquiredSources } from "../../data-operations.js";
 import {
   CANDIDATE_MANIFEST_FILENAME,
   CANDIDATE_PROXY_DIRNAME,
@@ -57,8 +60,7 @@ export function parseConfigInputs(configText: string): { gtfs: string[]; osm?: s
   for (const m of configText.matchAll(/^\s*path:\s*["']?([^"'\s]+)["']?\s*$/gm)) {
     if (m[1]) gtfs.add(m[1]);
   }
-  const osmMatch = configText.match(/^\s*osm:\s*["']?([^"'\s]+)["']?\s*$/m);
-  return { gtfs: [...gtfs], osm: osmMatch?.[1] };
+  return { gtfs: [...gtfs], osm: parseMotisOsmInput(configText) };
 }
 
 export const run: StageFn = async (ctx) => {
@@ -98,8 +100,8 @@ export const run: StageFn = async (ctx) => {
       return finish("skipped", `no config.yml at ${configSrc}; nothing to assemble`);
     }
 
-    const configText = readFileSync(configSrc, "utf-8");
-    const { gtfs, osm } = parseConfigInputs(configText);
+    const config = readFileSync(configSrc);
+    const { gtfs, osm } = parseConfigInputs(config.toString("utf8"));
 
     mkdirSync(stagingDir, { recursive: true, mode: 0o700 });
 
@@ -119,6 +121,11 @@ export const run: StageFn = async (ctx) => {
       ? streetInput(ctx.dataDir, ctx.slotLayout.slots[ctx.slotLayout.record.activeSlot], osm)
       : undefined;
     const osmSource = street?.source ?? (osm ? "missing" : "none");
+    if (ctx.refreshStreet && osm) {
+      if (osm !== ctx.refreshStreet.filename || osmSource !== "regional")
+        return finish("failed", "MOTIS config requires a different or missing street download.");
+      verifyAcquiredSources(ctx.dataDir, ["osm-pbf"], { osm: ctx.refreshStreet.sourceIdentity });
+    }
     if (osmSource === "missing") {
       return finish(
         "failed",
@@ -139,7 +146,10 @@ export const run: StageFn = async (ctx) => {
     if (ctx.slotLayout.record.previousHealthySlot) {
       await publishTransitChange(ctx, () => beginMotisSlotReuse(ctx.slotLayout));
     }
-    copyMetadata(configSrc, join(stagingDir, "config.yml"));
+    // Stage the exact config whose street reference we checked before slot reuse.
+    const configDest = join(stagingDir, "config.yml");
+    rmSync(configDest, { force: true });
+    writeFileSync(configDest, config, { flag: "wx", mode: 0o600 });
     for (const feed of gtfs) linkOrCopy(join(outDir, feed), join(stagingDir, feed));
     if (street && osm) {
       const target = join(stagingDir, osm);

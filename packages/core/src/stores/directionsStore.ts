@@ -22,6 +22,7 @@ import { type JourneyDraft, MAX_DIRECTIONS_WAYPOINTS } from "../routing/journeyI
 import type { ResolvedTravelPlan } from "../travel-plans/resolve";
 import type { LngLat } from "../types/geometry";
 import type { TravelMode, Waypoint, WaypointSchedule } from "../types/routing";
+import { timeZoneAt } from "../utils/timezone";
 import { transitItineraryKey } from "../utils/transitItineraryKey";
 
 // Route-avoidance defaults persist so a chosen preference (also editable in the
@@ -549,7 +550,19 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
       const wps = [...get().waypoints];
       const current = wps[index];
       if (!current) return;
-      wps[index] = { ...current, coords, label, place: coords ? place : undefined };
+      const next = { ...current, coords, label, place: coords ? place : undefined };
+      // The appointment is a wall-clock time at the stop, even after replacing it.
+      if (
+        coords &&
+        current.schedule?.timeZone &&
+        (current.coords?.[0] !== coords[0] || current.coords?.[1] !== coords[1])
+      ) {
+        next.schedule = {
+          ...current.schedule,
+          timeZone: timeZoneAt(coords[1], coords[0]) ?? "UTC",
+        };
+      }
+      wps[index] = next;
       update({ waypoints: wps, activeRouteIndex: 0 });
     },
 

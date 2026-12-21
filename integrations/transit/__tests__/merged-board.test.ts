@@ -118,6 +118,27 @@ describe("merged place board", () => {
     ]);
   });
 
+  it("does not chain three sources into a row spanning more than 90 seconds", async () => {
+    const rows = await board({
+      "ms:central": [dep("ms:t1", "U6", "Klinikum", "10:03:00")],
+      "mo:central": [dep("mo:x1", "U6", "Klinikum", "10:01:30")],
+      "kvb:central": [dep("kvb:y1", "U6", "Klinikum", "10:00:00")],
+    });
+    expect(rows).toHaveLength(2);
+  });
+
+  it("keeps the earlier schedule when the sources use different offsets", async () => {
+    const rows = await board({
+      "ms:central": [dep("ms:t1", "U6", "Klinikum", "10:00:30")],
+      "mo:central": [
+        dep("mo:x1", "U6", "Klinikum", "10:00:00", {
+          scheduledAt: "2026-10-31T11:00:00+01:00",
+        }),
+      ],
+    });
+    expect(rows.map((row) => row.scheduledAt)).toEqual(["2026-10-31T11:00:00+01:00"]);
+  });
+
   it("keeps different lines to the same destination apart across sources", async () => {
     const rows = await board({
       "ms:central": [dep("ms:t1", "S1", "Köln Hbf", "10:00:00", { platform: "2" })],

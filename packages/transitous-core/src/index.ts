@@ -84,6 +84,7 @@ export {
 export {
   type MotisConfigExpectations,
   parseMotisConfigExpectations,
+  parseMotisOsmInput,
 } from "./motis-config.js";
 export {
   isTransitousHostname,

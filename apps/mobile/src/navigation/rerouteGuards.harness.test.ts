@@ -1,5 +1,6 @@
-import type { GroundMobileSession } from "@openmapx/core/navigation";
+import { type GroundMobileSession, REROUTE_IN_FLIGHT_STALE_MS } from "@openmapx/core/navigation";
 import { nth } from "../testing/nth";
+import { projectSurface } from "./surfaces/projectSurface";
 import {
   driveStraightRoute,
   type ForegroundHarness,
@@ -180,7 +181,7 @@ describe("reroute guards on the native session", () => {
     expect((await ground()).payload.startPackage.route.geometry[0]).toEqual([...OFF_ROUTE]);
   });
 
-  it("asks again after a request whose answer never came back", async () => {
+  async function relaunchWithUnansweredReroute() {
     harness = await startForegroundHarness();
     harness.phone.network.respond = (url) =>
       url.includes(DIRECTIONS_PATH)
@@ -197,8 +198,37 @@ describe("reroute guards on the native session", () => {
     }
     expect(directionsRequests()).toBe(1);
 
+    const pending = await ground();
+    const { requestId } = pending.payload.reroute;
+    if (!requestId) throw new Error("no pending reroute");
     // The process that sent it died with the request open.
     harness = await harness.relaunch();
+    return { requestId, sessionId: pending.sessionId, baseRevision: pending.revision };
+  }
+
+  it("resumes guidance and coasting on route after losing an unanswered request", async () => {
+    const pending = await relaunchWithUnansweredReroute();
+    await driveStraightRoute(harness, 12, 14);
+    expect((await ground()).payload.reroute.requestId).toBe(pending.requestId);
+
+    harness.phone.clock.advance(REROUTE_IN_FLIGHT_STALE_MS);
+    await driveStraightRoute(harness, 35, 37);
+    const resumed = await ground();
+    expect(resumed.payload.offRoute).toBe(false);
+    expect(projectSurface(resumed, harness.phone.clock.now())?.instruction).toBe(
+      "Turn left onto Zweite Straße",
+    );
+    expect(resumed.payload.reroute).toEqual({ status: "idle", attempts: 0 });
+    expect(directionsRequests()).toBe(1);
+
+    await harness.navigation.coordinator.applyReroute({ ...pending, ok: false, code: "timeout" });
+    expect((await ground()).revision).toBe(resumed.revision);
+    await harness.elapse(5_000);
+    expect((await ground()).payload.coasting).toBe(true);
+  });
+
+  it("asks again after a request whose answer never came back", async () => {
+    await relaunchWithUnansweredReroute();
     harness.phone.network.respond = async (url) =>
       url.includes(DIRECTIONS_PATH)
         ? Response.json({ routes: [routeBetween(OFF_ROUTE, DESTINATION)] })

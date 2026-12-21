@@ -11,6 +11,11 @@ import {
 
 const latitude = ["lat", "latitude", "y"];
 const longitude = ["lon", "lng", "long", "longitude", "x"];
+
+function hasCoordinates(headers: string[]): boolean {
+  return headers.some((h) => latitude.includes(h)) && headers.some((h) => longitude.includes(h));
+}
+
 export function parseCsv(
   input: string,
   filename: string,
@@ -27,9 +32,7 @@ export function parseCsv(
       const headers = row.map((h) => h.trim().toLowerCase());
       if (
         (headers.includes("title") && headers.includes("url")) ||
-        (!takeoutOnly &&
-          headers.some((h) => latitude.includes(h)) &&
-          headers.some((h) => longitude.includes(h)))
+        (!takeoutOnly && hasCoordinates(headers))
       ) {
         headerIndex = index;
         delimiter = candidate;
@@ -47,7 +50,8 @@ export function parseCsv(
   const [headerRow] = parsed.data;
   if (!headerRow) throw new ImportFileError("malformed");
   const headers = headerRow.map((h) => h.trim().toLowerCase());
-  const takeout = headers.includes("url") && headers.includes("title");
+  // A standalone coordinate table can also have Title and URL columns.
+  const takeout = takeoutOnly || !hasCoordinates(headers);
   const places = parsed.data.slice(1).flatMap((row) => {
     if (row.every((value) => !value.trim())) return [];
     const field = (...names: string[]) =>

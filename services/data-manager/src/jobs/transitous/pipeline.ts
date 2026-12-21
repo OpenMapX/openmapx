@@ -233,6 +233,7 @@ function aggregateFinalStatus(results: StageResult[]): StageStatus {
 
 export interface BuildJobContextOptions {
   reviewedCatalog?: import("./catalog-selection.js").ReviewedCatalogSelection;
+  refreshStreet?: JobContext["refreshStreet"];
   executionContext?: import("../execution/runtime.js").DataExecutionContext;
   dataDir: string;
   store: StateStore;
@@ -289,6 +290,7 @@ export function buildJobContext(opts: BuildJobContextOptions): JobContext {
   const slotLayout = ensureMotisSlotLayout(opts.dataDir);
   return {
     executionContext: opts.executionContext,
+    refreshStreet: opts.refreshStreet,
     reviewedCatalog: opts.reviewedCatalog,
     jobId: opts.jobId ?? randomUUID(),
     dataDir: opts.dataDir,

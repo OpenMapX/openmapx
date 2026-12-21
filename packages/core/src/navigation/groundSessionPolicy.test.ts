@@ -351,8 +351,15 @@ describe("reroute transitions", () => {
     const inFlight = onRerouteRequested(IDLE_REROUTE, "r1", NOW);
 
     expect(onRerouteSucceeded()).toEqual(IDLE_REROUTE);
-    expect(onBackOnRoute({ status: "failed", attempts: 5 })).toEqual(IDLE_REROUTE);
-    expect(onBackOnRoute(inFlight)).toBe(inFlight);
+    expect(onBackOnRoute({ status: "failed", attempts: 5 }, NOW)).toEqual(IDLE_REROUTE);
+    expect(onBackOnRoute(inFlight, NOW + REROUTE_IN_FLIGHT_STALE_MS - 1)).toBe(inFlight);
+  });
+
+  it("retires an unanswered reroute once its bounded wait ends on route", () => {
+    const inFlight = onRerouteRequested(IDLE_REROUTE, "r1", NOW);
+    expect(onBackOnRoute(inFlight, NOW + REROUTE_IN_FLIGHT_STALE_MS)).toEqual(IDLE_REROUTE);
+    expect(onBackOnRoute(inFlight, NOW - 1)).toEqual(IDLE_REROUTE);
+    expect(onBackOnRoute({ status: "in-flight", attempts: 1 }, NOW)).toEqual(IDLE_REROUTE);
   });
 });
 

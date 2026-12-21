@@ -129,7 +129,25 @@ describe("Optimize through the real mutation", () => {
     expect(inputValues()).toEqual(["Berlin", "Leipzig", "Munich"]);
   });
 
+  it("does not report a failure for the previous travel mode", async () => {
+    const request = await startOptimize();
+    act(() => useDirectionsStore.getState().setMode("walking"));
+    await answer(request, Response.json({ error: "upstream" }, { status: 502 }));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it.each([
+    {
+      edit: "switching to transit",
+      change: () => useDirectionsStore.getState().setMode("transit"),
+      expected: ["Berlin", "Leipzig", "Munich"],
+    },
+    {
+      edit: "changing route preferences",
+      change: () =>
+        useDirectionsStore.getState().setAvoidFerries(!useDirectionsStore.getState().avoidFerries),
+      expected: ["Berlin", "Leipzig", "Munich"],
+    },
     {
       edit: "replacing the middle stop",
       change: () => useDirectionsStore.getState().setWaypoint(1, DRESDEN, "Dresden"),
@@ -145,17 +163,14 @@ describe("Optimize through the real mutation", () => {
       change: () => useDirectionsStore.getState().reorderWaypoints(2, 1),
       expected: ["Berlin", "Munich", "Leipzig"],
     },
-  ])(
-    "ignores an answer for the old stops after $edit while pending",
-    async ({ change, expected }) => {
-      const request = await startOptimize();
+  ])("ignores an optimization after $edit while pending", async ({ change, expected }) => {
+    const request = await startOptimize();
 
-      act(change);
-      await answer(request, Response.json({ ...emptyRoute(), optimizedOrder: [2, 0, 1] }));
+    act(change);
+    await answer(request, Response.json({ ...emptyRoute(), optimizedOrder: [2, 0, 1] }));
 
-      expect(inputValues()).toEqual(expected);
-      expect(labels()).toEqual(expected);
-      expect(screen.queryByRole("alert")).toBeNull();
-    },
-  );
+    expect(inputValues()).toEqual(expected);
+    expect(labels()).toEqual(expected);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
 });

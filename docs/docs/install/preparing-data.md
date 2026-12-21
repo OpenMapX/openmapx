@@ -126,6 +126,8 @@ Bundles support the four build targets above. Export and import require a versio
 
 Run `openmapx data update --preview` on the host. Check the region, countries, source steps, builds and services to stop. The preview reads local configuration and files. Download sizes, available releases and the data each service currently serves can still change. If the applied configuration predates this command or the environment has changed, review the service selection and run `openmapx compose render` first.
 
+If you changed the street region for MOTIS, wait for any active jobs to finish and run `openmapx services start data-manager` to apply the new settings before the refresh. If the running Data Manager still expects a different extract, the refresh stops before staging the timetable.
+
 If the refresh links street data to Nominatim or Regol, check that `infra/docker/data/osm/` contains no other PBF extracts. These services each use a single input filename. If the street extract or applied configuration changes before transit starts, check the original job before starting a new refresh.
 
 For example, with only local OSRM routing and hosted maps, the refresh downloads the configured street extract and builds OSRM. It skips transit and map fonts. Stop OSRM before proceeding.

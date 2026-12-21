@@ -10,6 +10,7 @@ import {
   acquiredIdentity,
   cleanData,
   cleanupTypes,
+  currentDataConfiguration,
   currentPlan,
   linkCurrent,
   verifyAcquiredSources,
@@ -18,7 +19,7 @@ import { asJobLogger, jobChildLogger } from "../../logger.js";
 import type { StateStore } from "../../state.js";
 import { convertPbfToBz2ForRegion } from "../convert-overpass.js";
 import { downloadFonts } from "../download-fonts.js";
-import { downloadOsm } from "../download-osm.js";
+import { downloadOsm, osmPbfName } from "../download-osm.js";
 import { buildNotablePlaces } from "../notable-places/build.js";
 import { notablePlacesSettings } from "../notable-places/schedule.js";
 import { createNotablePlacesRuntimeState } from "../notable-places/state.js";
@@ -63,6 +64,7 @@ import { buildJobContext, runTransitousPipeline } from "../transitous/pipeline.j
 import { ACTIVE_PROXY_ROOT_DIRNAME, reloadFeedProxy } from "../transitous/proxy-transaction.js";
 import type { SingleFlightController } from "../transitous/single-flight.js";
 import { motisSlotPaths } from "../transitous/slot-state.js";
+import type { JobContext } from "../transitous/types.js";
 import { dataExecutionDiagnostic } from "./diagnostics.js";
 import { ownedLease } from "./owned-lease.js";
 import type { DataExecutionContext } from "./runtime.js";
@@ -198,6 +200,7 @@ export function createDataExecutionDispatcher(deps: {
         return { kind: input.kind, region: input.region, sizeBytes: result.sizeBytes };
       }
       case "transit-sync": {
+        let refreshStreet: JobContext["refreshStreet"];
         if (input.refresh) {
           // A different download or configuration may have won the gap
           // between the caller's last read and our acquisition of the lease.
@@ -207,19 +210,32 @@ export function createDataExecutionDispatcher(deps: {
             ? (await context.store.lookup(osmOperationKey))?.status
             : null;
           await context.assertForward();
-          currentPlan(revisionId, deps.configurationInfraDir);
+          const { facts } = currentDataConfiguration(revisionId, deps.configurationInfraDir);
           if (osmOperationKey) {
             if (
               source?.operationKey !== osmOperationKey ||
               source.kind !== "download-osm" ||
               source.status !== "succeeded" ||
               source.publication !== "committed" ||
-              source.result?.kind !== "download-osm"
+              source.result?.kind !== "download-osm" ||
+              !source.result.sourceIdentity
             )
               throw Error("Street acquisition could not be verified before transit refresh");
-            verifyAcquiredSources(context.dataRoot, ["osm-pbf"], {
-              osm: source.result.sourceIdentity,
-            });
+            const { region, sourceIdentity } = source.result;
+            verifyAcquiredSources(context.dataRoot, ["osm-pbf"], { osm: sourceIdentity });
+            // The directory fingerprint covers every extract. A running worker
+            // can still have the previous region after a new Compose render.
+            const filename = osmPbfName(region);
+            const configured = facts?.motisRegion;
+            const workerInput = deps.operationsPolicy.osmInput;
+            if (
+              (configured && configured !== region) ||
+              ((configured || workerInput) && workerInput !== filename)
+            )
+              throw Error(
+                "MOTIS region differs from the street download. Check the applied settings and run openmapx services start data-manager before retrying.",
+              );
+            refreshStreet = { filename, sourceIdentity };
           }
         }
         if (input.preflight)
@@ -260,7 +276,12 @@ export function createDataExecutionDispatcher(deps: {
               store: deps.state,
               countries: input.countries,
               source: deps.operationsPolicy.acquisition,
-              operationsPolicy: { ...deps.operationsPolicy, countries: input.countries },
+              operationsPolicy: {
+                ...deps.operationsPolicy,
+                countries: input.countries,
+                osmInput: refreshStreet?.filename ?? deps.operationsPolicy.osmInput,
+              },
+              refreshStreet,
               jobId: context.execution.executionId,
               logger,
               abortSignal: context.signal,
