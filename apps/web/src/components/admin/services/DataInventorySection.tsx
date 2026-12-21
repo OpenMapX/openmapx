@@ -3,7 +3,7 @@ import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
-import Paper from "@mui/material/Paper";
+
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import type { AdminServiceData } from "@openmapx/core/api-contracts";
@@ -25,16 +25,20 @@ export function DataInventorySection({
   osm,
   builds,
   onPageChange,
+  selectedId,
+  onSelect,
 }: {
   osm: AdminServiceData["osm"];
   builds: AdminServiceData["builds"];
   onPageChange: (offset: number) => void;
+  selectedId?: string;
+  onSelect?: (id: string) => void;
 }) {
   const t = useTranslations("adminServices");
   const format = useAdminFormat();
   return (
     <Stack spacing={2}>
-      <Paper variant="outlined" sx={{ p: 2.5 }}>
+      <Box component="section" sx={{ pt: 2, borderTop: 1, borderColor: "divider" }}>
         <Typography component="h2" variant="h6">
           {t("osmExtracts")}
         </Typography>
@@ -55,10 +59,21 @@ export function DataInventorySection({
               osm.items.map((item) => (
                 <Box key={item.artifactId} sx={{ mt: 2, overflowWrap: "anywhere" }}>
                   <Stack direction="row" sx={{ gap: 1, flexWrap: "wrap", alignItems: "center" }}>
-                    <Typography sx={{ fontFamily: "monospace" }}>{item.filename}</Typography>
+                    <Typography variant="body2" sx={{ fontFamily: "monospace" }}>
+                      {item.filename}
+                    </Typography>
+                    {onSelect && osm.total > 1 && (
+                      <Button
+                        size="small"
+                        aria-pressed={selectedId === item.artifactId}
+                        onClick={() => onSelect(item.artifactId)}
+                      >
+                        {t("selectExtract")}
+                      </Button>
+                    )}
                     <Chip
                       size="small"
-                      label={item.fingerprintState}
+                      label={t("fingerprintStatus", { state: item.fingerprintState })}
                       color={
                         item.fingerprintState === "verified"
                           ? "success"
@@ -108,13 +123,13 @@ export function DataInventorySection({
             </Stack>
           </>
         )}
-      </Paper>
-      <Paper variant="outlined" sx={{ p: 2.5 }}>
+      </Box>
+      <Box component="section" sx={{ pt: 2, borderTop: 1, borderColor: "divider" }}>
         <Typography component="h2" variant="h6">
           {t("preparedServiceData")}
         </Typography>
         <Typography variant="body2" sx={{ color: "text.secondary" }}>
-          {t("readyRequiresRecordedSourceAnd")}
+          {t("readyRequiresRecordedSourceAnd")} {t("hostBuild")}
         </Typography>
         {builds.map((build) => (
           <Box key={build.target} sx={{ mt: 2, overflowWrap: "anywhere" }}>
@@ -150,19 +165,31 @@ export function DataInventorySection({
                     version: build.buildRecordVersion,
                   })}
             </Typography>
-            {Object.entries(build.runtimeImages).map(([id, image]) => (
-              <Typography key={id} variant="caption" component="p">
-                {id}: {image}
-              </Typography>
-            ))}
-            {build.sourceFingerprints.map((source) => (
-              <Typography key={source.id} variant="caption" component="p">
-                {t("sourceDigest", { id: source.id, digest: source.sha256 })}
-              </Typography>
-            ))}
+            {(Object.keys(build.runtimeImages).length > 0 ||
+              build.sourceFingerprints.length > 0) && (
+              <Box component="details">
+                <Typography
+                  component="summary"
+                  variant="body2"
+                  sx={{ cursor: "pointer", py: 0.75 }}
+                >
+                  {t("buildEvidence")}
+                </Typography>
+                {Object.entries(build.runtimeImages).map(([id, image]) => (
+                  <Typography key={id} variant="caption" component="p">
+                    {id}: {image}
+                  </Typography>
+                ))}
+                {build.sourceFingerprints.map((source) => (
+                  <Typography key={source.id} variant="caption" component="p">
+                    {t("sourceDigest", { id: source.id, digest: source.sha256 })}
+                  </Typography>
+                ))}
+              </Box>
+            )}
           </Box>
         ))}
-      </Paper>
+      </Box>
     </Stack>
   );
 }

@@ -36,8 +36,8 @@ const LEVEL_COLORS: Record<string, string> = {
   debug: "#64b5f6",
   info: "#4caf50",
   warn: "#ff9800",
-  error: "#f44336",
-  fatal: "#9c27b0",
+  error: "#ff897f",
+  fatal: "#e5a5ef",
 };
 
 type LogStore = "memory" | "stored";
@@ -90,7 +90,7 @@ function LogLine({ entry }: { entry: AppLogEntry }) {
       </Typography>
       <Typography
         component="span"
-        sx={{ color, fontWeight: 700, fontSize: 11, flexShrink: 0, width: 44 }}
+        sx={{ color, fontWeight: 700, fontSize: 12, flexShrink: 0, width: 44 }}
       >
         {entry.level.toUpperCase()}
       </Typography>
@@ -98,7 +98,7 @@ function LogLine({ entry }: { entry: AppLogEntry }) {
         component="span"
         sx={{
           color: "#71D674",
-          fontSize: 11,
+          fontSize: 12,
           flexShrink: 0,
           width: 140,
           overflow: "hidden",
@@ -212,8 +212,9 @@ export function AppLogViewer() {
           </ToggleButtonGroup>
 
           <FormControl size="small" sx={{ minWidth: 100 }}>
-            <InputLabel>{t("level")}</InputLabel>
+            <InputLabel id="admin-level-label">{t("level")}</InputLabel>
             <Select
+              labelId="admin-level-label"
               value={levelFilter}
               label={t("level")}
               onChange={(e) => {
@@ -230,8 +231,9 @@ export function AppLogViewer() {
           </FormControl>
 
           <FormControl size="small" sx={{ minWidth: 140 }}>
-            <InputLabel>{t("source")}</InputLabel>
+            <InputLabel id="admin-source-label">{t("source")}</InputLabel>
             <Select
+              labelId="admin-source-label"
               value={sourceFilter}
               label={t("source")}
               onChange={(e) => {
@@ -249,8 +251,9 @@ export function AppLogViewer() {
           </FormControl>
 
           <FormControl size="small" sx={{ minWidth: 120 }}>
-            <InputLabel>{t("timeRange")}</InputLabel>
+            <InputLabel id="admin-timeRange-label">{t("timeRange")}</InputLabel>
             <Select
+              labelId="admin-timeRange-label"
               value={timeRange}
               label={t("timeRange")}
               onChange={(e) => {
@@ -269,6 +272,7 @@ export function AppLogViewer() {
           <TextField
             size="small"
             placeholder={t("search")}
+            slotProps={{ htmlInput: { "aria-label": t("search") } }}
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
@@ -297,6 +301,7 @@ export function AppLogViewer() {
             <span>
               <IconButton
                 size="small"
+                aria-label={t("refresh")}
                 onClick={() => void qc.invalidateQueries({ queryKey: ["admin", "logs"] })}
                 disabled={isFetching}
               >

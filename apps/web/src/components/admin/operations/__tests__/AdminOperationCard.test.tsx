@@ -108,6 +108,9 @@ describe("AdminOperationCard", () => {
 
     expect(await screen.findByText("Download OSM for europe/germany")).toBeTruthy();
     expect(screen.getByText(/Pending builds on the host: osrm/)).toBeTruthy();
+    expect(screen.getByText("Operation ID: update")).toBeVisible();
+    expect(screen.getByText(/Applied revision: cfg1_/)).toBeVisible();
+    expect(screen.queryByText(update.confirmationToken)).toBeNull();
     expect(fetchCalls[0]?.[0]).toBe("http://api.test/api/admin/operations/update/preview");
     expect(JSON.parse(String(fetchCalls[0]?.[1]?.body))).toEqual({
       region: "europe/germany",

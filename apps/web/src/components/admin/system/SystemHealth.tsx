@@ -1,9 +1,9 @@
 "use client";
 
 import Alert from "@mui/material/Alert";
+import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import LinearProgress from "@mui/material/LinearProgress";
-import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import {
@@ -26,6 +26,7 @@ import { adminErrorText } from "@/lib/admin/adminRequestError";
 import { browserAdminApiBase } from "@/lib/admin/browserAdminApiBase";
 import { SERVICE_READ_TIMEOUT_MS, serviceOrThrow } from "@/lib/admin/serviceAdmin";
 import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
+import { HostCommand } from "../shared/HostCommand";
 import { StorageCard } from "./StorageCard";
 import { useDiagnosticsJobCompletion } from "./useDiagnosticsJobCompletion";
 
@@ -102,6 +103,9 @@ function HealthContent() {
     },
   });
   const latestReport = reportSearch.data ?? undefined;
+  const sections = Object.entries(latestReport?.summary.sections ?? {});
+  const unavailable = sections.filter(([, status]) => status !== "available");
+  const available = sections.filter(([, status]) => status === "available");
   const activeId = acceptedId ?? active.data?.jobs[0]?.id;
   const running = useQuery({
     ...activityJobQueryOptions(client, apiUrl, activeId, "application"),
@@ -159,14 +163,14 @@ function HealthContent() {
         <ErrorState message={t("activeFailed")} onRetry={() => void active.refetch()} />
       )}
       {busy && (
-        <Paper variant="outlined" sx={{ p: 2 }}>
+        <Box>
           <Typography role="status">{t("running")}</Typography>
           {activeId && (
             <AdminJobLink id={activeId} source="application" returnTo="/admin/system/health" />
           )}
           <LinearProgress aria-label={t("running")} />
           {running.isError && <Alert severity="warning">{t("observationFailed")}</Alert>}
-        </Paper>
+        </Box>
       )}
       {lastOutcome && lastOutcome.status !== "succeeded" && (
         <Alert severity="error">
@@ -179,10 +183,7 @@ function HealthContent() {
       {reportSearch.isError && (
         <ErrorState message={t("loadFailed")} onRetry={() => void reportSearch.refetch()} />
       )}
-      <Alert severity="info">
-        {t("hostChecks")} <code>{hostCommand}</code>
-      </Alert>
-      <Paper component="section" variant="outlined" sx={{ p: 2 }}>
+      <Box component="section" sx={{ borderTop: 1, borderColor: "divider", pt: 2 }}>
         <Stack
           direction={{ xs: "column", sm: "row" }}
           sx={{ gap: 1, justifyContent: "space-between", alignItems: { sm: "center" }, mb: 2 }}
@@ -207,14 +208,22 @@ function HealthContent() {
                 size: format.bytes(latestReport.summary.bytes),
               })}
             </Typography>
-            <Typography component="h3" variant="subtitle2">
-              {t("sections")}
-            </Typography>
-            <Typography component="ul" variant="body2" sx={{ m: 0, pl: 3 }}>
-              {Object.entries(latestReport.summary.sections).map(([name, status]) => (
-                <li key={name}>{t("section", { name, status })}</li>
-              ))}
-            </Typography>
+            {unavailable.length > 0 && (
+              <Typography
+                component="ul"
+                variant="body2"
+                sx={{
+                  m: 0,
+                  pl: 3,
+                  color: "var(--mui-palette-Alert-warningColor)",
+                  fontWeight: 600,
+                }}
+              >
+                {unavailable.map(([name, status]) => (
+                  <li key={name}>{t("section", { name, status })}</li>
+                ))}
+              </Typography>
+            )}
             <Typography component="h3" variant="subtitle2">
               {t("omitted")}
             </Typography>
@@ -226,6 +235,22 @@ function HealthContent() {
               </Typography>
             ) : (
               <Typography variant="body2">{t("noneOmitted")}</Typography>
+            )}
+            {available.length > 0 && (
+              <Box component="details">
+                <Typography
+                  component="summary"
+                  variant="subtitle2"
+                  sx={{ cursor: "pointer", py: 0.5 }}
+                >
+                  {t("availableSections", { count: available.length })}
+                </Typography>
+                <Typography component="ul" variant="body2" sx={{ m: 0, pl: 3 }}>
+                  {available.map(([name, status]) => (
+                    <li key={name}>{t("section", { name, status })}</li>
+                  ))}
+                </Typography>
+              </Box>
             )}
             <Typography component="h3" variant="subtitle2">
               {t("logServices")}
@@ -256,7 +281,13 @@ function HealthContent() {
         ) : (
           !reportSearch.isError && <Typography>{t("noReport")}</Typography>
         )}
-      </Paper>
+      </Box>
+      <Box>
+        <Typography variant="body2" color="textSecondary">
+          {t("hostChecks")}
+        </Typography>
+        <HostCommand command={hostCommand} />
+      </Box>
     </Stack>
   );
 }

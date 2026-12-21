@@ -82,7 +82,7 @@ it("shows an empty state without a badge", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Attention: 0 unacknowledged items" }));
   expect(await screen.findByText("Nothing needs attention.")).toBeInTheDocument();
 });
-it("fills the bell with waiting items before acknowledged items", async () => {
+it("keeps critical conditions ahead of notices even when acknowledged", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async () =>
@@ -103,6 +103,7 @@ it("fills the bell with waiting items before acknowledged items", async () => {
     await screen.findByRole("button", { name: "Attention: 1 unacknowledged item" }),
   );
   expect(screen.getAllByText(/Stored item/).map((node) => node.textContent)).toEqual([
+    "Stored item 0",
     "Stored item 1",
     "Stored item 2",
     "Stored item 3",
@@ -110,11 +111,10 @@ it("fills the bell with waiting items before acknowledged items", async () => {
     "Stored item 5",
     "Stored item 6",
     "Stored item 7",
-    "Stored item 8",
   ]);
   expect(screen.queryByRole("button", { name: /Acknowledged/ })).not.toBeInTheDocument();
 });
-it("refetches after acknowledgement and updates the badge and collapsed rows", async () => {
+it("refetches after acknowledgement and updates the badge while retaining the critical condition", async () => {
   let acknowledged = false;
   const fetch = vi.fn(async (_input: string, init?: RequestInit) => {
     if (init?.method === "POST") {
@@ -138,8 +138,9 @@ it("refetches after acknowledgement and updates the badge and collapsed rows", a
     await screen.findByRole("button", { name: "Attention: 1 unacknowledged item" }),
   );
   await userEvent.click(screen.getByRole("button", { name: "Acknowledge: Stored item 0" }));
-  expect(await screen.findByRole("button", { name: "Acknowledged (1)" })).toBeInTheDocument();
-  expect(screen.queryByText("Stored item 0")).not.toBeInTheDocument();
+  expect(await screen.findByText(/Still active/)).toBeVisible();
+  expect(screen.getByText("Stored item 0")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Acknowledge: Stored item 0" })).toBeNull();
   expect(fetch.mock.calls.filter(([, init]) => init?.method === "GET")).toHaveLength(2);
 });
 it("removes a resolved item when acknowledgement returns not found", async () => {

@@ -21,7 +21,12 @@ export function AdminAttentionBell() {
   const query = useAttentionItems();
   const badge = attentionBadge(query.data ?? []);
   const waiting = query.data?.filter((item) => item.acknowledgedAt === null) ?? [];
-  const acknowledged = query.data?.filter((item) => item.acknowledgedAt !== null) ?? [];
+  const acknowledged =
+    query.data?.filter((item) => item.acknowledgedAt !== null && item.clearance === "condition") ??
+    [];
+  const visible = [...waiting, ...acknowledged]
+    .sort((a, b) => Number(b.severity === "critical") - Number(a.severity === "critical"))
+    .slice(0, 8);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const id = useId();
   return (
@@ -67,12 +72,7 @@ export function AdminAttentionBell() {
             {query.isError && (
               <CompactAlert severity="error">{t("attentionBellFailed")}</CompactAlert>
             )}
-            {query.data && (
-              <AttentionList
-                items={[...waiting, ...acknowledged].slice(0, 8)}
-                onNavigate={() => setAnchor(null)}
-              />
-            )}
+            {query.data && <AttentionList items={visible} onNavigate={() => setAnchor(null)} />}
           </Stack>
           <Stack
             sx={{ px: 2, py: 1, flexShrink: 0, borderTop: "1px solid", borderColor: "divider" }}

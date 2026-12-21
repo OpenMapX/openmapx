@@ -3,10 +3,10 @@
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import Chip from "@mui/material/Chip";
+
 import FormControlLabel from "@mui/material/FormControlLabel";
 import LinearProgress from "@mui/material/LinearProgress";
-import Paper from "@mui/material/Paper";
+
 import Radio from "@mui/material/Radio";
 import RadioGroup from "@mui/material/RadioGroup";
 import Stack from "@mui/material/Stack";
@@ -50,7 +50,7 @@ export function AmbientPlacesMaintenance({ apiUrl }: { apiUrl: string }) {
   const [coverage, setCoverage] = useState("regional");
   const country = coverage === "germany";
   const planet = coverage === "planet";
-  const queryKey = ["admin", "ambient-places", "status"];
+  const queryKey = ["admin", "ambient-places", apiUrl, "status"];
   const query = useQuery<AmbientPlacesStatus>({
     queryKey,
     queryFn: async ({ signal }) =>
@@ -94,15 +94,20 @@ export function AmbientPlacesMaintenance({ apiUrl }: { apiUrl: string }) {
   const candidate = status?.candidate;
   const busy = operation.isPending || Boolean(status?.building);
   return (
-    <Paper variant="outlined" sx={{ p: 3 }}>
-      <Stack spacing={2}>
+    <Box
+      component="section"
+      sx={{ borderTop: 1, borderColor: "divider", pt: 2, overflowWrap: "anywhere" }}
+    >
+      <Stack sx={{ gap: 1.5 }}>
         <Box>
-          <Typography variant="h6">{t("nearbyPlacesOnTheMap")}</Typography>
+          <Typography component="h2" variant="h6">
+            {t("nearbyPlacesOnTheMap")}
+          </Typography>
           <Typography variant="body2" sx={{ color: "text.secondary" }}>
             {t("publishPlanetGermanyOrA")}
           </Typography>
         </Box>
-        {(query.isLoading || busy) && <LinearProgress />}
+        {(query.isLoading || busy) && <LinearProgress aria-label={t("nearbyPlacesOnTheMap")} />}
         {query.error && (
           <Alert severity="error">{adminErrorText(query.error, t("serviceRequestFailed"))}</Alert>
         )}
@@ -132,28 +137,41 @@ export function AmbientPlacesMaintenance({ apiUrl }: { apiUrl: string }) {
             })}
           </Alert>
         )}
-        <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }}>
-          <Chip
-            label={active ? t("placeCount", { count: active.placeCount }) : t("notPublished")}
-          />
-          <Chip
-            color={active?.enabled ? "success" : "default"}
-            label={active?.enabled ? t("visible") : t("disabledOrOutOfDate")}
-          />
-          <Chip label={active?.sources.overture ? t("osmOverture") : t("osmOnly")} />
-          {active && <Chip label={t("policyVersion", { version: active.policyVersion })} />}
-          {active && (
-            <Chip
-              label={
-                active.region.coverage === "planet"
-                  ? t("planetCoverage")
-                  : active.region.coverage === "germany"
-                    ? t("germanyCoverage")
-                    : t("regionalCoverage")
-              }
-            />
-          )}
-        </Stack>
+        {status && (
+          <Stack direction="row" sx={{ gap: 1, flexWrap: "wrap", alignItems: "baseline" }}>
+            <Typography variant="body2" sx={{ fontWeight: 600 }}>
+              {active ? t("placeCount", { count: active.placeCount }) : t("notPublished")}
+            </Typography>
+            {active && (
+              <>
+                <Typography variant="body2">
+                  {active.enabled ? t("visible") : t("disabledOrOutOfDate")}
+                </Typography>
+                <Typography variant="body2">
+                  {active.sources.overture ? t("osmOverture") : t("osmOnly")}
+                </Typography>
+                <Typography variant="body2">
+                  {t("policyVersion", { version: active.policyVersion })}
+                </Typography>
+                <Typography variant="body2">
+                  {active.region.coverage === "planet"
+                    ? t("planetCoverage")
+                    : active.region.coverage === "germany"
+                      ? t("germanyCoverage")
+                      : t("regionalCoverage")}
+                </Typography>
+              </>
+            )}
+          </Stack>
+        )}
+        {status?.lastError && active?.enabled && (
+          <Typography variant="body2" sx={{ fontWeight: 600 }}>
+            {t("ambientStillPublished", {
+              name: active.region.name,
+              when: format.timestamp(active.publishedAt),
+            })}
+          </Typography>
+        )}
         {active && (
           <Box>
             <Typography variant="body2">
@@ -216,12 +234,27 @@ export function AmbientPlacesMaintenance({ apiUrl }: { apiUrl: string }) {
             disabled={busy}
           />
         </RadioGroup>
+        {!planet && !country && (
+          <Typography variant="body2" sx={{ fontWeight: 600 }}>
+            {t("customRegionLimits")}
+          </Typography>
+        )}
         {planet ? (
           <Alert severity="info">{t("prepareTheFullPlanetOsm")}</Alert>
         ) : country ? (
           <Alert severity="info">{t("prepareTheCompleteEuropeGermany")}</Alert>
         ) : (
-          <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
+          <Box
+            sx={{
+              display: "grid",
+              gridTemplateColumns: {
+                xs: "1fr 1fr",
+                md: "minmax(9rem,2fr) repeat(4, minmax(0,1fr))",
+              },
+              gap: 1.25,
+              "& > :first-of-type": { gridColumn: { xs: "1 / -1", md: "auto" } },
+            }}
+          >
             <TextField
               label={t("regionName")}
               value={name}
@@ -243,17 +276,17 @@ export function AmbientPlacesMaintenance({ apiUrl }: { apiUrl: string }) {
                 slotProps={{ htmlInput: { step: 0.01 } }}
               />
             ))}
-          </Stack>
+          </Box>
         )}
         <Typography variant="caption" sx={{ color: "text.secondary" }}>
           {planet
             ? t("planetPresetInstalledSourceCoverage")
             : country
               ? t("germanyPresetInstalledSourceCoverage")
-              : t("customRegionLimits")}{" "}
+              : null}{" "}
           {t("ambientSourceRequirements")}
         </Typography>
-        <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }}>
+        <Stack direction="row" sx={{ gap: 1, flexWrap: "wrap" }}>
           <Button
             variant="contained"
             disabled={busy || Boolean(status?.candidate)}
@@ -327,6 +360,6 @@ export function AmbientPlacesMaintenance({ apiUrl }: { apiUrl: string }) {
         }}
         onCancel={() => setConfirm(null)}
       />
-    </Paper>
+    </Box>
   );
 }

@@ -15,11 +15,9 @@ export function PrivacyTaskActions({
   detail: PrivacyAdminDetail;
   client: PrivacyCaseClient;
 }) {
-  const t = useTranslations("privacyAdmin"),
-    w = useTranslations("privacyAdmin.workflows");
+  const w = useTranslations("privacyAdmin.workflows");
   return (
     <Stack spacing={2}>
-      <Typography variant="h6">{t("tasks")}</Typography>
       <Typography variant="body2">{w("tasksHelp")}</Typography>
       {detail.tasks.map((task) => (
         <Task key={task.id} task={task} detail={detail} client={client} />
@@ -55,7 +53,7 @@ function Task({
   const [reason, setReason] = useState("");
   const open = task.status === "open";
   return (
-    <Stack spacing={1} sx={{ border: 1, borderColor: "divider", borderRadius: 1, p: 2 }}>
+    <Stack spacing={1} sx={{ borderTop: 1, borderColor: "divider", pt: 2 }}>
       <Typography>
         {task.source === "extension" ? (
           <>
@@ -74,6 +72,7 @@ function Task({
         <>
           <TextField
             label={w("reasonCode")}
+            helperText={detail.capabilities.resolveTasks ? w("reasonRequired") : w("tasksBlocked")}
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             disabled={client.pending || !detail.capabilities.resolveTasks}

@@ -251,7 +251,7 @@ function setup(
     requests.push({ url, init });
     if (url.pathname.endsWith("/overture/recovery"))
       return Response.json({
-        region: "europe/germany",
+        region: url.searchParams.get("region"),
         busy: false,
         osmAvailable: true,
         downloadedRelease: "2026-10-21.0",
@@ -509,6 +509,24 @@ async function queueEmbedded(kind: string, confirmPreview = true) {
   );
 }
 describe("embedded operation callers", () => {
+  it.each([
+    ["overture-sync", "/admin/data/overture"],
+    ["search-index-build", "/admin/data/search"],
+    ["notable-places-build", "/admin/data/search"],
+  ])("links to Activity and back to the originating page after %s", async (kind, returnTo) => {
+    setup();
+    mount(embedded(kind));
+    const jobs = () => screen.getByRole("link", { name: /^View jobs$/i });
+    expect(jobs()).toHaveAttribute("href", "/admin/activity");
+    await queueEmbedded(kind);
+    await waitFor(() =>
+      expect(jobs()).toHaveAttribute(
+        "href",
+        `/admin/activity?tab=jobs&job=job-1&jobSource=application&returnTo=${encodeURIComponent(returnTo)}`,
+      ),
+    );
+  });
+
   it.each(["succeeded", "failed", "cancelled"] as const)(
     "replaces a pending initial embedded GET on terminal %s before its old response arrives",
     async (status) => {
@@ -860,7 +878,7 @@ describe("wire intent, validation, polling and policy", () => {
     mount(<BackupsPage />);
     const row = (await screen.findByText("snapshot-1")).closest("tr") as HTMLElement;
     const before = calls.length;
-    fireEvent.click(within(row).getByRole("button", { name: /^Restore on the host: / }));
+    fireEvent.click(within(row).getByRole("button", { name: /^Restore instructions: / }));
     const dialog = await screen.findByRole("dialog", { name: "Restore on the host" });
     expect(within(dialog).queryByRole("checkbox")).toBeNull();
     expect(

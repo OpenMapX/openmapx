@@ -255,7 +255,10 @@ export function CredentialTransferDialog({
                 >
                   {t("confirmExport")}
                 </Button>
-                <Button component="label" disabled={busy}>
+                <Typography variant="body2" sx={{ color: "text.secondary" }} id="credential-limit">
+                  {t("fileLimit")}
+                </Typography>
+                <Button component="label" aria-describedby="credential-limit" disabled={busy}>
                   {t("chooseFile")}
                   <input
                     hidden

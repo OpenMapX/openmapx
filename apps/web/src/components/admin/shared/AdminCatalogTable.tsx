@@ -14,6 +14,7 @@ interface CatalogColumns {
   leading?: ReactNode;
   name: ReactNode;
   status: ReactNode;
+  runtime?: ReactNode;
   details?: ReactNode;
   meta?: ReactNode;
   trailing?: ReactNode;
@@ -78,7 +79,7 @@ export function AdminCatalogTable({
             "& [data-column=name]": { gridArea: "1 / 2 / 2 / -1" },
             "& tr:has([data-column=trailing]) [data-column=name]": { gridColumnEnd: 3 },
             "& [data-column=trailing]": { gridArea: "1 / 3", textAlign: "right" },
-            "& thead [data-column=status], & thead [data-column=details], & thead [data-column=meta]:not(:has(.MuiTableSortLabel-root))":
+            "& thead [data-column=status], & thead [data-column=runtime], & thead [data-column=details], & thead [data-column=meta]:not(:has(.MuiTableSortLabel-root))":
               VISUALLY_HIDDEN,
             // Keep every sort control available when column headings collapse.
             "& thead tr:has(.MuiTableSortLabel-root) [data-column=leading], & thead tr:has(.MuiTableSortLabel-root) [data-column=trailing]":
@@ -89,6 +90,10 @@ export function AdminCatalogTable({
             "& thead [data-column=meta]:has(.MuiTableSortLabel-root)": { gridArea: "1 / 3" },
             "& .MuiTableSortLabel-root": { minHeight: 40 },
             "& tbody [data-column=status]": { gridArea: "2 / 2 / 3 / -1" },
+            "& tbody [data-column=runtime]": { gridArea: "3 / 2 / 4 / -1" },
+            "& tbody tr:has([data-column=runtime]) :is([data-column=details],[data-column=meta])": {
+              gridRow: "4",
+            },
             "& tbody [data-column=details]": { gridArea: "3 / 2" },
             "& tbody [data-column=meta]": { gridArea: "3 / 3", pl: 1, textAlign: "right" },
             "& td[colspan]": { gridColumn: "1 / -1", border: 0 },
@@ -108,7 +113,15 @@ export function AdminCatalogTable({
   );
 }
 
-const columnOrder = ["leading", "name", "status", "details", "meta", "trailing"] as const;
+const columnOrder = [
+  "leading",
+  "name",
+  "status",
+  "runtime",
+  "details",
+  "meta",
+  "trailing",
+] as const;
 
 export function AdminCatalogRow({
   header = false,
@@ -164,8 +177,12 @@ export function AdminCatalogIdentity({
         variant="body2"
         sx={{
           fontWeight: 650,
-          "& a": { textDecoration: "none", color: "primary.main", display: "block" },
-          "& a:hover": { textDecoration: "underline" },
+          "& a": { textDecoration: "none", color: "text.primary", display: "block" },
+          "& a:hover, & a:focus-visible": {
+            textDecoration: "underline",
+            color: "primary.main",
+            textUnderlineOffset: "3px",
+          },
         }}
       >
         {children}

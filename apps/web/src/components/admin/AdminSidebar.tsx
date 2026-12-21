@@ -29,7 +29,7 @@ import {
 } from "@/lib/admin/adminNavigation";
 import { useBackDismiss } from "@/lib/useBackDismiss";
 import { useAttentionItems } from "./attention/useAttention";
-import { SIDEBAR_WIDTH, TOPBAR_HEIGHT } from "./layoutConstants";
+import { SIDEBAR_QUERY, SIDEBAR_WIDTH, TOPBAR_HEIGHT } from "./layoutConstants";
 import { useAdminSidebarScroll } from "./useAdminSidebarScroll";
 
 const ICONS: Record<AdminWorkspace, React.ElementType> = {
@@ -51,7 +51,7 @@ interface AdminSidebarProps {
 }
 const row = {
   gap: 1.5,
-  minHeight: 42,
+  minHeight: 44,
   borderRadius: 1,
   px: 1.5,
   py: 0.75,
@@ -68,7 +68,7 @@ export function AdminSidebar({
   role = "admin",
 }: AdminSidebarProps) {
   const pathname = usePathname();
-  const desktop = useMediaQuery("(min-width:900px)", { defaultMatches: true });
+  const desktop = useMediaQuery(SIDEBAR_QUERY, { defaultMatches: true });
   const t = useTranslations("adminNavigation");
   const tCommon = useTranslations("common");
   useBackDismiss(open && !desktop, onClose);
@@ -87,7 +87,7 @@ export function AdminSidebar({
   return (
     <Box
       sx={{
-        width: { md: open ? SIDEBAR_WIDTH : 0 },
+        width: desktop && open ? SIDEBAR_WIDTH : 0,
         flexShrink: 0,
         transition: "width 225ms cubic-bezier(0.4, 0, 0.6, 1)",
       }}
@@ -98,9 +98,8 @@ export function AdminSidebar({
         onClose={onClose}
         slotProps={{ paper: desktop ? {} : { "aria-label": t("administration") } }}
         sx={{
-          display: desktop ? { xs: "none", md: "block" } : undefined,
           "& .MuiDrawer-paper": {
-            width: { xs: "min(88vw, 320px)", md: SIDEBAR_WIDTH },
+            width: desktop ? SIDEBAR_WIDTH : "min(88vw, 320px)",
             boxSizing: "border-box",
             bgcolor: "background.paper",
             borderColor: "divider",

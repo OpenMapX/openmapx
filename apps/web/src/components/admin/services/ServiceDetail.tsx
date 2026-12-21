@@ -23,7 +23,9 @@ import {
   type AdminServiceDetail as ServiceDetailData,
 } from "@openmapx/core/api-contracts";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
+
 import { useServiceConfig, useServiceDetail } from "@/hooks/useServices";
 import { useActivityClient } from "@/lib/admin/activityQueries";
 import { useAdminTranslations } from "@/lib/admin/adminTranslator";
@@ -39,6 +41,7 @@ import { ServiceHealthLabel } from "./ServiceHealthLabel";
 import { ServiceDriftChip, ServiceRuntimeCard } from "./ServiceRuntime";
 
 function OverviewTab({ data }: { data: ServiceDetailData }) {
+  const focusLogs = useSearchParams().get("tab") === "logs";
   const t = useAdminTranslations("adminServices");
   const { manifest } = data;
 
@@ -48,7 +51,7 @@ function OverviewTab({ data }: { data: ServiceDetailData }) {
         gap: 2,
       }}
     >
-      <ServiceRuntimeCard service={data} />
+      <ServiceRuntimeCard service={data} focusLogs={focusLogs} />
       <Accordion variant="outlined" disableGutters>
         <AccordionSummary>{t("technicalMetadata")}</AccordionSummary>
         <AccordionDetails>
@@ -450,7 +453,6 @@ function ServiceDetailView({ id }: ServiceDetailProps) {
   const tabs = [t("tabOverview"), t("tabConfiguration"), t("tabCredentials"), t("tabManifest")];
   const [tab, setTab] = useAdminTab(["overview", "configuration", "credentials", "manifest"]);
   const { data, isLoading, isError, refetch } = useServiceDetail(id);
-
   if (isLoading) {
     return (
       <Box
@@ -506,17 +508,17 @@ function ServiceDetailView({ id }: ServiceDetailProps) {
         subtitle={t("idVVersion", { id: manifest.id, version: manifest.version })}
         badges={
           <>
+            <ServiceHealthLabel health={data.health} />
             <StatusBadge quality={manifest.quality} />
             <Tooltip title={t("containerStatus", { statusLabel: statusLabel(data.status) })}>
               <Chip
                 label={statusLabel(data.status)}
                 size="small"
-                color={statusColor(data.status)}
+                color={data.status === "running" ? "default" : statusColor(data.status)}
                 variant="outlined"
               />
             </Tooltip>
             <ServiceDriftChip drift={data.drift} serviceId={manifest.id} />
-            <ServiceHealthLabel health={data.health} />
             {!data.enabled && <Chip label={t("disabled")} size="small" variant="outlined" />}
           </>
         }

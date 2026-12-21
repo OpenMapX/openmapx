@@ -7,6 +7,7 @@ import {
   DialogTitle,
   Grid,
   List,
+  ListItem,
   ListItemButton,
   ListItemText,
   MenuItem,
@@ -92,6 +93,9 @@ function Workspace({ binding }: { binding: PrivacyAdminBinding }) {
           </MenuItem>
         ))}
       </TextField>
+      {queue.data?.requests.length === 0 && (
+        <Typography sx={{ display: { md: "none" } }}>{t("empty")}</Typography>
+      )}
       <Grid container spacing={2}>
         <Grid size={{ xs: 12, md: 4 }} sx={{ display: { xs: "none", md: "block" } }}>
           <Paper variant="outlined" sx={{ p: 1 }}>
@@ -101,19 +105,21 @@ function Workspace({ binding }: { binding: PrivacyAdminBinding }) {
             {queue.isLoading && <CircularProgress size={24} />}
             <List>
               {queue.data?.requests.map((r) => (
-                <ListItemButton
-                  key={r.id}
-                  selected={selected === r.id}
-                  onClick={() => choose(r.id)}
-                >
-                  <ListItemText
-                    primary={`${account("accessAndPortability")} ${r.id.slice(0, 8)}`}
-                    secondary={t("queueItem", {
-                      stateLabel: t("requestState", { state: r.status }),
-                      date: format.dateTime(r.dueAt),
-                    })}
-                  />
-                </ListItemButton>
+                <ListItem disablePadding key={r.id}>
+                  <ListItemButton
+                    selected={selected === r.id}
+                    aria-current={selected === r.id ? "true" : undefined}
+                    onClick={() => choose(r.id)}
+                  >
+                    <ListItemText
+                      primary={`${account("accessAndPortability")} ${r.id.slice(0, 8)}`}
+                      secondary={t("queueItem", {
+                        stateLabel: t("requestState", { state: r.status }),
+                        date: `${format.dateTime(r.dueAt, { timeZone: r.timeZone })} · ${r.timeZone}`,
+                      })}
+                    />
+                  </ListItemButton>
+                </ListItem>
               ))}
             </List>
             {queue.data?.requests.length === 0 && <Typography>{t("empty")}</Typography>}

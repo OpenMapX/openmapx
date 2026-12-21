@@ -29,16 +29,19 @@ export function AdminPageHeader({
   return (
     <Stack
       component="header"
-      direction={{ xs: "column", sm: "row" }}
+      direction="row"
       sx={{
-        alignItems: { xs: "stretch", sm: "center" },
+        alignItems: "center",
         flexWrap: "wrap",
         justifyContent: "space-between",
-        gap: 1.5,
+        gap: 1,
         minHeight: 44,
       }}
     >
-      <Stack direction="row" sx={{ gap: 1, alignItems: "center", minWidth: 0 }}>
+      <Stack
+        direction="row"
+        sx={{ gap: 1, alignItems: "center", minWidth: 0, maxWidth: "100%", flex: "1 1 13rem" }}
+      >
         {backHref && (
           <IconButton component={Link} href={backHref} aria-label={backLabel ?? tCommon("back")}>
             <ArrowBackIcon fontSize="small" />
@@ -53,8 +56,9 @@ export function AdminPageHeader({
           </Stack>
           {subtitle && (
             <Typography
+              component="div"
               variant="body2"
-              sx={{ color: "text.secondary", maxWidth: "78ch", overflowWrap: "anywhere" }}
+              sx={{ color: "text.secondary", maxWidth: "68ch", overflowWrap: "anywhere" }}
             >
               {subtitle}
             </Typography>

@@ -45,6 +45,9 @@ export function UpdatePreview({
     <>
       {update.steps.length ? (
         <>
+          <Typography variant="subtitle2" component="h3">
+            {t("sourcePlan")}
+          </Typography>
           <Stack component="ol" sx={{ gap: 0.5, pl: 2.5, my: 0 }}>
             {update.steps.map((step) => (
               <Typography component="li" key={step} variant="body2">
@@ -77,11 +80,11 @@ export function UpdatePreview({
       )}
       <Stack sx={{ overflowWrap: "anywhere" }}>
         {!!update.enabled.length && (
-          <Typography variant="caption" sx={{ color: "text.secondary" }}>
+          <Typography variant="body2" sx={{ color: "text.secondary" }}>
             {t("refreshEnabled", { services: update.enabled.join(", ") })}
           </Typography>
         )}
-        <Typography variant="caption" sx={{ color: "text.secondary" }}>
+        <Typography variant="body2" sx={{ color: "text.secondary" }}>
           {t("refreshRevision", { revision: update.revisionId })}
         </Typography>
       </Stack>

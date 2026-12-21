@@ -12,12 +12,19 @@ export function useSettingFocus(focusKey: string | undefined, enabled: boolean):
       if (!element) return;
       element.scrollIntoView?.({ block: "center" });
       // Environment-managed inputs are disabled. Focus their explanation instead.
-      element
-        .querySelector<HTMLElement>(
-          "input:enabled, textarea:enabled, button:enabled, [role=combobox]:not([aria-disabled=true]), [role=note]",
-        )
-        ?.focus();
+      const selector =
+        "input:enabled, textarea:enabled, button:enabled, [role=combobox]:not([aria-disabled=true]), [role=note]";
+      (element.matches(selector) ? element : element.querySelector<HTMLElement>(selector))?.focus();
     }, 0);
     return () => timer.cancel();
   }, [focusKey, enabled]);
+}
+
+export function useSectionFocus(id: string | undefined, jump: number | undefined) {
+  useEffect(() => {
+    if (!jump || !id) return;
+    const target = document.getElementById(id);
+    target?.focus();
+    target?.scrollIntoView?.({ block: "start" });
+  }, [jump, id]);
 }

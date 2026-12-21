@@ -1,6 +1,7 @@
 "use client";
 
 import CancelIcon from "@mui/icons-material/Cancel";
+import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
@@ -30,6 +31,7 @@ import { jobOriginPage } from "@/lib/admin/jobOriginPages";
 import { UpdateHostActions } from "../operations/UpdatePreview";
 import { DataManagerJobStages } from "../shared/DataManagerJobStages";
 import { JobStatusChip } from "../shared/JobStatusChip";
+import { useActivityJobLabel } from "./activityJobLabel";
 import { useInvalidateJobsOnStreamClose, useJobLogAutoScroll } from "./useJobDetailEffects";
 import { type JobStreamConnection, useJobEventStream } from "./useJobEventStream";
 
@@ -82,6 +84,7 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
     },
   });
   const data = stream.data ?? query.data;
+  const label = useActivityJobLabel(data ? [data] : undefined);
   const isLoading = !data && query.isLoading;
   const isError = !data && query.isError;
   const connectionLabels: Record<JobStreamConnection, string | null> = {
@@ -133,6 +136,16 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
     );
   }
 
+  const target =
+    data.payload && typeof data.payload === "object" && !Array.isArray(data.payload)
+      ? data.payload
+      : {};
+  const name =
+    "region" in target && typeof target.region === "string"
+      ? target.region
+      : "service" in target && typeof target.service === "string"
+        ? target.service
+        : null;
   const result =
     data.result && typeof data.result === "object" && !Array.isArray(data.result)
       ? data.result
@@ -180,6 +193,10 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
           flexWrap: "wrap",
         }}
       >
+        <Typography component="h2" variant="h6">
+          {label(data)}
+          {name && ` · ${name}`}
+        </Typography>
         <JobStatusChip status={data.status} />
         {connectionLabel && data.source === "application" && isActive(data.status) && (
           <Chip
@@ -218,6 +235,11 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
           </Button>
         )}
       </Stack>
+      {data.error && (
+        <Alert severity="error" sx={{ whiteSpace: "pre-wrap" }}>
+          {data.error}
+        </Alert>
+      )}
       {originPage && (
         <Button component={Link} href={originPage} size="small" sx={{ alignSelf: "flex-start" }}>
           {t("startAgainFrom", { page: originPageLabel })}
@@ -301,28 +323,6 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
           </Box>
         </Box>
       )}
-      {data.error && (
-        <Box
-          sx={{
-            bgcolor: "error.50",
-            border: "1px solid",
-            borderColor: "error.200",
-            borderRadius: 1,
-            px: 1.5,
-            py: 1,
-          }}
-        >
-          <Typography
-            variant="caption"
-            sx={{
-              color: "error.main",
-              fontFamily: "monospace",
-            }}
-          >
-            {data.error}
-          </Typography>
-        </Box>
-      )}
       {data.source === "integration-task" ? null : data.source === "data-manager" ? (
         <DataManagerJobStages
           stages={data.stages}
@@ -360,14 +360,8 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
         </Box>
       )}
       {data.result && Object.keys(data.result).length > 0 && (
-        <Box>
-          <Typography
-            variant="caption"
-            sx={{
-              color: "text.secondary",
-              fontWeight: 600,
-            }}
-          >
+        <Box component="details">
+          <Typography component="summary" variant="subtitle2" sx={{ cursor: "pointer", py: 1 }}>
             {t("result")}
           </Typography>
           <Box
