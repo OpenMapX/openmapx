@@ -321,6 +321,13 @@ describe("BackupStatusStrip", () => {
       expect(within(alert).getByText("12 GB free, 30 GB needed")).toHaveAttribute("lang", "en");
     });
 
+    it("does not infer a storage problem for an unrecognized skip reason", async () => {
+      serveStatus({ lastRestoreTest: { ...restoreTest("skipped"), skipped: "other" } });
+      render(<BackupStatusStrip />, { wrapper });
+      expect(await screen.findByText(/was skipped for an unknown reason/)).toBeVisible();
+      expect(screen.queryByText(/lacks free space/)).toBeNull();
+    });
+
     it("explains the shared restore lock without suggesting it is safe to remove", async () => {
       serveStatus({ verifying: true });
       render(<BackupStatusStrip />, { wrapper });

@@ -617,6 +617,8 @@ describe("the Updates page", () => {
     const { SystemMaintenance } = await import("./SystemMaintenance");
     const { container } = render(<SystemMaintenance />);
     expect(screen.getByText("Updating from 1.0.0 to 1.1.0")).toBeVisible();
+    expect(shownCommands(container)).toContain("openmapx update status");
+    expect(shownCommands(container)).not.toContain("openmapx update check");
     expect(shownCommands(container)).not.toContain("openmapx update finish");
     expect(shownCommands(container)).not.toContain("openmapx update revert");
     expect(screen.queryByRole("button", { name: "Check now" })).toBeNull();

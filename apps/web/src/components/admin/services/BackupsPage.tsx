@@ -68,6 +68,9 @@ function BackupChecks({ backup, format }: { backup: AdminServiceBackup; format: 
   const t = useTranslations("adminServices");
   const integrity = backup.checks?.integrity ?? null;
   const restoreTest = backup.checks?.restoreTest ?? null;
+  const result =
+    restoreTest &&
+    (restoreTest.skipped === "other" ? "unknownSkip" : restoreTestOutcome(restoreTest));
   return (
     <>
       <Typography
@@ -80,7 +83,7 @@ function BackupChecks({ backup, format }: { backup: AdminServiceBackup; format: 
             : t("backupsPage.table.integrityFailed", { at: format.dateTime(integrity.at) })
           : t("backupsPage.table.notChecked")}
       </Typography>
-      {restoreTest && (
+      {restoreTest && result && (
         <Typography
           variant="body2"
           sx={{
@@ -94,7 +97,7 @@ function BackupChecks({ backup, format }: { backup: AdminServiceBackup; format: 
           }}
         >
           {t("backupsPage.table.restoreTest", {
-            result: restoreTestOutcome(restoreTest),
+            result,
             at: format.dateTime(restoreTest.at),
           })}
         </Typography>
@@ -306,7 +309,11 @@ function BackupFact({ label, children }: { label: string; children: ReactNode })
       <Typography component="dt" variant="caption" sx={{ color: "text.secondary", pt: 0.25 }}>
         {label}
       </Typography>
-      <Typography component="dd" variant="body2" sx={{ m: 0, minWidth: 0 }}>
+      <Typography
+        component="dd"
+        variant="body2"
+        sx={{ m: 0, minWidth: 0, overflowWrap: "anywhere" }}
+      >
         {children}
       </Typography>
     </>
@@ -346,11 +353,7 @@ function BackupCards({
             "&:last-child": { borderBottom: 0 },
           }}
         >
-          <Stack direction="row" sx={{ alignItems: "flex-start", gap: 1 }}>
-            <Box sx={{ minWidth: 0, flex: 1 }}>
-              <BackupName backup={backup} />
-            </Box>
-          </Stack>
+          <BackupName backup={backup} />
           <Box
             component="dl"
             sx={{

@@ -83,7 +83,11 @@ function SearchIndexMaintenanceView({ apiUrl }: { apiUrl: string }) {
                   : status.status === "failed"
                     ? t("failed")
                     : status.stale
-                      ? t("searchableStale")
+                      ? status.sourceFingerprint &&
+                        status.currentFingerprint &&
+                        status.currentFingerprint !== status.sourceFingerprint
+                        ? t("searchableStale")
+                        : t("searchableRebuild")
                       : t("ready")}
               </Typography>
             )}

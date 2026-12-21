@@ -14,6 +14,8 @@ vi.mock("@tanstack/react-query", () => ({
       region: "europe/germany",
       status: "ready",
       stale: true,
+      sourceFingerprint: "old",
+      currentFingerprint: "new",
       building: false,
       epoch: "epoch-42",
       placeCount: 12_000,

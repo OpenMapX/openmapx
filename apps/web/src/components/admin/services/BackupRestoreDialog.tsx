@@ -123,6 +123,11 @@ export function BackupRestoreDialog({
             {backup.scope ? t("backupsPage.table.scopeValue", { scope: backup.scope }) : "—"} ·{" "}
             {format.bytes(backup.totalBytes)}
           </Typography>
+          {backup.checks?.restoreTest && !backup.checks.restoreTest.ok && (
+            <Alert severity={backup.checks.restoreTest.skipped ? "warning" : "error"}>
+              {tRestore("unproven")}
+            </Alert>
+          )}
           <Alert severity="warning">
             <Typography variant="body2">{t("restoringOverwritesCurrentServiceData")}</Typography>
             <Typography variant="body2">{tRestore("erasures")}</Typography>

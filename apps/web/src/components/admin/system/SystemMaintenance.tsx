@@ -129,9 +129,7 @@ export function SystemMaintenance() {
         <Alert severity="warning" sx={{ minWidth: 0 }}>
           <AlertTitle>{t("hostUnavailableTitle")}</AlertTitle>
           <Typography variant="body2">{t("hostUnavailable")}</Typography>
-          {routine && !hostCandidate && (
-            <Typography variant="body2">{t.rich("hostCliHint", { code })}</Typography>
-          )}
+          {routine && <Typography variant="body2">{t.rich("hostCliHint", { code })}</Typography>}
         </Alert>
       )}
 
@@ -151,7 +149,12 @@ export function SystemMaintenance() {
         />
       )}
 
-      {update && updating && <UpdatePhases update={update} />}
+      {update && updating && (
+        <>
+          <UpdatePhases update={update} />
+          <HostCommand command="openmapx update status" />
+        </>
+      )}
 
       {update && hostHeld && (
         <Alert severity="warning" sx={{ minWidth: 0, overflowWrap: "anywhere" }}>
@@ -287,7 +290,7 @@ export function SystemMaintenance() {
           </Box>
         </Box>
       )}
-      {status && !updateOpen && (
+      {status && routine && (
         <AdminTableSurface
           title={t("applicationTitle")}
           description={t("applicationDescription")}

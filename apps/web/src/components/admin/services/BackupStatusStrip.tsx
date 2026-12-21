@@ -51,7 +51,7 @@ function JobLink({ jobId }: { jobId: string }) {
   return (
     <Button
       component={Link}
-      href={adminJobHref({ id: jobId, source: "application" })}
+      href={adminJobHref({ id: jobId, source: "application", returnTo: "/admin/system/backups" })}
       color="inherit"
       size="small"
     >
@@ -269,10 +269,15 @@ function BackupStatusView({
                 at: format.dateTime(lastRestoreTest.at),
                 reason: lastRestoreTest.reason ?? UNKNOWN_RESTORE_TEST_REASON,
               })
-            : t("backupsPage.status.restoreTestSkipped", {
-                backup: lastRestoreTest.backup,
-                at: format.dateTime(lastRestoreTest.at),
-              })}
+            : t(
+                lastRestoreTest.skipped === "disk"
+                  ? "backupsPage.status.restoreTestSkipped"
+                  : "backupsPage.status.unknownSkip",
+                {
+                  backup: lastRestoreTest.backup,
+                  at: format.dateTime(lastRestoreTest.at),
+                },
+              )}
           {lastRestoreTest.message && (
             <Box component="details" sx={{ mt: 0.5 }}>
               <Typography
@@ -287,11 +292,14 @@ function BackupStatusView({
           )}
         </Alert>
       )}
-      {latest && lastRestoreTest && latest.name !== lastRestoreTest.backup && (
-        <Typography variant="body2">
-          {t("backupsPage.status.differentBackup", { name: latest.name })}
-        </Typography>
-      )}
+      {latest &&
+        lastRestoreTest &&
+        (latest.name !== lastRestoreTest.backup ||
+          Date.parse(latest.createdAt) > Date.parse(lastRestoreTest.at)) && (
+          <Typography variant="body2">
+            {t("backupsPage.status.differentBackup", { name: latest.name })}
+          </Typography>
+        )}
       <Box component="dl" sx={{ m: 0, display: "flex", flexWrap: "wrap", gap: 1 }}>
         <Fact label={t("backupsPage.status.encryption")}>
           {t("backupsPage.status.encryptionValue", { state: encryptionState })}
@@ -313,6 +321,7 @@ function BackupStatusView({
       </Box>
 
       {!isError &&
+        (target || inventory) &&
         (target?.state !== "listed" ||
           target.refusal ||
           target.lastCopy?.outcome === "failed" ||
@@ -321,9 +330,13 @@ function BackupStatusView({
           <Typography variant="body2">
             {!target
               ? t("backupsPage.target.none")
-              : target.state === "listed" && target.copyCount === 0
+              : target.state === "listed" &&
+                  target.copyCount === 0 &&
+                  target.lastCopy?.outcome !== "failed"
                 ? t("backupsPage.target.copies", { count: 0 })
-                : t("backupsPage.status.reviewTarget")}{" "}
+                : target.lastCopy?.outcome === "failed"
+                  ? t("backupsPage.status.copyFailed")
+                  : t("backupsPage.status.reviewTarget")}{" "}
             <MuiLink href="#backup-target">{t("backupsPage.target.title")}</MuiLink>
           </Typography>
         )}

@@ -141,7 +141,7 @@ function SelectionView() {
                           {root
                             ? t("root")
                             : !selection.data
-                              ? t("failedToLoadServiceSelection")
+                              ? "—"
                               : effective.includes(service.id)
                                 ? t("requiredDependency")
                                 : t("disabled")}
