@@ -135,7 +135,7 @@ export async function loadMapSettings(): Promise<MapSettings> {
   return version === generation ? result : closed;
 }
 
-export async function authorizedMaptilerKey(path: string, revision: unknown): Promise<string> {
+export async function resolveSatelliteTileKey(path: string, revision: unknown): Promise<string> {
   const match = /^tiles\/satellite-v2\/(\d{1,2})\/\d+\/\d+\.jpg$/.exec(path);
   if (!match || typeof revision !== "string") return "";
   const { imagery, maptilerApiKey } = await loadMapSettings();

@@ -3,9 +3,16 @@ import {
   isPlatformEndpointId,
   isPlatformOrderedCapability,
   platformEndpointServiceId,
+  providerHostname,
   resolvePlatformEndpoint,
   setOsmQueryEngineState,
 } from "./platform-endpoints";
+
+it("strips only terminal DNS root dots, including long runs", () => {
+  const dots = ".".repeat(2048);
+  expect(providerHostname(new URL(`https://PHOTON.KOMOOT.IO${dots}/`))).toBe("photon.komoot.io");
+  expect(providerHostname(new URL(`https://example${dots}org/`))).toBe(`example${dots}org`);
+});
 
 describe("resolvePlatformEndpoint", () => {
   it("ranks the self-hosted service, the integration setting, then the operator URL", () => {

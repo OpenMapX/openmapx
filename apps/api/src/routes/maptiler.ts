@@ -12,7 +12,7 @@ import {
   maptilerDailyBudget,
   sendProviderBudgetRefusal,
 } from "../services/provider-daily-budget.js";
-import { authorizedMaptilerKey } from "../utils/map-settings.js";
+import { resolveSatelliteTileKey } from "../utils/map-settings.js";
 import { bindRequestAbort, withDeadline } from "../utils/request-abort.js";
 import { declareRouteAuth } from "../utils/route-auth.js";
 import { safeErrorClass, summarizeExternalUrl } from "../utils/safe-log-fields.js";
@@ -329,9 +329,8 @@ export const maptilerRoute: FastifyPluginAsync<{ budget?: ProviderDailyBudget | 
   options,
 ) => {
   declareRouteAuth(fastify, "public");
-  // An operator can cap what all clients together spend on the key each day,
-  // on top of the per-client tile limit. Off unless configured: the proxy can
-  // carry the whole basemap.
+  // The global onRequest hook charges /api/maptiler/* to the per-client tile
+  // tier before the settings lookup. This separate daily budget caps total spend.
   const budget = options.budget === undefined ? maptilerDailyBudget() : options.budget;
 
   fastify.get("/maptiler/*", async (req, reply) => {
@@ -346,7 +345,7 @@ export const maptilerRoute: FastifyPluginAsync<{ budget?: ProviderDailyBudget | 
     reply.header("Cache-Control", "no-store");
 
     const revision = (req.query as { revision?: unknown }).revision;
-    const key = await authorizedMaptilerKey(path, revision);
+    const key = await resolveSatelliteTileKey(path, revision);
     if (!key) {
       return reply
         .status(503)
@@ -365,7 +364,7 @@ export const maptilerRoute: FastifyPluginAsync<{ budget?: ProviderDailyBudget | 
     if (!admission.allowed) {
       return sendProviderBudgetRefusal(reply, admission, "MapTiler", req.log);
     }
-    if (budget && (await authorizedMaptilerKey(path, revision)) !== key) {
+    if (budget && (await resolveSatelliteTileKey(path, revision)) !== key) {
       return reply
         .status(503)
         .send({ error: "MapTiler asset unavailable", code: "MAP_ASSET_UNAVAILABLE" });
@@ -395,7 +394,7 @@ export const maptilerRoute: FastifyPluginAsync<{ budget?: ProviderDailyBudget | 
       return reply.status(204).send();
     }
 
-    if ((await authorizedMaptilerKey(path, revision)) !== key) {
+    if ((await resolveSatelliteTileKey(path, revision)) !== key) {
       discardUpstreamResponse(upstream);
       return reply
         .status(503)

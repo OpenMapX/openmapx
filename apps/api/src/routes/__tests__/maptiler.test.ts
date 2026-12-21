@@ -13,7 +13,7 @@ const databaseState = vi.hoisted(() => ({
 }));
 // Exercise rewriting, redaction and streaming independently of product grants.
 vi.mock("../../utils/map-settings.js", () => ({
-  authorizedMaptilerKey: async () =>
+  resolveSatelliteTileKey: async () =>
     process.env.MAPTILER_API_KEY?.trim() || databaseState.secrets["maptiler.apiKey"] || "",
 }));
 

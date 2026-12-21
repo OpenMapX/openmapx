@@ -642,7 +642,8 @@ describe("makeRateLimitTierHook", () => {
     }
     app.get("/health", ok);
     app.get("/api/tiles/cyclosm/:z/:x/:y.png", ok);
-    app.get("/api/maptiler/*", ok);
+    const { maptilerRoute } = await import("./routes/maptiler");
+    await app.register(maptilerRoute, { prefix: "/api", budget: null });
     app.get("/api/offline/packages/glyphs/:version/:fontstack/:range.pbf", ok);
     app.get("/api/offline/packages/:packageId/archive", ok);
     app.post("/api/offline/packages/prepare", ok);
@@ -737,6 +738,20 @@ describe("makeRateLimitTierHook", () => {
       await app.close();
     });
   }
+
+  it("rate limits the satellite handler before the settings lookup on plain and encoded paths", async () => {
+    const { hook } = stubTiers();
+    hook.tile = new RateLimiter({ max: 1, windowMs: 60_000 }).preHandler();
+    const app = await tierApp(hook);
+    const get = (prefix: string) =>
+      app.inject({ url: `${prefix}/tiles/satellite-v2/0/0/0.jpg`, remoteAddress: "198.51.100.7" });
+    try {
+      expect((await get("/api/maptiler")).statusCode).toBe(503);
+      expect((await get("/api/%6daptiler")).statusCode).toBe(429);
+    } finally {
+      await app.close();
+    }
+  });
 
   it("limits an encoded path sent straight to the API like the plain path", async () => {
     const limiter = new RateLimiter({ max: 3, windowMs: 60_000 });
