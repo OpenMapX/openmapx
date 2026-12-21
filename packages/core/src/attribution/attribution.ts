@@ -180,6 +180,7 @@ export interface AttributionPresentation {
 export interface AttributionLabels {
   /** Said beside the credit of data that was changed from its source (`Attribution.modified`). */
   modified: string;
+  terms?: string;
 }
 
 const DEFAULT_LABELS: AttributionLabels = { modified: "data modified" };
@@ -249,18 +250,25 @@ export function buildAttributionPresentation(
   // A partial compact override cannot replace another subject's unknown notice.
   // Its independently required links/wording nevertheless still need display.
   const publisher = visible.some(({ decision }) => decision.includePublisher) ? publisherHtml : "";
-  const perItemNotices = visible
-    .filter(({ binding }) => binding.license.kind === "per-item")
-    .flatMap(({ binding }) => [binding.notice, ...(binding.conditions ?? [])])
-    .filter((notice): notice is string => Boolean(notice))
-    .map(escapeHtml);
+  const rendered = parseAttributionHtml(visibleHtml);
+  const perItemNotices = visible.flatMap(({ binding }) => {
+    if (binding.license.kind !== "per-item") return [];
+    const items = [binding.notice, ...(binding.conditions ?? [])]
+      .filter((notice): notice is string => Boolean(notice))
+      .map(escapeHtml);
+    const href = safeExternalUrl(binding.license.url);
+    if (href && !rendered.links.some((link) => link.url === href))
+      items.push(
+        `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(labels.terms ?? "Terms")}</a>`,
+      );
+    return items;
+  });
   const supplemental = certified
     ? []
     : visible.flatMap(({ decision }) =>
         decision.compactText ? [sanitizeAttributionHtml(decision.compactText)] : [],
       );
   // An embedded minimum covers only the identical labelled link, never a name prefix.
-  const rendered = parseAttributionHtml(visibleHtml);
   const uncovered = supplemental.filter((html) => {
     const part = parseAttributionHtml(html);
     return (

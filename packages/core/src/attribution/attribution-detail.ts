@@ -16,7 +16,6 @@ import {
 } from "./attribution-html";
 
 export interface AttributionDetailLabels extends AttributionLabels {
-  terms?: string;
   termsOfUse?: string;
   varies?: string;
   retrieved?: string;

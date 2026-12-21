@@ -231,7 +231,17 @@ export function projectAttributionPresentations(
           ? {
               attribution: entry.detail,
               html: entry.fullHtml,
-              supplements: [],
+              // Generated output is rebuilt after merging. Hand-supplied HTML
+              // may carry an independent credit even with a structured source.
+              supplements:
+                entry.fullHtml ===
+                serializeAttributionDetail(
+                  { html: "", attribution: entry.detail },
+                  entry.labels ?? { modified: "data modified" },
+                  "html",
+                )
+                  ? []
+                  : [entry.fullHtml],
               labels: entry.labels,
             }
           : { html: entry.fullHtml },

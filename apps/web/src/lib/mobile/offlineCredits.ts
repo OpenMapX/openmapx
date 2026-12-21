@@ -138,7 +138,7 @@ export function renderOfflineCredits(
     const src = images[logo.src];
     if (src) img.src = src;
     picture.append(img);
-    footer.append(picture, " " + logo.href + " ");
+    footer.append(picture, ` ${logo.href} `);
   }
   const open = document.createElement("button");
   open.textContent = labels.credits;

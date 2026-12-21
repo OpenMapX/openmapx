@@ -36,6 +36,17 @@ describe("complete credit projection", () => {
     expect(mergeAttributionDetails(merged.details)).toEqual(merged.details);
     expect(a.fullHtml).not.toContain("Notice B");
   });
+  it("retains an independent fragment alongside a structured presentation", () => {
+    const initial = build(receipt("Notice A"));
+    const extra = {
+      ...initial,
+      fullHtml: 'Archive record <a href="https://archive.test/">History</a>',
+    };
+    const output = projectAttributionPresentations([initial, extra, build(receipt("Notice B"))]);
+    expect(output.fullHtml[0]).toContain("https://archive.test/");
+    expect(output.fullHtml[0]?.match(/Notice A/g)).toHaveLength(1);
+    expect(output.fullHtml[0]).toContain("Notice B");
+  });
   it("keeps the original source, time and supplemental links in static output", async () => {
     const { serializeAttributionDetail } = await import("./attribution-detail");
     const a = build({

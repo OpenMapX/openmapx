@@ -21,9 +21,11 @@ export function useAttributionLabels(): AttributionLabels {
 export function AttributionLabelsSync(): null {
   const t = useTranslations("common");
   const modified = t("dataModified");
+  const terms = useTranslations("footer")("terms");
   useEffect(() => {
-    if (useAttributionLabelStore.getState().labels.modified !== modified)
-      useAttributionLabelStore.setState({ labels: { modified } });
-  }, [modified]);
+    const current = useAttributionLabelStore.getState().labels;
+    if (current.modified !== modified || current.terms !== terms)
+      useAttributionLabelStore.setState({ labels: { modified, terms } });
+  }, [modified, terms]);
   return null;
 }
