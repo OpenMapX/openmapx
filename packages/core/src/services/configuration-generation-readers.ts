@@ -70,6 +70,14 @@ import type { LoadedService } from "./types";
 
 const CLI_IMAGE_REFERENCE = /^(?:local|[a-z0-9._:/-]+@sha256:[a-f0-9]{64})$/;
 
+import { dataUpdateFactsSchema } from "./data-update-plan";
+export function readGenerationUpdateFacts(infraDir: string, revisionId: string) {
+  const directory = dirname(configurationGenerationComposeFile(infraDir, revisionId));
+  const file = join(directory, "data-update.json");
+  if (!lstatSync(file, { throwIfNoEntry: false })) return undefined; // pre-selection generation
+  return dataUpdateFactsSchema.parse(JSON.parse(readOwnGenerationFile(file, [0o400n])));
+}
+
 const generationEnvironmentRecordSchema = z.object({
   version: z.literal(1),
   sha256: z

@@ -2,6 +2,7 @@
 """Engine-owned lease fence. No ingestion, network or source normalization."""
 import contextlib
 import datetime
+import fcntl
 import hashlib
 import http.client
 import http.server
@@ -269,30 +270,213 @@ def street_inputs(graph):
     return files
 
 
-def prepare_street_build(graph, env, coordinated):
-    # Offline traffic maintenance restarts an already attested graph.
-    if coordinated or env.get("use_tiles_ignore_pbf") == "True":
-        return None
-    inputs = street_inputs(graph)
-    path = graph / STREET_RECEIPT
-    if not inputs or (inputs == optional_json(path) and env.get("force_rebuild") != "True"):
-        return None
-    # An interrupted build must not leave the old receipt beside partial tiles.
-    path.unlink(missing_ok=True)
+STREET_ATTEMPT = ".openmapx-pbf-attempt.json"
+STREET_FILE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*\.pbf")
+
+
+def activation_preview(graph, env, revision, expires, *, source=None):
+    if (env.get("use_tiles_ignore_pbf", "False").lower() != "false"
+            or env.get("serve_tiles", "True").lower() != "true"):
+        raise ValueError("Managed street builds are disabled")
+    source = source or graph
+    inputs = street_inputs(source)
+    if not 0 < len(inputs) <= 256 or not all(STREET_FILE.fullmatch(name) for name in inputs):
+        raise ValueError("Missing or invalid street inputs")
+    previous = optional_json(graph / STREET_ATTEMPT) or {}
+    options = {name: env.get(name) for name in (*IMAGE_SETTINGS, "use_default_speeds_config")}
+    config = read_json(source / "valhalla.json")
+    payload = [revision, expires, inputs, options, config, previous]
+    digest = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+    # Space for staging while retaining the current graph. This is a minimum,
+    # not a bound on elevation, tile sizes or the builder's temporary files.
+    minimum = 3 * sum(values[1] for values in inputs.values()) + 64 * 1024**2
+    return {
+        "approval": f"{expires}.{digest}", "files": sorted(inputs),
+        "previous": previous.get("phase", "none"), "startedAt": previous.get("startedAt"),
+        "minimum": minimum,
+        "available": shutil.disk_usage(graph).free,
+    }
+
+
+def remaining(deadline):
+    seconds = deadline / 1000 - time.time()
+    if seconds <= 0:
+        raise TimeoutError("Expired graph activation")
+    return seconds
+
+
+def build_staged_graph(stage, env, deadline):
+    # Use the pinned image's build settings and auxiliary downloads only here.
+    # Its outer entrypoint chmods *every* file, including the PBF hardlinks.
+    # Call the configuration and archive steps directly instead.
+    config = stage / "valhalla.json"
+    builder = dict(env, path_extension=stage.name, force_rebuild="True",
+                   serve_tiles="False", build_transit="False", tile_urls="",
+                   server_threads=server_threads(), tileset_name="", traffic_name="")
+    for name in ("build_elevation", "build_time_zones", "build_admins"):
+        builder[name] = str(builder.get(name, "False").lower() == "true")
+    subprocess.run(["/valhalla/scripts/configure_valhalla.sh"], cwd=stage, env=builder,
+                   check=True, timeout=remaining(deadline))
+    subprocess.run(["valhalla_build_extract", "-c", str(config), "-O"], cwd=stage,
+                   check=True, timeout=remaining(deadline))
+    child = subprocess.Popen(service_command(stage, env), start_new_session=True)
+    try:
+        until = time.monotonic() + min(60, remaining(deadline))
+        while not backend_serving(("127.0.0.1", 8004)):
+            if child.poll() is not None or time.monotonic() >= until:
+                raise RuntimeError("Graph validation failed")
+            time.sleep(0.25)
+    finally:
+        stop_group(child)
+
+
+def publish_street_graph(graph, stage, attempt, inputs):
+    # The image writes absolute stage paths. Only rewrite its owned paths,
+    # preserving the operator's other configuration and the bind-mounted inode.
+    config = read_json(stage / "valhalla.json")
+    for group in ("mjolnir", "additional_data"):
+        for key, value in config[group].items():
+            if isinstance(value, str) and value.startswith(str(stage) + "/"):
+                config[group][key] = str(graph / Path(value).relative_to(stage))
+    # No receipt may survive a partial multi-file publication. The old traffic
+    # manifest and live extract belong to the old tiles, even if names match.
+    atomic_json(graph / STREET_ATTEMPT, dict(attempt, phase="publishing"))
+    atomic_json(graph / STREET_RECEIPT, {})
+    old = stage / "retired"
+    old.mkdir()
+    for name in (GENERATIONS_MANIFEST, UNVERIFIED_GENERATIONS, "traffic-engine.json",
+                 "traffic.tar", ".traffic-way-edges.previous", "valhalla_tiles",
+                 "valhalla_tiles.tar", "admins.sqlite", "timezones.sqlite",
+                 "elevation_data", "default_speeds.json"):
+        if (graph / name).exists():
+            (graph / name).rename(old / name)
+        if (stage / name).exists():
+            (stage / name).rename(graph / name)
+    with (graph / "valhalla.json").open("w") as output:
+        json.dump(config, output)
+        output.flush()
+        os.fsync(output.fileno())
     fsync_directory(graph)
-    env["force_rebuild"] = "True"  # Rebuild both the tiles and the tar extract.
-    return inputs
+    atomic_json(graph / STREET_RECEIPT, inputs)
+    atomic_json(graph / STREET_ATTEMPT, dict(attempt, phase="completed"))
 
 
-def confirm_street_build(graph, started):
-    if started == street_inputs(graph):
-        atomic_json(graph / STREET_RECEIPT, started)
+def require_idle_traffic(graph):
+    # Only the traffic supervisor may settle, withdraw or expire its requests.
+    request = optional_json(graph / ".traffic-request.json")
+    result = optional_json(graph / ".traffic-result.json")
+    if (graph / MAINTENANCE_FENCE).exists() or (graph / ".traffic-disable.json").exists():
+        raise ValueError("Traffic recovery required")
+    if request is None or request.get("withdrawn") is True:
+        return
+    if not isinstance(result, dict) or result.get("operationId") != request["operationId"]:
+        raise ValueError("Traffic maintenance pending")
+
+
+def activate_streets(graph, state, env, revision, approval, deadline):
+    expires = int(approval.split(".")[0])
+    preview = activation_preview(graph, env, revision, expires)
+    if approval != preview["approval"] or preview["available"] < preview["minimum"]:
+        raise ValueError("Graph approval changed or insufficient space")
+    require_idle_traffic(graph)
+    inputs = street_inputs(graph)
+    config = read_json(graph / "valhalla.json")
+    with tempfile.TemporaryDirectory(prefix=".openmapx-streets-", dir=graph) as work:
+        stage = Path(work)
+        for name in inputs:
+            os.link(graph / name, stage / name, follow_symlinks=False)
+        shutil.copyfile(graph / "valhalla.json", stage / "valhalla.json")
+        # A stale or replayed confirmation must not authorize even one tool.
+        # Compare the pinned names themselves, even if a link changed and
+        # changed back between the first observation and os.link().
+        current = activation_preview(graph, env, revision, expires, source=stage)
+        if (street_inputs(stage) != inputs or street_inputs(graph) != inputs
+                or read_json(stage / "valhalla.json") != config
+                or approval != current["approval"] or current["available"] < current["minimum"]):
+            raise ValueError("Changed activation inputs")
+        remaining(min(expires, deadline))
+        attempt = {"phase": "building", "revision": revision, "approval": approval,
+                   "startedAt": int(time.time() * 1000)}
+        atomic_json(graph / STREET_ATTEMPT, attempt)
+        try:
+            atomic_json(stage / STREET_RECEIPT, inputs)
+            build_staged_graph(stage, env, deadline)
+            with writer_lock(state / "live-state.json"):
+                remaining(deadline)
+                require_idle_traffic(graph)
+                if (street_inputs(stage) != inputs or street_inputs(graph) != inputs
+                        or read_json(graph / "valhalla.json") != config):
+                    raise ValueError("Changed graph before publication")
+                publish_street_graph(graph, stage, attempt, inputs)
+        except Exception:
+            if optional_json(graph / STREET_ATTEMPT) == attempt:
+                atomic_json(graph / STREET_ATTEMPT, dict(attempt, phase="failed"))
+            raise
+
+
+def server_threads():
+    return str(len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1)
+
+
+def street_receipt(graph):
+    built = optional_json(graph / STREET_RECEIPT)
+    if built is None:
+        return None
+    if not (isinstance(built, dict) and 0 < len(built) <= 256 and all(
+        STREET_FILE.fullmatch(name)
+        and isinstance(identity, list) and len(identity) == 3
+        and all(type(value) is int and value > 0 for value in identity)
+        for name, identity in built.items()
+    )):
+        raise ValueError("Invalid graph receipt")
+    return built
+
+
+def check_tile_archive(archive):
+    # The pinned extractor stores <offset, tile, length> rows in index.bin.
+    # Check the extent of the final member without scanning a planet archive.
+    with archive.open("rb") as source:
+        header = source.read(512)
+        size = os.fstat(source.fileno()).st_size
+        if len(header) != 512 or not header.startswith(b"index.bin\0"):
+            raise RuntimeError("Missing tile index")
+        length = int(header[124:136].rstrip(b"\0 ") or b"0", 8)
+        if length <= 0 or length % 16 or 512 + length > size:
+            raise RuntimeError("Invalid tile index")
+        source.seek(512 + length - 16)
+        offset, _, count = struct.unpack("<QII", source.read(16))
+        if not count or offset < 512 + length or offset + count > size:
+            raise RuntimeError("Incomplete tile archive")
+
+
+def service_command(graph, env):
+    # configure_valhalla.sh decides to build missing supporting files BEFORE
+    # looking at use_tiles_ignore_pbf. Never enter that script on a restart.
+    managed = env.get("use_tiles_ignore_pbf", "False").lower() != "true"
+    tiles = graph / "valhalla_tiles"
+    archive = graph / "valhalla_tiles.tar"
+    if (env.get("serve_tiles", "True").lower() != "true"
+            or (not street_receipt(graph) and managed)
+            or not archive.is_file() or archive.is_symlink() or not archive.stat().st_size
+            or (managed and (tiles.is_symlink() or not any(tiles.rglob("*.gph"))))):
+        raise RuntimeError("No complete graph to serve")
+    if managed:
+        check_tile_archive(archive)
+    config = graph / "valhalla.json"
+    settings = read_json(config).get("mjolnir", {})
+    if (settings.get("tile_extract") != str(archive)
+            or settings.get("traffic_extract") != str(graph / "traffic.tar")
+            or settings.get("tile_dir") != str(tiles)):
+        raise RuntimeError("Graph configuration does not match the managed paths")
+    return ["valhalla_service", str(config), server_threads()]
 
 
 def street_status(graph):
+    if image_environment(os.environ).get("use_tiles_ignore_pbf", "False").lower() == "true":
+        return {"state": "unknown", "files": []}
     try:
-        built = optional_json(graph / STREET_RECEIPT)
-        if isinstance(built, dict) and built:
+        built = street_receipt(graph)
+        if built:
             return {
                 "state": "current" if built == street_inputs(graph) else "changed",
                 "files": sorted(built),
@@ -405,9 +589,8 @@ def tile_generation(tile_dir):
 def set_aside_generations(graph_dir):
     """Withdraws the graph manifest before an uncoordinated engine start.
 
-    The scripted image may rebuild base tiles on such a start, so the manifest
-    attests nothing until ``reattest_generations`` has hashed what the engine
-    then serves. Returns whether a manifest awaits that check, including one an
+    A new boot cannot assume that the old tiles are unchanged. Wait until
+    ``reattest_generations`` has hashed what the engine serves. Returns whether a manifest awaits that check, including one an
     interrupted earlier start left behind.
     """
     graph_dir = Path(graph_dir)
@@ -422,7 +605,6 @@ def set_aside_generations(graph_dir):
 def reattest_generations(graph_dir, serving, alive, poll_seconds=2):
     """Restores the withdrawn manifest once the started engine serves its tiles.
 
-    The base build, when the image runs one, finishes before the engine serves.
     If the tiles still hash to the withdrawn generation, the graph, extract and
     way map it names are the ones being served and the manifest is restored;
     otherwise it is dropped, and the data-manager's extract guard rebuilds and
@@ -1063,7 +1245,9 @@ def supervise(command, graph_dir=Path("/custom_files"), state_dir=Path("/traffic
                 raise
         elif fence.exists():
             raise RuntimeError("Unresolved maintenance fence")
-        code = serve(command, graph, state_dir, proxy_address, backend_address,
+        # A fenced predicted-traffic recovery may first have to restore tiles.
+        launch = command or service_command(graph, image_environment(os.environ))
+        code = serve(launch, graph, state_dir, proxy_address, backend_address,
                      request if offline else None)
         if code is not None:
             return code
@@ -1104,10 +1288,7 @@ def serve(command, graph_dir, state_dir, proxy_address, backend_address, mainten
             },
         )
     child_env = image_environment(os.environ)
-    if coordinated:
-        # Offline authority just attested these tiles. Startup may not rebuild them.
-        child_env["use_tiles_ignore_pbf"] = "True"
-    building = prepare_street_build(Path(graph_dir), child_env, coordinated)
+    child_env.update(use_tiles_ignore_pbf="True", force_rebuild="False")
     child = subprocess.Popen(command, start_new_session=True, env=child_env)
     proxy = None
     proxy_thread = None
@@ -1193,11 +1374,7 @@ def serve(command, graph_dir, state_dir, proxy_address, backend_address, mainten
                 return 78
             if (graph_dir / ".traffic-disable.json").exists():
                 return 78
-            if building and backend_serving(backend_address):
-                confirm_street_build(Path(graph_dir), building)
-                building = None
-            # Keep checking the journal while the online tool runs. Never
-            # interrupt the scripted image's initial graph build.
+            # Keep checking the journal while the online tool runs.
             if refresh:
                 if refresh.poll() is not None or time.monotonic() >= refresh_until:
                     ok = refresh.returncode == 0 and current_generation(graph_dir) == generation
@@ -1282,15 +1459,26 @@ def serve(command, graph_dir, state_dir, proxy_address, backend_address, mainten
 
 if __name__ == "__main__":
     try:
-        sys.exit(
-            supervise(
-                ["/valhalla/scripts/docker-entrypoint.sh", *sys.argv[1:]],
-                proxy_address=("0.0.0.0", 8002),
-            )
-        )
+        graph = Path("/custom_files")
+        env = image_environment(os.environ)
+        args = sys.argv[1:]
+        if len(args) == 3 and args[0] == "preview-streets":
+            print(json.dumps(activation_preview(graph, env, args[1], int(args[2]))))
+            sys.exit(0)
+        # Exclude an engine even if Docker starts one between host inspection
+        # and consumption. No file on disk or traffic request enters this path.
+        lock = os.open(graph, os.O_RDONLY)
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if len(args) == 4 and args[0] == "activate-streets":
+            activate_streets(graph, Path("/traffic-state"), env, args[1], args[2], int(args[3]))
+        elif args in (["serve"], ["build_tiles"]):
+            sys.exit(supervise(None, proxy_address=("0.0.0.0", 8002)))
+        else:
+            raise ValueError("Unknown command")
     except Exception as error:
         print(
-            "Traffic startup guard failed; engine was not admitted: "
+            "Valhalla could not start. Check traffic recovery and the graph receipt. "
+            "For bootstrap or repair run openmapx data activate-valhalla on the host. "
             + type(error).__name__,
             file=sys.stderr,
         )

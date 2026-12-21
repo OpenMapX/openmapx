@@ -27,6 +27,17 @@ export type StartDataExecutionBodyInput =
       kind: "link-current";
       /** @pattern ^cfg1_[A-Za-z0-9_-]{43}$ */
       revisionId: string;
+      expectedSources?: {
+        /** @pattern ^[a-f0-9]{64}$ */
+        osm?: string;
+        /** @pattern ^[a-f0-9]{64}$ */
+        fonts?: string;
+      };
+      /**
+       * @minItems 1
+       * @maxItems 2
+       */
+      sources?: ("osm" | "fonts")[];
     }
   | {
       kind: "clean-data";
@@ -76,6 +87,12 @@ export type StartDataExecutionBodyInput =
        * @items.pattern ^[A-Za-z]{2,3}$
        */
       countries: string[];
+      refresh?: {
+        /** @pattern ^cfg1_[A-Za-z0-9_-]{43}$ */
+        revisionId: string;
+        /** @pattern ^opk1_[A-Za-z0-9_-]{16,64}$ */
+        osmOperationKey?: string;
+      };
       sourceMutation?:
         | {
             action: "add";

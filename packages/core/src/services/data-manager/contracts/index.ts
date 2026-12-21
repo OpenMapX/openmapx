@@ -1,3 +1,4 @@
+export * from "../../data-update-plan";
 export * from "./ambient";
 export * from "./catalog-review";
 export * from "./common";

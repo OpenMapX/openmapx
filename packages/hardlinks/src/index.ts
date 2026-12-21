@@ -11,6 +11,7 @@
 // mount (so containers never see it), and prune only paths we previously
 // managed.
 
+import { createHash, randomUUID } from "node:crypto";
 import {
   existsSync,
   linkSync,
@@ -18,6 +19,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -207,6 +209,30 @@ function readSentinel(sentinelPath: string): Sentinel | null {
   }
 }
 
+/** Valhalla writes its graph into the same mount. Only the planner's PBFs
+ * belong to an OSM cleanup, including ones retained across no-prune runs. */
+export function managedValhallaInputs(rootDir: string) {
+  const entry = {
+    source: "data/osm",
+    target: "data/valhalla/osm-pbf",
+    dataType: "osm-pbf",
+    consumerService: "valhalla",
+  };
+  const record = readSentinel(sentinelPathFor(resolve(rootDir), DEFAULT_SENTINEL_DIR, entry));
+  if (
+    record?.entry?.target !== entry.target ||
+    record.entry.consumerService !== entry.consumerService ||
+    record.entry.dataType !== entry.dataType
+  )
+    return [];
+  return record.linkedPaths
+    .filter((file) => /^[a-zA-Z0-9][a-zA-Z0-9_.-]*\.pbf$/.test(file))
+    .map((file) => "valhalla/osm-pbf/" + file);
+}
+function recordedPaths(path: string, paths: string[], prune: boolean) {
+  return prune ? paths : [...new Set([...(readSentinel(path)?.linkedPaths ?? []), ...paths])];
+}
+
 function writeSentinel(sentinelPath: string, sentinel: Sentinel): void {
   mkdirSync(dirname(sentinelPath), { recursive: true, mode: 0o755 });
   writeFileSync(sentinelPath, `${JSON.stringify(sentinel, null, 2)}\n`, { mode: 0o644 });
@@ -229,10 +255,19 @@ function linkFileAt(
     if (tgtStat.isFile() && srcStat.ino === tgtStat.ino && srcStat.dev === tgtStat.dev) {
       return { linked: 0, skipped: 1 };
     }
-    rmSync(tgtPath, { force: true });
   }
-  mkdirSync(dirname(tgtPath), { recursive: true, mode: 0o755 });
-  linkSync(srcPath, tgtPath);
+  const dir = dirname(tgtPath);
+  mkdirSync(dir, { recursive: true, mode: 0o755 });
+  // Readers must see the old or the new file, even on ENOSPC or EXDEV.
+  // Never create a temporary name matching a consumer's *.pbf glob.
+  const temporary = join(dir, `.openmapx-link-${randomUUID()}`);
+  linkSync(srcPath, temporary);
+  try {
+    renameSync(temporary, tgtPath);
+  } finally {
+    // rename can be a no-op if a concurrent publisher linked the same inode.
+    rmSync(temporary, { force: true });
+  }
   return { linked: 1, skipped: 0 };
 }
 
@@ -254,6 +289,39 @@ function collectSourceFiles(sourceDir: string, relBase = ""): string[] {
     }
   }
   return out;
+}
+
+/** Check the whole refresh before changing any target. The fingerprint is
+ * meaningful only on the same host, between attempts of this one request. */
+export function refreshSourceIdentity(plan: readonly HardlinkEntry[], rootDir: string) {
+  const hash = createHash("sha256");
+  for (const entry of plan) {
+    const dir = resolve(rootDir, stripDataPrefix(entry.source));
+    assertWithinRoot("source", dir, resolve(rootDir));
+    const names = collectSourceFiles(dir)
+      .filter((name) => consumerFile(entry, name))
+      .sort();
+    if (
+      !names.length ||
+      (entry.targetFilename && names.length !== 1) ||
+      (entry.dataType === "osm-pbf" && names.some((name) => !name.endsWith(".pbf")))
+    )
+      throw Error("Missing or ambiguous source for " + entry.consumerService);
+    for (const name of names) {
+      const file = statSync(join(dir, name), { bigint: true });
+      hash.update(
+        JSON.stringify([
+          entry.source,
+          name,
+          String(file.dev),
+          String(file.ino),
+          String(file.size),
+          String(file.mtimeNs),
+        ]),
+      );
+    }
+  }
+  return hash.digest("hex");
 }
 
 function isWithinDir(parent: string, child: string): boolean {
@@ -329,7 +397,10 @@ function linkTreeWithSentinel(
     // `previouslyLinked`, so no extra handling needed here.
   }
 
-  writeSentinel(sentinelPath, { linkedPaths: sourcePaths, entry });
+  writeSentinel(sentinelPath, {
+    linkedPaths: recordedPaths(sentinelPath, sourcePaths, prune),
+    entry,
+  });
   return result;
 }
 
@@ -382,7 +453,11 @@ function linkSingleFileWithSentinel(
     }
   }
 
-  writeSentinel(sentinelPath, { linkedPaths: [targetFilename], targetFilename, entry });
+  writeSentinel(sentinelPath, {
+    linkedPaths: recordedPaths(sentinelPath, [targetFilename], prune),
+    targetFilename,
+    entry,
+  });
   return result;
 }
 
@@ -412,6 +487,39 @@ export function applyHardlinkPlan(
   const rootAbs = resolve(opts.rootDir);
   const result: ApplyHardlinkResult = { linked: 0, skipped: 0, pruned: 0 };
 
+  // A vanished required producer isn't an instruction to erase a serving
+  // generation. Check all retained inputs before touching the first target.
+  if (prune)
+    for (const entry of plan) {
+      if (
+        ![
+          "osm-pbf",
+          "osrm-graph",
+          "otp-graph",
+          "tile-fonts",
+          "tile-mbtiles",
+          "pelias-whosonfirst-data",
+          "pelias-placeholder-data",
+        ].includes(entry.dataType)
+      )
+        continue;
+      const previous = readSentinel(sentinelPathFor(rootAbs, sentinelDir, entry));
+      if (!previous?.linkedPaths.length) continue;
+      const target = resolve(rootAbs, stripDataPrefix(entry.target));
+      assertWithinRoot("target", target, rootAbs);
+      if (!previous.linkedPaths.some((name) => existsSync(join(target, name)))) continue;
+      const source = resolve(rootAbs, stripDataPrefix(entry.source));
+      assertWithinRoot("source", source, rootAbs);
+      if (
+        !existsSync(source) ||
+        !collectSourceFiles(source).some((name) => consumerFile(entry, name))
+      )
+        throw Error(
+          "Source missing for " +
+            entry.consumerService +
+            ". Restore its input or explicitly clean the dataset.",
+        );
+    }
   for (const entry of plan) {
     const rawSource = isAbsolute(entry.source) ? entry.source : stripDataPrefix(entry.source);
     const rawTarget = isAbsolute(entry.target) ? entry.target : stripDataPrefix(entry.target);

@@ -17,7 +17,7 @@ describe("engine-owned traffic watchdog", () => {
   it("runs as the engine entrypoint and shares only the traffic state directory", () => {
     const service = JSON.parse(readFileSync(new URL("../service.json", import.meta.url), "utf8"));
     expect(service.container.entrypoint).toEqual(["python3", "/opt/openmapx/traffic-watchdog.py"]);
-    expect(service.container.command).toEqual(["build_tiles"]);
+    expect(service.container.command).toEqual(["serve"]);
     expect(service.bindMounts).toContainEqual({
       source: "@infra:data/traffic",
       target: "/traffic-state",

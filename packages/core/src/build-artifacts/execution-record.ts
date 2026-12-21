@@ -25,7 +25,7 @@ import {
   hostServiceLifecycleFingerprint,
   opsOperationFingerprint,
 } from "../ops/fingerprint";
-import { dataWorkflowReceiptSchema } from "../ops/job-evidence";
+import { type DataWorkflowReceipt, dataWorkflowReceiptSchema } from "../ops/job-evidence";
 import {
   hostServiceStartOperationSchema,
   hostServiceUpdateOperationSchema,
@@ -46,7 +46,11 @@ import {
   targetSchema,
   uuid,
 } from "./control-records";
-import { hostDataCommandSchema } from "./data-update-records";
+import {
+  hostDataCommandSchema,
+  readDataUpdatePlan,
+  readDataWorkflowProgress,
+} from "./data-update-records";
 import {
   type ChildCell,
   type ControlPlannedChild,
@@ -501,8 +505,18 @@ const effectObservationSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("unresolved") }),
 ]);
 export type EffectReceipt = z.infer<typeof effectObservationSchema>;
+/** Legacy Full Updates can still be observed, but cannot issue selected work. */
+export function hasDataUpdateSelection(admission: ExecutionAdmission) {
+  const operation = hostDataCommandSchema.parse(admission.operation);
+  if (
+    operation.kind !== "data.update" ||
+    controlDigest(operation) !== admission.execution.operationFingerprint
+  )
+    throw Error("Full Update operation identity changed");
+  return operation.selection !== undefined;
+}
 /** The settlement recorded on a row, with its receipt checked against its kind's schema. */
-function settlementOf(row: ExecutionRow) {
+function settlementOf(row: ExecutionRow, state: InstallationState) {
   const settlement = row.progress.settlement;
   if (!settlement) return null;
   const receipt = effectObservationSchema.parse(settlement.receipt);
@@ -511,6 +525,16 @@ function settlementOf(row: ExecutionRow) {
     controlDigest(settlement.identity) !== controlDigest(row.admission.execution)
   )
     throw Error("Effect receipt digest mismatch");
+  if (
+    row.admission.kind === "data.update" &&
+    hasDataUpdateSelection(row.admission) &&
+    (settlement.outcome === "committed" || settlement.outcome === "contained")
+  ) {
+    if (receipt.kind !== "ops-result") throw Error("Missing Full Update result");
+    const verified = receiptSettlement(handleOf(state, row.admission), row.progress, receipt);
+    if (verified.outcome !== settlement.outcome || verified.publication !== settlement.publication)
+      throw Error("Full Update settlement changed");
+  }
   return { ...settlement, receipt };
 }
 /** Records the owner's terminal settlement on its row; a settled row keeps a known outcome. */
@@ -552,7 +576,7 @@ export function settleExecution(
 }
 /** The receipt the execution's own settlement recorded. */
 export async function executionReceipt(handle: ExecutionHandle): Promise<EffectReceipt> {
-  const settlement = settlementOf(await rowOf(handle));
+  const settlement = settlementOf(await rowOf(handle), handle.installation);
   if (!settlement) throw Error("Execution is not settled");
   return settlement.receipt;
 }
@@ -574,6 +598,77 @@ export async function beginControlEffect(handle: ExecutionHandle): Promise<void>
     progress.effectStartedAt = Date.now();
   });
 }
+/** Validate against the same row snapshot that will receive the settlement. */
+function validateDataWorkflow(
+  handle: ExecutionHandle,
+  progress: ExecutionProgress,
+  workflow: DataWorkflowReceipt,
+) {
+  const plan = readDataUpdatePlan(handle);
+  if (plan.version !== 2) throw Error("Legacy Full Update permits observation only");
+  const { steps, builds } = plan.operation.selection;
+  if (progress.children.length !== steps.length) throw Error("Full Update reservations changed");
+  const { children, phase, completedBuildIds, failedBuildIds, skippedBuildIds, revisionId } =
+    workflow;
+  const finalizing = phase === "build" || phase === "link" || phase === "complete";
+  const source = finalizing ? -1 : steps.indexOf(phase);
+  if (!finalizing && source < 0) throw Error("Full Update phase not selected");
+  if (
+    source < 0
+      ? children.length !== steps.length
+      : children.length !== source && children.length !== source + 1
+  )
+    throw Error("Full Update child count differs from the selected phase");
+  for (const [index, child] of children.entries()) {
+    const slot = plan.dataChildren[index];
+    if (!slot) throw Error("Unexpected Full Update child");
+    const attempt = childAttempt(handle, progress, slot);
+    if (
+      attempt?.channel !== "parent" ||
+      attempt.delegation.phase !== slot.phase ||
+      controlDigest(attempt.delegation.owner) !== controlDigest(handle.execution) ||
+      controlDigest(attempt.delegation.origin) !== controlDigest(handle.origin) ||
+      child.step !== slot.phase ||
+      child.operationKey !== attempt.execution.operationKey ||
+      child.jobId !== attempt.execution.executionId ||
+      child.deadlineAt !== attempt.execution.deadlineAt ||
+      child.fingerprint !== attempt.execution.fingerprint ||
+      (index !== source && child.status !== "succeeded")
+    )
+      throw Error("Full Update child does not match the issued execution");
+  }
+  const linking = phase === "link" || phase === "complete";
+  const expectedRevision = builds.length ? plan.finalRevisionId : plan.revisionId;
+  if (
+    (revisionId !== undefined && (!linking || revisionId !== expectedRevision)) ||
+    (phase === "complete" && !revisionId)
+  )
+    throw Error("Full Update generation differs from the selected plan");
+  const groups = [completedBuildIds, failedBuildIds, skippedBuildIds];
+  const results = groups.flat();
+  if (
+    (source >= 0 && results.length) ||
+    (linking && (failedBuildIds.length || skippedBuildIds.length)) ||
+    ((linking || results.length) &&
+      (results.length !== builds.length ||
+        new Set(results).size !== builds.length ||
+        groups.some(
+          (group) =>
+            canonicalJson(group) !== canonicalJson(builds.filter((id) => group.includes(id))),
+        )))
+  )
+    throw Error("Full Update build results differ from the selected plan");
+  return builds;
+}
+
+/** Business checkpoints and the terminal result must agree with the original child grants. */
+export async function verifyDataWorkflowCheckpoint(
+  handle: ExecutionHandle,
+  workflow: DataWorkflowReceipt,
+) {
+  validateDataWorkflow(handle, await progressOf(handle), workflow);
+}
+
 /** The settlement a receipt states. The execution's owner writes it about its
  * own effect, so only the kind's own rules apply: a result that commits, a
  * failure its command reported, and "not started" only before any effect. */
@@ -582,6 +677,13 @@ function receiptSettlement(
   progress: ExecutionProgress,
   receipt: EffectReceipt,
 ): Pick<ChildSettlement, "outcome" | "publication"> {
+  if (
+    handle.kind === "data.update" &&
+    receipt.kind !== "ops-result" &&
+    receipt.kind !== "not-started" &&
+    receipt.kind !== "unresolved"
+  )
+    throw Error("Expected Full Update result");
   switch (receipt.kind) {
     case "catalog-pins-initialized":
     case "feed-credential-template-written":
@@ -617,14 +719,14 @@ function receiptSettlement(
           .strictObject({ completed: z.boolean(), dataWorkflow: dataWorkflowReceiptSchema })
           .parse(receipt.result);
         const workflow = update.dataWorkflow;
+        const builds = validateDataWorkflow(handle, progress, workflow);
         if (
-          !update.completed &&
-          (handle.installation.installation.role !== "host-cli" ||
-            workflow.children.length !== 3 ||
-            workflow.children.some((child) => child.status !== "succeeded") ||
-            !(workflow.phase === "build" || (workflow.phase === "link" && workflow.revisionId)))
+          (update.completed
+            ? workflow.phase !== "complete"
+            : workflow.phase !== "build" || workflow.completedBuildIds.length === builds.length) ||
+          canonicalJson(workflow) !== canonicalJson(readDataWorkflowProgress(handle))
         )
-          throw Error("Unverified host build failure");
+          throw Error("Full Update result differs from the retained checkpoint");
         receipt.result = update;
         return { outcome: update.completed ? "committed" : "contained", publication: "committed" };
       }
@@ -689,7 +791,7 @@ export async function verifyControlEffectSettlement(
   if (!row) throw missingRow();
   if (controlDigest(row.admission.execution) !== controlDigest(execution))
     throw Error("Settlement immutable identity mismatch");
-  const settlement = settlementOf(row);
+  const settlement = settlementOf(row, installationState(installation));
   if (!settlement) throw Error("Execution is not settled");
   const { receipt: _receipt, ...known } = settlement;
   return known;
@@ -1093,7 +1195,14 @@ export async function lookupControlChildPhaseAttempt(
   handle: ExecutionHandle,
   input: { phase: ControlChildPhase; ordinal: number },
 ) {
-  const cell = cellOf(handle, await progressOf(handle), input);
+  return childAttempt(handle, await progressOf(handle), input);
+}
+function childAttempt(
+  handle: ExecutionHandle,
+  progress: ExecutionProgress,
+  input: { phase: ControlChildPhase; ordinal: number },
+) {
+  const cell = cellOf(handle, progress, input);
   if (!cell.delegation) return null;
   if (!cell.binding) throw Error("Attempted phase has no exact binding");
   const delegation = cell.delegation;

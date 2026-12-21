@@ -24,6 +24,7 @@ import {
   readAppliedComposeSelection,
   readAppliedPlatformConfiguration,
   readGenerationEnvironmentRecord,
+  readGenerationUpdateFacts,
   readRecoveryRelease,
 } from "./configuration-generation-readers";
 import {
@@ -111,8 +112,11 @@ export async function invalidateDataPlan(infraDir: string) {
 export async function publishDataPlan(infraDir: string, revisionId: string) {
   const path = appliedDataPlan(infraDir);
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  const region = resolvePlatformConfiguration({ saved: readAppliedPlatformConfiguration(infraDir) })
-    .values.defaultRegion;
+  const facts = readGenerationUpdateFacts(infraDir, revisionId);
+  const region = facts
+    ? facts.region
+    : resolvePlatformConfiguration({ saved: readAppliedPlatformConfiguration(infraDir) }).values
+        .defaultRegion;
   const plan = JSON.parse(
     readOwnGenerationFile(
       join(infraDir, CONFIGURATION_GENERATIONS, revisionId, GENERATED_HARDLINK_PLAN_FILE),
@@ -121,7 +125,7 @@ export async function publishDataPlan(infraDir: string, revisionId: string) {
   );
   const temporary = `${path}.${randomUUID()}.tmp`;
   try {
-    await writeDurable(temporary, JSON.stringify({ revisionId, region, plan }), 0o600);
+    await writeDurable(temporary, JSON.stringify({ revisionId, region, plan, facts }), 0o600);
     renameSync(temporary, path);
     await syncDirectory(dirname(path));
   } finally {
@@ -242,6 +246,11 @@ async function commitOwnedConfigurationFiles(
   let cleanupFailed = false;
   try {
     mkdirSync(temporary, { mode: 0o700 });
+    await writeDurable(
+      join(temporary, "data-update.json"),
+      JSON.stringify(prepared.dataUpdate(resolved, rendered)),
+      0o400,
+    );
     await writeDurable(join(temporary, GENERATED_COMPOSE_FILE), rendered.composeYaml, 0o600);
     await writeDurable(
       join(temporary, GENERATED_HARDLINK_PLAN_FILE),

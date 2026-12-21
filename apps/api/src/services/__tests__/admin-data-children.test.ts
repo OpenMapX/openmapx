@@ -1,5 +1,6 @@
 import { itemAt } from "@openmapx/core/item-at";
 import { afterEach, expect, it, vi } from "vitest";
+import { previewUpdatePlan } from "../admin-update-plan";
 import type { JobContext } from "../job-runner";
 
 const fixture = vi.hoisted(() => ({
@@ -174,6 +175,7 @@ it("retains a missing attempt until Data Manager confirms expiry under its admis
   send.mockImplementationOnce(missing).mockImplementationOnce(expired);
   const cancel = () =>
     cancelAdminDataChildren(ctx.checkpointResult, {
+      jobId: ctx.jobId,
       onEvidence: async (patch) => {
         ctx.checkpointResult = { ...ctx.checkpointResult, ...patch };
       },
@@ -197,9 +199,11 @@ it("keeps a competing submission through a cancellation miss and cancels the ori
     .mockImplementationOnce(async () => Response.json({ ...original, status: "cancelled" }));
   await expect(resume()).rejects.toMatchObject({ reason: "transport" });
   expect(send).toHaveBeenCalledTimes(2);
-  expect(await cancelAdminDataChildren(ctx.checkpointResult, {})).toBe("pending");
+  expect(await cancelAdminDataChildren(ctx.checkpointResult, { jobId: ctx.jobId })).toBe("pending");
   expect(receipt()).toEqual(original);
-  expect(await cancelAdminDataChildren(ctx.checkpointResult, {})).toBe("canceled");
+  expect(await cancelAdminDataChildren(ctx.checkpointResult, { jobId: ctx.jobId })).toBe(
+    "canceled",
+  );
   expect(send).toHaveBeenLastCalledWith(
     expect.stringContaining(original.id),
     expect.objectContaining({ method: "POST" }),
@@ -335,6 +339,7 @@ it("requires a matching receipt and settled publication before releasing cancell
   await expect(resume()).rejects.toMatchObject({ reason: "transport" });
   const cancel = () =>
     cancelAdminDataChildren(ctx.checkpointResult, {
+      jobId: ctx.jobId,
       onEvidence: async (value) => {
         ctx.checkpointResult = { ...ctx.checkpointResult, ...value };
       },
@@ -360,31 +365,174 @@ it("does not reserve a job for a refused request", async () => {
   await expect(resume()).rejects.toThrow("HTTP 409");
   expect(hasUnsettledManagedOperation(ctx.checkpointResult, ctx.protocol)).toBe(false);
 });
-it("will not link an update whose published region differs from the requested one", async () => {
+function updateFixture() {
   const { ctx, send, receipt } = interruptedSubmission();
-  send
-    .mockImplementationOnce(async () =>
-      Response.json({
-        revisionId: "cfg1_" + "a".repeat(43),
+  const evidence = {
+    applied: {
+      revisionId: `cfg1_${"a".repeat(43)}`,
+      facts: {
+        version: 1,
+        enabled: ["regol-server", "geors"],
         region: "europe/germany",
-        countries: ["DE"],
-        allowedCountries: ["DE"],
-      }),
-    )
-    .mockImplementationOnce(async () =>
-      Response.json(
+        countries: [],
+        basemap: "hosted",
+        streetConsumer: true,
+      },
+    },
+    allowedRegions: ["europe/germany"],
+    allowedCountries: [],
+    existingExtracts: [],
+  };
+  const operation = { kind: "update" } as const;
+  const { update } = previewUpdatePlan(operation, evidence);
+  ctx.payload = { version: 2, previewDigest: update.digest };
+  const facts = async () => Response.json(evidence);
+  const completed = (region = evidence.applied.facts.region) => ({
+    ...receipt(),
+    kind: "download-osm",
+    status: "succeeded",
+    publication: "committed",
+    result: { kind: "download-osm", region, sizeBytes: 12 },
+  });
+  const execute = () => runAdminDataOperation(ctx, operation);
+  return { ctx, send, receipt, evidence, facts, completed, execute };
+}
+
+it("will not link an update whose published region differs from the requested one", async () => {
+  const { send, facts, completed, execute } = updateFixture();
+  send
+    .mockImplementationOnce(facts)
+    .mockImplementationOnce(facts)
+    .mockImplementationOnce(async () => Response.json(completed("europe/france"), { status: 202 }));
+  await expect(execute()).rejects.toThrow("did not confirm");
+  expect(send).toHaveBeenCalledTimes(3);
+});
+it("links just the selected street data without transit countries", async () => {
+  const { ctx, send, evidence, facts, completed, execute } = updateFixture();
+  send
+    .mockImplementationOnce(facts)
+    .mockImplementationOnce(facts)
+    .mockImplementationOnce(async () => Response.json(completed(), { status: 202 }))
+    .mockImplementationOnce(facts)
+    .mockImplementationOnce(async () => {
+      const saved = (ctx.checkpointResult?._dataExecutions as Record<string, unknown>[])[1];
+      return Response.json(
         {
-          ...receipt(),
-          kind: "download-osm",
-          status: "succeeded",
-          publication: "committed",
-          result: { kind: "download-osm", region: "europe/france", sizeBytes: 12 },
+          ...completed(),
+          operationKey: saved?.operationKey,
+          fingerprint: saved?.fingerprint,
+          deadlineAt: saved?.deadlineAt,
+          id: child(2).id,
+          kind: "link-current",
+          result: {
+            kind: "link-current",
+            hardlinks: {
+              applied: true,
+              entries: 1,
+              linked: 1,
+              skipped: 0,
+              pruned: 0,
+              via: "data-manager",
+            },
+          },
         },
         { status: 202 },
-      ),
-    );
-  await expect(runAdminDataOperation(ctx, { kind: "update" })).rejects.toThrow("did not confirm");
+      );
+    });
+  await expect(execute()).resolves.toMatchObject({ steps: ["osm"], builds: [], links: ["osm"] });
+  expect(send).toHaveBeenLastCalledWith(
+    expect.stringContaining("/executions"),
+    expect.objectContaining({ body: expect.stringContaining('"sources":["osm"]') }),
+  );
+  expect(ctx.checkpointResult?._dataUpdate).toMatchObject({
+    evidence: {
+      applied: evidence.applied,
+      policyFingerprint: expect.stringMatching(/^[a-f0-9]{64}$/),
+    },
+  });
+  expect(ctx.checkpointResult?._dataStepCount).toBe(2);
+});
+it("blocks a queued update whose policy changed, before creating children", async () => {
+  const { ctx, send, evidence, facts, execute } = updateFixture();
+  evidence.allowedRegions.push("europe/france");
+  send.mockImplementationOnce(facts);
+  await expect(execute()).rejects.toThrow("plan changed");
+  expect(ctx.checkpointResult?._dataExecutions).toBeUndefined();
+  expect(send).toHaveBeenCalledTimes(1);
+});
+it("observes an earlier attempt with the original identity but blocks a subsequent stale link", async () => {
+  const { ctx, send, evidence, facts, completed, execute } = updateFixture();
+  send.mockImplementationOnce(facts).mockImplementationOnce(facts);
+  await expect(execute()).rejects.toMatchObject({ reason: "transport" });
+  evidence.applied.revisionId = `cfg1_${"b".repeat(43)}`;
+  send
+    .mockClear()
+    .mockImplementationOnce(async () => Response.json(completed()))
+    .mockImplementationOnce(facts);
+  await expect(execute()).rejects.toThrow("plan changed");
   expect(send).toHaveBeenCalledTimes(2);
+  expect(ctx.checkpointResult?._dataExecutions).toMatchObject([
+    { state: "terminal", publication: "committed" },
+  ]);
+  expect(ctx.checkpointResult?._dataUpdate).toMatchObject({
+    plan: { revisionId: `cfg1_${"a".repeat(43)}` },
+  });
+});
+it("retains a missed attempt without replay when permissions changed", async () => {
+  const { ctx, send, evidence, facts, execute } = updateFixture();
+  send.mockImplementationOnce(facts).mockImplementationOnce(facts);
+  await expect(execute()).rejects.toMatchObject({ reason: "transport" });
+  evidence.allowedRegions.length = 0;
+  send.mockClear().mockImplementationOnce(missing).mockImplementationOnce(facts);
+  await expect(execute()).rejects.toMatchObject({ reason: "recovery_required" });
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(hasUnsettledManagedOperation(ctx.checkpointResult, ctx.protocol)).toBe(true);
+});
+it("rejects a replaced checkpoint or surplus child without dispatch", async () => {
+  const { ctx, send, facts, execute } = updateFixture();
+  send.mockImplementationOnce(facts).mockImplementationOnce(facts);
+  await expect(execute()).rejects.toMatchObject({ reason: "transport" });
+  send.mockClear();
+  const saved = ctx.checkpointResult;
+  const children = saved?._dataExecutions as unknown[];
+  ctx.checkpointResult = { ...saved, _dataExecutions: [...children, ...children, ...children] };
+  await expect(execute()).rejects.toMatchObject({ reason: "invalid_identity" });
+  ctx.checkpointResult = { ...saved, _dataUpdate: { version: 99 } };
+  await expect(execute()).rejects.toMatchObject({ reason: "invalid_identity" });
+  expect(send).not.toHaveBeenCalled();
+});
+it.each(["regol-server", "nominatim"])(
+  "refuses ambiguous %s inputs and scopes links away from unfinished builds",
+  (service) => {
+    const { evidence } = updateFixture();
+    evidence.applied.facts.enabled = [service];
+    expect(() =>
+      previewUpdatePlan({ kind: "update" }, { ...evidence, existingExtracts: ["wrong.osm.pbf"] }),
+    ).toThrow(/matching street/);
+    evidence.applied.facts.enabled.push("osrm");
+    expect(previewUpdatePlan({ kind: "update" }, evidence).inputs).toEqual([
+      { kind: "download-osm", region: "europe/germany" },
+    ]);
+  },
+);
+it("observes a version 1 checkpoint but never starts its next legacy step", async () => {
+  const { ctx, send, facts, completed, execute } = updateFixture();
+  send.mockImplementationOnce(facts).mockImplementationOnce(facts);
+  await expect(execute()).rejects.toMatchObject({ reason: "transport" });
+  ctx.payload = { version: 1 };
+  ctx.checkpointResult = {
+    _dataDefaults: {
+      revisionId: `cfg1_${"a".repeat(43)}`,
+      region: "europe/germany",
+      countries: ["DE"],
+    },
+    _dataStepCount: 4,
+    _dataExecutions: ctx.checkpointResult?._dataExecutions,
+  };
+  send.mockClear().mockImplementationOnce(async () => Response.json(completed()));
+  await expect(execute()).rejects.toThrow(/plan changed/);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(ctx.checkpointResult?._dataExecutions).toMatchObject([{ state: "terminal" }]);
 });
 it("keeps malformed or unknown backend terminal metadata behind the finalization fence", () => {
   expect(
@@ -405,4 +553,143 @@ it("keeps malformed or unknown backend terminal metadata behind the finalization
       {},
     ),
   ).toBe(true);
+});
+
+it("never relinks after failed source publication", async () => {
+  const { send, facts, completed, execute } = updateFixture();
+  send
+    .mockImplementationOnce(facts)
+    .mockImplementationOnce(facts)
+    .mockImplementationOnce(async () =>
+      Response.json(
+        { ...completed(), status: "failed", publication: "not_started", result: undefined },
+        { status: 202 },
+      ),
+    );
+  await expect(execute()).rejects.toThrow("Data operation failed.");
+  expect(send).toHaveBeenCalledTimes(3);
+});
+
+it("keeps the largest policy and inventory out of the private checkpoint", () => {
+  const { evidence } = updateFixture();
+  const enabled = Array.from(
+    { length: 256 },
+    (_, index) => "a".repeat(61) + String(index).padStart(3, "0"),
+  );
+  enabled[0] = "motis";
+  const allowedRegions = Array.from(
+    { length: 255 },
+    (_, index) => "a".repeat(125) + String(index).padStart(3, "0"),
+  );
+  const allowedCountries = Array.from({ length: 256 }, (_, index) =>
+    String.fromCharCode(65 + Math.floor(index / 26), 65 + (index % 26)),
+  );
+  const existingExtracts = Array.from(
+    { length: 256 },
+    (_, index) => `${"a".repeat(245)}${index}.pbf`,
+  );
+  const plan = previewUpdatePlan(
+    { kind: "update" },
+    {
+      applied: {
+        ...evidence.applied,
+        facts: {
+          ...evidence.applied.facts,
+          enabled,
+          countries: allowedCountries,
+          glyphConsumer: true,
+        },
+      },
+      allowedRegions: [...allowedRegions, "europe/germany"],
+      allowedCountries,
+      existingExtracts,
+    },
+  );
+  expect(plan.update.steps).toEqual(["osm", "transit", "fonts"]);
+  expect(Buffer.byteLength(JSON.stringify(plan.checkpoint))).toBeLessThan(48 * 1024);
+});
+
+it("never looks up or cancels another job's saved execution", async () => {
+  const { ctx, send } = await restartBeforePost();
+  expect(await cancelAdminDataChildren(ctx.checkpointResult, { jobId: "different-job" })).toBe(
+    "pending",
+  );
+  expect(send).not.toHaveBeenCalled();
+});
+
+it("refuses a replaced street input before admitting dependent transit work", async () => {
+  const { ctx, send, completed, execute, evidence } = updateFixture();
+  const response = {
+    ...evidence,
+    allowedCountries: ["DE"],
+    applied: {
+      ...evidence.applied,
+      facts: { ...evidence.applied.facts, enabled: ["motis"], countries: ["DE"] },
+    },
+    osmIdentity: "b".repeat(64),
+  };
+  ctx.payload.previewDigest = previewUpdatePlan({ kind: "update" }, response).update.digest;
+  const facts = async () => Response.json(response);
+
+  send
+    .mockImplementationOnce(facts)
+    .mockImplementationOnce(facts)
+    .mockImplementationOnce(async () => {
+      const result = completed();
+      return Response.json(
+        { ...result, result: { ...result.result, sourceIdentity: "a".repeat(64) } },
+        { status: 202 },
+      );
+    })
+    .mockImplementationOnce(facts);
+  await expect(execute()).rejects.toThrow("Street input changed");
+  expect(send).toHaveBeenCalledTimes(4);
+});
+
+it("binds a recovered street acquisition to the transit request and retries its original identity", async () => {
+  const { ctx, send, completed, execute, evidence } = updateFixture();
+  const response = {
+    ...evidence,
+    allowedCountries: ["DE"],
+    applied: {
+      ...evidence.applied,
+      facts: { ...evidence.applied.facts, enabled: ["motis"], countries: ["DE"] },
+    },
+    osmIdentity: "c".repeat(64),
+  };
+  ctx.payload.previewDigest = previewUpdatePlan({ kind: "update" }, response).update.digest;
+  const facts = async () => Response.json(response);
+  const downloaded = () => {
+    const result = completed();
+    return { ...result, result: { ...result.result, sourceIdentity: response.osmIdentity } };
+  };
+  send
+    .mockImplementationOnce(facts)
+    .mockImplementationOnce(facts)
+    .mockImplementationOnce(async () => Response.json(downloaded(), { status: 202 }))
+    .mockImplementationOnce(facts);
+  await expect(execute()).rejects.toMatchObject({ reason: "transport" });
+  const [osm, transit] = ctx.checkpointResult?._dataExecutions as ReturnType<typeof child>[];
+  const post = expect.objectContaining({
+    method: "POST",
+    body: expect.stringContaining(
+      JSON.stringify({
+        revisionId: response.applied.revisionId,
+        osmOperationKey: osm?.operationKey,
+      }),
+    ),
+  });
+  expect(send).toHaveBeenNthCalledWith(5, expect.stringContaining("/executions"), post);
+  send
+    .mockClear()
+    .mockImplementationOnce(async () => Response.json(downloaded()))
+    .mockImplementationOnce(missing)
+    .mockImplementationOnce(facts);
+  await expect(execute()).rejects.toMatchObject({ reason: "transport" });
+  expect(send).toHaveBeenNthCalledWith(4, expect.stringContaining("/executions"), post);
+  expect(send).toHaveBeenNthCalledWith(
+    4,
+    expect.stringContaining("/executions"),
+    expect.objectContaining({ body: expect.stringContaining(String(transit?.operationKey)) }),
+  );
 });

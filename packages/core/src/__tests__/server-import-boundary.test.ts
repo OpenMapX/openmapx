@@ -36,7 +36,7 @@ describe("server HTTP import boundaries", () => {
     expect(inputs.some((path) => path.endsWith("/api/client.ts"))).toBe(true);
     expect(
       inputs.filter((path) =>
-        /(?:^|\/)(?:react|react-dom|@tanstack)(?:\/|@)|packages\/core\/src\/(?:index\.ts|hooks\/|stores\/|server(?:\.ts|\/)|services\/(?!data-manager\/contracts\/|platform-configuration\.ts$|release-selection\.ts$|core-service-ids\.ts$|backup-labels\.ts$))|\/admin\/serviceAdmin\.ts/.test(
+        /(?:^|\/)(?:react|react-dom|@tanstack)(?:\/|@)|packages\/core\/src\/(?:index\.ts|hooks\/|stores\/|server(?:\.ts|\/)|services\/(?!data-manager\/contracts\/|data-update-plan\.ts$|platform-configuration\.ts$|release-selection\.ts$|core-service-ids\.ts$|backup-labels\.ts$))|\/admin\/serviceAdmin\.ts/.test(
           path,
         ),
       ),

@@ -56,6 +56,34 @@ dbDescribe("retained finite maintenance requests", () => {
       ).rejects.toBeInstanceOf(MaintenanceRequestConflict);
     },
   );
+  it("retains one refresh through concurrent retries, completion and expiry", async () => {
+    const type = "data.operation.run";
+    const payload = { operation: "update", version: 2, input: {}, previewDigest: "a".repeat(64) };
+    const identity = { key: `refresh:${randomUUID()}`, expiresAt: Date.now() + 60_000 };
+    const ids = await Promise.all(
+      Array.from({ length: 3 }, () => retainMaintenanceJob(type, payload, actor, identity)),
+    );
+    expect(new Set(ids).size).toBe(1);
+    const id = itemAt(ids, 0);
+    const another = await retainMaintenanceJob(type, payload, actor, {
+      ...identity,
+      key: `refresh:${randomUUID()}`,
+    });
+    expect(another).not.toBe(id);
+    await state.fixture.db
+      .update(adminJob)
+      .set({ status: "succeeded", finishedAt: new Date() })
+      .where(inArray(adminJob.id, [id, another]));
+    const expired = { ...identity, expiresAt: Date.now() - 1 };
+    expect(await retainMaintenanceJob(type, payload, actor, expired)).toBe(id);
+    await expect(
+      retainMaintenanceJob(type, { ...payload, previewDigest: "b".repeat(64) }, actor, identity),
+    ).rejects.toBeInstanceOf(MaintenanceRequestConflict);
+    await state.fixture.db.delete(adminJob).where(eq(adminJob.id, id));
+    await expect(retainMaintenanceJob(type, payload, actor, expired)).rejects.toBeInstanceOf(
+      MaintenanceRequestConflict,
+    );
+  });
   it("allows only one changed-intent winner and scopes equal keys to the original actor", async () => {
     const key = "competing-batch-intent-002",
       results = await Promise.allSettled([

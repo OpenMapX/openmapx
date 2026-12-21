@@ -315,6 +315,7 @@ import type {
   PreviewAdminOperation401,
   PreviewAdminOperation403,
   PreviewAdminOperation404,
+  PreviewAdminOperation409,
   PreviewAdminOperation413,
   PreviewAdminOperation415,
   PreviewAdminOperation429,
@@ -334,6 +335,7 @@ import type {
   RunAdminOperation401,
   RunAdminOperation403,
   RunAdminOperation404,
+  RunAdminOperation409,
   RunAdminOperation413,
   RunAdminOperation415,
   RunAdminOperation429,
@@ -1283,6 +1285,11 @@ export type previewAdminOperationResponse404 = {
   status: 404;
 };
 
+export type previewAdminOperationResponse409 = {
+  data: PreviewAdminOperation409;
+  status: 409;
+};
+
 export type previewAdminOperationResponse413 = {
   data: PreviewAdminOperation413;
   status: 413;
@@ -1311,6 +1318,7 @@ export type previewAdminOperationResponseError = (
   | previewAdminOperationResponse401
   | previewAdminOperationResponse403
   | previewAdminOperationResponse404
+  | previewAdminOperationResponse409
   | previewAdminOperationResponse413
   | previewAdminOperationResponse415
   | previewAdminOperationResponse429
@@ -1387,6 +1395,11 @@ export type runAdminOperationResponse404 = {
   status: 404;
 };
 
+export type runAdminOperationResponse409 = {
+  data: RunAdminOperation409;
+  status: 409;
+};
+
 export type runAdminOperationResponse413 = {
   data: RunAdminOperation413;
   status: 413;
@@ -1415,6 +1428,7 @@ export type runAdminOperationResponseError = (
   | runAdminOperationResponse401
   | runAdminOperationResponse403
   | runAdminOperationResponse404
+  | runAdminOperationResponse409
   | runAdminOperationResponse413
   | runAdminOperationResponse415
   | runAdminOperationResponse429

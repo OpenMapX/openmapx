@@ -39,6 +39,7 @@ export interface RecoveryDeps {
 
 const serviceState = z.strictObject({
   containerId: z.string().regex(CONTAINER_ID),
+  startedAt: z.string().max(64).optional(),
   everHealthy: z.boolean(),
   unhealthy: z.number().int().nonnegative(),
   attempts: z.array(z.iso.datetime({ precision: 3 })),
@@ -110,6 +111,7 @@ async function inspect(docker: RecoveryDeps["docker"], ids: readonly string[]) {
           )?.[1] ?? null,
         reading: {
           containerId: Id,
+          ...(State.StartedAt ? { startedAt: State.StartedAt } : {}),
           state: State.Status,
           ...(State.Health ? { health: State.Health.Status } : {}),
         } satisfies services.WatchdogReading,
@@ -252,7 +254,12 @@ async function recover(
         async () => {
           // An intentional stop takes this lease too, so the container still runs here.
           const [current] = await inspect(deps.docker, [containerId]);
-          if (current?.reading.state !== "running" || current.reading.health !== "unhealthy")
+          if (
+            !reading.startedAt ||
+            current?.startedAt !== reading.startedAt ||
+            current.reading.state !== "running" ||
+            current.reading.health !== "unhealthy"
+          )
             return false;
           state.services[serviceId] = services.recordWatchdogAttempt(entry, now());
           state.open = true;

@@ -6,7 +6,14 @@ import type {
   DataExecutionResult,
 } from "@openmapx/core/data-manager-contracts";
 import type postgres from "postgres";
-import { cleanData, cleanupTypes, currentPlan, linkCurrent } from "../../data-operations.js";
+import {
+  acquiredIdentity,
+  cleanData,
+  cleanupTypes,
+  currentPlan,
+  linkCurrent,
+  verifyAcquiredSources,
+} from "../../data-operations.js";
 import { asJobLogger, jobChildLogger } from "../../logger.js";
 import type { StateStore } from "../../state.js";
 import { convertPbfToBz2ForRegion } from "../convert-overpass.js";
@@ -118,7 +125,13 @@ export function createDataExecutionDispatcher(deps: {
         if (input.kind === "link-current")
           return {
             kind: input.kind,
-            hardlinks: linkCurrent(context.dataRoot, input.revisionId, deps.configurationInfraDir),
+            hardlinks: linkCurrent(
+              context.dataRoot,
+              input.revisionId,
+              deps.configurationInfraDir,
+              input.sources,
+              input.expectedSources,
+            ),
           };
         cleanData(context.dataRoot, input.target, deps.state);
         return { kind: input.kind };
@@ -159,6 +172,7 @@ export function createDataExecutionDispatcher(deps: {
           kind: input.kind,
           region: input.region,
           sizeBytes: result.sizeBytes,
+          sourceIdentity: acquiredIdentity(context.dataRoot, "osm"),
           ...(result.md5 ? { md5: result.md5 } : {}),
         };
       }
@@ -166,7 +180,11 @@ export function createDataExecutionDispatcher(deps: {
         await downloadFonts({ ...common, store: deps.state });
         await retainDataPublication();
         finish(context.execution.executionId, { event: "done", ok: true });
-        return { kind: input.kind, completed: true };
+        return {
+          kind: input.kind,
+          completed: true,
+          sourceIdentity: acquiredIdentity(context.dataRoot, "fonts"),
+        };
       case "convert-overpass": {
         const result = await convertPbfToBz2ForRegion({
           ...common,
@@ -180,6 +198,30 @@ export function createDataExecutionDispatcher(deps: {
         return { kind: input.kind, region: input.region, sizeBytes: result.sizeBytes };
       }
       case "transit-sync": {
+        if (input.refresh) {
+          // A different download or configuration may have won the gap
+          // between the caller's last read and our acquisition of the lease.
+          ownedLease(context);
+          const { revisionId, osmOperationKey } = input.refresh;
+          const source = osmOperationKey
+            ? (await context.store.lookup(osmOperationKey))?.status
+            : null;
+          await context.assertForward();
+          currentPlan(revisionId, deps.configurationInfraDir);
+          if (osmOperationKey) {
+            if (
+              source?.operationKey !== osmOperationKey ||
+              source.kind !== "download-osm" ||
+              source.status !== "succeeded" ||
+              source.publication !== "committed" ||
+              source.result?.kind !== "download-osm"
+            )
+              throw Error("Street acquisition could not be verified before transit refresh");
+            verifyAcquiredSources(context.dataRoot, ["osm-pbf"], {
+              osm: source.result.sourceIdentity,
+            });
+          }
+        }
         if (input.preflight)
           await verifyTransitPreflightBinding(
             { dataDir: deps.dataDir, policy: deps.operationsPolicy },

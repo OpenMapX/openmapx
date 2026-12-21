@@ -49,6 +49,7 @@ import {
   adminOperationInputSchema,
   adminOperationParamsSchema,
   adminOperationPreviewSchema,
+  adminOperationRunSchema,
   adminOperationsSchema,
 } from "./operations";
 import {
@@ -211,18 +212,20 @@ export const serviceAdminOperations = {
       200: adminJson(adminOperationPreviewSchema),
       400: adminJson(z.union([httpErrorSchema, adminOperationInputErrorSchema])),
       404: adminJson(adminServiceFailureSchema),
+      409: adminJson(adminServiceFailureSchema),
     },
   },
   runAdminOperation: {
     method: "POST",
     path: "/api/admin/operations/:id/run",
     auth: "admin",
-    request: { params: adminOperationParamsSchema, body: adminOperationInputSchema },
+    request: { params: adminOperationParamsSchema, body: adminOperationRunSchema },
     responses: {
       ...adminCommonResponses,
       200: adminJson(adminServiceAcceptedSchema),
       400: adminJson(z.union([httpErrorSchema, adminOperationInputErrorSchema])),
       404: adminJson(adminServiceFailureSchema),
+      409: adminJson(adminServiceFailureSchema),
     },
   },
   getAdminSharedMobility: {

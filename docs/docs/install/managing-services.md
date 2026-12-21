@@ -63,7 +63,7 @@ An action preset groups service IDs for a command. For example, `openmapx servic
 
 Run image pulls and updates on the host. `services update` interrupts the named services. It starts dependencies without recreating them unless you pass `--no-deps` to skip starting them. An API migration can still start or replace dependencies. To change the application release or update Data Manager, [review the release in Admin and apply it on the host](./upgrading.md).
 
-To build engine data, prefer [explicit builds](./preparing-data.md#building-prepared-artifacts) such as `openmapx services build valhalla`. The host command `services build-all` can include unselected engines.
+For [prepared artifacts](./preparing-data.md#building-prepared-artifacts), use an explicit build such as `openmapx services build osrm`. Preview the applied selection with `openmapx data update --preview`. The command `openmapx services build-all` can include unselected engines. [Valhalla](../guides/routing-engines.md#prepare-or-replace-a-managed-graph) has a separate graph activation command.
 
 <span id="config" />
 

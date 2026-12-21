@@ -33,6 +33,7 @@ export { assertDataManagerTerminal, readDataManagerTerminal } from "./data-manag
 export {
   assertDataUpdateSources,
   planDataUpdate,
+  previewDataUpdate,
   readDataUpdatePlan,
   retainDataUpdatePlan,
   verifyDataUpdatePrerequisites,
@@ -42,6 +43,7 @@ export {
   dataUpdatePlanSchema,
   type HostDataCommand,
   hostDataCommandFingerprint,
+  refreshTransitBinding,
 } from "./data-update-records";
 export * from "./descriptor-file";
 export {

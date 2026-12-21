@@ -10,7 +10,10 @@ import {
   isActiveMaintenanceViolation,
 } from "./active-maintenance-conflict";
 
-export type RetainedMaintenanceJobType = Extract<AdminJobType, "backup.copy.run">;
+export type RetainedMaintenanceJobType = Extract<
+  AdminJobType,
+  "backup.copy.run" | "data.operation.run"
+>;
 export class MaintenanceRequestConflict extends Error {}
 function maintenanceRequestDigest(type: string, payload: unknown, actorId: string): string {
   return createHash("sha256")
@@ -29,10 +32,11 @@ export async function retainMaintenanceJob(
   type: RetainedMaintenanceJobType,
   payload: Record<string, unknown>,
   actorId: string,
-  key: string,
+  identity: string | { key: string; expiresAt: number },
   intent: Record<string, unknown> = payload,
   transaction?: Transaction,
 ): Promise<string> {
+  const key = typeof identity === "string" ? identity : identity.key;
   if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{15,127}$/.test(key))
     throw new MaintenanceRequestConflict("Invalid mutation key");
   const digest = maintenanceRequestDigest(type, intent, actorId);
@@ -58,6 +62,10 @@ export async function retainMaintenanceJob(
         throw new MaintenanceRequestConflict("Mutation key belongs to another maintenance request");
       return old.id;
     }
+    // Check under the request lock. Once the job is pruned, the same
+    // confirmation must never be able to create a replacement.
+    if (typeof identity !== "string" && Date.now() >= identity.expiresAt)
+      throw new MaintenanceRequestConflict("Expired confirmation");
     let created: { id: string } | undefined;
     try {
       [created] = await tx

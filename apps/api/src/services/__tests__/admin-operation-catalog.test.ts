@@ -142,7 +142,8 @@ describe("shipped operation effects", () => {
     const parsed = parseAdminOperationInput(operation, raw);
     if (!parsed.ok) throw new Error(parsed.error);
     expect(operation.effect(parsed.input)).toEqual(expected);
-    expect(operation.preview(parsed.input).length).toBeGreaterThan(0);
+    if (id === "update") expect(operation.preview).toBeUndefined();
+    else expect(operation.preview?.(parsed.input).length).toBeGreaterThan(0);
   });
 
   it.each([

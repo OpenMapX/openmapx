@@ -27,6 +27,7 @@ import {
 } from "@/lib/admin/activityQueries";
 import { type AdminFormatters, useAdminFormat } from "@/lib/admin/adminFormat";
 import { jobOriginPage } from "@/lib/admin/jobOriginPages";
+import { UpdateHostActions } from "../operations/UpdatePreview";
 import { DataManagerJobStages } from "../shared/DataManagerJobStages";
 import { JobStatusChip } from "../shared/JobStatusChip";
 import { useInvalidateJobsOnStreamClose, useJobLogAutoScroll } from "./useJobDetailEffects";
@@ -225,9 +226,17 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
       {data.type === "data.operation.run" &&
         data.status === "succeeded" &&
         result.operation === "update" && (
-          <Typography role="status" variant="body2">
-            {tServices("sourceRefreshed")} {tServices("hostBuild")}
-          </Typography>
+          <Stack sx={{ gap: 1 }}>
+            <Typography role="status" variant="body2">
+              {tServices("sourceRefreshed")} {result.builds === undefined && tServices("hostBuild")}
+            </Typography>
+            {Array.isArray(result.builds) && Array.isArray(result.followUp) && (
+              <UpdateHostActions
+                builds={result.builds.filter((v): v is string => typeof v === "string")}
+                followUp={result.followUp.filter((v): v is string => typeof v === "string")}
+              />
+            )}
+          </Stack>
         )}
       {batch.success && (
         <Box role="status">

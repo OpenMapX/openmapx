@@ -55,6 +55,8 @@ export async function runAdminOperation(
   try {
     return sdk.unwrapAdminResponse(await sdk.runAdminOperation(id, values, { client })).jobId;
   } catch (error) {
+    if (id === "update" && (!(error instanceof ApiClientError) || error.status >= 500))
+      throw new AdminRequestError(null, { unconfirmed: true, cause: error });
     return operationError(error);
   }
 }

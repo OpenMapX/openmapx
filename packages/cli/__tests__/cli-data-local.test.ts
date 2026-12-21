@@ -75,10 +75,7 @@ describe("planDataCleanup", () => {
 
     expect(plan.all).toBe(false);
     expect(plan.normalizedTypes).toEqual(["osm-pbf"]);
-    expect(plan.paths).toEqual([
-      join(tmp, "infra", "docker", "data", "osm"),
-      join(tmp, "infra", "docker", "data", "valhalla", "osm-pbf"),
-    ]);
+    expect(plan.paths).toEqual([join(tmp, "infra", "docker", "data", "osm")]);
   });
 
   it("expands the fonts alias into producer and consumer glyph paths", async () => {
@@ -119,8 +116,9 @@ describe("planDataCleanup", () => {
     });
 
     const root = join(tmp, "infra", "docker", "data");
-    const datasets = ["osm", "tile-fonts", "valhalla/osm-pbf"];
+    const datasets = ["osm", "tile-fonts"];
     const retained = [
+      "valhalla/osm-pbf",
       ".openmapx-previous",
       "motis/slots/A",
       "motis/slots/B",
@@ -151,7 +149,7 @@ describe("planDataCleanup", () => {
     expect(readFileSync(state, "utf8")).toBe(unknown);
     writeFileSync(state, original);
     pruneDataManagerStateForCleanup(plan);
-    applyDataCleanup(plan.paths);
+    applyDataCleanup(plan);
 
     for (const dir of datasets) expect(existsSync(join(root, dir))).toBe(false);
     for (const dir of retained) expect(readFileSync(join(root, dir, "file"), "utf8")).toBe(dir);
@@ -221,7 +219,7 @@ describe("applyDataCleanup", () => {
     writeFileSync(join(target, "planet.osm.pbf"), "PBF");
 
     const before = summarizePath(dataRoot);
-    const result = applyDataCleanup([source, target]);
+    const result = applyDataCleanup({ dataRoot, paths: [source, join(target, "planet.osm.pbf")] });
 
     expect(result.removedPaths).toBe(2);
     expect(result.removedFiles).toBe(2);

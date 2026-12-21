@@ -29,9 +29,8 @@
     "memory": "16g",
     "restart": "unless-stopped",
     "healthcheck": {
-      "type": "http",
-      "path": "/api/v1/health",
-      "port": 8080,
+      "type": "exec",
+      "command": ["/bin/sh", "/opt/openmapx/openmapx-serve.sh", "health-staging"],
       "interval": "30s",
       "timeout": "10s",
       "retries": 5,

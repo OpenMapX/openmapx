@@ -11,6 +11,7 @@ import Fastify from "fastify";
 import postgres from "postgres";
 import { expect, it } from "vitest";
 import { handleDataOperationJob } from "../../../../../apps/api/src/services/admin-job-handlers";
+import { resolveUpdatePlan } from "../../../../../apps/api/src/services/admin-update-plan";
 import { dataManagerOptions } from "../../../../../apps/api/src/services/data-manager-options";
 import { heldTargets } from "../../../../../packages/core/src/build-artifacts/__fixtures__/held-targets";
 import { ownedServiceHost } from "../../../../../packages/core/src/build-artifacts/__fixtures__/owned-service-host";
@@ -18,6 +19,7 @@ import { dataJobsSince } from "../../../__tests__/helpers/job-rows";
 import { registerApi } from "../../api";
 import { registerAuth } from "../../auth";
 import { DATA_MANAGER_CONTROL_SERVICE_IDS } from "../../control-targets";
+import { acquiredIdentity } from "../../data-operations";
 import { StateStore } from "../../state";
 import { resolveOperationsProfile } from "../transitous/operations-profile";
 import { getSingleFlightController } from "../transitous/runtime";
@@ -36,7 +38,7 @@ it.skipIf(
   async () => {
     const url = process.env.OPENMAPX_DATA_EXECUTION_TEST_DATABASE_URL;
     if (!url) throw Error("Owned PostgreSQL required");
-    const host = await ownedServiceHost({ withHardlinks: true }),
+    const host = await ownedServiceHost({ withHardlinks: true, region: "europe/germany" }),
       data = join(host.infraDir, "data"),
       sql = postgres(url, { max: 4 });
     const keys = [
@@ -95,7 +97,12 @@ it.skipIf(
               mkdirSync(join(data, "source-osm"), { recursive: true });
               writeFileSync(join(data, "source-osm/input.pbf"), "synthetic-public-osm");
             });
-            return { kind: input.kind, region: input.region, sizeBytes: 20 };
+            return {
+              kind: input.kind,
+              region: input.region,
+              sizeBytes: 20,
+              sourceIdentity: acquiredIdentity(data, "osm"),
+            };
           }
           if (input.kind === "transit-sync") {
             transitStarted();
@@ -147,9 +154,22 @@ it.skipIf(
     if (!address || typeof address === "string") throw Error("DM address missing");
     process.env.DATA_MANAGER_URL = `http://127.0.0.1:${address.port}`;
     const run = async (operation: string, input: Record<string, unknown> = {}) => {
+      const preview =
+        operation === "update"
+          ? await resolveUpdatePlan({
+              kind: "update",
+              region: "europe/germany",
+              countries: [String(input.countries ?? "de").toUpperCase()],
+            })
+          : undefined;
       const context = {
         jobId: randomUUID(),
-        payload: { operation, version: 1, input },
+        payload: {
+          operation,
+          version: preview ? 2 : 1,
+          input,
+          ...(preview ? { previewDigest: preview.update.digest } : {}),
+        },
         signal: AbortSignal.timeout(25000),
         checkpointResult: {} as Record<string, unknown>,
         log: async () => {},
@@ -182,15 +202,17 @@ it.skipIf(
       expect(absent.statusCode).toBe(404);
       expect(absent.json()).toMatchObject({ code: "DATA_EXECUTION_NOT_FOUND" });
       await expect(run("clean", { target: "unsupported" })).rejects.toThrow("Invalid input");
-      await expect(run("update", { countries: "fr" })).rejects.toThrow("allow-list");
+      await expect(run("update", { region: "europe/germany", countries: "fr" })).rejects.toThrow(
+        "allow-list",
+      );
       expect(admissions).toBe(0);
-      const update = run("update", { region: "europe/germany" });
+      const update = run("update", { region: "europe/germany", countries: "DE" });
       await Promise.race([started, update]);
       expect(effects).toEqual(["download-osm", "transit-sync"]);
       releaseTransit();
       await update;
-      expect(admissions).toBe(4);
-      expect(effects).toEqual(["download-osm", "transit-sync", "download-fonts", "link-current"]);
+      expect(admissions).toBe(3);
+      expect(effects).toEqual(["download-osm", "transit-sync", "link-current"]);
       const inventory = unwrapDataManagerResponse(
         await inspectDataInventory({}, dataManagerOptions()),
       );
@@ -204,13 +226,20 @@ it.skipIf(
       expect(existsSync(join(data, "osm"))).toBe(false);
       expect(existsSync(source)).toBe(true);
       const rows = await ownRows();
-      expect(rows).toHaveLength(6);
+      expect(rows).toHaveLength(5);
+      const osm = rows.find((row) => row.input.kind === "download-osm");
+      expect(rows.find((row) => row.input.kind === "transit-sync")?.input).toMatchObject({
+        refresh: {
+          revisionId: host.initial.revisionId,
+          osmOperationKey: osm?.execution.operationKey,
+        },
+      });
       expect(
         rows.every((r) => r.trigger === "api" && r.status.status === "succeeded" && !r.parent),
       ).toBe(true);
       await expect.poll(() => heldTargets(host.infraDir)).toEqual([]);
       await expect(run("download-osm", { region: "europe/france" })).rejects.toThrow("HTTP 403");
-      expect(await ownRows()).toHaveLength(6);
+      expect(await ownRows()).toHaveLength(5);
       // A lost submission may still hold the admission lock past its deadline.
       const headers = { authorization: `Bearer ${agentToken}-api` };
       const requestedDeadlineAt = Date.now() + 60_000;

@@ -33,10 +33,11 @@
       "port": 8002,
       "interval": "30s",
       "timeout": "10s",
-      "retries": 5
+      "retries": 5,
+      "startPeriod": "60s"
     },
     "entrypoint": ["python3", "/opt/openmapx/traffic-watchdog.py"],
-    "command": ["build_tiles"]
+    "command": ["serve"]
   },
   "provides": ["routing-engine"],
   "consumes": [
@@ -87,7 +88,7 @@
       },
       "USE_TILES_IGNORE_PBF": {
         "type": "boolean",
-        "title": "Use tiles ignore pbf"
+        "title": "Use an externally managed tile archive and disable host street builds"
       },
       "OPENMAPX_MEMORY_MIB": {
         "type": "integer",

@@ -1,10 +1,14 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { resolveOperationsProfile } from "../../src/jobs/transitous/operations-profile.js";
 import { buildJobContext } from "../../src/jobs/transitous/pipeline.js";
-import { run, runMotisPreflight } from "../../src/jobs/transitous/preflight.js";
+import {
+  measureTransitInputs,
+  run,
+  runMotisPreflight,
+} from "../../src/jobs/transitous/preflight.js";
 import { StateStore } from "../../src/state.js";
 
 const regional = resolveOperationsProfile({ countries: ["de"], source: "mirror" });
@@ -29,6 +33,30 @@ function preflight(overrides: Partial<Parameters<typeof runMotisPreflight>[0]> =
 }
 
 describe("MOTIS capacity preflight", () => {
+  it("charges isolation only on a subsequent refresh with shared archives", () => {
+    const root = mkdtempSync(join(tmpdir(), "omx-motis-shared-"));
+    try {
+      mkdirSync(join(root, "gtfs"));
+      const file = join(root, "gtfs", "de_test.gtfs.zip");
+      writeFileSync(file, "test");
+      const check = (freeDiskBytes: number) =>
+        preflight({
+          ...measureTransitInputs(root, [{ region: "de", name: "test" }]),
+          osmAvailable: true,
+          osmBytes: 32,
+          capacity: { ...preflight().capacity, freeDiskBytes },
+        });
+      const floor = 40 * 1024 ** 3 + 64 * 1024 ** 2;
+      expect(check(floor - 1).ok).toBe(true);
+      linkSync(file, join(root, "live"));
+      expect(check(floor - 1).ok).toBe(false);
+      expect(check(floor).ok).toBe(true);
+      expect(check(floor).estimate.requiredDiskBytes).toBe(floor);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("admits a single replacement alongside the live data and refuses a shortfall", () => {
     const capacity = preflight().capacity;
     const result = preflight({ capacity: { ...capacity, freeDiskBytes: 30 * 1024 ** 3 } });

@@ -46,6 +46,7 @@ export const DATA_MANAGER_API_ROUTES: {
   getTransitOperatorFeed: false,
   getStatus: false,
   inspectDataInventory: true,
+  getDataUpdateFacts: true,
   getDataOperationDefaults: true,
   getDatasets: true,
   getTransitProfile: true,

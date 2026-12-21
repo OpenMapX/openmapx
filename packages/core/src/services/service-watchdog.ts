@@ -24,6 +24,7 @@ const EXCLUDED = new Set<string>(WATCHDOG_EXCLUDED_SERVICE_IDS);
 /** One service's container as Docker reports it. */
 export interface WatchdogReading {
   containerId: string;
+  startedAt?: string;
   /** Docker's `State.Status`: running, restarting, exited, … */
   state: string;
   /** Docker's `State.Health.Status`, absent without a health check. */
@@ -33,6 +34,7 @@ export interface WatchdogReading {
 /** What the host remembers about one service between runs. */
 export interface WatchdogServiceState {
   containerId: string;
+  startedAt?: string;
   /** This container reported healthy at least once. */
   everHealthy: boolean;
   /** Consecutive running and unhealthy readings since the last attempt. */
@@ -73,9 +75,11 @@ export function observeWatchdogReading(
   reading: WatchdogReading,
   now: Date,
 ): WatchdogServiceState {
-  const same = previous?.containerId === reading.containerId;
+  const same =
+    previous?.containerId === reading.containerId && previous.startedAt === reading.startedAt;
   return {
     containerId: reading.containerId,
+    startedAt: reading.startedAt,
     everHealthy: (same && previous.everHealthy) || reading.health === "healthy",
     unhealthy: unhealthy(reading) ? (same ? previous.unhealthy : 0) + 1 : 0,
     attempts: inWindow(previous?.attempts ?? [], now),
@@ -106,7 +110,11 @@ export function watchdogRefusal(
   if (candidate.leased) return "leased";
   if (!unhealthy(candidate.reading)) return "not-unhealthy";
   if (state.unhealthy < WATCHDOG_RAISE_READINGS) return "too-soon";
-  if (!state.everHealthy || state.containerId !== candidate.reading.containerId)
+  if (
+    !state.everHealthy ||
+    state.containerId !== candidate.reading.containerId ||
+    state.startedAt !== candidate.reading.startedAt
+  )
     return "never-healthy";
   if (inWindow(state.attempts, now).length >= WATCHDOG_BUDGET) return "budget-spent";
   return null;

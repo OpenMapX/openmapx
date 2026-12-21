@@ -4,12 +4,17 @@ import kleur from "kleur";
 import { cliControlContext, completeCliCommand } from "../lib/control-context";
 
 import { dockerComposeStream } from "../lib/docker";
-import { applyGeneratedHardlinks, logAppliedHardlinks } from "../lib/hardlinks";
-import { leasedHostEffect } from "../lib/host-effect";
+import { applyGeneratedHardlinks, buildLinkTypes, logAppliedHardlinks } from "../lib/hardlinks";
+import { leasedHostEffect, withHostTargets } from "../lib/host-effect";
 import { log, table } from "../lib/output";
 import { repoPaths } from "../lib/paths";
 import { expandPresets, PRESET_HELP, UnknownPresetError } from "../lib/presets";
-import { buildServices } from "../lib/service-builds";
+import {
+  type BuildServicesOptions,
+  buildServices,
+  consumersBlockingBuild,
+  planServiceBuilds,
+} from "../lib/service-builds";
 import { runCliServiceLifecycle, ServiceLifecycleCommandError } from "../lib/service-lifecycle";
 import { hostRecoveryDeps, recoverDueServices } from "../lib/service-recovery";
 import {
@@ -186,6 +191,36 @@ function mergeIdsWithPresets(ids: string[], preset: string | undefined): string[
   }
 }
 
+async function buildAndLink(options: BuildServicesOptions) {
+  const ids = (await planServiceBuilds(options)).map((item) => item.id);
+  const targets = [...new Set(["data-manager", ...ids, ...consumersBlockingBuild(ids)])];
+  const run = async () => {
+    const result = await buildServices({ ...options, mode: "explicit", serviceIds: ids });
+    if (result.completedIds.length && !result.failures.length) {
+      const rendered = await renderComposeForRepo({});
+      for (const warning of rendered.selectionWarnings) log.warn(warning);
+      logAppliedHardlinks(
+        await applyGeneratedHardlinks({ requirePlan: true, refreshTypes: buildLinkTypes(ids) }),
+      );
+    }
+    return result;
+  };
+  const fixed = cliControlContext();
+  if (fixed) {
+    if (!targets.every((id) => fixed.lease?.serviceIds.includes(id)))
+      throw Error("Build requires the selected service leases");
+    return run();
+  }
+  return withHostTargets(
+    {
+      kind: options.mode === "all" ? "services.build-all" : "services.build",
+      targets,
+      budgetMs: 24 * 3600_000,
+      outcomeOf: (result) => (result.failures.length ? "contained" : "committed"),
+    },
+    run,
+  );
+}
 export function registerServicesCommands(program: Command): void {
   const services = program.command("services").description("Manage services");
 
@@ -284,19 +319,22 @@ export function registerServicesCommands(program: Command): void {
       "--region <region>",
       "Region selector passed through to build handlers (overrides service-specific env defaults)",
     )
+    .option("--preview", "List all installed builds and consumers to stop without running them")
     .option("--fail-fast", "Stop after the first build failure")
-    .action(async (options: { region?: string; failFast?: boolean }) => {
+    .action(async (options: { region?: string; failFast?: boolean; preview?: boolean }) => {
       try {
-        const result = await buildServices({
+        if (options.preview) {
+          const builds = (await planServiceBuilds({ mode: "all" })).map((item) => item.id);
+          log.info(
+            JSON.stringify({ builds, stopBeforeBuild: consumersBlockingBuild(builds) }, null, 2),
+          );
+          return;
+        }
+        const result = await buildAndLink({
           mode: "all",
           region: options.region,
           continueOnError: options.failFast !== true,
         });
-        if (result.completedIds.length > 0) {
-          const rendered = await renderComposeForRepo({});
-          for (const warning of rendered.selectionWarnings) log.warn(warning);
-          logAppliedHardlinks(await applyGeneratedHardlinks({ prune: true, requirePlan: true }));
-        }
         if (result.failures.length > 0) {
           log.err(
             `build-all completed with ${result.failures.length} failure${result.failures.length === 1 ? "" : "s"}`,
@@ -319,17 +357,12 @@ export function registerServicesCommands(program: Command): void {
     .option("--continue-on-error", "Keep building later services after a failure")
     .action(async (ids: string[], options: { region?: string; continueOnError?: boolean }) => {
       try {
-        const result = await buildServices({
+        const result = await buildAndLink({
           mode: "explicit",
           serviceIds: ids,
           region: options.region,
           continueOnError: options.continueOnError,
         });
-        if (result.completedIds.length > 0) {
-          const rendered = await renderComposeForRepo({});
-          for (const warning of rendered.selectionWarnings) log.warn(warning);
-          logAppliedHardlinks(await applyGeneratedHardlinks({ prune: true, requirePlan: true }));
-        }
         if (result.failures.length > 0) {
           log.err(
             `build completed with ${result.failures.length} failure${result.failures.length === 1 ? "" : "s"}`,

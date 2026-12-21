@@ -1,54 +1,80 @@
 /** Fixed Full Update admission and verified prerequisite source. No public input
  * can substitute for the original planned CLI or a DM terminal witness. */
 import { dirname } from "node:path";
-import { z } from "zod";
 import { canonicalJson } from "../ops/canonical-json";
 import type { ExecutionRef } from "../ops/execution-ref";
-import { dataWorkflowReceiptSchema } from "../ops/job-evidence";
 import {
   currentConfigurationGeneration,
   readAppliedPlatformConfiguration,
 } from "../services/configuration-generation";
+import {
+  environmentDifference,
+  readGenerationSelectedRoots,
+  readGenerationUpdateFacts,
+} from "../services/configuration-generation-readers";
 import type { DataManagerTransport } from "../services/data-manager/transport";
+import { selectDataUpdateSteps } from "../services/data-update-plan";
 import { resolvePlatformConfiguration } from "../services/platform-configuration";
 import { controlDigest } from "./control-records";
 import { readDataManagerTerminal } from "./data-manager-terminal";
 import {
   createDataUpdatePlan,
   type DataUpdatePlan,
-  dataUpdatePlanSchema,
   type HostDataCommand,
-  hostDataCommandFingerprint,
+  readDataUpdatePlan,
+  readDataWorkflowProgress,
 } from "./data-update-records";
 import { dataUpdateHostDefaults, dataUpdateSourcesDigest } from "./data-update-sources";
 import { type ExecutionHandle, lookupControlChildPhase } from "./execution-record";
-import { readPrivateRecord, writePrivateRecord } from "./private-records";
+
+export { readDataUpdatePlan, retainDataUpdatePlan } from "./data-update-records";
+
+export function previewDataUpdate(
+  infraDir: string,
+  request: { region?: string; countries?: readonly string[] },
+) {
+  const revisionId = currentConfigurationGeneration(infraDir);
+  if (!revisionId) throw Error("Full Update requires an applied configuration");
+  const facts = readGenerationUpdateFacts(infraDir, revisionId);
+  if (!facts) throw Error("Apply the configuration again before updating data");
+  const selected = selectDataUpdateSteps(facts, request);
+  if (selected.steps.length && environmentDifference(infraDir, revisionId).changed)
+    throw Error("Apply the changed deployment environment before updating data");
+  const roots = readGenerationSelectedRoots(infraDir, revisionId);
+  if (currentConfigurationGeneration(infraDir) !== revisionId)
+    throw Error("Configuration changed during preview");
+  return {
+    revisionId,
+    roots,
+    ...selected,
+    linkStreets: !!facts.streetConsumer && selected.region === facts.region,
+    basemap: facts.basemap,
+    enabled: facts.enabled,
+  };
+}
 
 export function planDataUpdate(options: {
   infraDir: string;
   parent: ExecutionRef;
   operation: Extract<HostDataCommand, { kind: "data.update" }>;
   serviceIds: readonly string[];
-  defaultRegion?: string;
-  defaultCountries?: string;
 }): DataUpdatePlan {
-  const revisionId = currentConfigurationGeneration(options.infraDir);
-  if (!revisionId) throw Error("Full Update requires an applied configuration");
-  const sourceBefore = dataUpdateSourcesDigest(options.infraDir),
-    defaults = dataUpdateHostDefaults(options.infraDir);
-  const countries = [
-    ...new Set(
-      options.operation.countryCodes ??
-        (options.defaultCountries ?? defaults.countries ?? "")
-          .split(",")
-          .map((v) => v.trim().toUpperCase())
-          .filter(Boolean),
-    ),
-  ].sort();
+  const operation = options.operation;
+  const sourceBefore = dataUpdateSourcesDigest(options.infraDir);
+  const { revisionId, steps, builds, region, countries } = previewDataUpdate(options.infraDir, {
+    region: operation.regionId,
+    countries: operation.countryCodes,
+  });
+  if (
+    !operation.selection ||
+    controlDigest({ revisionId, steps, builds }) !== controlDigest(operation.selection)
+  )
+    throw Error("Full Update selection changed");
+  const defaults = dataUpdateHostDefaults(options.infraDir);
   const saved = readAppliedPlatformConfiguration(options.infraDir);
   const platform = resolvePlatformConfiguration({
     saved,
-    env: { DOMAIN: defaults.domain, OPENMAPX_REGION: defaults.region, ...process.env },
+    env: { DOMAIN: defaults.domain, OPENMAPX_REGION: defaults.region },
   }).values;
   const sourcesDigest = dataUpdateSourcesDigest(options.infraDir);
   if (revisionId !== currentConfigurationGeneration(options.infraDir))
@@ -58,51 +84,12 @@ export function planDataUpdate(options: {
     parent: options.parent,
     operation: options.operation,
     domain: platform.domain,
-    region:
-      options.operation.regionId ??
-      (saved?.defaultRegion?.source === "database"
-        ? platform.defaultRegion
-        : (options.defaultRegion ?? platform.defaultRegion)) ??
-      "",
+    region: region ?? "",
     countries,
     revisionId,
     sourcesDigest,
     serviceIds: options.serviceIds,
   });
-}
-function validate(authority: ExecutionHandle, plan: DataUpdatePlan) {
-  const s = authority;
-  if (
-    s.kind !== "data.update" ||
-    hostDataCommandFingerprint(plan.operation) !== s.execution.operationFingerprint
-  )
-    throw Error("Original Full Update authority required");
-  if (
-    s.execution.executor !== "host-cli" ||
-    controlDigest(plan.parent) !== controlDigest(s.execution) ||
-    canonicalJson(s.reservations) !== canonicalJson(plan.dataChildren)
-  )
-    throw Error("Full Update phase plan changed");
-}
-export function retainDataUpdatePlan(authority: ExecutionHandle, value: DataUpdatePlan): void {
-  const plan = dataUpdatePlanSchema.parse(value);
-  validate(authority, plan);
-  const s = authority;
-  writePrivateRecord(
-    s.installation,
-    "observations",
-    `data-update-plan-${s.execution.operationKey}.json`,
-    plan,
-    true,
-  );
-}
-export function readDataUpdatePlan(authority: ExecutionHandle): DataUpdatePlan {
-  const s = authority,
-    name = `data-update-plan-${s.execution.operationKey}.json`,
-    raw = readPrivateRecord(s.installation, "observations", name, 128 * 1024);
-  const plan = dataUpdatePlanSchema.parse(raw);
-  validate(authority, plan);
-  return plan;
 }
 export function assertDataUpdateSources(authority: ExecutionHandle) {
   const s = authority,
@@ -116,29 +103,7 @@ export function assertDataUpdateSources(authority: ExecutionHandle) {
   return plan;
 }
 
-/** Original indexed progress is business evidence only. A success producer must
- * additionally prove its actual children/target tree before committing. */
-function readDataWorkflowProgress(handle: ExecutionHandle) {
-  if (handle.kind !== "data.update") throw Error("Original Full Update owner required");
-  const name = `data-workflow-${handle.execution.operationKey}.json`,
-    raw = readPrivateRecord(handle.installation, "observations", name, 65536);
-  const body = z
-    .strictObject({
-      version: z.literal(1),
-      operationKey: z.string(),
-      fingerprint: z.string(),
-      receipt: dataWorkflowReceiptSchema,
-    })
-    .parse(raw);
-  if (
-    body.operationKey !== handle.execution.operationKey ||
-    body.fingerprint !== handle.execution.fingerprint
-  )
-    throw Error("Full Update checkpoint identity changed");
-  return body.receipt;
-}
-
-/** Target acquisition observes only its original data-phase owner and all three
+/** Target acquisition observes only its original data-phase owner and its selected
  * recorded, physically settled DM children. No progress object is authority. */
 export async function verifyDataUpdatePrerequisites(
   handle: ExecutionHandle,
@@ -147,21 +112,11 @@ export async function verifyDataUpdatePrerequisites(
 ) {
   if (handle.kind !== "data.update" || handle.installation.fixedChildId)
     throw Error("Original Full Update root required");
-  const name = `data-update-plan-${handle.execution.operationKey}.json`,
-    raw = readPrivateRecord(handle.installation, "observations", name, 128 * 1024);
-  const plan = dataUpdatePlanSchema.parse(raw),
-    infraDir = dirname(handle.installation.dataRoot);
-  if (
-    controlDigest(plan.parent) !== controlDigest(handle.execution) ||
-    hostDataCommandFingerprint(plan.operation) !== handle.execution.operationFingerprint ||
-    currentConfigurationGeneration(infraDir) !== plan.revisionId ||
-    dataUpdateSourcesDigest(infraDir) !== plan.sourcesDigest
-  )
-    throw Error("Original Full Update sources changed");
+  const plan = assertDataUpdateSources(handle);
   const receipt = readDataWorkflowProgress(handle);
   if (
     receipt.phase !== "build" ||
-    receipt.children.length !== 3 ||
+    receipt.children.length !== plan.dataChildren.length ||
     receipt.children.some((c) => c.status !== "succeeded")
   )
     throw Error("Full Update data checkpoint missing");
@@ -173,10 +128,21 @@ export async function verifyDataUpdatePrerequisites(
       terminal = await readDataManagerTerminal(bound.execution, transport, signal);
     if (
       !child ||
+      child.step !== slot.phase ||
       child.operationKey !== bound.execution.operationKey ||
       child.jobId !== bound.execution.executionId ||
       child.fingerprint !== bound.execution.fingerprint ||
       child.deadlineAt !== bound.execution.deadlineAt ||
+      terminal.deadlineAt !== bound.execution.deadlineAt ||
+      terminal.kind !== slot.kind ||
+      terminal.result?.kind !== slot.kind ||
+      (slot.phase === "osm" &&
+        (terminal.result?.kind !== "download-osm" || terminal.result.region !== plan.region)) ||
+      (slot.phase === "transit" &&
+        (terminal.result?.kind !== "transit-sync" ||
+          terminal.result.finalStatus !== "succeeded" ||
+          canonicalJson(terminal.result.countries.map((c) => c.toUpperCase()).sort()) !==
+            canonicalJson([...plan.countries].sort()))) ||
       terminal.status !== "succeeded" ||
       terminal.publication !== "committed"
     )

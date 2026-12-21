@@ -149,6 +149,14 @@ import type {
   GetDatasets415,
   GetDatasets429,
   GetDatasets500,
+  GetDataUpdateFacts200,
+  GetDataUpdateFacts400,
+  GetDataUpdateFacts401,
+  GetDataUpdateFacts403,
+  GetDataUpdateFacts413,
+  GetDataUpdateFacts415,
+  GetDataUpdateFacts429,
+  GetDataUpdateFacts500,
   GetLive200,
   GetLive400,
   GetLive500,
@@ -526,6 +534,7 @@ import {
   getDataExecutionRequest,
   getDataOperationDefaultsRequest,
   getDatasetsRequest,
+  getDataUpdateFactsRequest,
   getLiveRequest,
   getNotablePlacesStatusRequest,
   getOfflineGlyphCatalogRequest,
@@ -3153,6 +3162,78 @@ export const inspectDataInventory = async (
       method: "GET",
     },
   );
+};
+
+export type getDataUpdateFactsResponse200 = {
+  data: GetDataUpdateFacts200;
+  status: 200;
+};
+
+export type getDataUpdateFactsResponse400 = {
+  data: GetDataUpdateFacts400;
+  status: 400;
+};
+
+export type getDataUpdateFactsResponse401 = {
+  data: GetDataUpdateFacts401;
+  status: 401;
+};
+
+export type getDataUpdateFactsResponse403 = {
+  data: GetDataUpdateFacts403;
+  status: 403;
+};
+
+export type getDataUpdateFactsResponse413 = {
+  data: GetDataUpdateFacts413;
+  status: 413;
+};
+
+export type getDataUpdateFactsResponse415 = {
+  data: GetDataUpdateFacts415;
+  status: 415;
+};
+
+export type getDataUpdateFactsResponse429 = {
+  data: GetDataUpdateFacts429;
+  status: 429;
+};
+
+export type getDataUpdateFactsResponse500 = {
+  data: GetDataUpdateFacts500;
+  status: 500;
+};
+
+export type getDataUpdateFactsResponseSuccess = getDataUpdateFactsResponse200 & {
+  headers: Headers;
+};
+export type getDataUpdateFactsResponseError = (
+  | getDataUpdateFactsResponse400
+  | getDataUpdateFactsResponse401
+  | getDataUpdateFactsResponse403
+  | getDataUpdateFactsResponse413
+  | getDataUpdateFactsResponse415
+  | getDataUpdateFactsResponse429
+  | getDataUpdateFactsResponse500
+) & {
+  headers: Headers;
+};
+
+export type getDataUpdateFactsResponse =
+  | getDataUpdateFactsResponseSuccess
+  | getDataUpdateFactsResponseError;
+
+export const getGetDataUpdateFactsUrl = () => {
+  return `/datasets/update-facts`;
+};
+
+export const getDataUpdateFacts = async (
+  options?: Parameters<typeof getDataUpdateFactsRequest>[1],
+): Promise<getDataUpdateFactsResponse> => {
+  return getDataUpdateFactsRequest<getDataUpdateFactsResponse>(getGetDataUpdateFactsUrl(), {
+    ...options,
+    method: "GET",
+  });
 };
 
 export type getDataOperationDefaultsResponse200 = {

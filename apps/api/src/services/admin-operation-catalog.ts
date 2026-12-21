@@ -73,7 +73,7 @@ export interface AdminOperationDefinition<S extends z.ZodObject> extends AdminOp
   /** Fixed trusted effect. Pure: validated input to a data operation. */
   effect: (input: z.output<S>) => DataOperation;
   /** Redacted, human-readable lines shown before confirmation. Pure. */
-  preview: (input: z.output<S>) => string[];
+  preview?: (input: z.output<S>) => string[];
   /** Redacted audit details. Defaults to the validated input. Pure. */
   audit?: (input: z.output<S>) => Record<string, unknown>;
   /**
@@ -144,11 +144,11 @@ export const ADMIN_OPERATIONS: readonly AnyAdminOperationDefinition[] = [
   }),
   defineOperation({
     id: "update",
-    version: 1,
+    version: 2,
     group: "osm",
     title: "Refresh source data",
     description:
-      "Refreshes OSM, transit and map glyphs, then syncs hardlinks. Build prepared service data on the host.",
+      "Preview the sources required by the applied configuration. Enter a region or countries to request those downloads explicitly.",
     risk: "normal",
     input: z.strictObject({
       region: optionalRegionSchema,
@@ -156,13 +156,13 @@ export const ADMIN_OPERATIONS: readonly AnyAdminOperationDefinition[] = [
       failFast: z.boolean().default(false),
     }),
     fields: [
-      regionField("Leave empty to use the configured default region."),
+      regionField("Enter a region to request an OSM download."),
       {
         name: "countries",
         label: "Countries",
         kind: "text",
         placeholder: "de,at,ch",
-        helpText: "Optional comma-separated ISO country codes to limit transit imports.",
+        helpText: "Enter comma-separated ISO country codes to request a transit refresh.",
       },
       {
         name: "failFast",
@@ -178,13 +178,6 @@ export const ADMIN_OPERATIONS: readonly AnyAdminOperationDefinition[] = [
       ...(input.countries ? { countries: input.countries } : {}),
       ...(input.failFast ? { failFast: true } : {}),
     }),
-    preview: (input) => [
-      withRegion("Refresh OSM, transit and map glyphs and sync hardlinks for", input.region),
-      input.countries
-        ? `Limit transit imports to ${input.countries.join(", ")}`
-        : "Import transit for all configured countries",
-      input.failFast ? "Stop at the first failing step" : "Continue past failing steps",
-    ],
   }),
   defineOperation({
     id: "convert-overpass",
@@ -462,7 +455,7 @@ export function validateAdminOperationCatalog(
     }
     const effect = definition.effect(sample.input);
     if (effect.kind !== definition.id) throw new Error(`${label} effect must match its catalog ID`);
-    if (definition.preview(sample.input).length === 0) {
+    if (definition.id !== "update" && !definition.preview?.(sample.input).length) {
       throw new Error(`${label} preview must produce at least one line`);
     }
   }

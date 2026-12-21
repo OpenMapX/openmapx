@@ -1,4 +1,11 @@
 import z from "zod/v4";
+import {
+  dataFingerprintSchema,
+  dataRevisionSchema,
+} from "../../../services/data-manager/contracts/executions";
+import { dataUpdateBuildSchema, dataUpdateStepSchema } from "../../../services/data-update-plan";
+import { adminJsonValueSchema } from "../admin";
+import { adminJsonWire } from "../manifest-json";
 import { adminServiceFailureSchema, adminServiceJsonObjectSchema } from "./common";
 
 export const adminOperationIdSchema = z.enum([
@@ -50,10 +57,39 @@ export const adminOperationsSchema = z.strictObject({
  * Keep raw fields untouched, including null/absent (the producer interprets them as {}).
  */
 export const adminOperationInputSchema = adminServiceJsonObjectSchema.nullable().optional();
+const confirmationToken = z.string().regex(/^[0-9]{13}\.[a-f0-9]{32}\.[a-f0-9]{64}$/);
+export const adminOperationRunSchema = adminJsonWire(
+  z
+    .object({
+      confirmationToken: confirmationToken
+        .describe("Required for update. Retry the same preview with the same token.")
+        .optional(),
+      previewDigest: dataFingerprintSchema
+        .describe("Required for update. Use the digest from the current preview.")
+        .optional(),
+    })
+    .catchall(adminJsonValueSchema),
+)
+  .nullable()
+  .optional();
+export const adminUpdatePreviewSchema = z.strictObject({
+  version: z.literal(1),
+  revisionId: dataRevisionSchema,
+  digest: dataFingerprintSchema,
+  confirmationToken,
+  steps: z.array(dataUpdateStepSchema),
+  builds: z.array(dataUpdateBuildSchema),
+  region: z.string().nullable(),
+  countries: z.array(z.string()),
+  followUp: z.array(z.string()),
+  links: z.array(z.enum(["osm", "fonts"])),
+  enabled: z.array(z.string()),
+});
 export const adminOperationPreviewSchema = z.strictObject({
   ok: z.literal(true),
   input: adminServiceJsonObjectSchema,
   preview: z.array(z.string()),
+  update: adminUpdatePreviewSchema.optional(),
   risk: adminOperationRiskSchema,
   confirmation: adminOperationConfirmationSchema.optional(),
 });

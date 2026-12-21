@@ -74,7 +74,7 @@ const MAINTENANCE_LEASE_KINDS = [
 export function hostLeases(
   infraDir: string,
   recovering?: string,
-): "busy" | { targets: string[] }[] {
+): "busy" | { targets: string[]; leaseId: string }[] {
   // The restore progress file still fences a rebuild between leased steps.
   try {
     services.assertNoRestoreInProgress(infraDir);

@@ -415,7 +415,20 @@ describe("configuration generations", () => {
     expect(
       readFileSync(join(current, GENERATED_SECRETS_DIRNAME, "alpha", "PRIVATE_SETTING"), "utf8"),
     ).toContain("synthetic-secret");
-    expect(read()).toEqual({ revisionId: first.revisionId, region: "europe/monaco", plan: [] });
+    expect(read()).toEqual({
+      revisionId: first.revisionId,
+      region: "europe/monaco",
+      plan: [],
+      facts: {
+        version: 1,
+        enabled: ["alpha", "data-manager"],
+        region: "europe/monaco",
+        basemap: "build",
+        countries: [],
+        streetConsumer: false,
+        glyphConsumer: false,
+      },
+    });
     const second = await commit();
     expect(read().revisionId).toBe(second.revisionId);
     await makeGenerationCurrent(infraDir, first.revisionId);

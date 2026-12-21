@@ -7,6 +7,7 @@ import {
   parseOfflinePackageRequest,
   type TrafficApplicationSnapshot,
 } from "@openmapx/core";
+import { loadConfiguredResourceAuthority as updateResourceAuthority } from "@openmapx/core/build-artifacts";
 import { pinnedAtlasCommit, readCatalogPins } from "@openmapx/core/catalog-pins";
 import type { PlannedTrafficClosures } from "@openmapx/core/data-manager-contracts";
 import {
@@ -20,14 +21,18 @@ import {
 import { RollingStreamBudget } from "@openmapx/core/server";
 import { feedState, job } from "@openmapx/db-schema";
 import { and, desc, sql as drizzleSql, eq, inArray } from "drizzle-orm";
-
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type postgres from "postgres";
 import { requestActor } from "./auth.js";
 import { type CoverageApiOptions, registerCoverageEvidenceRoute } from "./coverage/api.js";
 import type { CoverageSnapshotStore } from "./coverage/snapshot-store.js";
 import { inspectDataInventory } from "./data-inventory.js";
-import { dataOperationDefaults } from "./data-operations.js";
+import {
+  acquiredIdentity,
+  dataOperationDefaults,
+  existingExtracts,
+  readUpdateFacts,
+} from "./data-operations.js";
 import { db, sql } from "./db/index.js";
 import { registerAmbientPlacesApi } from "./jobs/ambient-places/api.js";
 import {
@@ -636,6 +641,20 @@ export function registerApi(app: FastifyInstance, opts: ApiOptions = {}): void {
   registerDataManagerRoute(app, "inspectDataInventory", async (req) =>
     inspectDataInventory(dataDir, req.query),
   );
+  registerDataManagerRoute(app, "getDataUpdateFacts", async () => {
+    const authority = updateResourceAuthority();
+    const countries = transitAllowedCountries(operationsPolicy);
+    const extracts = existingExtracts(dataDir);
+    return {
+      existingExtracts: extracts,
+      ...(extracts.length ? { osmIdentity: acquiredIdentity(dataDir, "osm") } : {}),
+      applied: readUpdateFacts(opts.configurationInfraDir),
+      allowedRegions: [...authority.regions],
+      allowedCountries: [...authority.countries].filter(
+        (c) => operationsPolicy.profile === "planet" || countries.includes(c.toLowerCase()),
+      ),
+    };
+  });
   registerDataManagerRoute(app, "getDataOperationDefaults", async () =>
     dataOperationDefaults(transitAllowedCountries(operationsPolicy), opts.configurationInfraDir),
   );

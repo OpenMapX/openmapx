@@ -135,18 +135,10 @@ function parent(root: AnchoredDirectory, path: string, create: boolean) {
   }
 }
 
-/** Detach producer files before a build can rewrite inputs shared with a live generation.
- * Only the producer directory entry changes; existing consumers retain their inode/bytes.
- * Cancellation returns only after all owned writes and temporary-file cleanup settle. */
-export async function isolateArtifactHardlinks(
-  input: ArtifactTreeLimits & {
-    source: AnchoredDirectory;
-    minimumFreeBytes: number;
-    signal?: AbortSignal;
-  },
-): Promise<{ isolated: number; canceled: boolean }> {
-  if (!Number.isSafeInteger(input.minimumFreeBytes) || input.minimumFreeBytes < 0)
-    throw Error("Invalid isolation capacity floor");
+/** The same bounded metadata walk is used for preview and the final check. */
+export function inspectSharedArtifactFiles(
+  input: ArtifactTreeLimits & { source: AnchoredDirectory },
+) {
   const inventory = inspectArtifactTree(input.source, input);
   const shared = inventory.files.filter((file) => {
     const location = parent(input.source, file.path, false);
@@ -160,11 +152,33 @@ export async function isolateArtifactHardlinks(
     }
   });
   const bytes = shared.reduce((sum, file) => sum + file.sizeBytes, 0);
+  return { shared, bytes };
+}
+
+export function artifactCopySpace(bytes: number, minimumFreeBytes: number) {
+  return Math.max(bytes, minimumFreeBytes) + 64 * 1024 ** 2;
+}
+
+/** Detach producer files before a build can rewrite inputs shared with a live generation.
+ * Only the producer directory entry changes; existing consumers retain their inode/bytes.
+ * Cancellation returns only after all owned writes and temporary-file cleanup settle. */
+export async function isolateArtifactHardlinks(
+  input: ArtifactTreeLimits & {
+    source: AnchoredDirectory;
+    minimumFreeBytes: number;
+    availableBytes?: number;
+    signal?: AbortSignal;
+  },
+): Promise<{ isolated: number; canceled: boolean }> {
+  if (!Number.isSafeInteger(input.minimumFreeBytes) || input.minimumFreeBytes < 0)
+    throw Error("Invalid isolation capacity floor");
+  const { shared, bytes } = inspectSharedArtifactFiles(input);
   if (bytes > 0) {
     const capacity = statfsSync(input.source.anchor, { bigint: true });
+    const required = artifactCopySpace(bytes, input.minimumFreeBytes);
     if (
-      capacity.bavail * capacity.bsize <
-      BigInt(Math.max(bytes, input.minimumFreeBytes)) + 64n * 1024n * 1024n
+      capacity.bavail * capacity.bsize < BigInt(required) ||
+      (input.availableBytes !== undefined && input.availableBytes < required)
     )
       throw Error("Insufficient capacity to isolate shared producer inputs");
   }

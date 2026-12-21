@@ -21,7 +21,7 @@ import { type QueryKey, useMutation } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
-import { adminErrorText } from "@/lib/admin/adminRequestError";
+import { AdminRequestError, adminErrorText } from "@/lib/admin/adminRequestError";
 import { useServiceJobRegistration } from "@/lib/admin/serviceAdminJobs";
 import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
 import {
@@ -34,6 +34,7 @@ import {
   previewAdminOperation,
   runAdminOperation,
 } from "./adminOperationsApi";
+import { UpdateHostActions, UpdatePreview } from "./UpdatePreview";
 
 export interface AdminOperationCardProps {
   apiUrl: string;
@@ -130,6 +131,8 @@ function OperationView({
     initialFormValues(operation),
   );
   const [preview, setPreview] = useState<AdminOperationPreview | null>(null);
+  const update = operation.id === "update";
+  const confirmable = !update || (operation.version === 2 && !!preview?.update?.steps.length);
   const destructive = operation.risk === "destructive";
 
   const previewMutation = useMutation({
@@ -137,6 +140,7 @@ function OperationView({
     mutationFn: async () => {
       const execution = owner;
       try {
+        runMutation.reset();
         const result = await previewAdminOperation(client, operation.id, values);
         if (execution.active) setPreview(result);
       } catch (error) {
@@ -152,7 +156,18 @@ function OperationView({
       const execution = owner;
       const effect = { kind: "operations", refreshKeys } as const;
       try {
-        const jobId = await runAdminOperation(client, operation.id, values);
+        if (!confirmable) return;
+        const jobId = await runAdminOperation(
+          client,
+          operation.id,
+          update
+            ? {
+                ...values,
+                previewDigest: preview?.update?.digest ?? "",
+                confirmationToken: preview?.update?.confirmationToken ?? "",
+              }
+            : values,
+        );
         register({ client, apiUrl, jobId, effect });
         if (execution.active) {
           setPreview(null);
@@ -168,6 +183,8 @@ function OperationView({
   });
 
   const busy = previewMutation.isPending || runMutation.isPending;
+  const unconfirmed =
+    runMutation.error instanceof AdminRequestError && runMutation.error.unconfirmed;
   const requiredMissing = operation.fields.some(
     (field) =>
       field.required &&
@@ -192,7 +209,7 @@ function OperationView({
               key={field.name}
               field={field}
               value={values[field.name] ?? (field.kind === "boolean" ? false : "")}
-              disabled={busy}
+              disabled={busy || !!preview}
               issue={fieldIssue(runMutation.error ?? previewMutation.error, field)}
               onChange={(value) => setValues((current) => ({ ...current, [field.name]: value }))}
             />
@@ -203,7 +220,7 @@ function OperationView({
             onClick={() => previewMutation.mutate()}
             disabled={busy || requiredMissing}
           >
-            {t("queueTitle", { title: operation.title })}
+            {update ? t("refreshPreview") : t("queueTitle", { title: operation.title })}
           </Button>
         </Stack>
       </CardContent>
@@ -214,7 +231,9 @@ function OperationView({
         fullWidth
       >
         <DialogTitle>
-          {operation.confirmation?.title ?? t("queueTitle", { title: operation.title })}
+          {update
+            ? t("refreshSourceData")
+            : (operation.confirmation?.title ?? t("queueTitle", { title: operation.title }))}
         </DialogTitle>
         <DialogContent>
           {runMutation.isError && (
@@ -226,31 +245,51 @@ function OperationView({
             {destructive && operation.confirmation && (
               <Alert severity="warning">{operation.confirmation.message}</Alert>
             )}
-            <Typography variant="body2" sx={{ color: "text.secondary" }}>
-              {t("thisJobWill")}
-            </Typography>
-            <List dense disablePadding>
-              {(preview?.preview ?? []).map((line) => (
-                <ListItem key={line} disableGutters>
-                  <ListItemText primary={line} />
-                </ListItem>
-              ))}
-            </List>
-            {operation.id === "update" && <Alert severity="info">{t("hostBuild")}</Alert>}
+            {update ? (
+              operation.version === 2 && preview?.update ? (
+                <>
+                  <UpdatePreview
+                    update={preview.update}
+                    failFast={preview.input.failFast === true}
+                  />
+                  <UpdateHostActions
+                    builds={preview.update.builds}
+                    followUp={preview.update.followUp}
+                  />
+                </>
+              ) : (
+                <Alert severity="warning">{t("refreshMissing")}</Alert>
+              )
+            ) : (
+              <>
+                <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                  {t("thisJobWill")}
+                </Typography>
+                <List dense disablePadding>
+                  {(preview?.preview ?? []).map((line) => (
+                    <ListItem key={line} disableGutters>
+                      <ListItemText primary={line} />
+                    </ListItem>
+                  ))}
+                </List>
+              </>
+            )}
           </Stack>
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setPreview(null)} disabled={busy}>
-            {tCommon("cancel")}
+            {confirmable ? tCommon("cancel") : tCommon("close")}
           </Button>
-          <Button
-            variant="contained"
-            color={destructive ? "warning" : "primary"}
-            disabled={busy}
-            onClick={() => runMutation.mutate()}
-          >
-            {runMutation.isPending ? t("queueing") : tCommon("confirm")}
-          </Button>
+          {confirmable && (
+            <Button
+              variant="contained"
+              color={destructive ? "warning" : "primary"}
+              disabled={busy || (update && runMutation.isError && !unconfirmed)}
+              onClick={() => runMutation.mutate()}
+            >
+              {runMutation.isPending ? t("queueing") : tCommon("confirm")}
+            </Button>
+          )}
         </DialogActions>
       </Dialog>
     </Card>

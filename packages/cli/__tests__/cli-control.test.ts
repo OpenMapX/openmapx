@@ -98,6 +98,8 @@ describe("openmapx control", () => {
     const text = printed.join("\n");
     expect(text).toContain(execution.operationKey);
     expect(text).toContain("targets: alpha");
+    expect(text).toContain("deadline");
+    expect(text).toContain("observed");
   });
 
   it("leaves a data-manager job's lease to data-manager and points to clear", async () => {

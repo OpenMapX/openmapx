@@ -21,6 +21,22 @@ set -eu
 role=${1:-}
 case $role in
   live | staging) ;;
+  health-staging)
+    # Only supervisor liveness. Promotion independently probes the assigned
+    # slot and its actual routing API. Never accept a broken alias as idle.
+    root=${OPENMAPX_MOTIS_ROOT:-/motis-data}
+    IFS= read -r status <"$root/serving-staging.json" || exit 1
+    case $status in
+      *'"slot":"","request":'*'"phase":"waiting"'*)
+        [ ! -e "$root/staging" ] && [ ! -L "$root/staging" ] || exit 1 ;;
+      *'"phase":"importing"'*) [ -f "$root/staging/config.yml" ] || exit 1 ;;
+      *'"phase":"serving"'*)
+        url=http://127.0.0.1:8080/api/v1/health
+        curl -fsS "$url" -o /dev/null 2>/dev/null || wget -q -O /dev/null "$url" || exit 1 ;;
+      *) exit 1 ;;
+    esac
+    exit 0
+    ;;
   *)
     echo "usage: openmapx-serve.sh live|staging" >&2
     exit 64

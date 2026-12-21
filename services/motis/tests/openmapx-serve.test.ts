@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
@@ -108,6 +108,25 @@ const serving = (slot: string, id = "") =>
     .toMatchObject({ version: 1, role: "live", slot, request: id, phase: "serving" });
 
 describe("the MOTIS serve wrapper", () => {
+  it("reports idle staging healthy only after the wrapper releases its assignment", async () => {
+    const health = () =>
+      spawnSync("/bin/sh", [script, "health-staging"], {
+        env: { PATH: process.env.PATH, OPENMAPX_MOTIS_ROOT: data },
+      }).status;
+    run("staging");
+    await expect.poll(() => state("staging")?.phase).toBe("waiting");
+    expect(health()).toBe(0);
+    point("staging", "invalid");
+    expect(health()).not.toBe(0);
+    writeFileSync(join(data, "slots/B/corrupt"), "");
+    point("staging", "B");
+    await expect.poll(() => state("staging")?.phase).toBe("failed");
+    expect(health()).not.toBe(0);
+    rmSync(join(data, "staging"));
+    await expect.poll(() => state("staging")?.phase).toBe("waiting");
+    expect(health()).toBe(0);
+  });
+
   it("imports and serves the directory its alias names, and stops its server when stopped", async () => {
     point("live", "A");
     const child = run();

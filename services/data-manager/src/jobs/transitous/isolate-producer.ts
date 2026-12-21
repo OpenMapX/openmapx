@@ -1,4 +1,5 @@
 /** The original transit owner detaches mutable build inputs from active/rollback generations. */
+import { statfsSync } from "node:fs";
 import {
   assertArtifactTargetLeaseExecution,
   assertArtifactTargetLeaseForward,
@@ -9,6 +10,7 @@ import { AnchoredDirectory } from "../../../../../packages/core/src/build-artifa
 import { ownedLease } from "../execution/owned-lease";
 import type { DataExecutionContext } from "../execution/runtime";
 import { dataExecutionWorkerContext, publishDataChange } from "../execution/worker-scope";
+import { availableTransitBytes, producerLimits } from "./producer-capacity";
 
 export async function isolateOwnedTransitProducer(
   context: DataExecutionContext,
@@ -31,7 +33,7 @@ export async function isolateOwnedTransitProducer(
     )
   )
     throw Error("Original complete transit target owner required");
-  const data = new AnchoredDirectory(owner.installation.dataRoot);
+  const data = new AnchoredDirectory(owner.installation.dataRoot, undefined, "shared-data");
   let producer: AnchoredDirectory | undefined;
   try {
     try {
@@ -46,9 +48,8 @@ export async function isolateOwnedTransitProducer(
         source,
         minimumFreeBytes,
         signal: context.signal,
-        maximumEntries: 100000,
-        maximumBytes: Number.MAX_SAFE_INTEGER,
-        maximumManifestBytes: 64 * 1024 * 1024,
+        ...producerLimits,
+        availableBytes: availableTransitBytes(statfsSync(source.anchor)),
       }),
     );
     // A canceled copy has settled and only identical producer bytes were published.

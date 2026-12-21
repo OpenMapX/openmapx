@@ -60,6 +60,8 @@ export type InspectCatalogReview200ExecutionResult =
        * @pattern ^[a-z][a-z0-9_-]*(?:\/[a-z][a-z0-9_-]*)*$
        */
       region: string;
+      /** @pattern ^[a-f0-9]{64}$ */
+      sourceIdentity?: string;
       /**
        * @minimum 0
        * @maximum 9007199254740991
@@ -71,6 +73,8 @@ export type InspectCatalogReview200ExecutionResult =
   | {
       kind: "download-fonts";
       completed: true;
+      /** @pattern ^[a-f0-9]{64}$ */
+      sourceIdentity?: string;
     }
   | {
       kind: "convert-overpass";
