@@ -101,7 +101,9 @@ const candidate = z
     // Never fill unowned edges from a coarser receipt. An explicit [] on a
     // covered edge (or the entire geometry field) is authoritative.
     if (route.geometryContributors === undefined)
-      return route.fieldContributors?.geometry !== undefined || route.contributors !== undefined;
+      return route.fieldContributors === undefined
+        ? route.contributors !== undefined
+        : route.fieldContributors.geometry !== undefined;
     const spans = parseGeometryContributors(route.geometryContributors, route.coordinates.length);
     return (
       spans?.at(-1)?.endIndex === route.coordinates.length - 1 &&

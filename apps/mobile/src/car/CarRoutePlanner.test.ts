@@ -213,6 +213,12 @@ it("retains the captured OSM and routing destinations in templates and never app
   const valhalla = dataSourceToAttribution(
     require("../../../../integrations/routing-valhalla/manifest.json").dataSources[0],
   );
+  expect(
+    carRowCredit({ contributors: [photon], fieldContributors: { address: [] } }, ["label"], "en"),
+  ).toBeNull();
+  expect(
+    carRowCredit({ contributors: [photon], fieldContributors: { label: [] } }, ["label"], "en"),
+  ).toBe("");
   const osm = "© OpenStreetMap contributors (https://www.openstreetmap.org/copyright)";
   expect(carRowCredit({ contributors: [photon] }, ["label"], "en")).toBe(osm);
   expect(carRowCredit({ contributors: [valhalla] }, ["duration", "distance"], "de")).toBe(

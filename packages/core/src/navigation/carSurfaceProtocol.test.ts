@@ -171,6 +171,7 @@ describe("credited car preview", () => {
       { geometryContributors: [{ startIndex: 1, endIndex: 2, contributors: [] }] },
       { geometryContributors: [{ startIndex: 0, endIndex: 3, contributors: [] }] },
       { fieldContributors: { geometry: [{}] } },
+      { fieldContributors: { duration: [] } },
     ])
       expect(parse({ ...message, routes: [{ ...candidate, ...extra }] }).ok).toBe(false);
     expect(parse({ ...message, routes: [], selected: undefined }).ok).toBe(false);

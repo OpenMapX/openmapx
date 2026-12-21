@@ -68,7 +68,12 @@ export function carRowCredit(
 ): string | null {
   const receipts: Attribution[] = [];
   for (const field of fields) {
-    const value = record.fieldContributors?.[field] ?? record.contributors;
+    // A partial map is authoritative. A missing field is not an explicit
+    // empty receipt and cannot inherit an unrelated record-level supplier.
+    const value =
+      record.fieldContributors === undefined
+        ? record.contributors
+        : record.fieldContributors[field];
     if (value === undefined) return null;
     receipts.push(...value);
   }
