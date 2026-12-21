@@ -152,7 +152,7 @@ export const run: StageFn = async (ctx) => {
       throw new Error(`generate-motis-config.py did not produce ${configPath}`, { cause: error });
     }
     // Finalize the candidate once. Staging and promotion use this same config.
-    const overrides = applyConfigOverrides(configPath, ctx.logger);
+    const overrides = applyConfigOverrides(configPath, ctx.logger, ctx.refreshStreet?.filename);
 
     const feedProxy = await generateFeedProxyConfig(ctx, catalogDir);
     if (!feedProxy.written || !feedProxy.configPath) {

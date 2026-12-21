@@ -129,6 +129,8 @@ export interface ProxyTransactionState {
 
 export interface JobContext {
   executionContext?: import("../execution/runtime.js").DataExecutionContext;
+  /** Full Update's committed download, when the refresh included streets. */
+  refreshStreet?: { filename: string; sourceIdentity: string };
   reviewedCatalog?: import("./catalog-selection.js").ReviewedCatalogSelection;
   /** ULID/UUID */
   jobId: string;

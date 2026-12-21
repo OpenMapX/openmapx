@@ -117,6 +117,15 @@ timetable:
 `;
 
 describe("gen-full-config osm region override (promote-config parity)", () => {
+  it("uses the full refresh download when the region was provided only for this update", async () => {
+    const fx = setupCatalog(TEMPLATE_WITH_OSM);
+    const ctx = ctxFor(fx.dataDir, fx.catalogDir, ["de"]);
+    ctx.refreshStreet = { filename: "europe-germany.osm.pbf", sourceIdentity: "a".repeat(64) };
+    const result = await genFullConfigRun(ctx);
+    expect(result.status).toBe("succeeded");
+    expect(readFileSync(fx.configPath, "utf8")).toMatch(/^osm: europe-germany\.osm\.pbf$/m);
+  });
+
   it("points the staged config's osm at the region pbf", async () => {
     process.env.OPENMAPX_REGION = "europe/germany";
     const fx = setupCatalog(TEMPLATE_WITH_OSM);
