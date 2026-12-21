@@ -113,6 +113,65 @@ describe("@hey-api/client-fetch runtime integrations", () => {
     });
   });
 
+  it("does not restore hosted geocoding after an outage, miss or reload when the endpoint is absent", async () => {
+    const { setup } = await import("@integrations/geocoding-motis/index.js");
+    const hostedHttp = fakeHttpClient(() => []);
+    const hosted = createMockIntegrationContext({
+      id: "geocoding-motis",
+      http: hostedHttp,
+    });
+    hosted.resolvePlatformEndpoint = (id) =>
+      id === "transitous" ? { url: "https://cloud.example", source: "setting" } : null;
+    setup(hosted);
+    const http = fakeHttpClient(() => []);
+    const restricted = createMockIntegrationContext({ id: "geocoding-motis", http });
+    restricted.resolvePlatformEndpoint = (id) =>
+      id === "motis" ? { url: "https://local.example", source: "setting" } : null;
+    setup(restricted);
+    const provider = nth(restricted.registered.geocoding, 0);
+    expect(await provider.geocode("Berlin")).toEqual([]);
+    expect(await provider.autocomplete("Berlin")).toEqual([]);
+    expect(await provider.reverseGeocode(51, 10)).toBeNull();
+    expect(http.calls.every((call) => new URL(call.url).hostname === "local.example")).toBe(true);
+    const down = fakeHttpClient(() => {
+      throw new Error("offline");
+    });
+    const outage = createMockIntegrationContext({ id: "geocoding-motis", http: down });
+    outage.resolvePlatformEndpoint = restricted.resolvePlatformEndpoint;
+    setup(outage);
+    await expect(nth(outage.registered.geocoding, 0).geocode("Berlin")).rejects.toThrow();
+    expect(down.calls.every((call) => new URL(call.url).hostname === "local.example")).toBe(true);
+    expect(hostedHttp.calls).toHaveLength(0);
+    await nth(hosted.registered.geocoding, 0).geocode("Berlin");
+    expect(hostedHttp.calls.map((call) => new URL(call.url).hostname)).toEqual(["cloud.example"]);
+    const none = createMockIntegrationContext({ id: "geocoding-motis" });
+    none.resolvePlatformEndpoint = () => null;
+    setup(none);
+    expect(none.registered.geocoding).toHaveLength(0);
+  });
+
+  it("does not reintroduce a default cloud planner or local outage fallback when the host returns no Transitous endpoint", async () => {
+    const { setup } = await import("@integrations/transit-motis/index.js");
+    const http = fakeHttpClient(() => {
+      throw new Error("down");
+    });
+    const local = createMockIntegrationContext({ id: "transit-motis", http });
+    local.resolvePlatformEndpoint = (id) =>
+      id === "motis" ? { url: "https://local.example", source: "setting" } : null;
+    setup(local);
+    expect(local.registered.transit.map((p) => p.id)).toEqual(["transit-motis-local"]);
+    await expect(nth(local.registered.transit, 0).getDepartures?.("ms:stop", 10)).rejects.toThrow();
+    expect(await nth(local.registered.transit, 0).getReachabilityCapabilities?.()).toMatchObject({
+      estimatedSurface: false,
+      exactPointCheckReason: "runtime-unhealthy",
+    });
+    expect(http.calls.map((call) => new URL(call.url).hostname)).toEqual(["local.example"]);
+    const none = createMockIntegrationContext({ id: "transit-motis", http });
+    none.resolvePlatformEndpoint = () => null;
+    setup(none);
+    expect(none.registered.transit).toHaveLength(0);
+  });
+
   it("keeps hosted setup and metadata reads offline and identifies departures, alerts and rental discovery", async () => {
     vi.stubEnv("DOMAIN", "maps.example.org");
     vi.stubEnv("OPENMAPX_VERSION", "2027.1.0-beta.1");
@@ -157,7 +216,11 @@ describe("@hey-api/client-fetch runtime integrations", () => {
     async (transitousUserAgent) => {
       const { createTransitousInstance } = await import("@integrations/transit-motis/instances.js");
       const http = fakeHttpClient(() => []);
-      await createTransitousInstance({ http, transitousUserAgent }).client.get({
+      await createTransitousInstance({
+        http,
+        transitousUserAgent,
+        transitousUrl: "https://cloud.example",
+      }).client.get({
         url: "/api/v6/map/stops",
       });
       expect(new Headers(nth(http.calls, 0).options?.headers).get("User-Agent")).toMatch(
@@ -191,6 +254,7 @@ describe("@hey-api/client-fetch runtime integrations", () => {
       transitousUserAgent: "OpenMapX-Test/1.0 (https://maps.example/contact)",
     });
 
+    if (!transitousInstance) throw new Error("missing hosted client");
     const cloud = await motis.stops({
       client: transitousInstance.client,
       query: { max: "0.1,0.1", min: "0,0" },
@@ -276,15 +340,15 @@ describe("@hey-api/client-fetch runtime integrations", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    const { motisGeocodingService, setMotisLocalUrl, setTransitousUrl } = await import(
+    const { createMotisGeocodingService } = await import(
       "@integrations/geocoding-motis/provider.js"
     );
 
-    setMotisLocalUrl(
-      "http://local.example",
+    const motisGeocodingService = createMotisGeocodingService(
       fetchFixtureHttpClient((url, init) => fetch(url, init)),
+      "http://local.example",
+      "https://cloud.example",
     );
-    setTransitousUrl("https://cloud.example");
 
     const geocoded = await motisGeocodingService.geocode("Berlin", "de");
     const reversed = await motisGeocodingService.reverseGeocode(52.52, 13.405);

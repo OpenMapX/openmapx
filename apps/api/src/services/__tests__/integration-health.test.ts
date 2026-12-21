@@ -735,6 +735,20 @@ describe("integration-health ${endpoint:...} placeholders", () => {
     },
   );
 
+  it("does not probe a hosted MOTIS disguised as a local endpoint when hosted access is disabled", async () => {
+    const integration = {
+      ...manifestIntegration(
+        "geocoding-motis",
+        {},
+        { endpoint: "https://api.transitous.org.:8443" },
+      ),
+      hostedTransitousAllowed: false,
+    };
+    const [status] = await executeIntegrationHealthCheck(integration);
+    expect(status?.status).toBe("unconfigured");
+    expect(coreServerMocks.safeFetchStatus).not.toHaveBeenCalled();
+  });
+
   it.each(["transit-motis", "live-transit-motis", "geocoding-motis"])(
     "refuses shared authenticated origins for %s probes",
     async (id) => {

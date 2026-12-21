@@ -15,7 +15,6 @@ import {
   describeThrown,
   GEORS_URL,
   type LoadedIntegration,
-  resolveIntegrationPlatformEndpoint,
   toIntegrationMeta,
 } from "@openmapx/integration-framework";
 import { processLogger } from "../process-logger";
@@ -24,6 +23,7 @@ import {
   engineUrlError,
   isPublicEngineOrigin,
   motisOriginError,
+  resolveEngine,
   validAuthorization,
 } from "../utils/engine-endpoints";
 import { ownedHealthService } from "../utils/integration-http-policy";
@@ -404,6 +404,7 @@ async function executeSingleHealthCheck(
   let unsatisfiedService: string | null = null;
   let unsatisfiedEndpoint: string | null = null;
   let overpassProbe = false;
+  let motisProbe = false;
   // `${endpoint:id}` names the deployment's own instance, possibly internal and
   // with the operator's credentials. A manifest may use it only as the whole
   // URL prefix; its credentials never enter the template and go only to that
@@ -419,17 +420,14 @@ async function executeSingleHealthCheck(
     if (key.startsWith("endpoint:")) {
       const endpointId = key.slice("endpoint:".length);
       if (endpointId === "overpass") overpassProbe = true;
+      if (endpointId === "motis") motisProbe = true;
       if (inHeader) {
         endpointMisuse = "an endpoint placeholder may not appear in a header";
         return "";
       }
       // The instance the integration's own queries use (`ctx.resolvePlatformEndpoint`).
       const endpoint = isPlatformEndpointId(endpointId)
-        ? resolveIntegrationPlatformEndpoint(
-            integration,
-            (serviceId) => integration.resolvedServices?.[serviceId],
-            endpointId,
-          )
+        ? resolveEngine(integration, endpointId)
         : null;
       if (!endpoint) {
         unsatisfiedEndpoint = unsatisfiedEndpoint ?? endpointId;
@@ -640,6 +638,7 @@ async function executeSingleHealthCheck(
   const engineOrigin = hostExempt && endpoint?.engine ? endpoint.origin : undefined;
   // A custom Valhalla status URL must not redirect a probe to a hosted provider.
   const pinRedirectOrigin =
+    motisProbe ||
     (integration.isBuiltIn && integration.id === "routing-valhalla") ||
     Object.keys(interpolatedHeaders).length > 0;
   const runProbe = async (): Promise<RawHttpProbeOutcome> => {

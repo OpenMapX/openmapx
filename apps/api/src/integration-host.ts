@@ -249,7 +249,7 @@ export async function initIntegrations(
 
   await initHostObservabilityIndexes(sorted, fastify.log);
 
-  const { configOf, orders } = await prepareGenerationConfig(
+  const { configOf, orders, hostedTransitousAllowed } = await prepareGenerationConfig(
     sorted,
     resolveConfigWithSources,
     gates,
@@ -267,6 +267,7 @@ export async function initIntegrations(
       directory,
       isBuiltIn,
       fastify,
+      hostedTransitousAllowed,
     );
 
     const gate = isBuiltIn ? undefined : gates.get(directory);
@@ -582,13 +583,18 @@ async function doReloadIntegrations(
     }
 
     const gates = await readInstalledLoadGates(sorted, { retry: false, log: hostLog });
-    const { configOf, orders: stagedProviderOrders } = await prepareGenerationConfig(
+    const {
+      configOf,
+      orders: stagedProviderOrders,
+      hostedTransitousAllowed,
+    } = await prepareGenerationConfig(
       sorted,
       context
         ? (manifest, directory) =>
             resolveIntegrationConfigWithSourcesStrict(manifest, directory, context)
         : resolveConfigWithSources,
       gates,
+      context?.env,
     );
 
     const services = generationServices(reloadServices, reloadBindings, _fastify);
@@ -602,6 +608,7 @@ async function doReloadIntegrations(
         directory,
         isBuiltIn,
         _fastify,
+        hostedTransitousAllowed,
       );
 
       const gate = isBuiltIn ? undefined : gates.get(directory);

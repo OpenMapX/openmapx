@@ -8,7 +8,7 @@ import { createTransitMotisInstances } from "../instances.js";
 // filter). These tests pin the comma-joined serialisation.
 describe("transit-MOTIS instances", () => {
   async function captureUrl(
-    instance: ReturnType<typeof createTransitMotisInstances>["transitousInstance"],
+    instance: ReturnType<typeof createTransitMotisInstances>["motisLocalInstance"],
   ): Promise<string> {
     let capturedUrl = "";
     const mockFetch = (input: Request): Promise<Response> => {
@@ -38,6 +38,7 @@ describe("transit-MOTIS instances", () => {
       instances.motisLocalReachabilityInstance.client,
     );
     expect(instances.motisLocalInstance).toMatchObject({ prefix: "ms:", provider: "ms" });
+    if (!instances.transitousInstance) throw new Error("missing hosted client");
     expect(instances.transitousInstance).toMatchObject({ prefix: "mo:", provider: "mo" });
     await expect(captureUrl(instances.motisLocalInstance)).resolves.toContain(
       "https://local.example/api/v1/plan",

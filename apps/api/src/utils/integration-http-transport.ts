@@ -11,6 +11,7 @@ const DEFAULT_MAX_REDIRECTS = 8;
 /** Host-created policy; integration request options cannot expand this list. */
 export interface IntegrationHttpPolicy {
   configurationError?: string;
+  allowDestination?: (url: URL) => boolean;
   engineOrigins?: readonly string[];
   allowPrivateHosts?: readonly string[];
   authorization?: { origin: string; value: string };
@@ -31,7 +32,8 @@ export async function assertIntegrationHttpDestination(
   if (policy.configurationError) throw new Error(policy.configurationError);
   try {
     const parsed = new URL(url);
-    if (parsed.username || parsed.password) throw new HttpDestinationError();
+    if (parsed.username || parsed.password || policy.allowDestination?.(parsed) === false)
+      throw new HttpDestinationError();
     return await resolveFetchConnectionAddresses(
       url,
       [...(policy.allowPrivateHosts ?? [])],
@@ -125,7 +127,9 @@ export async function fetchIntegrationResponse(
         resolveConnectionAddresses: (next) =>
           assertIntegrationHttpDestination(next.toString(), policy, signal),
         pinnedFetchImplementation(input, addresses, nextInit) {
-          const origin = new URL(input).origin;
+          const destination = new URL(input);
+          if (policy.allowDestination?.(destination) === false) throw new HttpDestinationError();
+          const origin = destination.origin;
           credentialsRemoved ||= origin !== previousOrigin;
           previousOrigin = origin;
           const headers = new Headers(nextInit.headers);

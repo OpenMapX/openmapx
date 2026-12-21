@@ -47,7 +47,7 @@
       "hostedRuntimeFallback": {
         "type": "boolean",
         "default": true,
-        "description": "Allow hosted Transitous runtime fallback. Must be disabled for regional-sovereign deployments."
+        "description": "Allow hosted Transitous queries for transit, live updates, geocoding and shared rentals under the regional-assisted profile, even without local MOTIS. Timetable downloads are configured separately."
       },
       "exactReachabilityEnabled": {
         "type": "boolean",

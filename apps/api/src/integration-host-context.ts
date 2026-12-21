@@ -11,7 +11,6 @@ import {
   type Logger,
   orchestratorOf,
   providerOrderFingerprintInput,
-  resolveIntegrationPlatformEndpoint,
   validateDataSource,
 } from "@openmapx/integration-framework";
 import type {
@@ -62,7 +61,12 @@ import {
 } from "./services/provider-health/registry";
 import { getSecret } from "./services/secrets";
 import { createRedisUpstreamRuntime, type UpstreamRedisClient } from "./services/upstream-runtime";
-import { resolveEngine } from "./utils/engine-endpoints";
+import {
+  configuredTransitousOrigin,
+  endpointKeys,
+  isTransitousDestination,
+  resolveEngine,
+} from "./utils/engine-endpoints";
 import { integrationHttpPolicy } from "./utils/integration-http-policy";
 
 /** The scope each loaded integration's code runs in, for this generation. */
@@ -318,10 +322,12 @@ export function prepareIntegration(
   directory: string,
   isBuiltIn: boolean,
   fastify: FastifyInstance,
+  hostedTransitousAllowed: boolean,
 ) {
   warnInvalidConfig(manifest, config, id, (msg) => fastify.log.warn(msg));
-  const integration: LoadedIntegration = {
+  const integration: LoadedIntegration & { hostedTransitousAllowed: boolean } = {
     id,
+    hostedTransitousAllowed,
     manifest,
     declaredManifestJson: JSON.stringify(manifest),
     config,
@@ -457,10 +463,23 @@ export function buildIntegrationContext(args: {
   const declaredDataSources = manifest.dataSources;
   const requiresMap = args.services.resolve(integration);
   const cache = createCacheClient(id);
+  const scope: IntegrationScope = {
+    integrationId: id,
+    isBuiltIn: integration.isBuiltIn,
+    revoked: false,
+  };
   const policy = integrationHttpPolicy(integration, requiresMap, process.env, {
     extensionId: args.extensionId,
     serviceExtensionId: (serviceId) => args.services.serviceExtensionIds.get(serviceId),
   });
+  if (integration.isBuiltIn && endpointKeys(integration).has("motis")) {
+    const hosted = resolveEngine(integration, "transitous");
+    const hostedOrigin = configuredTransitousOrigin(integration);
+    // A local operation started before a reload can fail after the switch.
+    // Recheck on dispatch, including every redirect of a local request.
+    policy.allowDestination = (url) =>
+      !scope.revoked && (!!hosted || !isTransitousDestination(url, hostedOrigin));
+  }
   const http = createHttpClient(log, policy);
   shutdownHandlers.push(() => http.dispose());
   integration.resolvedServices = Object.freeze(
@@ -478,9 +497,7 @@ export function buildIntegrationContext(args: {
     manifest.endpointConfigKeys?.motis &&
     manifest.endpointConfigKeys.transitous &&
     !resolveEngine(integration, "motis") &&
-    (id !== "transit-motis" ||
-      (config.hostedRuntimeFallback !== false &&
-        process.env.MOTIS_OPERATIONS_PROFILE !== "regional-sovereign"))
+    resolveEngine(integration, "transitous")
   ) {
     integration.manifest = { ...manifest, healthCheck: undefined };
   }
@@ -488,11 +505,6 @@ export function buildIntegrationContext(args: {
   // on, so nothing it registers may activate before its setup has returned.
   let pendingActivations: Array<{ activate: () => void; rollback?: () => void }> | null =
     integration.isBuiltIn ? null : [];
-  const scope: IntegrationScope = {
-    integrationId: id,
-    isBuiltIn: integration.isBuiltIn,
-    revoked: false,
-  };
   integrationScopes.set(integration, scope);
   const inScope =
     <A extends unknown[], R>(fn: (...args: A) => R) =>
@@ -539,11 +551,7 @@ export function buildIntegrationContext(args: {
       return requiresMap.get(key) ?? null;
     },
     resolvePlatformEndpoint(endpointId) {
-      return resolveIntegrationPlatformEndpoint(
-        { manifest, config },
-        (serviceId) => requiresMap.get(serviceId),
-        endpointId,
-      );
+      return resolveEngine(integration, endpointId);
     },
     ...(Object.fromEntries(
       Object.entries(registrars as unknown as Record<string, (provider: object) => void>).map(

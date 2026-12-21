@@ -129,6 +129,15 @@ it("keeps hosted-only MOTIS available without a local health check and restores 
         "utf8",
       ),
     );
+    const planner = JSON.parse(
+      readFileSync(
+        new URL("../../../integrations/transit-motis/manifest.json", import.meta.url),
+        "utf8",
+      ),
+    );
+    writeTestIntegration(parent, planner.id, { ...planner, dependencies: [] });
+    vi.stubEnv("INTEGRATION_TRANSIT_MOTIS_ENABLED", "false");
+    vi.stubEnv("INTEGRATION_TRANSIT_MOTIS_HOSTED_RUNTIME_FALLBACK", "true");
     const directory = writeTestIntegration(parent, manifest.id, { ...manifest, dependencies: [] });
     writeFileSync(join(directory, "index.js"), "export function setup() {}");
     vi.stubEnv("MOTIS_URL", "");
@@ -3630,6 +3639,74 @@ describe("operator-set provider order", () => {
     if (!ctx) throw new Error(`no context captured for ${id}`);
     return ctx;
   };
+
+  it("applies the disabled planner's hosted policy to every MOTIS consumer on load and reload", async () => {
+    integration("transit-motis", ["transit"], {
+      configSchema: {
+        properties: {
+          hostedRuntimeFallback: { type: "boolean", default: true },
+        },
+      },
+      config: { enabled: false, hostedRuntimeFallback: false },
+    });
+    const ids = [
+      "geocoding-motis",
+      "live-transit-motis",
+      "bike-sharing",
+      "car-sharing",
+      "scooter-sharing",
+    ];
+    for (const id of ids) integration(id, ["transit"]);
+    try {
+      vi.stubEnv("MOTIS_OPERATIONS_PROFILE", "regional-assisted");
+      vi.stubEnv("TRANSITOUS_URL", "https://hosted.example");
+      vi.stubEnv("MOTIS_URL", "https://motis.example");
+      await initIntegrations(makeApp(), [{ directory: root, isBuiltIn: true }]);
+      const check = (allowed: boolean) => {
+        for (const id of ids) {
+          expect(ctxOf(id).resolvePlatformEndpoint("transitous")?.url).toBe(
+            allowed ? "https://hosted.example" : undefined,
+          );
+          expect(ctxOf(id).resolvePlatformEndpoint("motis")?.url).toBe("https://motis.example");
+        }
+      };
+      check(false);
+      writeFileSync(
+        join(root, "transit-motis", "config.json"),
+        JSON.stringify({ enabled: false, hostedRuntimeFallback: true }),
+      );
+      await reloadIntegrations();
+      check(true);
+      vi.mocked(getServiceRegistry).mockImplementationOnce(
+        () => ({ list: () => [] }) as unknown as ReturnType<typeof getServiceRegistry>,
+      );
+      const read = openAdministrativeConfigurationRead({
+        services: [],
+        integrations: getAllIntegrations(),
+        env: { MOTIS_OPERATIONS_PROFILE: "regional-sovereign" },
+        integrationRows: [],
+        integrationSecretRows: [],
+        bindingRows: [],
+        bindingRevisionRows: [],
+      });
+      try {
+        await withAdministrativeConfigurationReadScope(read, () => reloadIntegrations(read));
+        check(false);
+      } finally {
+        closeAdministrativeConfigurationRead(read);
+      }
+      for (const profile of ["regional-sovereign", "planet", "invalid"]) {
+        vi.stubEnv("MOTIS_OPERATIONS_PROFILE", profile);
+        await reloadIntegrations();
+        check(false);
+      }
+      vi.stubEnv("MOTIS_URL", "https://api.transitous.org.:8443");
+      await reloadIntegrations();
+      expect(ctxOf("bike-sharing").resolvePlatformEndpoint("motis")).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 
   it("follows local geocoders on apply only until the operator saves an order", async () => {
     integration("geocoding", ["geocoding"]);

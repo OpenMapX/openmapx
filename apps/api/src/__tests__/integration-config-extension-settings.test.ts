@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { IntegrationManifest } from "@openmapx/integration-framework";
@@ -92,6 +92,46 @@ const expected = {
   relayToken: { value: "managed-token", source: "extension" },
   apiKey: { value: "vault-key", source: "vault" },
 };
+
+it("does not restore the hosted Transitous default when a settings layer cannot be read", async () => {
+  const { db } = await import("../db");
+  const motis = {
+    ...manifest,
+    id: "transit-motis",
+    configSchema: {
+      properties: {
+        hostedRuntimeFallback: { type: "boolean", default: true },
+      },
+    },
+  };
+  expect((await resolveConfigWithSources(motis, directory)).hostedRuntimeFallback?.value).toBe(
+    true,
+  );
+  const unreadable = join(directory, "config.json");
+  mkdirSync(unreadable);
+  try {
+    expect(
+      (await resolveConfigWithSources(motis, directory)).hostedRuntimeFallback?.value,
+    ).not.toBe(true);
+  } finally {
+    rmSync(unreadable, { recursive: true });
+  }
+  const failed = vi.spyOn(db, "select").mockImplementation(() => {
+    throw new Error("unavailable");
+  });
+  try {
+    expect(
+      (await resolveConfigWithSources(motis, directory)).hostedRuntimeFallback?.value,
+    ).not.toBe(true);
+    vi.stubEnv("INTEGRATION_TRANSIT_MOTIS_HOSTED_RUNTIME_FALLBACK", "true");
+    expect((await resolveConfigWithSources(motis, directory)).hostedRuntimeFallback?.value).toBe(
+      true,
+    );
+  } finally {
+    failed.mockRestore();
+    delete process.env.INTEGRATION_TRANSIT_MOTIS_HOSTED_RUNTIME_FALLBACK;
+  }
+});
 
 describe("extension settings reaching an integration", () => {
   it("overlays managed values above saved ones and managed secrets above the vault at cold start", async () => {

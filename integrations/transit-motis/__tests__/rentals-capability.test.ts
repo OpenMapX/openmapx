@@ -39,10 +39,14 @@ it("shares discovery within a generation, keeps the last answer on failure and r
     const http = fakeHttpClient(() =>
       failing ? httpStatus(503) : { providerGroups: [{ formFactors: ["CAR"] }] },
     );
-    const instance = createTransitousInstance({ http });
+    const instance = createTransitousInstance({ http, transitousUrl: "https://hosted.example" });
     await refreshRentalFormFactors(instance);
     expect(getRentalFormFactors(instance)).toEqual(["CAR"]);
-    expect(getRentalFormFactors(createTransitousInstance({ http }))).toEqual([]);
+    expect(
+      getRentalFormFactors(
+        createTransitousInstance({ http, transitousUrl: "https://hosted.example" }),
+      ),
+    ).toEqual([]);
     await refreshRentalFormFactors(instance);
     expect(http.calls).toHaveLength(1);
     failing = true;

@@ -118,6 +118,12 @@ export async function resolveConfigWithSources(
 
   if (knownKeys.size === 0) return result;
 
+  // An unreadable layer might hold an opt-out. Keep the usual cascade for
+  // other settings, but require an explicit higher layer to re-enable hosting.
+  const unavailable = () => {
+    if (manifest.id === "transit-motis") delete result.hostedRuntimeFallback;
+  };
+
   try {
     const [row] = await db
       .select({ config: integrationConfig.config })
@@ -130,14 +136,14 @@ export async function resolveConfigWithSources(
       }
     }
   } catch {
-    // DB not available
+    unavailable();
   }
 
   let settings: Awaited<ReturnType<typeof listExtensionSettingRows>> = [];
   try {
     settings = await listExtensionSettingRows();
   } catch {
-    // DB not available
+    unavailable();
   }
   const managed = (secret: boolean) => {
     try {
@@ -168,13 +174,21 @@ export async function resolveConfigWithSources(
   if (configJson) {
     try {
       const fileConfig = JSON.parse(configJson.toString("utf-8"));
-      if (typeof fileConfig === "object" && fileConfig !== null) {
+      if (typeof fileConfig === "object" && fileConfig !== null && !Array.isArray(fileConfig)) {
         for (const [key, value] of Object.entries(fileConfig as Record<string, unknown>)) {
           if (knownKeys.has(key)) result[key] = { value, source: "config.json" };
         }
-      }
+      } else unavailable();
     } catch {
-      // ignore
+      unavailable();
+    }
+  } else if (manifest.id === "transit-motis") {
+    // The verifier returns null for missing and unreadable files alike.
+    try {
+      await lstat(join(directory, "config.json"));
+      unavailable();
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") unavailable();
     }
   }
 

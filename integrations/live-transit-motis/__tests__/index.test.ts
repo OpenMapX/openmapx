@@ -89,6 +89,29 @@ describe("live-transit-motis provider", () => {
     vi.unstubAllEnvs();
   });
 
+  it("declines hosted IDs without sending them to either engine when Transitous is disabled", async () => {
+    const { setup } = await loadModule();
+    const { stoptimes, trip } = await import("@motis-project/motis-client");
+    const { ctx, getProvider } = createCtx();
+    ctx.resolvePlatformEndpoint = (id) =>
+      id === "motis" ? { url: "https://local.test", source: "setting" } : null;
+    setup(ctx);
+    expect((await getProvider().getAlertsForStop?.("mo:stop"))?.data).toEqual([]);
+    expect((await getProvider().getTripUpdate?.("mo:trip"))?.data).toBeNull();
+    expect(stoptimes).not.toHaveBeenCalled();
+    expect(trip).not.toHaveBeenCalled();
+    await getProvider().getAlertsForStop?.("ms:local");
+    expect(stoptimes).toHaveBeenCalledOnce();
+  });
+
+  it("omits the realtime provider when neither endpoint is available", async () => {
+    const { setup } = await loadModule();
+    const { ctx, getProvider } = createCtx();
+    ctx.resolvePlatformEndpoint = () => null;
+    setup(ctx);
+    expect(getProvider).toThrow("not registered");
+  });
+
   it("maps radar positions to the canonical live-transit vehicle contract", async () => {
     const { getMotisVehicleRadar } = await import("@openmapx/mobility-core/motis-radar");
     vi.mocked(getMotisVehicleRadar).mockResolvedValueOnce([

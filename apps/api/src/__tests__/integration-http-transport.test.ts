@@ -27,6 +27,23 @@ function controlledResponse(headers: Record<string, string> = {}) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("integration host text and streaming transport", () => {
+  it("rechecks the generation's destination policy before dispatching a redirect", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.redirect("https://hosted.test"))
+      .mockResolvedValueOnce(
+        new Response("ok", { headers: { "Content-Type": "application/xml" } }),
+      );
+    vi.stubGlobal("fetch", fetch);
+    const client = createHttpClient(createNoopLogger(), {
+      allowDestination: (url) => url.hostname === "local.test",
+    });
+    await expect(client.getText("https://local.test/xml", options)).rejects.toMatchObject({
+      code: "HTTP_DESTINATION_REFUSED",
+    });
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
   it("posts raw XML without JSON encoding and returns selected headers", async () => {
     const fetch = vi.fn((_url: string, _init?: RequestInit) =>
       Promise.resolve(

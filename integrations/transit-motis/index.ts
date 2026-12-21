@@ -9,19 +9,27 @@ export function setup(ctx: HostIntegrationContext): void {
   // The self-hosted MOTIS, if any: the service, the `endpoint` setting or MOTIS_URL.
   const endpoint = ctx.resolvePlatformEndpoint("motis");
   const localUrl = endpoint?.url;
-  const transitous = {
+  const transitousUrl =
+    ctx.config.hostedRuntimeFallback === false
+      ? undefined
+      : ctx.resolvePlatformEndpoint("transitous")?.url;
+  const options = {
     http: ctx.http,
-    transitousUrl: ctx.resolvePlatformEndpoint("transitous")?.url,
     transitousUserAgent: ctx.config.transitousUserAgent as string | undefined,
   };
   if (!localUrl) {
-    // No self-hosted MOTIS: Transitous is the transit engine, not a fallback.
+    if (!transitousUrl) {
+      ctx.log.warn(
+        "[transit-motis] no local MOTIS and hosted Transitous disabled; MOTIS transit is unavailable",
+      );
+      return;
+    }
     ctx.log.info("[transit-motis] no local MOTIS configured; serving transit from Transitous");
-    setupCloud(ctx, createTransitousInstance(transitous), "primary");
+    setupCloud(ctx, createTransitousInstance({ ...options, transitousUrl }), "primary");
     return;
   }
-  const instances = createTransitMotisInstances({ localUrl, ...transitous });
+  const instances = createTransitMotisInstances({ localUrl, transitousUrl, ...options });
   ctx.log.info("[transit-motis] using configured MOTIS");
   setupLocal(ctx, instances, endpoint.source === "service");
-  setupCloud(ctx, instances.transitousInstance, "fallback");
+  if (instances.transitousInstance) setupCloud(ctx, instances.transitousInstance, "fallback");
 }
