@@ -6,6 +6,7 @@
 import type { ElevationApiResponse } from "@openmapx/core";
 import { encodePolyline } from "@openmapx/core";
 import { itemAt } from "@openmapx/core/item-at";
+import { isStadiaValhalla } from "@openmapx/integration-framework";
 import { snapshotContributors } from "@openmapx/mobility-core/contributors";
 import { valhallaEndpoint } from "../utils/valhalla-endpoint.js";
 
@@ -41,9 +42,8 @@ export type ElevationResult = ElevationApiResponse;
  * Custom/self-hosted height servers expose no DEM certificate in range_height.
  */
 function heightProviderContributors(endpoint: string) {
-  const host = new URL(endpoint).hostname.toLowerCase();
   return snapshotContributors(
-    ["api.stadiamaps.com", "api-eu.stadiamaps.com"].includes(host)
+    isStadiaValhalla(endpoint)
       ? [
           {
             sourceId: "stadia-maps",

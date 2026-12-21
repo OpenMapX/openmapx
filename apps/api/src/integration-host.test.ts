@@ -154,30 +154,38 @@ describe("integration route rate tiers", () => {
   });
 });
 
-it("omits Stadia probes from the active Valhalla manifest and restores the check for another engine", async () => {
-  const parent = mkdtempSync(join(tmpdir(), "valhalla-health-"));
-  try {
-    const manifest = JSON.parse(
-      readFileSync(
-        new URL("../../../integrations/routing-valhalla/manifest.json", import.meta.url),
-        "utf8",
-      ),
-    );
-    const directory = writeTestIntegration(parent, manifest.id, { ...manifest, dependencies: [] });
-    writeFileSync(join(directory, "index.js"), "export function setup() {}");
-    vi.stubEnv("VALHALLA_URL", "https://api.stadiamaps.com");
-    vi.stubEnv("INTEGRATION_ROUTING_VALHALLA_API_KEY", "synthetic-key");
-    await initIntegrations(makeApp(), [{ directory: parent, isBuiltIn: true }]);
-    expect(getIntegration(manifest.id)?.loadState).toBe("loaded");
-    expect(getIntegration(manifest.id)?.manifest.healthCheck).toBeUndefined();
-    vi.stubEnv("VALHALLA_URL", "https://router.example");
-    await reloadIntegrations();
-    expect(getIntegration(manifest.id)?.manifest.healthCheck).toEqual(manifest.healthCheck);
-  } finally {
-    vi.unstubAllEnvs();
-    rmSync(parent, { recursive: true, force: true });
-  }
-});
+it.each([true, false])(
+  "omits Stadia probes and restores the check for another engine (enabled=%s)",
+  async (enabled) => {
+    const parent = mkdtempSync(join(tmpdir(), "valhalla-health-"));
+    try {
+      const manifest = JSON.parse(
+        readFileSync(
+          new URL("../../../integrations/routing-valhalla/manifest.json", import.meta.url),
+          "utf8",
+        ),
+      );
+      const directory = writeTestIntegration(parent, manifest.id, {
+        ...manifest,
+        dependencies: [],
+      });
+      writeFileSync(join(directory, "index.js"), "export function setup() {}");
+      vi.stubEnv("VALHALLA_URL", "https://api.stadiamaps.com");
+      vi.stubEnv("INTEGRATION_ROUTING_VALHALLA_API_KEY", "synthetic-key");
+      vi.stubEnv("INTEGRATION_ROUTING_VALHALLA_ENABLED", String(enabled));
+      await initIntegrations(makeApp(), [{ directory: parent, isBuiltIn: true }]);
+      expect(getIntegration(manifest.id)?.loadState).toBe("loaded");
+      expect(getIntegration(manifest.id)?.enabled).toBe(enabled);
+      expect(getIntegration(manifest.id)?.manifest.healthCheck).toBeUndefined();
+      vi.stubEnv("VALHALLA_URL", "https://router.example");
+      await reloadIntegrations();
+      expect(getIntegration(manifest.id)?.manifest.healthCheck).toEqual(manifest.healthCheck);
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(parent, { recursive: true, force: true });
+    }
+  },
+);
 
 describe("host and dispatcher request tier ownership", () => {
   function installTiers(app: FastifyInstance, max = 2) {

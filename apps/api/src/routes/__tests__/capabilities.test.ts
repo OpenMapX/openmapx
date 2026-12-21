@@ -3,7 +3,10 @@ import type { FastifyInstance } from "fastify";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const runtime = vi.hoisted(() => ({ integrations: [] as LoadedIntegration[], healthy: true }));
-vi.mock("../../integration-host.js", () => ({ getAllIntegrations: () => runtime.integrations }));
+vi.mock("../../integration-host.js", () => ({
+  getAllIntegrations: () => runtime.integrations,
+  getIntegration: (id: string) => runtime.integrations.find((item) => item.id === id),
+}));
 vi.mock("../../services/integration-health.js", () => ({
   isIntegrationHealthy: () => runtime.healthy,
 }));
@@ -145,11 +148,32 @@ describe("GET /api/capabilities", () => {
     ["", "leftover", false],
     ["https://api.stadiamaps.com", "", false],
     ["https://height.example", "", true],
+    ["http://api.stadiamaps.com", "synthetic", false],
+    ["http://127.0.0.1:8002", "", true],
   ])("exposes only the sampling capability for %s", async (url, key, enabled) => {
+    runtime.integrations = [
+      {
+        id: "routing-valhalla",
+        manifest: { id: "routing-valhalla", domains: ["routing"] },
+        enabled: true,
+        isBuiltIn: true,
+        strings: {},
+        config: {},
+        directory: "routing-valhalla",
+        providers: new Map(),
+        loadState: "loaded",
+        shutdownHandlers: [],
+      },
+    ];
     const response = await capabilities({ VALHALLA_URL: url, VALHALLA_API_KEY: key });
     expect(response.json().features.elevationSampling).toBe(enabled);
     expect(response.body).not.toContain("height.example");
     expect(response.body).not.toContain("leftover");
+  });
+
+  it("does not offer remote sampling without the integration that publishes the disclosure", async () => {
+    const response = await capabilities({ VALHALLA_URL: "https://height.example" });
+    expect(response.json().features.elevationSampling).toBe(false);
   });
 
   it("reports the OSM contribution feature as off by default", async () => {

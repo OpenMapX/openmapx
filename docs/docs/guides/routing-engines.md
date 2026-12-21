@@ -31,7 +31,7 @@ Routing's `providerRequestsPerMinute` and `providerRequestsPerDay` apply to each
 
 ## Valhalla
 
-For a remote engine, [configure the endpoint](../install/configuration.md#backend-endpoint-overrides) in **Valhalla Routing → Configuration**. This sends directions and street isochrone requests to that server. Separate elevation sampling can send the full route geometry, including routes from other providers. It uses the managed service or `VALHALLA_URL` only. Leave both unset to skip sampling.
+For a remote engine, [configure the endpoint](../install/configuration.md#backend-endpoint-overrides) in **Valhalla Routing → Configuration**. This sends directions and street isochrone requests to that server. Separate elevation sampling can send the full route geometry, including routes from other providers. It uses the managed service first. With no managed service, remote sampling requires **Valhalla Routing** to be enabled and `VALHALLA_URL` to be set. Leave both servers unset to skip sampling.
 
 Run the commands from your [installation](../install/getting-started.md) directory on the Docker host. Choose an [OpenStreetMap extract](../install/preparing-data.md) that covers the entire journey. You can reuse an existing extract. Check [capacity](../install/requirements.md) before considering `planet`.
 

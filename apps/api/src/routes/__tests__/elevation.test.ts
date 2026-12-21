@@ -1,6 +1,9 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+const supplier = vi.hoisted(() => ({ enabled: true }));
+vi.mock("../../integration-host.js", () => ({ getIntegration: () => supplier }));
+
 // Mock elevation service
 
 const mockGetElevation = vi.fn();
@@ -33,6 +36,7 @@ afterAll(async () => {
 });
 
 beforeEach(() => {
+  supplier.enabled = true;
   vi.stubEnv("VALHALLA_URL", "https://height.example");
   vi.stubEnv("VALHALLA_API_KEY", "");
 });
@@ -95,6 +99,21 @@ describe("POST /elevation", () => {
       expect(mockGetElevation).not.toHaveBeenCalled();
     },
   );
+
+  it("skips remote sampling when the supplier disclosure is disabled", async () => {
+    supplier.enabled = false;
+    vi.stubEnv("VALHALLA_URL", "https://api.stadiamaps.com");
+    vi.stubEnv("VALHALLA_API_KEY", "synthetic");
+    const { withCache } = await import("../../utils/cache.js");
+    const res = await app.inject({
+      method: "POST",
+      url: "/elevation",
+      payload: { coordinates: VALID_COORDINATES },
+    });
+    expect(res.statusCode).toBe(503);
+    expect(withCache).not.toHaveBeenCalled();
+    expect(mockGetElevation).not.toHaveBeenCalled();
+  });
 
   it("returns 503 without consulting the cache when height sampling is unconfigured", async () => {
     vi.stubEnv("VALHALLA_URL", "");

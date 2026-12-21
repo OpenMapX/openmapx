@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { callArg } from "../../test/mock-calls";
 
+vi.mock("../../integration-host.js", () => ({ getIntegration: () => ({ enabled: true }) }));
 vi.mock("@openmapx/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@openmapx/core")>()),
   encodePolyline: vi.fn(() => "encoded_string"),
@@ -60,9 +61,20 @@ describe("elevationService", () => {
       ["", ""],
       ["  ", "leftover-key"],
       ["https://api.stadiamaps.com", " "],
+      ["http://api.stadiamaps.com", "synthetic"],
+      ["http://engine.example", "synthetic"],
     ])("keeps coordinates local without a usable height endpoint (%s)", async (url, key) => {
       vi.stubEnv("VALHALLA_URL", url);
       vi.stubEnv("VALHALLA_API_KEY", key);
+      const { elevationService } = await import("../elevation.service.js");
+      expect(await elevationService.getElevation(sampleCoords)).toBeNull();
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
+    it("does not fall back to a remote server when managed elevation is disabled", async () => {
+      const registry = await import("../service-registry.js");
+      vi.spyOn(registry, "serviceUrl").mockReturnValue("http://openmapx-valhalla:8002");
+      vi.stubEnv("SERVICE_VALHALLA_BUILD_ELEVATION", "False");
       const { elevationService } = await import("../elevation.service.js");
       expect(await elevationService.getElevation(sampleCoords)).toBeNull();
       expect(mockFetch).not.toHaveBeenCalled();
@@ -206,9 +218,13 @@ describe("elevationService", () => {
   });
 });
 
-it.each(["https://api.stadiamaps.com", "http://valhalla.internal:8002"])(
+it.each([
+  ["https://api.stadiamaps.com", ["stadia-maps"]],
+  ["https://api-eu.stadiamaps.com.", ["stadia-maps"]],
+  ["https://valhalla.internal:8002", []],
+] as const)(
   "captures only the known height acquisition supplier for %s",
-  async (baseUrl) => {
+  async (baseUrl, expected) => {
     vi.stubEnv("VALHALLA_URL", baseUrl);
     vi.stubEnv("VALHALLA_API_KEY", "explicit/key");
     let resolve!: (value: Response) => void;
@@ -224,9 +240,7 @@ it.each(["https://api.stadiamaps.com", "http://valhalla.internal:8002"])(
     vi.stubEnv("VALHALLA_URL", "https://api-eu.stadiamaps.com");
     resolve(mockOk(makeHeightResponse(sampleRangeHeight)));
     const result = await pending;
-    expect(result?.contributors?.map((item) => item.sourceId)).toEqual(
-      new URL(baseUrl).hostname === "api.stadiamaps.com" ? ["stadia-maps"] : [],
-    );
+    expect(result?.contributors?.map((item) => item.sourceId)).toEqual(expected);
     expect(result?.contributorCoverage).toBe("partial");
     expect(
       result?.contributors?.some(

@@ -62,6 +62,7 @@ import {
 } from "./services/provider-health/registry";
 import { getSecret } from "./services/secrets";
 import { createRedisUpstreamRuntime, type UpstreamRedisClient } from "./services/upstream-runtime";
+import { resolveEngine } from "./utils/engine-endpoints";
 import { integrationHttpPolicy } from "./utils/integration-http-policy";
 
 /** The scope each loaded integration's code runs in, for this generation. */
@@ -303,6 +304,13 @@ function buildIntegrationDb(
     : undefined;
 }
 
+function omitStadiaProbe(integration: LoadedIntegration): void {
+  if (!integration.isBuiltIn || integration.id !== "routing-valhalla") return;
+  const endpoint = resolveEngine(integration, "valhalla");
+  if (endpoint && isStadiaValhalla(endpoint.url))
+    integration.manifest = { ...integration.manifest, healthCheck: undefined };
+}
+
 export function prepareIntegration(
   id: string,
   manifest: IntegrationManifest,
@@ -326,6 +334,8 @@ export function prepareIntegration(
     loadState: "loaded",
     shutdownHandlers: [],
   };
+  // Disabled integrations skip setup but Admin can still request a manual check.
+  if (!integration.enabled) omitStadiaProbe(integration);
   return { integration, log: createLogger(id, fastify) };
 }
 
@@ -639,13 +649,8 @@ export function buildIntegrationContext(args: {
         : Promise.resolve(new Set<string>());
     },
   };
-  // Suppress the probe for this generation only. Health, Admin and capabilities
-  // all read the active manifest, and a reload can select a different engine.
-  if (integration.isBuiltIn && id === "routing-valhalla") {
-    const endpoint = ctx.resolvePlatformEndpoint("valhalla");
-    if (endpoint && isStadiaValhalla(endpoint.url))
-      integration.manifest = { ...manifest, healthCheck: undefined };
-  }
+  // The enabled generation now has its managed service bindings.
+  omitStadiaProbe(integration);
   if (integration.isBuiltIn) attachBackupTargetHost(ctx, integration, http, shutdownHandlers, live);
   // The host alone receives these lifecycle transitions. A setup result
   // cannot be published without closing registration first.
