@@ -59,12 +59,7 @@ export const PLATFORM_ENDPOINTS: Readonly<Record<PlatformEndpointId, PlatformEnd
       envVar: "OSRM_URL",
       publicDefault: "https://router.project-osrm.org",
     },
-    // Stadia Maps serves a Valhalla-compatible API and needs an API key.
-    valhalla: {
-      serviceId: "valhalla",
-      envVar: "VALHALLA_URL",
-      publicDefault: "https://api.stadiamaps.com",
-    },
+    valhalla: { serviceId: "valhalla", envVar: "VALHALLA_URL", publicDefault: null },
     // A self-hosted MOTIS. Without one, MOTIS integrations use Transitous.
     motis: { serviceId: "motis", envVar: "MOTIS_URL", publicDefault: null },
     transitous: {

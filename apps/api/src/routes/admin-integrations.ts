@@ -39,6 +39,7 @@ import {
   endpointSources,
   engineConfigurationError,
   requiredCredentials,
+  resolveEngine,
 } from "../utils/engine-endpoints";
 import { maskSecretConfigValues } from "../utils/mask-config.js";
 import { healthCheckSweepLimit } from "../utils/rate-limit";
@@ -71,6 +72,15 @@ function integrationStatus(
   if (health?.status === "unconfigured" || !configured) return "unconfigured";
   if (integration.manifest.healthCheck && !health) return "unconfigured";
   return "healthy";
+}
+
+function integrationConfigured(
+  integration: LoadedIntegration,
+  statuses: { key: string; source: string }[],
+) {
+  if (integration.isBuiltIn && integration.id === "routing-valhalla")
+    return !!resolveEngine(integration, "valhalla");
+  return requiredCredentials(integration, statuses).every((s) => s.source !== "missing");
 }
 
 /** Saves configuration (or the enabled switch) and activates it, or explains why not. */
@@ -111,11 +121,7 @@ export async function adminIntegrationsRoute(app: FastifyInstance): Promise<void
       all.map(async (integration) => {
         const cached = getCachedHealthStatus(integration.id);
         const statuses = await computeCredentialStatus(integration);
-        // `configured` is true when every required secret has an effective
-        // resolved value (or when the integration declares no secrets at all).
-        const configured = requiredCredentials(integration, statuses).every(
-          (s) => s.source !== "missing",
-        );
+        const configured = integrationConfigured(integration, statuses);
         const health = cached
           ? { status: cached.status, responseTime: cached.responseTime, error: cached.error }
           : null;
@@ -207,11 +213,7 @@ export async function adminIntegrationsRoute(app: FastifyInstance): Promise<void
       return { id: depId, loaded: !!dep, enabled: dep?.enabled ?? false };
     });
 
-    // Every required secret has an effective resolved value (or the integration
-    // declares none).
-    const configured = requiredCredentials(integration, credentialStatus).every(
-      (s) => s.source !== "missing",
-    );
+    const configured = integrationConfigured(integration, credentialStatus);
     const health = cached
       ? { status: cached.status, responseTime: cached.responseTime, error: cached.error }
       : null;

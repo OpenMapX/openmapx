@@ -22,7 +22,7 @@ import { processLogger } from "../process-logger";
 import {
   engineAuthorization,
   engineUrlError,
-  isDefaultOrigin,
+  isPublicEngineOrigin,
   motisOriginError,
   validAuthorization,
 } from "../utils/engine-endpoints";
@@ -456,7 +456,7 @@ async function executeSingleHealthCheck(
           trusted:
             integration.isBuiltIn &&
             endpoint.source !== "default" &&
-            !isDefaultOrigin(endpointId, endpoint.url),
+            !isPublicEngineOrigin(endpointId, endpoint.url),
           engine: integration.isBuiltIn && remote && endpointId !== "overpass",
           authorization:
             endpointId === "overpass" && integration.isBuiltIn

@@ -1,6 +1,6 @@
 import type { RouteStep } from "@openmapx/core";
 import { nth } from "@openmapx/integration-framework/testing";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 // A walk from Alexanderplatz to Museum Island, Berlin, where sidewalks and the
 // paths across the square are mapped as unnamed ways: Valhalla's route, the
 // `trace_attributes` edge uses along its shape, and the `/locate` answers for
@@ -199,10 +199,6 @@ describe("walking guidance rules", () => {
 });
 
 describe("valhalla.service.getRoute walking guidance", () => {
-  afterEach(() => {
-    valhalla.settings = { ...valhalla.settings, url: undefined };
-  });
-
   function stubValhalla(answers: { traceFails?: boolean; locateFails?: boolean } = {}) {
     const calls: string[] = [];
     valhalla.answer = vi.fn(async (url: string) => {
@@ -221,7 +217,6 @@ describe("valhalla.service.getRoute walking guidance", () => {
       }
       return new Response("unexpected", { status: 404 });
     });
-    valhalla.settings = { ...valhalla.settings, url: "http://valhalla:8002" };
     return calls;
   }
 

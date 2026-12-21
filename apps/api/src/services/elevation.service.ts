@@ -61,7 +61,9 @@ export const elevationService = {
   async getElevation(
     coordinates: [number, number][],
     routeDistanceMetres?: number,
+    endpoint = valhallaEndpoint("/height"),
   ): Promise<ElevationResult | null> {
+    if (!endpoint) return null;
     try {
       // Simplify input to max 500 points before sending to Valhalla
       const simplified = simplifyCoords(coordinates, 500);
@@ -80,12 +82,12 @@ export const elevationService = {
         shape_format: "polyline6",
       };
 
-      const endpoint = valhallaEndpoint("/height");
       const contributors = heightProviderContributors(endpoint);
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 10_000);
       const res = await fetch(endpoint, {
         method: "POST",
+        redirect: "error",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
         signal: controller.signal,

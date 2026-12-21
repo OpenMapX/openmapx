@@ -374,6 +374,26 @@ describe("remote engine configuration", () => {
     ).toBeUndefined();
     expect(integrationHttpPolicy(osrm, new Map(), {}).authorization).toBeUndefined();
   });
+  it("does not ask for a provider key without a Valhalla endpoint", () => {
+    vi.stubEnv("VALHALLA_URL", "");
+    try {
+      const valhalla = { ...osrm, id: "routing-valhalla", manifest: manifest("routing-valhalla") };
+      expect(requiredCredentials(valhalla, [{ key: "apiKey" }])).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+  it("does not trust a hosted Valhalla origin with a private engine token", () => {
+    const valhalla = {
+      ...osrm,
+      id: "routing-valhalla",
+      manifest: manifest("routing-valhalla"),
+      config: { ...osrm.config, endpoint: "https://api.stadiamaps.com", apiKey: "key" },
+    };
+    const policy = integrationHttpPolicy(valhalla, new Map(), {});
+    expect(policy.authorization).toBeUndefined();
+    expect(policy.engineOrigins).toEqual([]);
+  });
   it("keeps the endpoint secret optional, and the Stadia key specific to Stadia", () => {
     const statuses = [{ key: "endpointAuthorization" }, { key: "apiKey" }];
     expect(requiredCredentials(osrm, statuses.slice(0, 1))).toEqual([]);

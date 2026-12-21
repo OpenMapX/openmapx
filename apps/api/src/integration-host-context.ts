@@ -6,6 +6,7 @@ import {
   type IntegrationContext,
   type IntegrationDataSource,
   type IntegrationManifest,
+  isStadiaValhalla,
   type LoadedIntegration,
   type Logger,
   orchestratorOf,
@@ -638,6 +639,13 @@ export function buildIntegrationContext(args: {
         : Promise.resolve(new Set<string>());
     },
   };
+  // Suppress the probe for this generation only. Health, Admin and capabilities
+  // all read the active manifest, and a reload can select a different engine.
+  if (integration.isBuiltIn && id === "routing-valhalla") {
+    const endpoint = ctx.resolvePlatformEndpoint("valhalla");
+    if (endpoint && isStadiaValhalla(endpoint.url))
+      integration.manifest = { ...manifest, healthCheck: undefined };
+  }
   if (integration.isBuiltIn) attachBackupTargetHost(ctx, integration, http, shutdownHandlers, live);
   // The host alone receives these lifecycle transitions. A setup result
   // cannot be published without closing registration first.

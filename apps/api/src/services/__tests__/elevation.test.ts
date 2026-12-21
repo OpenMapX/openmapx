@@ -9,11 +9,14 @@ vi.mock("@openmapx/core", async (importOriginal) => ({
 let mockFetch: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
+  vi.stubEnv("VALHALLA_URL", "https://height.example/engine/");
+  vi.stubEnv("VALHALLA_API_KEY", "");
   mockFetch = vi.fn();
   vi.stubGlobal("fetch", mockFetch);
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -53,6 +56,28 @@ const sampleRangeHeight: [number, number][] = [
 
 describe("elevationService", () => {
   describe("getElevation()", () => {
+    it.each([
+      ["", ""],
+      ["  ", "leftover-key"],
+      ["https://api.stadiamaps.com", " "],
+    ])("keeps coordinates local without a usable height endpoint (%s)", async (url, key) => {
+      vi.stubEnv("VALHALLA_URL", url);
+      vi.stubEnv("VALHALLA_API_KEY", key);
+      const { elevationService } = await import("../elevation.service.js");
+      expect(await elevationService.getElevation(sampleCoords)).toBeNull();
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
+    it("does not forward a hosted key to the managed height service", async () => {
+      const registry = await import("../service-registry.js");
+      vi.spyOn(registry, "serviceUrl").mockReturnValue("http://openmapx-valhalla:8002");
+      vi.stubEnv("VALHALLA_API_KEY", "leftover-key");
+      mockFetch.mockResolvedValueOnce(mockOk(makeHeightResponse(sampleRangeHeight)));
+      const { elevationService } = await import("../elevation.service.js");
+      await elevationService.getElevation(sampleCoords);
+      expect(callArg(mockFetch, 0, 0)).toBe("http://openmapx-valhalla:8002/height");
+    });
+
     it("maps each range_height pair to {distance, elevation}", async () => {
       mockFetch.mockResolvedValueOnce(mockOk(makeHeightResponse(sampleRangeHeight)));
 
@@ -155,10 +180,11 @@ describe("elevationService", () => {
       await elevationService.getElevation(sampleCoords, 5000);
 
       const url = callArg(mockFetch, 0, 0) as string;
-      expect(url).toContain("/height");
+      expect(url).toBe("https://height.example/engine/height");
 
       const options = callArg(mockFetch, 0, 1) as RequestInit;
       expect(options.method).toBe("POST");
+      expect(options.redirect).toBe("error");
 
       const body = JSON.parse(options.body as string);
       expect(body.encoded_polyline).toBe("encoded_string");
@@ -183,8 +209,8 @@ describe("elevationService", () => {
 it.each(["https://api.stadiamaps.com", "http://valhalla.internal:8002"])(
   "captures only the known height acquisition supplier for %s",
   async (baseUrl) => {
-    const endpoint = await import("../../utils/valhalla-endpoint.js");
-    vi.spyOn(endpoint, "valhallaEndpoint").mockReturnValue(`${baseUrl}/height`);
+    vi.stubEnv("VALHALLA_URL", baseUrl);
+    vi.stubEnv("VALHALLA_API_KEY", "explicit/key");
     let resolve!: (value: Response) => void;
     mockFetch.mockImplementation(
       () =>
@@ -194,7 +220,8 @@ it.each(["https://api.stadiamaps.com", "http://valhalla.internal:8002"])(
     );
     const { elevationService } = await import("../elevation.service.js");
     const pending = elevationService.getElevation(sampleCoords);
-    vi.mocked(endpoint.valhallaEndpoint).mockReturnValue("https://api-eu.stadiamaps.com/height");
+    expect(callArg(mockFetch, 0, 0)).toBe(`${baseUrl}/height?api_key=explicit%2Fkey`);
+    vi.stubEnv("VALHALLA_URL", "https://api-eu.stadiamaps.com");
     resolve(mockOk(makeHeightResponse(sampleRangeHeight)));
     const result = await pending;
     expect(result?.contributors?.map((item) => item.sourceId)).toEqual(

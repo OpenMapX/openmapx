@@ -810,7 +810,7 @@ describe("integration-health ${endpoint:...} placeholders", () => {
     },
     {
       id: "routing-valhalla",
-      statusId: "routing-valhalla:Valhalla",
+      statusId: "routing-valhalla",
       config: { endpoint: "https://valhalla.lan:8002" },
       probe: "https://valhalla.lan:8002/status",
       trustedHost: "valhalla.lan",
@@ -899,15 +899,30 @@ describe("integration-health ${endpoint:...} placeholders", () => {
       setNominatimServices(null);
     }
   });
-  it.each(["", "https://api-eu.stadiamaps.com"])(
-    "does not probe keyless Stadia (%s)",
-    async (url) => {
-      vi.stubEnv("VALHALLA_URL", url);
-      const statuses = await executeIntegrationHealthCheck(manifestIntegration("routing-valhalla"));
-      expect(statuses.map((s) => s.status)).toEqual(["unconfigured", "unconfigured"]);
-      expect(coreServerMocks.safeFetchStatus).not.toHaveBeenCalled();
-    },
-  );
+  it("only probes the managed engine when a hosted key remains", async () => {
+    const integration = manifestIntegration(
+      "routing-valhalla",
+      { valhalla: "http://openmapx-valhalla:8002" },
+      { apiKey: "leftover-key" },
+    );
+    await executeIntegrationHealthCheck(integration);
+    expect(coreServerMocks.safeFetchStatus.mock.calls.map(([url]) => url)).toEqual([
+      "http://openmapx-valhalla:8002/status",
+    ]);
+  });
+
+  it.each([
+    ["", ""],
+    ["", "leftover-key"],
+    ["https://api-eu.stadiamaps.com", ""],
+  ])("does not probe an unconfigured Valhalla (%s)", async (url, apiKey) => {
+    vi.stubEnv("VALHALLA_URL", url);
+    const statuses = await executeIntegrationHealthCheck(
+      manifestIntegration("routing-valhalla", {}, { apiKey }),
+    );
+    expect(statuses.map((s) => s.status)).toEqual(["unconfigured"]);
+    expect(coreServerMocks.safeFetchStatus).not.toHaveBeenCalled();
+  });
 
   it.each([
     ["geocoding-pelias", "geocoding-pelias", "pelias endpoint not configured"],

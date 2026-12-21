@@ -4663,10 +4663,8 @@
       },
       {
         "label": "Valhalla API key",
-        "url": "https://client.stadiamaps.com/dashboard/",
-        "checkedBy": [
-          "Stadia Maps"
-        ]
+        "url": null,
+        "checkedBy": []
       }
     ],
     "sources": [

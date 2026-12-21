@@ -14,7 +14,7 @@ export type ValhallaFetch = (
 export function valhallaHarness() {
   const harness = {
     answer: (async () => Response.json({})) as ValhallaFetch,
-    settings: { bidirectionalAlternates: true } as ValhallaSettings,
+    settings: { url: "https://engine.example", bidirectionalAlternates: true } as ValhallaSettings,
     service: undefined as unknown as ReturnType<typeof createValhallaService>,
   };
   const http = fakeHttpClient(async ({ url, body, options }) => {

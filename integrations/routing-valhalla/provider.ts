@@ -1,17 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { parseEngineJson } from "@openmapx/core";
-import { drivingSideIn } from "./driving-side.js";
-import { requestValhallaIsochrone } from "./isochrone.js";
-import { type CoverageTraceResponse, traceRouteCoverage } from "./live-coverage.js";
-import { readTrafficProof } from "./traffic-proof.js";
-/**
- * Valhalla multi-modal routing service client (walking, cycling).
- * Default: Stadia Maps' hosted Valhalla (needs a key). Override via the
- * self-hosted `valhalla` service capability or
- * INTEGRATION_ROUTING_VALHALLA_ENDPOINT / INTEGRATION_ROUTING_VALHALLA_API_KEY;
- * self-hosted Valhalla works key-less.
- */
-
 import type {
   DirectionsResult,
   Route,
@@ -20,7 +7,7 @@ import type {
   RoutingTrafficProof,
   TravelMode,
 } from "@openmapx/core";
-import { decodePolyline } from "@openmapx/core";
+import { decodePolyline, parseEngineJson } from "@openmapx/core";
 import { type HttpClient, isStadiaValhalla } from "@openmapx/integration-framework";
 import type {
   IsochroneResult,
@@ -35,6 +22,10 @@ import type {
   RoutingOptions,
   RoutingProvider,
 } from "@openmapx/provider-kit/routing";
+import { drivingSideIn } from "./driving-side.js";
+import { requestValhallaIsochrone } from "./isochrone.js";
+import { type CoverageTraceResponse, traceRouteCoverage } from "./live-coverage.js";
+import { readTrafficProof } from "./traffic-proof.js";
 import {
   sanitizeValhallaExclusions,
   type LngLat as ValhallaLngLat,
@@ -51,12 +42,9 @@ import {
   type WalkEdge,
 } from "./walking-guidance.js";
 
-const DEFAULT_VALHALLA_URL = "https://api.stadiamaps.com";
-
 /** One generation's Valhalla configuration, resolved during setup. */
 export interface ValhallaSettings {
-  /** The instance to query; undefined means Stadia Maps' hosted Valhalla. */
-  url?: string;
+  url: string;
   /** Key appended to requests (e.g. Stadia Maps); undefined for key-less instances. */
   apiKey?: string;
   authenticated?: boolean;
@@ -71,8 +59,8 @@ export interface ValhallaSettings {
  * Manifest sourceId of the endpoint that answers requests, so a route credits
  * Stadia Maps only when Stadia actually computed it.
  */
-export function valhallaSourceIds(url: string | undefined): string[] {
-  return [isStadiaValhalla(url ?? DEFAULT_VALHALLA_URL) ? "stadia-maps" : "valhalla"];
+export function valhallaSourceIds(url: string): string[] {
+  return [isStadiaValhalla(url) ? "stadia-maps" : "valhalla"];
 }
 
 /** A non-2xx Valhalla answer, with the engine's own error code when its body names one. */
@@ -118,7 +106,7 @@ function errorDetail(body: string): { code?: number; detail?: string } {
 }
 
 function valhallaClient(http: HttpClient, settings: ValhallaSettings): ValhallaClient {
-  const base = settings.url ?? DEFAULT_VALHALLA_URL;
+  const base = settings.url;
   return {
     hostedByStadia: isStadiaValhalla(base),
     bidirectionalAlternates: settings.bidirectionalAlternates,

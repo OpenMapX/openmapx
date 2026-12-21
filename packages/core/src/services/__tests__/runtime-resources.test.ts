@@ -30,6 +30,10 @@ function render(id: string, values: Record<string, unknown>, isBuiltIn = true) {
   });
 }
 describe("operator runtime resources", () => {
+  it("leaves Valhalla unset unless the operator supplies a URL", () => {
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: Compose environment substitution
+    expect(render("api", {}).environment).toHaveProperty("VALHALLA_URL", "${VALHALLA_URL:-}");
+  });
   it("covers the exact built-in inventory with bounded optional resource fields", () => {
     expect(
       readdirSync(servicesDir)

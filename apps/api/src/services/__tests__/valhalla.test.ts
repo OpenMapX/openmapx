@@ -8,6 +8,7 @@ import { emptyResponse, streamedJsonResponse } from "../../test/streamed-respons
 
 /** The provider on the real host HTTP client, so global fetch sees its requests. */
 const valhallaService = createValhallaService(createHttpClient(createNoopLogger()), () => ({
+  url: "https://engine.example",
   bidirectionalAlternates: true,
 }));
 
