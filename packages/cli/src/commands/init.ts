@@ -154,11 +154,6 @@ export function initInstance(instance: string, options: InitOptions): { envFile:
   if (options.env) {
     example = instanceEnvironment(embeddedEnvironmentExample(), instance, owner);
     if (options.settings) {
-      example = replaceLine(
-        example,
-        "SERVICE_BROUTER_REGION=europe/germany",
-        "# SERVICE_BROUTER_REGION=",
-      );
       const lines = Object.entries(options.settings).map(([key, value]) => `${key}=${value}`);
       example += `\n${lines.join("\n")}\n`;
     }

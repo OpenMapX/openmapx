@@ -87,6 +87,13 @@ afterEach(() => {
 });
 
 describe("openmapx init", () => {
+  it("does not select a BRouter region or schedule public Wikidata downloads on plain init", async () => {
+    expect((await runCli(["init", dir])).code).toBe(0);
+    const env = parseEnv(readFileSync(join(dir, "infra/docker/.env"), "utf8"));
+    expect(env.SERVICE_BROUTER_REGION).toBeUndefined();
+    expect(env.NOTABLE_PLACES_REFRESH_CRON ?? "off").toBe("off");
+  });
+
   it.each(["local", "openfreemap"])("records explicit %s map selection", async (map) => {
     expect((await runCli(["init", dir, "--map", map])).code).toBe(0);
     const content = readFileSync(join(dir, "infra/docker/.env"), "utf8");
@@ -143,7 +150,7 @@ describe("openmapx init", () => {
     expect(env.DATA_USE_APPROVED_SOURCES).toBeUndefined();
     for (const source of ["overpass-ch-geocoding", "overpass-ch-routing"])
       expect(console.log).toHaveBeenCalledWith(
-        expect.stringContaining("Approved source IDs and select " + source),
+        expect.stringContaining(`Approved source IDs and select ${source}`),
       );
     expect(unexpected).not.toHaveBeenCalled();
   });

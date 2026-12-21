@@ -4,7 +4,7 @@ impacts: [breaking, migration, operator-action]
 
 ## What changes
 
-Provider selection now requires explicit choices. Public demonstration engines, automatic MapTiler proxying and unapproved external basemaps stop. New installations exclude non-commercial and unclear sources by default. The unreleased database baseline has changed. It records restrictive defaults and extends the settings constraint. Local files can supply satellite imagery.
+Provider selection now requires explicit choices. Public demonstration engines, automatic MapTiler proxying and unapproved external basemaps stop. New installations exclude non-commercial and unclear sources by default. The unreleased database baseline has changed. It records restrictive defaults and extends the settings constraint. Local files can supply satellite imagery. Automatic notable places downloads now require an explicit schedule.
 
 ## Who is affected
 

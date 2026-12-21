@@ -221,7 +221,7 @@ Related features can contact different servers. For example, `INTEGRATION_ROUTIN
 
 ### Notable places for search
 
-Data Manager builds a multilingual index from Wikidata if none exists. Check **Data → Search & places → Notable places** to see or rebuild it. A failed refresh keeps the prior snapshot. `NOTABLE_PLACES_REFRESH_CRON` defaults to the first of each month at 02:00 UTC. Set `off` to prevent the initial build and scheduled requests. `NOTABLE_PLACES_SPARQL_URL` defaults to `https://qlever.dev/api/wikidata` and requires QLever-compatible label predicates. `NOTABLE_PLACES_MIN_SITELINKS` defaults to 8.
+Automatic downloads are off by default. Open **Data → Search & places → Notable places** to build the multilingual Wikidata index manually. To build a missing or outdated index at startup and refresh it monthly at 02:00 UTC on the first day, set `NOTABLE_PLACES_REFRESH_CRON=0 2 1 * *`. Set `off` to stop both automatic actions. A failed refresh keeps the prior snapshot. `NOTABLE_PLACES_SPARQL_URL` defaults to `https://qlever.dev/api/wikidata` and requires QLever-compatible label predicates. `NOTABLE_PLACES_MIN_SITELINKS` defaults to 8.
 
 ### Natural-language search
 

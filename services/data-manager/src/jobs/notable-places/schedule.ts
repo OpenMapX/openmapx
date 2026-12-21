@@ -1,13 +1,10 @@
 import { Cron } from "croner";
 import type postgres from "postgres";
-import { pickCronExpression } from "../../utils/cron-expression.js";
+import { pickOptInCronExpression } from "../../utils/cron-expression.js";
 import { ScheduledJobDeferred } from "../execution/admission.js";
 import type { SearchIndexOperationLock } from "../search-index/operation-lock.js";
 import { DEFAULT_NOTABLE_MIN_SITELINKS } from "./sparql.js";
 import { hasCurrentNotablePlaces, type NotablePlacesRuntimeState } from "./state.js";
-
-/** Monthly: fame moves slowly, and each refresh downloads a few hundred MB. */
-const NOTABLE_PLACES_REFRESH_CRON_DEFAULT = "0 2 1 * *";
 
 export interface NotablePlacesSettings {
   endpoint?: string;
@@ -48,17 +45,13 @@ export interface NotablePlacesSchedule {
 }
 
 /**
- * Keeps the notable-places index present and fresh without an operator: one
+ * When explicitly scheduled, keeps the notable-places index fresh with one
  * build when the data-manager starts without a snapshot of the current
  * builder version, then a refresh on the schedule. A failed build leaves the
  * previous snapshot in place and is retried at the next run.
  */
 export function scheduleNotablePlaces(opts: NotablePlacesScheduleOptions): NotablePlacesSchedule {
-  const expression = pickCronExpression(
-    opts.cronExpression,
-    "NOTABLE_PLACES_REFRESH_CRON",
-    NOTABLE_PLACES_REFRESH_CRON_DEFAULT,
-  );
+  const expression = pickOptInCronExpression(opts.cronExpression, "NOTABLE_PLACES_REFRESH_CRON");
   const run = async (trigger: "cron" | "bootstrap"): Promise<void> => {
     if (opts.operationLock.inFlight) return;
     if (trigger === "bootstrap")

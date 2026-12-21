@@ -90,7 +90,7 @@ ACME_EMAIL=admin@example.org
 
 Replace the hostname and certificate contact with your own.
 
-Provider setup turns off the [notable places refresh](./configuration.md#notable-places-for-search). If you run plain `openmapx init .` without any choices, review the example defaults before startup. Data Manager can contact Wikidata through QLever on first use and monthly after that.
+Automatic [notable places downloads](./configuration.md#notable-places-for-search) are off by default. Review the Wikidata endpoint before starting a build or enabling a schedule.
 
 `init` sets the host path and owner. If it refuses the directory, check [ownership and permissions](./requirements.md#host-access). Keep the generated `.env` and `secrets/` files together with your protected [recovery material](../administration/backup-and-restore.md).
 
