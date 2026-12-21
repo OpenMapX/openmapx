@@ -113,18 +113,8 @@ it("accounts for every integration declaring the ordered OSM query capability", 
 // check-legal-tables validates the rendered privacy and licensing cells. Here
 // check the source IDs and the conditional wording specific to these two hosts.
 const disclosure = {
-  en: {
-    condition:
-      "Used when the operator allows the public Overpass API (the default) and no self-hosted OSM query engine is enabled, covers the whole queried area or can answer.",
-    mirror:
-      /OpenMapX may switch to Kumi Systems.*operator can also configure this service directly/,
-  },
-  de: {
-    condition:
-      "Wird verwendet, wenn der Betreiber die öffentliche Overpass-API erlaubt (Standardeinstellung) und keine selbst gehostete OSM-Abfrage-Engine aktiviert ist, das ganze abgefragte Gebiet abdeckt oder antworten kann.",
-    mirror:
-      /kann OpenMapX auf Kumi Systems ausweichen.*Betreiber kann diesen Dienst auch direkt konfigurieren/,
-  },
+  en: "Public Overpass servers are disabled.",
+  de: "Öffentliche Overpass-Server sind deaktiviert.",
 };
 
 it("discloses both public services for each feature in English and German", () => {
@@ -132,7 +122,7 @@ it("discloses both public services for each feature in English and German", () =
     const { dataSources } = manifest(id);
     for (const sourceId of PUBLIC_SOURCES) {
       expect(dataSources, id).toContainEqual(
-        expect.objectContaining({ sourceId, endUserExposure: "server-only" }),
+        expect.objectContaining({ sourceId, personalData: true, endUserExposure: "server-only" }),
       );
     }
     for (const [locale, wording] of Object.entries(disclosure)) {
@@ -141,11 +131,11 @@ it("discloses both public services for each feature in English and German", () =
         const entry = strings.dataSources?.[sourceId];
         const label = `${id}/${locale}/${sourceId}`;
         expect(entry, label).toMatchObject({
-          purpose: expect.stringContaining(wording.condition),
+          purpose: expect.stringContaining(wording),
           dataSent: expect.stringMatching(/\S/),
           dataReceived: expect.stringMatching(/\S/),
         });
-        if (sourceId === "overpass-kumi") expect(entry.purpose, label).toMatch(wording.mirror);
+        expect(entry.purpose, label).not.toMatch(/may switch|kann OpenMapX .*ausweichen/);
       }
     }
   }

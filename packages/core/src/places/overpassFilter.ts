@@ -321,8 +321,9 @@ export async function searchByFilter(
   filter: OverpassFilter,
   bbox: BoundingBox,
   signal?: AbortSignal,
+  dispatch?: Parameters<typeof overpassPoiSearch>[3],
 ): Promise<PoiSearchOutcome> {
-  return overpassPoiSearch(buildFilterQuery(filter, bbox), signal, bbox);
+  return overpassPoiSearch(buildFilterQuery(filter, bbox), signal, bbox, dispatch);
 }
 
 /**

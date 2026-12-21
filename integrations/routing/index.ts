@@ -10,6 +10,7 @@ import {
   type TravelMode,
 } from "@openmapx/core";
 import { coverageAreaOfPoints } from "@openmapx/core/coverage";
+import { getOsmQueryEngineState } from "@openmapx/core/utils/osm-query-state";
 import {
   type ContributingRecord,
   captureCacheWriter,
@@ -67,7 +68,12 @@ import {
   routingChainFor,
 } from "./orchestrator.js";
 import { avoidPlannedClosures, plannedClosureImpact } from "./planned-closures.js";
-import { routingChainError, sendRoutingAdmissionDenied } from "./provider-admission.js";
+import {
+  endsRoutingChain,
+  isRoutingOutage,
+  routingChainError,
+  sendRoutingAdmissionDenied,
+} from "./provider-admission.js";
 import { roadConditionImpactForRequest } from "./road-condition-routing.js";
 import { NoScheduleProviderError, runSchedulePlan } from "./schedule-plan.js";
 import {
@@ -411,7 +417,7 @@ export function setup(ctx: HostIntegrationContext): void {
       // When exclusions are present, only use providers that explicitly honour
       // the generic exclusion contract. Falling back to an engine that ignores
       // these fields would silently return a route through the closed segment.
-      let candidates = getRoutingProviders(travelMode, { requireTimeAware });
+      let candidates = getRoutingProviders(travelMode, { requireTimeAware, directions: true });
       if (request.provider) {
         candidates = candidates.filter((entry) => entry.integrationId === request.provider);
       }
@@ -432,7 +438,7 @@ export function setup(ctx: HostIntegrationContext): void {
         const detail = requireTimeAware
           ? `No time-aware routing provider available for mode: ${travelMode}`
           : `No routing provider available for mode: ${travelMode}`;
-        reply.status(503).send({ error: detail });
+        reply.status(503).send({ error: detail, code: "ROUTING_UNAVAILABLE" });
         return;
       }
 
@@ -444,20 +450,39 @@ export function setup(ctx: HostIntegrationContext): void {
           ? ["unsupported_future_shared_traffic"]
           : [],
       );
+      const hosted = candidates.find((e) => e.hostedMode);
+      const locals = candidates.filter((e) => !e.hostedMode);
       const { chain: resolvedChain, ttl } = directionsChain(
         ctx,
-        candidates,
+        locals,
         waypoints,
-        conditionResponse,
+        conditionResponse || !!hosted,
         closureRefTime,
       );
+      const deadline = AbortSignal.timeout(45_000);
+      const signal = req.signal ? AbortSignal.any([req.signal, deadline]) : deadline;
       const planWith = async (chain: typeof resolvedChain, options: RoutingOptions) => {
         let lastErr: unknown;
-        // Unknown coverage keeps the existing empty-answer fallback. Never
-        // discard an answer for a potentially incomplete one.
-        let noRoute: DirectionsResult | undefined;
+        let outage = chain.length > 0;
+        const mode = hosted?.hostedMode;
+        const callHosted = async () => {
+          signal.throwIfAborted();
+          if (!hosted) throw new Error("Hosted routing unavailable");
+          const result = await hosted.provider.getRoute(waypoints, travelMode, {
+            ...options,
+            signal,
+          } as RoutingOptions);
+          signal.throwIfAborted();
+          return captureRoutingResult(result, hosted);
+        };
+        if (mode === "primary") return callHosted();
+        let partial: DirectionsResult | undefined;
         for (const resolved of chain) {
-          if (resolved.partial && noRoute) return noRoute;
+          signal.throwIfAborted();
+          if (resolved.coverage === "not-covered") {
+            outage = false;
+            continue;
+          }
           const providerStartedAt = performance.now();
           try {
             const r = await resolved.provider.getRoute(waypoints, travelMode, options);
@@ -469,8 +494,10 @@ export function setup(ctx: HostIntegrationContext): void {
               },
               performance.now() - providerStartedAt,
             );
-            if (r.routes.length === 0 && resolved.coverage === "unknown") {
-              noRoute ??= captureRoutingResult(r, resolved);
+            signal.throwIfAborted();
+            if (resolved.partial) {
+              partial ??= captureRoutingResult(r, resolved);
+              outage = false;
               continue;
             }
             return captureRoutingResult(r, resolved);
@@ -479,15 +506,40 @@ export function setup(ctx: HostIntegrationContext): void {
               { providerId: resolved.integrationId, method: "getRoute", outcome: "error" },
               performance.now() - providerStartedAt,
             );
+            signal.throwIfAborted();
+            if (endsRoutingChain(err)) {
+              if (partial) return partial;
+              throw routingChainError(lastErr, err);
+            }
+            outage &&= isRoutingOutage(err);
             lastErr = routingChainError(lastErr, err);
-            ctx.log.warn(
-              `routing provider ${resolved.integrationId} failed; trying next`,
-              err as Error,
-            );
+            ctx.log.warn(`Routing engine ${resolved.integrationId} failed`);
           }
         }
-        if (noRoute) return noRoute;
-        throw lastErr ?? new Error("All routing providers failed");
+        // Only a fresh applied boundary can authorize a geographic transfer.
+        // Removal, missing coverage, unsupported options and generic errors cannot.
+        const state = getOsmQueryEngineState();
+        const gap =
+          chain.length > 0 &&
+          chain.length === locals.length &&
+          chain.every((e) => e.partial) &&
+          state.selectionVerified &&
+          (state.coverageExpiresAt ?? 0) > Date.now();
+        if (
+          !request.provider &&
+          chain === resolvedChain &&
+          ((outage && (mode === "outage" || mode === "coverage-and-outage")) ||
+            (gap && (mode === "coverage" || mode === "coverage-and-outage")))
+        ) {
+          try {
+            return await callHosted();
+          } catch (error) {
+            signal.throwIfAborted();
+            if (!partial) throw error;
+          }
+        }
+        if (partial) return partial;
+        throw lastErr ?? new Error("All routing providers unavailable");
       };
 
       try {
@@ -550,8 +602,9 @@ export function setup(ctx: HostIntegrationContext): void {
           startedAt: requestStartedAt,
         });
         if (sendRoutingAdmissionDenied(reply, err)) return;
-        ctx.log.error("All routing providers failed", err as Error);
+        ctx.log.error("All routing providers failed");
         reply.status(isUnsupportedExclusionsError(err) ? 503 : 502).send({
+          code: "ROUTING_UNAVAILABLE",
           error: isUnsupportedExclusionsError(err)
             ? "Closure avoidance unavailable for this route"
             : "Routing unavailable",
@@ -613,7 +666,7 @@ export function setup(ctx: HostIntegrationContext): void {
         const detail = requireTimeAware
           ? `No time-aware optimize provider available for mode: ${travelMode}`
           : `No optimize provider available for mode: ${travelMode}`;
-        reply.status(503).send({ error: detail });
+        reply.status(503).send({ error: detail, code: "ROUTING_UNAVAILABLE" });
         return;
       }
 
@@ -663,6 +716,7 @@ export function setup(ctx: HostIntegrationContext): void {
                   },
                   performance.now() - providerStartedAt,
                 );
+                if (endsRoutingChain(err)) throw err;
                 lastErr = routingChainError(lastErr, err);
                 ctx.log.warn(
                   `routing optimizer ${resolved.integrationId} failed; trying next`,
@@ -705,6 +759,7 @@ export function setup(ctx: HostIntegrationContext): void {
         });
         if (sendRoutingAdmissionDenied(reply, err)) return;
         reply.status(isUnsupportedExclusionsError(err) ? 503 : 502).send({
+          code: "ROUTING_UNAVAILABLE",
           error: isUnsupportedExclusionsError(err)
             ? "Closure avoidance unavailable for this route"
             : "Route optimization unavailable",

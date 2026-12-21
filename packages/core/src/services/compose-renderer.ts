@@ -195,7 +195,7 @@ function communityServiceNetworks(
     if (id === "overpass") {
       for (const engine of osmGrant?.engines ?? [])
         networks[platformServiceNetworkName(engine.serviceId)] = own();
-      if (!osmGrant?.engines.length && ctx.osmQueryAllowPublicOverpass === false)
+      if (!osmGrant?.engines.length)
         ctx.warnings?.push(
           `service "${m.id}": platform service "overpass" is unavailable. Enable regol-server or Overpass and apply "${m.id}" again`,
         );

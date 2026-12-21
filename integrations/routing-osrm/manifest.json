@@ -28,8 +28,14 @@
       "endpoint": {
         "type": "string",
         "title": "OSRM endpoint URL",
-        "description": "Base URL of the OSRM server. Leave blank to use the public demo or a self-hosted service resolved via the `osrm` capability.",
+        "description": "Base URL of your OSRM server. Leave blank for the managed service. Public demos are disabled.",
         "format": "url"
+      },
+      "controlledEndpoint": {
+        "type": "string",
+        "title": "Operator-controlled endpoint",
+        "format": "url",
+        "description": "Confirm that you control the routing server by entering its exact base URL including any path. A changed destination requires a new declaration."
       }
     }
   },
@@ -51,7 +57,7 @@
       "providerCountry": "DE",
       "providerPrivacyUrl": "https://www.fossgis.de/datenschutzerkl%C3%A4rung/",
       "endUserExposure": "server-only",
-      "personalData": false,
+      "personalData": true,
       "cookies": false,
       "dpaAvailable": false,
       "licensing": {

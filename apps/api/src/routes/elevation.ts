@@ -44,7 +44,7 @@ export const elevationRoute: FastifyPluginAsync = async (fastify) => {
         ([lng, lat]) =>
           [Math.round(lng * 1e4) / 1e4, Math.round(lat * 1e4) / 1e4] as [number, number],
       );
-      const key = hashKey("cache:elevation:v3", {
+      const key = hashKey("cache:elevation:v4", {
         endpoint: endpoint.url,
         coords: rounded,
         dist: routeDistance,
@@ -56,7 +56,9 @@ export const elevationRoute: FastifyPluginAsync = async (fastify) => {
           if (!data) throw new Error("Elevation data unavailable");
           return data;
         });
-        reply.header("Cache-Control", "public, max-age=86400");
+        if (valhallaEndpoint("/height")?.url !== endpoint.url)
+          return reply.status(503).send({ error: "Elevation is not configured" });
+        reply.header("Cache-Control", "private, no-store");
         return result;
       } catch {
         return reply.status(502).send({ error: "Elevation data unavailable" });

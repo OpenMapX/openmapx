@@ -10,7 +10,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   await resetMetricsForTests();
 });
-it("public_hops_logged_and_counted by the API reporter", async () => {
+it("local hops logged and counted by the API reporter", async () => {
   const log = { warn: vi.fn() };
   installOsmQueryFallbackReporter(log);
   setOsmQueryEngineState({
@@ -24,31 +24,23 @@ it("public_hops_logged_and_counted by the API reporter", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) =>
-      url.includes("kumi") ? Response.json({ elements: [] }) : new Response(null, { status: 503 }),
+      url.includes("overpass")
+        ? Response.json({ elements: [] })
+        : new Response(null, { status: 503 }),
     ),
   );
   await overpassQuery("[out:json];node(1);out;");
   await overpassQuery("[out:json];node(2);out;");
   expect(log.warn.mock.calls).toEqual([
     ["osm query fell back from regol-server to overpass: unavailable"],
-    ["osm query fell back from overpass to overpass-api.de: unavailable"],
-    ["osm query fell back from overpass-api.de to overpass.kumi.systems: unavailable"],
-    ["osm query fell back from regol-server to overpass.kumi.systems: cooldown"],
-    ["osm query fell back from overpass to overpass.kumi.systems: cooldown"],
+    ["osm query fell back from regol-server to overpass: cooldown"],
   ]);
   const metrics = await getMetrics().renderPrometheus();
-  for (const from of ["regol-server", "overpass"]) {
+  const from = "regol-server",
+    to = "overpass";
+  for (const reason of ["cooldown", "unavailable"]) {
     expect(metrics).toContain(
-      `openmapx_osm_query_fallback_total{from="${from}",to="overpass.kumi.systems",reason="cooldown",otel_scope_name="openmapx-transit"} 1`,
-    );
-  }
-  for (const [from, to] of [
-    ["regol-server", "overpass"],
-    ["overpass", "overpass-api.de"],
-    ["overpass-api.de", "overpass.kumi.systems"],
-  ]) {
-    expect(metrics).toContain(
-      `openmapx_osm_query_fallback_total{from="${from}",to="${to}",reason="unavailable",otel_scope_name="openmapx-transit"} 1`,
+      `openmapx_osm_query_fallback_total{from="${from}",to="${to}",reason="${reason}",otel_scope_name="openmapx-transit"} 1`,
     );
   }
 });

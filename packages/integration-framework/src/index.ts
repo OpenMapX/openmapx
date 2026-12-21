@@ -384,6 +384,7 @@ export {
 } from "./media-attribution";
 export { matchesMediaHost, parseMediaHostEntry } from "./media-hosts";
 export { motisFetch } from "./motis-fetch";
+export { type OverpassChMode, overpassChProduct } from "./overpass-ch";
 export {
   PLATFORM_VERSION,
   satisfiesPlatformVersion,
@@ -393,6 +394,7 @@ export {
 export {
   defaultGeocodingOrder,
   GEORS_URL,
+  getGeocoderJson,
   getGeorsJson,
   isGeorsActive,
   type PhotonEndpoint,

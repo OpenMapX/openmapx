@@ -116,7 +116,7 @@ describe("routing provider admission", () => {
     expect(fallback.getRoute).not.toHaveBeenCalled();
   });
 
-  it("falls through to the next engine when the preferred one is over budget", async () => {
+  it("never evades an exhausted budget by switching engines", async () => {
     const preferred = provider("routing-valhalla", 1);
     const fallback = provider("routing-osrm", 2);
     const { runtime } = fakeRuntime(0);
@@ -136,9 +136,9 @@ describe("routing provider admission", () => {
       reply,
     );
 
-    expect(reply.code).toBe(200);
+    expect(reply.code).toBe(429);
     expect(preferred.getRoute).not.toHaveBeenCalled();
-    expect(fallback.getRoute).toHaveBeenCalledOnce();
+    expect(fallback.getRoute).not.toHaveBeenCalled();
   });
 
   it("applies operator limits and admits optimize calls too", async () => {

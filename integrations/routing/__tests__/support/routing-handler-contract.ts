@@ -7,6 +7,7 @@ import { stubClosureExclusions } from "./closure-exclusion-stub.js";
 
 export interface RoutingProviderFixture {
   integrationId: string;
+  overpassChMode?: string;
   providerId: string;
   getCoverage?: RoutingProvider["getCoverage"];
   getRoute: RoutingProvider["getRoute"];
@@ -20,6 +21,7 @@ export interface RoutingProviderFixture {
 }
 
 export interface RoutingTestRequest {
+  signal?: AbortSignal;
   query?: Record<string, string>;
   body?: Record<string, unknown> | null;
 }
@@ -81,6 +83,7 @@ export function createRoutingHandlerEnvironment(options: RoutingHandlerEnvironme
       if (domain === "routing") {
         return options.routingProviders.map((fixture) => ({
           id: fixture.integrationId,
+          config: { overpassChMode: fixture.overpassChMode },
           providers: new Map<string, RoutingProvider[]>([
             [
               "routing",

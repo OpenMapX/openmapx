@@ -33,7 +33,7 @@
       "apiKey": {
         "type": "string",
         "title": "Valhalla API key",
-        "description": "Only for an explicitly configured Stadia Maps endpoint under an agreement that permits backend routing and caching. A key alone does not enable routing.",
+        "description": "Reserved for existing Stadia Maps configurations. Hosted Stadia requests are suspended.",
         "format": "password",
         "x-openmapx-secret": true
       },
@@ -42,6 +42,32 @@
         "default": true,
         "title": "Traffic-aware alternates",
         "description": "Ask Valhalla for bidirectional route search on immediate driving trips so alternate routes are returned below the 500 km time-dependent threshold, and request a traffic-free duration for comparison. Turn off to restore single-route behaviour without a redeploy. Also settable via INTEGRATION_ROUTING_VALHALLA_BIDIRECTIONAL_ALTERNATES."
+      },
+      "controlledEndpoint": {
+        "type": "string",
+        "title": "Operator-controlled endpoint",
+        "format": "url",
+        "description": "Confirm that you control the routing server by entering its exact base URL including any path. A changed destination requires a new declaration."
+      },
+      "overpassChMode": {
+        "type": "string",
+        "enum": ["off", "primary", "coverage", "outage", "coverage-and-outage"],
+        "default": "off",
+        "title": "Hosted basic directions",
+        "description": "Choose when overpass.ch receives basic directions. Primary sends requests directly. Coverage requires a proven geographic gap. Outage requires a temporary failure of a selected local engine."
+      },
+      "overpassChPlan": {
+        "type": "string",
+        "enum": ["off", "paid-approved"],
+        "default": "off",
+        "title": "overpass.ch service agreement",
+        "description": "Confirm a paid agreement covering basic directions, personal data processing and use by your API clients. Other products require separate approval."
+      },
+      "overpassChKey": {
+        "type": "string",
+        "title": "overpass.ch server key",
+        "description": "Use a dedicated server credential for basic directions.",
+        "x-openmapx-secret": true
       }
     }
   },
@@ -60,12 +86,12 @@
       "name": "Valhalla",
       "url": "https://github.com/valhalla/valhalla",
       "attribution": "Routing: <a href=\"https://github.com/valhalla/valhalla\">Valhalla</a>, © <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap contributors</a>",
-      "notes": "Self-hosted or other operator-configured Valhalla endpoint. Requests stay with the instance operator's chosen host. Street isochrones for the travel-time overlay are requested from the same endpoint. The separate elevation API sends route geometry and sampling parameters only to the managed service or the server set by VALHALLA_URL. Height responses do not identify the underlying DEM; routing-engine MIT and OSM notices do not establish DEM ownership.",
+      "notes": "Self-hosted or other operator-configured Valhalla endpoint. Requests stay with the instance operator's chosen host. Street isochrones for the travel-time overlay are requested from the same endpoint. The separate elevation API sends route geometry and sampling parameters only to the managed service or the server set by VALHALLA_HEIGHT_CONTROLLED_ENDPOINT. Height responses do not identify the underlying DEM; routing-engine MIT and OSM notices do not establish DEM ownership.",
       "commercialUse": "yes",
       "providerCountry": "XX",
       "providerPrivacyUrl": "https://github.com/valhalla/valhalla",
       "endUserExposure": "server-only",
-      "personalData": false,
+      "personalData": true,
       "cookies": false,
       "dpaAvailable": false,
       "licensing": {
@@ -106,7 +132,7 @@
       "providerCountry": "US",
       "providerPrivacyUrl": "https://stadiamaps.com/privacy/privacy-policy/",
       "endUserExposure": "server-only",
-      "personalData": false,
+      "personalData": true,
       "cookies": false,
       "dpaAvailable": true,
       "dpaUrl": "https://stadiamaps.com/legal/data-processing-addendum/",
@@ -153,6 +179,51 @@
           {
             "text": "MIT (Valhalla routing engine); Stadia Maps",
             "url": "https://stadiamaps.com/terms-of-service/"
+          }
+        ]
+      }
+    },
+    {
+      "sourceId": "overpass-ch-routing",
+      "name": "overpass.ch Valhalla",
+      "url": "https://overpass.ch/routing",
+      "attribution": "© <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap contributors</a>",
+      "notes": "Only for explicitly approved basic directions. No public mirrors.",
+      "commercialUse": "conditional",
+      "providerCountry": "CH",
+      "providerPrivacyUrl": "https://overpass.ch/legal/privacy",
+      "endUserExposure": "server-only",
+      "personalData": true,
+      "cookies": false,
+      "dpaAvailable": false,
+      "licensing": {
+        "version": 1,
+        "bindings": [
+          {
+            "scope": "data",
+            "subject": "OSM basic directions",
+            "license": {
+              "kind": "spdx",
+              "expression": "ODbL-1.0"
+            }
+          },
+          {
+            "scope": "service",
+            "subject": "Paid basic directions",
+            "license": {
+              "kind": "unknown",
+              "url": "https://overpass.ch/legal/terms"
+            }
+          }
+        ],
+        "declarations": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://www.openstreetmap.org/copyright"
+          },
+          {
+            "text": "overpass.ch service terms",
+            "url": "https://overpass.ch/legal/terms"
           }
         ]
       }

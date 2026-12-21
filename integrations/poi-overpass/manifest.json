@@ -17,6 +17,26 @@
       "enabled": {
         "type": "boolean",
         "default": true
+      },
+      "overpassChMode": {
+        "type": "string",
+        "enum": ["off", "primary", "coverage", "outage", "coverage-and-outage"],
+        "default": "off",
+        "title": "Hosted point of interest searches",
+        "description": "Choose when overpass.ch receives point of interest searches. Primary sends requests directly. Coverage requires a proven geographic gap. Outage requires a temporary failure of a selected local engine."
+      },
+      "overpassChPlan": {
+        "type": "string",
+        "enum": ["off", "paid-approved"],
+        "default": "off",
+        "title": "overpass.ch service agreement",
+        "description": "Confirm a paid agreement covering point of interest searches, personal data processing and use by your API clients. Other products require separate approval."
+      },
+      "overpassChKey": {
+        "type": "string",
+        "title": "overpass.ch server key",
+        "description": "Use a dedicated server credential for point of interest searches.",
+        "x-openmapx-secret": true
       }
     }
   },
@@ -35,7 +55,7 @@
       "providerCountry": "DE",
       "providerPrivacyUrl": "https://osmfoundation.org/wiki/Privacy_Policy",
       "endUserExposure": "server-only",
-      "personalData": false,
+      "personalData": true,
       "cookies": false,
       "dpaAvailable": false,
       "licensing": {
@@ -68,7 +88,7 @@
       "providerCountry": "AT",
       "providerPrivacyUrl": "https://kumi.systems/en/legal/",
       "endUserExposure": "server-only",
-      "personalData": false,
+      "personalData": true,
       "cookies": false,
       "dpaAvailable": false,
       "licensing": {
@@ -88,6 +108,51 @@
           {
             "text": "ODbL-1.0",
             "url": "https://opendatacommons.org/licenses/odbl/1-0/"
+          }
+        ]
+      }
+    },
+    {
+      "sourceId": "overpass-ch-poi",
+      "name": "overpass.ch Overpass",
+      "url": "https://overpass.ch/docs",
+      "attribution": "© <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap contributors</a>",
+      "notes": "Only for explicitly approved point of interest searches. No public mirrors.",
+      "commercialUse": "conditional",
+      "providerCountry": "CH",
+      "providerPrivacyUrl": "https://overpass.ch/legal/privacy",
+      "endUserExposure": "server-only",
+      "personalData": true,
+      "cookies": false,
+      "dpaAvailable": false,
+      "licensing": {
+        "version": 1,
+        "bindings": [
+          {
+            "scope": "data",
+            "subject": "OSM point of interest searches",
+            "license": {
+              "kind": "spdx",
+              "expression": "ODbL-1.0"
+            }
+          },
+          {
+            "scope": "service",
+            "subject": "Paid point of interest searches",
+            "license": {
+              "kind": "unknown",
+              "url": "https://overpass.ch/legal/terms"
+            }
+          }
+        ],
+        "declarations": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://www.openstreetmap.org/copyright"
+          },
+          {
+            "text": "overpass.ch service terms",
+            "url": "https://overpass.ch/legal/terms"
           }
         ]
       }

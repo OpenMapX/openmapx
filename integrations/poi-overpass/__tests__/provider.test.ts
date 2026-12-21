@@ -27,7 +27,7 @@ describe("overpassProvider", () => {
 
     const { signal } = new AbortController();
     const result = await overpassProvider.searchByFilter?.(filter as never, bbox, { signal });
-    expect(coreMod.searchByFilter).toHaveBeenCalledWith(filter, bbox, signal);
+    expect(coreMod.searchByFilter).toHaveBeenCalledWith(filter, bbox, signal, undefined);
     expect(vi.mocked(coreMod.searchByFilter).mock.lastCall?.[2]).toBe(signal);
     expect(result).toBe(mockResults);
   });

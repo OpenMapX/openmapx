@@ -8,7 +8,12 @@ const unavailableUntil = new Map<string, number>();
 /** Match the actual destination, including operator overrides and absolute DNS names. */
 export function publicOverpassHost(url: string): string | null {
   const host = URL.parse(url)?.hostname.toLowerCase().replace(/\.+$/, "");
-  return host === "overpass-api.de" || host === "overpass.kumi.systems" ? host : null;
+  return host &&
+    ["overpass-api.de", "overpass.kumi.systems", "private.coffee"].some(
+      (domain) => host === domain || host.endsWith(`.${domain}`),
+    )
+    ? host
+    : null;
 }
 
 function cooldownKey(serviceId: string, url: string): string {

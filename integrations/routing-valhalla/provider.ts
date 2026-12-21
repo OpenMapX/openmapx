@@ -48,6 +48,7 @@ export interface ValhallaSettings {
   /** Key appended to requests (e.g. Stadia Maps); undefined for key-less instances. */
   apiKey?: string;
   authenticated?: boolean;
+  hostedPost?: (body: string, signal?: AbortSignal) => Promise<{ body: string; status: number }>;
   /**
    * Master switch for the traffic-aware request additions. The operator can
    * turn it off if bidirectional route choice regresses somewhere.
@@ -112,14 +113,18 @@ function valhallaClient(http: HttpClient, settings: ValhallaSettings): ValhallaC
     bidirectionalAlternates: settings.bidirectionalAlternates,
     async post<T>(path: string, body: Record<string, unknown>, timeoutMs: number, label: string) {
       // Error bodies come back as bounded text, so Valhalla's error code survives.
-      const response = await http.postText(`${base}${path}`, JSON.stringify(body), {
-        ...(settings.apiKey ? { params: { api_key: settings.apiKey } } : {}),
-        headers: { "Content-Type": "application/json" },
-        contentTypes: ["application/json"],
-        fallbackContentType: "application/json",
-        maxBytes: MAX_RESPONSE_BYTES,
-        timeoutMs,
-      });
+      if (settings.hostedPost && path !== "/route") throw new Error("Unapproved hosted operation");
+      const response = settings.hostedPost
+        ? await settings.hostedPost(JSON.stringify(body))
+        : await http.postText(`${base}${path}`, JSON.stringify(body), {
+            ...(settings.apiKey ? { params: { api_key: settings.apiKey } } : {}),
+            headers: { "Content-Type": "application/json" },
+            contentTypes: ["application/json"],
+            fallbackContentType: "application/json",
+            redirect: "error",
+            maxBytes: MAX_RESPONSE_BYTES,
+            timeoutMs,
+          });
       if (response.status < 200 || response.status >= 300) {
         const { code, detail } = errorDetail(response.body);
         throw new ValhallaHttpError(
@@ -1091,9 +1096,28 @@ export function createValhallaService(
       options: RoutingOptions = {},
     ): Promise<DirectionsResult> {
       const current = settings();
-      const client = valhallaClient(http, current);
-      const sourceIds = valhallaSourceIds(current.url);
-      const { costingOptions, usesCurrentClosures } = buildClosureSafeCostingOptions(options, mode);
+      const hosted = current.hostedPost;
+      if (
+        hosted &&
+        (waypoints.length > (mode === "driving" ? 20 : 50) ||
+          !["driving", "cycling", "walking"].includes(mode) ||
+          options.departAt ||
+          options.arriveBy ||
+          options.excludeLocations?.length ||
+          options.excludePolygons?.length ||
+          options.localAccess)
+      )
+        throw new Error("Unsupported hosted request");
+      const signal = (options as RoutingOptions & { signal?: AbortSignal }).signal;
+      const client = valhallaClient(
+        http,
+        hosted ? { ...current, hostedPost: (body) => hosted(body, signal) } : current,
+      );
+      const sourceIds = hosted ? ["overpass-ch-routing"] : valhallaSourceIds(current.url);
+      const { costingOptions, usesCurrentClosures } = buildClosureSafeCostingOptions(
+        hosted ? { ...options, useLiveTraffic: false } : options,
+        mode,
+      );
       const effectiveTrafficOptions = { ...options, useLiveTraffic: usesCurrentClosures };
 
       // Only a request that honours closures may relax its ends: a location's
@@ -1125,7 +1149,7 @@ export function createValhallaService(
       };
 
       // Valhalla only supports alternates with exactly 2 waypoints
-      if (waypoints.length === 2) {
+      if (!hosted && waypoints.length === 2) {
         body.alternates = REQUESTED_ALTERNATES;
       }
       // A destination on a closed road is reachable only by the bidirectional
@@ -1135,6 +1159,10 @@ export function createValhallaService(
       const requestId = randomUUID();
       const startedAt = Date.now();
       if (usesCurrentClosures) body.openmapx_request_id = requestId;
+      if (hosted) {
+        delete body.elevation_interval;
+        delete body.openmapx_request_id;
+      }
       const post = (request: Record<string, unknown>) =>
         client.post<ValhallaResponse>("/route", request, 15_000, "Valhalla error");
       const data = await post(body)
@@ -1172,7 +1200,8 @@ export function createValhallaService(
 
       const trips = [data.trip, ...(data.alternates ?? []).map((alt) => alt.trip)];
       const routes: Route[] = trips.map((trip) => transformTrip(trip, travelMode, options.units));
-      if (mode === "walking") await refineWalkingRoutes(client, routes, trips, options.lang);
+      if (!hosted && mode === "walking")
+        await refineWalkingRoutes(client, routes, trips, options.lang);
 
       for (const route of routes) {
         route.sourceIds = sourceIds;

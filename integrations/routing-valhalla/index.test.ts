@@ -13,7 +13,7 @@ it.each([
   ["", "", false],
   ["", "leftover-key", false],
   ["https://api-eu.stadiamaps.com", "  ", false],
-  ["https://api.stadiamaps.com", "test-key", true],
+  ["https://api.stadiamaps.com", "test-key", false],
   ["http://valhalla:8002", "", true],
 ] as const)("registers only usable Valhalla endpoints (%s)", (endpoint, apiKey, usable) => {
   vi.stubEnv("VALHALLA_URL", "");
@@ -23,7 +23,7 @@ it.each([
   const ctx = createMockIntegrationContext({
     id: manifest.id,
     manifest: integrationManifestSchema.parse(manifest),
-    config: { endpoint, apiKey },
+    config: { endpoint, apiKey, controlledEndpoint: endpoint },
     http,
   });
   setup(ctx);

@@ -80,7 +80,10 @@ describe("/directions handler — avoidClosures=true with active closures", () =
     );
 
     expect(reply.code).toBe(503);
-    expect(reply.body).toEqual({ error: "Closure avoidance unavailable for this route" });
+    expect(reply.body).toEqual({
+      code: "ROUTING_UNAVAILABLE",
+      error: "Closure avoidance unavailable for this route",
+    });
   });
 
   it("reports routing evidence as unsupported without engine proof and disables HTTP caching", async () => {

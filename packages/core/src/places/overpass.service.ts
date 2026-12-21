@@ -69,8 +69,9 @@ export async function overpassPoiSearch(
   query: string,
   signal?: AbortSignal,
   bbox?: BoundingBox,
+  dispatch: typeof overpassQuery = overpassQuery,
 ): Promise<PoiSearchOutcome> {
-  const data = await overpassQuery(query, { signal, ...(bbox ? { area: bbox } : {}) });
+  const data = await dispatch(query, { signal, ...(bbox ? { area: bbox } : {}) });
   // Elements cut short by the query's own time or memory limit would pass
   // for every match in the area; a smaller area can be asked instead.
   if (isOverpassRuntimeLimit(data.remark)) throw new OverpassTimeoutError();
@@ -82,6 +83,7 @@ export async function overpassPoiSearch(
       contributors: snapshotContributors(data.contributors ?? []),
     })),
     truncated,
+    ...(data.partial ? { partial: true } : {}),
   };
 }
 
@@ -274,10 +276,11 @@ export async function searchByCategory(
   filters: OsmFilter[],
   bbox: BoundingBox,
   signal?: AbortSignal,
+  dispatch?: typeof overpassQuery,
 ): Promise<PoiSearchOutcome> {
   // An empty union matches nothing, and regol-server refuses it outright.
   if (filters.length === 0) return { results: [], truncated: false };
-  return overpassPoiSearch(buildCategoryQuery(filters, bbox), signal, bbox);
+  return overpassPoiSearch(buildCategoryQuery(filters, bbox), signal, bbox, dispatch);
 }
 
 /**
@@ -290,10 +293,11 @@ export async function searchByOsmTags(
   tags: Record<string, string>,
   bbox: BoundingBox,
   signal?: AbortSignal,
+  dispatch?: typeof overpassQuery,
 ): Promise<PoiSearchOutcome> {
   // An empty tag-set would match every element in the area; ask nothing.
   if (Object.keys(tags).length === 0) return { results: [], truncated: false };
-  return overpassPoiSearch(buildPresetQuery(tags, bbox), signal, bbox);
+  return overpassPoiSearch(buildPresetQuery(tags, bbox), signal, bbox, dispatch);
 }
 
 /** Escape backslash and double-quote so a literal value can be safely embedded inside `"..."`. */
@@ -333,11 +337,13 @@ export async function searchByCategoryWithAttributes(
   attributes: Record<string, string>,
   bbox: BoundingBox,
   signal?: AbortSignal,
+  dispatch?: typeof overpassQuery,
 ): Promise<PoiSearchOutcome> {
   return overpassPoiSearch(
     buildCategoryWithAttributesQuery(filters, attributes, bbox),
     signal,
     bbox,
+    dispatch,
   );
 }
 
@@ -375,7 +381,8 @@ export async function searchByText(
   query: string,
   bbox: BoundingBox,
   signal?: AbortSignal,
+  dispatch?: typeof overpassQuery,
 ): Promise<PoiSearchOutcome> {
   if (query.trim().length === 0) return { results: [], truncated: false };
-  return overpassPoiSearch(buildTextQuery(query, bbox), signal, bbox);
+  return overpassPoiSearch(buildTextQuery(query, bbox), signal, bbox, dispatch);
 }

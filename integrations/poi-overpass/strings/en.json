@@ -3,14 +3,19 @@
   "description": "Category-based point of interest search",
   "dataSources": {
     "overpass": {
-      "purpose": "Category-based POI search (46 categories, e.g. restaurants, pharmacies, ATMs) using OpenStreetMap data. Used when the operator allows the public Overpass API (the default) and no self-hosted OSM query engine is enabled, covers the whole queried area or can answer.",
+      "purpose": "Category-based POI search (46 categories, e.g. restaurants, pharmacies, ATMs) using OpenStreetMap data. Public Overpass servers are disabled.",
       "dataSent": "The Overpass QL query containing the map-viewport bounding box and the POI category (OSM tag filters) or search text. Sent from the OpenMapX server without any user identifier.",
       "dataReceived": "OSM elements with name, coordinates, tags (address, phone, website, opening_hours, category)"
     },
     "overpass-kumi": {
-      "purpose": "Overpass mirror (Kumi Systems e.U., Austria) for the POI search. If overpass-api.de is unavailable or rate-limits a request, OpenMapX may switch to Kumi Systems. The operator can also configure this service directly. Used when the operator allows the public Overpass API (the default) and no self-hosted OSM query engine is enabled, covers the whole queried area or can answer.",
+      "purpose": "Category-based POI search (46 categories, e.g. restaurants, pharmacies, ATMs) using OpenStreetMap data. Public Overpass servers are disabled.",
       "dataSent": "The Overpass QL query containing the map-viewport bounding box and the POI category (OSM tag filters) or search text. Sent from the OpenMapX server without any user identifier.",
       "dataReceived": "OSM elements with name, coordinates, tags (address, phone, website, opening_hours, category)"
+    },
+    "overpass-ch-poi": {
+      "purpose": "Point of interest searches on a paid overpass.ch plan.",
+      "dataSent": "Map bounds, search text and category or tag filters. The provider records usage metadata including query hashes.",
+      "dataReceived": "Names, locations and OSM tags."
     }
   }
 }

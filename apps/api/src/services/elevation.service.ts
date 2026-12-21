@@ -6,8 +6,7 @@
 import type { ElevationApiResponse } from "@openmapx/core";
 import { encodePolyline } from "@openmapx/core";
 import { itemAt } from "@openmapx/core/item-at";
-import { isStadiaValhalla } from "@openmapx/integration-framework";
-import { snapshotContributors } from "@openmapx/mobility-core/contributors";
+import { dispatchEngineRequest } from "../utils/engine-request.js";
 import { valhallaEndpoint } from "../utils/valhalla-endpoint.js";
 
 interface HeightResponse {
@@ -36,34 +35,15 @@ function computeResampleDistance(routeLengthKm: number): number {
 
 export type ElevationResult = ElevationApiResponse;
 
-/** A successful call proves its endpoint provider, not its underlying DEM.
- * Stadia's Other APIs guidance requires its attribution page, which lists the
- * original elevation sources: https://docs.stadiamaps.com/attribution/.
- * Custom/self-hosted height servers expose no DEM certificate in range_height.
- */
-function heightProviderContributors(endpoint: string) {
-  return snapshotContributors(
-    isStadiaValhalla(endpoint)
-      ? [
-          {
-            sourceId: "stadia-maps",
-            name: "Stadia Maps",
-            url: "https://stadiamaps.com/attribution/",
-            attributionText:
-              'Elevation © <a href="https://stadiamaps.com/attribution/">Stadia Maps and original data sources</a>',
-          },
-        ]
-      : [],
-  );
-}
-
 export const elevationService = {
   async getElevation(
     coordinates: [number, number][],
     routeDistanceMetres?: number,
     endpoint = valhallaEndpoint("/height"),
   ): Promise<ElevationResult | null> {
-    if (!endpoint) return null;
+    const selected = valhallaEndpoint("/height");
+    if (!endpoint || endpoint.url !== selected?.url || endpoint.managed !== selected.managed)
+      return null;
     try {
       // Simplify input to max 500 points before sending to Valhalla
       const simplified = simplifyCoords(coordinates, 500);
@@ -82,28 +62,34 @@ export const elevationService = {
         shape_format: "polyline6",
       };
 
-      const contributors = heightProviderContributors(endpoint.url);
-      const requestUrl = endpoint.apiKey
-        ? `${endpoint.url}?api_key=${encodeURIComponent(endpoint.apiKey)}`
-        : endpoint.url;
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 10_000);
-      const res = await fetch(requestUrl, {
-        method: "POST",
-        redirect: "error",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-        signal: controller.signal,
-      });
-      clearTimeout(timeout);
+      const res = await dispatchEngineRequest(
+        endpoint.url,
+        {
+          method: "POST",
+          redirect: "error",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(10_000),
+        },
+        endpoint.managed,
+      );
 
       if (!res.ok) return null;
 
       const data = (await res.json()) as HeightResponse;
-      if (!data.range_height || data.range_height.length === 0) return null;
+      if (
+        valhallaEndpoint("/height")?.url !== endpoint.url ||
+        !Array.isArray(data.range_height) ||
+        !data.range_height.length ||
+        !data.range_height.every(
+          (pair) => Array.isArray(pair) && pair.length === 2 && pair.every(Number.isFinite),
+        )
+      )
+        return null;
 
       return {
-        contributors,
+        // The engine response cannot identify the original elevation dataset.
+        contributors: [],
         contributorCoverage: "partial",
         points: data.range_height.map(([distance, elevation]) => ({
           distance,

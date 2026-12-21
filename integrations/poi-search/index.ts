@@ -72,6 +72,20 @@ export function setup(ctx: HostIntegrationContext): void {
   // Results depend on which providers are loaded and in which order (the
   // fusion base, the text/filter provider), so a reorder or a provider joining
   // or leaving must not replay a result computed under the previous set.
+  // No shared storage or inflight reuse for metered search results.
+  const searchCache: typeof ctx.cache.withCache = (key, ttl, load, signal) => {
+    const metered = ctx
+      .getIntegrationsByDomain("poi-search")
+      .some(
+        (entry) =>
+          entry.id === "poi-overpass" &&
+          entry.config?.overpassChMode &&
+          entry.config.overpassChMode !== "off",
+      );
+    return metered
+      ? load(signal ?? new AbortController().signal)
+      : ctx.cache.withCache(key, ttl, load, signal);
+  };
   const providerOrderKey = () => ctx.getProviderOrderFingerprint("poi-search");
   const captureBrand = <T extends BrandSummary>(brand: T): T => ({
     ...brand,
@@ -120,7 +134,7 @@ export function setup(ctx: HostIntegrationContext): void {
     const cacheKey = `category:${category}:${lang ?? "en"}:${bboxCacheKey(bbox)}:${providerOrderKey()}`;
 
     try {
-      const result = await ctx.cache.withCache(
+      const result = await searchCache(
         cacheKey,
         300,
         (signal) => orchestrator.search(category, bbox, { lang, signal }),
@@ -164,7 +178,7 @@ export function setup(ctx: HostIntegrationContext): void {
     const cacheKey = `text:${q.trim().toLowerCase()}:${lang ?? "en"}:${bboxCacheKey(bbox)}:${providerOrderKey()}`;
 
     try {
-      const result = await ctx.cache.withCache(
+      const result = await searchCache(
         cacheKey,
         300,
         (signal) => orchestrator.searchText(q, bbox, { lang, signal }),
@@ -242,7 +256,7 @@ export function setup(ctx: HostIntegrationContext): void {
     const cacheKey = `filtered:${category}:${sortedTagKey}:${lang ?? "en"}:${bboxCacheKey(bbox)}:${providerOrderKey()}`;
 
     try {
-      const result = await ctx.cache.withCache(
+      const result = await searchCache(
         cacheKey,
         300,
         (signal) => orchestrator.searchFiltered(category, attributes, bbox, { lang, signal }),
@@ -469,7 +483,7 @@ export function setup(ctx: HostIntegrationContext): void {
     const cacheKey = `filter:${filterHash}:${lang ?? "en"}:${bboxCacheKey(bbox)}:${providerOrderKey()}`;
 
     try {
-      const result = await ctx.cache.withCache(
+      const result = await searchCache(
         cacheKey,
         300,
         (signal) => orchestrator.searchByFilter(v.filter, bbox, { lang, signal }),

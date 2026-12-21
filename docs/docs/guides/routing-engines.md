@@ -9,29 +9,35 @@ Choose a provider for the travel modes you need. A single Valhalla service can h
 
 | Provider                                     | Modes                                                            | Without a local service or custom endpoint |
 | -------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------ |
-| [Valhalla](#valhalla)                        | Driving, motorcycle, cycling and walking, including timed routes | No automatic public endpoint               |
-| [OSRM](#osrm)                                | Regional driving                                                 | Limited public demo                        |
-| [BRouter](#optional-brouter-bicycle-routing) | Cycling with bicycle-specific preferences                        | No automatic public endpoint               |
+| [Valhalla](#valhalla)                        | Driving, motorcycle, cycling and walking, including timed routes | Optional paid basic directions             |
+| [OSRM](#osrm)                                | Regional driving                                                 | Unavailable                                |
+| [BRouter](#optional-brouter-bicycle-routing) | Cycling with bicycle-specific preferences                        | Unavailable                                |
 
-In **Admin → Integrations**, open `routing-valhalla`, `routing-osrm` or `routing-brouter`. For a hosted service, check the endpoint and credentials there. For local routing, prepare the service below, then [apply the selection](#verifying-the-engine).
+In **Admin → Integrations**, open `routing-valhalla`, `routing-osrm` or `routing-brouter`. For a server you control, enter its base URL and confirm the exact address, including any path, in **Operator-controlled endpoint**. Remove saved credentials before changing the address. For local routing, prepare the service below, then [apply the selection](#verifying-the-engine).
 
-**Routing → Configuration → Provider order** defaults to BRouter, Valhalla, then OSRM. Only compatible providers can answer. Without a managed service or an explicit endpoint, OpenMapX shows Valhalla as **Unconfigured** and skips it. A key alone does not enable routing. A later provider can receive start and end coordinates, intermediate stops, travel mode and time if the preferred provider cannot serve a route. Disable [providers](../administration/integrations-administration.md) that must never receive requests.
+**Routing → Configuration → Provider order** defaults to BRouter, Valhalla, then OSRM. Keep only the engines you want to receive coordinates and route preferences. An empty selection disables routing. OpenMapX skips incompatible engines. A valid no-route answer ends the search even when the engine's coverage is unknown. The public OSRM demo is disabled.
 
 For managed Valhalla and OSRM, OpenMapX checks the [current extract boundary](./osm-data-queries.md#coverage-of-the-local-extract). Keep the road graph and the extract in the OSM data directory in sync. The API checks the recorded boundary every ten minutes. It cannot verify which graph a running engine loaded. Custom endpoints and engines without a known boundary keep their usual order.
 
-Every waypoint and the straight line between each pair of consecutive waypoints must fit inside the boundary. A route can cross a border even with both ends inside. OpenMapX tries the next compatible provider first in that case, just as it does for a trip entirely outside the region. Only if no other provider answers does it use the regional result, marked `partial: "area"` in the API. Inside the boundary, a valid “no route” ends the search. An engine failure still allows fallback. After a timeout, a connection outage or a server error, the [provider circuit breaker](../administration/monitoring.md#transit-provider-health) skips that integration for five minutes before allowing one retry.
-
-A local router only handles the route calculation. Requests for alerts, junctions and landmarks can still send route bounds or points to public Overpass servers. [Check OSM query settings](./osm-data-queries.md#engine-order-and-public-requests) before planning private trips.
+OpenMapX checks the waypoints and straight lines between consecutive stops. If any part leaves the extract, another compatible engine gets priority. A route from an engine with partial coverage carries `partial: "area"`. Results from an engine wholly outside the requested area are skipped. [Navigation alerts, junctions and landmarks](./osm-data-queries.md#engine-order-and-public-requests) use an independent OSM query service.
 
 ## Limit hosted requests {/* #engine-request-budgets */}
 
-Before using a hosted engine, check that your agreement allows OpenMapX to send requests through its API and cache results on the server. Remove saved credentials before changing endpoints. The [OSRM demo policy](https://github.com/Project-OSRM/osrm-backend/wiki/Demo-server) restricts use to reasonable, non-commercial requests at most once per second. Use your own engine or a contracted endpoint for sustained traffic.
+For basic driving, cycling or walking directions, open **Valhalla Routing → Configuration**. Confirm that your [paid overpass.ch routing plan](https://overpass.ch/docs) covers your deployment, client access and personal data processing before choosing `paid-approved` in **overpass.ch service agreement**. Save a dedicated **overpass.ch server key** and choose **Hosted basic directions**. The account receives waypoints, language and route options. It may record request metadata including query hashes. Keep OpenStreetMap credits visible.
 
-Routing's `providerRequestsPerMinute` and `providerRequestsPerDay` apply to each engine across all clients. The defaults are 3,000 and 500,000. The `router.project-osrm.org` adapter caps these at 60 and 10,000 respectively. A per-minute limit cannot guarantee one-second spacing. Set budgets for your plan and monitor usage at the provider.
+- `off` keeps hosted directions disabled.
+- `primary` sends compatible requests directly to overpass.ch.
+- `coverage` allows a transfer when a fresh extract boundary establishes a coverage gap.
+- `outage` allows a transfer after temporary local failures such as timeouts or server errors.
+- `coverage-and-outage` permits both reasons. A refusal, cancellation or exhausted budget does not authorize a transfer.
+
+Keep Valhalla in the provider order. The account covers basic directions only. Timed trips, closure exclusions, route optimization, map matching, traffic verification, elevation and isochrones need their own compatible local or operator-controlled service. Turning on **Local queries** suspends hosted requests. Before maintenance, turn off hosted fallback if a stopped engine must never trigger it.
+
+OpenMapX requires shared admission storage and reserves the full 60-second processing allowance for each hosted route because the provider bills by processing time or trip size. This limits the deployment to one request per minute and 200 attempts per 31-day window across API replicas. Monitor the account separately for other clients. Routing's `providerRequestsPerMinute` and `providerRequestsPerDay` also apply to each engine across all clients. Their defaults are 3,000 and 500,000.
 
 ## Valhalla
 
-For a remote engine, [configure the endpoint](../install/configuration.md#backend-endpoint-overrides) in **Valhalla Routing → Configuration**. This sends directions and street isochrone requests to that server. Separate elevation sampling can send the full route geometry, including routes from other providers. It uses the managed service first. With no managed service, remote sampling requires **Valhalla Routing** to be enabled and `VALHALLA_URL` to be set. Leave both servers unset to skip sampling.
+For a server you control, [configure the endpoint](../install/configuration.md#backend-endpoint-overrides) in **Valhalla Routing → Configuration**. Directions and street isochrone requests use that server. Separate elevation sampling can send the full geometry of routes from any provider. It uses the managed service first. With no managed service, enable **Valhalla Routing** and set `VALHALLA_HEIGHT_CONTROLLED_ENDPOINT` to a base URL you control. The API appends `/height` and sends no routing credentials. Leave it unset to skip remote sampling.
 
 ### Prepare or replace a managed graph
 
@@ -112,4 +118,4 @@ Test an untimed cycling route without stop optimization. Timed routes, stop opti
 
 After changing local services, check `openmapx services selected` and run `openmapx services start api` to apply the selected endpoints. This can briefly interrupt the API. Enable the matching integration and request [directions](../features/directions.md) in each required mode. Check attribution to see who answered.
 
-If a direct query succeeds but the map uses another service, check the requested mode, provider order, quota, coverage and [endpoint precedence](../administration/integrations-administration.md#the-config-cascade). A selected local service wins over the provider's endpoint setting. Next, OpenMapX checks `VALHALLA_URL` or `OSRM_URL`. Only OSRM has a public fallback.
+If a direct query succeeds but the map uses another service, check the requested mode, provider order, quota, coverage and [endpoint precedence](../administration/integrations-administration.md#the-config-cascade). A selected local service wins over the provider's endpoint setting. Next, OpenMapX checks `VALHALLA_URL` or `OSRM_URL`. Environment URLs also require the matching control declaration.

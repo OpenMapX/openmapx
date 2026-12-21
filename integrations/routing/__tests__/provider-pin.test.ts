@@ -132,12 +132,12 @@ describe("an engine that finds no route", () => {
     },
   ];
 
-  it("lets the next engine route the trip", async () => {
+  it("honors no-route even with unknown coverage", async () => {
     const environment = createRoutingHandlerEnvironment({ routingProviders: engines(true) });
     const reply = createRoutingTestReply();
     await environment.getHandler("/directions")({ query: unpinned }, reply);
     expect(reply.code).toBe(200);
-    expect(reply.body).toMatchObject({ provider: "routing-second" });
+    expect(reply.body).toMatchObject({ provider: "routing-first", routes: [] });
   });
 
   it("answers no routes, not an outage, when no engine finds one", async () => {

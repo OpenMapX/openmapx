@@ -262,11 +262,7 @@ describe("routing orchestrator requireTimeAware filter", () => {
     );
   });
 
-  it("getOptimizeProvider does NOT cross-mode-fall-back when requireTimeAware is set", () => {
-    // Without requireTimeAware, the cross-mode fallback returns the lone
-    // optimize-capable provider even if it doesn't support the requested mode.
-    // With requireTimeAware, that fallback would silently drop the time
-    // semantics, so we want a clean null instead.
+  it("never optimizes a walking trip with a driving-only engine", () => {
     const driving = makeProvider(["driving"], {
       supportsOptimize: true,
       supportsTimeAware: false,
@@ -274,7 +270,7 @@ describe("routing orchestrator requireTimeAware filter", () => {
     const ctx = makeCtx([{ id: "routing-osrm", provider: driving }]);
     const orch = createRoutingOrchestrator(ctx);
 
-    expect(orch.getOptimizeProvider("walking")?.integrationId).toBe("routing-osrm");
+    expect(orch.getOptimizeProvider("walking")).toBeNull();
     expect(orch.getOptimizeProvider("walking", { requireTimeAware: true })).toBeNull();
   });
 });
