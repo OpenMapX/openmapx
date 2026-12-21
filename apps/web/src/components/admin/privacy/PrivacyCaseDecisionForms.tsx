@@ -64,7 +64,6 @@ export function PrivacyCaseDecisionForms({
   };
   return (
     <Stack spacing={2}>
-      <Typography variant="h6">{w("caseDecisions")}</Typography>
       <Typography>
         {w("originalDueAt", {
           date: deadline(detail.request.originalDueAt ?? detail.request.dueAt),
@@ -92,9 +91,10 @@ export function PrivacyCaseDecisionForms({
       />
       <TextField
         label={w("extensionReason")}
+        helperText={detail.capabilities.extendDeadline ? w("extensionRequired") : undefined}
         value={extensionReason}
         onChange={(e) => setExtensionReason(e.target.value)}
-        disabled={client.pending}
+        disabled={client.pending || !detail.capabilities.extendDeadline}
       />
       <Button
         disabled={
@@ -125,6 +125,14 @@ export function PrivacyCaseDecisionForms({
       >
         {w("recordExtension")}
       </Button>
+      {detail.capabilities.caseDecision &&
+        detail.request.identityMethod === null &&
+        REQUEST_TRANSITIONS[detail.request.status].includes("in_progress") && (
+          <Typography variant="body2">{w("identityRequired")}</Typography>
+        )}
+      {detail.capabilities.caseDecision && detail.tasks.some((task) => task.status === "open") && (
+        <Typography variant="body2">{w("completionBlocked")}</Typography>
+      )}
       <TextField
         select
         label={w("caseDecision")}
@@ -140,9 +148,10 @@ export function PrivacyCaseDecisionForms({
       </TextField>
       <TextField
         label={w("decisionReason")}
+        helperText={detail.capabilities.caseDecision ? w("reasonRequired") : undefined}
         value={reason}
         onChange={(e) => setReason(e.target.value)}
-        disabled={client.pending}
+        disabled={client.pending || !detail.capabilities.caseDecision}
       />
       <Button
         color={decision === "refused" ? "error" : "primary"}

@@ -375,7 +375,14 @@ export function UserList() {
               }}
               minWidth={280}
             />
-            <ToggleButtonGroup size="small" exclusive value={filter} onChange={handleFilterChange}>
+            <ToggleButtonGroup
+              aria-label={t("status")}
+              sx={{ flexWrap: "wrap", maxWidth: "100%" }}
+              size="small"
+              exclusive
+              value={filter}
+              onChange={handleFilterChange}
+            >
               <ToggleButton value="all">{t("all")}</ToggleButton>
               <ToggleButton value="active">{t("active")}</ToggleButton>
               <ToggleButton value="banned">{t("banned")}</ToggleButton>
@@ -431,7 +438,13 @@ export function UserList() {
                     <Avatar
                       src={avatarSrc}
                       alt={user.name}
-                      sx={{ width: 28, height: 28, fontSize: 11, bgcolor: "primary.main" }}
+                      sx={{
+                        width: 28,
+                        height: 28,
+                        fontSize: 11,
+                        bgcolor: "action.selected",
+                        color: "text.primary",
+                      }}
                     >
                       {!user.image && getInitials(user.name, user.email)}
                     </Avatar>
@@ -443,7 +456,7 @@ export function UserList() {
                         component={Link}
                         href={`/admin/users/${encodeURIComponent(user.id)}`}
                         sx={{
-                          color: "primary.main",
+                          color: "text.primary",
                           fontWeight: 650,
                           overflowWrap: "anywhere",
                           "&:hover": { textDecoration: "underline" },
@@ -465,12 +478,14 @@ export function UserList() {
                           gap: 0.5,
                         }}
                       >
-                        <Typography
-                          variant="caption"
-                          sx={{ color: "text.secondary", overflowWrap: "anywhere" }}
-                        >
-                          {user.email}
-                        </Typography>
+                        {user.name && (
+                          <Typography
+                            variant="caption"
+                            sx={{ color: "text.secondary", overflowWrap: "anywhere" }}
+                          >
+                            {user.email}
+                          </Typography>
+                        )}
                         {user.emailVerified && (
                           <Tooltip title={t("emailVerifiedTooltip")}>
                             <VerifiedIcon sx={{ fontSize: 14, color: "success.main" }} />
@@ -486,9 +501,9 @@ export function UserList() {
                           <Chip label={t("banned")} size="small" color="error" variant="outlined" />
                         </Tooltip>
                       ) : user.emailVerified ? (
-                        <Chip label={t("active")} size="small" color="success" variant="outlined" />
+                        <Typography variant="body2">{t("active")}</Typography>
                       ) : (
-                        <Chip label={t("unverified")} size="small" variant="outlined" />
+                        <Typography variant="body2">{t("unverified")}</Typography>
                       )}
                       {user.twoFactorEnabled && (
                         <Tooltip title={t("twoFactorEnabled")}>

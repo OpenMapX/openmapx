@@ -5,7 +5,6 @@ import AccordionDetails from "@mui/material/AccordionDetails";
 import AccordionSummary from "@mui/material/AccordionSummary";
 import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
-import Chip from "@mui/material/Chip";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
@@ -51,6 +50,7 @@ function PrivacyIdentityVerification({
           <Typography variant="body2">{w("verifyIdentityHelp")}</Typography>
           <TextField
             label={w("reasonCode")}
+            helperText={w("reasonRequired")}
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             disabled={client.pending}
@@ -104,20 +104,17 @@ export function PrivacyCaseView({
     setPrevSection(section);
     setExpanded(section);
   }
-  const capabilitySections = {
-    verifyIdentity: "identity",
-    resolveTasks: "tasks",
-    extendDeadline: "decisions",
-    caseDecision: "decisions",
-    export: "export",
-  } as const;
-  const allowed = [
-    ...new Set(
-      Object.entries(capabilitySections)
-        .filter(([key]) => detail.capabilities[key as keyof typeof capabilitySections])
-        .map(([, value]) => value),
-    ),
-  ];
+  const { capabilities, request } = detail;
+  const next = capabilities.verifyIdentity
+    ? "identity"
+    : capabilities.resolveTasks && detail.tasks.some((task) => task.status === "open")
+      ? "tasks"
+      : capabilities.export
+        ? "export"
+        : capabilities.caseDecision || capabilities.extendDeadline
+          ? "decisions"
+          : undefined;
+  const exportReason = capabilities.reasons.export;
   return (
     <Paper variant="outlined" sx={{ p: { xs: 1.5, sm: 2 }, overflowWrap: "anywhere" }}>
       <Stack sx={{ gap: 2 }}>
@@ -125,37 +122,33 @@ export function PrivacyCaseView({
           <Typography variant="h6" component="h2">
             {t("case", { id: detail.request.id.slice(0, 8) })}
           </Typography>
-          <Chip size="small" label={t("requestState", { state: detail.request.status })} />
-          <Chip size="small" label={`v${detail.request.version}`} />
+          <Typography variant="body2">{t("requestState", { state: request.status })}</Typography>
+          <Typography variant="caption" sx={{ color: "text.secondary" }}>
+            v{request.version}
+          </Typography>
           <Button size="small" onClick={onRefresh} sx={{ ml: "auto" }}>
             {t("refresh")}
           </Button>
         </Stack>
         <Typography variant="body2">
-          {nav("privacyDue", { date: format.dateTime(detail.request.dueAt) })}
+          {nav("privacyDue", {
+            date: format.dateTime(request.dueAt, { timeZone: request.timeZone }),
+          })}{" "}
+          · {request.timeZone}
         </Typography>
-        <Stack
-          direction="row"
-          useFlexGap
-          sx={{ gap: 0.5, flexWrap: "wrap" }}
-          aria-label={nav("privacyAvailable")}
-        >
-          <Typography variant="caption" sx={{ alignSelf: "center" }}>
-            {nav("privacyAvailable")}
-          </Typography>
-          {allowed.map((value) => (
-            <Button
-              key={value}
-              size="small"
-              onClick={() => {
-                setExpanded(value);
-                onSectionChange(value);
-              }}
-            >
-              {nav(`privacySections.${value}`)}
-            </Button>
-          ))}
-        </Stack>
+        {next && (
+          <Button
+            size="small"
+            sx={{ alignSelf: "start" }}
+            onClick={() => {
+              setExpanded(next);
+              onSectionChange(next);
+              document.getElementById(`case-section-${next}`)?.focus();
+            }}
+          >
+            {w("nextTask", { taskLabel: nav(`privacySections.${next}`) })}
+          </Button>
+        )}
         {client.errorCode && (
           <Alert severity="error">
             {client.errorCode === "REQUEST_VERSION_CONFLICT"
@@ -170,7 +163,9 @@ export function PrivacyCaseView({
           .filter(([key]) => key !== "export")
           .map(([key, reason]) => (
             <Alert key={key} severity="info">
-              {key}: {reason}
+              {key === "case" && reason === "case-not-active"
+                ? w("caseClosed")
+                : `${key}: ${reason}`}
             </Alert>
           ))}
         <div>
@@ -183,15 +178,31 @@ export function PrivacyCaseView({
                 if (open) onSectionChange(value);
               }}
               disableGutters
+              elevation={0}
+              sx={{ borderTop: 1, borderColor: "divider", "&::before": { display: "none" } }}
             >
               <AccordionSummary
                 expandIcon={<ExpandMoreIcon />}
                 id={`case-section-${value}`}
                 aria-controls={`case-content-${value}`}
               >
-                <Typography component="h3" variant="subtitle1">
-                  {nav(`privacySections.${value}`)}
-                </Typography>
+                <Stack component="span">
+                  <Typography component="span" variant="subtitle1">
+                    {nav(`privacySections.${value}`)}
+                  </Typography>
+                  {value === "export" && !capabilities.export && exportReason && (
+                    <Typography variant="body2" component="span" sx={{ color: "text.secondary" }}>
+                      {w("exportBlocked", { reason: exportReason })}
+                    </Typography>
+                  )}
+                  {value === "tasks" && capabilities.resolveTasks && (
+                    <Typography variant="body2" component="span" sx={{ color: "text.secondary" }}>
+                      {w("openTasks", {
+                        count: detail.tasks.filter((task) => task.status === "open").length,
+                      })}
+                    </Typography>
+                  )}
+                </Stack>
               </AccordionSummary>
               <AccordionDetails id={`case-content-${value}`}>
                 {value === "identity" && (
