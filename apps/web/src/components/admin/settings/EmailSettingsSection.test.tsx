@@ -85,6 +85,9 @@ it("distinguishes the default provider from a configured provider and explains t
   expect(await screen.findByText("Needs setup")).toBeVisible();
   expect(screen.queryByText(/Saved provider: SMTP/)).toBeNull();
   expect(screen.getByText(/your account.*saved email settings/i)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Test saved settings" })).toHaveAccessibleDescription(
+    /Unsaved changes are ignored/,
+  );
 });
 it("preserves explicit edits when a provider closes and skips unchanged masked credentials", async () => {
   const fetch = mount();
@@ -102,4 +105,47 @@ it("preserves explicit edits when a provider closes and skips unchanged masked c
   expect(JSON.parse(String((request?.[1] as RequestInit).body))).toEqual({
     "emaillabs.appKey": "typed-key",
   });
+});
+
+it("expands an unselected provider when its stored secret cannot be read", async () => {
+  const settings = fields.map((field) =>
+    field.subgroup === "lettermint" ? { ...field, unreadable: true } : field,
+  );
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json({ groups: [{ id: "email", label: "Email", settings }] })),
+  );
+  render(<SystemSettings showHeader={false} showTransfer={false} flatSections />, {
+    wrapper: createQueryWrapper(),
+  });
+  const token = await screen.findByLabelText("API Token");
+  expect(token.closest("details")).toHaveAttribute("open");
+  expect(token).toHaveAttribute("type", "password");
+  expect(token).toHaveAccessibleDescription(/current secrets key cannot decrypt/);
+});
+
+it("reopens the saved provider on a failed test without saving the draft", async () => {
+  const groups = [{ id: "email", label: "Email", settings: fields }];
+  const methods: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (_input: unknown, init?: RequestInit) => {
+      methods.push(init?.method ?? "GET");
+      return init?.method === "POST"
+        ? Response.json({ error: "unavailable" }, { status: 500 })
+        : Response.json({ groups });
+    }),
+  );
+  render(<SystemSettings showHeader={false} showTransfer={false} flatSections />, {
+    wrapper: createQueryWrapper(),
+  });
+  const account = await screen.findByLabelText("SMTP Account");
+  fireEvent.change(account, { target: { value: "changed" } });
+  fireEvent.click(screen.getByText("EmailLabs (priority 1)"));
+  await waitFor(() => expect(account.closest("details")).not.toHaveAttribute("open"));
+  fireEvent.click(screen.getByRole("button", { name: "Test saved settings" }));
+  await screen.findByText(/Could not send the test email/);
+  expect(account.closest("details")).toHaveAttribute("open");
+  expect(account).toHaveValue("changed");
+  expect(methods).not.toContain("PATCH");
 });

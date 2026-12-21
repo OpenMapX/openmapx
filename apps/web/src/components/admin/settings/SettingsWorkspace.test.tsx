@@ -120,7 +120,7 @@ describe("notifications settings", () => {
     await user.click(email);
     expect(save).toBeEnabled();
     expect(screen.getByText("Unsaved change")).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Send test notification" }));
+    await user.click(screen.getByRole("button", { name: "Test saved alert channels" }));
     await screen.findByText("Email: Sent");
     expect(requests).not.toContain("PATCH /api/admin/settings");
     expect(email).not.toBeChecked();
@@ -158,18 +158,20 @@ describe("notifications settings", () => {
   ] as const)("shows each channel's test result in %s", async (state, email, webhook) => {
     const requests = renderNotifications(state);
     const user = userEvent.setup();
-    const button = await screen.findByRole("button", { name: "Send test notification" });
+    const button = await screen.findByRole("button", { name: "Test saved alert channels" });
     const result = screen.getByRole("status", { name: "Test notification" });
     await user.click(button);
     expect(await within(result).findByText(`Email: ${email}`)).toBeTruthy();
     expect(within(result).getByText(`Webhook: ${webhook}`)).toBeTruthy();
+    if (webhook === "Failed")
+      expect(within(result).getByText(/Check the saved webhook URL/)).toBeVisible();
     expect(requests).toContain("POST /api/admin/attention/test-notification");
   });
 
   it("says when the test could not be sent at all", async () => {
     renderNotifications("webhook", 429);
     const user = userEvent.setup();
-    const button = await screen.findByRole("button", { name: "Send test notification" });
+    const button = await screen.findByRole("button", { name: "Test saved alert channels" });
     // One live region is mounted before the request, so its later text is announced.
     const region = screen.getByRole("status", { name: "Test notification" });
     expect(region).toHaveAttribute("aria-live", "polite");
@@ -195,7 +197,7 @@ describe("notifications settings", () => {
     const reads = () => requests.filter((line) => line === "GET /api/admin/attention").length;
     const before = reads();
     expect(before).toBeGreaterThan(0);
-    await user.click(screen.getByRole("button", { name: "Send test notification" }));
+    await user.click(screen.getByRole("button", { name: "Test saved alert channels" }));
     await waitFor(() => expect(reads()).toBeGreaterThan(before));
   });
 
@@ -309,3 +311,27 @@ it.each([
     expect(screen.queryByRole("button", { name: /save again|erneut speichern/i })).toBeNull();
   },
 );
+
+it("keeps the two source restrictions independent", async () => {
+  const settings = ["dataUse.allowGreyArea", "dataUse.allowNonCommercial"].map((key) => ({
+    group: "policy",
+    key,
+    label: key,
+    value: true,
+    type: "boolean",
+    secret: false,
+    source: "default",
+    envOverride: false,
+  }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json({ groups: [{ id: "policy", label: "Policy", settings }] })),
+  );
+  renderWorkspace("data-use");
+  const grey = await screen.findByRole("radiogroup", { name: "Unclear or undocumented terms" });
+  await userEvent.click(within(grey).getByRole("radio", { name: "Exclude" }));
+  expect(within(grey).getByRole("radio", { name: "Exclude" })).toBeChecked();
+  const commercial = screen.getByRole("radiogroup", { name: "Non-commercial sources" });
+  expect(within(commercial).getByRole("radio", { name: "Allow (default)" })).toBeChecked();
+  expect(screen.getByText("1 setting to save")).toBeVisible();
+});

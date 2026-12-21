@@ -1,7 +1,6 @@
 "use client";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import Box from "@mui/material/Box";
-import Chip from "@mui/material/Chip";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { useTranslations } from "next-intl";
@@ -46,6 +45,7 @@ export function EmailSettingsSection({
   selected,
   configured,
   dirty,
+  error,
   children,
 }: {
   provider?: string;
@@ -55,10 +55,16 @@ export function EmailSettingsSection({
   selected: boolean;
   configured: boolean;
   dirty: boolean;
+  error?: boolean;
   children: ReactNode;
 }) {
   const t = useTranslations("adminSettings");
-  const [expanded, setExpanded] = useState(selected || !!focusKey);
+  const [expanded, setExpanded] = useState(selected || !!focusKey || !!error);
+  const [previousError, setPreviousError] = useState(error);
+  if (previousError !== error) {
+    setPreviousError(error);
+    if (error) setExpanded(true);
+  }
   const [prevFocusKey, setPrevFocusKey] = useState(focusKey);
   if (prevFocusKey !== focusKey) {
     setPrevFocusKey(focusKey);
@@ -122,13 +128,15 @@ export function EmailSettingsSection({
             {t("editor.unsaved")}
           </Typography>
         )}
-        <Chip
+        <Typography
           component="span"
-          size="small"
-          variant="outlined"
-          color={selected && configured ? "primary" : "default"}
-          label={t("providerState", { state: providerState(selected, configured) })}
-        />
+          variant="body2"
+          sx={{ color: error ? "error.main" : "text.secondary", fontWeight: selected ? 600 : 400 }}
+        >
+          {error
+            ? t("checkProvider")
+            : t("providerState", { state: providerState(selected, configured) })}
+        </Typography>
       </Box>
       <Stack sx={{ gap: 2, pb: 2.5 }}>
         {description && (

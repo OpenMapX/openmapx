@@ -32,6 +32,12 @@ export function AccountRecoveryActions({ user }: { user: User }) {
     />
   );
 }
+function focusRecoverySection(element: HTMLElement | null) {
+  if (element && window.location.hash === "#account-recovery") {
+    element.focus();
+    element.scrollIntoView?.({ block: "start" });
+  }
+}
 function RecoveryForm({ user }: { user: User }) {
   const t = useTranslations("adminUsers");
   const tCommon = useTranslations("common");
@@ -89,9 +95,16 @@ function RecoveryForm({ user }: { user: User }) {
       mutation.mutate((client) => client.recover(action, user.id, body, proof, requestKey));
     };
   return (
-    <Stack id="account-recovery" sx={{ gap: 2 }}>
+    <Stack
+      component="section"
+      aria-labelledby="account-recovery-title"
+      id="account-recovery"
+      ref={focusRecoverySection}
+      tabIndex={-1}
+      sx={{ gap: 2, scrollMarginTop: 80 }}
+    >
       <Stack sx={{ gap: 0.5 }}>
-        <Typography component="h2" variant="h6">
+        <Typography id="account-recovery-title" component="h2" variant="h6">
           {t("accountRecovery")}
         </Typography>
         <Typography variant="body2" sx={{ color: "text.secondary" }}>

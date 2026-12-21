@@ -159,3 +159,29 @@ it("saves an edited source declaration", async () => {
     ).toBe(true),
   );
 });
+
+it("jumps to the open section in checklist order and focuses it again after collapse", async () => {
+  render(<PrivacySetupPage />, { wrapper: createQueryWrapper() });
+  const retention = await screen.findByRole("button", {
+    name: /privacySetup.steps.retention.title/,
+  });
+  const link = screen.getByRole("link", { name: /privacySetup.steps.retention.title/ });
+  const headings = screen
+    .getAllByRole("heading")
+    .map((h) => h.textContent)
+    .filter((text) => text?.includes("privacySetup.steps."));
+  expect(headings).toEqual(
+    ["operator", "notifications", "retention"].map((id) =>
+      expect.stringContaining(`privacySetup.steps.${id}.title`),
+    ),
+  );
+  fireEvent.click(link);
+  await waitFor(() => expect(retention).toHaveFocus());
+  expect(retention).toHaveAttribute("aria-expanded", "true");
+  fireEvent.click(retention);
+  expect(retention).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(link);
+  await waitFor(() => expect(retention).toHaveAttribute("aria-expanded", "true"));
+  expect(retention).toHaveFocus();
+  window.history.replaceState(null, "", window.location.pathname);
+});

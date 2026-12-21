@@ -2,26 +2,61 @@
 
 import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
-import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   type ResolvedSetting,
   type SettingsEditorSection,
   type SettingsEditorText,
   SystemSettings,
 } from "@/components/admin/settings/SystemSettings";
+import { useSectionFocus } from "@/components/admin/settings/useSettingFocus";
 import { AdminPageHeader } from "@/components/admin/shared/AdminPageHeader";
 
 const STEP_IDS = ["operator", "notifications", "retention"] as const;
 
+function NotificationStep({ jump }: { jump?: number }) {
+  const t = useTranslations("privacySetup");
+  useSectionFocus("notifications", jump);
+  return (
+    <Stack component="section" sx={{ gap: 0.5, px: 2, py: 1, alignItems: "start" }}>
+      <Typography
+        id="notifications"
+        tabIndex={-1}
+        component="h2"
+        variant="subtitle1"
+        sx={{ scrollMarginTop: 80 }}
+      >
+        {t("steps.notifications.title")}
+      </Typography>
+      <Typography variant="body2" sx={{ color: "text.secondary" }}>
+        {t("notificationsOwner")}
+      </Typography>
+      <Button component={Link} href="/admin/settings/email">
+        {t("openEmailSettings")}
+      </Button>
+    </Stack>
+  );
+}
+
 export function PrivacySetupPage() {
   const t = useTranslations("privacySetup");
   const field = useSearchParams()?.get("field");
+  const [jump, setJump] = useState({ id: "", version: 0 });
+  const openStep = useCallback(
+    (id: string) => setJump((previous) => ({ id, version: previous.version + 1 })),
+    [],
+  );
+  useEffect(() => {
+    const followHash = () => openStep(window.location.hash.slice(1));
+    if (!field && window.location.hash) followHash();
+    window.addEventListener("hashchange", followHash);
+    return () => window.removeEventListener("hashchange", followHash);
+  }, [field, openStep]);
   const sections = useMemo<SettingsEditorSection[]>(
     () => [
       {
@@ -31,16 +66,19 @@ export function PrivacySetupPage() {
         label: t("steps.operator.title"),
         description: t("steps.operator.description"),
         defaultExpanded: true,
+        jump: jump.id === "operator" ? jump.version : undefined,
+        after: <NotificationStep jump={jump.id === "notifications" ? jump.version : undefined} />,
       },
       {
         id: "retention",
+        jump: jump.id === "retention" ? jump.version : undefined,
         groupId: "legal",
         subgroupIds: ["retention", "sources"],
         label: t("steps.retention.title"),
         description: t("steps.retention.description"),
       },
     ],
-    [t],
+    [t, jump],
   );
 
   const editorText = useMemo<SettingsEditorText>(
@@ -93,37 +131,45 @@ export function PrivacySetupPage() {
   const settingText = useCallback(
     (setting: ResolvedSetting) => ({
       label: t(`settings.${setting.key}.label`),
-      description: t(`settings.${setting.key}.description`),
+      description: [
+        "legal.controller.postalCode",
+        "legal.controller.city",
+        "legal.controller.country",
+      ].includes(setting.key)
+        ? undefined
+        : t(`settings.${setting.key}.description`),
     }),
     [t],
   );
 
   return (
-    <Stack sx={{ gap: 2 }}>
+    <Stack sx={{ gap: 2, maxWidth: 820, overflowWrap: "anywhere" }}>
       <AdminPageHeader title={t("title")} subtitle={t("subtitle")} />
       <Alert severity="info">{t("intro")}</Alert>
 
-      <Paper component="nav" aria-label={t("stepNavigation")} variant="outlined" sx={{ p: 1 }}>
-        <Stack direction="row" useFlexGap sx={{ gap: 0.5, flexWrap: "wrap" }}>
-          {STEP_IDS.map((id) => (
-            <Button key={id} component="a" href={`#${id}`} size="small">
-              {t(`steps.${id}.title`)}
-            </Button>
-          ))}
-        </Stack>
-      </Paper>
-
-      <Paper id="notifications" variant="outlined" sx={{ p: 2 }}>
-        <Typography component="h2" variant="subtitle1">
-          {t("steps.notifications.title")}
-        </Typography>
-        <Typography variant="body2" sx={{ color: "text.secondary" }}>
-          {t("notificationsOwner")}
-        </Typography>
-        <Button component={Link} href="/admin/settings/email">
-          {t("openEmailSettings")}
-        </Button>
-      </Paper>
+      <Stack
+        component="nav"
+        aria-label={t("stepNavigation")}
+        direction="row"
+        sx={{ gap: 0.5, flexWrap: "wrap" }}
+      >
+        {STEP_IDS.map((id) => (
+          <Button
+            key={id}
+            component="a"
+            href={`#${id}`}
+            size="small"
+            onClick={(event) => {
+              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+              event.preventDefault();
+              if (window.location.hash === `#${id}`) openStep(id);
+              else window.location.hash = id;
+            }}
+          >
+            {t(`steps.${id}.title`)}
+          </Button>
+        ))}
+      </Stack>
 
       <SystemSettings
         focusKey={field && /^[a-zA-Z0-9_.-]{1,128}$/.test(field) ? field : undefined}

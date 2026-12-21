@@ -192,7 +192,7 @@ export function PrivacyCaseView({
                   </Typography>
                   {value === "export" && !capabilities.export && exportReason && (
                     <Typography variant="body2" component="span" sx={{ color: "text.secondary" }}>
-                      {w("exportBlocked", { reason: exportReason })}
+                      {w("exportBlocked", { reason: exportReason.replaceAll("-", "_") })}
                     </Typography>
                   )}
                   {value === "tasks" && capabilities.resolveTasks && (
