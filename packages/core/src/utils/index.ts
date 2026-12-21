@@ -77,6 +77,13 @@ export { lerpHex } from "./hexColor";
 export { indexAt } from "./indexAt";
 export { itemAt } from "./itemAt";
 export {
+  douglasFromWaveHeight,
+  MARINE_REVISION,
+  MARINE_SOURCES,
+  marineFieldProducts,
+  parseMarineWeather,
+} from "./marineWeather";
+export {
   cameraMatrix,
   EARTH_CIRCUMFERENCE_M,
   instanceMatrix,

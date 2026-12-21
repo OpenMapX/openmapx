@@ -1565,6 +1565,7 @@
     "period": "{seconds, number} s",
     "heightM": "{m, number, ::.0} m",
     "velocityMs": "{ms, number, ::.0} m/s",
+    "derivedSeaState": "Douglas sea state from wave height · {state}",
     "seaState-calm-glassy": "Calm — glassy",
     "seaState-calm-rippled": "Calm — rippled",
     "seaState-smooth": "Smooth",

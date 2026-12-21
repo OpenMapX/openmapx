@@ -1565,6 +1565,7 @@
     "period": "{seconds, number} s",
     "heightM": "{m, number, ::.0} m",
     "velocityMs": "{ms, number, ::.0} m/s",
+    "derivedSeaState": "Seegang nach Douglas aus der Wellenhöhe · {state}",
     "seaState-calm-glassy": "Spiegelglatt",
     "seaState-calm-rippled": "Ruhig — gekräuselt",
     "seaState-smooth": "Glatt",

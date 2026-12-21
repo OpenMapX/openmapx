@@ -3,9 +3,19 @@
   "description": "Wave height, swell, period, direction, and ocean current forecasts for coastal coordinates. Surfaces on the place panel for waterfront locations.",
   "dataSources": {
     "open-meteo-marine": {
-      "purpose": "Render a wave/swell forecast widget on coastal place panels.",
-      "dataSent": "Latitude/longitude (rounded to 2 decimals for caching).",
-      "dataReceived": "Hourly wave height/direction/period, swell components, ocean currents."
+      "purpose": "Show sea conditions near a place.",
+      "dataSent": "Latitude and longitude rounded to two decimal places in a single request to Open-Meteo.",
+      "dataReceived": "Three days of hourly MFWAM and SMOC forecasts in GMT."
+    },
+    "open-meteo-marine-mfwam": {
+      "purpose": "Show Météo-France MFWAM waves and swell and derive the Douglas sea state from wave height.",
+      "dataSent": "Latitude and longitude rounded to two decimal places in a single request to Open-Meteo.",
+      "dataReceived": "Wave and swell heights, periods and directions."
+    },
+    "open-meteo-marine-smoc": {
+      "purpose": "Show Météo-France SMOC ocean currents and return modelled sea level.",
+      "dataSent": "Latitude and longitude rounded to two decimal places in a single request to Open-Meteo.",
+      "dataReceived": "Current speed in m/s, direction and height relative to mean sea level."
     }
   }
 }

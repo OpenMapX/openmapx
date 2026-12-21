@@ -5,14 +5,16 @@ import {
   routeRequest,
 } from "@openmapx/integration-framework/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { buildTestApp } from "../../apps/api/src/test/app";
+import { marineFixture } from "./__fixtures__/models";
 import {
   buildCurrent,
   douglasFromWaveHeight,
   type MarineHourlyPoint,
-  type OpenMeteoMarineResponse,
-  parseHourly,
+  normalizeMarineModels,
   setup,
 } from "./index.js";
+import manifest from "./manifest.json";
 
 // Open-Meteo Marine returns parallel hourly arrays (wave/swell/current + a
 // modeled MSL sea level). These tests pin the array-zip mapper, the Douglas Sea
@@ -21,8 +23,7 @@ import {
 // wave series → 204).
 
 describe("douglasFromWaveHeight", () => {
-  const cases: Array<[number | undefined, string]> = [
-    [undefined, "calm-glassy"],
+  const cases: Array<[number, string]> = [
     [0, "calm-glassy"],
     [0.05, "calm-rippled"],
     [0.3, "smooth"],
@@ -40,28 +41,12 @@ describe("douglasFromWaveHeight", () => {
   });
 });
 
-describe("parseHourly", () => {
-  it("zips the parallel arrays into points and maps null gaps to undefined", () => {
-    const data: OpenMeteoMarineResponse = {
-      hourly: {
-        time: ["2026-06-14T00:00", "2026-06-14T01:00"],
-        wave_height: [1.2, null],
-        wave_direction: [210, 215],
-        wave_period: [6.5, 6.7],
-        wind_wave_height: [0.8, 0.9],
-        wind_wave_direction: [200, 205],
-        wind_wave_period: [4.0, 4.1],
-        swell_wave_height: [0.9, 1.0],
-        swell_wave_direction: [220, 225],
-        swell_wave_period: [9.0, 9.2],
-        ocean_current_velocity: [0.3, 0.4],
-        ocean_current_direction: [180, 185],
-        sea_level_height_msl: [0.12, -0.05],
-      },
-    };
-
-    const hourly = parseHourly(data);
-
+describe("normalizeMarineModels", () => {
+  it("uses only the intended model for each column including complementary nulls", () => {
+    const data = marineFixture();
+    data.hourly.wave_height_meteofrance_wave = [1.2, null];
+    data.hourly.wave_height_meteofrance_currents = [9, 9];
+    const hourly = normalizeMarineModels(data);
     expect(hourly).toHaveLength(2);
     expect(hourly[0]).toEqual({
       time: "2026-06-14T00:00:00.000Z",
@@ -83,26 +68,48 @@ describe("parseHourly", () => {
     expect(hourly[1]?.seaLevelHeightM).toBe(-0.05);
   });
 
-  it("turns wall-clock steps into UTC instants using the stated offset", () => {
-    const hourly = parseHourly({
-      utc_offset_seconds: -14_400,
-      hourly: { time: ["2026-10-31T10:00", "2026-10-31T11:00"], wave_height: [0.3, 0.4] },
-    });
-
-    expect(hourly.map((h) => h.time)).toEqual([
-      "2026-10-31T14:00:00.000Z",
-      "2026-10-31T15:00:00.000Z",
-    ]);
+  it("converts a reported km/h velocity, never converting a value already in m/s", () => {
+    const data = marineFixture();
+    data.hourly_units.ocean_current_velocity_meteofrance_currents = "km/h";
+    data.hourly.ocean_current_velocity_meteofrance_currents = [3.6];
+    const hourly = normalizeMarineModels(data);
+    expect(hourly[0]?.currentVelocityMs).toBe(1);
+    expect(hourly[1]?.currentVelocityMs).toBeUndefined();
   });
-
-  it("returns an empty array when there is no hourly block", () => {
-    expect(parseHourly({})).toEqual([]);
+  it("rejects a non-GMT clock, a missing model, bad units, bad dates and nonfinite fields", () => {
+    const cases: ((r: ReturnType<typeof marineFixture>) => void)[] = [
+      (r) => {
+        r.utc_offset_seconds = -14400;
+      },
+      (r) => {
+        delete r.hourly.ocean_current_velocity_meteofrance_currents;
+      },
+      (r) => {
+        r.hourly_units.wave_height_meteofrance_wave = "ft";
+      },
+      (r) => {
+        r.hourly_units.ocean_current_velocity_meteofrance_currents = "kn";
+      },
+      (r) => {
+        r.hourly.time[0] = "2026-02-31T00:00";
+      },
+      (r) => {
+        r.hourly.wave_height_meteofrance_wave = [Number.POSITIVE_INFINITY];
+      },
+    ];
+    for (const mutate of cases) {
+      const data = marineFixture();
+      mutate(data);
+      expect(() => normalizeMarineModels(data)).toThrow();
+    }
+    expect(() => normalizeMarineModels({})).toThrow();
   });
 });
 
 describe("buildCurrent", () => {
   it("returns null for an empty series", () => {
     expect(buildCurrent([])).toBeNull();
+    expect(buildCurrent([{ time: "2026-06-14T00:00:00Z", currentVelocityMs: 0.2 }])).toBeNull();
   });
 
   it("picks the hour closest to now and tags the Douglas sea state", () => {
@@ -130,12 +137,14 @@ interface FakeReply {
   status: (n: number) => FakeReply;
   header: (k: string, v: string) => FakeReply;
   type: (c: string) => FakeReply;
+  headers: Record<string, string>;
   payload: unknown;
   statusCode: number;
 }
 
 function makeReply(): FakeReply {
   const reply: FakeReply = {
+    headers: {},
     payload: undefined,
     statusCode: 200,
     send(p) {
@@ -146,7 +155,8 @@ function makeReply(): FakeReply {
       reply.statusCode = n;
       return reply;
     },
-    header() {
+    header(k, v) {
+      reply.headers[k] = v;
       return reply;
     },
     type() {
@@ -162,25 +172,9 @@ function mockOk(data: unknown) {
 
 function getHandler(cache?: CacheClient): RouteHandler {
   const ctx = createMockIntegrationContext(cache ? { cache } : {});
-  ctx.manifest.dataSources = [
-    {
-      sourceId: "open-meteo-marine",
-      name: "Captured marine supplier",
-      url: "https://open-meteo.com/",
-      providerCountry: "DE",
-      providerPrivacyUrl: "https://open-meteo.com/en/terms",
-      licensing: {
-        version: 1,
-        bindings: [
-          {
-            scope: "data",
-            subject: "Marine data",
-            license: { kind: "spdx", expression: "CC-BY-4.0" },
-          },
-        ],
-      },
-    },
-  ];
+  ctx.manifest.dataSources = structuredClone(
+    manifest.dataSources,
+  ) as typeof ctx.manifest.dataSources;
   setup(ctx);
   const route = ctx.registered.routes.find((r) => r.path === "/marine");
   if (!route) throw new Error("/marine route was not registered");
@@ -205,27 +199,83 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const service = { sourceId: "open-meteo-marine" };
+const waves = { sourceId: "open-meteo-marine-mfwam" };
+const currents = { sourceId: "open-meteo-marine-smoc" };
 describe("GET /marine route", () => {
-  it("returns the mapped current + hourly payload for a coastal point", async () => {
-    mockFetch.mockResolvedValueOnce(
-      mockOk({
-        latitude: 54.0,
-        longitude: 8.0,
-        hourly: {
-          time: ["2026-06-14T00:00", "2026-06-14T01:00"],
-          wave_height: [0.8, 0.9],
-          wave_direction: [200, 205],
-          wave_period: [5.0, 5.1],
-          swell_wave_height: [0.6, 0.7],
-          swell_wave_direction: [210, 215],
-          swell_wave_period: [8.0, 8.1],
-          ocean_current_velocity: [0.2, 0.25],
-          ocean_current_direction: [180, 185],
-          sea_level_height_msl: [0.1, 0.15],
+  it("serializes the revision and the full union for old clients with the original location and reading fields", async () => {
+    mockFetch.mockResolvedValueOnce(mockOk(marineFixture()));
+    const handler = getHandler();
+    const app = await buildTestApp(async (server) => {
+      server.get("/marine", async (request, reply) =>
+        handler(routeRequest({ query: request.query as Record<string, string> }), reply),
+      );
+    });
+    try {
+      const result = await app.inject({
+        method: "GET",
+        url: "/marine?lat=48&lng=-4&marineRevision=mfwam-smoc-ms-v1",
+      });
+      expect(result.statusCode).toBe(200);
+      expect(result.headers["cache-control"]).toBe("public, max-age=1800");
+      expect(result.json()).toMatchObject({
+        source: "open-meteo-marine",
+        marineRevision: "mfwam-smoc-ms-v1",
+        current: {
+          waveHeightM: expect.any(Number),
+          seaState: "slight",
+          currentVelocityMs: expect.any(Number),
         },
-      }),
-    );
-
+        location: { lat: 48, lng: -4 },
+        fieldContributors: { "current.wave": [service, waves] },
+        contributors: expect.arrayContaining([
+          expect.objectContaining(service),
+          expect.objectContaining(waves),
+          expect.objectContaining(currents),
+        ]),
+      });
+      const url = new URL(String(mockFetch.mock.calls[0]?.[0]));
+      expect(Object.fromEntries(url.searchParams)).toEqual({
+        latitude: "48.00",
+        longitude: "-4.00",
+        forecast_days: "3",
+        timezone: "GMT",
+        models: "meteofrance_wave,meteofrance_currents",
+        wind_speed_unit: "ms",
+        hourly:
+          "wave_height,wave_direction,wave_period,wind_wave_height,wind_wave_direction,wind_wave_period,swell_wave_height,swell_wave_direction,swell_wave_period,ocean_current_velocity,ocean_current_direction,sea_level_height_msl",
+      });
+    } finally {
+      await app.close();
+    }
+  });
+  it.each([true, false])(
+    "pairs the nearest real wave only with that hour, including sea-level-only secondary input (%s)",
+    async (hasOtherCurrent) => {
+      const data = marineFixture();
+      data.hourly.wave_height_meteofrance_wave = [1.2, null];
+      data.hourly.ocean_current_velocity_meteofrance_currents = [
+        null,
+        hasOtherCurrent ? 0.3 : null,
+      ];
+      data.hourly.ocean_current_direction_meteofrance_currents = [null, null];
+      mockFetch.mockResolvedValueOnce(mockOk(data));
+      const reply = await invoke({ lat: "54", lng: "8" });
+      const body = JSON.parse(JSON.stringify(reply.payload));
+      expect(body.current).toMatchObject({
+        time: "2026-06-14T00:00:00.000Z",
+        waveHeightM: 1.2,
+        seaState: "slight",
+      });
+      expect(body.current.currentVelocityMs).toBeUndefined();
+      expect(body.fieldContributors["current.current"]).toBeUndefined();
+      expect(Boolean(body.fieldContributors["hourly.current"])).toBe(hasOtherCurrent);
+      expect(body.fieldContributors["hourly.seaLevel"]).toMatchObject([service, currents]);
+      expect(body.contributors).toContainEqual(expect.objectContaining(currents));
+    },
+  );
+  it("returns the mapped current + hourly payload for a coastal point", async () => {
+    mockFetch.mockResolvedValueOnce(mockOk(marineFixture()));
     const reply = await invoke({ lat: "54.0", lng: "8.0" });
 
     expect(reply.statusCode).toBe(200);
@@ -240,7 +290,19 @@ describe("GET /marine route", () => {
     expect(payload.current.seaState).toBe("slight");
     expect(payload.hourly).toHaveLength(2);
     expect(reply.payload).toMatchObject({
-      contributors: [{ sourceId: "open-meteo-marine", name: "Captured marine supplier" }],
+      marineRevision: "mfwam-smoc-ms-v1",
+      fieldContributors: {
+        "current.wave": [service, waves],
+        "current.swell": [service, waves],
+        "current.seaState": [
+          { ...service, modified: true },
+          { ...waves, modified: true },
+        ],
+        "current.current": [service, currents],
+        "hourly.wave": [service, waves],
+        "hourly.current": [service, currents],
+        "hourly.seaLevel": [service, currents],
+      },
     });
   });
 
@@ -251,16 +313,9 @@ describe("GET /marine route", () => {
       const step = new Date(Date.UTC(2026, 9, 31, i));
       return step.toISOString().slice(0, 16);
     });
-    mockFetch.mockResolvedValueOnce(
-      mockOk({
-        latitude: 40.5,
-        longitude: -73.9,
-        utc_offset_seconds: 0,
-        timezone: "GMT",
-        hourly: { time, wave_height: time.map((_, i) => i / 100) },
-      }),
-    );
-
+    const data = marineFixture(time);
+    data.hourly.wave_height_meteofrance_wave = time.map((_, i) => i / 100);
+    mockFetch.mockResolvedValueOnce(mockOk(data));
     try {
       const reply = await invoke({ lat: "40.5", lng: "-73.9" });
 
@@ -299,17 +354,9 @@ describe("GET /marine route", () => {
   });
 
   it("204s when the wave series is entirely null (silent inland grid cell)", async () => {
-    mockFetch.mockResolvedValueOnce(
-      mockOk({
-        latitude: 50.78,
-        longitude: 6.08,
-        hourly: {
-          time: ["2026-06-14T00:00", "2026-06-14T01:00"],
-          wave_height: [null, null],
-        },
-      }),
-    );
-
+    const data = marineFixture();
+    data.hourly.wave_height_meteofrance_wave = [null, null];
+    mockFetch.mockResolvedValueOnce(mockOk(data));
     const reply = await invoke({ lat: "50.78", lng: "6.08" });
 
     expect(reply.statusCode).toBe(204);
@@ -318,13 +365,9 @@ describe("GET /marine route", () => {
 });
 
 describe("GET /marine caching", () => {
-  const coastal = {
-    hourly: {
-      time: ["2026-06-14T00:00", "2026-06-14T01:00"],
-      wave_height: [0.8, 0.9],
-    },
-  };
-
+  const coastal = marineFixture();
+  const inland = marineFixture();
+  inland.hourly.wave_height_meteofrance_wave = [null, null];
   it("keeps a response fetched across an admin cache clear out of the cache", async () => {
     const cache = createFencedMemoryCache();
     let release!: () => void;
@@ -353,16 +396,16 @@ describe("GET /marine caching", () => {
   it("stores answers and inland results with their own TTLs", async () => {
     const cache = createFencedMemoryCache();
     mockFetch.mockResolvedValueOnce(mockOk(coastal));
-    mockFetch.mockResolvedValueOnce(mockOk({ error: true, reason: "no marine data" }));
+    mockFetch.mockResolvedValueOnce(mockOk(inland));
 
     await invoke({ lat: "54.0", lng: "8.0" }, cache);
     await invoke({ lat: "50.78", lng: "6.08" }, cache);
 
     expect(Object.fromEntries(cache.ttls)).toEqual({
-      "marine:utc-v2:54.00,8.00": 30 * 60,
-      "marine:utc-v2:50.78,6.08": 60 * 60,
+      "marine:utc-v3:54.00,8.00": 30 * 60,
+      "marine:utc-v3:50.78,6.08": 60 * 60,
     });
-    expect(cache.values.get("marine:utc-v2:50.78,6.08")).toEqual({ notFound: true });
+    expect(cache.values.get("marine:utc-v3:50.78,6.08")).toEqual({ notFound: true });
   });
 
   it("does not cache a failed upstream call and serves the recovered answer next", async () => {
@@ -380,7 +423,7 @@ describe("GET /marine caching", () => {
     expect(recovered.statusCode).toBe(200);
     expect(recovered.payload).toHaveProperty("current");
     expect(mockFetch).toHaveBeenCalledTimes(2);
-    expect(cache.ttls.get("marine:utc-v2:54.00,8.00")).toBe(30 * 60);
+    expect(cache.ttls.get("marine:utc-v3:54.00,8.00")).toBe(30 * 60);
   });
 
   it("does not cache a network error", async () => {
@@ -393,16 +436,32 @@ describe("GET /marine caching", () => {
     expect(cache.values.size).toBe(0);
   });
 
-  it("still caches Open-Meteo's 400 rejection as not found", async () => {
+  it.each([
+    Response.json({ error: true, reason: "Invalid models" }, { status: 400 }),
+    Response.json({ error: true }),
+    Response.json({ hourly: { time: ["2026-10-31T00:00"], wave_height: [1] } }),
+  ])(
+    "keeps unsupported requests and unavailable model schemas out of the negative cache",
+    async (response) => {
+      const cache = createFencedMemoryCache();
+      mockFetch.mockResolvedValueOnce(response);
+      const reply = await invoke({ lat: "50.78", lng: "6.08" }, cache);
+      expect(reply.statusCode).toBe(204);
+      expect(reply.headers["Cache-Control"]).toBe("no-store");
+      expect(cache.values.size).toBe(0);
+    },
+  );
+  it("does not commit an answer after the shared acquisition is cancelled", async () => {
+    const controller = new AbortController();
     const cache = createFencedMemoryCache();
-    mockFetch.mockResolvedValueOnce(
-      Response.json({ error: true, reason: "no marine data" }, { status: 400 }),
-    );
-
-    const reply = await invoke({ lat: "50.78", lng: "6.08" }, cache);
-
-    expect(reply.statusCode).toBe(204);
-    expect(cache.values.get("marine:utc-v2:50.78,6.08")).toEqual({ notFound: true });
-    expect(cache.ttls.get("marine:utc-v2:50.78,6.08")).toBe(60 * 60);
+    cache.withCache = async (_key, _ttl, load) => load(controller.signal);
+    mockFetch.mockImplementationOnce(() => {
+      controller.abort();
+      return Promise.resolve(mockOk(coastal));
+    });
+    await expect(invoke({ lat: "54", lng: "8" }, cache)).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    expect(cache.values.size).toBe(0);
   });
 });
