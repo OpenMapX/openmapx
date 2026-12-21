@@ -49,11 +49,14 @@ let response: {
       sourceId: "actual",
       name: "Captured actual supplier",
       url: "https://actual.test",
-      attributionText: "Captured required notice",
+      attributionText: '<a href="https://actual.test/">Captured required notice</a>',
     },
   ],
 };
-vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
+vi.mock("next-intl", () => ({
+  useLocale: () => "en",
+  useTranslations: () => (key: string) => key,
+}));
 vi.mock("@openmapx/core", async (original) => ({
   ...(await original<typeof import("@openmapx/core")>()),
   useCurrentWeather: () => ({ data: unavailable ? undefined : response, isLoading: false }),
@@ -81,7 +84,7 @@ beforeEach(() => {
         sourceId: "actual",
         name: "Captured actual supplier",
         url: "https://actual.test",
-        attributionText: "Captured required notice",
+        attributionText: '<a href="https://actual.test/">Captured required notice</a>',
       },
     ],
   };
@@ -212,4 +215,5 @@ it("uses the captured provider name when no explicit credit is supplied", () => 
   };
   render(<WeatherWidget />);
   expect(screen.getByLabelText("Captured actual supplier")).toBeVisible();
+  expect(screen.getByText("Captured actual supplier")).toBeVisible();
 });

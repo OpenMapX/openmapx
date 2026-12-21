@@ -455,10 +455,25 @@ it.each([
                 cloudCover: 0,
               },
               source: "unknown",
-              contributors: [{ sourceId: "current", name: "Current supplier" }],
+              contributors: [
+                {
+                  sourceId: "current",
+                  name: "Current supplier",
+                  attributionText: '<a href="https://current.test/">Current supplier</a>',
+                },
+              ],
             }
           : String(url).includes("/geocode/reverse")
-            ? { city: "City", contributors: [{ sourceId: "reverse", name: "Reverse supplier" }] }
+            ? {
+                city: "City",
+                contributors: [
+                  {
+                    sourceId: "reverse",
+                    name: "Reverse supplier",
+                    attributionText: '<a href="https://reverse.test/">Reverse supplier</a>',
+                  },
+                ],
+              }
             : String(url).includes("/config")
               ? { temperature: false }
               : { host: "https://tilecache.rainviewer.com", past: [], nowcast: [] },
@@ -486,7 +501,15 @@ it.each([
     await Promise.resolve();
   });
   expect(getByRole("link", { name: "Current supplier" })).toBeVisible();
+  expect(getByRole("link", { name: "Current supplier" })).toHaveAttribute(
+    "href",
+    "https://current.test/",
+  );
   expect(getByRole("link", { name: "Reverse supplier" })).toBeVisible();
+  expect(getByRole("link", { name: "Reverse supplier" })).toHaveAttribute(
+    "href",
+    "https://reverse.test/",
+  );
   expect(container.querySelector("[data-icon]")).toHaveAttribute(
     "data-icon",
     `meteocons:clear-${variant}-fill`,
