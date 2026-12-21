@@ -147,7 +147,7 @@ describe("BackupStatusStrip", () => {
     ).toBeVisible();
     expect(within(notice).getByRole("link", { name: "Open job" })).toHaveAttribute(
       "href",
-      expect.stringContaining("job-scheduled"),
+      "/admin/activity?tab=jobs&job=job-scheduled&jobSource=application&returnTo=%2Fadmin%2Fsystem%2Fbackups",
     );
   });
 

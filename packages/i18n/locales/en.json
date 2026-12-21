@@ -5065,7 +5065,7 @@
     "build": "Build and maintain",
     "check": "Check coverage",
     "transitStatus": "MOTIS · {state, select, healthy {healthy} stale {out of date} missing {missing} other {error}}",
-    "buildSummary": "{count} of {total} service builds ready"
+    "buildSummary": "{count, number} of {total, number} service builds ready"
   },
   "adminDrafts": {
     "title": "Discard unsaved administration changes?",
@@ -6521,7 +6521,7 @@
     "lifecycleOnHost": "Start, stop and restart this service on the host, for example with <code>openmapx services restart {serviceId}</code>.",
     "lifecycleOnHostList": "Start, stop, restart and build services on the host with <code>openmapx services</code>, for example <code>openmapx services restart valhalla</code>.",
     "hostInstructions": "Host commands",
-    "onlyUnhealthy": "Unhealthy ({count})",
+    "onlyUnhealthy": "Unhealthy ({count, number})",
     "dependenciesValue": "Required dependencies: {value}",
     "excludedValue": "Requested but absent from the effective selection: {value}",
     "selectionDifference": "Reported enablement differs from the effective selection for {value}. Review the service details before applying changes.",
@@ -6543,7 +6543,7 @@
     "sourcePlan": "Planned downloads and dependencies",
     "osmSequence": "Download the extract, then convert it if you use Overpass. Check dependent service builds below and follow the job in Activity.",
     "getRegionExtract": "Download the OSM extract for {region}",
-    "overtureNext": "Next for {region} · {action}",
+    "overtureNext": "Next for {region} · {actionLabel}",
     "overtureLinkImpact": "Installing a new Places release clears existing links. Wait for matching to finish before publishing nearby places.",
     "overtureRestartImpact": "Restarting discards saved matching progress for this region. Published Places stay installed. Within the same release, existing links remain available until replacement.",
     "operationRegion": "Region: {region}",
@@ -7241,7 +7241,7 @@
     "displayedRows": "{from, number}–{to, number} of {total, number}",
     "paginationPage": "{type, select, first {Go to first page} last {Go to last page} next {Go to next page} other {Go to previous page}}",
     "filtersLabel": "Filters",
-    "filterCount": "Filters ({count})"
+    "filterCount": "Filters ({count, number})"
   },
   "adminSystem": {
     "health": {

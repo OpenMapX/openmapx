@@ -416,7 +416,7 @@ function OvertureMaintenanceView({ apiUrl }: { apiUrl: string }) {
         <Typography variant="body2" sx={{ mt: 1.5, fontWeight: 600 }}>
           {t("overtureNext", {
             region: recovery.region,
-            action: suggestResume ? t("resumeLinks") : t("fullSync"),
+            actionLabel: suggestResume ? t("resumeLinks") : t("fullSync"),
           })}
         </Typography>
       )}

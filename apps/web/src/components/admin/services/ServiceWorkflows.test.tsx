@@ -509,6 +509,24 @@ async function queueEmbedded(kind: string, confirmPreview = true) {
   );
 }
 describe("embedded operation callers", () => {
+  it.each([
+    ["overture-sync", "/admin/data/overture"],
+    ["search-index-build", "/admin/data/search"],
+    ["notable-places-build", "/admin/data/search"],
+  ])("links to Activity and back to the originating page after %s", async (kind, returnTo) => {
+    setup();
+    mount(embedded(kind));
+    const jobs = () => screen.getByRole("link", { name: /^View jobs$/i });
+    expect(jobs()).toHaveAttribute("href", "/admin/activity");
+    await queueEmbedded(kind);
+    await waitFor(() =>
+      expect(jobs()).toHaveAttribute(
+        "href",
+        `/admin/activity?tab=jobs&job=job-1&jobSource=application&returnTo=${encodeURIComponent(returnTo)}`,
+      ),
+    );
+  });
+
   it.each(["succeeded", "failed", "cancelled"] as const)(
     "replaces a pending initial embedded GET on terminal %s before its old response arrives",
     async (status) => {

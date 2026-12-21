@@ -14,10 +14,14 @@ import { AdminDraftProvider } from "./AdminDraftProvider";
 import { AdminDraftSummary } from "./AdminDraftSummary";
 
 const baseline = { label: "saved", password: "never" };
-function Form() {
+function Form({
+  resumeHref = "/admin/settings/email?field=email.fromAddress",
+}: {
+  resumeHref?: string;
+}) {
   const draft = useAdminDraft({
     id: "sample",
-    resumeLinks: { label: "/admin/settings/email?field=email.fromAddress" },
+    resumeLinks: { label: resumeHref },
     baseline,
     editableKeys: ["label"],
     signature: "v1",
@@ -176,6 +180,20 @@ it("does not notify authority consumers for ordinary keystrokes", () => {
   const before = renders;
   fireEvent.change(screen.getByLabelText("Label"), { target: { value: "ordinary edit" } });
   expect(renders).toBe(before);
+});
+
+it("does not turn a non-admin draft destination into a link", async () => {
+  render(
+    <AdminDraftProvider>
+      <AdminDraftSummary />
+      <Form resumeHref="https://example.test/admin/settings/email" />
+    </AdminDraftProvider>,
+  );
+  fireEvent.change(screen.getByLabelText("Label"), { target: { value: "edited" } });
+  fireEvent.click(screen.getByRole("button", { name: "1 draft" }));
+  const unavailable = await screen.findByRole("menuitem", { name: "Editor unavailable" });
+  expect(unavailable).toHaveAttribute("aria-disabled", "true");
+  expect(unavailable).not.toHaveAttribute("href");
 });
 
 it("reviews a draft without exposing its value or requesting discard until explicitly chosen", async () => {

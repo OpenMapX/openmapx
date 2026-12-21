@@ -55,20 +55,20 @@ export function AdminDraftSummary() {
         onClose={close}
         slotProps={{ list: { "aria-label": t("reviewDrafts") } }}
       >
-        {links.map((href) => {
-          const path = href?.split("?")[0];
+        {links.map((resumeHref) => {
+          const path = resumeHref?.split("?")[0];
           const destination = path && adminDestinationForPath(path);
-          if (!href || !path || !destination)
+          if (!resumeHref || !path || !destination)
             return (
-              <MenuItem disabled key={href ?? "unknown"}>
+              <MenuItem disabled key={resumeHref ?? "unknown"}>
                 {t("draftUnavailable")}
               </MenuItem>
             );
           return (
             <MenuItem
-              key={href}
+              key={resumeHref}
               component={Link}
-              href={href}
+              href={resumeHref}
               onClick={close}
               sx={{ overflowWrap: "anywhere", whiteSpace: "normal" }}
             >

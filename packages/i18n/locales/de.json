@@ -5065,7 +5065,7 @@
     "build": "Aufbereiten und warten",
     "check": "Abdeckung prüfen",
     "transitStatus": "MOTIS · {state, select, healthy {funktionsfähig} stale {veraltet} missing {fehlt} other {Fehler}}",
-    "buildSummary": "{count} von {total} Dienstdatensätzen bereit"
+    "buildSummary": "{count, number} von {total, number} Dienstdatensätzen bereit"
   },
   "adminDrafts": {
     "title": "Nicht gespeicherte Verwaltungsänderungen verwerfen?",
@@ -6521,7 +6521,7 @@
     "lifecycleOnHost": "Diesen Dienst starten, stoppen und neu starten Sie auf dem Host, zum Beispiel mit <code>openmapx services restart {serviceId}</code>.",
     "lifecycleOnHostList": "Dienste starten, stoppen, neu starten und bauen Sie auf dem Host mit <code>openmapx services</code>, zum Beispiel <code>openmapx services restart valhalla</code>.",
     "hostInstructions": "Befehle auf dem Host",
-    "onlyUnhealthy": "Nicht gesund ({count})",
+    "onlyUnhealthy": "Nicht gesund ({count, number})",
     "dependenciesValue": "Erforderliche Abhängigkeiten: {value}",
     "excludedValue": "Angefordert, aber in der wirksamen Auswahl nicht enthalten: {value}",
     "selectionDifference": "Die gemeldete Aktivierung weicht für {value} von der wirksamen Auswahl ab. Vor Änderungen die Dienstdetails prüfen.",
@@ -6543,7 +6543,7 @@
     "sourcePlan": "Geplante Downloads und Abhängigkeiten",
     "osmSequence": "Extrakt herunterladen und bei Verwendung von Overpass konvertieren. Unten die Daten abhängiger Dienste prüfen und den Auftrag unter Aktivität verfolgen.",
     "getRegionExtract": "OSM-Extrakt für {region} herunterladen",
-    "overtureNext": "Nächster Schritt für {region} · {action}",
+    "overtureNext": "Nächster Schritt für {region} · {actionLabel}",
     "overtureLinkImpact": "Die Installation einer neuen Places-Version entfernt bestehende Verknüpfungen. Vor der Veröffentlichung von Orten in der Nähe den Abgleich abwarten.",
     "overtureRestartImpact": "Ein Neustart verwirft den gespeicherten Abgleich für diese Region. Veröffentlichte Places bleiben installiert. Innerhalb derselben Version bleiben vorhandene Verknüpfungen bis zum Austausch verfügbar.",
     "operationRegion": "Region: {region}",
@@ -7241,7 +7241,7 @@
     "displayedRows": "{from, number}–{to, number} von {total, number}",
     "paginationPage": "{type, select, first {Zur ersten Seite} last {Zur letzten Seite} next {Zur nächsten Seite} other {Zur vorherigen Seite}}",
     "filtersLabel": "Filter",
-    "filterCount": "Filter ({count})"
+    "filterCount": "Filter ({count, number})"
   },
   "adminSystem": {
     "health": {
