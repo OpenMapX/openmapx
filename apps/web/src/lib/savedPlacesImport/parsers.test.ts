@@ -70,6 +70,22 @@ describe("saved place file parsers", () => {
     );
     expect(lists[0]?.places.map((place) => place.name)).toEqual(["Synthetic"]);
   });
+  it("keeps explicit coordinates when a standalone CSV also has Title and URL", () => {
+    const csv = [
+      "Title,Latitude,Longitude,URL",
+      "Cafe,52,13,https://example.test/cafe",
+      "Museum,51,12,https://google.com/maps/place/Museum",
+    ].join("\n");
+    expect(parse("Places.csv", csv)[0]?.places).toMatchObject([
+      { name: "Cafe", lat: 52, lng: 13, status: "exact" },
+      { name: "Museum", lat: 51, lng: 12, status: "exact" },
+    ]);
+    // Inside a Takeout archive, continue excluding unrelated saved URLs.
+    expect(parseImportText("Places.csv", csv, {}, true)[0]?.places.map((p) => p.name)).toEqual([
+      "Museum",
+    ]);
+  });
+
   it("does not offer standalone saved CSVs without Maps rows", async () => {
     const result = await parseImportFiles([
       new File(["Title,Note,URL,Tags,Comment\n,,,,\nFilm,,https://www.google.com,,"], "Search.csv"),
