@@ -81,7 +81,7 @@ export class GroundNavigationProcessor implements NavigationProcessor<"ground"> 
 
     if (arrived) return mutation;
     if (!needsReroute) {
-      const settled = advanced.payload.offRoute ? current : onBackOnRoute(current);
+      const settled = advanced.payload.offRoute ? current : onBackOnRoute(current, nowMs);
       if (settled === current) return mutation;
       return { ...mutation, session: withReroute(advanced, settled) };
     }
