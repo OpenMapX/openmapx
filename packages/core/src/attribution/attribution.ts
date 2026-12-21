@@ -8,7 +8,7 @@ import {
   parseLicensing,
 } from "@openmapx/mobility-core/licensing";
 import escapeHtml from "escape-html";
-import { serializeAttributionDetail } from "./attribution-detail";
+import { type AttributionDetailLabels, serializeAttributionDetail } from "./attribution-detail";
 import {
   isUnstatedLicence,
   parseAttributionHtml,
@@ -147,7 +147,7 @@ export interface AttributionDetail {
   html: string;
   /** Present on generated entries so independent wording survives a new projection. */
   supplements?: readonly string[];
-  labels?: AttributionLabels;
+  labels?: AttributionDetailLabels;
   links?: readonly { label: string; url: string }[];
   /** Captured identity and grants for a readable, structured credits view. */
   attribution?: Attribution;
@@ -162,7 +162,6 @@ export interface AttributionDetail {
 export type AttributionLogoRef = AttributionLogo | `source:${string}`;
 
 export interface AttributionPresentation {
-  labels?: AttributionLabels;
   detail?: Attribution;
   /** Complete captured receipt, including software subjects and supplied notices. */
   fullHtml: string;
@@ -180,7 +179,6 @@ export interface AttributionPresentation {
 export interface AttributionLabels {
   /** Said beside the credit of data that was changed from its source (`Attribution.modified`). */
   modified: string;
-  terms?: string;
 }
 
 const DEFAULT_LABELS: AttributionLabels = { modified: "data modified" };
@@ -191,6 +189,16 @@ export function buildAttributionPresentation(
   surface: AttributionSurface,
   labels: AttributionLabels = DEFAULT_LABELS,
 ): AttributionPresentation {
+  return localizedPresentation(attribution, surface, labels);
+}
+
+/** The host keeps its translated wording when combining receipts. Extensions
+ * only need the portable rendered result and the original source. */
+function localizedPresentation(
+  attribution: Attribution,
+  surface: AttributionSurface,
+  labels: AttributionDetailLabels,
+): AttributionPresentation & { labels: AttributionDetailLabels } {
   const detail = structuredClone(attribution);
   let publisherHtml = "";
   // A change notice belongs to the source note itself, wherever it is shown,

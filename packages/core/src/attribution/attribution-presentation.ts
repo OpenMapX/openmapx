@@ -195,7 +195,7 @@ export function mergeAttributionDetails(
 
 /** Deduplicate complete and permanent notices independently, keeping the stricter copy. */
 export function projectAttributionPresentations(
-  entries: readonly AttributionPresentation[],
+  entries: readonly (AttributionPresentation & Pick<AttributionDetail, "labels">)[],
 ): AttributionPresentationGroup {
   const readNotice = noticeReader();
   const groups: { notice: ParsedNotice; members: AttributionPresentation[] }[] = [];

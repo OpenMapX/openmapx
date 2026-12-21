@@ -1,5 +1,5 @@
 "use client";
-import type { AttributionLabels } from "@openmapx/core/attribution";
+import type { AttributionDetailLabels } from "@openmapx/core/attribution";
 import { useTranslations } from "next-intl";
 import { useEffect } from "react";
 import { create } from "zustand";
@@ -9,11 +9,11 @@ import { create } from "zustand";
  * A store rather than a translation hook, so map credit trackers and hooks
  * outside any translated tree read the same words; untranslated, English.
  */
-export const useAttributionLabelStore = create<{ labels: AttributionLabels }>(() => ({
+export const useAttributionLabelStore = create<{ labels: AttributionDetailLabels }>(() => ({
   labels: { modified: "data modified" },
 }));
 
-export function useAttributionLabels(): AttributionLabels {
+export function useAttributionLabels(): AttributionDetailLabels {
   return useAttributionLabelStore((state) => state.labels);
 }
 
