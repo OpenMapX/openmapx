@@ -142,6 +142,19 @@ describe("buildPopupCreditsHtml", () => {
     expect(links.map(([href]) => href)).toContain("https://city.example/terms");
   });
 
+  it("retains both destinations for matching plain notices in popups and panels", () => {
+    const receipts = ["first", "second"].map((id) => ({
+      name: "Survey",
+      sourceId: id,
+      attributionText: "Survey office",
+      url: `https://survey.example/${id}`,
+    }));
+    const popup = read(buildPopupCreditsHtml(receipts));
+    const panel = read(renderToStaticMarkup(<AttributionStrip attributions={receipts} />));
+    expect(popup.links).toEqual(panel.links);
+    expect(popup.links.map(([href]) => href)).toEqual(receipts.map((r) => r.url));
+  });
+
   it("names a source credited twice once, and nothing without credits", () => {
     expect(read(renderPopupCredits([delfi, { ...delfi }], {}, "chips")).links).toHaveLength(1);
     expect(buildPopupCreditsHtml([])).toBe("");
