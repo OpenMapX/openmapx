@@ -231,8 +231,8 @@ function SettingField({
                   {label(id)}
                   {row && (
                     <Typography variant="body2" color="textSecondary">
-                      {tSettings("providerReview." + row.reason)}{" "}
-                      {row.mode && tSettings("providerMode." + row.mode)}
+                      {tSettings(`providerReview.${row.reason}`)}{" "}
+                      {row.mode && tSettings(`providerMode.${row.mode}`)}
                     </Typography>
                   )}
                 </Box>
@@ -845,9 +845,9 @@ function SettingsGroupPanel({
                 {row.name} · {row.id}
               </Typography>
               <Typography variant="body2" color="textSecondary">
-                {t("providerReview." + (gate?.value === true ? "localOnly" : row.reason))}{" "}
-                {row.mode && t("providerMode." + row.mode)}
-                {t.has("disclosure." + row.id) && " " + t("disclosure." + row.id)}
+                {t(`providerReview.${gate?.value === true ? "localOnly" : row.reason}`)}{" "}
+                {row.mode && t(`providerMode.${row.mode}`)}
+                {t.has(`disclosure.${row.id}`) && " " + t(`disclosure.${row.id}`)}
               </Typography>
             </Box>
           ))}
