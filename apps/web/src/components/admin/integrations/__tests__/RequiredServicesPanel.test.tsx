@@ -43,7 +43,7 @@ it("shows the platform's engine order for osm-query instead of a binding picker"
   );
   const link = await screen.findByRole("link", { name: "Open OSM query settings" });
   expect(link).toHaveAttribute("href", "/admin/settings/map?field=osmQuery.primaryEngine");
-  expect(screen.getByText(/Allow public Overpass API.*on by default/i)).toBeVisible();
+  expect(screen.getByText(/Public Overpass demo servers are disabled/i)).toBeVisible();
   expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
   expect(screen.queryByText(/unresolved/)).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Apply saved binding" })).not.toBeInTheDocument();

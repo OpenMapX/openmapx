@@ -17,7 +17,12 @@ export interface AdminDraftAuthoritySnapshot {
   generation: number;
   scopeKey: string | null;
 }
-type Entry = { baseline: Values; edits: Map<string, { value: unknown; baseline: unknown }> };
+type ResumeLinks = Record<string, string | null>;
+type Entry = {
+  links?: ResumeLinks;
+  baseline: Values;
+  edits: Map<string, { value: unknown; baseline: unknown }>;
+};
 type SessionRead = {
   data?: { user?: { id?: string; role?: string | null }; session?: { id?: string } } | null;
   isPending: boolean;
@@ -37,6 +42,22 @@ export class AdminDraftStore {
     };
   };
   private version = 0;
+  private destinations?: readonly (string | null)[];
+  // The shell only needs links to the editors. Never expose draft values or field contents.
+  resumeLinks = () => {
+    if (!this.destinations) {
+      const topics = new Map<string, string | null>();
+      for (const entry of this.entries.values()) {
+        for (const key of entry.edits.keys()) {
+          const href = entry.links?.[key] ?? null;
+          const topic = href?.split("?")[0] ?? "";
+          if (!topics.has(topic)) topics.set(topic, href);
+        }
+      }
+      this.destinations = [...topics.values()];
+    }
+    return this.destinations;
+  };
   private owner: AdminDraftOwner | null = null;
   private origin: string | undefined;
   private session: SessionRead["data"] | undefined;
@@ -70,6 +91,7 @@ export class AdminDraftStore {
   };
   private emit() {
     this.version++;
+    this.destinations = undefined;
     this.entrySnapshots.clear();
     this.listeners.forEach((fn) => {
       fn();
@@ -175,19 +197,21 @@ export class AdminDraftStore {
     baseline: Values,
     editableKeys: readonly string[],
     generation = this.generation,
+    links?: ResumeLinks,
   ) {
     if (generation !== this.generation) return;
     const allowed = new Set(editableKeys);
     const next = Object.fromEntries(Object.entries(baseline).filter(([key]) => allowed.has(key)));
     let entry = this.entries.get(id);
     if (!entry) {
-      entry = { baseline: next, edits: new Map() };
+      entry = { links, baseline: next, edits: new Map() };
       this.entries.set(id, entry);
       this.trim();
       this.emit();
       return;
     }
-    let changed = !equal(entry.baseline, next);
+    let changed = !equal(entry.baseline, next) || !equal(entry.links, links);
+    entry.links = links;
     entry.baseline = next;
     for (const [key, edit] of entry.edits)
       if (!Object.hasOwn(next, key) || equal(edit.value, next[key])) {

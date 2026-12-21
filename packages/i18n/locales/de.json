@@ -4268,7 +4268,11 @@
       "sourceTotal": "Quellen: {count, number}",
       "attentionTotal": "Aufmerksamkeit: {count, number}",
       "empty": "Keine konfigurierten oder veröffentlichten Regionen gefunden.",
-      "unassigned": "{count, plural, one {# Quelle hat} other {# Quellen haben}} keine verifizierte Regionszuordnung."
+      "unassigned": "{count, plural, one {# Quelle hat} other {# Quellen haben}} keine verifizierte Regionszuordnung.",
+      "gapsOnly": "Nur Lücken und Unbekanntes",
+      "noGaps": "Alle Bereiche betriebsbereit",
+      "checks": "Betriebsbereite Funktionen",
+      "scroll": "Zum Vergleichen der Spalten seitlich scrollen"
     },
     "domain": {
       "addresses": "Adressen",
@@ -4669,23 +4673,23 @@
       "retention": {
         "serverLogDays": {
           "label": "Aufbewahrung von Serverprotokollen (Tage)",
-          "description": "Dauer der Speicherung persistierter API-Warnungen und -Fehler."
+          "description": "1–3.650 Tage für API-Warnungen und Fehler. Standard 30. Für Infrastrukturprotokolle gelten separate Regeln des Betreibers."
         },
         "privacyCaseDays": {
           "label": "Aufbewahrung von Anfragefällen (Tage)",
-          "description": "Dauer der Speicherung abgeschlossener Betroffenenanfragen."
+          "description": "30–3.650 Tage nach Abschluss. Standard 1.095."
         },
         "auditLogDays": {
           "label": "Aufbewahrung des Administrationsprotokolls (Tage)",
-          "description": "Wie lange Einträge des Administrationsprotokolls aufbewahrt werden. Standard: 365."
+          "description": "1–36.500 Tage. Standard 365."
         },
         "adminJobDays": {
           "label": "Aufbewahrung abgeschlossener Verwaltungsaufträge (Tage)",
-          "description": "Wie lange abgeschlossene Verwaltungsaufträge aufbewahrt werden. Standard: 30."
+          "description": "1–36.500 Tage. Standard 30."
         },
         "backupDays": {
           "label": "Aufbewahrung von Sicherungen (Tage)",
-          "description": "Der Betreiber legt das Höchstalter auf dem Host mit RETENTION_BACKUP_DAYS fest. Die Datenschutzerklärung nennt die geltende Frist."
+          "description": "Der Host legt mit RETENTION_BACKUP_DAYS 1–36.500 Tage fest. Der Datenschutzhinweis zeigt die geltende Grenze."
         }
       },
       "email": {
@@ -4737,7 +4741,7 @@
         }
       }
     },
-    "notificationsOwner": "Der E-Mail-Versand wird unter Einstellungen → E-Mail konfiguriert.",
+    "notificationsOwner": "Richten Sie den Versand separat unter Einstellungen → E-Mail ein. Testen Sie die gespeicherten Einstellungen und prüfen Sie den Eingang im Postfach.",
     "openEmailSettings": "E-Mail-Einstellungen öffnen"
   },
   "privacyAdmin": {
@@ -4830,7 +4834,15 @@
       "exportInBrowser": "Die Dateiauswahl ist nicht verfügbar. Der Browser speichert das Archiv deshalb, sobald es vollständig angekommen ist; bei großen Zeitachsen braucht das mehr Speicher.",
       "exportUnavailable": "Der Export ist noch nicht verfügbar",
       "exportDownloaded": "Der Export wurde heruntergeladen.",
-      "exportFailed": "Der Export konnte nicht heruntergeladen werden. Melden Sie sich vor einem neuen Versuch erneut an."
+      "exportFailed": "Der Export konnte nicht heruntergeladen werden. Melden Sie sich vor einem neuen Versuch erneut an.",
+      "nextTask": "Nächster Schritt · {taskLabel}",
+      "reasonRequired": "Geben Sie einen Begründungscode ein, um die Aktion zu dokumentieren.",
+      "extensionRequired": "Geben Sie nach der Benachrichtigung beide Zeitpunkte und einen Begründungscode ein.",
+      "completionBlocked": "Erledigen Sie alle offenen Prüfungen, bevor Sie den Fall abschließen.",
+      "caseClosed": "Dieser Fall ist geschlossen. Die Entscheidungen und der Verlauf sind unten einsehbar.",
+      "openTasks": "{count, plural, one {# offene Prüfung} other {# offene Prüfungen}}",
+      "tasksBlocked": "Der aktuelle Fallstatus lässt diese Prüfung nicht zu.",
+      "exportBlocked": "Gesperrt · {reason, select, identity_required {Prüfen Sie zuerst die Identität der anfragenden Person.} manual_identity_required {Eine manuelle Identitätsprüfung ist erforderlich.} case_not_active {Der Fall ist geschlossen.} self_service_request {Die anfragende Person lädt ihren Export selbst herunter.} subject_account_unknown {Das Konto konnte nicht bestimmt werden.} subject_locator_conflict {Die Kontoangaben widersprechen sich.} subject_locator_unreadable {Die Kontoangabe ist nicht lesbar.} other {{reason}}}"
     },
     "identityVerified": "Identität bestätigt: {methodLabel}",
     "identityMethods": {
@@ -4851,7 +4863,7 @@
     "operationFailed": "Vorgang fehlgeschlagen",
     "statusUnavailable": "Status nicht verfügbar",
     "notPublished": "Es ist kein lokaler OSM-Aliasindex veröffentlicht. Die Suche nach Flughäfen und konfigurierten ÖPNV-Codes bleibt verfügbar.",
-    "stale": "Eine neuere OSM-PBF-Datei ist verfügbar. Der bisherige Index bleibt bis zur Neuerstellung durchsuchbar.",
+    "stale": "Bei Änderungen an der OSM-PBF-Datei oder am Indexformat neu erstellen. Der veröffentlichte Index bleibt durchsuchbar.",
     "region": "Region",
     "places": "Orte",
     "terms": "Begriffe",
@@ -4861,7 +4873,10 @@
     "build": "Index erstellen",
     "confirmTitle": "OSM-Suchindex erstellen",
     "confirmMessage": "Den OSM-Code- und Aliasindex für „{region}“ erstellen und atomar veröffentlichen? Dies kann CPU, Datenträger und Datenbank stark beanspruchen.",
-    "startBuild": "Erstellung starten"
+    "startBuild": "Erstellung starten",
+    "searchableStale": "Durchsuchbar · Quelldaten geändert",
+    "stillSearchable": "Der am {when} veröffentlichte Index für {region} bleibt durchsuchbar.",
+    "searchableRebuild": "Durchsuchbar · Neuerstellung empfohlen"
   },
   "trafficStatus": {
     "sourceHosted": "Gehostetes {name} (Stadia Maps)",
@@ -5054,7 +5069,15 @@
     "extractCount": "{count, plural, one {# Extrakt} other {# Extrakte}}",
     "dataDirectory": "Datenübersicht",
     "hostDataTransfer": "Vorbereitete Daten verschieben Sie auf dem Host mit <code>openmapx data export</code> und <code>openmapx data import</code> zwischen Instanzen.",
-    "searchShortcut": "Strg / ⌘ K"
+    "searchShortcut": "Strg / ⌘ K",
+    "reviewDrafts": "Ungespeicherte Änderungen ansehen",
+    "discardAll": "Alle Entwürfe verwerfen…",
+    "draftUnavailable": "Editor nicht verfügbar",
+    "acquire": "Daten beziehen",
+    "build": "Aufbereiten und warten",
+    "check": "Abdeckung prüfen",
+    "transitStatus": "MOTIS · {state, select, healthy {funktionsfähig} stale {veraltet} missing {fehlt} other {Fehler}}",
+    "buildSummary": "{count, number} von {total, number} Dienstdatensätzen bereit"
   },
   "adminDrafts": {
     "title": "Nicht gespeicherte Verwaltungsänderungen verwerfen?",
@@ -5192,7 +5215,11 @@
     "recoveryVerificationEmail": "Bestätigungs-E-Mail senden",
     "recoveryVerify": "E-Mail manuell bestätigen",
     "recoveryResetPassword": "Link zum Zurücksetzen des Passworts senden",
-    "recoveryPassword": "Temporäres Passwort festlegen"
+    "recoveryPassword": "Temporäres Passwort festlegen",
+    "recoverySignIn": "Bestätigen Sie jede Aktion durch eine erneute Anmeldung als Administrator.",
+    "recoveryMail": "Einladung, Bestätigung und Passwortzurücksetzung per E-Mail",
+    "recoveryManual": "Manuelle Wiederherstellung",
+    "accountAccess": "Kontozugriff und Einschränkungen"
   },
   "adminActivity": {
     "logs": {
@@ -5262,7 +5289,7 @@
     "when": "Zeitpunkt",
     "failedToLoadJobs": "Aufträge konnten nicht geladen werden",
     "noJobsFound": "Keine Aufträge gefunden",
-    "administrationJobsHeading": "Verwaltungsaufträge · {count, number} aktiv",
+    "administrationJobsHeading": "Aufträge dieser Sitzung · {count, number} aktiv",
     "acceptedJobsAppearHereDuring": "Angenommene Aufträge erscheinen hier während dieser Verwaltungssitzung.",
     "outcomeUnknown": "Ergebnis unbekannt",
     "allJobs": "Alle Aufträge",
@@ -5465,7 +5492,10 @@
     "purgeOnHost": "Behaltene Daten auf dem Host löschen",
     "purgeOnHostIntro": "Das Löschen behaltener Daten kann nicht rückgängig gemacht werden.",
     "advisoryDisabledHint": "Das Aktivieren wird abgelehnt, solange dieser Hinweis gilt. Aktualisieren oder deinstallieren Sie sie auf dem Host.",
-    "prereleaseRefused": "Die Vorabversions-Auswahl für {name} konnte nicht gespeichert werden"
+    "prereleaseRefused": "Die Vorabversions-Auswahl für {name} konnte nicht gespeichert werden",
+    "inspectEntry": "Details zu {name} anzeigen",
+    "reviewInstalled": "Installierte Erweiterungen prüfen",
+    "installedVersionLabel": "Installierte Version · {version}"
   },
   "adminIntegrations": {
     "manifest": "Manifest",
@@ -5570,9 +5600,9 @@
     "disabled": "Deaktiviert",
     "builtIn": "Integriert",
     "community": "Community",
-    "bulkConfigure": "Sammelkonfiguration",
-    "runHealthChecks": "Zustandsprüfungen ausführen",
-    "reloadAll": "Alle neu laden",
+    "bulkConfigure": "Mehrere konfigurieren",
+    "runHealthChecks": "Zustand prüfen",
+    "reloadAll": "Alle Integrationen neu laden",
     "reloadFailed": "Neuladen fehlgeschlagen",
     "name": "Name",
     "health": "Zustand",
@@ -5608,7 +5638,7 @@
     "reviewEditableConfigurationAndCredentials": "Bearbeitbare Konfiguration und Zugangsdaten aller Anbieter prüfen",
     "backToIntegrations": "Zurück zu den Integrationen",
     "unconfiguredCount": "{count, number} nicht eingerichtet",
-    "bulkConfigureIntro": "Alle Integrationen auf einer Seite konfigurieren — jeder Bereich bietet dieselben Formularfelder und Zugangsdaten wie die Seite der einzelnen Integration. Der Katalog der Umgebungsvariablen unten listet jeden Überschreibungsschlüssel zum Einfügen in <code>{file}</code>.",
+    "bulkConfigureIntro": "Werte aus <code>{file}</code> haben Vorrang vor den hier gespeicherten Änderungen.",
     "integrationsLoadFailed": "Integrationen konnten nicht geladen werden.",
     "unconfiguredChip": "nicht eingerichtet",
     "disabledChip": "deaktiviert",
@@ -5644,7 +5674,7 @@
     "activeBinding": "Aktiv: {binding}",
     "applySavedBinding": "Gespeicherte Zuordnung anwenden",
     "noInstalledServicesProvideThis": "Kein installierter Dienst bietet diese Fähigkeit",
-    "platformOrderedCapability": "OpenMapX nutzt die aktivierten OSM-Abfrage-Engines in der Reihenfolge unter Einstellungen → Karte → OSM-Abfragen. „Öffentliche Overpass-API erlauben“ ist standardmäßig eingeschaltet. Damit darf OpenMapX öffentliche Dienste nutzen, wenn keine Engine aktiviert ist, das ganze abgefragte Gebiet abdeckt oder antworten kann. Eine eigene Overpass-URL funktioniert auch ohne Engine. Hafeneinrichtungen erfordern eine selbst gehostete Engine.",
+    "platformOrderedCapability": "OpenMapX nutzt die aktivierten OSM-Abfrage-Engines in der Reihenfolge unter Einstellungen → Karte → OSM-Abfragen. Öffentliche Overpass-Demoserver sind deaktiviert. Sie können auch einen eigenen Overpass-Endpunkt konfigurieren. Hafenanlagen erfordern eine selbst gehostete Engine.",
     "openOsmQuerySettings": "OSM-Abfrage-Einstellungen öffnen",
     "requiredServices": "Erforderliche Dienste",
     "bindingSavedAndActive": "Zuordnung gespeichert und aktiv.",
@@ -5748,7 +5778,8 @@
     "bindingAutomatic": "automatisch",
     "bindingUnresolved": "nicht aufgelöst",
     "window24h": "24 Std.",
-    "window7d": "7 Tage"
+    "window7d": "7 Tage",
+    "catalogActions": "Weitere Integrationsaktionen"
   },
   "adminOverview": {
     "allSystemsOperational": "Keine offenen Warnungen",
@@ -5871,7 +5902,10 @@
     "noCredentials": "Keine Integration verwendet Zugangsdaten.",
     "credentialSummary": "{missing, plural, one {# fehlender Zugangsdatensatz} other {# fehlende Zugangsdatensätze}} · {affected, number} von {count, plural, one {# Integration betroffen} other {# Integrationen betroffen}}",
     "unknownCount": "{count, number} unbekannt",
-    "lastKnownOverview": "Die Übersicht konnte nicht aktualisiert werden. Die zuletzt verfügbaren Daten werden angezeigt."
+    "lastKnownOverview": "Die Übersicht konnte nicht aktualisiert werden. Die zuletzt verfügbaren Daten werden angezeigt.",
+    "diagnostics": "Speicher und Diagnose",
+    "notices": "Hinweise",
+    "stillActive": "Weiterhin aktiv"
   },
   "adminPages": {
     "titleFormat": "{page} — Verwaltung — OpenMapX",
@@ -6042,7 +6076,7 @@
     "corruptChip": "beschädigt",
     "corruptBackupCannotBeRestored": "Beschädigte Sicherung — kann nicht wiederhergestellt werden",
     "expiredBackupCannotBeRestored": "Abgelaufene Sicherung — kann nicht wiederhergestellt werden",
-    "restoreBackup": "Auf dem Host wiederherstellen",
+    "restoreBackup": "Anleitung zur Wiederherstellung",
     "restoreBackupTitle": "Auf dem Host wiederherstellen",
     "restoringOverwritesCurrentServiceData": "Die Wiederherstellung überschreibt die aktuellen Daten der wiederhergestellten Dienste. Änderungen seit der Sicherung gehen verloren, und die Wiederherstellung der OpenMapX-Datenbank meldet alle ab.",
     "restoreTarget": "Sicherung: <samp>{name}</samp>",
@@ -6100,7 +6134,15 @@
         "restoreTestWeeklyOff": "Wöchentlicher Test aus",
         "restoreTestFailed": "{reason, select, restore_failed {Der Wiederherstellungstest von {backup} ({at}) ist fehlgeschlagen: Der Datenbank-Dump ließ sich nicht in eine Wegwerf-Datenbank laden.} image_missing {Der Wiederherstellungstest von {backup} ({at}) ist fehlgeschlagen: Das PostgreSQL-Image, das der Test braucht, ist auf diesem Host nicht vorhanden.} docker_error {Der Wiederherstellungstest von {backup} ({at}) ist fehlgeschlagen: Docker konnte die Wegwerf-Datenbank nicht ausführen.} digest_mismatch {Der Wiederherstellungstest von {backup} ({at}) ist fehlgeschlagen: Der Datenbank-Dump stimmt nicht mit seinem Manifest überein.} cancelled {Der Wiederherstellungstest von {backup} ({at}) wurde abgebrochen, bevor er fertig war.} other {Der Wiederherstellungstest von {backup} ({at}) ist fehlgeschlagen.}}",
         "agentMessage": "Sicherungsstatus:",
-        "restoreTestSkipped": "Der Wiederherstellungstest von {backup} ({at}) wurde übersprungen: Auf dem Docker-Dateisystem fehlt freier Platz für das Dreifache des Datenbank-Dumps."
+        "restoreTestSkipped": "Der Wiederherstellungstest von {backup} ({at}) wurde übersprungen: Auf dem Docker-Dateisystem fehlt freier Platz für das Dreifache des Datenbank-Dumps.",
+        "maintenance": "Sicherungswartung",
+        "inspect": "Testergebnis ansehen",
+        "differentBackup": "Dieser Test belegt nicht, ob sich {name} wiederherstellen lässt.",
+        "configure": "Downloads und Kopien aktivieren",
+        "inspectStorage": "Speicher prüfen",
+        "reviewTarget": "Externe Sicherungen vor der Verwendung prüfen.",
+        "copyFailed": "Die letzte externe Kopie ist fehlgeschlagen. Vor der Verwendung dieses Ziels den Auftrag prüfen.",
+        "unknownSkip": "Der Wiederherstellungstest von {backup} ({at}) wurde aus unbekanntem Grund übersprungen."
       },
       "copy": {
         "action": "Jetzt extern kopieren",
@@ -6163,7 +6205,7 @@
         "integrityOk": "Geprüft am {at}",
         "integrityFailed": "Prüfung fehlgeschlagen am {at}",
         "notChecked": "Nicht geprüft",
-        "restoreTest": "{result, select, passed {Wiederherstellungstest bestanden} failed {Wiederherstellungstest fehlgeschlagen} skipped {Wiederherstellungstest mangels Speicherplatz übersprungen} other {Wiederherstellungstest}} {at}",
+        "restoreTest": "{result, select, passed {Wiederherstellungstest bestanden} failed {Wiederherstellungstest fehlgeschlagen} skipped {Wiederherstellungstest mangels Speicherplatz übersprungen} unknownSkip {Wiederherstellungstest übersprungen} other {Wiederherstellungstest}} {at}",
         "expired": "Abgelaufen",
         "corruptReason": "{reason, select, missing_manifest {Kein Manifest} invalid_manifest {Ungültiges Manifest} unsafe_entry {Unsicherer Eintrag} missing_file {Fehlende Datei} other {Nicht lesbar}}",
         "corruptReasonHelp": "{reason, select, missing_manifest {Das Verzeichnis hat kein Manifest und kann daher nicht wiederhergestellt werden.} invalid_manifest {Diese Version kann das Manifest nicht lesen; die Sicherung kann daher nicht wiederhergestellt werden.} unsafe_entry {Das ist kein Sicherungsverzeichnis (etwa ein Link oder eine Datei). Entfernen Sie den Eintrag auf dem Host.} missing_file {Eine im Manifest aufgeführte Datei fehlt; die Sicherung kann daher nicht wiederhergestellt werden.} other {Der Eintrag kann nicht gelesen werden.}}",
@@ -6173,7 +6215,8 @@
         "invalidEntries": "{count, plural, one {# Sicherungseintrag konnte nicht validiert werden} other {# Sicherungseinträge konnten nicht validiert werden}}",
         "expiresValue": "Läuft ab am {at}",
         "locations": "Speicherorte",
-        "location": "{location, select, local {Dieser Host} target {Extern} other {{location}}}"
+        "location": "{location, select, local {Dieser Host} target {Extern} other {{location}}}",
+        "filter": "Sicherungen nach Status filtern"
       },
       "restore": {
         "components": "Dienste, die diese Sicherung wiederherstellen kann",
@@ -6191,7 +6234,9 @@
         "hostStop": "Führen Sie nur einen Befehl zur Wiederherstellung aus. <code>--stop-running</code> stoppt betroffene Dienste und Datenbank-Clients einschließlich der API.",
         "hostRestore": "Alle Dienste der Sicherung wiederherstellen",
         "hostRestoreServices": "Einzelne Dienste wiederherstellen und ihre IDs nach <code>--services</code> angeben",
-        "guide": "Anleitung zur Wiederherstellung"
+        "guide": "Anleitung zur Wiederherstellung",
+        "stopIfFailed": "Bei fehlgeschlagener Prüfung abbrechen.",
+        "unproven": "Der aufgezeichnete Wiederherstellungstest wurde nicht bestanden. Die Wiederherstellung aus dieser Sicherung ist nicht belegt."
       },
       "settings": {
         "title": "Zeitplan und Aufbewahrung",
@@ -6486,7 +6531,44 @@
     "configurationValueUnset": "Nicht gesetzt",
     "configurationValueOnHost": "Auf dem Host gesetzt, hier nicht angezeigt",
     "lifecycleOnHost": "Diesen Dienst starten, stoppen und neu starten Sie auf dem Host, zum Beispiel mit <code>openmapx services restart {serviceId}</code>.",
-    "lifecycleOnHostList": "Dienste starten, stoppen, neu starten und bauen Sie auf dem Host mit <code>openmapx services</code>, zum Beispiel <code>openmapx services restart valhalla</code>."
+    "lifecycleOnHostList": "Dienste starten, stoppen, neu starten und bauen Sie auf dem Host mit <code>openmapx services</code>, zum Beispiel <code>openmapx services restart valhalla</code>.",
+    "hostInstructions": "Befehle auf dem Host",
+    "onlyUnhealthy": "Nicht gesund ({count, number})",
+    "dependenciesValue": "Erforderliche Abhängigkeiten: {value}",
+    "excludedValue": "Angefordert, aber in der wirksamen Auswahl nicht enthalten: {value}",
+    "selectionDifference": "Die gemeldete Aktivierung weicht für {value} von der wirksamen Auswahl ab. Vor Änderungen die Dienstdetails prüfen.",
+    "enableImpact": "Dienst zunächst auswählen. Vor dem Start Daten und Zugangsdaten vorbereiten.",
+    "disableImpact": "Verbraucher auf einen funktionierenden Anbieter umstellen und den noch ausgewählten Dienst stoppen. Andere Dienste benötigen ihn möglicherweise weiterhin.",
+    "startImpact": "Beim Start werden die aktuellen Einstellungen übernommen. Bei geänderter Dienstauswahl auch die API starten. Dies kann Anfragen kurz unterbrechen.",
+    "fingerprintStatus": "Prüfsumme · {state, select, verified {bestätigt} stale {veraltet} other {fehlt}}",
+    "chooseExtract": "Vor dem Download oder der Konvertierung einen Extrakt aus der Liste auswählen, um Region und Größe zu prüfen.",
+    "selectExtract": "Extrakt prüfen",
+    "fileModified": "Datei geändert am {when}",
+    "buildEvidence": "Prüfsummen der Quellen und Laufzeit-Images",
+    "useRegion": "{region} verwenden",
+    "operationId": "Vorgangs-ID: {id}",
+    "downloadImpact": "Ein Download kann den vorhandenen Extrakt dieser Region ersetzen. Vorher Region und freien Speicher prüfen.",
+    "osmWorkflow": "Region vorbereiten",
+    "glyphs": "Kartenbeschriftungen",
+    "sourceMaintenance": "Datenquellen warten",
+    "removeData": "Daten entfernen",
+    "sourcePlan": "Geplante Downloads und Abhängigkeiten",
+    "osmSequence": "Extrakt herunterladen und bei Verwendung von Overpass konvertieren. Unten die Daten abhängiger Dienste prüfen und den Auftrag unter Aktivität verfolgen.",
+    "getRegionExtract": "OSM-Extrakt für {region} herunterladen",
+    "overtureNext": "Nächster Schritt für {region} · {actionLabel}",
+    "overtureLinkImpact": "Die Installation einer neuen Places-Version entfernt bestehende Verknüpfungen. Vor der Veröffentlichung von Orten in der Nähe den Abgleich abwarten.",
+    "overtureRestartImpact": "Ein Neustart verwirft den gespeicherten Abgleich für diese Region. Veröffentlichte Places bleiben installiert. Innerhalb derselben Version bleiben vorhandene Verknüpfungen bis zum Austausch verfügbar.",
+    "operationRegion": "Region: {region}",
+    "notableStillPublished": "Der am {when} veröffentlichte Index bekannter Orte bleibt in Verwendung.",
+    "ambientStillPublished": "Der Kartenstand für {name} bleibt sichtbar (veröffentlicht am {when}).",
+    "sourceStaleActive": "Veraltet · weiter aktiv",
+    "sourceUpdateFailedActive": "Aktualisierung fehlgeschlagen · weiter aktiv",
+    "feedDetails": "Feed-Details",
+    "pipelineReadError": "Die laufende Synchronisierung kann nicht geprüft werden. Prüfe vor Änderungen die Pipeline.",
+    "openPipeline": "Pipeline öffnen",
+    "sourceSearchShort": "Quellen suchen",
+    "healthColumn": "Zustand",
+    "noHealthResult": "Kein Prüfergebnis"
   },
   "adminSettings": {
     "providerCodes": "Prüfcodes für Umgebungsvariablen",
@@ -6528,13 +6610,13 @@
     "accessChanged": "Der Administratorzugang hat sich geändert. Laden Sie neu, um das aktuelle Konto und die Berechtigungen zu bestätigen.",
     "hiddenSetting": "Diese Einstellung ist durch die aktuelle Richtlinie oder Anbieterauswahl ausgeblendet. Ändern Sie diese Auswahl nur, wenn Sie die wirksame Konfiguration ändern möchten.",
     "providers": "E-Mail-Anbieter",
-    "noEmailProvider": "Richten Sie einen Anbieter ein und speichern Sie die Einstellungen. OpenMapX verwendet den ersten eingerichteten Anbieter in dieser Liste.",
-    "savedEmailProvider": "Gespeicherter Anbieter: {provider}. OpenMapX verwendet den ersten eingerichteten Anbieter in dieser Liste.",
+    "noEmailProvider": "Noch kein Anbieter konfiguriert. Speichern Sie unten die Einstellungen für einen Anbieter.",
+    "savedEmailProvider": "Gespeicherter Anbieter: {provider}",
     "providerState": "{state, select, saved {Ausgewählt} incomplete {Einrichtung nötig} configured {Eingerichtet} other {Optional}}",
     "notifications": {
       "mailNotConfigured": "E-Mail ist nicht konfiguriert, daher kann keine Benachrichtigung per E-Mail gesendet werden.",
       "openEmailSettings": "E-Mail-Einstellungen",
-      "sendTest": "Testbenachrichtigung senden",
+      "sendTest": "Gespeicherte Benachrichtigungskanäle testen",
       "testResults": "Testbenachrichtigung",
       "testFailed": "Die Testbenachrichtigung konnte nicht gesendet werden. Versuchen Sie es gleich noch einmal.",
       "channel": "{channel, select, email {E-Mail} webhook {Webhook} other {{channel}}}",
@@ -6542,7 +6624,8 @@
       "deliveryFailing": "{channel, select, email {Benachrichtigungen per E-Mail schlagen fehl. Prüfen Sie den E-Mail-Anbieter und senden Sie dann eine Testbenachrichtigung.} webhook {Benachrichtigungen per Webhook schlagen fehl. Prüfen Sie die Webhook-URL und ihren Empfänger und senden Sie dann eine Testbenachrichtigung.} other {Benachrichtigungen schlagen auf einem Kanal fehl. Senden Sie eine Testbenachrichtigung, um ihn zu prüfen.}}",
       "delivery": "Benachrichtigungen",
       "recovery": "Automatische Wiederherstellung",
-      "testHelp": "Der Test nutzt die gespeicherten Kanäle unabhängig vom Schweregrad. Er erreicht aktive Administratoren bei aktiviertem E-Mail-Versand und den eingerichteten Webhook."
+      "testHelp": "Der Test verwendet die gespeicherten Kanäle unabhängig von Schweregrad und ungespeicherten Änderungen. Bei aktivierter E-Mail erhalten alle aktiven Administratoren die Nachricht. Auch der konfigurierte Webhook erhält sie.",
+      "nextStep": "{channel, select, email {{outcome, select, failed {Prüfen Sie Absender und gespeicherten E-Mail-Anbieter.} other {Prüfen Sie, ob E-Mail aktiviert und ein Anbieter eingerichtet ist.}}} other {{outcome, select, failed {Prüfen Sie die gespeicherte Webhook-URL und ihren Empfänger.} other {Prüfen Sie, ob eine Webhook-URL gespeichert ist.}}}}"
     },
     "editor": {
       "envOverrides": "durch Umgebung vorgegeben",
@@ -6561,7 +6644,7 @@
       "saved": "Einstellungen für {label} gespeichert",
       "saveFailed": "Speichern fehlgeschlagen",
       "invalidJson": "Geben Sie gültiges JSON ein.",
-      "sendTestEmail": "Test-E-Mail senden",
+      "sendTestEmail": "Gespeicherte Einstellungen testen",
       "testEmailSent": "Test-E-Mail gesendet",
       "testEmailFailed": "Die Test-E-Mail konnte nicht gesendet werden. Prüfen Sie die gespeicherten Absender- und Anbietereinstellungen.",
       "loadFailed": "Einstellungen konnten nicht geladen werden",
@@ -6569,7 +6652,9 @@
       "empty": "Für diesen Bereich sind keine Einstellungen verfügbar.",
       "unsaved": "Ungespeicherte Änderung",
       "saveChanges": "Änderungen speichern",
-      "testEmailHelp": "Sendet eine Nachricht an Ihr Konto mit den gespeicherten E-Mail-Einstellungen."
+      "testEmailHelp": "Eine Testnachricht geht mit den gespeicherten E-Mail-Einstellungen an Ihr Konto. Ungespeicherte Änderungen bleiben unberücksichtigt.",
+      "unsavedCount": "{count, plural, one {# Einstellung zu speichern} other {# Einstellungen zu speichern}}",
+      "envManaged": "Von der Hostumgebung vorgegeben."
     },
     "subgroups": {
       "common": {
@@ -6590,7 +6675,7 @@
       },
       "osmQuery": {
         "label": "OSM-Abfragen",
-        "description": "Lege die Reihenfolge der lokalen Engines fest und entscheide, ob Abfragen die öffentliche Overpass-API erreichen dürfen. Wende nach einer Änderung die Konfiguration der OpenConditions-Ingest-Dienste erneut an, damit die Änderung dort wirksam wird."
+        "description": "Wählen Sie die Reihenfolge der lokalen Engines. Öffentliche Overpass-Demoserver sind deaktiviert. Wenden Sie die Konfiguration der OpenConditions-Ingest-Dienste nach einer Änderung erneut an."
       }
     },
     "transfer": {
@@ -6604,8 +6689,6 @@
       "loading": "Anmelderichtlinie wird geladen…",
       "notActivated": "Nicht aktiviert; sichere Standardwerte gelten. Bisher gespeicherte Werte sind Entwürfe, bis Sie diese Richtlinie ausdrücklich aktivieren.",
       "activeVersion": "Version 1 der Anmelderichtlinie ist aktiv.",
-      "activeSummary": "Aktiv: E-Mail-Bestätigung {email, select, true {erforderlich} other {optional}}; neue Sitzungen {hours, plural, one {# Stunde} other {# Stunden}}; neue 2FA-Einrichtung {twoFa, select, true {erlaubt} other {deaktiviert}}; Mindestpasswortlänge {length, plural, one {# Zeichen} other {# Zeichen}}.",
-      "revisionSources": "Revision {revision} · Quelle der E-Mail-Bestätigung: {emailSource} · Quellen für Sitzung, 2FA und Passwort: {sessionSource}, {twoFaSource}, {passwordSource}",
       "legacyDraft": "Bisher gespeicherter Entwurf (nicht die aktive Richtlinie)",
       "legacyLine": "{setting, select, emailVerificationRequired {E-Mail-Bestätigung} sessionDurationHours {Sitzungsdauer (Stunden)} twoFaEnabled {Neue 2FA-Einrichtung} passwordMinLength {Mindestpasswortlänge} other {{name}}}: {kind, select, true {Aktiviert} false {Deaktiviert} number {{value, number}} other {Ungültiger alter Wert}}",
       "loadLegacyDraft": "Bisherigen Entwurf laden",
@@ -6615,18 +6698,27 @@
       "sessionLifetimeHelp": "{min, number}–{max, number} ganze Stunden. Bestehende Sitzungen behalten ihren ursprünglichen Ablauf.",
       "allowTwoFa": "Neue 2FA-Einrichtung erlauben",
       "twoFaHelp": "Das Abschalten der Einrichtung entfernt weder bestehende zweite Faktoren noch deren Anmeldeabfragen.",
-      "passwordMinLength": "Mindestpasswortlänge",
       "passwordMinLengthHelp": "{min, number}–{max, number} ganze Zeichen. Passwörter sind auf {max, number} Zeichen begrenzt.",
       "reviewed": "Ich habe alle vier Richtlinieneinstellungen geprüft",
       "keepEdits": "Meine Änderungen behalten",
       "policyChanged": "Die aktive Richtlinie hat sich geändert. Prüfen oder verwerfen Sie Ihren Entwurf vor dem Anwenden.",
       "discardEdits": "Richtlinienänderungen verwerfen",
       "applied": "Anmelderichtlinie für neue Anmeldevorgänge angewendet.",
-      "apply": "{activated, select, true {Anmelderichtlinie anwenden} other {Anmelderichtlinie aktivieren}}"
+      "apply": "{activated, select, true {Anmelderichtlinie anwenden} other {Anmelderichtlinie aktivieren}}",
+      "revision": "Revision {revision}",
+      "currentValue": "Aktuell · {valueLabel}",
+      "changed": "Vorgeschlagene Änderung",
+      "proposed": "{count, number} von 4 Einstellungen geändert",
+      "effective": {
+        "emailVerificationRequired": "{value, select, true {Erforderlich} other {Optional}}",
+        "sessionDurationHours": "{value, plural, one {# Stunde} other {# Stunden}}",
+        "twoFaEnabled": "{value, select, true {Erlaubt} other {Deaktiviert}}",
+        "passwordMinLength": "{value, plural, one {# Zeichen} other {# Zeichen}}"
+      },
+      "passwordMinLength": "Mindestpasswortlänge"
     },
     "migration": {
       "title": "Konfigurationsübernahme",
-      "intro": "Übertrage Anwendungseinstellungen, Integrationseinstellungen und Anbieterreihenfolge. Übertrage Zugangsdaten für Integrationen separat. Konfiguriere Dienste und Bereitstellung auf dem Host. Änderungen an der Anmeldung erfordern die Freigabe der Richtlinie. Pro Datei sind {fields, number} Felder, {groups, number} Änderungsgruppen und {keys, number} Schlüssel je Gruppe möglich.",
       "sessionUnavailable": "Administratorsitzung nicht verfügbar",
       "notSettled": "Die Übernahme wurde nicht abgeschlossen. Prüfen Sie die Aktivität, bevor Sie einen weiteren Vorgang starten.",
       "inventoryUnavailable": "Die Konfigurationsübersicht ist nicht verfügbar.",
@@ -6639,7 +6731,14 @@
       "prerequisite": "{scope, select, integration {Integration} service {Dienst} platform {Plattform} account {Konto} other {{scope}}} {target}: {reason, select, host_owned {vom Host gesteuert} credential_required {Zugangsdaten erforderlich} installation_required {Installation erforderlich} unsupported {nicht unterstützt} protected_bootstrap {geschützter Bootstrap-Wert} other {{reason}}} ({sourceLabel})",
       "apply": "Geprüfte Konfiguration anwenden",
       "outcome": "Ergebnis der Übernahme: {outcome, select, applied {angewendet} partial {teilweise} failed {fehlgeschlagen} other {unbekannt}}. {steps}",
-      "step": "{target}: {status, select, applied {angewendet} failed {fehlgeschlagen} pending {ausstehend} other {unbekannt}}"
+      "step": "{target}: {status, select, applied {angewendet} failed {fehlgeschlagen} pending {ausstehend} other {unbekannt}}",
+      "exportTitle": "Einstellungen exportieren",
+      "scope": "Exportieren Sie Anwendungs- und Integrationseinstellungen sowie die Anbieterreihenfolge. Übertragen Sie Zugangsdaten separat. Dienste und Bereitstellung konfigurieren Sie auf dem Host.",
+      "reviewTitle": "Aus Datei importieren",
+      "approval": "Prüfen Sie Änderungen und Auslassungen vor dem Anwenden. Importierte Anmeldeeinstellungen bleiben Entwürfe, bis Sie die Authentifizierungsrichtlinie bestätigen.",
+      "limits": "JSON · Maximal 1 MiB, {fields, number} Felder, {groups, number} Änderungsgruppen und {keys, number} Schlüssel je Gruppe.",
+      "credentialTitle": "Zugangsdaten für Integrationen",
+      "credentialHelp": "Übertragen Sie nur Zugangsdaten aus dem Tresor. Jede Übertragung erfordert eine Passphrase und eine erneute Anmeldung als Administrator."
     },
     "credentialTransfer": {
       "title": "Geschützte Übertragung von Zugangsdaten",
@@ -6659,7 +6758,8 @@
       "fieldWithReason": "{field}: {reason, select, undeclared_or_host_owned {nicht deklariert oder vom Host gesteuert} other {{reason}}}",
       "reviewFields": "Ausgewählte Felder prüfen",
       "fieldCounts": "{selected, number} ausgewählt; {skipped, number} übersprungen; {denied, number} abgelehnt.",
-      "confirmImport": "Import der ausgewählten Zugangsdaten bestätigen"
+      "confirmImport": "Import der ausgewählten Zugangsdaten bestätigen",
+      "fileLimit": "Verschlüsselte Datei · Maximal 1 MiB"
     },
     "platform": {
       "title": "Bereitstellungskonfiguration",
@@ -6678,7 +6778,9 @@
           "label": "Standardregion"
         }
       },
-      "recovery": "Bereite vor einem Domainwechsel DNS, TLS und OAuth-Rückrufadressen vor. Prüfe die Passkey-Wiederherstellung und teste die Passwortanmeldung mit einem zweiten Faktor. Behalte den Hostzugriff."
+      "recovery": "Bereite vor einem Domainwechsel DNS, TLS und OAuth-Rückrufadressen vor. Prüfe die Passkey-Wiederherstellung und teste die Passwortanmeldung mit einem zweiten Faktor. Behalte den Hostzugriff.",
+      "change": "Bereitstellung auf dem Host ändern",
+      "impact": "Das Erzeugen der Konfiguration lässt laufende Dienste unverändert. Der Abgleich erstellt geänderte Dienste neu und kann Anfragen unterbrechen."
     },
     "settings": {
       "auth": {
@@ -6741,7 +6843,12 @@
       "basemap": {
         "provider": {
           "label": "Gehostete Vektorkarte",
-          "description": "Lokale Kacheln haben Vorrang. Wählen Sie OpenFreeMap und erlauben Sie den Onlinezugriff. Ein Schlüssel allein wählt keinen Anbieter aus."
+          "description": "Lokale Kacheln haben Vorrang. Wählen Sie OpenFreeMap und erlauben Sie den Onlinezugriff. Ein Schlüssel allein wählt keinen Anbieter aus.",
+          "options": {
+            "auto": "Nur lokal (Automatisch)",
+            "openfreemap": "OpenFreeMap",
+            "maptiler": "MapTiler (veraltet, nur lokal)"
+          }
         },
         "hostedFallback": {
           "label": "Externe Kacheln außerhalb der lokalen Abdeckung verwenden",
@@ -6753,7 +6860,12 @@
         },
         "imagery": {
           "label": "Satellitenbilder",
-          "description": "Operator verwendet lokale Bilder. Für MapTiler ist eine schriftliche Proxy-Erlaubnis erforderlich."
+          "description": "Lokale Bilder erfordern ein konfiguriertes Archiv. Für MapTiler ist eine schriftliche Proxy-Erlaubnis erforderlich.",
+          "options": {
+            "off": "Aus",
+            "operator": "Lokale Bilder",
+            "maptiler": "MapTiler"
+          }
         }
       },
       "maptiler": {
@@ -6778,11 +6890,11 @@
       },
       "dataUse": {
         "allowNonCommercial": {
-          "label": "Quellen nur für nichtkommerzielle Nutzung erlauben",
+          "label": "Quellen für nichtkommerzielle Nutzung",
           "description": "Nur bei zulässiger nichtkommerzieller Nutzung aktivieren. Geben Sie die einzelnen Quellen unten frei."
         },
         "allowGreyArea": {
-          "label": "Quellen mit unklaren Bedingungen erlauben",
+          "label": "Unklare oder undokumentierte Bedingungen",
           "description": "Verbleibende Unsicherheit für einzeln freigegebene Quellen akzeptieren. Verbote und fehlende Rechte gelten weiterhin."
         },
         "localQueriesOnly": {
@@ -6934,7 +7046,20 @@
           "description": "Automatische Neustarts im festgelegten Rahmen erlauben, wenn ein Dienst dauerhaft fehlerhaft bleibt."
         }
       }
-    }
+    },
+    "providerOrder": "OpenMapX nutzt den ersten konfigurierten Anbieter in dieser Reihenfolge – EmailLabs, Lettermint, SMTP.",
+    "checkProvider": "Einstellungen prüfen",
+    "tilesPrivacy": "Bei Freigabe erhält OpenFreeMap die IP-Adresse der Besucher und den Kartenausschnitt. Für Satellitenbilder gelten separate Einstellungen.",
+    "tilesAttribution": "Bei sichtbaren externen Kacheln nennt die Karte neben OpenStreetMap und OpenMapTiles auch den jeweiligen Anbieter.",
+    "tilesGuide": "Kachelabdeckung, Datenschutz und Quellenangaben",
+    "mapProvider": "Beim Laden der Seite · {provider, select, unavailable {Keine Vektorkarte verfügbar} selfhosted {Lokale Kacheln} maptiler {MapTiler} openfreemap {OpenFreeMap} other {{provider}}}",
+    "mapFallback": "Außerhalb der Abdeckung · {provider, select, maptiler {MapTiler} openfreemap {OpenFreeMap} other {{provider}}}",
+    "mapReload": "Laden Sie die Karte nach dem Speichern neu.",
+    "allowSources": "Erlauben",
+    "excludeSources": "Ausschließen (Standard)",
+    "policyLimits": "Prüfen Sie die Bedingungen jedes Anbieters und behalten Sie erforderliche Quellenangaben bei. Auch ausgeschlossene Quellen bleiben aufgeführt. Die Einstellungen garantieren weder Nutzungsrechte noch die Sperrung aller externen Anfragen.",
+    "policySources": "Quellen und Bedingungen",
+    "policyGuide": "Leitfaden zur Datennutzung"
   },
   "adminShared": {
     "attentionBellCount": "{count, plural, one {Handlungsbedarf: # unbestätigter Eintrag} other {Handlungsbedarf: # unbestätigte Einträge}}",
@@ -6959,7 +7084,7 @@
     "extensionSettingChip": "Erweiterungseinstellung",
     "managedByExtensionSetting": "Installierte Erweiterungen → Einstellungen",
     "controlledByTheHostConfig": "Wird durch die Host-Konfigurationsdatei gesteuert. Entfernen Sie die Überschreibung auf dem Host, aktualisieren Sie und speichern Sie dann.",
-    "controlledByOsmGrant": "Die Overpass-Freigabe legt diesen Wert fest. Ändere ihn unter Einstellungen → Karte → OSM-Abfragen.",
+    "controlledByOsmGrant": "Die Overpass-Freigabe legt diesen Wert fest. Die Reihenfolge der Engines finden Sie unter Einstellungen → Karte → OSM-Abfragen.",
     "controlledByTheHostEnvironment": "Wird durch die Host-Umgebung gesteuert. Entfernen Sie die Überschreibung, aktualisieren Sie und speichern Sie dann.",
     "controlledByHostVariable": "Wird durch die Host-Umgebung gesteuert ({envVar}). Entfernen Sie die Überschreibung, aktualisieren Sie und speichern Sie dann.",
     "json": "JSON",
@@ -7184,7 +7309,9 @@
     },
     "rowsPerPage": "Zeilen pro Seite:",
     "displayedRows": "{from, number}–{to, number} von {total, number}",
-    "paginationPage": "{type, select, first {Zur ersten Seite} last {Zur letzten Seite} next {Zur nächsten Seite} other {Zur vorherigen Seite}}"
+    "paginationPage": "{type, select, first {Zur ersten Seite} last {Zur letzten Seite} next {Zur nächsten Seite} other {Zur vorherigen Seite}}",
+    "filtersLabel": "Filter",
+    "filterCount": "Filter ({count, number})"
   },
   "adminSystem": {
     "health": {
@@ -7220,7 +7347,10 @@
       "loadFailed": "Die letzten Diagnoseergebnisse konnten nicht geladen werden.",
       "activeFailed": "Laufende Diagnosen konnten nicht geprüft werden. Versuchen Sie es erneut, bevor Sie einen weiteren Auftrag starten.",
       "observationFailed": "Der laufende Auftrag konnte nicht gelesen werden. Die Abfrage wird wiederholt.",
-      "jobEnded": "Diagnose beendet: {statusLabel}."
+      "jobEnded": "Diagnose beendet: {statusLabel}.",
+      "storageLevel": "{level, select, critical {Kritisch} warning {Warnung} other {Normal}}",
+      "used": "{percent} belegt",
+      "availableSections": "{count, plural, one {# verfügbarer Abschnitt} other {# verfügbare Abschnitte}}"
     },
     "cache": {
       "title": "Cache",
@@ -7245,7 +7375,8 @@
       "confirmNamespace": "Alle zwischengespeicherten Schlüssel unter „{namespace}“ leeren? Dies kann nicht rückgängig gemacht werden.",
       "confirmAll": "Den gesamten Anwendungscache leeren (alle Integrations- und API-Caches)? Dies kann nicht rückgängig gemacht werden.",
       "cleared": "{count, plural, one {# Cache-Schlüssel geleert} other {# Cache-Schlüssel geleert}}",
-      "clearFailed": "Cache konnte nicht geleert werden"
+      "clearFailed": "Cache konnte nicht geleert werden",
+      "clearAllHelp": "Alle Cache-Bereiche der Anwendung leeren. Sitzungs- und Auftragsschlüssel bleiben erhalten."
     },
     "maintenance": {
       "loadFailed": "Der Status der Systemwartung konnte nicht geladen werden.",
@@ -7337,7 +7468,7 @@
       "hostHeldStatus": "Datenaufträge sind möglicherweise noch pausiert. Führen Sie <code>openmapx update status</code> auf dem Host aus. Prüfen Sie vor der Freigabe der Dienste, ob der Befehl noch läuft.",
       "hostHeldFinish": "Wenn keine Aktualisierung mehr offen ist und der Launcher beendet wurde, geben Sie die Dienste mit <code>openmapx update finish</code> frei. Das aufgezeichnete Ergebnis bleibt unverändert.",
       "alreadyRestored": "Die Datenbank wurde bereits wiederhergestellt. Setzen Sie die Rückkehr zur vorherigen Version fort, um die übrigen Dienste wieder zu starten.",
-      "finishOnHost": "Führen Sie <code>openmapx update finish</code> aus, um die Aktualisierung auf {to} fortzusetzen. Neue Datenaufträge können erst starten, wenn der Host die Dienste freigibt.",
+      "finishOnHost": "Auf dem Host <code>openmapx update finish</code> ausführen.",
       "returnTo": "Zu {release} zurückkehren",
       "revertBackup": "Dabei wird die Sicherung {backup} von vor der Aktualisierung wiederhergestellt.",
       "revertConfirmation": "Die Datenbank kehrt zum Stand vom {createdAt} zurück. Alles, was danach geschrieben wurde, geht verloren.",
@@ -7357,7 +7488,11 @@
       "queueFailed": "{label} konnte nicht eingereiht werden",
       "notQueued": "{label} wurde nicht eingereiht",
       "rejection": "{message}. {hint, select, wait {Versuchen Sie es in etwa {seconds, plural, one {# Sekunde} other {# Sekunden}} erneut.} retry {Sie können es erneut versuchen.} busy {Versuchen Sie es erneut, wenn der laufende Vorgang abgeschlossen ist.} other {Prüfen Sie die Bereitschaft der Hoststeuerung und versuchen Sie es dann erneut.}}",
-      "releaseDetails": "Manifest und Versionsbindung"
+      "releaseDetails": "Manifest und Versionsbindung",
+      "availableRelease": "{current} → {checked} verfügbar",
+      "reviewHostSteps": "Schritte auf dem Host ansehen",
+      "offlineStatus": "Die angezeigten Informationen können veraltet sein. Vor dem Fortfahren auf dem Host den Fortschritt und die Wiederherstellungsoptionen prüfen.",
+      "finishImpact": "Mit {to} fortfahren. Neue Datenaufträge bleiben pausiert, bis der Host die Dienste freigibt."
     }
   },
   "adminTransit": {
@@ -7526,7 +7661,9 @@
     "providerResetFailed": "{providerId} konnte nicht zurückgesetzt werden",
     "otherRegions": "Andere Regionen",
     "catalogRequestFailedInspectIts": "Die Katalog-Anfrage ist fehlgeschlagen. Prüfen Sie den gespeicherten Auftrag, bevor Sie es erneut versuchen.",
-    "failedToRestartMotis": "MOTIS konnte nicht neu gestartet werden"
+    "failedToRestartMotis": "MOTIS konnte nicht neu gestartet werden",
+    "feedStateUnavailable": "Feed-Zustand",
+    "checkKeys": "Zugangsdaten der Feeds prüfen"
   },
   "impersonation": {
     "impersonating": "Angemeldet als <strong>{name}</strong> ({email})",

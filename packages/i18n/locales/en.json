@@ -4268,7 +4268,11 @@
       "sourceTotal": "Sources: {count, number}",
       "attentionTotal": "Attention: {count, number}",
       "empty": "No configured or published regions were found.",
-      "unassigned": "{count, plural, one {# source has} other {# sources have}} no verified region association."
+      "unassigned": "{count, plural, one {# source has} other {# sources have}} no verified region association.",
+      "gapsOnly": "Only gaps and unknowns",
+      "noGaps": "All domains operational",
+      "checks": "Operational checks",
+      "scroll": "Scroll horizontally to compare columns"
     },
     "domain": {
       "addresses": "Addresses",
@@ -4669,23 +4673,23 @@
       "retention": {
         "serverLogDays": {
           "label": "Server log retention (days)",
-          "description": "How long persisted API warning and error logs are kept."
+          "description": "1–3,650 days for API warnings and errors. Default 30. Infrastructure logs follow the operator’s separate policy."
         },
         "privacyCaseDays": {
           "label": "Request case retention (days)",
-          "description": "How long completed data-subject request case records are kept."
+          "description": "30–3,650 days after closure. Default 1,095."
         },
         "auditLogDays": {
           "label": "Administrator audit-log retention (days)",
-          "description": "How long administrator audit-log entries are kept. Defaults to 365."
+          "description": "1–36,500 days. Default 365."
         },
         "adminJobDays": {
           "label": "Finished admin job retention (days)",
-          "description": "How long finished administrative jobs are kept. Defaults to 30."
+          "description": "1–36,500 days. Default 30."
         },
         "backupDays": {
           "label": "Backup retention (days)",
-          "description": "The host operator sets the maximum backup age with RETENTION_BACKUP_DAYS. The privacy policy shows the applied limit."
+          "description": "The host sets 1–36,500 days with RETENTION_BACKUP_DAYS. The privacy notice shows the applied limit."
         }
       },
       "email": {
@@ -4737,7 +4741,7 @@
         }
       }
     },
-    "notificationsOwner": "Email delivery is configured in Settings → Email.",
+    "notificationsOwner": "Configure delivery separately in Settings → Email. Test the saved settings and verify receipt in your mailbox.",
     "openEmailSettings": "Open email settings"
   },
   "privacyAdmin": {
@@ -4830,7 +4834,15 @@
       "exportInBrowser": "The file picker is unavailable, so the browser saves the archive once it has fully arrived. Large timelines take more memory this way.",
       "exportUnavailable": "Export is not available yet",
       "exportDownloaded": "The export was downloaded.",
-      "exportFailed": "The export could not be downloaded. Sign in again before a new attempt."
+      "exportFailed": "The export could not be downloaded. Sign in again before a new attempt.",
+      "nextTask": "Next task · {taskLabel}",
+      "reasonRequired": "Enter a reason code to record this action.",
+      "extensionRequired": "Enter both dates and a reason code after notifying the requester.",
+      "completionBlocked": "Complete the outstanding checks before closing this case as completed.",
+      "caseClosed": "This case is closed. Review its decisions and history below.",
+      "openTasks": "{count, plural, one {# open check} other {# open checks}}",
+      "tasksBlocked": "The current case state does not allow this check to be recorded.",
+      "exportBlocked": "Blocked · {reason, select, identity_required {Verify the requester’s identity first.} manual_identity_required {Manual identity verification is required.} case_not_active {The case is closed.} self_service_request {The requester downloads their own export.} subject_account_unknown {The account could not be identified.} subject_locator_conflict {The account references conflict.} subject_locator_unreadable {The account reference is unreadable.} other {{reason}}}"
     },
     "identityVerified": "Identity verified: {methodLabel}",
     "identityMethods": {
@@ -4851,7 +4863,7 @@
     "operationFailed": "Operation failed",
     "statusUnavailable": "Status unavailable",
     "notPublished": "No local OSM alias index is published. Airport and configured transit-code search remain available.",
-    "stale": "A newer OSM PBF is available. The previous index remains searchable until rebuilt.",
+    "stale": "Rebuild for changes to the OSM PBF or index format. The published index remains searchable.",
     "region": "Region",
     "places": "Places",
     "terms": "Terms",
@@ -4861,7 +4873,10 @@
     "build": "Build index",
     "confirmTitle": "Build OSM search index",
     "confirmMessage": "Build and atomically publish the OSM code and alias index for \"{region}\"? This can be CPU-, disk-, and database-intensive.",
-    "startBuild": "Start build"
+    "startBuild": "Start build",
+    "searchableStale": "Searchable · source data changed",
+    "stillSearchable": "The index for {region} published {when} remains searchable.",
+    "searchableRebuild": "Searchable · rebuild recommended"
   },
   "trafficStatus": {
     "sourceHosted": "Hosted {name} (Stadia Maps)",
@@ -5054,7 +5069,15 @@
     "extractCount": "{count, plural, one {# extract} other {# extracts}}",
     "dataDirectory": "Data overview",
     "hostDataTransfer": "Move prepared data between instances on the host with <code>openmapx data export</code> and <code>openmapx data import</code>.",
-    "searchShortcut": "Ctrl / ⌘ K"
+    "searchShortcut": "Ctrl / ⌘ K",
+    "reviewDrafts": "Review unsaved changes",
+    "discardAll": "Discard all drafts…",
+    "draftUnavailable": "Editor unavailable",
+    "acquire": "Acquire data",
+    "build": "Build and maintain",
+    "check": "Check coverage",
+    "transitStatus": "MOTIS · {state, select, healthy {healthy} stale {out of date} missing {missing} other {error}}",
+    "buildSummary": "{count, number} of {total, number} service builds ready"
   },
   "adminDrafts": {
     "title": "Discard unsaved administration changes?",
@@ -5192,7 +5215,11 @@
     "recoveryVerificationEmail": "Send verification email",
     "recoveryVerify": "Verify email manually",
     "recoveryResetPassword": "Send password reset",
-    "recoveryPassword": "Set temporary password"
+    "recoveryPassword": "Set temporary password",
+    "recoverySignIn": "Confirm a fresh administrator sign-in for each action.",
+    "recoveryMail": "Invitation, verification and password reset by email",
+    "recoveryManual": "Manual recovery",
+    "accountAccess": "Account access and restrictions"
   },
   "adminActivity": {
     "logs": {
@@ -5262,7 +5289,7 @@
     "when": "When",
     "failedToLoadJobs": "Failed to load jobs",
     "noJobsFound": "No jobs found",
-    "administrationJobsHeading": "Administration jobs · {count, number} active",
+    "administrationJobsHeading": "Jobs this session · {count, number} active",
     "acceptedJobsAppearHereDuring": "Accepted jobs appear here during this administration session.",
     "outcomeUnknown": "Outcome unknown",
     "allJobs": "All jobs",
@@ -5465,7 +5492,10 @@
     "purgeOnHost": "Delete kept data on the host",
     "purgeOnHostIntro": "Deleting kept data cannot be undone.",
     "advisoryDisabledHint": "Enabling is refused while this advisory applies. Update or uninstall it on the host.",
-    "prereleaseRefused": "The pre-release choice for {name} could not be saved"
+    "prereleaseRefused": "The pre-release choice for {name} could not be saved",
+    "inspectEntry": "View details for {name}",
+    "reviewInstalled": "Review installed extensions",
+    "installedVersionLabel": "Installed version · {version}"
   },
   "adminIntegrations": {
     "manifest": "Manifest",
@@ -5570,9 +5600,9 @@
     "disabled": "Disabled",
     "builtIn": "Built-in",
     "community": "Community",
-    "bulkConfigure": "Bulk Configure",
-    "runHealthChecks": "Run Health Checks",
-    "reloadAll": "Reload All",
+    "bulkConfigure": "Bulk configure",
+    "runHealthChecks": "Run health checks",
+    "reloadAll": "Reload all integrations",
     "reloadFailed": "Reload failed",
     "name": "Name",
     "health": "Health",
@@ -5608,7 +5638,7 @@
     "reviewEditableConfigurationAndCredentials": "Review editable configuration and credentials across providers",
     "backToIntegrations": "Back to integrations",
     "unconfiguredCount": "{count, number} unconfigured",
-    "bulkConfigureIntro": "Configure all integrations on a single page — each panel exposes the same form fields and credentials as its per-integration page. The env-var catalog at the bottom lists every override key ready to paste into <code>{file}</code>.",
+    "bulkConfigureIntro": "Values set in <code>{file}</code> override changes made here.",
     "integrationsLoadFailed": "Failed to load integrations.",
     "unconfiguredChip": "unconfigured",
     "disabledChip": "disabled",
@@ -5644,7 +5674,7 @@
     "activeBinding": "Active: {binding}",
     "applySavedBinding": "Apply saved binding",
     "noInstalledServicesProvideThis": "No installed services provide this capability",
-    "platformOrderedCapability": "OpenMapX tries enabled OSM query engines in the order set under Settings → Map → OSM queries. Allow public Overpass API is on by default. It lets OpenMapX use the public services when no engine is enabled, covers the whole queried area or can answer. Your own Overpass URL still works without an engine. Harbour facilities require a self-hosted engine.",
+    "platformOrderedCapability": "OpenMapX uses the enabled OSM query engines in the order set under Settings → Map → OSM queries. Public Overpass demo servers are disabled. You can also configure your own Overpass endpoint. Harbour facilities require a self-hosted engine.",
     "openOsmQuerySettings": "Open OSM query settings",
     "requiredServices": "Required Services",
     "bindingSavedAndActive": "Binding saved and active.",
@@ -5748,7 +5778,8 @@
     "bindingAutomatic": "automatic",
     "bindingUnresolved": "unresolved",
     "window24h": "24h",
-    "window7d": "7d"
+    "window7d": "7d",
+    "catalogActions": "More integration actions"
   },
   "adminOverview": {
     "allSystemsOperational": "No open warnings",
@@ -5871,7 +5902,10 @@
     "noCredentials": "No integrations use credentials.",
     "credentialSummary": "{missing, plural, one {# missing credential} other {# missing credentials}} · {affected, number} of {count, plural, one {# integration affected} other {# integrations affected}}",
     "unknownCount": "{count, number} unknown",
-    "lastKnownOverview": "Overview refresh failed. Showing the last available data."
+    "lastKnownOverview": "Overview refresh failed. Showing the last available data.",
+    "diagnostics": "Storage and diagnostics",
+    "notices": "Notices",
+    "stillActive": "Still active"
   },
   "adminPages": {
     "titleFormat": "{page} — Admin — OpenMapX",
@@ -6042,7 +6076,7 @@
     "corruptChip": "corrupt",
     "corruptBackupCannotBeRestored": "Corrupt backup — cannot be restored",
     "expiredBackupCannotBeRestored": "Expired backup — cannot be restored",
-    "restoreBackup": "Restore on the host",
+    "restoreBackup": "Restore instructions",
     "restoreBackupTitle": "Restore on the host",
     "restoringOverwritesCurrentServiceData": "Restoring overwrites the current data of the restored services. Changes since the backup are lost, and restoring the OpenMapX database signs everyone out.",
     "restoreTarget": "Backup: <samp>{name}</samp>",
@@ -6100,7 +6134,15 @@
         "restoreTestWeeklyOff": "Weekly test off",
         "restoreTestFailed": "{reason, select, restore_failed {The restore test of {backup} ({at}) failed: the database dump did not load into a throwaway database.} image_missing {The restore test of {backup} ({at}) failed: the PostgreSQL image the test needs is not on this host.} docker_error {The restore test of {backup} ({at}) failed: Docker could not run the throwaway database.} digest_mismatch {The restore test of {backup} ({at}) failed: the database dump does not match its manifest.} cancelled {The restore test of {backup} ({at}) was cancelled before it finished.} other {The restore test of {backup} ({at}) failed.}}",
         "agentMessage": "Backup status:",
-        "restoreTestSkipped": "The restore test of {backup} ({at}) was skipped: the Docker filesystem lacks free space for three times the database dump."
+        "restoreTestSkipped": "The restore test of {backup} ({at}) was skipped: the Docker filesystem lacks free space for three times the database dump.",
+        "maintenance": "Backup maintenance",
+        "inspect": "Inspect test result",
+        "differentBackup": "This test does not establish whether {name} can be restored.",
+        "configure": "How to enable downloads and copies",
+        "inspectStorage": "Check storage",
+        "reviewTarget": "Check off-host protection before relying on a copy.",
+        "copyFailed": "The last off-host copy failed. Check the job before relying on this target.",
+        "unknownSkip": "The restore test of {backup} ({at}) was skipped for an unknown reason."
       },
       "copy": {
         "action": "Copy off-host now",
@@ -6163,7 +6205,7 @@
         "integrityOk": "Verified {at}",
         "integrityFailed": "Check failed {at}",
         "notChecked": "Not checked",
-        "restoreTest": "{result, select, passed {Restore test passed} failed {Restore test failed} skipped {Restore test skipped for lack of disk space} other {Restore test}} {at}",
+        "restoreTest": "{result, select, passed {Restore test passed} failed {Restore test failed} skipped {Restore test skipped for lack of disk space} unknownSkip {Restore test skipped} other {Restore test}} {at}",
         "expired": "Expired",
         "corruptReason": "{reason, select, missing_manifest {No manifest} invalid_manifest {Invalid manifest} unsafe_entry {Unsafe entry} missing_file {Missing file} other {Unreadable}}",
         "corruptReasonHelp": "{reason, select, missing_manifest {The directory has no manifest, so it cannot be restored.} invalid_manifest {This release cannot read the manifest, so it cannot be restored.} unsafe_entry {This is not a backup directory (for example a link or a file). Remove it on the host.} missing_file {A file the manifest lists is missing, so it cannot be restored.} other {The entry cannot be read.}}",
@@ -6173,7 +6215,8 @@
         "invalidEntries": "{count, plural, one {# backup entry could not be validated} other {# backup entries could not be validated}}",
         "expiresValue": "Expires {at}",
         "locations": "Locations",
-        "location": "{location, select, local {This host} target {Off-host} other {{location}}}"
+        "location": "{location, select, local {This host} target {Off-host} other {{location}}}",
+        "filter": "Backup status filter"
       },
       "restore": {
         "components": "Services this backup can restore",
@@ -6191,7 +6234,9 @@
         "hostStop": "Run only one restore command. <code>--stop-running</code> stops affected services and database clients, including the API.",
         "hostRestore": "Restore all services in the backup",
         "hostRestoreServices": "Restore selected services by listing their IDs after <code>--services</code>",
-        "guide": "Restore guide"
+        "guide": "Restore guide",
+        "stopIfFailed": "Stop if verification fails.",
+        "unproven": "The recorded restore test did not pass. Recovery from this backup is unproven."
       },
       "settings": {
         "title": "Schedule and retention",
@@ -6486,7 +6531,44 @@
     "configurationValueUnset": "Not set",
     "configurationValueOnHost": "Set on the host, not shown here",
     "lifecycleOnHost": "Start, stop and restart this service on the host, for example with <code>openmapx services restart {serviceId}</code>.",
-    "lifecycleOnHostList": "Start, stop, restart and build services on the host with <code>openmapx services</code>, for example <code>openmapx services restart valhalla</code>."
+    "lifecycleOnHostList": "Start, stop, restart and build services on the host with <code>openmapx services</code>, for example <code>openmapx services restart valhalla</code>.",
+    "hostInstructions": "Host commands",
+    "onlyUnhealthy": "Unhealthy ({count, number})",
+    "dependenciesValue": "Required dependencies: {value}",
+    "excludedValue": "Requested but absent from the effective selection: {value}",
+    "selectionDifference": "Reported enablement differs from the effective selection for {value}. Review the service details before applying changes.",
+    "enableImpact": "Select the service first. Prepare its data and credentials before starting it.",
+    "disableImpact": "Switch consumers to a working provider and stop the service while it is still selected. Other services may still require it.",
+    "startImpact": "Start applies the current settings. If the API selection changed, start the API too. This can briefly interrupt requests.",
+    "fingerprintStatus": "Fingerprint · {state, select, verified {verified} stale {out of date} other {missing}}",
+    "chooseExtract": "Choose a file in the extract list to review its region and size before downloading or converting.",
+    "selectExtract": "Review extract",
+    "fileModified": "File modified {when}",
+    "buildEvidence": "Source fingerprints and runtime images",
+    "useRegion": "Use {region}",
+    "operationId": "Operation ID: {id}",
+    "downloadImpact": "A new download can replace the existing extract for this region. Check the region and free space first.",
+    "osmWorkflow": "Prepare a region",
+    "glyphs": "Map labels",
+    "sourceMaintenance": "Source maintenance",
+    "removeData": "Remove data",
+    "sourcePlan": "Planned downloads and dependencies",
+    "osmSequence": "Download the extract, then convert it if you use Overpass. Check dependent service builds below and follow the job in Activity.",
+    "getRegionExtract": "Download the OSM extract for {region}",
+    "overtureNext": "Next for {region} · {actionLabel}",
+    "overtureLinkImpact": "Installing a new Places release clears existing links. Wait for matching to finish before publishing nearby places.",
+    "overtureRestartImpact": "Restarting discards saved matching progress for this region. Published Places stay installed. Within the same release, existing links remain available until replacement.",
+    "operationRegion": "Region: {region}",
+    "notableStillPublished": "The notable places index published {when} remains in use.",
+    "ambientStillPublished": "The map snapshot for {name} remains visible (published {when}).",
+    "sourceStaleActive": "Stale · still active",
+    "sourceUpdateFailedActive": "Update failed · still active",
+    "feedDetails": "Feed details",
+    "pipelineReadError": "Cannot check the current sync. Review the pipeline before making changes.",
+    "openPipeline": "Open pipeline",
+    "sourceSearchShort": "Find sources",
+    "healthColumn": "Health",
+    "noHealthResult": "No check result"
   },
   "adminSettings": {
     "providerCodes": "Review codes for environment overrides",
@@ -6528,13 +6610,13 @@
     "accessChanged": "Administrator access changed. Reload to confirm the current account and permissions.",
     "hiddenSetting": "This setting is hidden by the current policy or provider selection. Change that selection only if you intend to change the effective configuration.",
     "providers": "Delivery providers",
-    "noEmailProvider": "Choose a provider below and save its settings. OpenMapX uses the first configured provider in this list.",
-    "savedEmailProvider": "Saved provider: {provider}. OpenMapX uses the first configured provider in this list.",
+    "noEmailProvider": "No provider is configured. Save a provider’s settings below.",
+    "savedEmailProvider": "Saved provider: {provider}",
     "providerState": "{state, select, saved {Selected} incomplete {Needs setup} configured {Configured} other {Optional}}",
     "notifications": {
       "mailNotConfigured": "Mail is not configured, so no notification can be sent by email.",
       "openEmailSettings": "Email settings",
-      "sendTest": "Send test notification",
+      "sendTest": "Test saved alert channels",
       "testResults": "Test notification",
       "testFailed": "The test notification could not be sent. Try again in a moment.",
       "channel": "{channel, select, email {Email} webhook {Webhook} other {{channel}}}",
@@ -6542,7 +6624,8 @@
       "deliveryFailing": "{channel, select, email {Notifications by email are failing. Check the mail provider, then send a test notification.} webhook {Notifications by webhook are failing. Check the webhook URL and its receiver, then send a test notification.} other {Notifications are failing on one channel. Send a test notification to check it.}}",
       "delivery": "Alert delivery",
       "recovery": "Automatic recovery",
-      "testHelp": "Tests use saved channels and ignore the severity setting. Active administrators receive email if enabled. A configured webhook also receives the test."
+      "testHelp": "Tests use saved channels and ignore severity and unsaved changes. All active administrators receive email if enabled. A configured webhook also receives the test.",
+      "nextStep": "{channel, select, email {{outcome, select, failed {Check the sender and saved mail provider.} other {Check whether email is enabled and a mail provider is configured.}}} other {{outcome, select, failed {Check the saved webhook URL and its receiver.} other {Check whether a webhook URL is saved.}}}}"
     },
     "editor": {
       "envOverrides": "env overrides",
@@ -6561,7 +6644,7 @@
       "saved": "{label} settings saved",
       "saveFailed": "Failed to save",
       "invalidJson": "Enter valid JSON.",
-      "sendTestEmail": "Send test email",
+      "sendTestEmail": "Test saved settings",
       "testEmailSent": "Test email sent",
       "testEmailFailed": "Could not send the test email. Check the saved sender and provider settings.",
       "loadFailed": "Failed to load settings",
@@ -6569,7 +6652,9 @@
       "empty": "No settings are available for this topic.",
       "unsaved": "Unsaved change",
       "saveChanges": "Save changes",
-      "testEmailHelp": "Sends to your account using the saved email settings."
+      "testEmailHelp": "Sends to your account using the saved email settings. Unsaved changes are ignored.",
+      "unsavedCount": "{count, plural, one {# setting to save} other {# settings to save}}",
+      "envManaged": "Managed by the host environment."
     },
     "subgroups": {
       "common": {
@@ -6590,7 +6675,7 @@
       },
       "osmQuery": {
         "label": "OSM queries",
-        "description": "Choose the order of local engines and whether queries may reach the public Overpass API. After changing either setting, apply the OpenConditions ingest services again for the change to take effect there."
+        "description": "Choose the order of local engines. Public Overpass demo servers are disabled. Apply the OpenConditions ingest services again after changing the order."
       }
     },
     "transfer": {
@@ -6604,8 +6689,6 @@
       "loading": "Loading authentication policy…",
       "notActivated": "Not activated; safe defaults are active. Legacy stored values are drafts until you explicitly activate this policy.",
       "activeVersion": "Version 1 authentication policy is active.",
-      "activeSummary": "Active: email verification {email, select, true {required} other {optional}}; new sessions {hours, plural, one {# hour} other {# hours}}; new 2FA enrollment {twoFa, select, true {allowed} other {disabled}}; minimum password {length, plural, one {# character} other {# characters}}.",
-      "revisionSources": "Revision {revision} · Email verification source: {emailSource} · Session, 2FA and password sources: {sessionSource}, {twoFaSource}, {passwordSource}",
       "legacyDraft": "Legacy stored draft (not the active policy)",
       "legacyLine": "{setting, select, emailVerificationRequired {Email verification} sessionDurationHours {Session lifetime (hours)} twoFaEnabled {New 2FA enrollment} passwordMinLength {Minimum password length} other {{name}}}: {kind, select, true {Enabled} false {Disabled} number {{value, number}} other {Invalid legacy value}}",
       "loadLegacyDraft": "Load legacy draft",
@@ -6615,18 +6698,27 @@
       "sessionLifetimeHelp": "{min, number}–{max, number} whole hours. Existing sessions keep their original expiry.",
       "allowTwoFa": "Allow new 2FA enrollment",
       "twoFaHelp": "Turning enrollment off does not remove existing second factors or their sign-in challenges.",
-      "passwordMinLength": "Minimum password length",
       "passwordMinLengthHelp": "{min, number}–{max, number} whole characters. Passwords are limited to {max, number} characters.",
       "reviewed": "I have reviewed all four policy settings",
       "keepEdits": "Keep my edits",
       "policyChanged": "The active policy changed. Review or discard your draft before applying.",
       "discardEdits": "Discard policy edits",
       "applied": "Authentication policy applied to new authentication operations.",
-      "apply": "{activated, select, true {Apply authentication policy} other {Activate authentication policy}}"
+      "apply": "{activated, select, true {Apply authentication policy} other {Activate authentication policy}}",
+      "revision": "Revision {revision}",
+      "currentValue": "Current · {valueLabel}",
+      "changed": "Proposed change",
+      "proposed": "{count, number} of 4 settings changed",
+      "effective": {
+        "emailVerificationRequired": "{value, select, true {Required} other {Optional}}",
+        "sessionDurationHours": "{value, plural, one {# hour} other {# hours}}",
+        "twoFaEnabled": "{value, select, true {Allowed} other {Disabled}}",
+        "passwordMinLength": "{value, plural, one {# character} other {# characters}}"
+      },
+      "passwordMinLength": "Minimum password length"
     },
     "migration": {
       "title": "Configuration migration",
-      "intro": "Transfer application settings, integration settings and provider order. Transfer integration credentials separately. Configure services and deployment on the host. Authentication settings still require policy approval. Limits per file are {fields, number} fields, {groups, number} change groups and {keys, number} keys per group.",
       "sessionUnavailable": "Administrator session unavailable",
       "notSettled": "Migration did not settle. Inspect Activity before submitting another operation.",
       "inventoryUnavailable": "Configuration inventory is unavailable.",
@@ -6639,7 +6731,14 @@
       "prerequisite": "{scope, select, integration {Integration} service {Service} platform {Platform} account {Account} other {{scope}}} {target}: {reason, select, host_owned {owned by the host} credential_required {credential required} installation_required {installation required} unsupported {not supported} protected_bootstrap {protected bootstrap value} other {{reason}}} ({sourceLabel})",
       "apply": "Apply reviewed configuration",
       "outcome": "Migration outcome: {outcome, select, applied {applied} partial {partial} failed {failed} other {unknown}}. {steps}",
-      "step": "{target}: {status, select, applied {applied} failed {failed} pending {pending} other {unknown}}"
+      "step": "{target}: {status, select, applied {applied} failed {failed} pending {pending} other {unknown}}",
+      "exportTitle": "Export settings",
+      "scope": "Export application settings, integration settings and provider order. Transfer integration credentials separately. Configure services and deployment on the host.",
+      "reviewTitle": "Import from a file",
+      "approval": "Review changes and omissions before applying. Imported sign-in settings remain drafts until you approve the authentication policy.",
+      "limits": "JSON · Up to 1 MiB, {fields, number} fields, {groups, number} change groups and {keys, number} keys per group.",
+      "credentialTitle": "Integration credentials",
+      "credentialHelp": "Transfer only credentials stored in the vault. Each transfer requires a passphrase and a fresh administrator sign-in."
     },
     "credentialTransfer": {
       "title": "Protected credential transfer",
@@ -6659,7 +6758,8 @@
       "fieldWithReason": "{field}: {reason, select, undeclared_or_host_owned {not declared or owned by the host} other {{reason}}}",
       "reviewFields": "Review selected fields",
       "fieldCounts": "{selected, number} selected; {skipped, number} skipped; {denied, number} denied.",
-      "confirmImport": "Confirm selected credential import"
+      "confirmImport": "Confirm selected credential import",
+      "fileLimit": "Encrypted file · Up to 1 MiB"
     },
     "platform": {
       "title": "Deployment configuration",
@@ -6678,7 +6778,9 @@
           "label": "Default region"
         }
       },
-      "recovery": "Before changing the domain, prepare DNS, TLS and OAuth callbacks. Check passkey recovery and test a password login with a second factor. Keep host access available."
+      "recovery": "Before changing the domain, prepare DNS, TLS and OAuth callbacks. Check passkey recovery and test a password login with a second factor. Keep host access available.",
+      "change": "Change deployment settings on the host",
+      "impact": "Rendering leaves running services alone. Converging recreates services whose configuration changed and can interrupt requests."
     },
     "settings": {
       "auth": {
@@ -6741,7 +6843,12 @@
       "basemap": {
         "provider": {
           "label": "Hosted vector basemap",
-          "description": "Local tiles take priority. Select OpenFreeMap and approve online access. A key alone never selects a provider."
+          "description": "Local tiles take priority. Select OpenFreeMap and approve online access. A key alone never selects a provider.",
+          "options": {
+            "auto": "Local only (Auto)",
+            "openfreemap": "OpenFreeMap",
+            "maptiler": "MapTiler (legacy, local only)"
+          }
         },
         "hostedFallback": {
           "label": "Use hosted tiles outside local coverage",
@@ -6753,7 +6860,12 @@
         },
         "imagery": {
           "label": "Satellite imagery",
-          "description": "Operator uses local imagery. MapTiler requires written proxy permission."
+          "description": "Local imagery requires a configured archive. MapTiler requires written proxy permission.",
+          "options": {
+            "off": "Off",
+            "operator": "Local imagery",
+            "maptiler": "MapTiler"
+          }
         }
       },
       "maptiler": {
@@ -6778,11 +6890,11 @@
       },
       "dataUse": {
         "allowNonCommercial": {
-          "label": "Allow non-commercial-only sources",
+          "label": "Non-commercial sources",
           "description": "Only enable for eligible non-commercial use. Approve the individual sources below."
         },
         "allowGreyArea": {
-          "label": "Allow sources with unclear terms",
+          "label": "Unclear or undocumented terms",
           "description": "Accept remaining uncertainty for individually approved sources. This cannot override prohibited uses or missing permissions."
         },
         "localQueriesOnly": {
@@ -6934,7 +7046,20 @@
           "description": "Allow automatic restarts within the configured limits if a service stays unhealthy."
         }
       }
-    }
+    },
+    "providerOrder": "OpenMapX uses the first configured provider in this order — EmailLabs, Lettermint, SMTP.",
+    "checkProvider": "Check settings",
+    "tilesPrivacy": "When you approve OpenFreeMap, it receives the visitor’s IP address and the area viewed. Satellite imagery has separate settings.",
+    "tilesAttribution": "The map credits the hosted provider alongside OpenStreetMap and OpenMapTiles when its tiles are visible.",
+    "tilesGuide": "Tile coverage, privacy and attribution",
+    "mapProvider": "At page load · {provider, select, unavailable {No vector basemap available} selfhosted {Local tiles} maptiler {MapTiler} openfreemap {OpenFreeMap} other {{provider}}}",
+    "mapFallback": "Outside coverage · {provider, select, maptiler {MapTiler} openfreemap {OpenFreeMap} other {{provider}}}",
+    "mapReload": "Reload the map after saving.",
+    "allowSources": "Allow",
+    "excludeSources": "Exclude (default)",
+    "policyLimits": "Check each supplier’s terms and keep required credits. Disclosures include excluded sources. These settings cannot certify licensing or block all external traffic.",
+    "policySources": "Sources and terms",
+    "policyGuide": "Data-use policy guide"
   },
   "adminShared": {
     "attentionBellCount": "{count, plural, one {Attention: # unacknowledged item} other {Attention: # unacknowledged items}}",
@@ -6959,7 +7084,7 @@
     "extensionSettingChip": "extension setting",
     "managedByExtensionSetting": "Installed extensions → Settings",
     "controlledByTheHostConfig": "Controlled by the host config file. Remove the host override, refresh, then save.",
-    "controlledByOsmGrant": "The Overpass grant sets this value. Change it in Settings → Map → OSM queries.",
+    "controlledByOsmGrant": "The Overpass grant sets this value. Review the engine order in Settings → Map → OSM queries.",
     "controlledByTheHostEnvironment": "Controlled by the host environment. Remove the override, refresh, then save.",
     "controlledByHostVariable": "Controlled by the host environment ({envVar}). Remove the override, refresh, then save.",
     "json": "JSON",
@@ -7184,7 +7309,9 @@
     },
     "rowsPerPage": "Rows per page:",
     "displayedRows": "{from, number}–{to, number} of {total, number}",
-    "paginationPage": "{type, select, first {Go to first page} last {Go to last page} next {Go to next page} other {Go to previous page}}"
+    "paginationPage": "{type, select, first {Go to first page} last {Go to last page} next {Go to next page} other {Go to previous page}}",
+    "filtersLabel": "Filters",
+    "filterCount": "Filters ({count, number})"
   },
   "adminSystem": {
     "health": {
@@ -7220,7 +7347,10 @@
       "loadFailed": "The latest diagnostics results could not be loaded.",
       "activeFailed": "Running diagnostics could not be checked. Retry before starting another job.",
       "observationFailed": "The running job could not be read. Observation will retry.",
-      "jobEnded": "Diagnostics ended: {statusLabel}."
+      "jobEnded": "Diagnostics ended: {statusLabel}.",
+      "storageLevel": "{level, select, critical {Critical} warning {Warning} other {Normal}}",
+      "used": "{percent} used",
+      "availableSections": "{count, plural, one {# available section} other {# available sections}}"
     },
     "cache": {
       "title": "Cache",
@@ -7245,7 +7375,8 @@
       "confirmNamespace": "Clear all cached keys under \"{namespace}\"? This cannot be undone.",
       "confirmAll": "Clear the entire application cache (all integration and API caches)? This cannot be undone.",
       "cleared": "{count, plural, one {Cleared # cache key} other {Cleared # cache keys}}",
-      "clearFailed": "Failed to clear cache"
+      "clearFailed": "Failed to clear cache",
+      "clearAllHelp": "Clear every application cache namespace. Session and job keys are excluded."
     },
     "maintenance": {
       "loadFailed": "System maintenance status could not be loaded.",
@@ -7337,7 +7468,7 @@
       "hostHeldStatus": "Data jobs may still be paused. Run <code>openmapx update status</code> on the host. Check whether the command is still running before releasing the services.",
       "hostHeldFinish": "If no update is open and the launcher has stopped, run <code>openmapx update finish</code> to release the services. This leaves the recorded outcome unchanged.",
       "alreadyRestored": "The database has already been restored. Continue the revert to bring the remaining services back online.",
-      "finishOnHost": "Run <code>openmapx update finish</code> to continue the update to {to}. New data jobs stay paused until the host releases the services.",
+      "finishOnHost": "Run <code>openmapx update finish</code> on the host.",
       "returnTo": "Return to {release}",
       "revertBackup": "This restores the pre-update backup {backup}.",
       "revertConfirmation": "The database returns to {createdAt}. Everything written after that is lost.",
@@ -7357,7 +7488,11 @@
       "queueFailed": "Failed to queue {label}",
       "notQueued": "{label} was not queued",
       "rejection": "{message}. {hint, select, wait {Try again in about {seconds, plural, one {# second} other {# seconds}}.} retry {You can try again.} busy {Try again once the active operation has finished.} other {Check the host-control readiness, then try again.}}",
-      "releaseDetails": "Manifest and release pin"
+      "releaseDetails": "Manifest and release pin",
+      "availableRelease": "{current} → {checked} available",
+      "reviewHostSteps": "Review host steps",
+      "offlineStatus": "The displayed information may be out of date. Check progress and recovery options on the host before continuing.",
+      "finishImpact": "Continue to {to}. New data jobs stay paused until the host releases the services."
     }
   },
   "adminTransit": {
@@ -7526,7 +7661,9 @@
     "providerResetFailed": "Failed to reset {providerId}",
     "otherRegions": "Other regions",
     "catalogRequestFailedInspectIts": "Catalog request failed. Inspect its retained job before retrying.",
-    "failedToRestartMotis": "Failed to restart MOTIS"
+    "failedToRestartMotis": "Failed to restart MOTIS",
+    "feedStateUnavailable": "Feed state",
+    "checkKeys": "Check feed credentials"
   },
   "impersonation": {
     "impersonating": "Impersonating <strong>{name}</strong> ({email})",

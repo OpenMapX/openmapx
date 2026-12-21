@@ -8,7 +8,7 @@ import Box from "@mui/material/Box";
 import Chip from "@mui/material/Chip";
 import CircularProgress from "@mui/material/CircularProgress";
 import Link from "@mui/material/Link";
-import Paper from "@mui/material/Paper";
+
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import type { AdminSystemStatus, AdminSystemUpdate } from "@openmapx/core/api-contracts";
@@ -103,7 +103,7 @@ export function UpdatePhases({ update }: { update: AdminSystemUpdate }) {
   const t = useTranslations("adminSystem.maintenance");
   const position = update.phase ? PHASE_POSITION[update.phase] : undefined;
   return (
-    <Paper component="section" variant="outlined" sx={{ p: 2, overflowWrap: "anywhere" }}>
+    <Box component="section" sx={{ overflowWrap: "anywhere" }}>
       <Typography component="h2" variant="subtitle1" sx={{ mb: 1 }}>
         {t("phasesTitle", { from: update.fromRelease, to: update.toRelease })}
       </Typography>
@@ -152,7 +152,7 @@ export function UpdatePhases({ update }: { update: AdminSystemUpdate }) {
           {t("phaseStarting")}
         </Typography>
       )}
-    </Paper>
+    </Box>
   );
 }
 
@@ -203,13 +203,15 @@ export function UpdateCheckSummary({ status }: { status: AdminSystemStatus }) {
             ? t("lastCheck", { at: format.timestamp(check.at), outcome: check.outcome })
             : t("lastCheckNone")}
       </Typography>
-      {check && (
-        <Typography variant="body2">
-          {check.lastSuccessAt
-            ? t("lastSuccess", { at: format.timestamp(check.lastSuccessAt) })
-            : t("lastSuccessNever")}
-        </Typography>
-      )}
+      {check &&
+        (check.outcome !== "succeeded" ||
+          (check.lastSuccessAt && check.at !== check.lastSuccessAt)) && (
+          <Typography variant="body2">
+            {check.lastSuccessAt
+              ? t("lastSuccess", { at: format.timestamp(check.lastSuccessAt) })
+              : t("lastSuccessNever")}
+          </Typography>
+        )}
       {check?.error && (
         <Typography variant="body2" sx={{ color: "var(--mui-palette-Alert-warningColor)" }}>
           {t("lastFailure", { error: check.error })}
@@ -393,58 +395,58 @@ export function HostApplySteps({ releaseId, digest }: { releaseId: string; diges
   const t = useTranslations("adminSystem.maintenance");
   const titleId = useId();
   return (
-    <Paper
-      component="section"
-      variant="outlined"
-      aria-labelledby={titleId}
-      sx={{ p: 2, overflowWrap: "anywhere" }}
-    >
+    <Box component="section" aria-labelledby={titleId} sx={{ overflowWrap: "anywhere" }}>
       <Stack sx={{ gap: 1.5 }}>
         <Typography id={titleId} component="h2" variant="subtitle1">
           {t("hostApplyTitle", { release: releaseId })}
         </Typography>
-        <Typography variant="body2">{t("hostApplyIntro")}</Typography>
-        <Stack component="ol" sx={{ gap: 1, m: 0, pl: 3, listStyle: "decimal" }}>
-          <Typography component="li" variant="body2">
-            {t.rich("hostApplyCheck", { code })}
+        <Typography variant="body2">{t("backupScope")}</Typography>
+        <Box component="details">
+          <Typography variant="subtitle2" component="summary" sx={{ cursor: "pointer", py: 1 }}>
+            {t("reviewHostSteps")}
           </Typography>
-          <Typography component="li" variant="body2">
-            {t("hostApplyConfirm")}
-            <Box
-              component="dl"
-              sx={{
-                display: "grid",
-                gridTemplateColumns: "max-content minmax(0, 1fr)",
-                columnGap: 1.5,
-                rowGap: 0.5,
-                my: 1,
-                "& dd": { m: 0 },
-                "& samp": { fontFamily: "monospace" },
-              }}
-            >
-              <dt>{t("releaseIdLabel")}</dt>
-              <dd>
-                <samp>{releaseId}</samp>
-              </dd>
-              <dt>{t("digestLabel")}</dt>
-              <dd>
-                <samp>{digest}</samp>
-              </dd>
-            </Box>
+          <Typography variant="body2" sx={{ mb: 1 }}>
+            {t("hostApplyIntro")}
           </Typography>
-          <Typography component="li" variant="body2">
-            {t.rich("hostApplyRun", { code })}
-          </Typography>
-          <Typography component="li" variant="body2">
-            {t.rich("hostApplyFollow", { code })}
-          </Typography>
-        </Stack>
-        <Alert severity="warning" sx={{ minWidth: 0 }}>
-          {t("backupScope")}
-        </Alert>
+          <Stack component="ol" sx={{ gap: 1, m: 0, pl: 3, listStyle: "decimal" }}>
+            <Typography component="li" variant="body2">
+              {t.rich("hostApplyCheck", { code })}
+            </Typography>
+            <Typography component="li" variant="body2">
+              {t("hostApplyConfirm")}
+              <Box
+                component="dl"
+                sx={{
+                  display: "grid",
+                  gridTemplateColumns: { xs: "minmax(0,1fr)", sm: "max-content minmax(0, 1fr)" },
+                  columnGap: 1.5,
+                  rowGap: 0.5,
+                  my: 1,
+                  "& dd": { m: 0 },
+                  "& samp": { fontFamily: "monospace" },
+                }}
+              >
+                <dt>{t("releaseIdLabel")}</dt>
+                <dd>
+                  <samp>{releaseId}</samp>
+                </dd>
+                <dt>{t("digestLabel")}</dt>
+                <dd>
+                  <samp>{digest}</samp>
+                </dd>
+              </Box>
+            </Typography>
+            <Typography component="li" variant="body2">
+              {t.rich("hostApplyRun", { code })}
+            </Typography>
+            <Typography component="li" variant="body2">
+              {t.rich("hostApplyFollow", { code })}
+            </Typography>
+          </Stack>
+        </Box>
         <UpdateGuideLink />
       </Stack>
-    </Paper>
+    </Box>
   );
 }
 
@@ -468,12 +470,7 @@ export function OpenUpdatePanel({
   const titleId = useId();
   const backup = update.backup;
   return (
-    <Paper
-      component="section"
-      variant="outlined"
-      aria-labelledby={titleId}
-      sx={{ p: 2, overflowWrap: "anywhere" }}
-    >
+    <Box component="section" aria-labelledby={titleId} sx={{ overflowWrap: "anywhere" }}>
       <Stack sx={{ gap: 1.5 }}>
         <Typography id={titleId} component="h2" variant="subtitle1">
           {t("openUpdateTitle", { from: update.fromRelease, to: update.toRelease })}
@@ -484,20 +481,25 @@ export function OpenUpdatePanel({
             {t.rich("heldRoots", { count: heldRoots, code })}
           </Alert>
         )}
-        <Typography variant="body2">{t.rich("openUpdateHost", { code })}</Typography>
+        <Typography variant="body2" sx={{ fontWeight: 600 }}>
+          {t.rich("openUpdateHost", { code })}
+        </Typography>
         {!update.revertRequired && (
           <>
             <Typography component="h3" variant="subtitle2">
               {t("finishUpdate")}
             </Typography>
-            <Typography variant="body2">
-              {t.rich("finishOnHost", { to: update.toRelease, code })}
-            </Typography>
+            <Typography variant="body2">{t("finishImpact", { to: update.toRelease })}</Typography>
+            <Typography variant="body2">{t.rich("finishOnHost", { code })}</Typography>
           </>
         )}
         {backup ? (
           <>
-            <Typography component="h3" variant="subtitle2">
+            <Typography
+              component="h3"
+              variant="subtitle2"
+              sx={{ borderTop: 1, borderColor: "divider", pt: 2 }}
+            >
               {t("returnTo", { release: update.fromRelease })}
             </Typography>
             {update.revertRequired &&
@@ -548,6 +550,6 @@ export function OpenUpdatePanel({
         ) : null}
         <UpdateGuideLink />
       </Stack>
-    </Paper>
+    </Box>
   );
 }

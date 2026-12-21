@@ -23,7 +23,9 @@ Sign in with an [administrator account](./users-and-access.md#the-first-admin) a
 | [Process a request or set retention](./data-subject-requests.md)                                     | **Privacy**                         |
 | Configure authentication, email, the map, data use or [notifications](./monitoring.md#notifications) | **Settings**                        |
 
-On small screens, use the menu at the top left. Unsaved settings can survive switching topics within the same page. Save each topic before leaving or reloading. The draft count lets you discard outstanding edits, including drafts for removed services.
+On small screens, open the menu at the top left. In a long list, open **Filters** to narrow the results. Select a status count in **Integrations** to see matching providers.
+
+Select the draft count in the top bar to return to an unfinished setting or integration. Save each form before leaving or reloading. **Discard all drafts** asks for confirmation and also clears drafts whose editor is no longer available.
 
 When an action queues a job, open it in **Activity** and wait for its result. If your connection drops, look up the original job before trying again.
 

@@ -5,7 +5,6 @@ import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import DeleteIcon from "@mui/icons-material/Delete";
 import SupervisorAccountIcon from "@mui/icons-material/SupervisorAccount";
 import Alert from "@mui/material/Alert";
-import Avatar from "@mui/material/Avatar";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
@@ -28,7 +27,6 @@ import Tabs from "@mui/material/Tabs";
 import TextField from "@mui/material/TextField";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
-import { getInitials, proxyImageUrl } from "@openmapx/core";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -78,7 +76,6 @@ function ProfileTab({
   const [role, setRole] = useState<string>(user.role ?? "user");
   const [banOpen, setBanOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const avatarSrc = user.image ? proxyImageUrl(user.image) : undefined;
 
   const dirty = name !== user.name || email !== user.email || role !== (user.role ?? "user");
 
@@ -89,7 +86,9 @@ function ProfileTab({
   return (
     <Stack
       sx={{
-        gap: 3,
+        gap: 2,
+        maxWidth: 820,
+        overflowWrap: "anywhere",
       }}
     >
       {(updateUser.error || impersonate.error || unban.error || deleteUser.error) && (
@@ -97,39 +96,6 @@ function ProfileTab({
           {errorText(updateUser.error || impersonate.error || unban.error || deleteUser.error)}
         </Alert>
       )}
-      <Stack
-        direction="row"
-        sx={{
-          alignItems: "center",
-          gap: 2,
-        }}
-      >
-        <Avatar
-          src={avatarSrc}
-          sx={{ width: 56, height: 56, fontSize: 20, bgcolor: "primary.main" }}
-        >
-          {!user.image && getInitials(user.name, user.email)}
-        </Avatar>
-        <Box>
-          <Typography
-            variant="h6"
-            sx={{
-              fontWeight: 600,
-            }}
-          >
-            {user.name}
-          </Typography>
-          <Typography
-            variant="body2"
-            sx={{
-              color: "text.secondary",
-            }}
-          >
-            {user.email}
-          </Typography>
-        </Box>
-      </Stack>
-      <Divider />
       <Stack
         sx={{
           gap: 2,
@@ -233,6 +199,9 @@ function ProfileTab({
       <Divider />
       <AccountRecoveryActions user={user} />
       <Divider />
+      <Typography component="h2" variant="subtitle1">
+        {t("accountAccess")}
+      </Typography>
       <Stack
         direction="row"
         sx={{
@@ -307,7 +276,7 @@ function SessionsTab({ userId }: { userId: string }) {
   const format = useAdminFormat();
   const errorText = useAccountErrorText();
   const account = useAccountAdmin();
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: account.keys.sessions(userId),
     enabled: Boolean(account.actorId),
     retry: false,
@@ -320,6 +289,8 @@ function SessionsTab({ userId }: { userId: string }) {
   const { paged, paginationProps } = useClientPagination(sessions);
 
   if (isLoading) return <CircularProgress size={24} sx={{ mt: 2 }} />;
+  if (error && !data)
+    return <ErrorState message={t("couldNotLoadSessions")} onRetry={() => void refetch()} />;
 
   return (
     <Stack
@@ -328,7 +299,12 @@ function SessionsTab({ userId }: { userId: string }) {
       }}
     >
       {(error || revoke.error || revokeAll.error) && (
-        <Alert severity="error">
+        <Alert
+          severity="error"
+          action={
+            error ? <Button onClick={() => void refetch()}>{t("refresh")}</Button> : undefined
+          }
+        >
           {error ? t("couldNotLoadSessions") : errorText(revoke.error || revokeAll.error)}
         </Alert>
       )}
@@ -495,13 +471,24 @@ export function UserDetail({ userId }: { userId: string }) {
     >
       {readError && <Alert severity="error">{t("accountLoadFailedShowingLast")}</Alert>}
       <AdminPageHeader
-        title={t("userDetails")}
-        subtitle={t("nameEmail", { name: userData.name, email: userData.email })}
+        title={userData.name || userData.email}
+        subtitle={userData.name ? userData.email : undefined}
+        badges={
+          userData.banned ? (
+            <Chip size="small" variant="outlined" color="error" label={t("banned")} />
+          ) : undefined
+        }
         backHref="/admin/users"
         backLabel={t("backToUsersLabel")}
       />
       <Box>
-        <Tabs value={tab} onChange={(_, v) => setTab(v)} aria-label={t("userDetailSections")}>
+        <Tabs
+          variant="scrollable"
+          scrollButtons="auto"
+          value={tab}
+          onChange={(_, v) => setTab(v)}
+          aria-label={t("userDetailSections")}
+        >
           <Tab id="user-tab-0" aria-controls="user-panel-0" label={t("profile")} />
           <Tab id="user-tab-1" aria-controls="user-panel-1" label={t("sessions")} />
           <Tab id="user-tab-2" aria-controls="user-panel-2" label={t("accounts")} />

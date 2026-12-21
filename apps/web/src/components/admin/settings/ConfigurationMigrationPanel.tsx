@@ -1,7 +1,6 @@
 "use client";
 import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
-import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { prefixedStorageKey } from "@openmapx/core";
@@ -32,6 +31,7 @@ import { useMigrationScopeLifecycle } from "./useMigrationScopeLifecycle";
 export function ConfigurationMigrationPanel() {
   const t = useTranslations("adminSettings.migration");
   const sourceLabel = useConfigSourceLabel();
+  const tCommon = useTranslations("common");
   const { actorId } = useAccountAdmin();
   const format = useAdminFormat();
   const { client, apiUrl } = useActivityClient(),
@@ -135,12 +135,25 @@ export function ConfigurationMigrationPanel() {
       }
     });
   return (
-    <Paper variant="outlined" sx={{ p: 2 }}>
-      <Stack spacing={2}>
-        <Typography variant="h6">{t("title")}</Typography>
-        <Typography>{t("intro", { fields: 1000, groups: 512, keys: 512 })}</Typography>
-        {failure && <Alert severity="error">{t(failure)}</Alert>}
-        {inventory.isError && <Alert severity="error">{t("inventoryUnavailable")}</Alert>}
+    <Stack sx={{ gap: 3, minWidth: 0, overflowWrap: "anywhere" }}>
+      {failure && <Alert severity="error">{t(failure)}</Alert>}
+      <Stack component="section" sx={{ gap: 1, alignItems: "start" }}>
+        <Typography variant="h6" component="h2">
+          {t("exportTitle")}
+        </Typography>
+        <Typography variant="body2">{t("scope")}</Typography>
+        {inventory.isError && (
+          <Alert
+            severity="error"
+            action={
+              <Button disabled={inventory.isFetching} onClick={() => void inventory.refetch()}>
+                {tCommon("retry")}
+              </Button>
+            }
+          >
+            {t("inventoryUnavailable")}
+          </Alert>
+        )}
         {inventory.data && (
           <Typography>
             {t("inventorySummary", {
@@ -149,61 +162,77 @@ export function ConfigurationMigrationPanel() {
             })}
           </Typography>
         )}
-        <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
-          <Button
-            disabled={busy || !inventory.data}
-            onClick={() =>
+        <Button
+          variant="outlined"
+          disabled={busy || !inventory.data}
+          onClick={() =>
+            void run(async (signal) => {
+              downloadMigrationJson(
+                unwrapAdminResponse(
+                  await exportAdminConfigurationMigration({
+                    client,
+                    signal,
+                    maxJsonBytes: 1048576,
+                    maxErrorBytes: 65536,
+                  }),
+                ),
+                "openmapx-configuration.json",
+              );
+            })
+          }
+        >
+          {t("export")}
+        </Button>
+      </Stack>
+      <Stack
+        component="section"
+        sx={{ gap: 1, alignItems: "start", borderTop: 1, borderColor: "divider", pt: 2 }}
+      >
+        <Typography variant="h6" component="h2">
+          {t("reviewTitle")}
+        </Typography>
+        <Typography variant="body2">{t("approval")}</Typography>
+        <Typography variant="body2" id="configuration-limits" sx={{ color: "text.secondary" }}>
+          {t("limits", { fields: 1000, groups: 512, keys: 512 })}
+        </Typography>
+        <Button
+          component="label"
+          aria-describedby="configuration-limits"
+          variant="outlined"
+          disabled={busy}
+        >
+          {t("review")}
+          <input
+            type="file"
+            hidden
+            accept="application/json,.json"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (!file) return;
+              setPreview(null);
+              setResult(null);
+              discardStoredPreview(storageKey);
+              if (file.size > 1048576) {
+                setFailure("fileTooLarge");
+                return;
+              }
               void run(async (signal) => {
-                downloadMigrationJson(
-                  unwrapAdminResponse(
-                    await exportAdminConfigurationMigration({
-                      client,
-                      signal,
-                      maxJsonBytes: 1048576,
-                      maxErrorBytes: 65536,
-                    }),
+                const document = configurationMigrationDocumentSchema.parse(
+                    JSON.parse(await file.text()),
                   ),
-                  "openmapx-configuration.json",
-                );
-              })
-            }
-          >
-            {t("export")}
-          </Button>
-          <Button component="label" disabled={busy}>
-            {t("review")}
-            <input
-              type="file"
-              hidden
-              accept="application/json,.json"
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                event.target.value = "";
-                setPreview(null);
-                if (!file) return;
-                if (file.size > 1048576) {
-                  setFailure("fileTooLarge");
-                  return;
-                }
-                void run(async (signal) => {
-                  const document = configurationMigrationDocumentSchema.parse(
-                      JSON.parse(await file.text()),
+                  response = unwrapAdminResponse(
+                    await previewAdminConfigurationMigration(
+                      document,
+                      { "idempotency-key": crypto.randomUUID() },
+                      { client, signal, maxJsonBytes: 1048576, maxErrorBytes: 65536 },
                     ),
-                    response = unwrapAdminResponse(
-                      await previewAdminConfigurationMigration(
-                        document,
-                        { "idempotency-key": crypto.randomUUID() },
-                        { client, signal, maxJsonBytes: 1048576, maxErrorBytes: 65536 },
-                      ),
-                    );
-                  if (!signal.aborted)
-                    remember(configurationMigrationPreviewSchema.parse(response));
-                });
-              }}
-            />
-          </Button>
-          <Button onClick={() => setCredentials(true)}>{t("credentialTransfer")}</Button>
-        </Stack>
+                  );
+                if (!signal.aborted) remember(configurationMigrationPreviewSchema.parse(response));
+              });
+            }}
+          />
+        </Button>
         {preview && (
           <>
             <Typography>
@@ -212,6 +241,14 @@ export function ConfigurationMigrationPanel() {
                 time: format.time(preview.expiresAt),
               })}
             </Typography>
+            {preview.changes.map((change) => (
+              <Typography
+                key={JSON.stringify([change.scope, change.id, change.keys])}
+                variant="body2"
+              >
+                {change.scope}/{change.id} · {change.keys.join(", ")}
+              </Typography>
+            ))}
             {preview.prerequisites.map((p) => (
               <Alert key={`${p.scope}:${p.id}:${p.key}:${p.reason}:${p.source}`} severity="info">
                 {t("prerequisite", {
@@ -249,26 +286,36 @@ export function ConfigurationMigrationPanel() {
             })}
           </Alert>
         )}
-        {credentials && (
-          <CredentialTransferDialog
-            onClose={() => setCredentials(false)}
-            inventory={
-              inventory.data?.fields
-                .filter(
-                  (f) =>
-                    f.ownership.secret &&
-                    f.ownership.source === "vault" &&
-                    f.scope === "integration",
-                )
-                .map((f) => ({
-                  scope: "integration" as const,
-                  id: f.id,
-                  key: f.key,
-                })) ?? []
-            }
-          />
-        )}
       </Stack>
-    </Paper>
+      <Stack
+        component="section"
+        sx={{ gap: 1, alignItems: "start", borderTop: 1, borderColor: "divider", pt: 2 }}
+      >
+        <Typography variant="h6" component="h2">
+          {t("credentialTitle")}
+        </Typography>
+        <Typography variant="body2">{t("credentialHelp")}</Typography>
+        <Button variant="outlined" onClick={() => setCredentials(true)}>
+          {t("credentialTransfer")}
+        </Button>
+      </Stack>
+      {credentials && (
+        <CredentialTransferDialog
+          onClose={() => setCredentials(false)}
+          inventory={
+            inventory.data?.fields
+              .filter(
+                (f) =>
+                  f.ownership.secret && f.ownership.source === "vault" && f.scope === "integration",
+              )
+              .map((f) => ({
+                scope: "integration" as const,
+                id: f.id,
+                key: f.key,
+              })) ?? []
+          }
+        />
+      )}
+    </Stack>
   );
 }

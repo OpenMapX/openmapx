@@ -28,6 +28,7 @@ export function TableToolbar({ children }: { children: ReactNode }) {
 }
 
 export interface TableSearchFieldProps {
+  label?: string;
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
@@ -36,6 +37,7 @@ export interface TableSearchFieldProps {
 
 /** Standard search field with a leading magnifier icon for admin tables. */
 export function TableSearchField({
+  label,
   value,
   onChange,
   placeholder = "Search…",
@@ -48,7 +50,7 @@ export function TableSearchField({
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
       slotProps={{
-        htmlInput: { "aria-label": placeholder },
+        htmlInput: { "aria-label": label ?? placeholder, title: label },
         input: {
           startAdornment: (
             <InputAdornment position="start">

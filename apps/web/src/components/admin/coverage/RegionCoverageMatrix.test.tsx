@@ -1,6 +1,6 @@
 import type { CoverageRegionsResponse } from "@openmapx/core/coverage";
 import { describe, expect, it, vi } from "vitest";
-import { nth, render, screen, userEvent } from "@/test";
+import { nth, render, screen, userEvent, within } from "@/test";
 import { RegionCoverageMatrix } from "./RegionCoverageMatrix";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithCatalog());
@@ -117,18 +117,35 @@ describe("RegionCoverageMatrix", () => {
     );
 
     await user.click(
-      nth(screen.getAllByRole("button", { name: "Select region First extract" }), 0),
+      nth(screen.getAllByRole("button", { name: "First extract extract:first" }), 0),
     );
     expect(onSelect).toHaveBeenCalledWith("extract:first");
 
     await user.click(
-      nth(screen.getAllByRole("button", { name: /^Open Addresses for First extract/ }), 0),
+      nth(screen.getAllByRole("button", { name: /^Addresses · First extract Unknown/ }), 0),
     );
     expect(onSelect).toHaveBeenCalledWith("extract:first", "addresses");
     expect(screen.getByRole("columnheader", { name: "Cameras" })).toBeTruthy();
-    const cameras = screen.getAllByRole("button", { name: /^Open Cameras for First extract/ });
+    const cameras = screen.getAllByRole("button", { name: /^Cameras · First extract Operational/ });
     await user.click(nth(cameras, -1));
     expect(onSelect).toHaveBeenCalledWith("extract:first", "cameras");
+  });
+
+  it("keeps unknown domains and the selected region when narrowing to gaps", async () => {
+    render(
+      <RegionCoverageMatrix data={data} selectedRegionId="extract:first" onSelect={vi.fn()} />,
+    );
+    // Both layouts are mounted. jsdom does not switch CSS media queries.
+    const region = screen.getByRole("article", { hidden: true });
+    const mobile = within(region);
+    expect(mobile.getByText("Cameras")).toBeInTheDocument();
+    await userEvent.click(screen.getByLabelText("Only gaps and unknowns"));
+    expect(mobile.queryByText("Cameras")).toBeNull();
+    expect(mobile.getByText("Addresses").closest("button")).toHaveTextContent("0 / 2");
+    expect(mobile.getByText("First extract").closest("button")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   });
 
   it("words and groups the counts on the narrow layout and the unassigned note", () => {

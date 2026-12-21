@@ -2,7 +2,7 @@
 
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
-import Paper from "@mui/material/Paper";
+
 import Skeleton from "@mui/material/Skeleton";
 import Typography from "@mui/material/Typography";
 import { useTranslations } from "next-intl";
@@ -49,7 +49,10 @@ export function BackupScheduleSettings({
   });
 
   return (
-    <Paper component="section" variant="outlined" sx={{ p: 2 }}>
+    <Box
+      component="section"
+      sx={{ borderTop: 1, borderColor: "divider", pt: 2, overflowWrap: "anywhere" }}
+    >
       <Typography component="h2" variant="subtitle1" sx={{ fontWeight: 600 }}>
         {t("title")}
       </Typography>
@@ -133,6 +136,6 @@ export function BackupScheduleSettings({
           {t("ageHelp")}
         </Typography>
       </Box>
-    </Paper>
+    </Box>
   );
 }

@@ -144,7 +144,7 @@ it.each([
 
 it("collapses acknowledged condition items separately and hides cleared notices", async () => {
   mount([
-    item({ acknowledgedAt: "2026-11-25T11:00:00Z" }),
+    item({ severity: "warning", acknowledgedAt: "2026-11-25T11:00:00Z" }),
     item({
       key: "backup-restored",
       clearance: "acknowledge",
@@ -159,6 +159,17 @@ it("collapses acknowledged condition items separately and hides cleared notices"
   expect(
     screen.queryByRole("button", { name: "Acknowledge: API is unhealthy" }),
   ).not.toBeInTheDocument();
+});
+
+it("keeps critical conditions named after acknowledgement and separates notices", () => {
+  mount([
+    item({ acknowledgedAt: "2026-11-25T11:00:00Z" }),
+    item({ key: "event:1", severity: "info", title: "Watchdog started" }),
+  ]);
+  expect(screen.getByText("API is unhealthy")).toBeVisible();
+  expect(screen.getByText(/Still active/)).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Notices" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Acknowledge: API is unhealthy" })).toBeNull();
 });
 
 it("names each acknowledgement with its item's title", () => {
@@ -208,9 +219,7 @@ it("moves focus to the row in its place, then to the list, once an acknowledged 
   await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
   rerender(view([acknowledgedApi, { ...web, acknowledgedAt: "2026-11-25T11:01:00Z" }]));
   await waitFor(() => expect(document.activeElement?.tagName).toBe("DIV"));
-  expect(document.activeElement).toContainElement(
-    screen.getByRole("button", { name: "Acknowledged (2)" }),
-  );
+  expect(document.activeElement).toContainElement(screen.getByText("API is unhealthy"));
 });
 
 it("keeps a failed acknowledgement actionable and reports the failure", async () => {

@@ -113,7 +113,8 @@ function AttentionRow({
                 }
                 sx={{
                   p: 0,
-                  minHeight: 24,
+                  minHeight: 28,
+                  fontSize: "0.875rem",
                   "@media (pointer: coarse)": { minHeight: 44 },
                   maxWidth: "100%",
                   fontWeight: 600,
@@ -168,7 +169,7 @@ function AttentionRow({
                 component={Link}
                 href={safeHref(item.action.href)}
                 size="small"
-                variant="outlined"
+                variant="text"
                 onClick={onNavigate}
                 sx={{ overflowWrap: "anywhere", maxWidth: "100%" }}
               >
@@ -177,6 +178,7 @@ function AttentionRow({
             )}
             {item.acknowledgedAt ? (
               <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                {item.severity === "critical" && <strong>{t("stillActive")} · </strong>}
                 {t("attentionAcknowledgedAt", { time: format.timestamp(item.acknowledgedAt) })}
               </Typography>
             ) : (
@@ -220,9 +222,25 @@ export function AttentionList({
   const listRef = useRef<HTMLDivElement>(null);
   // The waiting row whose Acknowledge button was pressed, and its position.
   const acknowledging = useRef<PendingAttentionAck | null>(null);
-  const waiting = items.filter((item) => item.acknowledgedAt === null);
+  const critical = items.filter(
+    (item) =>
+      item.severity === "critical" &&
+      (item.acknowledgedAt === null || item.clearance === "condition"),
+  );
+  const warnings = items.filter(
+    (item) => item.severity === "warning" && item.acknowledgedAt === null,
+  );
+  const notices = items.filter((item) => item.severity === "info" && item.acknowledgedAt === null);
+  const waiting = [
+    ...critical.filter((item) => item.acknowledgedAt === null),
+    ...warnings,
+    ...notices,
+  ];
   const acknowledged = items.filter(
-    (item) => item.acknowledgedAt !== null && item.clearance === "condition",
+    (item) =>
+      item.severity !== "critical" &&
+      item.acknowledgedAt !== null &&
+      item.clearance === "condition",
   );
   const waitingKeys = waiting.map((item) => item.key).join("\n");
 
@@ -250,12 +268,29 @@ export function AttentionList({
   );
   return (
     <Stack ref={listRef} tabIndex={-1} sx={{ minWidth: 0 }}>
-      {waiting.length === 0 && acknowledged.length === 0 && (
+      {critical.length === 0 && waiting.length === 0 && acknowledged.length === 0 && (
         <Typography variant="body2" sx={{ color: "text.secondary", py: 1.5 }}>
           {t("attentionEmpty")}
         </Typography>
       )}
-      {waiting.length > 0 && rows(waiting)}
+      {(critical.length > 0 || warnings.length > 0) && rows([...critical, ...warnings])}
+      {notices.length > 0 && (
+        <>
+          <Typography
+            component="h3"
+            variant="subtitle2"
+            sx={{
+              pt: 1.5,
+              borderTop: critical.length + warnings.length > 0 ? 1 : 0,
+              borderColor: "divider",
+              color: "text.secondary",
+            }}
+          >
+            {t("notices")}
+          </Typography>
+          {rows(notices)}
+        </>
+      )}
       {acknowledged.length > 0 && (
         <>
           <Button

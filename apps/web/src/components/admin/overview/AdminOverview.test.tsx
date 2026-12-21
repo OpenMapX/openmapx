@@ -118,7 +118,7 @@ it("links to the correct diagnostics, credentials, audit and job views", async (
     "href",
     "/admin/integrations/routing-graphhopper?tab=credentials",
   );
-  expect(screen.getByRole("link", { name: /System health/ })).toHaveAttribute(
+  expect(screen.getByRole("link", { name: "Storage and diagnostics" })).toHaveAttribute(
     "href",
     "/admin/system/health",
   );
@@ -135,8 +135,9 @@ it("links to the correct diagnostics, credentials, audit and job views", async (
     "href",
     "/admin/activity?tab=jobs&job=job-7f3a&jobSource=application&returnTo=%2Fadmin",
   );
-  expect(screen.getByRole("button", { name: "Health checks for integrations" })).toBeEnabled();
-  expect(screen.getByRole("button", { name: "Reload integrations" })).toBeEnabled();
+  await userEvent.click(screen.getByRole("link", { name: /System health/ }));
+  expect(screen.getByRole("region", { name: "Needs attention" })).toHaveFocus();
+  expect(screen.queryByRole("button", { name: "Reload integrations" })).toBeNull();
 });
 
 it.each([
@@ -144,10 +145,11 @@ it.each([
   { role: "user", selfHosted: true },
 ])("keeps host diagnostics out of the summary for %o", async (access) => {
   mountOverview(fixture, access);
-  expect(await screen.findByRole("link", { name: /System health/ })).toHaveAttribute(
+  expect(await screen.findByRole("link", { name: "Public status" })).toHaveAttribute(
     "href",
     "/status",
   );
+  expect(screen.queryByRole("link", { name: "Storage and diagnostics" })).toBeNull();
   expect(screen.queryByRole("link", { name: /^Services/ })).not.toBeInTheDocument();
 });
 
@@ -262,7 +264,7 @@ it("keeps health reachable while the deployment mode is unresolved", async () =>
         : fixture(path),
     { role: "admin", selfHosted: null },
   );
-  expect(await screen.findByRole("link", { name: /System health/ })).toHaveAttribute(
+  expect(await screen.findByRole("link", { name: "Storage and diagnostics" })).toHaveAttribute(
     "href",
     "/admin/system/health",
   );

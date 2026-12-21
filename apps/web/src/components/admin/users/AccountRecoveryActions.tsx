@@ -32,6 +32,12 @@ export function AccountRecoveryActions({ user }: { user: User }) {
     />
   );
 }
+function focusRecoverySection(element: HTMLElement | null) {
+  if (element && window.location.hash === "#account-recovery") {
+    element.focus();
+    element.scrollIntoView?.({ block: "start" });
+  }
+}
 function RecoveryForm({ user }: { user: User }) {
   const t = useTranslations("adminUsers");
   const tCommon = useTranslations("common");
@@ -89,34 +95,69 @@ function RecoveryForm({ user }: { user: User }) {
       mutation.mutate((client) => client.recover(action, user.id, body, proof, requestKey));
     };
   return (
-    <Stack id="account-recovery" sx={{ gap: 2 }}>
-      <Typography variant="h6">{t("accountRecovery")}</Typography>
-      <Typography variant="body2">{t("passwordSetupDoesNotVerify")}</Typography>
-      {success && <Alert severity="success">{t("accountActionCompletedCheckMail")}</Alert>}
-      <Stack direction="row" sx={{ gap: 1, flexWrap: "wrap" }}>
-        {(Object.keys(labels) as AccountRecoveryAction[]).map((value) => (
-          <Button
-            key={value}
-            variant="outlined"
-            size="small"
-            disabled={
-              mutation.isPending ||
-              (user.emailVerified && (value === "verify" || value === "verification-email"))
-            }
-            onClick={() => {
-              key.current = null;
-              setAction(value);
-              setConfirmed(false);
-              setReason("");
-              setPassword("");
-              setSuccess(false);
-            }}
-          >
-            {labels[value]}
-          </Button>
-        ))}
+    <Stack
+      component="section"
+      aria-labelledby="account-recovery-title"
+      id="account-recovery"
+      ref={focusRecoverySection}
+      tabIndex={-1}
+      sx={{ gap: 2, scrollMarginTop: 80 }}
+    >
+      <Stack sx={{ gap: 0.5 }}>
+        <Typography id="account-recovery-title" component="h2" variant="h6">
+          {t("accountRecovery")}
+        </Typography>
+        <Typography variant="body2" sx={{ color: "text.secondary" }}>
+          {t("recoverySignIn")}
+        </Typography>
       </Stack>
+      {success && <Alert severity="success">{t("accountActionCompletedCheckMail")}</Alert>}
       <AccountMailStatus userId={user.id} />
+      {(
+        [
+          ["recoveryMail", ["invitation", "verification-email", "reset-password"]],
+          ["recoveryManual", ["verify", "password"]],
+        ] as const
+      ).map(([title, actions]) => (
+        <Stack
+          key={title}
+          component="section"
+          aria-labelledby={title}
+          sx={{ gap: 0.5, borderTop: 1, borderColor: "divider", pt: 1.5 }}
+        >
+          <Typography id={title} component="h3" variant="subtitle2">
+            {t(title)}
+          </Typography>
+          {title === "recoveryMail" && (
+            <Typography variant="body2" sx={{ color: "text.secondary" }}>
+              {t("passwordSetupDoesNotVerify")}
+            </Typography>
+          )}
+          <Stack direction="row" sx={{ gap: 1, flexWrap: "wrap" }}>
+            {actions.map((value) => (
+              <Button
+                key={value}
+                variant={title === "recoveryMail" ? "outlined" : "text"}
+                size="small"
+                disabled={
+                  mutation.isPending ||
+                  (user.emailVerified && (value === "verify" || value === "verification-email"))
+                }
+                onClick={() => {
+                  key.current = null;
+                  setAction(value);
+                  setConfirmed(false);
+                  setReason("");
+                  setPassword("");
+                  setSuccess(false);
+                }}
+              >
+                {labels[value]}
+              </Button>
+            ))}
+          </Stack>
+        </Stack>
+      ))}
       <Dialog open={!!action && !reauth} onClose={close} maxWidth="xs" fullWidth>
         <DialogTitle>{action ? labels[action] : t("accountRecovery")}</DialogTitle>
         <DialogContent>

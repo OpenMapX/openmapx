@@ -2,13 +2,13 @@
 
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import Chip from "@mui/material/Chip";
+
 import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
 import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
-import Tooltip from "@mui/material/Tooltip";
+
 import Typography from "@mui/material/Typography";
 import type { AdminServiceSummary } from "@openmapx/core/api-contracts";
 import Link from "next/link";
@@ -29,7 +29,7 @@ import { AdminTableSurface } from "../shared/AdminTableSurface";
 import { useCatalogFilters } from "../shared/CatalogFilterState";
 import { CatalogFilters } from "../shared/CatalogFilters";
 import { CompactAlert } from "../shared/CompactAlert";
-import { ServiceStatusChip } from "../shared/ServiceStatusChip";
+import { useServiceStatusLabel } from "../shared/ServiceStatusChip";
 import { TableEmptyState } from "../shared/TableEmptyState";
 import { useClientPagination } from "../shared/tableHooks";
 import { ServiceHealthLabel } from "./ServiceHealthLabel";
@@ -43,41 +43,10 @@ type QualityFilter = "all" | AdminServiceSummary["quality"];
 const emptyServices: AdminServiceSummary[] = [];
 
 function ProvidesCell({ provides }: { provides: string[] }) {
-  const t = useTranslations("adminServices");
-  if (!provides.length) {
-    return (
-      <Typography
-        variant="body2"
-        sx={{
-          color: "text.disabled",
-        }}
-      >
-        —
-      </Typography>
-    );
-  }
   return (
-    <Stack
-      direction="row"
-      sx={{
-        gap: 0.5,
-        flexWrap: "wrap",
-      }}
-    >
-      {provides.slice(0, 3).map((p) => (
-        <Chip key={p} label={p} size="small" variant="outlined" sx={{ fontSize: "0.75rem" }} />
-      ))}
-      {provides.length > 3 && (
-        <Tooltip title={provides.slice(3).join(", ")}>
-          <Chip
-            label={t("moreCount", { count: provides.length - 3 })}
-            size="small"
-            variant="outlined"
-            sx={{ fontSize: "0.75rem" }}
-          />
-        </Tooltip>
-      )}
-    </Stack>
+    <Typography variant="caption" sx={{ color: "text.secondary" }}>
+      {provides.join(", ") || "—"}
+    </Typography>
   );
 }
 
@@ -89,6 +58,7 @@ function SkeletonRows() {
       key={key}
       name={<Skeleton width="75%" height={36} />}
       status={<Skeleton width="70%" height={24} />}
+      runtime={<Skeleton width="85%" height={24} />}
       details={<Skeleton width="80%" height={24} />}
       meta={<Skeleton width={60} height={18} />}
       trailing={<Skeleton width={60} height={18} />}
@@ -102,9 +72,11 @@ function filterServices(
   quality: QualityFilter,
   enabled: "all" | "enabled" | "disabled",
   capability: string,
+  unhealthy: boolean,
 ): AdminServiceSummary[] {
   const q = search.trim().toLowerCase();
   return services.filter((s) => {
+    if (unhealthy && s.health !== "unhealthy") return false;
     if (quality !== "all" && s.isBuiltIn !== (quality === "built-in")) return false;
     if (enabled !== "all" && s.enabled !== (enabled === "enabled")) return false;
     if (capability && !s.provides.includes(capability)) return false;
@@ -140,13 +112,15 @@ function ServiceCatalogView() {
   const { data, dataUpdatedAt, isLoading, isError, refetch } = useServicesList({ poll: true });
 
   const { filters, updateFilters, resetFilters } = useCatalogFilters();
-  const { search, origin: quality, enabled: enabledFilter, capability } = filters;
+  const { search, origin: quality, enabled: enabledFilter, capability, unhealthy } = filters;
+  const statusLabel = useServiceStatusLabel();
 
   const services = data?.services ?? emptyServices;
   const summary = data?.summary;
+  const unhealthyCount = services.filter((s) => s.health === "unhealthy").length;
   const filtered = useMemo(
-    () => filterServices(services, search, quality, enabledFilter, capability),
-    [services, search, quality, enabledFilter, capability],
+    () => filterServices(services, search, quality, enabledFilter, capability, unhealthy),
+    [services, search, quality, enabledFilter, capability, unhealthy],
   );
   const { paged, paginationProps, setPage } = useClientPagination(filtered);
   const changeFilters = (changes: Partial<typeof filters>) => {
@@ -168,9 +142,21 @@ function ServiceCatalogView() {
           stopped: summary?.stopped ?? "—",
         })}
         actions={
-          <Button size="small" component={Link} href="/admin/system/deployment">
-            {t("deployment")}
-          </Button>
+          <>
+            {(unhealthyCount > 0 || unhealthy) && (
+              <Button
+                color="error"
+                aria-pressed={unhealthy}
+                variant={unhealthy ? "outlined" : "text"}
+                onClick={() => changeFilters({ unhealthy: !unhealthy })}
+              >
+                {t("onlyUnhealthy", { count: unhealthyCount })}
+              </Button>
+            )}
+            <Button size="small" component={Link} href="/admin/system/deployment">
+              {t("deployment")}
+            </Button>
+          </>
         }
       />
       <Typography variant="body2" sx={{ color: "text.secondary" }}>
@@ -184,15 +170,21 @@ function ServiceCatalogView() {
           </Button>
         </CompactAlert>
       )}
-      <Typography variant="body2" sx={{ color: "text.secondary", overflowWrap: "anywhere" }}>
-        {t.rich("lifecycleOnHostList", {
-          code: (chunks) => (
-            <Box component="code" sx={{ fontFamily: "monospace", fontSize: "0.8rem" }}>
-              {chunks}
-            </Box>
-          ),
-        })}
-      </Typography>
+      <Box
+        component="details"
+        sx={{ fontSize: "0.875rem", "& summary": { cursor: "pointer", color: "primary.main" } }}
+      >
+        <summary>{t("hostInstructions")}</summary>
+        <Typography variant="body2" sx={{ color: "text.secondary", overflowWrap: "anywhere" }}>
+          {t.rich("lifecycleOnHostList", {
+            code: (chunks) => (
+              <Box component="code" sx={{ fontFamily: "monospace", fontSize: "0.8rem" }}>
+                {chunks}
+              </Box>
+            ),
+          })}
+        </Typography>
+      </Box>
       {!!data?.capabilityInventory?.unrecognized.length && (
         <Paper variant="outlined" sx={{ p: 1.5 }}>
           <details>
@@ -217,7 +209,14 @@ function ServiceCatalogView() {
             placeholder={t("searchByNameIdOr")}
             value={search}
             onChange={(search) => changeFilters({ search })}
-            filtered={!!search || quality !== "all" || enabledFilter !== "all" || !!capability}
+            applied={[
+              enabledFilter === "all" ? "" : t(enabledFilter),
+              capability,
+              quality === "all" ? "" : t(quality === "built-in" ? "builtIn" : "community"),
+            ]}
+            filtered={
+              unhealthy || !!search || quality !== "all" || enabledFilter !== "all" || !!capability
+            }
             onClear={() => {
               resetFilters();
               setPage(0);
@@ -292,7 +291,8 @@ function ServiceCatalogView() {
           label={t("services")}
           columns={{
             name: t("service"),
-            status: t("status"),
+            status: t("healthColumn"),
+            runtime: t("runtime.title"),
             details: t("provides"),
             meta: t("origin"),
             trailing: t("enabledState"),
@@ -302,7 +302,7 @@ function ServiceCatalogView() {
             <SkeletonRows />
           ) : filtered.length === 0 ? (
             <TableEmptyState
-              colSpan={5}
+              colSpan={6}
               message={
                 services.length === 0
                   ? t("noServicesRegisteredYet")
@@ -321,9 +321,33 @@ function ServiceCatalogView() {
                   </AdminCatalogIdentity>
                 }
                 status={
-                  <Stack direction="row" sx={{ gap: 0.75, flexWrap: "wrap", alignItems: "center" }}>
-                    <ServiceStatusChip status={svc.status} />
+                  svc.health === "healthy" ||
+                  svc.health === "unhealthy" ||
+                  svc.health === "starting" ? (
                     <ServiceHealthLabel health={svc.health} />
+                  ) : (
+                    <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                      {t("noHealthResult")}
+                    </Typography>
+                  )
+                }
+                runtime={
+                  <Stack direction="row" sx={{ gap: 0.75, flexWrap: "wrap", alignItems: "center" }}>
+                    <Typography
+                      component="span"
+                      variant="caption"
+                      sx={{
+                        color:
+                          svc.status === "restarting" || svc.status === "unverified"
+                            ? "var(--mui-palette-Alert-warningColor)"
+                            : svc.status === "exited"
+                              ? "var(--mui-palette-Alert-errorColor)"
+                              : "text.secondary",
+                        fontWeight: svc.status === "running" ? 400 : 600,
+                      }}
+                    >
+                      {statusLabel(svc.status)}
+                    </Typography>
                     <ServiceDriftChip drift={svc.drift} serviceId={svc.id} />
                     <ServiceRestartCount count={svc.restartCount} />
                   </Stack>

@@ -178,6 +178,15 @@ describe("ambient operator workflow", () => {
       ),
     );
   });
+  it("identifies the map snapshot still visible when a later build fails", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => response({ ...idle, active, lastError: "Validation failed" })),
+    );
+    view();
+    expect(await screen.findByText(/Aachen remains visible/)).toBeVisible();
+    expect(screen.getByText(/maximum 0.5°/)).toBeVisible();
+  });
   it("shows a failed build and asks before rolling back the publication", async () => {
     const fetch = vi.fn(async () =>
       Response.json(

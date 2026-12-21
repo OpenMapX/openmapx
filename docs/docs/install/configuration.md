@@ -146,7 +146,7 @@ Set a sender in **Settings → Email** (`EMAIL_FROM_ADDRESS`). OpenMapX selects 
 2. Lettermint with `LETTERMINT_API_TOKEN`.
 3. SMTP with `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and `SMTP_SECURITY`. Use `starttls` (default, port 587) or `tls` (port 465). `none` sends unencrypted.
 
-Save the fields together and send a test. SMTP testing requires an explicit host. Check for a higher-priority provider or host override if your changes have no effect. Set `LEGAL_EMAIL_PROVIDER_NAME`, `LEGAL_EMAIL_PROVIDER_COUNTRY`, `LEGAL_EMAIL_PROVIDER_PRIVACY_URL` and `LEGAL_EMAIL_PROVIDER_TRANSFER` for SMTP disclosures.
+Save the fields together, then choose **Test saved settings** to send a message to your account. The test ignores unsaved edits. SMTP testing requires an explicit host. Check for a higher-priority provider or host override if your changes have no effect. Set `LEGAL_EMAIL_PROVIDER_NAME`, `LEGAL_EMAIL_PROVIDER_COUNTRY`, `LEGAL_EMAIL_PROVIDER_PRIVACY_URL` and `LEGAL_EMAIL_PROVIDER_TRANSFER` for SMTP disclosures.
 
 `AUTH_EMAIL_VERIFICATION_REQUIRED` defaults to `true`. Sign-up verification, resends, password resets and email-change codes share a limit of ten messages per mailbox per hour. Case and common address aliases count together. Responses hide whether the mailbox exists or reached the limit. Test mail, administrator invitations and privacy requests are separate. If Valkey is unavailable, the API can send uncounted messages and logs a warning. IP limits still apply.
 

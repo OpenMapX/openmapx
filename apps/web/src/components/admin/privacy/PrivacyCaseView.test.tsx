@@ -82,6 +82,9 @@ describe("privacy case view", () => {
       </QueryClientProvider>,
     );
 
+    expect(screen.getByText(/privacyAdmin\.workflows\.exportBlocked/)).toBeVisible();
+    expect(screen.getByText(/privacyAdmin\.workflows\.nextTask/)).toBeVisible();
+    expect(screen.getByText(/privacyAdmin\.workflows\.completionBlocked/)).toBeInTheDocument();
     expect(screen.getByText(/status_changed in_progress → refused/)).toBeInTheDocument();
   });
 });

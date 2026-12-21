@@ -20,6 +20,8 @@ import FormHelperText from "@mui/material/FormHelperText";
 import InputLabel from "@mui/material/InputLabel";
 import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
+import Radio from "@mui/material/Radio";
+import RadioGroup from "@mui/material/RadioGroup";
 import Select from "@mui/material/Select";
 import Skeleton from "@mui/material/Skeleton";
 import Snackbar from "@mui/material/Snackbar";
@@ -37,8 +39,10 @@ import type { AdminSetting, AdminSettingsGroup } from "@openmapx/core/api-contra
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useMemo, useState } from "react";
+import { Fragment, type ReactNode, useMemo, useState } from "react";
+import { useEnv } from "@/integration-api/runtime/EnvProvider";
 import { useActivityClient } from "@/lib/admin/activityQueries";
+import { adminSettingHref } from "@/lib/admin/adminSearch";
 import { useAdminDraft } from "@/lib/admin/useAdminDraft";
 import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
 import { AdminPageHeader } from "../shared/AdminPageHeader";
@@ -53,7 +57,7 @@ import {
 } from "./EmailSettingsSection";
 
 import { useAdminSettings } from "./useAdminSettings";
-import { useSettingFocus } from "./useSettingFocus";
+import { useSectionFocus, useSettingFocus } from "./useSettingFocus";
 
 export type ResolvedSetting = AdminSetting;
 
@@ -84,6 +88,8 @@ export interface SettingsEditorSection {
   defaultExpanded?: boolean;
   includeTestEmail?: boolean;
   includeTestNotification?: boolean;
+  after?: ReactNode;
+  jump?: number;
 }
 
 export interface SettingsEditorText {
@@ -212,7 +218,7 @@ function SettingField({
     const choices = new Map(setting.providerChoices?.map((item) => [item.id, item]));
     const label = (id: string) => {
       const row = choices.get(id);
-      return row && row.name !== id ? row.name + " (" + id + ")" : id;
+      return row && row.name !== id ? `${row.name} (${id})` : id;
     };
     return (
       <Stack spacing={1}>
@@ -267,6 +273,33 @@ function SettingField({
           </details>
         )}
       </Stack>
+    );
+  }
+  if (
+    setting.type === "boolean" &&
+    (setting.key === "dataUse.allowNonCommercial" || setting.key === "dataUse.allowGreyArea")
+  ) {
+    const titleId = `setting-label-${setting.key}`;
+    return (
+      <FormControl disabled={disabled} error={isUnreadable}>
+        <Typography id={titleId} variant="subtitle1">
+          {setting.label}
+        </Typography>
+        <RadioGroup
+          row
+          aria-labelledby={titleId}
+          aria-describedby={helpId}
+          value={String(Boolean(value))}
+          onChange={(_, choice) => onChange(choice === "true")}
+        >
+          <FormControlLabel control={<Radio />} value="true" label={tSettings("allowSources")} />
+          <FormControlLabel control={<Radio />} value="false" label={tSettings("excludeSources")} />
+        </RadioGroup>
+        {isUnreadable && <FormHelperText sx={{ mx: 0 }}>{unreadableText}</FormHelperText>}
+        <Typography variant="body2" id={helpId}>
+          {setting.description}
+        </Typography>
+      </FormControl>
     );
   }
   if (setting.type === "boolean") {
@@ -513,9 +546,10 @@ function SettingsGroupPanel({
   group,
   draft,
   onSaved,
-  extra,
+  testChannel,
   description,
   anchorId,
+  jump,
   defaultExpanded,
   focusKey,
   flat = false,
@@ -525,9 +559,10 @@ function SettingsGroupPanel({
   group: SettingsGroup;
   draft: ReturnType<typeof useAdminDraft>;
   onSaved: (msg: string) => void;
-  extra?: ReactNode;
+  testChannel?: "email" | "notifications";
   description?: string;
   anchorId?: string;
+  jump?: number;
   defaultExpanded?: boolean;
   focusKey?: string;
   flat?: boolean;
@@ -547,7 +582,12 @@ function SettingsGroupPanel({
   const [secretValues, setSecretValues] = useState<Record<string, unknown>>({});
   const [invalidSerialized, setInvalidSerialized] = useState<Record<string, string>>({});
   const [resetVersion, setResetVersion] = useState(0);
-  const [expanded, setExpanded] = useState(defaultExpanded ?? group.id === "general");
+  // A masked credential can change without changing any returned settings value.
+  // Scope delivery tests to successful saves, independently of edits and discards.
+  const [delivery, setDelivery] = useState<{ version: number; failedProvider?: string }>({
+    version: 0,
+  });
+  const [expanded, setExpanded] = useState(!!jump || (defaultExpanded ?? group.id === "general"));
   const hasFocusKey = group.settings.some((setting) => setting.key === focusKey);
   const activeFocusKey = focusKey && hasFocusKey ? focusKey : undefined;
   const [prevFocusKey, setPrevFocusKey] = useState<string | undefined>(undefined);
@@ -556,6 +596,12 @@ function SettingsGroupPanel({
     if (activeFocusKey) setExpanded(true);
   }
   useSettingFocus(focusKey, hasFocusKey);
+  const [lastJump, setLastJump] = useState(jump);
+  if (lastJump !== jump) {
+    setLastJump(jump);
+    if (jump) setExpanded(true);
+  }
+  useSectionFocus(anchorId ? `section-${anchorId}` : undefined, jump);
   const renderedValues = { ...serverValues, ...draft.values, ...secretValues };
   const invalidKeys = new Set(
     Object.entries(invalidSerialized)
@@ -635,6 +681,7 @@ function SettingsGroupPanel({
     onSuccess: ({ body, execution, executingApiUrl }) => {
       void qc.invalidateQueries({ queryKey: ["admin", "settings", executingApiUrl] });
       if (!execution.active) return;
+      if (testChannel) setDelivery((previous) => ({ version: previous.version + 1 }));
       setSecretValues((current) =>
         Object.fromEntries(Object.entries(current).filter(([key, value]) => body[key] !== value)),
       );
@@ -644,6 +691,22 @@ function SettingsGroupPanel({
 
   const emailGroup = group.settings.some((setting) => setting.group === "email");
   const emailProvider = savedEmailProvider(serverValues);
+  const extra =
+    testChannel === "email" ? (
+      <TestEmailSection
+        key={delivery.version}
+        text={text}
+        onFailureChange={(failed) =>
+          setDelivery((current) =>
+            current.version === delivery.version
+              ? { ...current, failedProvider: failed ? emailProvider : undefined }
+              : current,
+          )
+        }
+      />
+    ) : testChannel === "notifications" ? (
+      <TestNotificationSection key={delivery.version} />
+    ) : undefined;
   const visibleSettings = group.settings.filter((s) => isVisible(s, renderedValues));
   const sections = groupBySubgroup(visibleSettings);
   const firstProvider =
@@ -656,7 +719,7 @@ function SettingsGroupPanel({
   const hasEnvOverrides = visibleSettings.some((s) => s.envOverride);
 
   const contents = (
-    <Stack sx={{ gap: 2.5, minWidth: 0, overflowWrap: "anywhere" }}>
+    <Stack sx={{ gap: 1.5, minWidth: 0, overflowWrap: "anywhere" }}>
       {group.notices?.includes("mail-not-configured") && (
         <Alert
           severity="info"
@@ -693,22 +756,33 @@ function SettingsGroupPanel({
           })}
         </Alert>
       )}
-      <Stack sx={{ gap: emailGroup ? 0 : 2.5 }}>
+      {firstProvider && (
+        <Stack sx={{ gap: 0.5 }}>
+          <Typography component="h2" variant="subtitle1">
+            {configuredEmailProvider(emailProvider, serverValues)
+              ? t("savedEmailProvider", { provider: EMAIL_PROVIDER_NAMES[emailProvider] })
+              : t("providers")}
+          </Typography>
+          <Typography variant="body2" sx={{ color: "text.secondary" }}>
+            {t("providerOrder")}
+            {!configuredEmailProvider(emailProvider, serverValues) && ` ${t("noEmailProvider")}`}
+          </Typography>
+        </Stack>
+      )}
+      <Stack sx={{ gap: emailGroup ? 0 : 2 }}>
         {sections.map((section) => (
           <Stack key={section.subgroup ?? "__"} sx={{ minWidth: 0 }}>
-            {section === firstProvider && (
-              <Stack sx={{ gap: 0.5, mb: 1.5 }}>
-                <Typography component="h2" variant="subtitle1">
-                  {t("providers")}
-                </Typography>
-                <Typography variant="body2" sx={{ color: "text.secondary" }}>
-                  {configuredEmailProvider(emailProvider, serverValues)
-                    ? t("savedEmailProvider", { provider: EMAIL_PROVIDER_NAMES[emailProvider] })
-                    : t("noEmailProvider")}
-                </Typography>
-              </Stack>
-            )}
             <EmailSettingsSection
+              error={
+                (!!delivery.failedProvider && section.subgroup === delivery.failedProvider) ||
+                section.settings.some(
+                  (s) =>
+                    (s.unreadable && renderedValues[s.key] === s.value) ||
+                    invalidKeys.has(s.key) ||
+                    conflicts.includes(s.key) ||
+                    (save.isError && dirtyKeys.includes(s.key)),
+                )
+              }
               provider={emailGroup ? section.subgroup : undefined}
               label={section.subgroup ? subgroupMeta[section.subgroup]?.label : undefined}
               description={
@@ -738,7 +812,8 @@ function SettingsGroupPanel({
                       gridColumn:
                         s.type === "object" ||
                         s.key === "operations.notifyWebhookUrl" ||
-                        s.group === "policy"
+                        s.group === "policy" ||
+                        s.key.startsWith("basemap.")
                           ? "1 / -1"
                           : undefined,
                     }}
@@ -747,11 +822,11 @@ function SettingsGroupPanel({
                       key={s.type === "object" || s.secret ? resetVersion : undefined}
                       setting={s}
                       value={renderedValues[s.key]}
-                      onChange={(v) =>
-                        s.secret
-                          ? setSecretValues((previous) => ({ ...previous, [s.key]: v }))
-                          : draft.setValues((previous) => ({ ...previous, [s.key]: v }))
-                      }
+                      onChange={(v) => {
+                        if (s.key === "dataUse.localQueriesOnly") setConfirmed(undefined);
+                        if (s.secret) setSecretValues((previous) => ({ ...previous, [s.key]: v }));
+                        else draft.setValues((previous) => ({ ...previous, [s.key]: v }));
+                      }}
                       onValidityChange={(valid) =>
                         setInvalidSerialized((current) => {
                           if (valid) {
@@ -766,14 +841,33 @@ function SettingsGroupPanel({
                       }
                       text={text}
                     />
-                    {s.envOverride && s.envVar ? (
+                    {s.key === "basemap.provider" && <MapProviderStatus />}
+                    {s.key === "basemap.hostedFallback" && (
+                      <Stack sx={{ gap: 0.5 }}>
+                        <Typography variant="body2">{t("tilesPrivacy")}</Typography>
+                        <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                          {t("tilesAttribution")}
+                        </Typography>
+                        <Button
+                          component="a"
+                          href="https://docs.openmapx.org/guides/map-tiles/#show-a-map-beyond-your-local-extract"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          size="small"
+                          sx={{ alignSelf: "start" }}
+                        >
+                          {t("tilesGuide")}
+                        </Button>
+                      </Stack>
+                    )}
+                    {s.envOverride ? (
                       <Typography
                         role="note"
                         tabIndex={-1}
                         variant="caption"
                         sx={{ color: "text.secondary" }}
                       >
-                        {text.envOverrideHelp(s.envVar)}
+                        {s.envVar ? text.envOverrideHelp(s.envVar) : t("editor.envManaged")}
                       </Typography>
                     ) : dirtyKeys.includes(s.key) || invalidKeys.has(s.key) ? (
                       <Typography variant="caption" sx={{ color: "primary.main", fontWeight: 600 }}>
@@ -817,11 +911,37 @@ function SettingsGroupPanel({
                 ))}
               </Box>
             </EmailSettingsSection>
+            {section.subgroup === "delivery" && extra}
           </Stack>
         ))}
       </Stack>
 
-      <Stack sx={{ gap: 1.5, borderTop: 1, borderColor: "divider", pt: 2 }}>
+      {visibleSettings.some((setting) => setting.group === "policy") && (
+        <Stack sx={{ gap: 0.5 }}>
+          <Typography variant="body2">{t("policyLimits")}</Typography>
+          <Stack direction="row" sx={{ gap: 1, flexWrap: "wrap" }}>
+            <Button
+              size="small"
+              component={Link}
+              href="/terms"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {t("policySources")}
+            </Button>
+            <Button
+              size="small"
+              component="a"
+              href="https://docs.openmapx.org/administration/integrations-administration/#data-use-policy"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {t("policyGuide")}
+            </Button>
+          </Stack>
+        </Stack>
+      )}
+      <Stack sx={{ gap: 1, borderTop: 1, borderColor: "divider", pt: 1.5 }}>
         {group.settings
           .find((s) => s.key === "dataUse.approvedSources")
           ?.providerChoices?.filter(
@@ -847,7 +967,7 @@ function SettingsGroupPanel({
               <Typography variant="body2" color="textSecondary">
                 {t(`providerReview.${gate?.value === true ? "localOnly" : row.reason}`)}{" "}
                 {row.mode && t(`providerMode.${row.mode}`)}
-                {t.has(`disclosure.${row.id}`) && " " + t(`disclosure.${row.id}`)}
+                {t.has(`disclosure.${row.id}`) && ` ${t(`disclosure.${row.id}`)}`}
               </Typography>
             </Box>
           ))}
@@ -866,6 +986,14 @@ function SettingsGroupPanel({
           </Alert>
         )}
         {save.isError && <Alert severity="error">{text.saveFailed}</Alert>}
+        {group.settings.some((setting) => setting.key === "basemap.provider") && (
+          <Typography variant="body2">{t("mapReload")}</Typography>
+        )}
+        {(dirtyKeys.length > 0 || invalidKeys.size > 0) && (
+          <Typography variant="body2">
+            {t("editor.unsavedCount", { count: new Set([...dirtyKeys, ...invalidKeys]).size })}
+          </Typography>
+        )}
         <Stack direction="row" sx={{ alignItems: "center", gap: 1, flexWrap: "wrap" }}>
           <Button
             variant="contained"
@@ -892,6 +1020,7 @@ function SettingsGroupPanel({
               disabled={save.isPending}
               onClick={() => {
                 draft.discard(group.settings.map((setting) => setting.key));
+                setConfirmed(undefined);
                 setSecretValues({});
                 setInvalidSerialized({});
                 // An invalid JSON draft may have no corresponding parsed value.
@@ -903,8 +1032,8 @@ function SettingsGroupPanel({
             </Button>
           )}
         </Stack>
-        {extra}
       </Stack>
+      {!sections.some((section) => section.subgroup === "delivery") && extra}
     </Stack>
   );
   if (flat)
@@ -914,7 +1043,7 @@ function SettingsGroupPanel({
         component="section"
         id={anchorId}
         aria-label={group.label}
-        sx={{ p: { xs: 2, sm: 2.5 }, minWidth: 0 }}
+        sx={{ p: { xs: 1.5, sm: 2 }, minWidth: 0 }}
       >
         {contents}
       </Paper>
@@ -934,7 +1063,11 @@ function SettingsGroupPanel({
         },
       }}
     >
-      <AccordionSummary expandIcon={<ExpandMoreIcon />} sx={{ minHeight: 48 }}>
+      <AccordionSummary
+        id={anchorId ? `section-${anchorId}` : undefined}
+        expandIcon={<ExpandMoreIcon />}
+        sx={{ minHeight: 48, scrollMarginTop: 80 }}
+      >
         <Stack
           direction="row"
           sx={{
@@ -968,23 +1101,54 @@ function SettingsGroupPanel({
   );
 }
 
+function MapProviderStatus() {
+  const { basemapProvider, basemapFallback, basemapUnavailable } = useEnv();
+  const t = useTranslations("adminSettings");
+  const provider = basemapUnavailable ? "unavailable" : basemapProvider;
+  if (!provider) return null;
+  return (
+    <Typography variant="body2">
+      {t("mapProvider", { provider })}
+      {basemapFallback && ` · ${t("mapFallback", { provider: basemapFallback.provider })}`}
+    </Typography>
+  );
+}
+
 function TestEmailSection({
-  onMsg,
   text,
+  onFailureChange,
 }: {
-  onMsg: (msg: string, sev?: "success" | "error") => void;
   text: SettingsEditorText;
+  onFailureChange: (failed: boolean) => void;
 }) {
   const t = useTranslations("adminSettings");
   const { client } = useActivityClient();
   const send = useMutation({
     mutationFn: async () => unwrapAdminResponse(await sendAdminTestEmail({ client })),
-    onSuccess: () => onMsg(text.testEmailSent),
-    onError: () => onMsg(text.testEmailFailed, "error"),
+    onMutate: () => onFailureChange(false),
+    onError: () => onFailureChange(true),
+    retry: false,
   });
 
   return (
-    <Stack direction="row" sx={{ alignItems: "center", flexWrap: "wrap", gap: 1.5 }}>
+    <Stack
+      direction="row"
+      sx={{
+        gap: 1.5,
+        borderTop: 1,
+        borderColor: "divider",
+        pt: 1.5,
+        alignItems: "center",
+        flexWrap: "wrap",
+      }}
+    >
+      <Typography
+        id="test-email-help"
+        variant="body2"
+        sx={{ color: "text.secondary", flex: "1 1 18rem" }}
+      >
+        {t("editor.testEmailHelp")}
+      </Typography>
       <Button
         aria-describedby="test-email-help"
         aria-busy={send.isPending}
@@ -996,18 +1160,11 @@ function TestEmailSection({
       >
         {text.sendTestEmail}
       </Button>
-      <Typography
-        id="test-email-help"
-        variant="body2"
-        sx={{ color: "text.secondary", flex: "1 1 16rem" }}
-      >
-        {t("editor.testEmailHelp")}
-      </Typography>
+      {send.isSuccess && <Alert severity="success">{text.testEmailSent}</Alert>}
+      {send.isError && <Alert severity="error">{text.testEmailFailed}</Alert>}
     </Stack>
   );
 }
-
-const OUTCOME_COLOR = { sent: "success", skipped: "default", failed: "error" } as const;
 
 /** Sends one test notification on every channel and shows each channel's outcome. */
 function TestNotificationSection() {
@@ -1026,8 +1183,11 @@ function TestNotificationSection() {
       ]),
   });
   return (
-    <Stack sx={{ gap: 1 }}>
-      <Stack direction="row" sx={{ alignItems: "center", flexWrap: "wrap", gap: 1.5 }}>
+    <Stack sx={{ gap: 1, mt: 2 }}>
+      <Stack sx={{ alignItems: "start", gap: 1 }}>
+        <Typography id="test-notification-help" variant="body2" sx={{ color: "text.secondary" }}>
+          {t("notifications.testHelp")}
+        </Typography>
         <Button
           aria-describedby="test-notification-help"
           aria-busy={send.isPending}
@@ -1041,13 +1201,6 @@ function TestNotificationSection() {
         >
           {t("notifications.sendTest")}
         </Button>
-        <Typography
-          id="test-notification-help"
-          variant="body2"
-          sx={{ color: "text.secondary", flex: "1 1 16rem" }}
-        >
-          {t("notifications.testHelp")}
-        </Typography>
       </Stack>
       {/* Mounted before any result, so screen readers announce what appears in it. */}
       <Stack
@@ -1055,19 +1208,26 @@ function TestNotificationSection() {
         aria-live="polite"
         aria-label={t("notifications.testResults")}
         direction="row"
-        sx={{ gap: 1, flexWrap: "wrap" }}
+        sx={{ gap: 2, flexWrap: "wrap" }}
       >
         {send.isSuccess &&
           (["email", "webhook"] as const).map((channel) => (
-            <Chip
-              key={channel}
-              size="small"
-              variant="outlined"
-              color={OUTCOME_COLOR[send.data[channel]]}
-              label={`${t("notifications.channel", { channel })}: ${t("notifications.outcome", {
-                outcome: send.data[channel],
-              })}`}
-            />
+            <Stack key={channel} sx={{ gap: 0.5 }}>
+              <Typography
+                variant="body2"
+                sx={{
+                  fontWeight: 600,
+                  color: send.data[channel] === "failed" ? "error.main" : "text.primary",
+                }}
+              >
+                {`${t("notifications.channel", { channel })}: ${t("notifications.outcome", { outcome: send.data[channel] })}`}
+              </Typography>
+              {send.data[channel] !== "sent" && (
+                <Typography variant="body2">
+                  {t("notifications.nextStep", { channel, outcome: send.data[channel] })}
+                </Typography>
+              )}
+            </Stack>
           ))}
         {send.isError && (
           <Typography variant="caption" color="error">
@@ -1113,6 +1273,14 @@ export function SystemSettings({
     .filter((setting) => !setting.secret && !setting.envOverride && setting.source !== "env");
   const draft = useAdminDraft({
     id: "settings",
+    resumeLinks: Object.fromEntries(
+      (data?.groups ?? []).flatMap((group) =>
+        group.settings.map(({ key, subgroup }) => [
+          key,
+          adminSettingHref({ key, subgroup, group: group.id }),
+        ]),
+      ),
+    ),
     baseline: Object.fromEntries(ordinarySettings.map((setting) => [setting.key, setting.value])),
     editableKeys: ordinarySettings.map((setting) => setting.key),
     signature: "settings-v1",
@@ -1182,16 +1350,28 @@ export function SystemSettings({
     );
   }
 
+  // Standalone guidance (such as the email setup link) does not depend on
+  // a successful read or on the preceding section having any editable fields.
+  const standaloneSteps = sections
+    ?.filter(
+      (section) => section.after && !panels.some((panel) => panel.section?.id === section.id),
+    )
+    .map((section) => <Fragment key={section.id}>{section.after}</Fragment>);
   if (!data) {
-    return accessChanged ? (
-      <Alert
-        severity="warning"
-        action={<Button onClick={() => window.location.reload()}>{t("reload")}</Button>}
-      >
-        {t("accessChanged")}
-      </Alert>
-    ) : (
-      <ErrorState message={text.loadFailed} onRetry={() => void refetch()} />
+    return (
+      <>
+        {accessChanged ? (
+          <Alert
+            severity="warning"
+            action={<Button onClick={() => window.location.reload()}>{t("reload")}</Button>}
+          >
+            {t("accessChanged")}
+          </Alert>
+        ) : (
+          <ErrorState message={text.loadFailed} onRetry={() => void refetch()} />
+        )}
+        {standaloneSteps}
+      </>
     );
   }
 
@@ -1214,27 +1394,31 @@ export function SystemSettings({
           {t("editor.empty")}
         </Alert>
       )}
+      {standaloneSteps}
       {panels.map(({ group, section }) => (
-        <SettingsGroupPanel
-          key={section?.id ?? group.id}
-          group={group}
-          draft={draft}
-          onSaved={handleSaved}
-          anchorId={section?.id}
-          description={section?.description}
-          defaultExpanded={section?.defaultExpanded}
-          focusKey={focusKey}
-          flat={flatSections}
-          subgroupMeta={subgroupMeta}
-          text={text}
-          extra={
-            section?.includeTestEmail || (!section && group.id === "email") ? (
-              <TestEmailSection onMsg={showToast} text={text} />
-            ) : section?.includeTestNotification || (!section && group.id === "operations") ? (
-              <TestNotificationSection />
-            ) : undefined
-          }
-        />
+        <Fragment key={section?.id ?? group.id}>
+          <SettingsGroupPanel
+            jump={section?.jump}
+            group={group}
+            draft={draft}
+            onSaved={handleSaved}
+            anchorId={section?.id}
+            description={section?.description}
+            defaultExpanded={section?.defaultExpanded}
+            focusKey={focusKey}
+            flat={flatSections}
+            subgroupMeta={subgroupMeta}
+            text={text}
+            testChannel={
+              section?.includeTestEmail || (!section && group.id === "email")
+                ? "email"
+                : section?.includeTestNotification || (!section && group.id === "operations")
+                  ? "notifications"
+                  : undefined
+            }
+          />
+          {section?.after}
+        </Fragment>
       ))}
       {showTransfer && <ConfigurationMigrationPanel />}
       <Snackbar

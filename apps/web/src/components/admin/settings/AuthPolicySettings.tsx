@@ -10,12 +10,12 @@ import Typography from "@mui/material/Typography";
 import { authPolicySettingsSchema, type authPolicyViewSchema } from "@openmapx/core/api-contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { useAccountAction, useAccountAdmin } from "@/lib/admin/accountAdmin";
 import { useAccountErrorText } from "@/lib/admin/useAccountErrorText";
 import { useAdminDraft } from "@/lib/admin/useAdminDraft";
-import { useAdminFieldFocus } from "@/lib/admin/useAdminFieldFocus";
 import { useConfigSourceLabel } from "../shared/configSourceLabel";
+import { useSettingFocus } from "./useSettingFocus";
 
 const POLICY_KEYS = [
   "emailVerificationRequired",
@@ -33,7 +33,7 @@ export function AuthPolicySettings({ focusKey }: { focusKey?: string } = {}) {
       enabled: !!scope.actorId,
       retry: false,
     });
-  useAdminFieldFocus(focusKey, !!query.data);
+  useSettingFocus(focusKey, !!query.data);
   return (
     <Paper variant="outlined" sx={{ p: 2 }}>
       <Typography variant="h6">{t("title")}</Typography>
@@ -64,6 +64,9 @@ function PolicyForm({ view }: { view: ReturnType<typeof authPolicyViewSchema.par
   const draft = useAdminDraft({
     id: "authentication-policy",
     signature: "policy-v1",
+    resumeLinks: Object.fromEntries(
+      Object.keys(active).map((key) => [key, "/admin/settings/authentication"]),
+    ),
     baseline: {
       emailVerificationRequired: active.emailVerificationRequired,
       sessionDurationHours: String(active.sessionDurationHours),
@@ -133,28 +136,51 @@ function PolicyForm({ view }: { view: ReturnType<typeof authPolicyViewSchema.par
       value: typeof value === "number" ? value : 0,
     });
   };
+  const sameSource = POLICY_KEYS.every(
+    (name) => ownership[name] === ownership.emailVerificationRequired,
+  );
+  const review = (name: (typeof POLICY_KEYS)[number], input: ReactNode) => {
+    const changed = draft.dirtyKeys.includes(name);
+    return (
+      <Stack
+        direction={{ xs: "column", sm: "row" }}
+        sx={{ borderTop: 1, borderColor: "divider", pt: 2, gap: 1.5 }}
+      >
+        <Stack sx={{ flex: { sm: "0 0 32%" }, minWidth: 0, gap: 0.25 }}>
+          <Typography variant="body2" sx={{ fontWeight: changed ? 600 : 400 }}>
+            {t("currentValue", {
+              valueLabel: t(`effective.${name}`, {
+                value:
+                  typeof active[name] === "boolean" ? String(active[name]) : Number(active[name]),
+              }),
+            })}
+          </Typography>
+          {!sameSource && (
+            <Typography variant="caption" sx={{ color: "text.secondary" }}>
+              {sourceLabel(ownership[name])}
+            </Typography>
+          )}
+          {changed && (
+            <Typography variant="caption" sx={{ fontWeight: 600 }}>
+              {t("changed")}
+            </Typography>
+          )}
+        </Stack>
+        <Stack sx={{ minWidth: 0, flex: 1 }}>{input}</Stack>
+      </Stack>
+    );
+  };
   return (
-    <Stack sx={{ gap: 2, pt: 1 }}>
-      <Alert severity="info">
-        {active.activationVersion === 0 ? t("notActivated") : t("activeVersion")}
-      </Alert>
-      <Typography variant="body2">
-        {t("activeSummary", {
-          email: String(active.emailVerificationRequired),
-          hours: active.sessionDurationHours,
-          twoFa: String(active.twoFaEnabled),
-          length: active.passwordMinLength,
-        })}
-      </Typography>
-      <Typography variant="caption">
-        {t("revisionSources", {
-          revision: active.revision.slice(0, 12),
-          emailSource: sourceLabel(ownership.emailVerificationRequired),
-          sessionSource: sourceLabel(ownership.sessionDurationHours),
-          twoFaSource: sourceLabel(ownership.twoFaEnabled),
-          passwordSource: sourceLabel(ownership.passwordMinLength),
-        })}
-      </Typography>
+    <Stack sx={{ gap: 2, pt: 1, overflowWrap: "anywhere" }}>
+      <Stack>
+        <Typography variant="body2">
+          {active.activationVersion === 0 ? t("notActivated") : t("activeVersion")}
+        </Typography>
+        <Typography variant="caption" sx={{ color: "text.secondary" }}>
+          {t("revision", { revision: active.revision.slice(0, 12) })}
+          {sameSource && ` · ${sourceLabel(ownership.emailVerificationRequired)}`}
+        </Typography>
+      </Stack>
       {Object.keys(pending).length > 0 && (
         <Stack sx={{ gap: 1 }}>
           <Typography variant="subtitle2">{t("legacyDraft")}</Typography>
@@ -188,99 +214,133 @@ function PolicyForm({ view }: { view: ReturnType<typeof authPolicyViewSchema.par
           </Button>
         </Stack>
       )}
-      <FormControlLabel
-        id="setting-auth.emailVerificationRequired"
-        control={
-          <Checkbox
-            checked={email}
-            onChange={(e) => edit(() => setEmail(e.target.checked))}
-            disabled={mutation.isPending || ownership.emailVerificationRequired === "env"}
+      {review(
+        "emailVerificationRequired",
+        <Stack id="setting-auth.emailVerificationRequired">
+          <FormControlLabel
+            control={
+              <Checkbox
+                checked={email}
+                onChange={(e) => edit(() => setEmail(e.target.checked))}
+                disabled={mutation.isPending || ownership.emailVerificationRequired === "env"}
+              />
+            }
+            label={t("requireEmailVerification")}
           />
-        }
-        label={t("requireEmailVerification")}
-      />
-      {ownership.emailVerificationRequired === "env" && (
-        <Typography variant="caption">
-          {t("ownedByHost", { variable: "AUTH_EMAIL_VERIFICATION_REQUIRED" })}
-        </Typography>
+          {ownership.emailVerificationRequired === "env" && (
+            <Typography variant="caption" role="note" tabIndex={-1}>
+              {t("ownedByHost", { variable: "AUTH_EMAIL_VERIFICATION_REQUIRED" })}
+            </Typography>
+          )}
+        </Stack>,
       )}
-      <TextField
-        sx={{ maxWidth: 480 }}
-        id="setting-auth.sessionDurationHours"
-        label={t("sessionLifetime")}
-        type="number"
-        value={hours}
-        disabled={mutation.isPending}
-        onChange={(e) => edit(() => setHours(e.target.value))}
-        slotProps={{ htmlInput: { min: 1, max: 8760, step: 1 } }}
-        helperText={t("sessionLifetimeHelp", { min: 1, max: 8760 })}
-      />
-      <FormControlLabel
-        id="setting-auth.twoFaEnabled"
-        control={
-          <Checkbox
-            checked={twoFa}
-            disabled={mutation.isPending}
-            onChange={(e) => edit(() => setTwoFa(e.target.checked))}
-          />
-        }
-        label={t("allowTwoFa")}
-      />
-      <Typography variant="caption">{t("twoFaHelp")}</Typography>
-      <TextField
-        sx={{ maxWidth: 480 }}
-        id="setting-auth.passwordMinLength"
-        label={t("passwordMinLength")}
-        type="number"
-        value={length}
-        disabled={mutation.isPending}
-        onChange={(e) => edit(() => setLength(e.target.value))}
-        slotProps={{ htmlInput: { min: 8, max: 128, step: 1 } }}
-        helperText={t("passwordMinLengthHelp", { min: 8, max: 128 })}
-      />
-      <FormControlLabel
-        control={
-          <Checkbox
-            checked={confirmed}
-            disabled={mutation.isPending}
-            onChange={(e) => setConfirmed(e.target.checked)}
-          />
-        }
-        label={t("reviewed")}
-      />
-      {!!draft.conflicts.length && (
-        <Alert
-          severity="warning"
-          action={<Button onClick={() => edit(() => draft.keepEdits())}>{t("keepEdits")}</Button>}
-        >
-          {t("policyChanged")}
-        </Alert>
-      )}
-      {draft.dirty && (
-        <Button
-          sx={{ alignSelf: "start" }}
+      {review(
+        "sessionDurationHours",
+        <TextField
+          size="small"
+          error={
+            !parsed.success &&
+            parsed.error.issues.some((issue) => issue.path[0] === "sessionDurationHours")
+          }
+          sx={{ maxWidth: 480 }}
+          id="setting-auth.sessionDurationHours"
+          label={t("sessionLifetime")}
+          type="number"
+          value={hours}
           disabled={mutation.isPending}
-          onClick={() => edit(() => draft.discard())}
-        >
-          {t("discardEdits")}
-        </Button>
+          onChange={(e) => edit(() => setHours(e.target.value))}
+          slotProps={{ htmlInput: { min: 1, max: 8760, step: 1 } }}
+          helperText={t("sessionLifetimeHelp", { min: 1, max: 8760 })}
+        />,
       )}
-      {mutation.error && <Alert severity="error">{errorText(mutation.error)}</Alert>}
-      {saved && <Alert severity="success">{t("applied")}</Alert>}
-      <Button
-        sx={{ alignSelf: "start" }}
-        variant="contained"
-        disabled={!parsed.success || !confirmed || mutation.isPending || !!draft.conflicts.length}
-        onClick={() => {
-          if (!parsed.success) return;
-          key.current ??= crypto.randomUUID();
-          const requestKey = key.current;
-          submitted.current = { ...draft.values };
-          mutation.mutate((client) => client.applyPolicy(parsed.data, active.revision, requestKey));
-        }}
-      >
-        {t("apply", { activated: String(active.activationVersion !== 0) })}
-      </Button>
+      {review(
+        "twoFaEnabled",
+        <Stack>
+          <FormControlLabel
+            id="setting-auth.twoFaEnabled"
+            control={
+              <Checkbox
+                checked={twoFa}
+                disabled={mutation.isPending}
+                onChange={(e) => edit(() => setTwoFa(e.target.checked))}
+              />
+            }
+            label={t("allowTwoFa")}
+          />
+          <Typography variant="caption">{t("twoFaHelp")}</Typography>
+        </Stack>,
+      )}
+      {review(
+        "passwordMinLength",
+        <TextField
+          size="small"
+          error={
+            !parsed.success &&
+            parsed.error.issues.some((issue) => issue.path[0] === "passwordMinLength")
+          }
+          sx={{ maxWidth: 480 }}
+          id="setting-auth.passwordMinLength"
+          label={t("passwordMinLength")}
+          type="number"
+          value={length}
+          disabled={mutation.isPending}
+          onChange={(e) => edit(() => setLength(e.target.value))}
+          slotProps={{ htmlInput: { min: 8, max: 128, step: 1 } }}
+          helperText={t("passwordMinLengthHelp", { min: 8, max: 128 })}
+        />,
+      )}
+      <Stack sx={{ gap: 1, borderTop: 1, borderColor: "divider", pt: 1.5 }}>
+        <Typography variant="body2">{t("proposed", { count: draft.dirtyKeys.length })}</Typography>
+        <FormControlLabel
+          control={
+            <Checkbox
+              checked={confirmed}
+              disabled={mutation.isPending}
+              onChange={(e) => setConfirmed(e.target.checked)}
+            />
+          }
+          label={t("reviewed")}
+        />
+        {!!draft.conflicts.length && (
+          <Alert
+            severity="warning"
+            action={<Button onClick={() => edit(() => draft.keepEdits())}>{t("keepEdits")}</Button>}
+          >
+            {t("policyChanged")}
+          </Alert>
+        )}
+        {mutation.error && <Alert severity="error">{errorText(mutation.error)}</Alert>}
+        {saved && <Alert severity="success">{t("applied")}</Alert>}
+        <Stack direction="row" sx={{ gap: 1, flexWrap: "wrap" }}>
+          <Button
+            sx={{ alignSelf: "start" }}
+            variant="contained"
+            disabled={
+              !parsed.success || !confirmed || mutation.isPending || !!draft.conflicts.length
+            }
+            onClick={() => {
+              if (!parsed.success) return;
+              key.current ??= crypto.randomUUID();
+              const requestKey = key.current;
+              submitted.current = { ...draft.values };
+              mutation.mutate((client) =>
+                client.applyPolicy(parsed.data, active.revision, requestKey),
+              );
+            }}
+          >
+            {t("apply", { activated: String(active.activationVersion !== 0) })}
+          </Button>
+          {draft.dirty && (
+            <Button
+              sx={{ alignSelf: "start" }}
+              disabled={mutation.isPending}
+              onClick={() => edit(() => draft.discard())}
+            >
+              {t("discardEdits")}
+            </Button>
+          )}
+        </Stack>
+      </Stack>
     </Stack>
   );
 }

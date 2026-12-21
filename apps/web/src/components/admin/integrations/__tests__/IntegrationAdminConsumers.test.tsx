@@ -218,14 +218,13 @@ describe("integration administration browser behavior", () => {
 
   it.each(
     [
-      "overview-sweep",
       "list-sweep",
       "list-toggle",
       "detail-toggle",
       "detail-delete",
       "bulk-delete",
       "binding",
-      "overview-reload",
+
       "list-reload",
       "detail-reload",
     ].flatMap((scenario) => [200, 400].map((status) => [scenario, status] as const)),
@@ -278,9 +277,7 @@ describe("integration administration browser behavior", () => {
       throw new Error(`Unexpected request ${url}`);
     });
     const component = () =>
-      scenario.startsWith("overview") ? (
-        <AdminOverview />
-      ) : scenario.startsWith("list") ? (
+      scenario.startsWith("list") ? (
         <IntegrationList />
       ) : scenario.startsWith("detail") ? (
         <IntegrationDetail id="demo" />
@@ -301,14 +298,19 @@ describe("integration administration browser behavior", () => {
       else await userEvent.click(await screen.findByRole("tab", { name: /Credentials/ }));
       await userEvent.click(await screen.findByRole("button", { name: "Delete from vault" }));
     } else if (scenario === "list-toggle") await userEvent.click(await screen.findByRole("switch"));
-    else
+    else if (scenario === "list-reload") {
+      await userEvent.click(
+        await screen.findByRole("button", { name: "More integration actions" }),
+      );
+      await userEvent.click(await screen.findByRole("menuitem", { name: /Reload all/ }));
+    } else
       await userEvent.click(
         await screen.findByRole("button", {
           name: scenario.endsWith("reload")
             ? /Reload/
             : scenario === "detail-toggle"
               ? "Disable"
-              : /Health [Cc]hecks/,
+              : /health checks/i,
         }),
       );
     await waitFor(() =>
@@ -717,6 +719,8 @@ describe("integration administration browser behavior", () => {
               },
             ],
           });
+        case "/api/admin/integrations":
+          return Response.json([summary]);
         case "/api/admin/integrations/health/run":
           expect(init.method).toBe("POST");
           return Response.json({ timestamp: "2026-10-20T10:00:00.000Z", count: 1, results: [] });
@@ -724,11 +728,15 @@ describe("integration administration browser behavior", () => {
           throw new Error(`Unexpected request ${url}`);
       }
     });
-    mount(<AdminOverview />);
-    await userEvent.click(
-      await screen.findByRole("button", { name: "Health checks for integrations" }),
+    mount(
+      <>
+        <AdminOverview />
+        <IntegrationList />
+      </>,
     );
-    expect(await screen.findByText("Health checks complete")).toBeInTheDocument();
+    await screen.findByRole("heading", { name: "Integration credentials" });
+    await userEvent.click(await screen.findByRole("button", { name: /Run health checks/i }));
+    expect(await screen.findByText(/Health checks completed/)).toBeInTheDocument();
     await waitFor(() =>
       expect(
         requests.filter(({ url }) => url.pathname === "/api/admin/overview").length,
@@ -1092,7 +1100,8 @@ describe("integration administration browser behavior", () => {
         ["admin", "integrations", "http://other.test", "detail", "demo"],
       ];
       for (const key of keys) client.setQueryData(key, { cached: true });
-      await userEvent.click(screen.getByRole("button", { name: /Reload/ }));
+      await userEvent.click(screen.getByRole("button", { name: "More integration actions" }));
+      await userEvent.click(await screen.findByRole("menuitem", { name: /Reload all/ }));
       await screen.findByText(/queued/i);
       await waitFor(() =>
         expect(calls.some(({ url }) => url.pathname === "/api/admin/jobs/job-1")).toBe(true),

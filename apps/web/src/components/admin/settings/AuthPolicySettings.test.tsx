@@ -117,6 +117,8 @@ it("applies all four values atomically with original revision and preserves draf
     target: { value: "24" },
   });
   fireEvent.click(screen.getByRole("checkbox", { name: /I have reviewed/ }));
+  expect(screen.getByText("Current · 168 hours")).toBeVisible();
+  expect(screen.getByText("1 of 4 settings changed")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Activate authentication policy" }));
   await waitFor(() => expect(mocks.apply).toHaveBeenCalledTimes(1));
   expect(mocks.apply.mock.calls[0]?.[0]).toMatchObject({
@@ -143,10 +145,11 @@ it("preserves the host-owned verification setting when loading a legacy draft", 
       ownership: { ...view.ownership, emailVerificationRequired: "env" },
     },
   });
-  await mount();
+  await mount("auth.emailVerificationRequired");
   const locked = await screen.findByRole("checkbox", { name: "Require email verification" });
   expect(locked).toBeChecked();
   expect(locked).toBeDisabled();
+  await waitFor(() => expect(screen.getByRole("note")).toHaveFocus());
   fireEvent.click(screen.getByRole("button", { name: "Load legacy draft" }));
   expect(locked).toBeChecked();
 });

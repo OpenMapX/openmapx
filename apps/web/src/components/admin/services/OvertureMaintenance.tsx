@@ -12,7 +12,7 @@ import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
 import LinearProgress from "@mui/material/LinearProgress";
-import Paper from "@mui/material/Paper";
+
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
@@ -216,7 +216,12 @@ function OvertureMaintenanceView({ apiUrl }: { apiUrl: string }) {
         refreshKeys: [overtureStatusQueryKey(apiUrl)],
       } as const;
       try {
-        if (!prepared || prepared.name !== operationName || prepared.region !== region.trim())
+        if (
+          !prepared ||
+          prepared.name !== operationName ||
+          prepared.region !== region.trim() ||
+          !eligible(operationName)
+        )
           throw new AdminDisplayError(t("theOperationPreviewChangedReview"));
         const request = operationRequest(operationName, prepared.region);
         const jobId = await runAdminOperation(client, request.id, prepared.input);
@@ -237,30 +242,49 @@ function OvertureMaintenanceView({ apiUrl }: { apiUrl: string }) {
 
   const status = statusQuery.data;
   const progress = overtureProgress(status, t);
-  const recovery = recoveryQuery.data;
+  // Only a successful inspection of this region can enable its actions.
+  const recovery =
+    !recoveryQuery.isError && recoveryQuery.data?.region === region.trim()
+      ? recoveryQuery.data
+      : undefined;
   const busy = recovery?.busy === true || (status?.status === "running" && !status.stalled);
   const pending = operation.isPending || prepare.isPending;
-  const canRun = (name: Operation) =>
+  const eligible = (name: Operation) =>
     regionValid &&
-    !pending &&
     !busy &&
     Boolean(recovery) &&
     (name === "overture-sync" || recovery?.actions?.[name]?.allowed === true);
+  const canRun = (name: Operation) => !pending && eligible(name);
+  // A background inspection may withdraw an action while its dialog is open.
+  // Never reuse that preview when the lease becomes available again.
+  if (
+    prepared &&
+    !operation.isPending &&
+    (prepared.region !== region.trim() || !eligible(prepared.name))
+  ) {
+    setPrepared(null);
+  }
   const leaseReason = recovery?.busy
     ? t("anotherOvertureOperationHoldsThe")
     : status?.status === "running" && !status.stalled
       ? t("theOvertureLinkWorkerIs")
       : null;
 
+  const resume = canRun("overture-conflate") && canResumeOvertureLinks(status, region, pending);
+  const suggestResume = resume && status?.region === region.trim() && status.status !== "completed";
+  const needsExtract =
+    !!recovery &&
+    !recovery.osmAvailable &&
+    status?.region === region.trim() &&
+    status.status !== "completed";
   const visiblePhase =
     status?.status === "completed" && status.phase === "complete" ? undefined : status?.phase;
 
   return (
-    <Paper component="section" variant="outlined" sx={{ p: 2 }}>
+    <Box component="section" sx={{ overflowWrap: "anywhere" }}>
       <Stack direction={{ xs: "column", md: "row" }} sx={{ gap: 2, alignItems: { md: "center" } }}>
         <Box sx={{ flexGrow: 1 }}>
-          <Stack direction="row" sx={{ gap: 1, alignItems: "center", mb: 0.5 }}>
-            <MergeIcon color="primary" />
+          <Stack direction="row" sx={{ gap: 1, alignItems: "center", mb: 0.5, flexWrap: "wrap" }}>
             <Typography component="h2" variant="h6">
               {t("overturePlaces")}
             </Typography>
@@ -271,7 +295,7 @@ function OvertureMaintenanceView({ apiUrl }: { apiUrl: string }) {
                     ? t("overtureStatusPhase", { status: status.status, phase: visiblePhase })
                     : t("overtureStatus", { status: status.status })
                 }
-                color={status.stalled || status.status === "failed" ? "error" : "primary"}
+                color={status.stalled || status.status === "failed" ? "error" : "default"}
                 variant="outlined"
               />
             )}
@@ -293,7 +317,11 @@ function OvertureMaintenanceView({ apiUrl }: { apiUrl: string }) {
           component={Link}
           href={
             lastAcceptedJobId
-              ? adminJobHref({ id: lastAcceptedJobId, source: "application" })
+              ? adminJobHref({
+                  id: lastAcceptedJobId,
+                  source: "application",
+                  returnTo: "/admin/data/overture",
+                })
               : "/admin/activity"
           }
           variant="text"
@@ -302,6 +330,11 @@ function OvertureMaintenanceView({ apiUrl }: { apiUrl: string }) {
         </Button>
       </Stack>
 
+      {lastAcceptedJobId && (
+        <Typography variant="body2" role="status">
+          {t("operationAcceptedInspectItsOutcome")} <samp>{lastAcceptedJobId}</samp>
+        </Typography>
+      )}
       {statusQuery.isError && (
         <Alert severity="error" sx={{ mt: 1.5 }}>
           {adminErrorText(statusQuery.error, t("statusUnavailable"))}
@@ -359,33 +392,56 @@ function OvertureMaintenanceView({ apiUrl }: { apiUrl: string }) {
 
       <Stack
         direction={{ xs: "column", sm: "row" }}
-        sx={{ gap: 1, alignItems: { sm: "center" }, mt: 2 }}
+        sx={{ gap: 1, alignItems: { sm: "center" }, mt: 2, flexWrap: "wrap" }}
       >
         <TextField
           label={t("region")}
           placeholder="europe/germany"
           value={region}
           onChange={(event) => setRegion(event.target.value)}
-          sx={{ minWidth: 240 }}
+          sx={{ minWidth: 0, flex: { sm: "0 1 20rem" } }}
         />
+        {status?.region && region.trim() !== status.region && (
+          <Button onClick={() => setRegion(status.region)}>
+            {t("useRegion", { region: status.region })}
+          </Button>
+        )}
+      </Stack>
+      {needsExtract && (
+        <Button component={Link} href="/admin/data/osm#operation-download-osm">
+          {t("getRegionExtract", { region: region.trim() })}
+        </Button>
+      )}
+      {regionValid && recovery && !busy && !needsExtract && (
+        <Typography variant="body2" sx={{ mt: 1.5, fontWeight: 600 }}>
+          {t("overtureNext", {
+            region: recovery.region,
+            actionLabel: suggestResume ? t("resumeLinks") : t("fullSync"),
+          })}
+        </Typography>
+      )}
+      <Typography variant="body2" color="textSecondary" sx={{ mt: 1 }}>
+        {t("overtureLinkImpact")}
+      </Typography>
+      <Stack direction="row" sx={{ gap: 1, mt: 1, flexWrap: "wrap" }}>
         <Button
-          variant="contained"
+          variant={suggestResume || needsExtract ? "text" : "contained"}
           startIcon={<SyncIcon />}
           disabled={!canRun("overture-sync")}
           onClick={() => prepare.mutate("overture-sync")}
         >
           {t("fullSync")}
         </Button>
-        <Button
-          variant="outlined"
-          startIcon={<MergeIcon />}
-          disabled={
-            !canRun("overture-conflate") || !canResumeOvertureLinks(status, region, pending)
-          }
-          onClick={() => prepare.mutate("overture-conflate")}
-        >
-          {t("resumeLinks")}
-        </Button>
+        {recovery?.actions["overture-conflate"].allowed && (
+          <Button
+            variant={suggestResume ? "contained" : "text"}
+            startIcon={<MergeIcon />}
+            disabled={!resume}
+            onClick={() => prepare.mutate("overture-conflate")}
+          >
+            {t("resumeLinks")}
+          </Button>
+        )}
       </Stack>
 
       {leaseReason && (
@@ -393,26 +449,25 @@ function OvertureMaintenanceView({ apiUrl }: { apiUrl: string }) {
           {leaseReason}
         </Alert>
       )}
-      {regionValid && recoveryQuery.isError && (
+      {regionValid && (recoveryQuery.isError || (recoveryQuery.data && !recovery)) && (
         <Alert severity="error" sx={{ mt: 1 }}>
           {t("prerequisiteInspectionIsUnavailableRestore")}
         </Alert>
       )}
-      <Button
-        sx={{ mt: 1 }}
-        color="warning"
-        variant="outlined"
-        disabled={!canRun("overture-restart")}
-        onClick={() => prepare.mutate("overture-restart")}
-      >
-        {t("restartLinksFromScratch")}
-      </Button>
       {regionValid && !busy && recovery?.actions?.["overture-conflate"]?.reason && (
         <Typography variant="body2" sx={{ color: "text.secondary", mt: 1 }}>
           {recovery.actions["overture-conflate"].reason}
         </Typography>
       )}
-      <Accordion sx={{ mt: 2 }}>
+      <Accordion
+        disableGutters
+        elevation={0}
+        sx={{
+          mt: 2,
+          bgcolor: "transparent",
+          "& .MuiAccordionSummary-root,& .MuiAccordionDetails-root": { px: 0 },
+        }}
+      >
         <AccordionSummary expandIcon={<ExpandMoreIcon />}>
           <Typography>{t("advancedRecovery")}</Typography>
         </AccordionSummary>
@@ -447,6 +502,18 @@ function OvertureMaintenanceView({ apiUrl }: { apiUrl: string }) {
               </Box>
             ))}
           </Stack>
+          <Typography variant="body2" sx={{ mt: 2 }}>
+            {t("overtureRestartImpact")}
+          </Typography>
+          <Button
+            sx={{ mt: 1 }}
+            color="warning"
+            variant="outlined"
+            disabled={!canRun("overture-restart")}
+            onClick={() => prepare.mutate("overture-restart")}
+          >
+            {t("restartLinksFromScratch")}
+          </Button>
         </AccordionDetails>
       </Accordion>
 
@@ -456,7 +523,11 @@ function OvertureMaintenanceView({ apiUrl }: { apiUrl: string }) {
           prepared?.preview.confirmation?.title ??
           (confirmOperation ? operationLabels[confirmOperation] : t("reviewOvertureOperation"))
         }
-        message={[prepared?.preview.confirmation?.message, ...(prepared?.preview.preview ?? [])]
+        message={[
+          prepared && t("operationRegion", { region: prepared.region }),
+          prepared?.preview.confirmation?.message,
+          ...(prepared?.preview.preview ?? []),
+        ]
           .filter(Boolean)
           .join(" · ")}
         confirmLabel={
@@ -470,9 +541,9 @@ function OvertureMaintenanceView({ apiUrl }: { apiUrl: string }) {
         loading={operation.isPending}
         onCancel={() => setPrepared(null)}
         onConfirm={() => {
-          if (confirmOperation) operation.mutate(confirmOperation);
+          if (confirmOperation && canRun(confirmOperation)) operation.mutate(confirmOperation);
         }}
       />
-    </Paper>
+    </Box>
   );
 }

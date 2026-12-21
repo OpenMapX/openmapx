@@ -143,8 +143,9 @@ export function AuditLog() {
           }}
         >
           <FormControl size="small" sx={{ minWidth: 180 }}>
-            <InputLabel>{t("action")}</InputLabel>
+            <InputLabel id="admin-action-label">{t("action")}</InputLabel>
             <Select
+              labelId="admin-action-label"
               value={actionFilter}
               label={t("action")}
               onChange={(e) => {
@@ -167,8 +168,9 @@ export function AuditLog() {
           </FormControl>
 
           <FormControl size="small" sx={{ minWidth: 140 }}>
-            <InputLabel>{t("targetType")}</InputLabel>
+            <InputLabel id="admin-targetType-label">{t("targetType")}</InputLabel>
             <Select
+              labelId="admin-targetType-label"
               value={targetTypeFilter}
               label={t("targetType")}
               onChange={(e) => {
@@ -188,6 +190,7 @@ export function AuditLog() {
           <TextField
             size="small"
             placeholder={t("searchTarget")}
+            slotProps={{ htmlInput: { "aria-label": t("searchTarget") } }}
             value={targetSearch}
             onChange={(e) => {
               setTargetSearch(e.target.value);

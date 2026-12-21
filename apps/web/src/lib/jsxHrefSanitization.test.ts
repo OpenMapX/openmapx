@@ -27,6 +27,9 @@ const ALLOWED: Record<string, string[]> = {
   "app/(legal)/licenses/page.tsx": ["notice.licenseUrl", "notice.projectUrl"],
   // A relative place link with the percent-encoded share token in the fragment.
   "app/s/[token]/SharedViewClient.tsx": ["placeAppUrl(place, token)"],
+  // Draft targets are built by adminSettingHref, the auth policy page and ConfigSchemaForm.
+  // The menu also requires the path to match a registered admin destination.
+  "components/admin/AdminDraftSummary.tsx": ["resumeHref"],
   "components/admin/AdminSidebar.tsx": ["entry.href"],
   "components/admin/AdminTopBar.tsx": ["crumb.href"],
   // The sign-in page path with a return target that safeReturnPath reduces to a same-site path.
@@ -34,11 +37,7 @@ const ALLOWED: Record<string, string[]> = {
   "components/menu/MenuRow.tsx": ["href"],
   "components/admin/shared/AdminPageHeader.tsx": ["backHref"],
   // Summary links come from the deployment-filtered registry and fixed internal paths.
-  "components/admin/overview/InstanceSummary.tsx": [
-    'health?.href ?? "/status"',
-    "href",
-    "serviceLink.href",
-  ],
+  "components/admin/overview/InstanceSummary.tsx": ["health.href", "href", "serviceLink.href"],
   "components/admin/overview/RecentActivity.tsx": [
     "href",
     'adminJobHref({ id: job.id, source: job.source, returnTo: "/admin" })',
@@ -55,30 +54,23 @@ const ALLOWED: Record<string, string[]> = {
   "components/admin/activity/AdminJobTray.tsx": [
     "adminJobHref({ id: job.jobId, source: job.source, returnTo: job.returnTo })",
   ],
-  "components/admin/services/ServiceCatalog.tsx": [
-    'adminJobHref({ id: lastAcceptedJobId, source: "application" })',
-    `lastAcceptedJobId ? adminJobHref({ id: lastAcceptedJobId, source: "application" }) : "/admin/activity"`,
-  ],
   "components/admin/services/TransitSourcesSection.tsx": [
     'adminJobHref({ id: syncJob?.jobId ?? lastJobId ?? "", source: "data-manager" })',
   ],
   "components/admin/services/BackupTargetSection.tsx": [
     'adminJobHref({ id: target.lastCopy.jobId, source: "application" })',
   ],
-  "components/admin/services/BackupsPage.tsx": [
-    `lastAcceptedJobId ? adminJobHref({ id: lastAcceptedJobId, source: "application" }) : "/admin/activity"`,
-  ],
   "components/admin/services/BackupStatusStrip.tsx": [
-    'adminJobHref({ id: jobId, source: "application" })',
+    'adminJobHref({ id: jobId, source: "application", returnTo: "/admin/system/backups" })',
   ],
   "components/admin/services/NotablePlacesMaintenance.tsx": [
-    `lastAcceptedJobId ? adminJobHref({ id: lastAcceptedJobId, source: "application" }) : "/admin/activity"`,
+    `lastAcceptedJobId ? adminJobHref({ id: lastAcceptedJobId, source: "application", returnTo: "/admin/data/search", }) : "/admin/activity"`,
   ],
   "components/admin/services/OvertureMaintenance.tsx": [
-    `lastAcceptedJobId ? adminJobHref({ id: lastAcceptedJobId, source: "application" }) : "/admin/activity"`,
+    `lastAcceptedJobId ? adminJobHref({ id: lastAcceptedJobId, source: "application", returnTo: "/admin/data/overture", }) : "/admin/activity"`,
   ],
   "components/admin/services/SearchIndexMaintenance.tsx": [
-    `lastAcceptedJobId ? adminJobHref({ id: lastAcceptedJobId, source: "application" }) : "/admin/activity"`,
+    `lastAcceptedJobId ? adminJobHref({ id: lastAcceptedJobId, source: "application", returnTo: "/admin/data/search", }) : "/admin/activity"`,
   ],
   "components/auth/MangroveLocalAccountSection.tsx": ["MANGROVE_HOME_URL"],
   "components/panels/place/reviews/WriteReviewDialog.tsx": [

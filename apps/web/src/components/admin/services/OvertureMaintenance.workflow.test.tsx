@@ -71,13 +71,32 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 function mount() {
+  const client = createTestQueryClient();
   render(
-    <QueryClientProvider client={createTestQueryClient()}>
+    <QueryClientProvider client={client}>
       <OvertureMaintenance apiUrl="http://api.test" />
     </QueryClientProvider>,
   );
   fireEvent.change(screen.getByLabelText("Region"), { target: { value: "europe/germany" } });
+  return client;
 }
+it("drops a pending confirmation if a refresh takes the lease away", async () => {
+  const client = mount();
+  const button = await screen.findByRole("button", { name: "Resume links" });
+  await waitFor(() => expect(button).toBeEnabled());
+  expect(screen.getByText("Next for europe/germany · Full sync")).toBeVisible();
+  fireEvent.click(button);
+  await screen.findByText(/Server-authored preview/);
+  mocks.busy = true;
+  await client.invalidateQueries();
+  await screen.findByText("Another Overture operation holds the workspace lease.");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  mocks.busy = false;
+  await client.invalidateQueries();
+  await waitFor(() => expect(button).toBeEnabled());
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(mocks.run).not.toHaveBeenCalled();
+});
 it.each([
   ["Restart links from scratch", true, "Restart links"],
   ["Resume links", false, "Resume"],
@@ -85,6 +104,7 @@ it.each([
   "previews %s and submits only after explicit confirmation",
   async (label, restart, confirm) => {
     mount();
+    if (restart) fireEvent.click(screen.getByRole("button", { name: "Advanced recovery" }));
     const button = await screen.findByRole("button", { name: label });
     await waitFor(() => expect(button).not.toBeDisabled());
     fireEvent.click(button);
@@ -104,7 +124,8 @@ it("shows the busy lease reason and disables conflicting actions", async () => {
   mount();
   await screen.findByText("Another Overture operation holds the workspace lease.");
   expect(screen.getByRole("button", { name: "Full sync" })).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Restart links from scratch" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Advanced recovery" }));
+  expect(await screen.findByRole("button", { name: "Restart links from scratch" })).toBeDisabled();
 });
 it.each([
   ["Download release partition", "overture-pull"],
@@ -122,4 +143,13 @@ it.each([
   await waitFor(() => expect(mocks.run).toHaveBeenCalledTimes(1));
   expect(mocks.run.mock.calls[0]?.[1]).toBe(id);
   expect(mocks.run.mock.calls[0]?.[2]).toEqual({ region: "europe/germany" });
+});
+
+it("rejects recovery evidence for another region", async () => {
+  mount();
+  fireEvent.change(screen.getByLabelText("Region"), { target: { value: "europe/france" } });
+  await screen.findByText(/Prerequisite inspection is unavailable/);
+  expect(screen.getByRole("button", { name: "Full sync" })).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "Resume links" })).toBeNull();
+  expect(mocks.preview).not.toHaveBeenCalled();
 });
