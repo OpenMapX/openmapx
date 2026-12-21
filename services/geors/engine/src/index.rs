@@ -6,7 +6,7 @@ mod boundary;
 #[cfg(test)]
 mod tests;
 
-use crate::Gol;
+use crate::{Gol, snapshot::require_space};
 use anyhow::{Result, ensure};
 use geors_core::extsort::{ExternalSorter, buffer_bytes};
 use regol::{
@@ -32,8 +32,30 @@ struct Table {
     count: u64,
 }
 
+// One run may be spilled on push, then the merged output coexists with all
+// runs. Budget for both without double-counting files already on disk.
+fn push_record(dir: &Path, sorter: &mut ExternalSorter<Record>, record: Record) -> Result<()> {
+    let count = sorter.pushed() + 1;
+    let run_rows = (buffer_bytes() / size_of::<Record>()) as u64;
+    if count.is_multiple_of(run_rows) {
+        require_space(
+            dir,
+            (count + run_rows).saturating_mul(size_of::<Record>() as u64),
+        )?;
+    }
+    sorter.push(record)?;
+    Ok(())
+}
+
 impl Table {
     fn write(path: &Path, sorter: ExternalSorter<Record>) -> Result<()> {
+        let bytes = sorter.pushed().saturating_mul(size_of::<Record>() as u64);
+        let run = buffer_bytes() as u64;
+        let final_spill = if bytes >= run { bytes % run } else { 0 };
+        require_space(
+            path.parent().unwrap(),
+            bytes.saturating_add(final_spill).saturating_add(8),
+        )?;
         let mut out = BufWriter::new(File::create_new(path)?);
         let mut sorted = sorter.finish()?;
         // Record the final row count to detect even whole-row truncations
@@ -111,7 +133,11 @@ pub fn build(gol: &Gol, pbf: &Path, dir: &Path) -> Result<()> {
         // Direct GOL retrieval tests bounding box intersection. Unlike
         // geometry filtering, this does not need a point on the feature.
         let Point { x, y } = feature.bounds()?.min;
-        locators.push([key, ((x as u32 as u64) << 32) | y as u32 as u64])?;
+        push_record(
+            dir,
+            &mut locators,
+            [key, ((x as u32 as u64) << 32) | y as u32 as u64],
+        )?;
     }
     Table::write(&dir.join(LOCATOR), locators)?;
     boundary::build(pbf, dir)

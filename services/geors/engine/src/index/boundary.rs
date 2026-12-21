@@ -60,7 +60,7 @@ pub(super) fn build(pbf: &Path, dir: &Path) -> Result<()> {
                     RelMemberType::Relation if role.is_empty() => None,
                     _ => continue,
                 };
-                members.push([relation.id() as u64, part.unwrap_or(0)])?;
+                super::push_record(dir, &mut members, [relation.id() as u64, part.unwrap_or(0)])?;
             }
         }
     }

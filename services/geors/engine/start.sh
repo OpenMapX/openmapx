@@ -9,8 +9,12 @@ if [[ ${1:-} == health ]]; then
   exit
 fi
 
-cd /engine
 umask 077
+if [[ -x /usr/local/bin/openmapx-geors ]]; then
+  exec /usr/local/bin/openmapx-geors
+fi
+
+cd /engine
 export CARGO_HOME=/data/cargo CARGO_TARGET_DIR=/data/target
 # Source files restored from a release can have older mtimes than a cached binary.
 # Rebuild the application whenever its contents or the toolchain change.
@@ -22,5 +26,8 @@ if [[ ! -x /data/server || ! -f /data/build-id || $(cat /data/build-id) != "$key
   cp /data/target/release/openmapx-geors /data/server.new
   mv /data/server.new /data/server
   echo "$key" > /data/build-id
+fi
+if [[ ${1:-} == build-only ]]; then
+  exit 0
 fi
 exec /data/server

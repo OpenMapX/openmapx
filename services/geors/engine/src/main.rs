@@ -13,7 +13,7 @@ use axum::{
     routing::get,
 };
 use serde_json::json;
-use snapshot::{Inputs, Snapshot};
+use snapshot::{Generation, Inputs, Snapshot};
 use std::{
     collections::HashMap,
     env,
@@ -34,13 +34,24 @@ struct Service {
 }
 
 impl Service {
-    fn refresh(&self, inputs: &Inputs) -> Result<()> {
+    fn refresh(&self, inputs: &Inputs, generation: Result<Generation>) -> Result<()> {
+        if self.current.load().is_none() {
+            match inputs.restore() {
+                Ok(Some(snapshot)) => {
+                    self.stale.store(true, Ordering::Release);
+                    eprintln!("Reopened geors with {}", snapshot.name());
+                    self.current.store(Some(Arc::new(snapshot)));
+                }
+                Ok(None) => {}
+                Err(err) => eprintln!("Cannot reuse geors data: {err:#}"),
+            }
+        }
         let current = self.current.load_full();
-        if let Some(snapshot) = inputs.refresh(current.as_deref(), &self.stale)? {
+        if let Some(snapshot) = inputs.refresh(current.as_deref(), &self.stale, generation?)? {
             eprintln!("Serving geors with {}", snapshot.name());
             let next = Arc::new(snapshot);
             self.current.store(Some(next.clone()));
-            if let Err(e) = inputs.clean(&next) {
+            if let Err(e) = inputs.clean(Some(&next.dir)) {
                 eprintln!("Cannot remove retired pair: {e:#}");
             }
         }
@@ -117,17 +128,22 @@ async fn main() -> Result<()> {
     let refresh = service.clone();
     geors::import::configure(&Default::default());
     tokio::spawn(async move {
+        let mut delay = Duration::from_secs(30);
         loop {
+            let generation = inputs.poll().await;
+            let attempted = generation.as_ref().ok().cloned();
             let (s, input) = (refresh.clone(), inputs.clone());
-            let result = tokio::task::spawn_blocking(move || s.refresh(&input))
+            let result = tokio::task::spawn_blocking(move || s.refresh(&input, generation))
                 .await
                 .map_err(anyhow::Error::from)
                 .and_then(|r| r);
             refresh.stale.store(result.is_err(), Ordering::Release);
-            if let Err(e) = result {
+            if let Err(e) = &result {
                 eprintln!("Cannot refresh geors: {e:#}");
             }
-            tokio::time::sleep(Duration::from_secs(30)).await;
+            delay = inputs
+                .wait_for_poll(delay, attempted, result.is_err())
+                .await;
         }
     });
     let app = Router::new()
