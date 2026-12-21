@@ -1,4 +1,4 @@
-import { createHmac, randomBytes } from "node:crypto";
+import { createHmac, hkdfSync, randomBytes } from "node:crypto";
 
 // Attribution IDs may describe local data as well as a service. A local
 // credit never authorizes egress. Hosted products have separate decisions.
@@ -72,6 +72,18 @@ export function localOrLink(owner: Owner, source: Source) {
 // its current licence declarations and its current account and configuration.
 // Changing the rule version deliberately requires a fresh review.
 const secret = process.env.BETTER_AUTH_SECRET || randomBytes(32);
+
+// Derive two independent identifiers from the provider-issued API key with
+// a deployment-specific salt. Only the first half can authorize the account.
+// The second partitions public tile revisions without exposing the receipt.
+export function satelliteIdentity(apiKey: string) {
+  const ids = Buffer.from(hkdfSync("sha256", apiKey, secret, "openmapx/maptiler-satellite/v1", 32));
+  return {
+    approval: `maptiler-satellite.v1-${ids.toString("hex", 0, 16)}`,
+    tileId: ids.toString("hex", 16),
+  } as const;
+}
+
 export function approvalCode(id: string, facts: unknown) {
   const receipt = createHmac("sha256", secret)
     .update(

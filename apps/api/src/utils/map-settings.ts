@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { imageryDatasetSchema, type MapConfig } from "@openmapx/core/map-config";
 import { envString } from "@openmapx/core/server-env";
 import { processLogger } from "../process-logger";
-import { approvalCode } from "../services/provider-policy";
+import { satelliteIdentity } from "../services/provider-policy";
 import {
   resolveSetting,
   resolveSettingValues,
@@ -70,6 +70,7 @@ async function resolveMapSettings(): Promise<MapSettings> {
   };
 
   const endpoint = values["basemap.imagery"];
+  let tileId: string | null = null;
   if (endpoint !== "operator" && endpoint !== "maptiler") return result;
   if (endpoint === "maptiler") {
     if (localOnly || values["maptiler.satelliteProxyApproved"] !== true) {
@@ -87,16 +88,17 @@ async function resolveMapSettings(): Promise<MapSettings> {
       }
     }
     if (!result.maptilerApiKey) return result;
-    const code = approvalCode("maptiler-satellite", result.maptilerApiKey);
+    const identity = satelliteIdentity(result.maptilerApiKey);
     if (
       !String(values["dataUse.approvedSources"] ?? "")
         .split(",")
-        .some((entry) => entry.trim() === code)
+        .some((entry) => entry.trim() === identity.approval)
     ) {
       result.maptilerApiKey = "";
       result.imagery = { available: false, reason: "unqualified" };
       return result;
     }
+    tileId = identity.tileId;
   }
 
   const dataset =
@@ -113,14 +115,7 @@ async function resolveMapSettings(): Promise<MapSettings> {
     // A public revision of the immutable data identifier and notices only.
     // Bind hosted requests to an opaque, domain-separated account generation.
     const revision = createHash("sha256")
-      .update(
-        JSON.stringify([
-          1,
-          endpoint,
-          dataset,
-          endpoint === "maptiler" ? approvalCode("tiles", result.maptilerApiKey) : null,
-        ]),
-      )
+      .update(JSON.stringify([1, endpoint, dataset, tileId]))
       .digest("hex")
       .slice(0, 24);
     result.imagery = { ...dataset, available: true, endpoint, revision };

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { systemSecret } from "../db/schema";
-import { approvalCode } from "../services/provider-policy";
+import { approvalCode, satelliteIdentity } from "../services/provider-policy";
 
 const state = vi.hoisted(() => ({
   rows: [] as { key: string; value: unknown }[],
@@ -29,7 +29,9 @@ vi.mock("../db", () => ({
 
 const { processLogger } = await import("../process-logger");
 const { encrypt, secretAad } = await import("../services/secrets");
-const { invalidateMapSettings, loadMapSettings } = await import("./map-settings");
+const { invalidateMapSettings, loadMapSettings, resolveSatelliteTileKey } = await import(
+  "./map-settings"
+);
 
 const KEY = Buffer.alloc(32, 4).toString("base64url");
 const storedKey = (value: string, key = "maptiler.apiKey") => ({
@@ -57,7 +59,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 function approve(key: string) {
-  vi.stubEnv("DATA_USE_APPROVED_SOURCES", approvalCode("maptiler-satellite", key));
+  vi.stubEnv("DATA_USE_APPROVED_SOURCES", satelliteIdentity(key).approval);
 }
 describe("effective map settings", () => {
   it("uses environment credentials over admin credentials", async () => {
@@ -97,6 +99,27 @@ describe("effective map settings", () => {
     approve("env-key");
     expect((await loadMapSettings()).maptilerApiKey).toBe("env-key");
     expect(state.secretReads).toBe(0);
+  });
+  it("rejects a legacy receipt and keeps tile identity separate from admin approval", async () => {
+    state.secrets = [storedKey("first")];
+    vi.stubEnv("DATA_USE_APPROVED_SOURCES", approvalCode("maptiler-satellite", "first"));
+    expect((await loadMapSettings()).imagery.available).toBe(false);
+    const { approval, tileId } = satelliteIdentity("first");
+    expect(approval).toMatch(/^maptiler-satellite\.v1-[0-9a-f]{32}$/);
+    expect(approval).not.toContain(tileId);
+    approve("first");
+    const { imagery } = await loadMapSettings();
+    if (!imagery.available) throw Error("missing approved imagery");
+    expect(JSON.stringify(imagery)).not.toContain(approval);
+    expect((await loadMapSettings()).imagery).toEqual(imagery);
+    state.secrets = [storedKey("second")];
+    approve("second");
+    const rotated = await loadMapSettings();
+    if (!rotated.imagery.available) throw Error("missing reapproved imagery");
+    expect(rotated.imagery.revision).not.toBe(imagery.revision);
+    const path = "tiles/satellite-v2/0/0/0.jpg";
+    expect(await resolveSatelliteTileKey(path, imagery.revision)).toBe("");
+    expect(await resolveSatelliteTileKey(path, rotated.imagery.revision)).toBe("second");
   });
   it("observes key rotation without waiting for invalidation", async () => {
     state.secrets = [storedKey("first")];

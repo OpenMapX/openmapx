@@ -185,10 +185,12 @@ function effectiveApprovals(raw: unknown, catalog?: Map<string, string>) {
   return new Set([...catalog].filter(([, code]) => codes.has(code)).map(([id]) => id));
 }
 
-export function providerSettingsPreview(values: Record<string, unknown>, satelliteKey = "") {
+export function providerSettingsPreview(
+  values: Record<string, unknown>,
+  satelliteApproval?: `maptiler-satellite.v1-${string}`,
+) {
   const catalog = reviewCatalog();
-  if (satelliteKey)
-    catalog.set("maptiler-satellite", approvalCode("maptiler-satellite", satelliteKey));
+  if (satelliteApproval) catalog.set("maptiler-satellite", satelliteApproval);
   const approved = effectiveApprovals(values["dataUse.approvedSources"], catalog);
   const policy = {
     allowGreyArea: values[GREY_AREA_SETTING] === true,

@@ -372,6 +372,30 @@ describe("GET /admin/settings", () => {
 });
 
 describe("PATCH /admin/settings", () => {
+  it("rejects the previous satellite approval after rotating the effective key", async () => {
+    const preview = async (key: string) => {
+      vi.stubEnv("MAPTILER_API_KEY", key);
+      const response = await app.inject({ method: "GET", url: "/admin/settings" });
+      expect(response.body).not.toContain(key);
+      const settings = response
+        .json()
+        .groups.flatMap((g: { settings: { key: string }[] }) => g.settings);
+      const grants = settings.find((s: { key: string }) => s.key === "dataUse.approvedSources");
+      return grants.providerChoices.find((c: { id: string }) => c.id === "maptiler-satellite").code;
+    };
+    const save = (code: string) =>
+      app.inject({
+        method: "PATCH",
+        url: "/admin/settings",
+        payload: { "dataUse.approvedSources": code },
+      });
+    const first = await preview("first-satellite-key");
+    const next = await preview("next-satellite-key");
+    expect(next).not.toBe(first);
+    expect((await save(first)).statusCode).toBe(400);
+    expect((await save(next)).statusCode).toBe(200);
+  });
+
   it("rejects bare or obsolete approvals and accepts only a currently reviewed code", async () => {
     const response = await app.inject({ method: "GET", url: "/admin/settings" });
     const settings = response

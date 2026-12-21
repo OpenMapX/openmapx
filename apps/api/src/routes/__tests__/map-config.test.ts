@@ -2,7 +2,7 @@ import { mapConfigSchema } from "@openmapx/core/map-config";
 import { getOsmQueryEngineState } from "@openmapx/core/utils/osm-query-state";
 import Fastify from "fastify";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { approvalCode } from "../../services/provider-policy";
+import { satelliteIdentity } from "../../services/provider-policy";
 import { SETTING_DEFS } from "../../services/setting-defs.js";
 
 const state = vi.hoisted(() => ({
@@ -202,7 +202,7 @@ describe("public map configuration", () => {
       { key: "maptiler.satelliteProxyApproved", value: true },
       {
         key: "dataUse.approvedSources",
-        value: approvalCode("maptiler-satellite", "private-db-key"),
+        value: satelliteIdentity("private-db-key").approval,
       },
     );
     const response = await request();

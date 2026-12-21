@@ -11,6 +11,7 @@ import {
   didOsmQuerySettingsReadFail,
   withOsmQuerySettingsWrite,
 } from "../services/osm-query-engine-state";
+import { satelliteIdentity } from "../services/provider-policy";
 import { assertSecretsConfigured } from "../services/secrets";
 import {
   isSecretSetting,
@@ -47,7 +48,9 @@ async function adminSettingsView() {
     : "";
   const preview = providerSettingsPreview(
     Object.fromEntries(settings.map((s) => [s.key, s.value])),
-    typeof satelliteKey === "string" ? satelliteKey.trim() : "",
+    typeof satelliteKey === "string" && satelliteKey.trim()
+      ? satelliteIdentity(satelliteKey.trim()).approval
+      : undefined,
   );
   for (const setting of settings) {
     if (setting.key === "dataUse.approvedSources") {
