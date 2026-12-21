@@ -194,7 +194,13 @@ it("keeps eight candidates, field-specific metrics and geometry spans independen
   const route = {
     ...groundSessionFixture().payload.startPackage.route,
     contributors: [{ sourceId: "unused", name: "Not a displayed value" }],
-    fieldContributors: { duration: [], distance: [provider, provider] },
+    segmentSpeedLimits: [null, null],
+    fieldContributors: {
+      duration: [],
+      distance: [provider, provider],
+      label: [provider, provider],
+      segmentSpeedLimits: [{ sourceId: "maptiler", name: "No speed values" }],
+    },
     geometryContributors: [{ startIndex: 0, endIndex: 1, contributors: [edge] }],
   };
   (createLocationDriver as jest.Mock).mockReturnValue({
@@ -210,11 +216,22 @@ it("keeps eight candidates, field-specific metrics and geometry spans independen
   const preview = planner.previewRoutes();
   expect(preview[0]).toEqual({
     coordinates: route.geometry,
-    contributors: route.contributors,
-    fieldContributors: { duration: [], distance: [provider] },
+    fieldContributors: { label: [provider] },
     geometryContributors: route.geometryContributors,
   });
   expect(preview[7]).toEqual(preview[0]);
+
+  const plain = {
+    ...groundSessionFixture().payload.startPackage.route,
+    contributors: [provider],
+    segmentSpeedLimits: [50],
+  };
+  (fetchDirections as jest.Mock).mockResolvedValue({ routes: [plain] });
+  await planner.plan(destination, preferences, [12, 51]);
+  expect(planner.previewRoutes()[0]).toEqual({
+    coordinates: plain.geometry,
+    fieldContributors: { geometry: [provider], segmentSpeedLimits: [provider] },
+  });
 });
 
 it("uses only the reviewed OSM data credit in native rows and refuses a changed licence", () => {

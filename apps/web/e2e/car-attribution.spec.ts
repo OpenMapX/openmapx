@@ -1,24 +1,26 @@
+import valhalla from "../../../integrations/routing-valhalla/manifest.json";
 import { expect, test } from "./support";
 
-// Exercise the production renderer and its actual font and map geometry.
+// Use the shipped Valhalla terms and leave only the right half of the 800 dp
+// surface for the map. A stale distribution declaration can crowd out Start.
 // The injected transport stands in for Android's origin-bound message port.
 test("car preview requires a measured credit and clears on unsupported replacement", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1024, height: 600 });
+  await page.setViewportSize({ width: 800, height: 480 });
   await page.addInitScript(() => {
     window.OpenMapXCar = {
       onmessage: null,
       postMessage(json: string) {
         const msg = JSON.parse(json);
         if (msg.type === "car-ready" && msg.previewCredits) {
-          const edges = { left: 24, right: 24, top: 24, bottom: 24 };
+          const edges = { left: 400, right: 24, top: 72, bottom: 24 };
           for (const data of [
             { type: "car-hello", locale: "en", units: "metric", dark: false },
             {
               type: "car-viewport",
-              width: 1024,
-              height: 600,
+              width: 800,
+              height: 480,
               stable: edges,
               visible: edges,
               dark: false,
@@ -38,9 +40,12 @@ test("car preview requires a measured credit and clears on unsupported replaceme
   await page.goto("/car");
   const band = page.locator('[data-car-credits][aria-hidden="false"]');
   await expect(band).toContainText("OpenStreetMap");
+  const receipt = valhalla.dataSources.find((source) => source.sourceId === "valhalla");
+  if (!receipt) throw new Error("Missing Valhalla data source");
+  const { name, url, licensing, attribution } = receipt;
   const send = (probeId: number, sourceId: string) =>
     page.evaluate(
-      ({ probeId, sourceId }) => {
+      ({ probeId, sourceId, source }) => {
         const planId = String(probeId);
         for (const data of [
           {
@@ -56,18 +61,7 @@ test("car preview requires a measured credit and clears on unsupported replaceme
                 contributors: [
                   {
                     sourceId,
-                    name: "Test route",
-                    url: "https://source.example/",
-                    licensing: {
-                      version: 1 as const,
-                      bindings: [
-                        {
-                          scope: "data" as const,
-                          subject: "Routes",
-                          license: { kind: "spdx" as const, expression: "CC0-1.0" },
-                        },
-                      ],
-                    },
+                    ...source,
                   },
                 ],
               },
@@ -85,20 +79,22 @@ test("car preview requires a measured credit and clears on unsupported replaceme
         ])
           window.OpenMapXCar?.onmessage?.({ data: JSON.stringify({ v: 1, ...data }) });
       },
-      { probeId, sourceId },
+      { probeId, sourceId, source: { name, url, licensing, attributionText: attribution } },
     );
   const status = page.locator("html");
-  await send(1, "demo");
+  await send(1, "valhalla");
   await expect(status).toHaveAttribute("data-credit-status", '["1",1,true]');
-  await expect(band).toContainText("Test route (https://source.example/)");
+  await expect(band).toContainText("Valhalla (https://github.com/valhalla/valhalla)");
   await expect(band).toContainText("https://www.openstreetmap.org/copyright");
   await expect(band).not.toContainText("BSD-3-Clause");
+  await expect(band).not.toContainText("COPYING");
   await expect(band.locator("a")).toHaveCount(0);
   expect(
     await band.evaluate((el) => {
       const rect = el.getBoundingClientRect();
       return (
-        rect.left >= 24 &&
+        rect.left >= 400 &&
+        rect.top >= 72 &&
         rect.right <= innerWidth - 24 &&
         rect.bottom <= innerHeight - 24 &&
         el.scrollHeight <= el.clientHeight
@@ -108,8 +104,8 @@ test("car preview requires a measured credit and clears on unsupported replaceme
   await send(2, "maptiler");
   await expect(status).toHaveAttribute("data-credit-status", '["2",2,false]');
   await expect(band).toContainText("OpenStreetMap");
-  await expect(band).not.toContainText("Test route");
-  await send(3, "demo");
+  await expect(band).not.toContainText("Valhalla");
+  await send(3, "valhalla");
   await expect(status).toHaveAttribute("data-credit-status", '["3",3,true]');
-  await expect(band).toContainText("Test route");
+  await expect(band).toContainText("Valhalla");
 });

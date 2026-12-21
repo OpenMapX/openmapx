@@ -150,23 +150,23 @@ export class CarRoutePlanner {
         geometryContributors,
       } = candidate.route;
       const limits = plannedLimitCredits(candidate);
-      const fieldContributors = limits.length
-        ? {
-            ...(fields ?? (contributors ? { geometry: contributors } : {})),
-            segmentSpeedLimits: limits,
-          }
-        : fields;
+      // Only the rendered fields cross the bridge. A missing or null
+      // speed value cannot make an unrelated supplier block the preview.
+      const geometrySource = geometryContributors
+        ? undefined
+        : fields
+          ? fields.geometry
+          : contributors;
+      const useFields = !!fields || limits.length > 0;
+      const fieldContributors = {
+        ...(useFields && geometrySource && { geometry: distinctReceipts(geometrySource) }),
+        ...(fields?.label && { label: distinctReceipts(fields.label) }),
+        ...(limits.length && { segmentSpeedLimits: limits }),
+      };
       return {
         coordinates: geometry,
-        contributors: contributors && distinctReceipts(contributors),
-        fieldContributors:
-          fieldContributors &&
-          Object.fromEntries(
-            Object.entries(fieldContributors).map(([field, list]) => [
-              field,
-              distinctReceipts(list),
-            ]),
-          ),
+        contributors: !useFields && geometrySource ? distinctReceipts(geometrySource) : undefined,
+        fieldContributors: Object.keys(fieldContributors).length ? fieldContributors : undefined,
         geometryContributors: geometryContributors?.map((span) => ({
           ...span,
           contributors: distinctReceipts(span.contributors),
