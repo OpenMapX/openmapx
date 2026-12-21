@@ -106,8 +106,9 @@ it("reacquires an allowed forecast fallback after cached supplier policy changes
     );
   });
   try {
+    const request = () => app.inject("/forecast?lat=52&lng=13");
     const read = async () => {
-      const response = await app.inject("/forecast?lat=52&lng=13");
+      const response = await request();
       expect(response.statusCode).toBe(200);
       return response.json();
     };
@@ -136,10 +137,11 @@ it("reacquires an allowed forecast fallback after cached supplier policy changes
     expect(restricted.daily.source).toBe("fallback");
     expect(restricted.hourly.points[0].contributors[0].sourceId).toBe("fallback");
     gated = new Set(["preferred", "fallback"]);
-    expect(await read()).toEqual({
-      hourly: { source: null, points: [], contributors: [] },
-      daily: { source: null, points: [], contributors: [] },
-    });
+    const cachedBefore = new Map(values);
+    const unavailable = await request();
+    expect(unavailable.statusCode).toBe(502);
+    expect(unavailable.json()).toEqual({ error: "Forecast data unavailable" });
+    expect(values).toEqual(cachedBefore);
     gated = new Set();
     expect(await read()).toEqual(allowed);
   } finally {
