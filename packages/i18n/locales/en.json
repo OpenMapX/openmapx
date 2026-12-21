@@ -453,9 +453,7 @@
     "terms": "Terms",
     "licenses": "Licenses",
     "credits": "Map credits",
-    "attributions": "Credits",
-    "manyRequiredCredits": "Too many credits?",
-    "manageOverlays": "Manage overlays"
+    "attributions": "Credits"
   },
   "layers": {
     "layers": "Layers",

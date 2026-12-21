@@ -28,7 +28,7 @@ export function AttributionDetails({
   entries: readonly AttributionDetail[];
   label?: string;
   logos?: readonly AttributionLogoRef[];
-  /** Small image captions retain the same named, keyboard-accessible action. */
+  /** Small map and image captions retain the same named, keyboard-accessible action. */
   iconOnly?: boolean;
   compact?: boolean;
   fallbackFocusTarget?: RefObject<HTMLElement | null>;
@@ -71,13 +71,16 @@ export function AttributionDetails({
           verticalAlign: "middle",
           gap: 0.5,
           position: "relative",
-          minHeight: compact || iconOnly ? 24 : 32,
+          // A single map line is 13px plus 2px padding on either side.
+          // Enlarge the hit target without pushing the map or sheet up.
+          minHeight: compact ? "1.3em" : iconOnly ? 24 : 32,
           "&::after": {
             content: '""',
             position: "absolute",
-            inset: compact || iconOnly ? 0 : "-4px 0",
+            inset: compact ? (iconOnly ? "-6px 0 -5px" : "-9px 0 -2px") : iconOnly ? 0 : "-4px 0",
           },
           minWidth: iconOnly || compact ? 24 : 32,
+          ...(compact && { flexShrink: 0 }),
           px: iconOnly ? 0.25 : 0.5,
           py: 0,
           borderRadius: 1,
@@ -89,7 +92,9 @@ export function AttributionDetails({
           },
         }}
       >
-        <InfoOutlinedIcon sx={{ fontSize: "1.15em", flexShrink: 0 }} />
+        <InfoOutlinedIcon
+          sx={{ fontSize: compact && iconOnly ? "1.3em" : "1.15em", flexShrink: 0 }}
+        />
         {!iconOnly && title}
       </ButtonBase>
       <Dialog

@@ -3,7 +3,7 @@ import Box from "@mui/material/Box";
 import type { SxProps, Theme } from "@mui/material/styles";
 import type { VisibleAttribution } from "@openmapx/core/attribution";
 import { useTranslations } from "next-intl";
-import type { ReactNode, Ref } from "react";
+import type { ReactNode } from "react";
 import { AttributionNotices } from "./AttributionNotices";
 
 /** Notices and their disclosure wrap independently, without a dangling separator. */
@@ -14,7 +14,7 @@ export function AttributionRow({
   inset = false,
   divider = false,
   compact = false,
-  mandatoryRef,
+  centered = false,
   color,
   sx,
 }: {
@@ -25,7 +25,7 @@ export function AttributionRow({
   inset?: boolean;
   divider?: boolean;
   compact?: boolean;
-  mandatoryRef?: Ref<HTMLSpanElement>;
+  centered?: boolean;
   sx?: SxProps<Theme>;
 }) {
   const t = useTranslations("footer");
@@ -38,9 +38,9 @@ export function AttributionRow({
       sx={[
         {
           display: "flex",
-          flexWrap: "wrap",
+          flexWrap: centered ? "nowrap" : "wrap",
           alignItems: "center",
-          columnGap: 1,
+          columnGap: centered ? 0.5 : 1,
           rowGap: 0.5,
           minWidth: 0,
           maxWidth: "100%",
@@ -60,11 +60,18 @@ export function AttributionRow({
       {notices.length > 0 && (
         <Box
           component="span"
-          ref={mandatoryRef}
-          data-testid={mandatoryRef ? "mandatory-map-attributions" : undefined}
-          sx={{ minWidth: 0 }}
+          data-testid={compact ? "mandatory-map-attributions" : undefined}
+          sx={{
+            minWidth: 0,
+            ...(centered && {
+              display: "flex",
+              flexWrap: "wrap",
+              justifyContent: "center",
+              columnGap: "0.8em",
+            }),
+          }}
         >
-          <AttributionNotices notices={notices} />
+          <AttributionNotices notices={notices} separator={centered ? "" : undefined} />
         </Box>
       )}
       {action}

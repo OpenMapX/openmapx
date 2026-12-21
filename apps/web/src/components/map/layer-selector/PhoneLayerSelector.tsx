@@ -1,6 +1,7 @@
 "use client";
 
 import LayersOutlinedIcon from "@mui/icons-material/LayersOutlined";
+import Box from "@mui/material/Box";
 import Drawer from "@mui/material/Drawer";
 import IconButton from "@mui/material/IconButton";
 import Paper from "@mui/material/Paper";
@@ -25,11 +26,11 @@ export function PhoneLayerSelector({ hidden }: { hidden: boolean }) {
   const [open, setOpen] = useState(false);
   // Under the chips, or under whatever else covers the top of the map (the
   // trip's stop card while planning directions).
-  const coveredTop = useMapObstructionInsets().top;
+  const { top: coveredTop, bottom: coveredBottom } = useMapObstructionInsets();
   const close = () => setOpen(false);
   useBackDismiss(open, close);
 
-  // The command palette and the footer's "manage overlays" link open it too.
+  // The command palette can open the drawer even when the button does not fit.
   useEffect(() => {
     const onOpen = () => setOpen(true);
     window.addEventListener(LAYER_SELECTOR_OPEN_EVENT, onOpen);
@@ -39,27 +40,40 @@ export function PhoneLayerSelector({ hidden }: { hidden: boolean }) {
   return (
     <>
       {!hidden && (
-        <Paper
-          elevation={2}
+        // Only show the button if it fits between the top controls and
+        // the moving map credits. Measure that space in CSS, including safe areas.
+        <Box
           sx={{
             position: "absolute",
             top: `max(${topInset(SEARCH_BAR_INSET, CHIP_ROW_END.xs + 12)}, ${coveredTop + 12}px)`,
             right: "calc(12px + var(--omx-safe-right))",
+            bottom: coveredBottom + 4,
+            width: 40,
             zIndex: 10,
-            borderRadius: "50%",
+            pointerEvents: "none",
+            containerType: "size",
           }}
         >
-          <IconButton
-            onClick={() => setOpen(true)}
-            aria-label={t("openLayerMenu")}
-            aria-haspopup="dialog"
-            aria-expanded={open}
-            aria-controls={open ? SHEET_ID : undefined}
-            sx={{ width: 40, height: 40, borderRadius: "50%", color: "text.primary" }}
+          <Paper
+            elevation={2}
+            sx={{
+              borderRadius: "50%",
+              pointerEvents: "auto",
+              "@container (height < 40px)": { display: "none" },
+            }}
           >
-            <LayersOutlinedIcon sx={{ fontSize: 22 }} />
-          </IconButton>
-        </Paper>
+            <IconButton
+              onClick={() => setOpen(true)}
+              aria-label={t("openLayerMenu")}
+              aria-haspopup="dialog"
+              aria-expanded={open}
+              aria-controls={open ? SHEET_ID : undefined}
+              sx={{ width: 40, height: 40, borderRadius: "50%", color: "text.primary" }}
+            >
+              <LayersOutlinedIcon sx={{ fontSize: 22 }} />
+            </IconButton>
+          </Paper>
+        </Box>
       )}
       <Drawer
         anchor="bottom"

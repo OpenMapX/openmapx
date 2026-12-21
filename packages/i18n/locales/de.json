@@ -453,9 +453,7 @@
     "terms": "Nutzungsbedingungen",
     "licenses": "Lizenzen",
     "credits": "Kartendaten",
-    "attributions": "Quellen",
-    "manyRequiredCredits": "Zu viele Quellenangaben?",
-    "manageOverlays": "Ebenen verwalten"
+    "attributions": "Quellen"
   },
   "layers": {
     "layers": "Ebenen",

@@ -69,7 +69,7 @@ export function MapControls() {
   // here keeps them in their last reachable position rather than scrolling
   // them off the top of the visible map area.
   const followHeight = useMobilePanelClearance(vh);
-  // On a phone the map credits ride the sheet's top edge, right-aligned under
+  // On a phone the map credits ride the sheet's top edge below
   // this stack, so the stack stands on them rather than on the sheet.
   const footerExtent = useMapObstructionExtent(MAP_FOOTER_OBSTRUCTION_ID);
   const footerBox = useMapFooterBox();

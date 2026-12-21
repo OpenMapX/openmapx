@@ -152,7 +152,6 @@ export function MobileBottomSheet({
     obscured,
     id === "detail",
   );
-  const [boundary, setBoundary] = useState<HTMLDivElement | null>(null);
   const [footerOutlet, setFooterOutlet] = useState<HTMLDivElement | null>(null);
   const [peekEl, setPeekEl] = useState<HTMLElement | null>(null);
   const [peekPx, setPeekPx] = useState<number | null>(null);
@@ -403,12 +402,11 @@ export function MobileBottomSheet({
   // camera occupancy. Removal notifies the stable footer before its outlet dies.
   // biome-ignore lint/correctness/useExhaustiveDependencies: a position-only keyboard lift must publish even without a host resize
   useLayoutEffect(() => {
-    if (!host || !footerOutlet || !boundary || obscured) return;
+    if (!host || !footerOutlet || obscured) return;
     const publish = () =>
       publishMobileFooterSurface(id, {
         host,
         outlet: footerOutlet,
-        boundary,
         stackLevel,
         visibleHeight: visibleSheetHeight(host),
         bottom: host.getBoundingClientRect().bottom,
@@ -425,7 +423,7 @@ export function MobileBottomSheet({
       observer.disconnect();
       publishMobileFooterSurface(id, null);
     };
-  }, [host, footerOutlet, boundary, obscured, id, stackLevel, midPx, keyboardLift]);
+  }, [host, footerOutlet, obscured, id, stackLevel, midPx, keyboardLift]);
 
   // A new cap, or a sheet coming out from under the one that covered it, still
   // has to reach the camera — but neither is a drag, so both land at once
@@ -538,7 +536,12 @@ export function MobileBottomSheet({
     () => ({ detent: state.detent, isExpanded: state.isExpanded, inSheet: true, snapTo }),
     [state, snapTo],
   );
-  const maxHeight = detents.maxHeight;
+  // Reserve only the measured map edge above a fully expanded sheet.
+  // Never push the top snap through the middle one or constrain the
+  // content-measured two-snap navigation sheet.
+  const maxHeight = detents.mid
+    ? `min(${detents.maxHeight}, max(calc(${detents.mid} + 1px), calc(100dvh - var(--omx-map-footer-clearance, 0px))))`
+    : detents.maxHeight;
 
   return (
     <DetailChromeContext.Provider value={chromeApi}>
@@ -621,7 +624,6 @@ export function MobileBottomSheet({
                 style={{ "--snap": slot.snap } as CSSProperties}
               />
             ))}
-            <div slot="header" ref={setBoundary} data-map-footer-boundary={id} />
             {chromeHeader ? <div slot="header">{chromeHeader}</div> : null}
             {sidebar && (
               <span hidden id={titleId}>

@@ -74,7 +74,7 @@ function move(host: HTMLElement, height: number) {
   });
 }
 
-it("hands the same focused footer into the real sheet slot before the 97px credits are covered by its 51px map band, then returns them", async () => {
+it("reserves room on the map and uses only the bottom outlet when a sheet still cannot clear the credits", async () => {
   const { container } = render(
     <>
       <MapFooter />
@@ -99,7 +99,9 @@ it("hands the same focused footer into the real sheet slot before the 97px credi
   expect(host.contains(footer)).toBe(false);
   expect(footer.parentElement?.style.getPropertyValue("--omx-map-footer-bottom")).toBe("610px");
   move(host, 793);
-  expect(host.querySelector("[data-map-footer-boundary]")?.contains(footer)).toBe(true);
+  expect(host.style.getPropertyValue("--omx-map-footer-clearance")).toContain("97px");
+  expect(host.querySelector("[data-map-footer-outlet]")?.contains(footer)).toBe(true);
+  expect(host.querySelector('[slot="header"] footer')).toBeNull();
   expect(screen.getByRole("button", { name: "credits" })).toBe(button);
   expect(document.activeElement).toBe(button);
   move(host, 439);

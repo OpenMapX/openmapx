@@ -105,6 +105,52 @@ for (const width of [390, 1280, 320, 440, 844, 1440]) {
       expect(await row.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     }
     await credits.scrollIntoViewIfNeeded();
+    if (width === 1280) {
+      // The control's larger hit area must not make either desktop bar taller.
+      await expect.poll(() => map.evaluate((el) => el.closest("footer")?.clientHeight)).toBe(17);
+    }
+    if (width < 600) {
+      await expect
+        .poll(() =>
+          map.evaluate((el) => {
+            const rect = el.getBoundingClientRect();
+            const cardBottom = Number.parseFloat(
+              getComputedStyle(document.documentElement).getPropertyValue(
+                "--omx-waypoint-card-bottom",
+              ),
+            );
+            return (
+              !el.closest("bottom-sheet") &&
+              rect.top >= cardBottom &&
+              el.scrollWidth <= el.clientWidth
+            );
+          }),
+        )
+        .toBe(true);
+      await expect(page.getByText("Too many credits?", { exact: false })).toHaveCount(0);
+      if (width === 390) await expect.poll(() => map.evaluate((el) => el.clientHeight)).toBe(17);
+      for (const target of [osm, map.getByRole("button", { name: "Map credits" })]) {
+        await expect
+          .poll(() =>
+            target.evaluate((el) => {
+              const rect = el.getBoundingClientRect();
+              return el.contains(
+                document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2),
+              );
+            }),
+          )
+          .toBe(true);
+      }
+      const layers = page.getByRole("button", { name: "Open map layer menu", includeHidden: true });
+      await expect
+        .poll(async () => {
+          if (!(await layers.isVisible())) return true;
+          const button = await layers.boundingBox();
+          const strip = await map.boundingBox();
+          return !button || (!!strip && button.y + button.height <= strip.y);
+        })
+        .toBe(true);
+    }
     if (german) await credits.click({ timeout: 5000 });
     else await credits.press("Enter");
     const dialog = page.getByRole("dialog", { name });
@@ -120,6 +166,14 @@ for (const width of [390, 1280, 320, 440, 844, 1440]) {
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
     await expect(credits).toBeFocused();
+    if (width === 390) {
+      const open = map.getByRole("button", { name: "Map credits" });
+      await open.click();
+      const details = page.getByRole("dialog", { name: "Map credits" });
+      await expect(details).toContainText("OpenStreetMap");
+      await page.keyboard.press("Escape");
+      await expect(open).toBeFocused();
+    }
   });
 }
 

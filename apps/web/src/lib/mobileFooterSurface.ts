@@ -4,8 +4,6 @@
 export interface MobileFooterSurface {
   host: HTMLElement;
   outlet: HTMLElement;
-  /** Fixed header slot when the map is visible but too short for the credits. */
-  boundary?: HTMLElement;
   /** Global stacking layer, including any ancestor (navigation is inside 1300). */
   stackLevel: number;
   visibleHeight: number;

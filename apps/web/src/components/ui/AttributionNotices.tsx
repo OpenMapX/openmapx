@@ -38,7 +38,13 @@ export function AttributionLogos({ logos }: { logos: readonly AttributionLogoRef
 }
 
 /** Permanent notices never use ellipsis, clipping, or a hidden scrolling area. */
-export function AttributionNotices({ notices }: { notices: readonly VisibleAttribution[] }) {
+export function AttributionNotices({
+  notices,
+  separator = " | ",
+}: {
+  notices: readonly VisibleAttribution[];
+  separator?: string;
+}) {
   // Callers normally group identical notices. Still render duplicate inputs
   // faithfully, without orphaning DOM nodes when another credit is inserted.
   const occurrences = new Map<string, number>();
@@ -58,7 +64,7 @@ export function AttributionNotices({ notices }: { notices: readonly VisibleAttri
             : {}),
         }}
       >
-        {index > 0 && " | "}
+        {index > 0 && separator}
         <AttributionText html={notice.html} />
         <AttributionLogos logos={notice.logos} />
       </Box>

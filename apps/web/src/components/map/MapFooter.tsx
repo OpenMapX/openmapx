@@ -9,7 +9,6 @@ import NextLink from "next/link";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { LAYER_SELECTOR_OPEN_EVENT } from "@/components/command-palette/constants";
 import { AttributionDetails } from "@/components/ui/AttributionDetails";
 import { AttributionRow } from "@/components/ui/AttributionRow";
 import { useMapAttributionPresentation } from "@/integration-api/overlay/mapAttributionStore";
@@ -25,9 +24,8 @@ import { useMapFooterSurface } from "./useMapFooterSurface";
 const MERGE_GAP = 16;
 
 /**
- * The bottom strip: legal links on the left, map credits on the right, both
- * always visible (no collapsed ⓘ toggle; MapLibre's built-in
- * AttributionControl is disabled on the main map, see `MapCanvas`).
+ * Required notices stay on the map. Phones put an information button beside
+ * them. Desktop shows a labelled action and scale opposite the legal links.
  *
  * Three responsive stages: while there's room the two groups sit against
  * opposite edges as separate bars; once the space between them runs out they
@@ -72,11 +70,10 @@ export function MapFooter() {
   const {
     container: portalContainer,
     setHome,
-    mapBudget,
     sheetHeight,
   } = useMapFooterSurface(footerEl, mobile, centerCovered);
   // On the map the footer rides the sheet's top edge, never below the visual
-  // viewport; docked inside the sheet it scrolls with it and the follow stops.
+  // viewport; in the bottom outlet the sheet takes care of positioning it.
   const followTrack = useSheetFollowTrack();
   const follow = followTrack
     ? planSheetFollow(
@@ -84,19 +81,15 @@ export function MapFooter() {
         { offset: followTrack.lift, min: followTrack.floor },
       )
     : null;
-  const mandatoryRef = useRef<HTMLSpanElement>(null);
-  const [tall, setTall] = useState(false);
   const [merged, setMerged] = useState(false);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: credit changes resize the strip and (re)mount the element the observer watches
   useEffect(() => {
-    const container = containerRef.current;
+    const container = footerEl;
     const links = linksRef.current;
     if (!container || !links) return;
     const measure = () => {
       const creditsEl = creditsRef.current;
-      const height = mandatoryRef.current?.getBoundingClientRect().height ?? 0;
-      setTall(height > Math.max(1, mapBudget) * 0.25);
       publishMapFooterCenterCovered(centerCovered());
       const l = links.getBoundingClientRect();
       const c = creditsEl?.getBoundingClientRect();
@@ -116,7 +109,7 @@ export function MapFooter() {
     observer?.observe(links);
     if (creditsRef.current) observer?.observe(creditsRef.current);
     return () => observer?.disconnect();
-  }, [creditsHtml, mapBudget, centerCovered]);
+  }, [creditsHtml, centerCovered, footerEl]);
   useEffect(() => () => publishMapFooterCenterCovered(false), []);
 
   // Typography/colors come from the shared credits style so the footer and the
@@ -206,7 +199,18 @@ export function MapFooter() {
           sx={{
             ...barSx,
             marginLeft: "auto",
-            textAlign: "right",
+            ...(mobile && {
+              marginRight: "auto",
+              maxWidth: "calc(100% - 16px)",
+              bgcolor: "background.paper",
+              borderRadius: "10px",
+              pl: "8px",
+              pr: "2px",
+              my: "4px",
+              boxShadow: "0 1px 3px rgba(0,0,0,0.16)",
+              '[data-map-footer-surface="sheet"] &': { bgcolor: "transparent", boxShadow: "none" },
+            }),
+            textAlign: mobile ? "center" : "right",
             overflowWrap: "anywhere",
             display: "flex",
             flexWrap: "wrap",
@@ -217,13 +221,14 @@ export function MapFooter() {
           <AttributionRow
             notices={credits.visible}
             compact
+            centered={mobile}
             color="inherit"
-            mandatoryRef={mandatoryRef}
             sx={{ justifyContent: "flex-end" }}
             label={t("credits")}
             action={
               <AttributionDetails
                 compact
+                iconOnly={mobile}
                 entries={credits.details}
                 label={t("credits")}
                 logos={credits.visible.flatMap((notice) => notice.logos)}
@@ -231,21 +236,8 @@ export function MapFooter() {
             }
           />
           {!mobile && (
-            <Box component="span" sx={{ ml: "1.2em" }}>
+            <Box component="span" sx={{ ml: "1.2em", display: "inline-flex" }}>
               <MapScaleBar />
-            </Box>
-          )}
-          {tall && (
-            <Box sx={{ mt: 0.5 }}>
-              {t("manyRequiredCredits")}{" "}
-              <Link
-                component="button"
-                type="button"
-                onClick={() => window.dispatchEvent(new Event(LAYER_SELECTOR_OPEN_EVENT))}
-                sx={{ font: "inherit", color: "inherit", cursor: "pointer" }}
-              >
-                {t("manageOverlays")}
-              </Link>
             </Box>
           )}
         </Box>
