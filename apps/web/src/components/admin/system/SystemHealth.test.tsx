@@ -89,6 +89,15 @@ function installFetch({
                 sharedWith: ["backups"],
                 level: "warning",
               },
+              {
+                id: "backups",
+                totalBytes: 1024,
+                freeBytes: 256,
+                totalInodes: 100,
+                freeInodes: 25,
+                sharedWith: ["data"],
+                level: "warning",
+              },
             ],
           });
     const running = job({
@@ -137,12 +146,17 @@ describe("SystemHealth", () => {
     mount();
     expect(await screen.findByText("data")).toBeVisible();
     expect(screen.getByText("shared with backups")).toBeVisible();
+    expect(screen.getByText("75% used")).toBeVisible();
+    expect(screen.getByText("Low space")).toBeVisible();
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "75");
     expect(screen.getByText("256 B free of 1.0 KB")).toBeVisible();
     expect(screen.getByText("Free inodes: 25")).toBeVisible();
     expect(
       screen.getByText("Filtered for secrets and personal data. Read it before you share it."),
     ).toBeVisible();
     expect(await screen.findByText("Host: Unavailable")).toBeVisible();
+    expect(screen.getByText("Instance: Available")).not.toBeVisible();
+    fireEvent.click(screen.getByText("2 available sections"));
     expect(screen.getByText("Instance: Available")).toBeVisible();
     expect(screen.getByText("laterSection: Available")).toBeVisible();
     expect(screen.getByText("host: agent unavailable")).toBeVisible();
