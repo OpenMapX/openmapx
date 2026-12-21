@@ -3739,6 +3739,7 @@
     "retry": "Try again",
     "offlineOptions": "Offline options",
     "backToMap": "Back to map",
+    "areaCreditUnavailable": "Some areas are hidden because their credits don’t fit on this screen.",
     "areaUnavailable": "An area could not be opened. Check your downloads when you reconnect.",
     "offlineTitle": "You are offline",
     "offlineBody": "The server could not be reached. Retry when you have a connection.",

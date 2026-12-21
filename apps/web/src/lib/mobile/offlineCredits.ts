@@ -6,7 +6,7 @@ import {
   serializeAttributionDetail,
   staticAttributionText,
 } from "@openmapx/core/attribution";
-import { upcomingManeuverIndex } from "@openmapx/core/navigation";
+import { prepareManeuverPositions, upcomingManeuverIndex } from "@openmapx/core/navigation";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import {
   contributorsForNestedRecordFields,
@@ -30,6 +30,18 @@ export function supportsPackageCredits(values: readonly string[]) {
   );
 }
 
+/** Retain previously installed areas first. A large new notice cannot displace
+ * a usable combination, and exclusions never delete downloaded packages. */
+export function fittingOfflinePackages<T extends { createdAt: number }>(
+  packages: readonly T[],
+  fits: (candidate: readonly T[]) => boolean,
+): T[] {
+  const ordered = [...packages].sort((a, b) => a.createdAt - b.createdAt);
+  const accepted: T[] = [];
+  for (const area of ordered) if (fits([...accepted, area])) accepted.push(area);
+  return accepted;
+}
+
 function cueCredits(view: Projection) {
   if (!view || view.status === "arrived" || view.weakGps || view.offRoute) return [];
   if (view.progress && view.route?.steps) {
@@ -37,11 +49,30 @@ function cueCredits(view: Projection) {
     const i = upcomingManeuverIndex(view.progress.currentStepIndex, route.steps.length);
     const step = route.steps[i];
     if (!step) return [];
-    return contributorsForNestedRecordFields(
-      route,
-      [{ field: `steps.${i}`, record: step }],
-      ["instruction", "distance"],
-    );
+    const current = view.progress.currentStepIndex;
+    const field = (index: number, name: string) => {
+      const record = route.steps[index];
+      return record
+        ? contributorsForNestedRecordFields(route, [{ field: `steps.${index}`, record }], [name])
+        : [];
+    };
+    const instruction = field(i, "instruction");
+    if (!Number.isFinite(view.progress.distanceToNextManeuver)) return instruction;
+    // computeProgress uses the end of the current step. The *next* step's
+    // distance never enters the displayed value.
+    if (prepareManeuverPositions(route).metric === "geometry") {
+      return snapshotContributors(
+        instruction,
+        captureGeometryContributors(route).flatMap((span) => span.contributors ?? []),
+        field(current, "coordinates"),
+        field(i, "coordinates"),
+      );
+    }
+    const distance =
+      current >= route.steps.length - 1
+        ? contributorsForNestedRecordFields(route, [], ["distance"])
+        : route.steps.slice(0, current + 1).flatMap((_, index) => field(index, "distance"));
+    return snapshotContributors(instruction, distance);
   }
   if (!view.transitProgress?.position || !view.itinerary) return [];
   const plan = view.itinerary;
@@ -68,7 +99,7 @@ function cueCredits(view: Projection) {
   );
 }
 
-/** The style composites every compatible area. The area selector only moves the camera.
+/** The style composites every accepted area. The area selector only moves the camera.
  * A navigation cue can still be displayed on a device with no downloaded map. */
 export function offlineCredits(
   packages: Parameters<typeof offlineMapCredits>[0],

@@ -1,7 +1,12 @@
 import type { NativeNavigationProjection } from "@openmapx/core";
 import { expect, it } from "vitest";
 import { offlineMapCredits } from "../map";
-import { offlineCredits, renderOfflineCredits, supportsPackageCredits } from "./offlineCredits";
+import {
+  fittingOfflinePackages,
+  offlineCredits,
+  renderOfflineCredits,
+  supportsPackageCredits,
+} from "./offlineCredits";
 
 const credit = (name: string) => ({ name, sourceId: name });
 const labels = { modified: "changed", credits: "Credits", close: "Close" };
@@ -19,6 +24,70 @@ it("rejects empty or oversized packages before replacing existing map credits", 
   expect(supportsPackageCredits(["x".repeat(2049)])).toBe(false);
   expect(supportsPackageCredits(Array(65).fill("Credit"))).toBe(false);
   expect(supportsPackageCredits(["© City"])).toBe(true);
+});
+it("keeps the previous usable package combination if added notices wrap beyond the viewport budget", () => {
+  const area = (id: string, text: string, createdAt: number) => ({
+    id,
+    createdAt,
+    manifest: { attribution: [text] },
+  });
+  const first = area("first", "Existing", 1);
+  const same = area("second", "Existing", 2);
+  const large = area("large", "Large notice".repeat(90), 3);
+  const result = fittingOfflinePackages(
+    [large, same, first],
+    (candidate) => offlineCredits(candidate, null, false, labels).visible.join(" ").length < 300,
+  );
+  expect(result.map((item) => item.id)).toEqual(["first", "second"]);
+});
+it("credits the next instruction, but derives the distance from the active endpoint", () => {
+  const route = {
+    distance: 240,
+    geometry: [
+      [0, 0],
+      [1, 1],
+      [2, 2],
+    ],
+    fieldContributors: { geometry: [credit("Geometry")], distance: [credit("Total")] },
+    steps: [
+      { distance: 100, fieldContributors: { distance: [credit("Current distance")] } },
+      {
+        distance: 140,
+        instruction: "turn",
+        fieldContributors: {
+          distance: [credit("Next distance")],
+          instruction: [credit("Directions")],
+          coordinates: [credit("Endpoint")],
+        },
+      },
+    ],
+  };
+  const view = {
+    route,
+    progress: { currentStepIndex: 0, distanceToNextManeuver: 50 },
+  } as unknown as NativeNavigationProjection;
+  expect(offlineCredits([], view, false, labels).visible).toEqual([
+    "Directions",
+    "Current distance",
+  ]);
+  const projected = {
+    ...view,
+    route: {
+      ...route,
+      steps: route.steps.map((step, i) => ({
+        ...step,
+        coordinates: [
+          [i, i],
+          [i + 1, i + 1],
+        ],
+      })),
+    },
+  } as unknown as NativeNavigationProjection;
+  const visible = offlineCredits([], projected, false, labels).visible;
+  expect(visible).toContain("Directions");
+  expect(visible).toContain("Geometry");
+  expect(visible).toContain("Endpoint");
+  expect(visible.join(" ")).not.toContain("distance");
 });
 it("keeps literal nonstandard package notices across the installed style", () => {
   const credits = offlineMapCredits(packages);

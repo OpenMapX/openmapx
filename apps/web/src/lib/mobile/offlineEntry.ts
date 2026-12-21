@@ -18,7 +18,12 @@ import {
   type NativeReadModel,
   projectionOf,
 } from "./nativeSnapshotReducer";
-import { offlineCredits, renderOfflineCredits, supportsPackageCredits } from "./offlineCredits";
+import {
+  fittingOfflinePackages,
+  offlineCredits,
+  renderOfflineCredits,
+  supportsPackageCredits,
+} from "./offlineCredits";
 
 declare const OFFLINE_WORKER: string;
 declare const OFFLINE_SPRITES: Record<string, string>;
@@ -173,7 +178,7 @@ async function start() {
   });
   const resolver = createOfflinePackageResolver(storage, { tileSchema: "openmaptiles" });
   await resolver.refresh();
-  const packages = resolver.compatiblePackageIds().flatMap((packageId) => {
+  const candidates = resolver.compatiblePackageIds().flatMap((packageId) => {
     const record = resolver.get(packageId);
     if (!record) return [];
     if (!supportsPackageCredits(record.manifest.attribution)) {
@@ -184,8 +189,52 @@ async function start() {
     }
     return [record];
   });
-  if (!corrupt) status.textContent = packages.length ? "" : settings.noAreas;
-  if (!packages.length) return;
+  if (!candidates.length) {
+    if (!corrupt) status.textContent = settings.noAreas;
+    return;
+  }
+  await document.fonts.ready;
+  // Measure the exact wrapped footer at its real width, including the safe
+  // area, action and current cue. Leave at least two thirds for the map and controls.
+  function selectPackages() {
+    const view = current && projectionOf(current, "full");
+    const trial = document.createElement("footer");
+    trial.className = "measure";
+    trial.ariaHidden = "true";
+    document.body.append(trial);
+    try {
+      return fittingOfflinePackages(
+        candidates.filter((p) => resolver.get(p.id)),
+        (candidate) => {
+          const credits = offlineCredits(candidate, view, true, labels);
+          renderOfflineCredits(trial, credits, labels, OFFLINE_LOGOS);
+          return (
+            trial.offsetHeight <= Math.floor(document.body.clientHeight / 3) &&
+            trial.scrollWidth <= trial.clientWidth
+          );
+        },
+      );
+    } finally {
+      trial.remove();
+    }
+  }
+  let packages = selectPackages();
+  function showAreas() {
+    const selected = areas.value;
+    areas.replaceChildren();
+    for (const area of packages) {
+      const option = new Option(area.name, area.id);
+      option.id = area.id;
+      areas.add(option);
+    }
+    if (packages.some((p) => p.id === selected)) areas.value = selected;
+    areas.hidden = !packages.length;
+    if (corrupt) unavailable();
+    else if (packages.length < candidates.length)
+      status.textContent = mobileShell.areaCreditUnavailable;
+    else status.textContent = "";
+  }
+  showAreas();
   libre.setWorkerUrl(URL.createObjectURL(new Blob([OFFLINE_WORKER], { type: "text/javascript" })));
   registerOfflinePmtilesProtocol(libre, resolver);
   function mapStyle(): libre.StyleSpecification {
@@ -226,10 +275,14 @@ async function start() {
     drawnRoute = undefined;
     activePackages = packages.filter((p) => resolver.get(p.id));
     showGuidance();
+    map.getContainer().style.visibility = "";
   });
   function updateCoverage() {
     if (!map) return;
-    coverage.textContent = resolver.packageForCoordinate(map.getCenter().toArray())
+    coverage.textContent = resolver.packageForCoordinate(
+      map.getCenter().toArray(),
+      packages.map((area) => area.id),
+    )
       ? ""
       : navigation.offlineMapNotDownloaded;
   }
@@ -237,12 +290,25 @@ async function start() {
   activePackages = packages;
   new ResizeObserver(() => map?.resize()).observe(map.getContainer());
   areas.ariaLabel = settings.overviewTitle;
-  for (const area of packages) {
-    const option = new Option(area.name, area.id);
-    option.id = area.id;
-    areas.add(option);
+  function refit() {
+    if (!map) return;
+    const next = selectPackages();
+    if (next.length === packages.length && next.every((p, i) => p === packages[i])) return;
+    packages = next;
+    showAreas();
+    // Never paint a newly selected style under the previous credits.
+    map.getContainer().style.visibility = "hidden";
+    map.setStyle(mapStyle(), { diff: false });
+    updateCoverage();
   }
-  areas.hidden = false;
+  window.addEventListener("resize", refit);
+  new ResizeObserver(() => {
+    if (
+      footer.offsetHeight > Math.floor(document.body.clientHeight / 3) ||
+      packages.length < candidates.length
+    )
+      refit();
+  }).observe(footer);
   function frame(id: string) {
     const area = resolver.get(id);
     if (!area || !map) return;

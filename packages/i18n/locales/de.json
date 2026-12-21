@@ -3739,6 +3739,7 @@
     "retry": "Erneut versuchen",
     "offlineOptions": "Offline-Optionen",
     "backToMap": "Zurück zur Karte",
+    "areaCreditUnavailable": "Einige Bereiche sind ausgeblendet, weil ihre Quellenangaben nicht auf den Bildschirm passen.",
     "areaUnavailable": "Ein Bereich konnte nicht geöffnet werden. Prüfe deine Downloads, wenn du wieder online bist.",
     "offlineTitle": "Du bist offline",
     "offlineBody": "Der Server ist nicht erreichbar. Versuche es erneut, sobald du wieder online bist.",
