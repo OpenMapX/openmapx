@@ -164,6 +164,7 @@ export function extractConfigFields(
 export interface SchemaConfigFormProps {
   /** Stable ordinary draft identity, scoped by the root administrator authority. */
   draftId?: string;
+  resumeHref?: string;
   /** The manifest `configSchema` object. */
   schema: Record<string, unknown> | undefined;
   /** Resolved per-field values with source annotation. */
@@ -179,6 +180,7 @@ export interface SchemaConfigFormProps {
 
 export function SchemaConfigForm({
   draftId,
+  resumeHref,
   schema,
   resolvedConfig,
   excludeKeys,
@@ -215,6 +217,9 @@ export function SchemaConfigForm({
   const draft = useAdminDraft({
     id: draftId ?? localId,
     baseline: originalValues,
+    resumeLinks: resumeHref
+      ? Object.fromEntries(Object.keys(originalValues).map((key) => [key, resumeHref]))
+      : undefined,
     editableKeys: Object.keys(originalValues),
     signature: "schema-config-v1",
   });

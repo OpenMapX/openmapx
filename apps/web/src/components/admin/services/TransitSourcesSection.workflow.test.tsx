@@ -61,6 +61,25 @@ function reads(input: string) {
 }
 
 describe("transit source administration workflow", () => {
+  it("distinguishes an unavailable sync check from an empty source list", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+      String(input).endsWith("/transit/state")
+        ? Response.json({}, { status: 503 })
+        : reads(String(input)),
+    );
+    view();
+    expect(await screen.findByText("VBB")).toBeVisible();
+    expect(await screen.findByRole("link", { name: "Open pipeline" })).toHaveAttribute(
+      "href",
+      "/admin/data/transit?tab=pipeline",
+    );
+    fireEvent.click(screen.getByText("Feed details", { selector: "summary" }));
+    expect(screen.getByRole("link", { name: "Credentials" })).toHaveAttribute(
+      "href",
+      "/admin/data/transit?tab=credentials",
+    );
+  });
+
   it("uses the encoded source operation and records a validated accepted job", async () => {
     const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, initValue) => {
       const init = initValue as RequestInit | undefined;
@@ -251,7 +270,7 @@ it("finds source601 through a server query instead of filtering the first500", a
   await screen.findByText("Source 0000");
   fireEvent.click(screen.getByRole("button", { name: "Go to next page" }));
   await screen.findByText("Source 0050");
-  fireEvent.change(screen.getByPlaceholderText(/Search sources by name/), {
+  fireEvent.change(screen.getByRole("textbox", { name: /Search sources by name/ }), {
     target: { value: "Source 0600" },
   });
   expect(await screen.findByText("Source 0600")).toBeInTheDocument();
@@ -261,7 +280,7 @@ it("finds source601 through a server query instead of filtering the first500", a
         url.searchParams.get("search") === "Source 0600" && url.searchParams.get("offset") === "0",
     ),
   ).toBe(true);
-  fireEvent.change(screen.getByPlaceholderText(/Search sources by name/), {
+  fireEvent.change(screen.getByRole("textbox", { name: /Search sources by name/ }), {
     target: { value: "" },
   });
   expect(await screen.findByText("Source 0000")).toBeInTheDocument();
@@ -373,11 +392,11 @@ it("ignores old origin and out-of-order search pages", async () => {
   rendered.rerender(renderView("https://new.example.test"));
   await screen.findByText("Current instance");
   old?.(page("Old instance"));
-  fireEvent.change(screen.getByPlaceholderText(/Search sources by name/), {
+  fireEvent.change(screen.getByRole("textbox", { name: /Search sources by name/ }), {
     target: { value: "earlier" },
   });
   await waitFor(() => expect(earlier).toBeTypeOf("function"));
-  fireEvent.change(screen.getByPlaceholderText(/Search sources by name/), {
+  fireEvent.change(screen.getByRole("textbox", { name: /Search sources by name/ }), {
     target: { value: "latest" },
   });
   await screen.findByText("Latest page");

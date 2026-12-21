@@ -297,7 +297,7 @@ describe("BackupsPage", () => {
     mount();
     const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
     const cell = within(row)
-      .getByRole("button", { name: "Restore on the host: backup-scheduled" })
+      .getByRole("button", { name: "Restore instructions: backup-scheduled" })
       .closest("td");
     expect(getComputedStyle(screen.getByRole("table")).tableLayout).toBe("fixed");
     expect(cell).not.toBeNull();
@@ -325,7 +325,7 @@ describe("BackupsPage", () => {
       expect(within(card).getByText("Scheduled")).toBeVisible();
       expect(within(card).getByText(/^Verified /)).toBeVisible();
       expect(within(card).getByRole("button", { name: /^Download backup: / })).toBeVisible();
-      await user.click(within(card).getByRole("button", { name: /^Restore on the host: / }));
+      await user.click(within(card).getByRole("button", { name: /^Restore instructions: / }));
       expect(await screen.findByRole("dialog")).toBeVisible();
     } finally {
       window.matchMedia = matchMedia;
@@ -363,7 +363,7 @@ describe("BackupsPage", () => {
     serve([scheduled]);
     mount();
     const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
-    await user.click(within(row).getByRole("button", { name: /^Restore on the host: / }));
+    await user.click(within(row).getByRole("button", { name: /^Restore instructions: / }));
     const dialog = await screen.findByRole("dialog", { name: "Restore on the host" });
     const list = within(dialog).getByRole("list", { name: "Services this backup can restore" });
     expect(within(list).getByText("postgis")).toBeVisible();
@@ -393,7 +393,7 @@ describe("BackupsPage", () => {
     serve([{ ...scheduled, ...extra }]);
     mount();
     const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
-    expect(within(row).getByRole("button", { name: /^Restore on the host: / })).toBeDisabled();
+    expect(within(row).getByRole("button", { name: /^Restore instructions: / })).toBeDisabled();
   });
 
   it("downloads directly using backup status alone, without a platform request", async () => {
@@ -454,6 +454,38 @@ describe("BackupsPage", () => {
 });
 
 describe("BackupsPage row actions and checks", () => {
+  it("names the backup filter and separates the tested backup from the latest instance", async () => {
+    serve([scheduled], {
+      statusBody: {
+        ...status,
+        lastRestoreTest: {
+          at: "2026-12-01T04:23:00.000Z",
+          backup: "backup-older",
+          durationMs: 2000,
+          skipped: null,
+          ok: true,
+          reason: null,
+          message: null,
+        },
+      },
+    });
+    mount();
+    expect(await screen.findByRole("combobox", { name: "Backup status filter" })).toBeVisible();
+    const summary = await screen.findByRole("region", { name: "Backup status" });
+    expect(summary).toHaveTextContent("backup-older");
+    expect(
+      await within(summary).findByText(
+        "This test does not establish whether backup-scheduled can be restored.",
+      ),
+    ).toBeVisible();
+    expect(
+      screen
+        .getByRole("table")
+        .compareDocumentPosition(screen.getByRole("heading", { name: "Backup maintenance" })) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it("orders the row's actions download, copy, restore", async () => {
     serve([scheduled]);
     mount();
@@ -463,7 +495,7 @@ describe("BackupsPage row actions and checks", () => {
         .getAllByRole("button")
         .map((button) => button.getAttribute("aria-label")),
     ).toEqual(
-      ["Download backup", "Copy off-host now", "Restore on the host"].map(
+      ["Download backup", "Copy off-host now", "Restore instructions"].map(
         (label) => `${label}: backup-scheduled`,
       ),
     );
@@ -506,9 +538,7 @@ describe("BackupsPage off-host copies", () => {
     const row = (await screen.findByText("backup-local-only")).closest("tr") as HTMLElement;
     expect(within(row).getByText("This host")).toBeVisible();
     expect(within(row).getByRole("button", { name: /^Copy off-host now: / })).toBeDisabled();
-    expect(
-      within(section()).getByText(/No off-host target is set up, so backups exist only/),
-    ).toBeVisible();
+    expect(screen.getByText(/No off-host target is set up, so backups exist only/)).toBeVisible();
     expect(
       within(section()).getByRole("link", { name: "Set up the S3 backup target" }),
     ).toHaveAttribute("href", "/admin/integrations/backup-target-s3");
@@ -611,7 +641,7 @@ describe("BackupsPage off-host copies", () => {
       expect(screen.getByText(/local backups and recovery/i)).toBeVisible();
       expect(within(section()).getByText(/configured target is Example Storage/)).toBeVisible();
       expect(within(section()).getByRole("link", { name: "Target settings" })).toBeVisible();
-      expect(within(row).getByRole("button", { name: /^Restore on the host: / })).toBeEnabled();
+      expect(within(row).getByRole("button", { name: /^Restore instructions: / })).toBeEnabled();
     },
   );
 

@@ -166,6 +166,11 @@ it("requires confirmation and a purpose-bound sign-in before assisted verificati
       }}
     />,
   );
+  const manual = screen.getByRole("region", { name: "Manual recovery" });
+  expect(manual).toContainElement(screen.getByRole("button", { name: "Set temporary password" }));
+  expect(manual).not.toContainElement(
+    screen.getByRole("button", { name: "Send verification email" }),
+  );
   fireEvent.click(screen.getByRole("button", { name: "Verify email manually" }));
   expect(screen.getByRole("button", { name: "Confirm administrator sign-in" })).toBeDisabled();
   fireEvent.change(screen.getByLabelText("Reason"), {

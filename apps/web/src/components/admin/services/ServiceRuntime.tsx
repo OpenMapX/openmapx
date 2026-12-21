@@ -75,7 +75,17 @@ export function ServiceRestartCount({ count }: { count: number | null }) {
   );
 }
 
-export function ServiceRuntimeCard({ service }: { service: AdminServiceDetail }) {
+// Legacy logs links target the instructions. Never request container logs from the browser.
+function focusInstructions(node: HTMLElement | null) {
+  node?.focus();
+}
+export function ServiceRuntimeCard({
+  service,
+  focusLogs,
+}: {
+  service: AdminServiceDetail;
+  focusLogs?: boolean;
+}) {
   const t = useTranslations("adminServices.runtime");
   const format = useAdminFormat();
   useNow(AGE_TICK_MS);
@@ -119,7 +129,12 @@ export function ServiceRuntimeCard({ service }: { service: AdminServiceDetail })
                 : t("restartsValue", { count: service.restartCount })
             }
           />
-          <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>
+          <Typography
+            ref={focusLogs ? focusInstructions : undefined}
+            tabIndex={-1}
+            variant="body2"
+            sx={{ overflowWrap: "anywhere" }}
+          >
             {t("hostLogs")} <code>{hostCommand}</code>
           </Typography>
         </Stack>

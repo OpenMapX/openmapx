@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { nth } from "@/test";
@@ -194,6 +194,7 @@ describe("SystemMaintenance", () => {
     const { container } = render(<SystemMaintenance />);
     const steps = hostSteps();
     expect(steps).toHaveAccessibleName("Apply v0.1.0-alpha.1 on the host");
+    fireEvent.click(screen.getByText("Review host steps"));
     const items = within(steps as HTMLElement)
       .getAllByRole("listitem")
       .map((item) => item.textContent);
@@ -223,6 +224,7 @@ describe("SystemMaintenance", () => {
     });
     const { SystemMaintenance } = await import("./SystemMaintenance");
     const { container } = render(<SystemMaintenance />);
+    fireEvent.click(screen.getByText("Review host steps"));
     expect(within(hostSteps() as HTMLElement).getByText("v1; curl evil | sh").tagName).toBe("SAMP");
     for (const command of shownCommands(container)) expect(HOST_COMMANDS).toContain(command);
   });
@@ -290,11 +292,14 @@ describe("the Updates page", () => {
     );
     expect(within(panel).getByRole("heading", { name: "Finish update" })).toBeVisible();
     expect(panel).toHaveTextContent(
-      "Run openmapx update finish to continue the update to 1.1.0. New data jobs stay paused until the host releases the services.",
+      "Continue to 1.1.0. New data jobs stay paused until the host releases the services.",
     );
+    expect(panel).toHaveTextContent("Run openmapx update finish on the host.");
     expect(within(panel).getByRole("heading", { name: "Return to 1.0.0" })).toBeVisible();
     expect(panel).toHaveTextContent("Run openmapx update revert and confirm when it asks.");
     expect(shownCommands(container)).not.toContain("openmapx data link");
+    expect(shownCommands(container)).not.toContain("openmapx update check");
+    expect(shownCommands(container)[0]).toBe("openmapx update status");
     expect(screen.queryAllByRole("button")).toEqual([]);
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.queryByText(/Configured channel/)).toBeNull();
@@ -544,6 +549,17 @@ describe("the Updates page", () => {
     ).toBeVisible();
   });
 
+  it("shows a successful check once and keeps the backup scope outside the host instructions", async () => {
+    const at = "2026-12-08T05:00:00.000Z";
+    status({ lastCheck: { at, lastSuccessAt: at, outcome: "succeeded", error: null } });
+    const { SystemMaintenance } = await import("./SystemMaintenance");
+    render(<SystemMaintenance />);
+    expect(screen.getByText(/^Last check: .+, succeeded$/)).toBeVisible();
+    expect(screen.queryByText(/^Last success:/)).toBeNull();
+    expect(screen.getByText(/^The pre-update backup covers/)).toBeVisible();
+    expect(screen.getByText("Manifest digest")).not.toBeVisible();
+  });
+
   it("shows the last and next check, the last success and the last failure while a check runs", async () => {
     status({
       lastCheck: {
@@ -601,6 +617,8 @@ describe("the Updates page", () => {
     const { SystemMaintenance } = await import("./SystemMaintenance");
     const { container } = render(<SystemMaintenance />);
     expect(screen.getByText("Updating from 1.0.0 to 1.1.0")).toBeVisible();
+    expect(shownCommands(container)).toContain("openmapx update status");
+    expect(shownCommands(container)).not.toContain("openmapx update check");
     expect(shownCommands(container)).not.toContain("openmapx update finish");
     expect(shownCommands(container)).not.toContain("openmapx update revert");
     expect(screen.queryByRole("button", { name: "Check now" })).toBeNull();

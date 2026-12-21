@@ -10,7 +10,7 @@ import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
 import IconButton from "@mui/material/IconButton";
-import Paper from "@mui/material/Paper";
+
 import Stack from "@mui/material/Stack";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
@@ -237,11 +237,17 @@ export function BackupTargetSection({
 
   if (!status) return null;
   return (
-    <Paper
-      variant="outlined"
+    <Box
+      id="backup-target"
       component="section"
       aria-labelledby="backup-target-title"
-      sx={{ p: 2 }}
+      sx={{
+        pt: 2,
+        borderTop: 1,
+        borderColor: "divider",
+        scrollMarginTop: 80,
+        overflowWrap: "anywhere",
+      }}
     >
       <Stack sx={{ gap: 1.5 }}>
         <Stack
@@ -255,7 +261,7 @@ export function BackupTargetSection({
             <Typography variant="body2" sx={{ color: "text.secondary", overflowWrap: "anywhere" }}>
               {target
                 ? t("backupsPage.target.copiesTo", { label: target.label })
-                : t("backupsPage.target.none")}
+                : t("backupsPage.copy.noTarget")}
             </Typography>
           </Box>
           <Button
@@ -404,7 +410,7 @@ export function BackupTargetSection({
           </Button>
         </DialogActions>
       </Dialog>
-    </Paper>
+    </Box>
   );
 }
 

@@ -36,13 +36,19 @@ export function OverviewHeader({ systemHealth }: Pick<InstanceData, "systemHealt
         display: "grid",
         alignItems: "center",
         columnGap: 1,
-        gridTemplateColumns: { xs: "1fr auto", sm: "auto minmax(0,1fr) auto" },
+        gridTemplateColumns: { xs: "auto minmax(0,1fr)", sm: "auto minmax(0,1fr) auto" },
       }}
     >
       <AdminPageHeader title={t("overview")} />
       <Button
-        component={Link}
-        href={health?.href ?? "/status"}
+        component="a"
+        href="#overview-attention"
+        onClick={(event) => {
+          event.preventDefault();
+          const target = document.getElementById("overview-attention");
+          target?.focus({ preventScroll: true });
+          target?.scrollIntoView?.({ block: "nearest" });
+        }}
         color="inherit"
         startIcon={<Icon color={color} />}
         endIcon={<ChevronRightIcon />}
@@ -58,15 +64,24 @@ export function OverviewHeader({ systemHealth }: Pick<InstanceData, "systemHealt
         {t("systemHealth")} · {label}
         {unhealthyCount > 0 && ` · ${t("issueCount", { count: unhealthyCount })}`}
       </Button>
-      {health && (
-        <Button
-          component={Link}
-          href="/status"
-          sx={{ gridColumn: -2, gridRow: 1, justifySelf: "end" }}
-        >
+      <Box
+        sx={{
+          gridColumn: -2,
+          gridRow: 1,
+          display: "flex",
+          justifyContent: "flex-end",
+          flexWrap: "wrap",
+        }}
+      >
+        {health && (
+          <Button component={Link} href={health.href} color="inherit">
+            {t("diagnostics")}
+          </Button>
+        )}
+        <Button component={Link} href="/status">
           {t("publicStatus")}
         </Button>
-      )}
+      </Box>
     </Box>
   );
 }

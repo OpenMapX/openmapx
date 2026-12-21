@@ -3,7 +3,7 @@
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import LinearProgress from "@mui/material/LinearProgress";
-import Paper from "@mui/material/Paper";
+
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { getAdminSystemStorage } from "@openmapx/core/api-admin-sdk";
@@ -27,8 +27,11 @@ export function StorageCard() {
     refetchInterval: 30_000,
   });
   const data = storage.data?.data;
+  // Only fold reciprocal reports with identical measurements. Different
+  // capacity, inode counts or severity must remain independently visible.
+  const seen = new Set<string>();
   return (
-    <Paper component="section" variant="outlined" sx={{ p: 2, minWidth: 0 }}>
+    <Box component="section" sx={{ minWidth: 0 }}>
       <Typography component="h2" variant="h6" sx={{ mb: 2 }}>
         {t("storage")}
       </Typography>
@@ -37,50 +40,86 @@ export function StorageCard() {
       ) : storage.isError ? (
         <ErrorState message={t("storageFailed")} onRetry={() => void storage.refetch()} />
       ) : data && "filesystems" in data ? (
-        <Stack sx={{ gap: 2 }}>
-          {data.filesystems.map((filesystem) => (
-            <Box key={filesystem.id}>
-              <Typography component="h3" variant="subtitle2">
-                {filesystem.id}
-              </Typography>
-              {filesystem.sharedWith.length > 0 && (
-                <Typography variant="body2" sx={{ color: "text.secondary" }}>
-                  {t("sharedWith", { names: filesystem.sharedWith.join(", ") })}
-                </Typography>
-              )}
-              <LinearProgress
-                variant="determinate"
-                value={
-                  filesystem.totalBytes > 0
-                    ? Math.min(
-                        100,
-                        Math.max(0, (1 - filesystem.freeBytes / filesystem.totalBytes) * 100),
-                      )
-                    : 0
-                }
-                color={
-                  filesystem.level === "critical"
-                    ? "error"
-                    : filesystem.level === "warning"
-                      ? "warning"
-                      : "success"
-                }
-                aria-label={t("storageUsed", { name: filesystem.id })}
-                sx={{ my: 1 }}
-              />
-              <Typography variant="body2">
-                {t("freeBytes", {
-                  free: format.bytes(filesystem.freeBytes),
-                  capacity: format.bytes(filesystem.totalBytes),
-                })}
-              </Typography>
-              <Typography variant="body2">
-                {filesystem.freeInodes === null
-                  ? t("inodesUnavailable")
-                  : t("freeInodes", { count: filesystem.freeInodes })}
-              </Typography>
-            </Box>
-          ))}
+        <Stack sx={{ gap: 1.5 }}>
+          <Box
+            sx={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit,minmax(min(100%, 22rem),1fr))",
+              gap: 2,
+            }}
+          >
+            {data.filesystems.map((filesystem) => {
+              const { id, sharedWith, totalBytes, freeBytes, totalInodes, freeInodes, level } =
+                filesystem;
+              const key = JSON.stringify([
+                [id, ...sharedWith].sort(),
+                totalBytes,
+                freeBytes,
+                totalInodes,
+                freeInodes,
+                level,
+              ]);
+              if (seen.has(key)) return null;
+              seen.add(key);
+              const ratio =
+                totalBytes > 0 ? Math.min(1, Math.max(0, 1 - freeBytes / totalBytes)) : null;
+              return (
+                <Box key={filesystem.id}>
+                  <Typography component="h3" variant="subtitle2">
+                    {filesystem.id}
+                  </Typography>
+                  {filesystem.sharedWith.length > 0 && (
+                    <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                      {t("sharedWith", { names: filesystem.sharedWith.join(", ") })}
+                    </Typography>
+                  )}
+                  <Stack direction="row" sx={{ gap: 1, flexWrap: "wrap", alignItems: "baseline" }}>
+                    <Typography
+                      variant="body2"
+                      sx={{
+                        fontWeight: 600,
+                        color:
+                          level === "critical"
+                            ? "error.main"
+                            : level === "warning"
+                              ? "var(--mui-palette-Alert-warningColor)"
+                              : "text.primary",
+                      }}
+                    >
+                      {t("storageLevel", { level })}
+                    </Typography>
+                    {ratio !== null && (
+                      <Typography variant="body2">
+                        {t("used", { percent: format.percent(ratio) })}
+                      </Typography>
+                    )}
+                    <Typography variant="body2">
+                      {t("freeBytes", {
+                        free: format.bytes(filesystem.freeBytes),
+                        capacity: format.bytes(filesystem.totalBytes),
+                      })}
+                    </Typography>
+                  </Stack>
+                  {ratio !== null && (
+                    <LinearProgress
+                      variant="determinate"
+                      value={ratio * 100}
+                      color={
+                        level === "critical" ? "error" : level === "warning" ? "warning" : "inherit"
+                      }
+                      aria-label={t("storageUsed", { name: id })}
+                      sx={{ my: 1 }}
+                    />
+                  )}
+                  <Typography variant="body2" color="textSecondary">
+                    {filesystem.freeInodes === null
+                      ? t("inodesUnavailable")
+                      : t("freeInodes", { count: filesystem.freeInodes })}
+                  </Typography>
+                </Box>
+              );
+            })}
+          </Box>
           <Typography variant="caption" sx={{ color: "text.secondary" }}>
             {t("measuredAt", { when: format.timestamp(data.measuredAt) })}
           </Typography>
@@ -96,6 +135,6 @@ export function StorageCard() {
           {t("backups")}
         </Button>
       </Stack>
-    </Paper>
+    </Box>
   );
 }

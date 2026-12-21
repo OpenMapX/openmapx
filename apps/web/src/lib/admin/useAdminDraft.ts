@@ -8,12 +8,14 @@ export function useAdminDraft({
   id,
   baseline,
   editableKeys,
+  resumeLinks,
   signature,
   ready = true,
 }: {
   id: string;
   baseline: Values;
   editableKeys: readonly string[];
+  resumeLinks?: Record<string, string | null>;
   signature: string;
   ready?: boolean;
 }) {
@@ -27,11 +29,18 @@ export function useAdminDraft({
   const baselineKey = JSON.stringify(baseline, (_key, value) =>
       value === undefined ? null : value,
     ),
-    keys = JSON.stringify(editableKeys);
+    keys = JSON.stringify(editableKeys),
+    links = JSON.stringify(resumeLinks ?? null);
   useLayoutEffect(() => {
     if (!ready) return;
-    store.reconcile(entryId, JSON.parse(baselineKey), JSON.parse(keys), generation);
-  }, [store, entryId, baselineKey, keys, generation, ready]);
+    store.reconcile(
+      entryId,
+      JSON.parse(baselineKey),
+      JSON.parse(keys),
+      generation,
+      JSON.parse(links) ?? undefined,
+    );
+  }, [store, entryId, baselineKey, keys, links, generation, ready]);
   // On the first render only, before the layout reconciliation, show the fresh allowlist.
   const values = {
     ...Object.fromEntries(Object.entries(baseline).filter(([key]) => editableKeys.includes(key))),
@@ -44,7 +53,13 @@ export function useAdminDraft({
     conflicts: snapshot.conflicts,
     setValues(next: Values | ((previous: Values) => Values)) {
       if (!store.has(entryId))
-        store.reconcile(entryId, JSON.parse(baselineKey), JSON.parse(keys), generation);
+        store.reconcile(
+          entryId,
+          JSON.parse(baselineKey),
+          JSON.parse(keys),
+          generation,
+          JSON.parse(links) ?? undefined,
+        );
       store.update(
         entryId,
         typeof next === "function" ? next(store.read(entryId).values) : next,

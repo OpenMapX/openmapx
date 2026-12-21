@@ -14,6 +14,8 @@ vi.mock("@tanstack/react-query", () => ({
       region: "europe/germany",
       status: "ready",
       stale: true,
+      sourceFingerprint: "old",
+      currentFingerprint: "new",
       building: false,
       epoch: "epoch-42",
       placeCount: 12_000,
@@ -39,7 +41,7 @@ describe("SearchIndexMaintenance", () => {
     expect(markup).toContain("25,000");
     expect(markup).toContain("epoch-42");
     expect(markup).toContain("Rebuild index");
-    expect(markup).toContain("newer OSM PBF");
+    expect(markup).toContain("Searchable · source data changed");
   });
 
   it("renders German controls, diagnostics and notices", async () => {
@@ -54,8 +56,8 @@ describe("SearchIndexMaintenance", () => {
     expect(markup).toContain("Aufträge anzeigen");
     expect(markup).toContain("Index neu erstellen");
     expect(markup).toContain("12.000");
-    expect(markup).toContain("Bereit");
-    expect(markup).toContain("Eine neuere OSM-PBF-Datei");
+    expect(markup).toContain("Durchsuchbar · Quelldaten geändert");
+    expect(markup).toContain("OSM-PBF-Datei");
   });
 
   it("blocks duplicate and regionless builds", async () => {

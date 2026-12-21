@@ -109,3 +109,23 @@ it("shows a valid server preview when browser metadata storage is blocked", asyn
     cache.clear();
   }
 });
+
+it("retries only the inventory when export is unavailable", async () => {
+  mocks.inventory
+    .mockRejectedValueOnce(new Error("Unavailable"))
+    .mockResolvedValueOnce({ status: 200, data: { document: { prerequisites: [] }, fields: [] } });
+  const cache = createTestQueryClient();
+  render(
+    <QueryClientProvider client={cache}>
+      <ConfigurationMigrationPanel />
+    </QueryClientProvider>,
+  );
+  const retry = await screen.findByRole("button", { name: "Retry" });
+  expect(screen.getByRole("button", { name: "Export configuration" })).toBeDisabled();
+  fireEvent.click(retry);
+  await screen.findByText(/0 portable fields/);
+  expect(screen.getByRole("button", { name: "Export configuration" })).toBeEnabled();
+  expect(mocks.preview).not.toHaveBeenCalled();
+  expect(mocks.apply).not.toHaveBeenCalled();
+  cache.clear();
+});

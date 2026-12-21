@@ -33,6 +33,17 @@ const EMPTY_AUTHORITY = {
 };
 const emptyAuthoritySnapshot = () => EMPTY_AUTHORITY;
 
+const EMPTY_LINKS: readonly (string | null)[] = [];
+const noLinks = () => EMPTY_LINKS;
+export function useAdminDraftLinks() {
+  const store = useContext(AdminDraftContext);
+  return useSyncExternalStore(
+    store?.subscribe ?? noopSubscribe,
+    store?.resumeLinks ?? noLinks,
+    noLinks,
+  );
+}
+
 export function useAdminDraftCount() {
   const store = useContext(AdminDraftContext);
   return useSyncExternalStore(

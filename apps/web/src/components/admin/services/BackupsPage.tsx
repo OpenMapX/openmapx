@@ -3,9 +3,9 @@
 import CloudUploadIcon from "@mui/icons-material/CloudUpload";
 import DownloadIcon from "@mui/icons-material/Download";
 import RefreshIcon from "@mui/icons-material/Refresh";
-import RestoreIcon from "@mui/icons-material/Restore";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
+import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
 import CircularProgress from "@mui/material/CircularProgress";
 import FormControl from "@mui/material/FormControl";
@@ -53,7 +53,7 @@ import {
 } from "./BackupStatusStrip";
 import { BackupLocationChips, BackupTargetSection } from "./BackupTargetSection";
 
-const COLUMNS = 9;
+const COLUMNS = 6;
 
 /** Where a backup is kept; an older API lists only the local store. */
 function locationsOf(backup: AdminServiceBackup): readonly AdminBackupLocation[] {
@@ -68,6 +68,9 @@ function BackupChecks({ backup, format }: { backup: AdminServiceBackup; format: 
   const t = useTranslations("adminServices");
   const integrity = backup.checks?.integrity ?? null;
   const restoreTest = backup.checks?.restoreTest ?? null;
+  const result =
+    restoreTest &&
+    (restoreTest.skipped === "other" ? "unknownSkip" : restoreTestOutcome(restoreTest));
   return (
     <>
       <Typography
@@ -80,13 +83,21 @@ function BackupChecks({ backup, format }: { backup: AdminServiceBackup; format: 
             : t("backupsPage.table.integrityFailed", { at: format.dateTime(integrity.at) })
           : t("backupsPage.table.notChecked")}
       </Typography>
-      {restoreTest && (
+      {restoreTest && result && (
         <Typography
-          variant="caption"
-          sx={{ display: "block", color: restoreTest.ok ? "text.secondary" : "error.main" }}
+          variant="body2"
+          sx={{
+            display: "block",
+            fontWeight: 600,
+            color: restoreTest.ok
+              ? "text.primary"
+              : restoreTest.skipped
+                ? "text.secondary"
+                : "error.main",
+          }}
         >
           {t("backupsPage.table.restoreTest", {
-            result: restoreTestOutcome(restoreTest),
+            result,
             at: format.dateTime(restoreTest.at),
           })}
         </Typography>
@@ -263,25 +274,25 @@ function BackupActions({
         }
       >
         <span>
-          <IconButton
+          <Button
             size="small"
-            color="primary"
             aria-label={t("backupActionNamed", {
               actionLabel: t("restoreBackup"),
               name: backup.name,
             })}
             onClick={() => onRestore(backup)}
             disabled={backup.corrupt || expired}
+            sx={{ whiteSpace: "normal", lineHeight: 1.35, overflowWrap: "anywhere", minWidth: 0 }}
           >
-            <RestoreIcon fontSize="small" />
-          </IconButton>
+            {t("restoreBackup")}
+          </Button>
         </span>
       </Tooltip>
     </Stack>
   );
 }
 
-const code = (chunks: ReactNode) => <code style={{ whiteSpace: "nowrap" }}>{chunks}</code>;
+const code = (chunks: ReactNode) => <code>{chunks}</code>;
 
 /** Keeps the row actions in view while the rest of a wide row scrolls. */
 const STICKY_ACTIONS_SX = {
@@ -298,7 +309,11 @@ function BackupFact({ label, children }: { label: string; children: ReactNode })
       <Typography component="dt" variant="caption" sx={{ color: "text.secondary", pt: 0.25 }}>
         {label}
       </Typography>
-      <Typography component="dd" variant="body2" sx={{ m: 0, minWidth: 0 }}>
+      <Typography
+        component="dd"
+        variant="body2"
+        sx={{ m: 0, minWidth: 0, overflowWrap: "anywhere" }}
+      >
         {children}
       </Typography>
     </>
@@ -338,12 +353,7 @@ function BackupCards({
             "&:last-child": { borderBottom: 0 },
           }}
         >
-          <Stack direction="row" sx={{ alignItems: "flex-start", gap: 1 }}>
-            <Box sx={{ minWidth: 0, flex: 1 }}>
-              <BackupName backup={backup} />
-            </Box>
-            <BackupActions backup={backup} {...actions} />
-          </Stack>
+          <BackupName backup={backup} />
           <Box
             component="dl"
             sx={{
@@ -381,6 +391,7 @@ function BackupCards({
               <BackupLocationChips locations={locationsOf(backup)} />
             </BackupFact>
           </Box>
+          <BackupActions backup={backup} {...actions} />
         </Box>
       ))}
     </Box>
@@ -507,170 +518,173 @@ function BackupsView() {
           </Tooltip>
         }
       />
-      <BackupStatusStrip />
+      <BackupStatusStrip backups={isError ? [] : data?.backups}>
+        <Typography component="h2" variant="subtitle1" sx={{ fontWeight: 600 }}>
+          {t("backupsPage.status.stored")}
+        </Typography>
+        {isLoading && (
+          <Box
+            sx={{
+              py: 6,
+              display: "flex",
+              justifyContent: "center",
+            }}
+          >
+            <CircularProgress />
+          </Box>
+        )}
+        {isError && !inventoryUnavailable && (
+          <Alert severity="error">{t("failedToLoadBackups")}</Alert>
+        )}
+        {!!data?.invalidEntryCount && (
+          <Alert severity="warning">
+            {t("backupsPage.table.invalidEntries", { count: data.invalidEntryCount })}
+          </Alert>
+        )}
+        {!isLoading && !isError && (
+          <AdminTableSurface
+            toolbar={
+              sortedBackups.length > 0 ? (
+                <TableToolbar>
+                  <TableSearchField
+                    value={query}
+                    onChange={setQuery}
+                    placeholder={t("searchBackupsByName")}
+                  />
+                  <FormControl size="small" sx={{ minWidth: 150 }}>
+                    <Select
+                      inputProps={{ "aria-label": t("backupsPage.table.filter") }}
+                      value={statusFilter}
+                      onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
+                    >
+                      <MenuItem value="all">{t("allBackups")}</MenuItem>
+                      <MenuItem value="valid">{t("valid")}</MenuItem>
+                      <MenuItem value="corrupt">{t("corrupt")}</MenuItem>
+                    </Select>
+                  </FormControl>
+                </TableToolbar>
+              ) : undefined
+            }
+            pagination={<AdminTablePagination {...paginationProps} />}
+          >
+            {wide ? (
+              <TableContainer>
+                <Table
+                  size="small"
+                  sx={{
+                    tableLayout: "fixed",
+                    "& th, & td": { px: 0.75, overflowWrap: "break-word" },
+                    // Only the long generated names may break inside a word.
+                    "& td:first-of-type": { overflowWrap: "anywhere" },
+                    "& .MuiChip-root": { height: "auto", maxWidth: "100%" },
+                    "& .MuiChip-label": { whiteSpace: "normal" },
+                  }}
+                >
+                  <colgroup>
+                    <col style={{ width: "21%" }} />
+                    <col style={{ width: "18%" }} />
+                    <col style={{ width: "15%" }} />
+                    <col style={{ width: "18%" }} />
+                    <col style={{ width: "10%" }} />
+                    <col style={{ width: "18%" }} />
+                  </colgroup>
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>{t("name")}</TableCell>
+                      <TableCell>{t("created")}</TableCell>
+                      <TableCell>{t("backupsPage.table.scope")}</TableCell>
+                      <TableCell>{t("backupsPage.table.checks")}</TableCell>
+                      <TableCell>{t("backupsPage.table.locations")}</TableCell>
+                      <TableCell align="right" sx={STICKY_ACTIONS_SX}>
+                        {t("actions")}
+                      </TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {filtered.length === 0 ? (
+                      <TableEmptyState colSpan={COLUMNS} message={emptyMessage} />
+                    ) : (
+                      paged.map((backup) => (
+                        <TableRow key={backup.name}>
+                          <TableCell>
+                            <BackupName backup={backup} />
+                            {!backup.corrupt && (
+                              <Typography variant="caption" color="textSecondary">
+                                {t("release")} · <span>{backup.release ?? "—"}</span>
+                              </Typography>
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            <BackupCreated backup={backup} format={format} />
+                            {!backup.corrupt && (
+                              <Typography variant="caption" color="textSecondary">
+                                <span>{backupPurpose(backup, t)}</span> ·{" "}
+                                {format.bytes(backup.totalBytes)}
+                              </Typography>
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            {backup.corrupt ? (
+                              <BackupCorruptReason backup={backup} />
+                            ) : (
+                              <BackupScope backup={backup} />
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            {backup.corrupt ? (
+                              "—"
+                            ) : (
+                              <BackupChecks backup={backup} format={format} />
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            <BackupLocationChips locations={locationsOf(backup)} />
+                          </TableCell>
+                          <TableCell align="right" sx={STICKY_ACTIONS_SX}>
+                            <BackupActions backup={backup} {...rowActions} />
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    )}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            ) : (
+              <BackupCards
+                backups={paged}
+                emptyMessage={emptyMessage}
+                format={format}
+                actions={rowActions}
+              />
+            )}
+          </AdminTableSurface>
+        )}
+        {importLeftovers.length > 0 && (
+          <Typography variant="body2" sx={{ color: "text.secondary" }}>
+            {t("backupsPage.table.importLeftovers", {
+              count: importLeftovers.length,
+              names: importLeftovers.join(", "),
+            })}
+          </Typography>
+        )}
+        {restoreTarget && (
+          <BackupRestoreDialog
+            key={dialogGeneration}
+            backup={restoreTarget}
+            open
+            onClose={() => setRestoreTarget(null)}
+          />
+        )}
+      </BackupStatusStrip>
+      <Typography variant="body2" sx={{ color: "text.secondary" }}>
+        {t.rich("backupsPage.hostCommands", { code })}
+      </Typography>
+      {data && <Typography variant="caption">{t("backupStorageManaged")}</Typography>}
       <BackupTargetSection
         status={status.data}
         listing={data?.target}
         matchedNames={matchedNames}
       />
-      <Typography variant="body2" sx={{ color: "text.secondary" }}>
-        {t.rich("backupsPage.hostCommands", { code })}
-      </Typography>
-      {data && <Typography variant="caption">{t("backupStorageManaged")}</Typography>}
-      {isLoading && (
-        <Box
-          sx={{
-            py: 6,
-            display: "flex",
-            justifyContent: "center",
-          }}
-        >
-          <CircularProgress />
-        </Box>
-      )}
-      {isError && !inventoryUnavailable && (
-        <Alert severity="error">{t("failedToLoadBackups")}</Alert>
-      )}
-      {!!data?.invalidEntryCount && (
-        <Alert severity="warning">
-          {t("backupsPage.table.invalidEntries", { count: data.invalidEntryCount })}
-        </Alert>
-      )}
-      {!isLoading && !isError && (
-        <AdminTableSurface
-          toolbar={
-            sortedBackups.length > 0 ? (
-              <TableToolbar>
-                <TableSearchField
-                  value={query}
-                  onChange={setQuery}
-                  placeholder={t("searchBackupsByName")}
-                />
-                <FormControl size="small" sx={{ minWidth: 150 }}>
-                  <Select
-                    value={statusFilter}
-                    onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
-                  >
-                    <MenuItem value="all">{t("allBackups")}</MenuItem>
-                    <MenuItem value="valid">{t("valid")}</MenuItem>
-                    <MenuItem value="corrupt">{t("corrupt")}</MenuItem>
-                  </Select>
-                </FormControl>
-              </TableToolbar>
-            ) : undefined
-          }
-          pagination={<AdminTablePagination {...paginationProps} />}
-        >
-          {wide ? (
-            <TableContainer>
-              <Table
-                size="small"
-                sx={{
-                  tableLayout: "fixed",
-                  "& th, & td": { px: 0.75, overflowWrap: "break-word" },
-                  // Only the long generated names may break inside a word.
-                  "& td:first-of-type": { overflowWrap: "anywhere" },
-                  "& .MuiChip-root": { height: "auto", maxWidth: "100%" },
-                  "& .MuiChip-label": { whiteSpace: "normal" },
-                }}
-              >
-                <colgroup>
-                  <col style={{ width: "16%" }} />
-                  <col style={{ width: "12%" }} />
-                  <col style={{ width: "12%" }} />
-                  <col style={{ width: "11%" }} />
-                  <col style={{ width: "8%" }} />
-                  <col style={{ width: "9%" }} />
-                  <col style={{ width: "13%" }} />
-                  <col style={{ width: "9%" }} />
-                  <col style={{ width: "10%" }} />
-                </colgroup>
-                <TableHead>
-                  <TableRow>
-                    <TableCell>{t("name")}</TableCell>
-                    <TableCell>{t("created")}</TableCell>
-                    <TableCell>{t("backupsPage.table.purpose")}</TableCell>
-                    <TableCell>{t("backupsPage.table.scope")}</TableCell>
-                    <TableCell>{t("size")}</TableCell>
-                    <TableCell>{t("release")}</TableCell>
-                    <TableCell>{t("backupsPage.table.checks")}</TableCell>
-                    <TableCell>{t("backupsPage.table.locations")}</TableCell>
-                    <TableCell align="right" sx={STICKY_ACTIONS_SX}>
-                      {t("actions")}
-                    </TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {filtered.length === 0 ? (
-                    <TableEmptyState colSpan={COLUMNS} message={emptyMessage} />
-                  ) : (
-                    paged.map((backup) => (
-                      <TableRow key={backup.name}>
-                        <TableCell>
-                          <BackupName backup={backup} />
-                        </TableCell>
-                        <TableCell>
-                          <BackupCreated backup={backup} format={format} />
-                        </TableCell>
-                        {backup.corrupt ? (
-                          <TableCell colSpan={2}>
-                            <BackupCorruptReason backup={backup} />
-                          </TableCell>
-                        ) : (
-                          <>
-                            <TableCell>{backupPurpose(backup, t)}</TableCell>
-                            <TableCell>
-                              <BackupScope backup={backup} />
-                            </TableCell>
-                          </>
-                        )}
-                        <TableCell sx={{ whiteSpace: "nowrap" }}>
-                          {backup.corrupt ? "—" : format.bytes(backup.totalBytes)}
-                        </TableCell>
-                        <TableCell sx={{ whiteSpace: "nowrap" }}>
-                          {backup.corrupt ? "—" : (backup.release ?? "—")}
-                        </TableCell>
-                        <TableCell>
-                          {backup.corrupt ? "—" : <BackupChecks backup={backup} format={format} />}
-                        </TableCell>
-                        <TableCell>
-                          <BackupLocationChips locations={locationsOf(backup)} />
-                        </TableCell>
-                        <TableCell align="right" sx={STICKY_ACTIONS_SX}>
-                          <BackupActions backup={backup} {...rowActions} />
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
-            </TableContainer>
-          ) : (
-            <BackupCards
-              backups={paged}
-              emptyMessage={emptyMessage}
-              format={format}
-              actions={rowActions}
-            />
-          )}
-        </AdminTableSurface>
-      )}
-      {importLeftovers.length > 0 && (
-        <Typography variant="body2" sx={{ color: "text.secondary" }}>
-          {t("backupsPage.table.importLeftovers", {
-            count: importLeftovers.length,
-            names: importLeftovers.join(", "),
-          })}
-        </Typography>
-      )}
-      {restoreTarget && (
-        <BackupRestoreDialog
-          key={dialogGeneration}
-          backup={restoreTarget}
-          open
-          onClose={() => setRestoreTarget(null)}
-        />
-      )}
       <BackupScheduleSettings
         inventoryLoading={isLoading || status.isLoading}
         targetConfigured={targetEnabled}

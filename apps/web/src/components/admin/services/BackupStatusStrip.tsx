@@ -1,15 +1,15 @@
 "use client";
 
 import Alert from "@mui/material/Alert";
-import AlertTitle from "@mui/material/AlertTitle";
+
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
 import MuiLink from "@mui/material/Link";
-import Paper from "@mui/material/Paper";
+
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
-import type { AdminBackupStatus } from "@openmapx/core/api-contracts";
+import type { AdminBackupStatus, AdminServiceBackup } from "@openmapx/core/api-contracts";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
@@ -35,7 +35,7 @@ const LEVEL_COLOR = { ok: "success", warning: "warning", critical: "error" } as 
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <Box sx={{ minWidth: { xs: "100%", sm: 180 }, flex: "1 1 180px" }}>
+    <Box sx={{ minWidth: 0, flex: "1 1 180px" }}>
       <Typography component="dt" variant="caption" sx={{ color: "text.secondary" }}>
         {label}
       </Typography>
@@ -51,7 +51,7 @@ function JobLink({ jobId }: { jobId: string }) {
   return (
     <Button
       component={Link}
-      href={adminJobHref({ id: jobId, source: "application" })}
+      href={adminJobHref({ id: jobId, source: "application", returnTo: "/admin/system/backups" })}
       color="inherit"
       size="small"
     >
@@ -92,12 +92,13 @@ function RestoreTestFact({
           sx={{ gap: 1, alignItems: "center", flexWrap: "wrap" }}
         >
           <span>{format.dateTime(test.at)}</span>
-          <Chip
-            size="small"
-            variant="outlined"
-            color={outcome === "passed" ? "success" : outcome === "failed" ? "error" : "warning"}
-            label={t("backupsPage.status.restoreTestOutcome", { outcome })}
-          />
+          <Typography
+            variant="body2"
+            component="span"
+            sx={{ fontWeight: 600, color: outcome === "failed" ? "error.main" : "text.primary" }}
+          >
+            {t("backupsPage.status.restoreTestOutcome", { outcome })}
+          </Typography>
         </Stack>
       ) : inventory ? (
         t("backupsPage.status.none")
@@ -146,26 +147,59 @@ function AgentMessage({ message }: { message: string }) {
   );
 }
 
-/**
- * What the Backups page shows above the list: the last instance backup, the
- * next scheduled one, the backups filesystem, the last prune and the last run,
- * the last restore test and whether the weekly test is on, whether copies are
- * encrypted and, with an off-host target, its newest copy and its expiry rule,
- * with the job that holds the backup slot, a restore test that runs, and any
- * staleness or failure.
- */
-export function BackupStatusStrip() {
+/** The summary and inventory can arrive separately. Never guess which
+ * backup the host meant if two instances share a timestamp. */
+function latestInstance(status: AdminBackupStatus, backups: readonly AdminServiceBackup[]) {
+  if (!status.inventoryAvailable || !status.lastInstanceBackupAt) return;
+  const matching = backups.filter(
+    (b) => b.scope === "instance" && b.createdAt === status.lastInstanceBackupAt,
+  );
+  const backup = matching.length === 1 ? matching[0] : undefined;
+  if (
+    backup?.restorable &&
+    !backup.foreign &&
+    !backup.incompatibleKeys &&
+    !backup.corrupt &&
+    backup.checks?.integrity?.ok !== false
+  )
+    return backup;
+  return undefined;
+}
+
+export function BackupStatusStrip({
+  backups = [],
+  children,
+}: {
+  backups?: readonly AdminServiceBackup[];
+  children?: ReactNode;
+}) {
   const t = useTranslations("adminServices");
   const { data: status, isError } = useBackupStatus();
   return (
     <>
       {isError && <Alert severity="warning">{t("backupsPage.status.unavailable")}</Alert>}
-      {status && <BackupStatusView status={status} isError={isError} />}
+      {status && (
+        <BackupStatusView
+          status={status}
+          isError={isError}
+          latest={isError ? undefined : latestInstance(status, backups)}
+        />
+      )}
+      {children}
+      {status && <BackupMaintenance status={status} />}
     </>
   );
 }
 
-function BackupStatusView({ status, isError }: { status: AdminBackupStatus; isError: boolean }) {
+function BackupStatusView({
+  status,
+  isError,
+  latest,
+}: {
+  status: AdminBackupStatus;
+  isError: boolean;
+  latest?: AdminServiceBackup;
+}) {
   const t = useTranslations("adminServices");
   const format = useAdminFormat();
   const inventory = status.inventoryAvailable;
@@ -187,127 +221,174 @@ function BackupStatusView({ status, isError }: { status: AdminBackupStatus; isEr
   const lastRestoreTest = status.lastRestoreTest ?? null;
   const restoreTestOutcomeNow = lastRestoreTest ? restoreTestOutcome(lastRestoreTest) : null;
   return (
-    <Stack sx={{ gap: 1 }}>
-      <Paper
-        variant="outlined"
-        component="section"
-        aria-label={t("backupsPage.status.region")}
-        sx={{ p: 2 }}
-      >
-        <Box
-          component="dl"
-          sx={{ m: 0, display: "flex", flexWrap: "wrap", columnGap: 3, rowGap: 1.5 }}
-        >
-          <Fact label={t("backupsPage.status.lastInstanceBackup")}>
-            {status.lastInstanceBackupAt
-              ? format.dateTime(status.lastInstanceBackupAt)
-              : inventory
-                ? t("backupsPage.status.none")
-                : t("backupsPage.status.unknown")}
-          </Fact>
-          <Fact label={t("backupsPage.status.nextBackup")}>
-            {status.scheduleEnabled ? (
-              <>
-                {status.nextScheduledAt
-                  ? format.dateTime(status.nextScheduledAt)
-                  : t("backupsPage.status.nextUnknown")}
-                <Typography
-                  component="span"
-                  variant="caption"
-                  sx={{ display: "block", color: "text.secondary" }}
-                >
-                  {status.scheduleTime
-                    ? t("backupsPage.status.scheduleDaily", { time: status.scheduleTime })
-                    : t("backupsPage.status.scheduleDefault")}
-                </Typography>
-              </>
-            ) : (
-              t("backupsPage.status.scheduleOff")
-            )}
-          </Fact>
-          <Fact label={t("backupsPage.status.storage")}>
-            {status.backupsFilesystem ? (
-              <Stack
-                component="span"
-                direction="row"
-                sx={{ gap: 1, alignItems: "center", flexWrap: "wrap" }}
-              >
-                <span>
-                  {t("backupsPage.status.free", {
-                    free: format.bytes(status.backupsFilesystem.freeBytes),
-                    capacity: format.bytes(status.backupsFilesystem.totalBytes),
-                  })}
-                </span>
-                <Chip
-                  size="small"
-                  variant="outlined"
-                  color={LEVEL_COLOR[status.backupsFilesystem.level]}
-                  label={t("backupsPage.status.level", { level: status.backupsFilesystem.level })}
-                />
-              </Stack>
-            ) : (
-              t("backupsPage.status.notReported")
-            )}
-          </Fact>
-          <Fact label={t("backupsPage.status.stored")}>
-            {status.count !== null && status.totalBytes !== null
-              ? t("backupsPage.status.storedValue", {
-                  count: status.count,
-                  size: format.bytes(status.totalBytes),
-                })
+    <Stack
+      component="section"
+      aria-label={t("backupsPage.status.region")}
+      sx={{ gap: 1, overflowWrap: "anywhere" }}
+    >
+      <Box component="dl" sx={{ m: 0, display: "flex", flexWrap: "wrap", gap: 1 }}>
+        <Fact label={t("backupsPage.status.lastInstanceBackup")}>
+          {status.lastInstanceBackupAt
+            ? format.dateTime(status.lastInstanceBackupAt)
+            : inventory
+              ? t("backupsPage.status.none")
               : t("backupsPage.status.unknown")}
-          </Fact>
-          <Fact label={t("backupsPage.status.lastRun")}>
-            {lastRun
-              ? t("backupsPage.status.lastRunValue", {
-                  outcome: lastRun.outcome,
-                  at: format.dateTime(lastRun.at),
-                })
-              : t("backupsPage.status.none")}
-          </Fact>
-          <Fact label={t("backupsPage.status.lastPrune")}>
-            {prune
-              ? prune.ok
-                ? t("backupsPage.status.pruneSucceeded", { at: format.dateTime(prune.at) })
-                : t("backupsPage.status.pruneFailed", { at: format.dateTime(prune.at) })
-              : inventory
-                ? t("backupsPage.status.none")
-                : t("backupsPage.status.unknown")}
-          </Fact>
-          <RestoreTestFact
-            test={lastRestoreTest}
-            verifyWeekly={status.verifyWeekly ?? false}
-            inventory={inventory}
-          />
-          <Fact label={t("backupsPage.status.encryption")}>
-            {t("backupsPage.status.encryptionValue", { state: encryptionState })}
-          </Fact>
-          {target && (
-            <>
-              <Fact label={t("backupsPage.status.newestOffHostCopy")}>
-                {status.newestOffHostCopyAt
-                  ? format.dateTime(status.newestOffHostCopyAt)
-                  : target.state === "listed"
-                    ? t("backupsPage.status.none")
-                    : t("backupsPage.status.unknown")}
-              </Fact>
-              <Fact label={t("backupsPage.status.expiryRule")}>
-                {t("backupsPage.status.expiryRuleValue", { state: expiryRuleState })}
-              </Fact>
-            </>
+          {latest && (
+            <Typography component="span" variant="body2" sx={{ display: "block", fontWeight: 600 }}>
+              {latest.name} · {format.bytes(latest.totalBytes)} ·{" "}
+              {t("backupsPage.table.componentCounts", {
+                services: latest.serviceCount,
+                volumes: latest.volumeCount,
+              })}
+            </Typography>
           )}
-        </Box>
-      </Paper>
-      {!isError && encryptionState !== "on" && (
-        <Alert
-          severity={encryptionState === "unsupported" ? "error" : "warning"}
-          sx={{ overflowWrap: "anywhere" }}
-        >
-          <AlertTitle>{t("backupsPage.status.exportsBlocked")}</AlertTitle>
+          {latest?.checks?.integrity?.ok && (
+            <Typography component="span" variant="caption" color="textSecondary">
+              {t("backupsPage.table.integrityOk", {
+                at: format.dateTime(latest.checks.integrity.at),
+              })}
+            </Typography>
+          )}
+          {latest?.expiresAt && Date.parse(latest.expiresAt) < Date.now() && (
+            <Typography component="span" color="error">
+              {" "}
+              {t("backupsPage.table.expired")}
+            </Typography>
+          )}
+        </Fact>
+        <RestoreTestFact
+          test={lastRestoreTest}
+          verifyWeekly={status.verifyWeekly ?? false}
+          inventory={inventory}
+        />
+      </Box>
+      {lastRestoreTest && restoreTestOutcomeNow !== "passed" && (
+        <Alert severity={restoreTestOutcomeNow === "failed" ? "error" : "warning"}>
+          {restoreTestOutcomeNow === "failed"
+            ? t("backupsPage.status.restoreTestFailed", {
+                backup: lastRestoreTest.backup,
+                at: format.dateTime(lastRestoreTest.at),
+                reason: lastRestoreTest.reason ?? UNKNOWN_RESTORE_TEST_REASON,
+              })
+            : t(
+                lastRestoreTest.skipped === "disk"
+                  ? "backupsPage.status.restoreTestSkipped"
+                  : "backupsPage.status.unknownSkip",
+                {
+                  backup: lastRestoreTest.backup,
+                  at: format.dateTime(lastRestoreTest.at),
+                },
+              )}
+          {lastRestoreTest.message && (
+            <Box component="details" sx={{ mt: 0.5 }}>
+              <Typography
+                variant="body2"
+                component="summary"
+                sx={{ cursor: "pointer", fontWeight: 600 }}
+              >
+                {t("backupsPage.status.inspect")}
+              </Typography>
+              <AgentMessage message={lastRestoreTest.message} />
+            </Box>
+          )}
+        </Alert>
+      )}
+      {latest &&
+        lastRestoreTest &&
+        (latest.name !== lastRestoreTest.backup ||
+          Date.parse(latest.createdAt) > Date.parse(lastRestoreTest.at)) && (
           <Typography variant="body2">
-            {t("backupsPage.status.exportHelp", { state: encryptionState })}
+            {t("backupsPage.status.differentBackup", { name: latest.name })}
           </Typography>
-          <Typography variant="body2">{t("backupsPage.status.localRecovery")}</Typography>
+        )}
+      <Box
+        sx={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 21rem),1fr))",
+          gap: 1.5,
+          pt: 1.25,
+          borderTop: 1,
+          borderColor: "divider",
+        }}
+      >
+        <Stack sx={{ gap: 0.75 }}>
+          <Box component="dl" sx={{ m: 0, display: "flex", flexWrap: "wrap", gap: 1 }}>
+            <Fact label={t("backupsPage.status.encryption")}>
+              {t("backupsPage.status.encryptionValue", { state: encryptionState })}
+            </Fact>
+            {target && (
+              <>
+                <Fact label={t("backupsPage.status.newestOffHostCopy")}>
+                  {status.newestOffHostCopyAt
+                    ? format.dateTime(status.newestOffHostCopyAt)
+                    : target.state === "listed"
+                      ? t("backupsPage.status.none")
+                      : t("backupsPage.status.unknown")}
+                </Fact>
+                <Fact label={t("backupsPage.status.expiryRule")}>
+                  {t("backupsPage.status.expiryRuleValue", { state: expiryRuleState })}
+                </Fact>
+              </>
+            )}
+          </Box>
+
+          {!isError &&
+            (target || inventory) &&
+            (target?.state !== "listed" ||
+              target.refusal ||
+              target.lastCopy?.outcome === "failed" ||
+              target.lastRetention?.ok === false ||
+              !target.copyCount) && (
+              <Typography variant="body2">
+                {!target
+                  ? t("backupsPage.target.none")
+                  : target.state === "listed" &&
+                      target.copyCount === 0 &&
+                      target.lastCopy?.outcome !== "failed"
+                    ? t("backupsPage.target.copies", { count: 0 })
+                    : target.lastCopy?.outcome === "failed"
+                      ? t("backupsPage.status.copyFailed")
+                      : t("backupsPage.status.reviewTarget")}{" "}
+                <MuiLink href="#backup-target">{t("backupsPage.target.title")}</MuiLink>
+              </Typography>
+            )}
+        </Stack>
+        {!isError && encryptionState !== "on" && (
+          <Box>
+            <Typography
+              variant="body2"
+              sx={{
+                fontWeight: 600,
+                color: encryptionState === "unsupported" ? "error.main" : "text.primary",
+              }}
+            >
+              {t("backupsPage.status.exportsBlocked")}
+            </Typography>
+            {inventory && (
+              <Typography variant="body2">{t("backupsPage.status.localRecovery")}</Typography>
+            )}
+            <Box component="details">
+              <Typography variant="body2" component="summary" sx={{ cursor: "pointer", py: 0.5 }}>
+                {t("backupsPage.status.configure")}
+              </Typography>
+              <Typography variant="body2" color="textSecondary">
+                {t("backupsPage.status.exportHelp", { state: encryptionState })}
+              </Typography>
+            </Box>
+          </Box>
+        )}
+      </Box>
+      {status.backupsFilesystem && status.backupsFilesystem.level !== "ok" && (
+        <Alert severity={status.backupsFilesystem.level === "critical" ? "error" : "warning"}>
+          {t("backupsPage.status.storage")} ·{" "}
+          {t("backupsPage.status.level", { level: status.backupsFilesystem.level })} ·{" "}
+          {t("backupsPage.status.free", {
+            free: format.bytes(status.backupsFilesystem.freeBytes),
+            capacity: format.bytes(status.backupsFilesystem.totalBytes),
+          })}
+          <MuiLink component={Link} href="/admin/system/health" sx={{ display: "block" }}>
+            {t("backupsPage.status.inspectStorage")}
+          </MuiLink>
         </Alert>
       )}
       {holder && holderJob && (
@@ -339,25 +420,6 @@ function BackupStatusView({ status, isError }: { status: AdminBackupStatus; isEr
           </MuiLink>
         </Alert>
       )}
-      {lastRestoreTest && restoreTestOutcomeNow === "failed" && (
-        <Alert severity="error">
-          {t("backupsPage.status.restoreTestFailed", {
-            backup: lastRestoreTest.backup,
-            at: format.dateTime(lastRestoreTest.at),
-            reason: lastRestoreTest.reason ?? UNKNOWN_RESTORE_TEST_REASON,
-          })}
-          {lastRestoreTest.message && <AgentMessage message={lastRestoreTest.message} />}
-        </Alert>
-      )}
-      {lastRestoreTest && restoreTestOutcomeNow === "skipped" && (
-        <Alert severity="warning">
-          {t("backupsPage.status.restoreTestSkipped", {
-            backup: lastRestoreTest.backup,
-            at: format.dateTime(lastRestoreTest.at),
-          })}
-          {lastRestoreTest.message && <AgentMessage message={lastRestoreTest.message} />}
-        </Alert>
-      )}
       {status.stale && (
         <Alert severity={status.stale.severity === "critical" ? "error" : "warning"}>
           {t("backupsPage.status.stale", { since: format.dateTime(status.stale.since) })}
@@ -386,5 +448,90 @@ function BackupStatusView({ status, isError }: { status: AdminBackupStatus; isEr
         </Alert>
       )}
     </Stack>
+  );
+}
+
+function BackupMaintenance({ status }: { status: AdminBackupStatus }) {
+  const t = useTranslations("adminServices");
+  const format = useAdminFormat();
+  const { lastRun, lastPrune: prune, inventoryAvailable: inventory } = status;
+  return (
+    <Box component="section" sx={{ overflowWrap: "anywhere" }}>
+      <Typography component="h2" variant="subtitle1" sx={{ fontWeight: 600, mb: 1 }}>
+        {t("backupsPage.status.maintenance")}
+      </Typography>
+      <Box component="dl" sx={{ m: 0, display: "flex", flexWrap: "wrap", gap: 2 }}>
+        {" "}
+        <Fact label={t("backupsPage.status.nextBackup")}>
+          {status.scheduleEnabled ? (
+            <>
+              {status.nextScheduledAt
+                ? format.dateTime(status.nextScheduledAt)
+                : t("backupsPage.status.nextUnknown")}
+              <Typography
+                component="span"
+                variant="caption"
+                sx={{ display: "block", color: "text.secondary" }}
+              >
+                {status.scheduleTime
+                  ? t("backupsPage.status.scheduleDaily", { time: status.scheduleTime })
+                  : t("backupsPage.status.scheduleDefault")}
+              </Typography>
+            </>
+          ) : (
+            t("backupsPage.status.scheduleOff")
+          )}
+        </Fact>
+        <Fact label={t("backupsPage.status.storage")}>
+          {status.backupsFilesystem ? (
+            <Stack
+              component="span"
+              direction="row"
+              sx={{ gap: 1, alignItems: "center", flexWrap: "wrap" }}
+            >
+              <span>
+                {t("backupsPage.status.free", {
+                  free: format.bytes(status.backupsFilesystem.freeBytes),
+                  capacity: format.bytes(status.backupsFilesystem.totalBytes),
+                })}
+              </span>
+              <Chip
+                size="small"
+                variant="outlined"
+                color={LEVEL_COLOR[status.backupsFilesystem.level]}
+                label={t("backupsPage.status.level", { level: status.backupsFilesystem.level })}
+              />
+            </Stack>
+          ) : (
+            t("backupsPage.status.notReported")
+          )}
+        </Fact>
+        <Fact label={t("backupsPage.status.stored")}>
+          {status.count !== null && status.totalBytes !== null
+            ? t("backupsPage.status.storedValue", {
+                count: status.count,
+                size: format.bytes(status.totalBytes),
+              })
+            : t("backupsPage.status.unknown")}
+        </Fact>
+        <Fact label={t("backupsPage.status.lastRun")}>
+          {lastRun
+            ? t("backupsPage.status.lastRunValue", {
+                outcome: lastRun.outcome,
+                at: format.dateTime(lastRun.at),
+              })
+            : t("backupsPage.status.none")}
+        </Fact>
+        <Fact label={t("backupsPage.status.lastPrune")}>
+          {prune
+            ? prune.ok
+              ? t("backupsPage.status.pruneSucceeded", { at: format.dateTime(prune.at) })
+              : t("backupsPage.status.pruneFailed", { at: format.dateTime(prune.at) })
+            : inventory
+              ? t("backupsPage.status.none")
+              : t("backupsPage.status.unknown")}
+        </Fact>
+      </Box>
+    </Box>
   );
 }
