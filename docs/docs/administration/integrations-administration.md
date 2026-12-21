@@ -9,6 +9,8 @@ An **integration** adds a feature to OpenMapX. A **provider** answers requests f
 
 Use the [integration directory](../guides/integration-directory.mdx) to look up built-in providers. **Admin → Integrations** shows what your instance actually loaded, including integrations from [community extensions](./community-extensions.md). You need a full administrator account to make changes.
 
+Select **Run health checks** to check integrations. Open **More integration actions** to configure several integrations or reload them all. These actions apply beyond the current filter. Check the reload job in **Activity** for the result.
+
 ## Choose where requests go
 
 Start with one feature and an area you know. For a hosted provider, check the account plan, allowed uses, attribution, request limits and data sent before enabling it. For local services, check [capacity](../install/requirements.md) and allow room for the current data and its replacement during refresh.

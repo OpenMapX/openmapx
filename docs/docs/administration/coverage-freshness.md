@@ -14,7 +14,9 @@ Open **Admin → Data → Coverage & freshness** (`/admin/data/coverage`) and se
 | Unavailable | Check whether the provider is enabled, in scope, allowed by policy and within its validity period.                         |
 | Unknown     | Look for missing observations, inaccessible services or an unverified relationship between the source and the active data. |
 
-Use **Attention** to narrow the source list. Review capability blockers separately. A successful response with no matching records is a valid result.
+On a phone, choose **Only gaps and unknowns** to hide operational domains. The fraction beside each domain shows how many operations have usable evidence. A complete collection can still include gaps.
+
+Use **Needs attention** to narrow the source list. Review capability blockers separately. A successful response with no matching records is a valid result.
 
 ## Check the time and place
 

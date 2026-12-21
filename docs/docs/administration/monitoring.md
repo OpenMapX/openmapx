@@ -51,7 +51,9 @@ If Admin shows missing or stale host status, check the [watchdog timer](#set-up-
 
 Open **Admin → Overview → Needs attention** or the bell. Follow the link on the item to its source. For scripts, [authenticate the CLI](./admin-panel.md#host-cli-access) and use `openmapx attention --session-file <file> --json`.
 
-**Acknowledge** mutes notifications and removes an item from the badge. A continuing condition stays under **Acknowledged** until a check confirms recovery. For a notice about an event, such as a failed job, acknowledging dismisses that occurrence.
+Select **System health** on Overview to focus the list of problems. The health count includes open warnings and critical issues. The bell badge counts those still awaiting acknowledgement. Informational notices appear separately.
+
+**Acknowledge** mutes notifications and removes an item from the badge. An ongoing critical condition stays visible until a check confirms recovery. Find other acknowledged conditions under **Acknowledged**. Acknowledging an event such as a failed job dismisses that occurrence.
 
 The API checks services, storage, jobs, integrations and certificates every minute. A service that stays unhealthy for three readings or restarts for two needs investigation. If disk space is low, inspect both free bytes and inodes on **System → Health**. Data, backups, state and Docker can share a filesystem. Run `openmapx backup list --json` on the host to [check backup expiry dates](./backup-and-restore.md#scheduled-backups) before deleting anything. Keep the keys, erasure journal and recovery state.
 
@@ -108,7 +110,7 @@ For systemd logs, run `sudo journalctl -u openmapx-watchdog.service`. Each resta
 
 ## Notifications
 
-Open **Settings → Notifications**. Choose the lowest severity to send (`warning` by default, `critical` or `off`). Email goes to active administrators through the [configured mail provider](../install/configuration.md#email). A webhook is optional. Choose **Send test notification** to check each channel. Review host overrides if your changes have no effect.
+Open **Settings → Notifications**. Choose the lowest severity to send (`warning` by default, `critical` or `off`). Email goes to active administrators through the [configured mail provider](../install/configuration.md#email). A webhook is optional. Choose **Test saved alert channels** to check delivery. The test ignores unsaved edits and the severity threshold. It reaches all active administrators if email is enabled and also goes to the saved webhook if configured. Review host overrides if your changes have no effect.
 
 OpenMapX waits five minutes before sending an alert. Resolved or acknowledged items, informational notices and old notifications recovered from backups stay silent. A channel normally sends a given problem once per 24 hours unless the severity rises. There is no separate recovery message.
 
@@ -193,7 +195,7 @@ Finished admin jobs default to 30 days of retention. Data Manager normally keeps
 
 ## Provider health {/* #transit-provider-health */}
 
-Open **Data → Transit → Provider health**. This table includes routing and geocoding integrations as well as transit providers. Check recent failures, the last error, response time and **Status**.
+Open **Data → Transit → Pipeline → Provider health**. This table includes routing and geocoding integrations as well as transit providers. Check recent failures, the last error, response time and **Status**.
 
 For directions and geocoding, a timeout, network outage or HTTP 5xx response starts a five-minute cooldown immediately. The next eligible request after that delay tests the provider. A failed trial extends the delay. A cached answer or a request served by an earlier provider leaves the trial available.
 
