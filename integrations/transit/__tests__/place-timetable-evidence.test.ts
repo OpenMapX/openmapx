@@ -42,6 +42,37 @@ function resolver(fetch: (id: string) => Promise<MobilityResult<Departure[]>>, d
   return createPlaceTransit(ctx, orchestrator);
 }
 
+describe.each(["getMergedDepartures", "getMergedArrivals"] as const)(
+  "%s provider drift",
+  (method) => {
+    const place = { lat: 50.775, lng: 6.084, name: "Aachen Central" };
+
+    it.each([
+      ["10:01:30", "10:03:00", 1],
+      ["10:00:00", "10:01:31", 2],
+      ["10:00:00", "10:02:59", 2],
+    ] as const)(
+      "applies the 90-second limit to %s and %s in either order",
+      async (early, late, count) => {
+        const fetch = async (id: string) =>
+          result([
+            {
+              ...departure,
+              tripId: id.startsWith("ms:") ? "ms:trip" : "mo:trip",
+              scheduledAt: `2026-10-07T${id.startsWith("ms:") ? early : late}Z`,
+            },
+          ]);
+        for (const order of [stops, [...stops].reverse()]) {
+          const { data } = await resolver(fetch, order)[method](place, 60);
+          expect(data).toHaveLength(count);
+          expect(data[0]?.scheduledAt).toBe(`2026-10-07T${early}Z`);
+          expect(data.flatMap((row) => row.tripIds).sort()).toEqual(["mo:trip", "ms:trip"]);
+        }
+      },
+    );
+  },
+);
+
 describe("linked timetable source failures", () => {
   it.each(["getMergedDepartures", "getMergedArrivals"] as const)(
     "%s retains successful scheduled results with explicit incomplete coverage",

@@ -39,6 +39,7 @@ export interface EnrichDeparturesOptions {
   bbox?: BBox;
   /** The stop the departures belong to — forwarded to `getTripUpdate`. */
   stopId: string;
+  board?: "departure" | "arrival";
 }
 
 function providerMatches(provider: RealtimeProvider, bbox: BBox | undefined): boolean {
@@ -62,19 +63,28 @@ function isAlreadyRealtime(dep: Departure): boolean {
   return Boolean(dep.expectedAt) || dep.delaySeconds !== undefined || Boolean(dep.canceled);
 }
 
-function applyDelta(dep: Departure, delta: TripUpdate, receipts?: readonly Attribution[]): boolean {
+function applyDelta(
+  dep: Departure,
+  delta: TripUpdate,
+  receipts?: readonly Attribution[],
+  board: EnrichDeparturesOptions["board"] = "departure",
+): boolean {
   let changed = false;
   const fields: string[] = [];
 
-  if (delta.expectedAt && delta.expectedAt !== dep.expectedAt) {
-    dep.expectedAt = delta.expectedAt;
-    fields.push("expectedAt");
-    changed = true;
-  }
-  if (delta.delaySeconds !== undefined && delta.delaySeconds !== dep.delaySeconds) {
-    dep.delaySeconds = delta.delaySeconds;
-    fields.push("delaySeconds");
-    changed = true;
+  // Stop-specific TripUpdates are departure-based. Dwell time can change both
+  // the expected time and the delay between arrival and departure.
+  if (board === "departure") {
+    if (delta.expectedAt && delta.expectedAt !== dep.expectedAt) {
+      dep.expectedAt = delta.expectedAt;
+      fields.push("expectedAt");
+      changed = true;
+    }
+    if (delta.delaySeconds !== undefined && delta.delaySeconds !== dep.delaySeconds) {
+      dep.delaySeconds = delta.delaySeconds;
+      fields.push("delaySeconds");
+      changed = true;
+    }
   }
   if (delta.canceled && !dep.canceled) {
     dep.canceled = true;
@@ -205,6 +215,7 @@ export async function enrichDeparturesWithRealtime(
             departure,
             delta,
             captureResultContributors(delta, outcome.value.attributions),
+            opts.board,
           )
         )
           continue;
@@ -248,6 +259,7 @@ export async function enrichDeparturesWithRealtime(
               departure,
               outcome.value.data,
               captureResultContributors(outcome.value.data, outcome.value.attributions),
+              opts.board,
             )
           )
             continue;

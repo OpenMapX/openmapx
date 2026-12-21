@@ -35,6 +35,7 @@ import { mainStopKey, stopNameKey, stopNameSpecificity, stopNameWords } from "./
 
 /** Place fan-outs look up stops the server found through provider stop search. */
 const DERIVED_IDS: LookupOptions = { idOrigin: "derived" };
+const MAX_TIMETABLE_DRIFT_MS = 90_000;
 
 /** Preserve scalar ownership when a weaker row supplies a missing field. */
 function retainFieldReceipt(
@@ -148,7 +149,7 @@ interface FoldedDeparture {
   /** The linked stop's provider. */
   provider: string;
   tripId: string;
-  scheduledAt: string;
+  scheduledMs: number;
   line: string;
   headsign: string;
   /** The planned platform, else the current one. */
@@ -166,7 +167,7 @@ interface FoldedDeparture {
 function repeats(part: FoldedDeparture, dep: Departure): boolean {
   const platform = dep.scheduledPlatform ?? dep.platform;
   return (
-    part.scheduledAt === dep.scheduledAt &&
+    part.departure.scheduledAt === dep.scheduledAt &&
     normalizeShortName(part.line) === normalizeShortName(dep.route.shortName) &&
     headsignsCompatible(part.headsign, dep.headsign) &&
     (!part.platform || !platform || part.platform === platform)
@@ -798,12 +799,12 @@ export function createPlaceTransit(
    * neighbouring one:
    *   line:     normalizedShortName + bucket
    *   headsign: normalizedHeadsign + bucket (+ platform when known)
-   * A key only proposes candidates. A row absorbs a departure when it is
-   * plausibly the same one: rows from the same source merge only for the same
-   * trip, a line match also needs a compatible headsign (the two directions of a
-   * line stay apart), and a headsign match also needs a compatible line. Of
-   * several candidates, the one closest in time wins, so a frequent line keeps
-   * one row per departure.
+   * A key only proposes candidates. All scheduled times in a row must be
+   * within 90 seconds of each other. Rows from one source merge only for the
+   * same trip or a repeated listing. A line match also needs a compatible
+   * headsign so the two directions stay apart, and a headsign match needs a
+   * compatible line. Of several candidates, the one closest in time wins,
+   * so a frequent line keeps one row per departure.
    *
    * Each row names the stop it leaves from, and is marked when that is not the
    * place's main stop (see {@link nameRowStops}), and the platform most likely
@@ -840,10 +841,15 @@ export function createPlaceTransit(
     function isSameDeparture(
       row: MergedDeparture,
       dep: DepartureWithFeed,
+      scheduledMs: number,
       stopProvider: string,
       matchedBy: "line" | "headsign",
     ): boolean {
       const parts = folded.get(row) ?? [];
+      // Checking just the row's earliest time would let successively earlier
+      // reports pull two distinct trips into one row.
+      if (parts.some((part) => Math.abs(part.scheduledMs - scheduledMs) > MAX_TIMETABLE_DRIFT_MS))
+        return false;
       // The same trip seen at two linked stops, e.g. a station and its platform.
       if (dep.tripId && parts.some((part) => part.tripId === dep.tripId)) return true;
       const fromSameSource = parts.filter((part) => part.provider === stopProvider);
@@ -885,8 +891,7 @@ export function createPlaceTransit(
           contributed = true;
         }
       }
-      // Keep the earlier scheduledAt (providers may differ by 1-2 min for the same departure)
-      if (dep.scheduledAt && dep.scheduledAt < existing.scheduledAt) {
+      if (Date.parse(dep.scheduledAt) < Date.parse(existing.scheduledAt)) {
         retainFieldReceipt(existing, "scheduledAt", contributorsForField(dep, "scheduledAt"));
         existing.scheduledAt = dep.scheduledAt;
         contributed = true;
@@ -942,7 +947,8 @@ export function createPlaceTransit(
         if (dep.feedTag) feedProviders.push(dep.feedTag);
         if (stopProvider && stopProvider !== dep.feedTag) feedProviders.push(stopProvider);
         const providerName = feedProviders[0] ?? stopProvider;
-        // Two adjacent 2-min buckets eliminate boundary issues (e.g. 22:41 vs 22:42)
+        // Index and query both buckets. Only one of two nearby times may pick
+        // the other's bucket as its neighbour.
         const [bucket0, bucket1] = bucketTimestamps(dep.scheduledAt);
         const normShort = normalizeShortName(dep.route.shortName);
         const normHeadsign = dep.headsign ? normalizeHeadsign(dep.headsign) : null;
@@ -954,19 +960,19 @@ export function createPlaceTransit(
             : []),
           ...(normHeadsign ? [`trip:${normHeadsign}:${bucket}`] : []),
         ];
-        const ownKeys = keysIn(bucket0);
-        const lookupKeys = [...ownKeys, ...keysIn(bucket1)];
+        const keys = [...keysIn(bucket0), ...keysIn(bucket1)];
 
         const scheduled = Date.parse(dep.scheduledAt);
         let existing: MergedDeparture | undefined;
         let distance = Number.POSITIVE_INFINITY;
-        for (const key of lookupKeys) {
+        for (const key of keys) {
           const matchedBy = key.startsWith("trip:") ? "headsign" : "line";
           for (const row of byKey.get(key) ?? []) {
             const gap = Math.abs(Date.parse(row.scheduledAt) - scheduled);
-            if (gap >= distance || !isSameDeparture(row, dep, stopProvider, matchedBy)) continue;
-            existing = row;
-            distance = gap;
+            if (gap < distance && isSameDeparture(row, dep, scheduled, stopProvider, matchedBy)) {
+              existing = row;
+              distance = gap;
+            }
           }
         }
 
@@ -974,7 +980,7 @@ export function createPlaceTransit(
           stop: departureStop(dep, stop),
           provider: stopProvider,
           tripId: dep.tripId ?? "",
-          scheduledAt: dep.scheduledAt,
+          scheduledMs: scheduled,
           line: dep.route.shortName,
           headsign: dep.headsign,
           platform: dep.scheduledPlatform ?? dep.platform,
@@ -988,11 +994,9 @@ export function createPlaceTransit(
           };
           rows.push(entry);
           folded.set(entry, [part]);
-          // Register under the departure's own bucket; the neighbour is for lookup only.
-          register(entry, ownKeys);
+          register(entry, keys);
         } else {
-          // Alias keys let later lookups from either bucket find this row.
-          register(existing, lookupKeys);
+          register(existing, keys);
           folded.get(existing)?.push(part);
           mergeInto(existing, dep, feedProviders.length ? feedProviders : [providerName]);
         }
