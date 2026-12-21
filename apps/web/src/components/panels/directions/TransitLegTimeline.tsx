@@ -39,6 +39,7 @@ import {
   contributorKey,
   contributorsForNestedRecordFields,
   contributorsForRecordFields,
+  type FieldContributors,
   snapshotContributors,
 } from "@openmapx/mobility-core/contributors";
 import type { TransportMode, TripItinerary, TripLeg } from "@openmapx/mobility-core/transit";
@@ -251,7 +252,7 @@ function displayedLegContributors(itinerary: TripItinerary, leg: TripLeg, index:
 /** A plan may carry a roll-up of the receipts of all legs. Exclude hidden
  * legs and fares, but keep independent service terms for the displayed trip. */
 export function visibleJourneyContributors(
-  itinerary: TripItinerary,
+  itinerary: TripItinerary & { fieldContributors?: FieldContributors },
   first: number,
   current: number,
   captures: readonly TransitLegCapture[],
@@ -260,9 +261,16 @@ export function visibleJourneyContributors(
   const children = new Set(
     [...byLeg.flat(), ...(itinerary.fare?.contributors ?? [])].map(contributorKey),
   );
-  const own = contributorsForRecordFields(itinerary, ["source", "instance"]).filter(
-    (a) => !children.has(contributorKey(a)),
-  );
+  // An explicit supplier for the service is authoritative, even if a past
+  // leg used it too. In legacy roll-ups, a service grant can cover both.
+  const service = contributorsForRecordFields(itinerary, ["source", "instance"]);
+  const own = itinerary.fieldContributors
+    ? service
+    : service.filter(
+        (a) =>
+          !children.has(contributorKey(a)) ||
+          a.licensing?.bindings.some((binding) => binding.scope === "service"),
+      );
   const stops = captures.flatMap((c) => {
     const leg = itinerary.legs[c.legIndex];
     if (c.status !== "captured" || c.legIndex < first || leg?.tripId !== c.tripId) return [];
@@ -292,13 +300,12 @@ export function itineraryContributors(
   itinerary: TripItinerary,
   attributions: Attribution[] = [],
 ): Attribution[] {
-  return itinerary.contributors !== undefined
-    ? snapshotContributors(itinerary.contributors)
-    : snapshotContributors(
-        captureResultContributors(itinerary, attributions),
-        ...itinerary.legs.map((leg) => leg.contributors ?? leg.attributions ?? []),
-        itinerary.fare?.contributors ?? [],
-      );
+  return snapshotContributors(
+    captureResultContributors(itinerary, attributions),
+    contributorsForRecordFields(itinerary, ["source", "instance"]),
+    ...itinerary.legs.map((leg, index) => displayedLegContributors(itinerary, leg, index)),
+    itinerary.fare?.contributors ?? [],
+  );
 }
 
 /**
@@ -570,11 +577,11 @@ export function TransitLegTimeline({
                   )}
                   <LegAlerts routeId={live ? leg.routeId : undefined} legAlerts={leg.alerts} />
                   {live && leg.tripId && <LegRemarks tripId={leg.tripId} />}
-                  {!isPerLegRedundant(legCredits, selectedAttributions, consolidated) && (
-                    <Box sx={{ mt: 0.5 }}>
-                      <AttributionStrip attributions={legCredits} variant="inline" />
-                    </Box>
-                  )}
+                </Box>
+              )}
+              {!isPerLegRedundant(legCredits, selectedAttributions, consolidated) && (
+                <Box sx={{ mt: 0.5 }}>
+                  <AttributionStrip attributions={legCredits} variant="inline" />
                 </Box>
               )}
               <LegStatusDetails leg={leg} itinerary={itinerary} />
