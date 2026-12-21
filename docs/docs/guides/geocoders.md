@@ -33,7 +33,7 @@ For a local service, follow its setup section below and check its response. For 
 3. In **Geocoding → Configuration → Provider order**, add your primary from **Available** and move it to the top. A saved order overrides automatic selection. For a host-managed local chain, set `INTEGRATION_GEOCODING_PROVIDER_ORDER=geocoding-photon,geocoding-nominatim` and apply the API environment.
 4. Type a known street name inside your coverage and check the credits under the suggestions. Select a result and check its position. Test a point on the map for reverse lookup.
 
-Only managed engines can follow a local primary. A remote primary receives the request alone. An empty answer, missing coverage or outage never sends the request to another hosted supplier. If the primary is missing, check its configuration and the service selection. An unavailable search responds with HTTP 503 and `GEOCODING_UNAVAILABLE`. A successful search can return no matches.
+Only managed engines can follow a local primary. A remote primary receives the request alone. An empty answer or unknown coverage never sends a query to a hosted backup. You can explicitly allow [hosted Photon during an outage](#hosted-search). If the primary is missing, check its configuration and the service selection. An unavailable search responds with HTTP 503 and `GEOCODING_UNAVAILABLE`. A successful search can return no matches.
 
 For reverse lookup, managed Nominatim and Pelias use the recorded boundary of the current OSM extract. Test one point inside and one outside. Inside, a successful lookup with no address ends the search. Outside, OpenMapX skips that geocoder. Without a verified boundary, an empty result cannot establish an area gap. A location hint for text search affects ranking only. Keep the imported database or index aligned with the current extract when switching regions. Retain the previous index until you have verified its replacement.
 
@@ -43,10 +43,21 @@ OpenStreetMap references, place details and country lookups use [geors](#geors),
 
 Check your agreement for server forwarding, public API clients and query processing. Review the named recipients before enabling hosted search. Keep **Local queries** enabled if queries must stay local. Save credentials only in the integration's **Credentials** tab. Select the corresponding integration first in **Provider order**.
 
-- In **Photon Geocoding**, set **Hosted Photon search** to `primary`, **overpass.ch geocoding plan** to `paid-approved` and supply a dedicated **overpass.ch geocoding key**. Use this only with a qualifying [paid geocoding plan](https://overpass.ch/geocoding). The API forwards search text, language and any map bias to `api.overpass.ch` and sends the key in a header. Autocomplete starts at three characters and uses one request per query. Enable **Hosted reverse geocoding** separately to send precise coordinates. Routing and OSM lookups require separate choices.
+- In **Photon Geocoding**, set **overpass.ch geocoding plan** to `paid-approved`, supply a dedicated **overpass.ch geocoding key** and choose a **Hosted Photon search** mode below. Use this only with a qualifying [paid geocoding plan](https://overpass.ch/geocoding). The API forwards search text, language and any map bias to `api.overpass.ch` and sends the key in a header. Autocomplete starts at three characters and uses one request per query. Enable **Hosted reverse geocoding** separately to send precise coordinates. Routing and OSM lookups require separate choices.
 - In **MapTiler Geocoding**, confirm **MapTiler geocoding agreement** only if a written agreement covers server requests, forwarding results through this API and their use in your application. Check the [service terms](https://www.maptiler.com/terms/cloud/) and quota. Supply a [geocoding API key](https://cloud.maptiler.com/account/keys/) or use the shared `MAPTILER_API_KEY` environment variable.
 
-OpenMapX skips shared geocoding result caches for remote primary providers. Verify a known public landmark and check the provider's account usage. If search stops, check the selected provider, plan, credentials and quota. No background health probe is needed to test hosted Photon.
+Choose how to use overpass.ch for search.
+
+- **off** keeps the account disabled.
+- **primary** sends searches and autocomplete directly to overpass.ch, including when a local index is installed.
+- **manual** keeps managed Photon or Tachyon first. With at least three characters in the ordinary search box, choose **Search online once with overpass.ch** to send just the current text and language. This makes one separate request. Editing the text returns to the local results. API clients can make the same deliberate request with `online=overpass.ch` on the Geocoding integration's `GET /geocode` route.
+- **outage** adds automatic backup to the manual option. Select **Photon Geocoding** alone in **Provider order**. OpenMapX first tries every selected local Photon and Tachyon engine. Each must have recent, verified readiness and return HTTP 502, 503 or 504 without a retry delay. A refusal, cancellation, missing service, incomplete import, mixed evidence or an empty result never triggers the backup. Reverse lookups also require **Hosted reverse geocoding**. With additional providers in the order, only the manual option is available.
+
+After saving the provider configuration, go to **Admin → System settings → Approved source IDs**. Review and approve `overpass-ch-geocoding` for Photon or `maptiler` for MapTiler. Changing the account or configuration invalidates the approval. Review the new settings before approving the source again.
+
+The search box shows which countries have address data in the active Tachyon index and whether it includes towns worldwide. If the API cannot verify the index, it shows unknown coverage. A towns index alone does not provide street addresses. OpenMapX cannot reliably decide which country a text query belongs to or prove an address gap from the map centre. It does not send queries online based on geography.
+
+OpenMapX skips shared geocoding result caches for remote primary providers, deliberate online searches and searches eligible for outage backup. Verify a known public landmark and check the provider's account usage. If search stops, check the selected provider, plan, credentials and quota. No background health probe is needed to test hosted Photon.
 
 ## Choose between Photon and Tachyon {/* #choosing-between-photon-and-tachyon */}
 

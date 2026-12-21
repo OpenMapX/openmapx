@@ -91,8 +91,11 @@ export function setup(ctx: HostIntegrationContext): void {
     "GET",
     "/geocode",
     async (req, reply) => {
-      const q = scalarQueries(req.query).q;
-      const lang = scalarQueries(req.query).lang;
+      const { q, lang, online } = scalarQueries(req.query);
+      if (online !== undefined && online !== "overpass.ch") {
+        reply.status(400).send({ error: "Unknown online search provider" });
+        return;
+      }
 
       if (!q || typeof q !== "string" || q.trim().length === 0) {
         reply.status(400).send({ error: "Query parameter 'q' is required" });
@@ -102,7 +105,7 @@ export function setup(ctx: HostIntegrationContext): void {
       const lat = Number.parseFloat(scalarQueries(req.query).lat ?? "");
       const lng = Number.parseFloat(scalarQueries(req.query).lng ?? "");
       const proximity: [number, number] | undefined =
-        Number.isFinite(lat) && Number.isFinite(lng) ? [lng, lat] : undefined;
+        !online && Number.isFinite(lat) && Number.isFinite(lng) ? [lng, lat] : undefined;
 
       const effectiveLang = lang ?? "en";
       const expandedQ = expandSearchQuery(q);
@@ -112,8 +115,12 @@ export function setup(ctx: HostIntegrationContext): void {
 
       try {
         const current = guard();
-        const provider = getGeocodingProvider(ctx, await ctx.getDisallowedIntegrationIds?.());
-        const remote = remoteSearch(ctx);
+        const provider = getGeocodingProvider(ctx, await ctx.getDisallowedIntegrationIds?.(), {
+          signal: req.signal,
+          online: !!online,
+          current,
+        });
+        const remote = !!online || remoteSearch(ctx);
         current();
         const local = usesGeorsSearch(ctx);
         const load = async () => {
@@ -164,7 +171,12 @@ export function setup(ctx: HostIntegrationContext): void {
       const lng = Number.parseFloat(scalarQueries(req.query).lng ?? "");
       const lang = scalarQueries(req.query).lang;
 
-      if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      if (
+        !Number.isFinite(lat) ||
+        !Number.isFinite(lng) ||
+        Math.abs(lat) > 90 ||
+        Math.abs(lng) > 180
+      ) {
         reply.status(400).send({ error: "lat and lng must be valid numbers" });
         return;
       }
@@ -179,6 +191,7 @@ export function setup(ctx: HostIntegrationContext): void {
           lng,
           effectiveLang,
           await ctx.getDisallowedIntegrationIds?.(),
+          { signal: req.signal, current },
         );
         current();
         // Nearby points in one rounded cache cell may straddle an extract edge.
@@ -212,7 +225,12 @@ export function setup(ctx: HostIntegrationContext): void {
     async (req, reply) => {
       const lat = Number.parseFloat(scalarQueries(req.query).lat ?? "");
       const lng = Number.parseFloat(scalarQueries(req.query).lng ?? "");
-      if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      if (
+        !Number.isFinite(lat) ||
+        !Number.isFinite(lng) ||
+        Math.abs(lat) > 90 ||
+        Math.abs(lng) > 180
+      ) {
         reply.status(400).send({ error: "lat and lng must be valid numbers" });
         return;
       }
@@ -248,7 +266,7 @@ export function setup(ctx: HostIntegrationContext): void {
       prox: bias ? bias.proximity.join(",") : "none",
       zoom: bias?.zoom ?? "none",
     });
-    const provider = getGeocodingProvider(ctx, disallowed);
+    const provider = getGeocodingProvider(ctx, disallowed, { signal: caller, current });
     const requestGeneration = generation;
     if (remoteSearch(ctx)) {
       const rows = await provider.autocomplete(q, effectiveLang, bias, {

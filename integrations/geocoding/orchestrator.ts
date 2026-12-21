@@ -13,7 +13,7 @@ import {
 import { runWithProviderHealth } from "@openmapx/integration-framework/provider-execution";
 import { type ContributingRecord, withContributors } from "@openmapx/mobility-core/contributors";
 import type { GeocodingProvider } from "@openmapx/provider-kit/geocoding";
-import { managedGeocoder } from "./cache-identity.js";
+import { managedGeocoder, outageSearch } from "./cache-identity.js";
 
 /**
  * Selected entries already warned about, per context. A reload builds new
@@ -24,14 +24,27 @@ const warnedEntries = new WeakMap<HostIntegrationContext, Set<string>>();
 // Only built-ins importing the managed OSM extract opt in. Their reverse
 // method must distinguish a genuine miss from an upstream failure.
 type Geocoder = GeocodingProvider & {
+  /** The built-in adapter binds a request to one approved destination policy. */
+  readonly runSearchRequest?: <T>(
+    run: (provider: GeocodingProvider) => Promise<T>,
+    signal?: AbortSignal,
+    purpose?: "manual" | "outage",
+    current?: () => void,
+  ) => Promise<T>;
   readonly reverseGeocodeInExtract?: GeocodingProvider["reverseGeocode"];
 };
 
-/**
- * The operator's selection of geocoders, in order: only listed integrations
- * are asked. The registered providers are used as they are, never copied.
- */
-function selectedChain(ctx: HostIntegrationContext): OrderedProvider<Geocoder>[] {
+interface SearchRequest {
+  signal?: AbortSignal;
+  online?: boolean;
+  current: () => void;
+}
+
+/** Only listed integrations are eligible. Bind hosted access to this operation. */
+function selectedChain(
+  ctx: HostIntegrationContext,
+  request?: SearchRequest,
+): OrderedProvider<Geocoder>[] {
   const chain = collectOrderedProviders<Geocoder>(ctx, "geocoding", {
     unlisted: UNLISTED_BY_DOMAIN.geocoding,
   });
@@ -55,6 +68,29 @@ function selectedChain(ctx: HostIntegrationContext): OrderedProvider<Geocoder>[]
   const primary = ctx.getProviderOrder("geocoding")[0];
   if (!primary || chain[0]?.integrationId !== primary)
     throw new Error("Primary geocoder unavailable");
+  if (
+    request?.online &&
+    (primary !== "geocoding-photon" ||
+      !managedGeocoder(ctx, primary) ||
+      !chain[0]?.provider.runSearchRequest)
+  )
+    throw new Error("Online search unavailable");
+  if (request && primary === "geocoding-photon" && chain[0]?.provider.runSearchRequest) {
+    const entry = chain[0];
+    const purpose = request.online ? "manual" : outageSearch(ctx) ? "outage" : undefined;
+    const run = chain[0].provider.runSearchRequest;
+    const provider: GeocodingProvider = {
+      geocode: (...args) =>
+        run((p) => p.geocode(...args), request.signal, purpose, request.current),
+      autocomplete: (...args) =>
+        run((p) => p.autocomplete(...args), request.signal, purpose, request.current),
+      reverseGeocode: (...args) =>
+        run((p) => p.reverseGeocode(...args), request.signal, purpose, request.current),
+    };
+    const bound = { ...entry, provider };
+    if (purpose) return [bound];
+    chain[0] = bound;
+  }
   if (!managedGeocoder(ctx, primary)) return chain.slice(0, 1);
   return chain.filter(({ integrationId }) => managedGeocoder(ctx, integrationId));
 }
@@ -103,10 +139,11 @@ function canRetryLocally(error: unknown): boolean {
 export function getGeocodingProvider(
   ctx: HostIntegrationContext,
   excluded?: ReadonlySet<string>,
+  request?: SearchRequest,
 ): GeocodingProvider {
   return {
     async geocode(query, lang, proximity) {
-      const chain = selectedChain(ctx);
+      const chain = selectedChain(ctx, request);
       let failure: unknown;
       let failed = false;
       for (const { provider, integrationId } of chain) {
@@ -127,7 +164,7 @@ export function getGeocodingProvider(
       return [];
     },
     async autocomplete(query, lang, bias, context) {
-      const chain = selectedChain(ctx);
+      const chain = selectedChain(ctx, request);
       let failure: unknown;
       let failed = false;
       for (const { provider, integrationId } of chain) {
@@ -151,7 +188,7 @@ export function getGeocodingProvider(
       return [];
     },
     async reverseGeocode(lat, lng, lang) {
-      return prepareReverseLookup(ctx, lat, lng, lang, excluded).run();
+      return prepareReverseLookup(ctx, lat, lng, lang, excluded, request).run();
     },
   };
 }
@@ -163,12 +200,13 @@ export function prepareReverseLookup(
   lng: number,
   lang?: string,
   excluded?: ReadonlySet<string>,
+  request?: SearchRequest,
 ) {
   const extract = getOsmQueryEngineState().extractCoverage;
   let failure: unknown;
   let failed = false;
   const chain = orderByCoverage(
-    selectedChain(ctx),
+    selectedChain(ctx, request),
     ({ provider }) =>
       provider.reverseGeocodeInExtract ? relateCoverage(extract, [lng, lat]) : "unknown",
     (_, error) => {

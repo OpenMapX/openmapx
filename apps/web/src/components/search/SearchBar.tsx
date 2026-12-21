@@ -335,6 +335,7 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
       onClearRecent: handleClearRecent,
     },
     list: {
+      showCoverage: !nearbyMode && !stopSearch && !suggestions.syntheticResult && q.length >= 3,
       rows,
       highlightedIndex,
       onHighlight: keyboard.highlightAt,

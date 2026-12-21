@@ -392,6 +392,7 @@ export {
   WEB_PLATFORM_VERSION,
 } from "./platform";
 export {
+  capturePhotonBackup,
   defaultGeocodingOrder,
   GEORS_URL,
   getGeocoderJson,
@@ -399,6 +400,7 @@ export {
   isGeorsActive,
   type PhotonEndpoint,
   type PlatformEndpointIntegration,
+  photonSearchInfo,
   type RequiredServiceLookup,
   resolveIntegrationPlatformEndpoint,
   resolvePhotonEndpoints,

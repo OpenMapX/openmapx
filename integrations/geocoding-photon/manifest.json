@@ -42,10 +42,10 @@
       },
       "overpassChMode": {
         "type": "string",
-        "enum": ["off", "primary"],
+        "enum": ["off", "primary", "manual", "outage"],
         "default": "off",
         "title": "Hosted Photon search",
-        "description": "Choose primary to send searches and autocomplete to overpass.ch instead of local Photon or Tachyon. Select Photon Geocoding first in the provider order."
+        "description": "Choose primary for hosted search and autocomplete, manual to offer a one-time online search alongside local search, or outage to also use overpass.ch if every verified local engine fails. Select Photon Geocoding alone for outage fallback."
       },
       "overpassChPlan": {
         "type": "string",

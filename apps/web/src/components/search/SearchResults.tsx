@@ -19,10 +19,12 @@ import { SEARCH_BAR_CLEARANCE } from "@/lib/layout";
 import { servedAttributions } from "@/lib/servedAttributions";
 import { AutocompleteDropdown } from "./AutocompleteDropdown";
 import { NlpSearchCard } from "./NlpSearchCard";
+import { SearchCoverage } from "./SearchCoverage";
 import { SearchEmptyState } from "./SearchEmptyState";
 
 export interface SuggestionListProps {
   rows: AutocompleteResult[];
+  showCoverage?: boolean;
   highlightedIndex: number;
   onHighlight: (index: number) => void;
   onSelect: (row: AutocompleteResult) => void;
@@ -98,6 +100,7 @@ function SuggestionList({
   nlpCard,
   nlpParsing,
   creditsPy,
+  showCoverage,
 }: SuggestionListProps & { creditsPy: number }) {
   const t = useTranslations("search");
   const registry = useIntegrationRegistry();
@@ -122,6 +125,7 @@ function SuggestionList({
           onActivate={nlpCard.onActivate}
         />
       )}
+      {showCoverage && <SearchCoverage query={query} onSelect={onSelect} />}
       <AutocompleteDropdown
         suggestions={rows}
         onSelect={onSelect}

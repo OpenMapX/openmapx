@@ -2,15 +2,20 @@ import {
   type CapabilitiesResponse,
   capabilitiesResponseSchema,
 } from "@openmapx/core/api-contracts";
-import { type RoutingProvider, toIntegrationMeta } from "@openmapx/integration-framework";
+import {
+  photonSearchInfo,
+  type RoutingProvider,
+  toIntegrationMeta,
+} from "@openmapx/integration-framework";
 import type { FastifyPluginAsync } from "fastify";
-import { getAllIntegrations } from "../integration-host.js";
+import { getAllIntegrations, getProviderOrder } from "../integration-host.js";
 import { isIntegrationHealthy } from "../services/integration-health.js";
 import {
   hostedSourceAllowed,
   integrationBlocked,
   providerPolicyInstalled,
 } from "../services/provider-access";
+import { paidOperation } from "../services/provider-policy";
 import { osmContributionsPubliclyEnabled } from "../utils/osm-config.js";
 import { declareRouteAuth } from "../utils/route-auth.js";
 import { valhallaEndpoint } from "../utils/valhalla-endpoint.js";
@@ -49,16 +54,27 @@ export const capabilitiesRoute: FastifyPluginAsync = async (fastify) => {
     async (_req, reply) => {
       const services: CapabilitiesResponse["services"] = {};
 
+      let search: CapabilitiesResponse["features"]["search"];
       for (const integration of getAllIntegrations()) {
         const meta = toIntegrationMeta(integration);
+        if (
+          integration.id === "geocoding-photon" &&
+          integration.isBuiltIn &&
+          meta.enabled &&
+          !integrationBlocked(integration.id) &&
+          getProviderOrder("geocoding")[0] === integration.id
+        ) {
+          const info = photonSearchInfo(integration.config);
+          if (info)
+            search = {
+              tachyon: info.tachyon,
+              ...(info.countries && { countries: info.countries, towns: info.towns }),
+              ...(info.online &&
+                hostedSourceAllowed("overpass-ch-geocoding") && { online: info.online }),
+            };
+        }
         const healthy = isIntegrationHealthy(integration.id, !!integration.manifest.healthCheck);
-        const hostedSource = (
-          {
-            "routing-valhalla": "overpass-ch-routing",
-            "poi-overpass": "overpass-ch-poi",
-            "geocoding-photon": "overpass-ch-geocoding",
-          } as Record<string, string>
-        )[integration.id];
+        const hostedSource = paidOperation(integration.id)?.source;
         const account =
           hostedSource &&
           integration.config?.overpassChMode === "primary" &&
@@ -82,6 +98,7 @@ export const capabilitiesRoute: FastifyPluginAsync = async (fastify) => {
         services,
         features: {
           // Only the master flag and OAuth configuration, never account state.
+          ...(search && { search }),
           osmContributions: osmContributionsPubliclyEnabled(),
           elevationSampling: valhallaEndpoint("/height") !== null,
         },

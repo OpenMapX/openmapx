@@ -28,6 +28,16 @@ function searchEndpoint(integration: LoadedIntegration) {
   )
     return null;
   if (!id || !integration.isBuiltIn) return null;
+  // The host can select Transitous explicitly even with MOTIS applied. Use
+  // the generation's actual selection for both cache identity and membership
+  // in the local chain. A service entry alone cannot establish locality.
+  if (
+    id === "motis" &&
+    "hostedTransitousAllowed" in integration &&
+    integration.hostedTransitousAllowed === true
+  ) {
+    return resolveIntegrationPlatformEndpoint(integration, () => null, "transitous");
+  }
   return resolveIntegrationPlatformEndpoint(
     integration,
     (key) => integration.resolvedServices?.[key],
@@ -41,9 +51,28 @@ export function managedGeocoder(ctx: HostIntegrationContext, id: string) {
   return !!entry && searchEndpoint(entry)?.source === "service";
 }
 
+export function outageSearch(ctx: HostIntegrationContext) {
+  const order = ctx.getProviderOrder("geocoding");
+  // Only Photon and Tachyon share readiness evidence and a single deadline.
+  // Never send a query externally before another local geocoder gets a turn.
+  return (
+    order.length === 1 &&
+    order[0] === "geocoding-photon" &&
+    ctx
+      .getIntegrationsByDomain("geocoding")
+      .some(
+        (i) =>
+          i.id === "geocoding-photon" &&
+          i.isBuiltIn &&
+          i.config.overpassChMode === "outage" &&
+          searchEndpoint(i)?.source === "service",
+      )
+  );
+}
+
 export function remoteSearch(ctx: HostIntegrationContext) {
   const primary = ctx.getProviderOrder("geocoding")[0];
-  return !primary || !managedGeocoder(ctx, primary);
+  return !primary || !managedGeocoder(ctx, primary) || outageSearch(ctx);
 }
 
 /**
@@ -79,7 +108,7 @@ export function geocodingCacheIdentity(ctx: HostIntegrationContext): string {
     .update(
       JSON.stringify(
         canonical({
-          version: 2,
+          version: 3,
           chain: ctx.getProviderOrderFingerprint("geocoding"),
           config: owner?.config ?? ctx.config,
           providers,

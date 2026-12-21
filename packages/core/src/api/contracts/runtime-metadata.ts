@@ -31,6 +31,14 @@ export const capabilitiesResponseSchema = z.strictObject({
     osmContributions: z.boolean(),
     // Older servers omit this. Inline route heights need no sampling endpoint.
     elevationSampling: z.boolean().optional(),
+    search: z
+      .strictObject({
+        tachyon: z.boolean(),
+        countries: z.array(z.string()).optional(),
+        towns: z.boolean().optional(),
+        online: z.literal("overpass.ch").optional(),
+      })
+      .optional(),
   }),
 });
 export type ServiceCapability = z.infer<typeof serviceCapabilitySchema>;

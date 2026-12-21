@@ -27,7 +27,15 @@ export type RequiredServiceLookup = (
 
 // A service selection can change without reactivating integrations. Once the API
 // registry is live even an empty selection supersedes the activation snapshot.
-let appliedPhotonServices: { photon: string | null; tachyon: string | null } | null = null;
+interface AppliedPhotonServices {
+  photon: string | null;
+  tachyon: string | null;
+  /** Positive proof from the current host generation. Selection alone is insufficient. */
+  validUntilMs?: number;
+  ready?: { photon?: boolean; tachyon?: boolean };
+  tachyonCoverage?: { countries: string[]; towns: boolean };
+}
+let appliedPhotonServices: AppliedPhotonServices | null = null;
 
 export function setPhotonServices(services: typeof appliedPhotonServices): void {
   appliedPhotonServices = services;
@@ -97,6 +105,53 @@ export interface PhotonEndpoint extends ResolvedPlatformEndpoint {
   sourceId: "photon" | "overpass-ch-geocoding" | "tachyon";
 }
 
+function hostedPhoton(config: Record<string, unknown>): PhotonEndpoint | undefined {
+  if (
+    config.overpassChPlan !== "paid-approved" ||
+    typeof config.overpassChKey !== "string" ||
+    !/^[!-~]+$/.test(config.overpassChKey)
+  )
+    return;
+  return {
+    url: "https://api.overpass.ch/v1/geocode",
+    source: "setting",
+    sourceId: "overpass-ch-geocoding",
+    rejectRedirects: true,
+  };
+}
+
+/** A free-text query has unknown geography, even when accompanied by a map
+ * centre. Inventory is useful for disclosure, never to infer a coverage gap. */
+export function photonSearchInfo(config: Record<string, unknown>) {
+  const local = appliedPhotonServices;
+  if (!local || !(local.photon || local.tachyon) || config.overpassChMode === "primary") return;
+  const manual = config.overpassChMode === "manual" || config.overpassChMode === "outage";
+  return {
+    ...(local.tachyon && (local.validUntilMs ?? 0) > Date.now() ? local.tachyonCoverage : {}),
+    tachyon: !!local.tachyon,
+    ...(manual && hostedPhoton(config) ? { online: "overpass.ch" as const } : {}),
+  };
+}
+
+/** Bind approval to the same selection throughout the request, including
+ * quota admission. A new host snapshot invalidates an in-flight transition. */
+export function capturePhotonBackup(config: Record<string, unknown>, reason: "manual" | "outage") {
+  const snapshot = appliedPhotonServices;
+  return () => {
+    if (!snapshot || snapshot !== appliedPhotonServices || !photonSearchInfo(config)?.online)
+      return;
+    if (
+      reason === "outage" &&
+      (config.overpassChMode !== "outage" ||
+        !((snapshot.validUntilMs ?? 0) > Date.now()) ||
+        (snapshot.photon && !snapshot.ready?.photon) ||
+        (snapshot.tachyon && !snapshot.ready?.tachyon))
+    )
+      return;
+    return hostedPhoton(config);
+  };
+}
+
 /** One decision for requests, the primary health probe and cache identity. */
 export function resolvePhotonEndpoints(
   config: Record<string, unknown>,
@@ -117,20 +172,8 @@ export function resolvePhotonEndpoints(
 
   // An explicit primary remains primary across local service changes.
   if (config.overpassChMode === "primary") {
-    if (
-      config.overpassChPlan !== "paid-approved" ||
-      typeof config.overpassChKey !== "string" ||
-      !/^[!-~]+$/.test(config.overpassChKey)
-    )
-      return [];
-    return [
-      {
-        url: "https://api.overpass.ch/v1/geocode",
-        source: "setting",
-        sourceId: "overpass-ch-geocoding",
-        rejectRedirects: true,
-      },
-    ];
+    const hosted = hostedPhoton(config);
+    return hosted ? [hosted] : [];
   }
   const tachyon = local("tachyon");
   const photon = local("photon");
@@ -138,6 +181,8 @@ export function resolvePhotonEndpoints(
     return config.primaryEngine === "photon" ? [photon, tachyon] : [tachyon, photon];
   if (tachyon) return [tachyon];
   if (photon) return [photon];
+  // Removing the local index must never promote a backup or an old URL.
+  if (config.overpassChMode === "manual" || config.overpassChMode === "outage") return [];
   const endpoint = resolvePlatformEndpoint("photon", { configuredUrl: config.endpoint }, env);
   return endpoint && isControlledEngineUrl(endpoint.url, config.controlledEndpoint)
     ? [{ ...endpoint, sourceId: "photon", rejectRedirects: true }]

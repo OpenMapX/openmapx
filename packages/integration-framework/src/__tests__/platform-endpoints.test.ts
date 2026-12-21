@@ -81,7 +81,15 @@ describe("search endpoint admission", () => {
         {},
       ),
     ).toBeNull();
-    expect(resolvePhotonEndpoints(config, local, {}).map((e) => e.sourceId)).toEqual(["tachyon"]);
+    expect(resolvePhotonEndpoints({}, local, {}).map((e) => e.sourceId)).toEqual(["tachyon"]);
+    expect(resolvePhotonEndpoints(config, local, {}).map((e) => e.sourceId)).toEqual([
+      "overpass-ch-geocoding",
+    ]);
+    for (const overpassChMode of ["manual", "outage"]) {
+      const backup = { ...config, overpassChMode };
+      expect(resolvePhotonEndpoints(backup, local, {}).map((e) => e.sourceId)).toEqual(["tachyon"]);
+      expect(resolvePhotonEndpoints(backup, absent, {})).toEqual([]);
+    }
   });
 
   it("binds paid Photon access to its exact HTTPS product and a separate key", () => {

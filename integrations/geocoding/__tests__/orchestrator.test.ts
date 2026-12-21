@@ -9,7 +9,7 @@ import { createMockIntegrationContext } from "@openmapx/integration-framework/te
 import { licensingFromDeclaration } from "@openmapx/mobility-core/licensing";
 import type { GeocodingProvider, SearchResult } from "@openmapx/provider-kit/geocoding";
 import { describe, expect, it, vi } from "vitest";
-import { geocodingCacheIdentity } from "../cache-identity.js";
+import { geocodingCacheIdentity, remoteSearch } from "../cache-identity.js";
 import { getGeocodingProvider } from "../orchestrator.js";
 
 function result(id: string): SearchResult {
@@ -404,3 +404,39 @@ it("captures geocoder metadata before the selected backend request resolves", as
   finish([{ ...result("row"), sourceIds: ["selected"] }]);
   expect((await pending)[0]?.contributors?.[0]?.name).toBe("Original acquired notice");
 });
+
+it.each([true, false])(
+  "keeps explicitly hosted MOTIS out of local chains and caches (first=%s)",
+  async (first) => {
+    const motis = provider([]);
+    const photon = provider([]);
+    const order = ["geocoding-photon", "geocoding-motis"];
+    const ctx = ctxWith(
+      [
+        ["geocoding-photon", photon],
+        ["geocoding-motis", motis],
+      ],
+      first ? order.reverse() : order,
+    );
+    const integration = ctx.getIntegrationsByDomain("geocoding")[1];
+    if (!integration) throw new Error("Missing MOTIS");
+    Object.assign(integration, {
+      resolvedServices: { motis: { url: "http://motis.test", enabled: true } },
+      hostedTransitousAllowed: false,
+    });
+    expect(remoteSearch(ctx)).toBe(false);
+    Object.assign(integration, { hostedTransitousAllowed: true });
+    expect(remoteSearch(ctx)).toBe(first);
+    const skipped = first ? photon : motis;
+    const forward = vi.spyOn(skipped, "geocode");
+    const reverse = vi.spyOn(skipped, "reverseGeocode");
+    const autocomplete = vi.spyOn(skipped, "autocomplete");
+    const chain = getGeocodingProvider(ctx);
+    await chain.geocode("Paris");
+    await chain.reverseGeocode(48, 2);
+    await chain.autocomplete("Paris");
+    expect(forward).not.toHaveBeenCalled();
+    expect(reverse).not.toHaveBeenCalled();
+    expect(autocomplete).not.toHaveBeenCalled();
+  },
+);

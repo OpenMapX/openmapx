@@ -158,12 +158,22 @@ function language(endpoint: PhotonEndpoint, lang?: string): string {
   return base && ["local", "en", "de", "fr", "it"].includes(base) ? base : NATIVE_LANG;
 }
 
+// A proxy outage is distinct from an application error, rate limit, deliberate
+// rejection, invalid response or cancellation. Never reinterpret the latter.
+function outage(error: unknown) {
+  return (
+    error instanceof FetchJsonHttpError &&
+    [502, 503, 504].includes(error.status) &&
+    error.retryAfterMs === undefined
+  );
+}
+
 // A single request deadline includes every local refinement and admission wait.
-// A remote destination can only be the primary. Never expand a local miss into
-// a remote query or continue to another recipient after a hosted attempt.
+// A backup only follows a verified outage of *every* selected local engine.
 export function createPhotonService(
   http: Pick<HttpClient, "getText">,
   endpoints: () => readonly PhotonEndpoint[],
+  request?: { signal?: AbortSignal; backup?: () => PhotonEndpoint | undefined },
 ): GeocodingProviderImpl {
   async function first<T>(
     attempt: (client: Pick<HttpClient, "getText">, endpoint: PhotonEndpoint) => Promise<T>,
@@ -171,11 +181,16 @@ export function createPhotonService(
     caller?: AbortSignal,
   ): Promise<T> {
     const deadline = AbortSignal.timeout(4_000);
-    const signal = caller ? AbortSignal.any([caller, deadline]) : deadline;
+    const signal = AbortSignal.any([
+      deadline,
+      ...(caller ? [caller] : []),
+      ...(request?.signal ? [request.signal] : []),
+    ]);
     const client: Pick<HttpClient, "getText"> = {
       getText: (url, options) => http.getText(url, { ...options, signal }),
     };
     let failure: { error: unknown } | undefined;
+    let allUnavailable = true;
     const choices = endpoints();
     if (!choices.length) throw new Error("Photon unavailable");
     for (const endpoint of choices) {
@@ -189,6 +204,7 @@ export function createPhotonService(
           (Array.isArray(answer) ? answer.length > 0 : answer !== null)
         )
           return answer;
+        allUnavailable = false;
       } catch (error) {
         signal.throwIfAborted();
         if (
@@ -196,7 +212,17 @@ export function createPhotonService(
           !(error instanceof FetchJsonHttpError && error.status >= 500)
         )
           throw error;
+        if (!outage(error)) allUnavailable = false;
         failure = { error };
+      }
+    }
+    if (failure && allUnavailable && choices.every((e) => e.source === "service")) {
+      signal.throwIfAborted();
+      const backup = request?.backup?.();
+      if (backup) {
+        const answer = await attempt(client, backup);
+        signal.throwIfAborted();
+        return answer;
       }
     }
     if (failure) throw failure.error;
@@ -298,7 +324,14 @@ const single = {
         lookup.status === "fulfilled" ? [lookup.value] : [],
       );
       // One lookup failing still leaves a useful answer; only both failing is an error.
-      if (answered.length === 0 && lookups[0].status === "rejected") throw lookups[0].reason;
+      if (answered.length === 0) {
+        // A simultaneous refusal on either bias vetoes a recipient change.
+        const failures = lookups.flatMap((lookup) =>
+          lookup.status === "rejected" ? [lookup.reason] : [],
+        );
+        for (const error of failures) if (!outage(error)) throw error;
+        throw failures[0];
+      }
       features = answered.flatMap((data) => data.features);
     } else {
       features = (
