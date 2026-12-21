@@ -1,10 +1,12 @@
 import { installScopedRequestGuard } from "@openmapx/core/http/fetchJson";
+import { providerHostname } from "@openmapx/core/utils/platform-endpoints";
 import { currentIntegrationScope } from "./integration-scope";
 import "@openmapx/core/undici-fetch";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
+import { installPhotoProjection } from "@integrations/photos/media";
 import { assertNoPendingRestoreReplay, RestoreReplayPendingError } from "@openmapx/core/jobs";
 import { envInt, envString } from "@openmapx/core/server-env";
 import { integrationIncompatibility } from "@openmapx/extension-contracts/platform";
@@ -51,6 +53,7 @@ import { createPrivacyOperationsMonitor } from "./privacy/operations-monitor.js"
 import { processLogger } from "./process-logger";
 import {
   cameraMediaSourcesOf,
+  projectPhoto,
   setCameraMediaSources,
   setGatedImageSourceResolver,
 } from "./routes/image-hosts";
@@ -144,9 +147,10 @@ import {
   refreshOsmQueryEngineCoverage,
 } from "./services/osm-query-engine-state";
 import { installOsmQueryFallbackReporter } from "./services/osm-query-fallback";
-import { enterProviderRequest, policyChanged } from "./services/provider-access";
+import { enterProviderRequest, inProviderRequest, policyChanged } from "./services/provider-access";
 import { retentionDays } from "./services/retention-settings";
 import { startPeriodicTasks, stopPeriodicTasks } from "./services/scheduler";
+import { refreshSearchReadiness } from "./services/search-readiness";
 import { initServiceRegistryAtBoot } from "./services/service-registry";
 import { assertSettingsEnvironment, invalidStoredSettings } from "./services/settings";
 import { handleSystemDiagnosticsJob } from "./services/system-maintenance";
@@ -359,11 +363,12 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   // they can skip a gated provider and fall back to the next instead of returning
   // data the response filter would only have to strip. The integration-keyed
   // variant serves transit / knowledge, whose items aren't tagged with a `source`.
+  installPhotoProjection(projectPhoto);
   const unbindProviderAccess = bindProviderAccess();
   const unbindGuard = installScopedRequestGuard((url) => {
     const scope = currentIntegrationScope();
     if (!scope) return undefined;
-    const hostname = url.hostname.replace(/\.+$/, "");
+    const hostname = providerHostname(url);
     // Metered products may only travel via the host HTTP client.
     return (
       !scope.revoked &&
@@ -372,7 +377,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       ) &&
       scope.allowRequest?.(url) === true
     );
-  });
+  }, refreshDataUsePolicy);
   server.addHook("onClose", async () => unbindGuard());
   let firstSubscription = true;
   const unsubscribePolicy = cacheInvalidation.subscribe("provider-policy:", () => {
@@ -395,7 +400,40 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       )
     )
       return done();
-    void refreshDataUsePolicy().then(() => enterProviderRequest(done), done);
+    const search =
+      /^\/api\/(?:capabilities|integrations\/(?:geocoding|search-suggestions)(?:\/|\?|$))/.test(
+        request.url,
+      );
+    void Promise.all([refreshDataUsePolicy(), search && refreshSearchReadiness()]).then(
+      () => enterProviderRequest(done),
+      done,
+    );
+  });
+  // A missed notification during an upstream wait must not release an old
+  // answer. Check before the first byte, including streams and cache hits.
+  server.addHook("onSend", (_request, reply, payload, done) => {
+    if (!inProviderRequest() || reply.statusCode >= 400) return done(null, payload);
+    void refreshDataUsePolicy().then(() => {
+      if (!policyChanged()) return done(null, payload);
+      if (
+        payload &&
+        typeof payload === "object" &&
+        "destroy" in payload &&
+        typeof payload.destroy === "function"
+      )
+        payload.destroy();
+      for (const header of [
+        "content-length",
+        "content-encoding",
+        "content-range",
+        "etag",
+        "last-modified",
+        "location",
+      ])
+        reply.removeHeader(header);
+      reply.code(503).type("application/json").header("Cache-Control", "no-store");
+      done(null, JSON.stringify({ error: "Provider settings changed. Retry the request." }));
+    }, done);
   });
   setDisallowedSourceResolver(getGatedSourceIds);
   setRoadConditionsPolicyResolver(getRoadConditionsPolicySnapshot);

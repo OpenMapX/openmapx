@@ -6489,6 +6489,37 @@
     "lifecycleOnHostList": "Dienste starten, stoppen, neu starten und bauen Sie auf dem Host mit <code>openmapx services</code>, zum Beispiel <code>openmapx services restart valhalla</code>."
   },
   "adminSettings": {
+    "providerCodes": "Prüfcodes für Umgebungsvariablen",
+    "codeHelp": "Trage die aktuellen Codes der freigegebenen Dienste durch Kommas getrennt in DATA_USE_APPROVED_SOURCES ein. Prüfe neue Konten und geänderte Konfigurationen erneut.",
+    "providerReview": {
+      "unqualified": "Bis zur Prüfung nicht verfügbar",
+      "nonCommercial": "Nur bei zulässiger nichtkommerzieller Nutzung",
+      "unclear": "Unklare Bedingungen müssen akzeptiert werden",
+      "contact": "Prüfe Hauptdienst, Profil und Kontakt",
+      "account": "Konfiguriere das kostenpflichtige Konto und den Modus",
+      "agreement": "Proxy-Vereinbarung und Produktauswahl erforderlich",
+      "localOnly": "Durch lokale Abfragen gesperrt",
+      "approval": "Prüfe diesen Empfänger vor der Freigabe",
+      "permitted": "Mit gespeicherten Einstellungen freigegeben",
+      "disabled": "Integration deaktiviert"
+    },
+    "providerMode": {
+      "primary": "Hauptanbieter.",
+      "manual": "Auf Anfrage.",
+      "coverage": "Außerhalb der bestätigten Abdeckung.",
+      "outage": "Bei Ausfall.",
+      "coverage-and-outage": "Bei Abdeckungslücken und Ausfällen.",
+      "off": "Aus."
+    },
+    "disclosure": {
+      "transitous": "Fahrten, Haltestellen und Leihangebote.",
+      "overpass-ch-geocoding": "Suchtext und Standort.",
+      "overpass-ch-routing": "Routenpunkte und Verkehrsart.",
+      "overpass-ch-poi": "Suchgebiet und Filter.",
+      "maptiler-satellite": "Sichtbare Satellitenkacheln.",
+      "maptiler": "Ortsanfragen und Standort.",
+      "search-nlp-cloud": "Suchtext zur Interpretation."
+    },
     "resumeReview": "Speichere andere Änderungen separat. Prüfe, welche Quellen bei deaktivierter lokaler Abfrage Suchbegriffe, Koordinaten oder Kartenanfragen erhalten können. Konto-, Einwilligungs- und Nutzungsbedingungen gelten weiterhin.",
     "confirmResume": "Zugriff auf diese Quellen wieder zulassen",
     "title": "Einstellungen",
@@ -6760,7 +6791,7 @@
         },
         "approvedSources": {
           "label": "Freigegebene Quellen-IDs",
-          "description": "Nach Prüfung von Rechten, Limits, Namensnennung und Speicherung die IDs durch Kommas getrennt eingeben. Entfernen Sie eine ID, um die Freigabe zurückzunehmen."
+          "description": "Prüfe Rechte, Limits, Namensnennung und Speicherung. Entferne eine Quelle, um die Freigabe zurückzunehmen. Geänderte Konten oder Konfigurationen erfordern eine neue Prüfung."
         }
       },
       "legal": {

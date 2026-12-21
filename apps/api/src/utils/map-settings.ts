@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { imageryDatasetSchema, type MapConfig } from "@openmapx/core/map-config";
 import { envString } from "@openmapx/core/server-env";
 import { processLogger } from "../process-logger";
+import { approvalCode } from "../services/provider-policy";
 import {
   resolveSetting,
   resolveSettingValues,
@@ -47,6 +48,7 @@ function operatorDataset() {
 async function resolveMapSettings(): Promise<MapSettings> {
   const values = await resolveSettingValues([
     "dataUse.localQueriesOnly",
+    "dataUse.approvedSources",
     "basemap.provider",
     "basemap.onlineApproved",
     "basemap.hostedFallback",
@@ -85,6 +87,16 @@ async function resolveMapSettings(): Promise<MapSettings> {
       }
     }
     if (!result.maptilerApiKey) return result;
+    const code = approvalCode("maptiler-satellite", result.maptilerApiKey);
+    if (
+      !String(values["dataUse.approvedSources"] ?? "")
+        .split(",")
+        .some((entry) => entry.trim() === code)
+    ) {
+      result.maptilerApiKey = "";
+      result.imagery = { available: false, reason: "unqualified" };
+      return result;
+    }
   }
 
   const dataset =
@@ -99,9 +111,16 @@ async function resolveMapSettings(): Promise<MapSettings> {
         });
   if (dataset) {
     // A public revision of the immutable data identifier and notices only.
-    // Credentials never participate in a browser-visible digest.
+    // Bind hosted requests to an opaque, domain-separated account generation.
     const revision = createHash("sha256")
-      .update(JSON.stringify([1, endpoint, dataset]))
+      .update(
+        JSON.stringify([
+          1,
+          endpoint,
+          dataset,
+          endpoint === "maptiler" ? approvalCode("tiles", result.maptilerApiKey) : null,
+        ]),
+      )
       .digest("hex")
       .slice(0, 24);
     result.imagery = { ...dataset, available: true, endpoint, revision };

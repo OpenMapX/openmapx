@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Fastify from "fastify";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { approvalCode } from "../../services/provider-policy";
 import { loadMapSettings } from "../../utils/map-settings.js";
 import { mapterhornRoute } from "../mapterhorn.js";
 import { maptilerRoute } from "../maptiler.js";
@@ -12,6 +13,7 @@ import { tilesRoute } from "../tiles.js";
 const settings = vi.hoisted(() => ({
   "dataUse.localQueriesOnly": false,
   "basemap.imagery": "off",
+  "dataUse.approvedSources": "",
   "maptiler.satelliteProxyApproved": false,
 }));
 vi.mock("../../services/settings.js", () => ({
@@ -61,6 +63,7 @@ it("permits only the current signed-off product and drops a late response", asyn
   const app = Fastify();
   settings["basemap.imagery"] = "maptiler";
   settings["maptiler.satelliteProxyApproved"] = true;
+  settings["dataUse.approvedSources"] = approvalCode("maptiler-satellite", "test-key");
   await app.register(maptilerRoute, { budget: null });
   const { imagery } = await loadMapSettings();
   if (!imagery.available) throw new Error("Missing imagery");

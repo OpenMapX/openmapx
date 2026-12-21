@@ -23,7 +23,7 @@ OpenMapX checks the waypoints and straight lines between consecutive stops. If a
 
 ## Limit hosted requests {/* #engine-request-budgets */}
 
-For basic driving, cycling or walking directions, open **Valhalla Routing → Configuration**. Confirm that your [paid overpass.ch routing plan](https://overpass.ch/docs) covers your deployment, client access and personal data processing before choosing `paid-approved` in **overpass.ch service agreement**. Save a dedicated **overpass.ch server key** and choose **Hosted basic directions**. The account receives waypoints, language and route options. It may record request metadata including query hashes. Keep OpenStreetMap credits visible.
+For basic driving, cycling or walking directions, open **Valhalla Routing → Configuration**. Confirm that your [paid overpass.ch routing plan](https://overpass.ch/docs) covers your deployment, client access and personal data processing before choosing `paid-approved` in **overpass.ch service agreement**. Save a dedicated **overpass.ch server key** and choose **Hosted basic directions**. After saving, approve `overpass-ch-routing` under **System settings → Approved source IDs**. The account receives waypoints, language and route options. It may record request metadata including query hashes. Keep OpenStreetMap credits visible.
 
 - `off` keeps hosted directions disabled.
 - `primary` sends compatible requests directly to overpass.ch.

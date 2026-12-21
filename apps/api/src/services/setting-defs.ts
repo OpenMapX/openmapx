@@ -359,13 +359,13 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     key: "dataUse.approvedSources",
     label: "Approved source IDs",
     description:
-      "Enter comma-separated source IDs after checking terms, quota, redistribution and attribution for this deployment. Required for restricted hosted sources. Remove an ID to withdraw approval.",
+      "Review terms, recipients, quota and attribution before approving each service. Changes to accounts and configurations require a new review. Environment overrides use the review codes below.",
     type: "string",
     env: true,
     default: "",
     validate: (value) =>
       typeof value === "string" &&
-      value.length <= 4096 &&
+      value.length <= 16384 &&
       (value === "" || value.split(",").every((id) => /^[a-z0-9][a-z0-9._-]*$/i.test(id.trim()))),
   },
   // Extensions: per-instance administrator choices, so the environment

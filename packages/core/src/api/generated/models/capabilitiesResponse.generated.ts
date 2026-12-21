@@ -19,6 +19,14 @@ export const CapabilitiesResponse = zod.strictObject({
   features: zod.strictObject({
     osmContributions: zod.boolean(),
     elevationSampling: zod.boolean().optional(),
+    search: zod
+      .strictObject({
+        tachyon: zod.boolean(),
+        countries: zod.array(zod.string()).optional(),
+        towns: zod.boolean().optional(),
+        online: zod.enum(["overpass.ch"]).optional(),
+      })
+      .optional(),
   }),
 });
 

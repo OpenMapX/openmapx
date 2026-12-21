@@ -372,6 +372,25 @@ describe("GET /admin/settings", () => {
 });
 
 describe("PATCH /admin/settings", () => {
+  it("rejects bare or obsolete approvals and accepts only a currently reviewed code", async () => {
+    const response = await app.inject({ method: "GET", url: "/admin/settings" });
+    const settings = response
+      .json()
+      .groups.flatMap((group: { settings: { key: string }[] }) => group.settings);
+    const setting = settings.find((s: { key: string }) => s.key === "dataUse.approvedSources");
+    const code = setting.providerChoices.find(
+      (entry: { id: string }) => entry.id === "grey-source",
+    ).code;
+    const save = (value: string) =>
+      app.inject({
+        method: "PATCH",
+        url: "/admin/settings",
+        payload: { "dataUse.approvedSources": value },
+      });
+    expect((await save("grey-source")).statusCode).toBe(400);
+    expect((await save(code + "old")).statusCode).toBe(400);
+    expect((await save(code)).statusCode).toBe(200);
+  });
   it("requires a fresh list of recipients when lifting Local queries", async () => {
     selectResolveWith = [{ key: "dataUse.localQueriesOnly", value: true }];
     const preview = await app.inject({ method: "GET", url: "/admin/settings" });
@@ -420,7 +439,13 @@ describe("PATCH /admin/settings", () => {
 
   it("enforces new and previous restrictions when the post-commit read fails but the settings view succeeds", async () => {
     const policy = await import("../../services/data-use-policy.js");
-    vi.stubEnv("DATA_USE_APPROVED_SOURCES", "grey-source,nc-source");
+    vi.stubEnv(
+      "DATA_USE_APPROVED_SOURCES",
+      policy
+        .providerSettingsPreview({})
+        .choices.map((c) => c.code)
+        .join(","),
+    );
     selectResolveWith = [
       { key: "dataUse.allowNonCommercial", value: false },
       { key: "dataUse.allowGreyArea", value: true },
@@ -897,7 +922,13 @@ describe("OSM query settings", () => {
 
   it("applies source exclusions before reloading OSM settings from the same save", async () => {
     const policy = await import("../../services/data-use-policy.js");
-    vi.stubEnv("DATA_USE_APPROVED_SOURCES", "grey-source,nc-source");
+    vi.stubEnv(
+      "DATA_USE_APPROVED_SOURCES",
+      policy
+        .providerSettingsPreview({})
+        .choices.map((c) => c.code)
+        .join(","),
+    );
     selectResolveWith = [
       { key: "dataUse.allowGreyArea", value: true },
       { key: "dataUse.allowNonCommercial", value: true },

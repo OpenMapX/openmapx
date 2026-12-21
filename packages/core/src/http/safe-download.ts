@@ -6,7 +6,7 @@ import { BlockList, isIP, SocketAddress } from "node:net";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { checkScopedRequest } from "./fetchJson";
+import { admitScopedRequest, checkScopedRequest } from "./fetchJson";
 import {
   type FetchConnectionAddress,
   type FetchImplementation,
@@ -390,7 +390,7 @@ export async function safeDownload(options: SafeDownloadOptions): Promise<SafeDo
     cleanupDeadlineAt: operationDeadlineAt,
     ...(opts.credentialPolicy === "same-origin" ? { allowedRedirectOrigin: initialOrigin } : {}),
     validateRedirectUrl: (nextUrl) => {
-      checkScopedRequest(nextUrl);
+      if (checkScopedRequest(nextUrl)) return false;
       assertAllowedDownloadUrl(nextUrl);
       return true;
     },
@@ -400,7 +400,10 @@ export async function safeDownload(options: SafeDownloadOptions): Promise<SafeDo
       assertAllowedDownloadUrl(nextUrl);
       return abortable(resolvePublicAddresses(nextUrl.hostname), signal);
     },
-    pinnedFetchImplementation: pinnedTransport.fetch,
+    pinnedFetchImplementation: async (input, addresses, init) => {
+      await admitScopedRequest(new URL(input));
+      return pinnedTransport.fetch(input, addresses, init);
+    },
     releaseResponse: (response, options) =>
       pinnedTransport.releaseResponse(response, {
         ...options,
@@ -837,15 +840,19 @@ async function consumeSafeFetchResponse<T>(
       cleanupDeadlineAt: operationDeadlineAt,
       allowedRedirectHosts: opts.allowedRedirectHosts,
       allowedRedirectOrigin: opts.allowedRedirectOrigin,
-      pinnedFetchImplementation: fetchImplementation
-        ? (input, _addresses, init) => fetchImplementation(input, init)
-        : pinnedTransport.fetch,
+      pinnedFetchImplementation: async (input, addresses, init) => {
+        await admitScopedRequest(new URL(input));
+        return fetchImplementation
+          ? fetchImplementation(input, init)
+          : pinnedTransport.fetch(input, addresses, init);
+      },
       releaseResponse: (redirectResponse, options) =>
         pinnedTransport.releaseResponse(redirectResponse, {
           ...options,
           cleanupDeadlineAt: operationDeadlineAt,
         }),
       validateRedirectUrl: (nextUrl) => {
+        if (checkScopedRequest(nextUrl)) return false;
         const next = nextUrl.hostname;
         if (
           !engineOrigins?.includes(nextUrl.origin) &&

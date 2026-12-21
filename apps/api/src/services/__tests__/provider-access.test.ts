@@ -35,7 +35,7 @@ describe("provider access at dispatch", () => {
       const flickr = new URL("https://live.staticflickr.com/image.jpg");
       expect(isAllowedHost(flickr)).toBe(false);
       snapshot.approved.add("flickr");
-      expect(isAllowedHost(flickr)).toBe(true);
+      expect(isAllowedHost(flickr)).toBe(false);
       snapshot.denied.add("flickr");
       expect(isAllowedHost(flickr)).toBe(false);
       for (const host of [
@@ -65,10 +65,14 @@ describe("provider access at dispatch", () => {
       const transit = (origin: string) =>
         allowProviderRequest("transit-motis", new URL(origin), [{ sourceId: "transitous" }], false);
       expect(transit("https://api.transitous.org.")).toBe(false);
-      expect(transit("https://api.transitous.org")).toBe(true);
+      expect(transit("https://api.transitous.org/gtfs/foo")).toBe(false);
+      expect(transit("https://api.transitous.org/api/v6/plan")).toBe(true);
+      snapshot.approved.add("y");
+      expect(allow("other.example")).toBe(false);
       snapshot.denied.add("x");
       expect(allow("x.example")).toBe(false);
-      expect(allow("api.y.example")).toBe(true);
+      expect(allow("api.y.example")).toBe(false);
+      expect(allow("y.example")).toBe(true);
       expect(allow("other.example")).toBe(false);
       expect(allow("PHOTON.KOMOOT.IO.", true)).toBe(false);
       expect(allow("api.overpass.ch", true)).toBe(false);
@@ -92,6 +96,8 @@ describe("provider access at dispatch", () => {
           [{ sourceId: "overpass-ch-routing" }],
           false,
         );
+      expect(allowed("https://api.overpass.ch/v1/routing/route")).toBe(false);
+      snapshot.approved.add("overpass-ch-routing");
       expect(allowed("https://api.overpass.ch/v1/routing/route")).toBe(true);
       expect(allowed("https://api.overpass.ch/v1/geocode/api")).toBe(false);
       expect(allowed("https://api.overpass.ch./v1/routing/route")).toBe(false);

@@ -102,8 +102,16 @@ export function isPlatformOrderedCapability(capability: string): boolean {
   );
 }
 
+/** URL.hostname is already lower-case. Strip DNS root dots in a single pass. */
+export function providerHostname(url: URL | undefined | null) {
+  const host = url?.hostname ?? "";
+  let end = host.length;
+  while (end && host.charCodeAt(end - 1) === 46) end--;
+  return host.slice(0, end);
+}
+
 function matchesDomain(url: string, domains: readonly string[]): boolean {
-  const host = URL.parse(url)?.hostname.replace(/\.+$/, "");
+  const host = providerHostname(URL.parse(url));
   return !!host && domains.some((domain) => host === domain || host.endsWith(`.${domain}`));
 }
 

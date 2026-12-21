@@ -12,15 +12,14 @@ import { fetchOfficialBookingUrl } from "./official.js";
 import { createLiteApiProvider } from "./provider.js";
 import { getHotelProvider, HOTEL_PROVIDERS, providerServes } from "./providers.js";
 import { parseHotelQuery } from "./query.js";
-import { TYPEAHEAD_RESOLVERS } from "./typeahead.js";
 import type { HotelProviderConfig } from "./types.js";
 import { resolveWikidataOtaIds } from "./wikidata.js";
 
 /**
  * Hotels integration. Hands a lodging place panel off to external hotel OTAs
  * pre-filled with the hotel name, dates, and occupancy. `/resolve` and the
- * exact `/:provider/open` redirect make live (cached) Wikidata + Trip.com
- * typeahead lookups to find an OTA's internal hotel id, so id-only OTAs link to
+ * exact `/:provider/open` redirect make live (cached) Wikidata
+ * entity lookups to find an OTA's internal hotel id, so id-only OTAs link to
  * the exact hotel (Booking stays a universal search). GET /offers additionally
  * returns a live lowest rate via LiteAPI when configured.
  *
@@ -40,16 +39,10 @@ export function setup(ctx: IntegrationContext): void {
     bookingAid: typeof ctx.config.bookingAid === "string" ? ctx.config.bookingAid : undefined,
   };
 
-  const enableTypeaheadResolvers =
-    typeof ctx.config.enableTypeaheadResolvers === "boolean"
-      ? ctx.config.enableTypeaheadResolvers
-      : true;
   /** Injected resolver deps (CacheClient structurally satisfies IdResolverCache). */
   const resolverDeps: IdResolverDeps = {
     wikidata: (qid) => resolveWikidataOtaIds(qid),
-    typeahead: TYPEAHEAD_RESOLVERS,
     cache: ctx.cache,
-    typeaheadEnabled: enableTypeaheadResolvers,
   };
   /**
    * Resolve an OTA's exact hotel id, degrading to null on ANY failure (a Redis
@@ -100,7 +93,7 @@ export function setup(ctx: IntegrationContext): void {
   });
 
   // Hotel-aware: for THIS hotel, return only the providers we can deep-link —
-  // exact for id-only OTAs (Wikidata/typeahead resolved), always for Booking.
+  // exact for id-only OTAs (Wikidata resolved), always for Booking.
   ctx.registerRoute("GET", "/resolve", async (req, reply) => {
     const parsed = parseHotelQuery(scalarQueries(req.query));
     if (!parsed.ok) {

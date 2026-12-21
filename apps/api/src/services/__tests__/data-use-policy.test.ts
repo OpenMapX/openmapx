@@ -22,6 +22,7 @@ vi.mock("../../integration-host.js", () => ({
 }));
 
 const {
+  providerSettingsPreview,
   getRoadConditionsPolicySnapshot,
   filterGatedSources,
   getGatedSourceIds,
@@ -39,7 +40,7 @@ beforeEach(() => {
   // from "unset" (empty string reads as undefined); tests opt in via stubEnv.
   vi.stubEnv("DATA_USE_ALLOW_NON_COMMERCIAL", "");
   vi.stubEnv("DATA_USE_ALLOW_GREY_AREA", "");
-  vi.stubEnv("DATA_USE_APPROVED_SOURCES", "nc-src,grey-src,a,b,c");
+  vi.stubEnv("DATA_USE_APPROVED_SOURCES", "");
   invalidateDataUsePolicy();
   getAllIntegrationsMock.mockReturnValue([]);
   dbRowsMock.mockReturnValue([]);
@@ -134,6 +135,12 @@ describe("getGatedSourceIds", () => {
       },
       { id: "i-ok", manifest: { dataSources: [{ sourceId: "ok-src", commercialUse: "yes" }] } },
     ]);
+    vi.stubEnv(
+      "DATA_USE_APPROVED_SOURCES",
+      providerSettingsPreview({})
+        .choices.map((c) => c.code)
+        .join(","),
+    );
   });
 
   it("gates nothing when the policy permits both", async () => {
@@ -186,6 +193,12 @@ describe("getGatedIntegrationIds", () => {
       { id: "none", manifest: { dataSources: [{ sourceId: "e", commercialUse: "yes" }] } },
       { id: "empty", manifest: { dataSources: [] } },
     ]);
+    vi.stubEnv(
+      "DATA_USE_APPROVED_SOURCES",
+      providerSettingsPreview({})
+        .choices.map((c) => c.code)
+        .join(","),
+    );
     expect([...(await getGatedIntegrationIds())]).toEqual(["fully"]);
   });
 
@@ -194,6 +207,12 @@ describe("getGatedIntegrationIds", () => {
     getAllIntegrationsMock.mockReturnValue([
       { id: "x", manifest: { dataSources: [{ sourceId: "a", commercialUse: "no" }] } },
     ]);
+    vi.stubEnv(
+      "DATA_USE_APPROVED_SOURCES",
+      providerSettingsPreview({})
+        .choices.map((c) => c.code)
+        .join(","),
+    );
     expect((await getGatedIntegrationIds()).size).toBe(0);
   });
 });
@@ -203,6 +222,12 @@ describe("synchronous gated getters (preSerialization hook path)", () => {
     getAllIntegrationsMock.mockReturnValue([
       { id: "i-nc", manifest: { dataSources: [{ sourceId: "nc-src", commercialUse: "no" }] } },
     ]);
+    vi.stubEnv(
+      "DATA_USE_APPROVED_SOURCES",
+      providerSettingsPreview({})
+        .choices.map((c) => c.code)
+        .join(","),
+    );
   });
 
   it("mirrors the async set after a refresh", async () => {
@@ -368,6 +393,12 @@ describe("a failed policy refresh", () => {
         manifest: { dataSources: [{ sourceId: "grey-src", commercialUse: "unknown" }] },
       },
     ]);
+    vi.stubEnv(
+      "DATA_USE_APPROVED_SOURCES",
+      providerSettingsPreview({})
+        .choices.map((c) => c.code)
+        .join(","),
+    );
   });
 
   afterEach(() => {

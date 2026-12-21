@@ -6489,6 +6489,37 @@
     "lifecycleOnHostList": "Start, stop, restart and build services on the host with <code>openmapx services</code>, for example <code>openmapx services restart valhalla</code>."
   },
   "adminSettings": {
+    "providerCodes": "Review codes for environment overrides",
+    "codeHelp": "Use the current codes for the approved services in DATA_USE_APPROVED_SOURCES, separated by commas. A changed account or configuration needs a new review.",
+    "providerReview": {
+      "unqualified": "Unavailable pending verification",
+      "nonCommercial": "Requires eligible non-commercial use",
+      "unclear": "Requires acceptance of unclear terms",
+      "contact": "Check hosted primary, profile and contact",
+      "account": "Configure the paid account and mode",
+      "agreement": "Requires a proxy agreement and product selection",
+      "localOnly": "Suspended by Local queries",
+      "approval": "Review and approve this recipient",
+      "permitted": "Approved under saved settings",
+      "disabled": "Integration disabled"
+    },
+    "providerMode": {
+      "primary": "Primary provider.",
+      "manual": "On request.",
+      "coverage": "Outside confirmed coverage.",
+      "outage": "During an outage.",
+      "coverage-and-outage": "Coverage gaps and outages.",
+      "off": "Off."
+    },
+    "disclosure": {
+      "transitous": "Trip, stop and rental queries.",
+      "overpass-ch-geocoding": "Search text and location.",
+      "overpass-ch-routing": "Route points and travel mode.",
+      "overpass-ch-poi": "Search area and filters.",
+      "maptiler-satellite": "Visible satellite tiles.",
+      "maptiler": "Place queries and location.",
+      "search-nlp-cloud": "Search text for interpretation."
+    },
     "resumeReview": "Save other edits separately. Review the sources that may receive searches, coordinates or map requests when Local queries is off. Account, consent and usage restrictions still apply.",
     "confirmResume": "Allow these sources to resume",
     "title": "Settings",
@@ -6760,7 +6791,7 @@
         },
         "approvedSources": {
           "label": "Approved source IDs",
-          "description": "Enter comma-separated source IDs after checking permissions, limits, attribution and storage. Remove an ID to withdraw approval."
+          "description": "Check permissions, limits, attribution and storage. Remove a source to withdraw approval. Review changes to accounts or configurations again."
         }
       },
       "legal": {

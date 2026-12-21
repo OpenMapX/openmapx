@@ -104,7 +104,8 @@ export async function fetchIntegrationResponse(
         allowedRedirectHosts: explicitRedirect ? [...explicitRedirect.allowedHosts] : undefined,
         follow203Redirect: explicitRedirect?.follow203,
         validateRedirectUrl(next, previous) {
-          if (redirect === "error") throw new Error("integration HTTP redirect refused");
+          if (redirect === "error" || policy.admit)
+            throw new Error("integration HTTP redirect refused");
           if (++redirects > maxRedirects) {
             throw new Error("integration HTTP redirect limit exceeded");
           }

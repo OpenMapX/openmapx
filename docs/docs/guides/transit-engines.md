@@ -29,7 +29,7 @@ Set `TRANSITOUS_CONTACT` to a monitored operator email address and apply the hos
 
 OpenMapX checks the health of a configured local MOTIS server. It does not poll Transitous. Check a real departure or journey to verify hosted service. Opening public transit directions can request available rental types from Transitous when it is the selected primary. OpenMapX caches those types for 15 minutes.
 
-Other transit providers use their declared rectangles to identify relevant requests. Nearby stops and vehicles can come from several providers. Selecting Transitous as primary replaces local MOTIS for all of its consumers. A saved legacy fallback is ignored.
+Other transit providers use their declared rectangles to identify relevant requests. Nearby stops and vehicles can come from several providers. Selecting Transitous as primary replaces local MOTIS for all of its consumers. After saving the configuration, approve `transitous` under **System settings → Approved source IDs**. Recheck approval when changing the contact or configuration. A saved legacy fallback is ignored.
 
 For other coverage, enable a regional integration, configure any [required credentials and provider order](../administration/integrations-administration.md) and try the same trip. Check attribution to see who answered. Compare dates and modes before assuming a missing route means a provider failure.
 

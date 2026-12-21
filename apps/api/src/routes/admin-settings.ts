@@ -16,6 +16,7 @@ import {
   isSecretSetting,
   isSetInEnvironment,
   matchesDeclaredType,
+  resolveSetting,
   SETTING_DEFS,
   SecretSettingUnreadableError,
   saveSystemSettings,
@@ -39,11 +40,21 @@ import { registerServiceAdminRoute } from "./admin-service-contract";
 async function adminSettingsView() {
   const groups = await settingsView(undefined, { mailConfigured });
   const settings = groups.flatMap((group) => group.settings);
+  const satelliteKey = settings.some(
+    (s) => s.key === "maptiler.apiKey" && s.value === "***" && !s.unreadable,
+  )
+    ? await resolveSetting("maptiler.apiKey")
+    : "";
   const preview = providerSettingsPreview(
     Object.fromEntries(settings.map((s) => [s.key, s.value])),
+    typeof satelliteKey === "string" ? satelliteKey.trim() : "",
   );
   for (const setting of settings) {
-    if (setting.key === "dataUse.approvedSources") setting.options = preview.sources;
+    if (setting.key === "dataUse.approvedSources") {
+      setting.options = preview.sources;
+      setting.value = preview.approved.join(",");
+      setting.providerChoices = preview.choices;
+    }
     if (setting.key === "dataUse.localQueriesOnly") setting.options = preview.recipients;
   }
   const permission = groups
@@ -108,6 +119,23 @@ export async function adminSettingsRoute(app: FastifyInstance) {
         return reply
           .status(400)
           .send({ error: "Review the current hosted sources and confirm the change separately." });
+      }
+    }
+    const grant = toWrite.find((item) => item.key === "dataUse.approvedSources");
+    if (grant && grant.value !== "") {
+      const current =
+        (await adminSettingsView())
+          .flatMap((group) => group.settings)
+          .find((s) => s.key === grant.key)?.providerChoices ?? [];
+      const codes = new Set(current.map((c) => c.code));
+      if (
+        String(grant.value)
+          .split(",")
+          .some((entry) => !codes.has(entry.trim()))
+      ) {
+        return reply
+          .status(400)
+          .send({ error: "Review the current provider configuration before approving it." });
       }
     }
     // Secret settings are stored encrypted; without a usable key none is saved.

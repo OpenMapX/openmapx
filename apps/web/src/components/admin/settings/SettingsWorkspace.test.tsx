@@ -236,6 +236,56 @@ it("reveals and focuses an addressable setting", async () => {
   await waitFor(() => expect(screen.getByLabelText("email field")).toHaveFocus());
 });
 
+it("submits only the reviewed account and leaves unqualified services unavailable", async () => {
+  const writes: unknown[] = [];
+  const settings = [
+    {
+      ...groups[0]?.settings[0],
+      group: "policy",
+      key: "dataUse.approvedSources",
+      value: "",
+      type: "string",
+      options: ["bright-sky", "met-norway"],
+      providerChoices: [
+        {
+          id: "bright-sky",
+          name: "Bright Sky",
+          code: "bright-sky.v1-example",
+          reason: "approval",
+          mode: "",
+        },
+        {
+          id: "met-norway",
+          name: "MET Norway",
+          code: "met-norway.v1-example",
+          reason: "unqualified",
+          mode: "",
+        },
+      ],
+    },
+  ];
+  vi.stubGlobal("fetch", async (_input: unknown, init?: RequestInit) => {
+    if (init?.method === "PATCH") writes.push(JSON.parse(String(init.body)));
+    return Response.json({
+      ...(init?.method === "PATCH" ? { ok: true } : {}),
+      groups: [{ id: "policy", label: "policy", settings }],
+    });
+  });
+  renderWorkspace("data-use");
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("combobox"));
+  expect(await screen.findByRole("option", { name: /MET Norway/ })).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+  await user.click(screen.getByRole("option", { name: /Bright Sky/ }));
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() =>
+    expect(writes).toEqual([{ "dataUse.approvedSources": "bright-sky.v1-example" }]),
+  );
+});
+
 it("requires a review before allowing hosted queries again", async () => {
   const writes: unknown[] = [];
   const settings = [

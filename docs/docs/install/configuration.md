@@ -231,7 +231,7 @@ Configure `search-nlp` under **Integrations**. The default order is local Ollama
 
 ## Data-use policy
 
-`DATA_USE_ALLOW_NON_COMMERCIAL` and `DATA_USE_ALLOW_GREY_AREA` default to `false`. Review the [data-use policy](../administration/integrations-administration.md#data-use-policy) before enabling either. Enter approved source IDs in `DATA_USE_APPROVED_SOURCES`, separated by commas. `DATA_USE_LOCAL_QUERIES_ONLY` blocks third-party provider access through the host even when preferences remain stored. Downloads and updates have separate controls.
+`DATA_USE_ALLOW_NON_COMMERCIAL` and `DATA_USE_ALLOW_GREY_AREA` default to `false`. Review the [data-use policy](../administration/integrations-administration.md#data-use-policy) before enabling either. To override saved approvals, copy the current review codes from **Approved source IDs** into `DATA_USE_APPROVED_SOURCES`, separated by commas. Recheck the codes after changing provider or account settings. `DATA_USE_LOCAL_QUERIES_ONLY` blocks third-party provider access through the host even when preferences remain stored. Downloads and updates have separate controls.
 
 ### Privacy and retention
 

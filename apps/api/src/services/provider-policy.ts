@@ -1,0 +1,120 @@
+import { createHmac, randomBytes } from "node:crypto";
+
+// Attribution IDs may describe local data as well as a service. A local
+// credit never authorizes egress. Hosted products have separate decisions.
+export const paidOperations = {
+  "geocoding-photon": {
+    source: "overpass-ch-geocoding",
+    paths: ["/v1/geocode/api", "/v1/geocode/reverse"],
+  },
+  "routing-valhalla": { source: "overpass-ch-routing", paths: ["/v1/routing/route"] },
+  "poi-overpass": { source: "overpass-ch-poi", paths: ["/v1/interpreter"] },
+} as const;
+export function paidOperation(id: string) {
+  return Object.hasOwn(paidOperations, id)
+    ? paidOperations[id as keyof typeof paidOperations]
+    : undefined;
+}
+
+const unqualified = new Set([
+  "met-norway",
+  "open-meteo",
+  "open-meteo-air-quality",
+  "open-meteo-marine",
+  "opensnowmap",
+  "waymarked-trails",
+  "komoot",
+  "google-photos",
+]);
+const local = new Set([
+  "osrm",
+  "brouter",
+  "motis-rt",
+  "geors",
+  "motis",
+  "nominatim",
+  "tachyon",
+  "photon",
+  "overpass",
+  "overpass-kumi",
+  "pelias",
+  "valhalla",
+  "osm",
+  "openstreetmap",
+]);
+const links = new Set(["ride-deeplink", "flights", "food-delivery", "hotels"]);
+type Source = { sourceId: string; commercialUse?: string; endUserExposure?: string; url?: string };
+type Owner = { id: string; config?: Record<string, unknown>; hostedTransitousAllowed?: boolean };
+export type ProviderSelection = { localOnly: boolean; approved: Set<string> };
+type Policy = { allowGreyArea: boolean; allowNonCommercial: boolean };
+
+export function localOrLink(owner: Owner, source: Source) {
+  return local.has(source.sourceId) || (links.has(owner.id) && source.endUserExposure === "direct");
+}
+
+// The receipt is deployment-specific and only meaningful for this product,
+// its current licence declarations and its current account and configuration.
+// Changing the rule version deliberately requires a fresh review.
+const secret = process.env.BETTER_AUTH_SECRET || randomBytes(32);
+export function approvalCode(id: string, facts: unknown) {
+  const receipt = createHmac("sha256", secret)
+    .update(
+      JSON.stringify(["hosted-v1", id, facts], (_key, value) =>
+        value && typeof value === "object" && !Array.isArray(value)
+          ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
+          : value,
+      ),
+    )
+    .digest("hex")
+    .slice(0, 32);
+  return id + ".v1-" + receipt;
+}
+
+export function sourceDecision(
+  owner: Owner,
+  source: Source,
+  policy: Policy,
+  selection: ProviderSelection,
+) {
+  const id = source.sourceId;
+  const config = owner.config ?? {};
+  if (unqualified.has(id)) return "unqualified";
+  if ((source.commercialUse === "no" || id === "transitous") && !policy.allowNonCommercial)
+    return "nonCommercial";
+  if (source.commercialUse === "unknown" && !policy.allowGreyArea) return "unclear";
+  if (localOrLink(owner, source)) return "local";
+  if (id === "transitous" && owner.hostedTransitousAllowed !== true) return "contact";
+  if (
+    id.startsWith("overpass-ch-") &&
+    (paidOperation(owner.id)?.source !== id ||
+      config.overpassChPlan !== "paid-approved" ||
+      !config.overpassChKey ||
+      !config.overpassChMode ||
+      config.overpassChMode === "off")
+  )
+    return "account";
+  if (id === "maptiler" && config.proxyAgreement !== true) return "agreement";
+  // A permissive data licence does not authorize an external request. The
+  // transport requires a named recipient even for public-domain data. Do
+  // not hide local copies that carry the same attribution.
+  if (
+    source.commercialUse === "yes" &&
+    ![
+      "mangrove",
+      "bright-sky",
+      "openweathermap",
+      "tomtom",
+      "nasa-gibs",
+      "panoramax",
+      "wikimedia",
+    ].includes(id)
+  )
+    return "data";
+  if (selection.localOnly) return "localOnly";
+  if (!selection.approved.has(id)) return "approval";
+  return "permitted";
+}
+
+export function deniedByPolicy(reason: ReturnType<typeof sourceDecision>) {
+  return reason !== "local" && reason !== "permitted" && reason !== "data";
+}

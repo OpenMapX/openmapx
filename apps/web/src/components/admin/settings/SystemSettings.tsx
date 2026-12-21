@@ -209,16 +209,64 @@ function SettingField({
           .filter(Boolean),
       ),
     ];
+    const choices = new Map(setting.providerChoices?.map((item) => [item.id, item]));
+    const label = (id: string) => {
+      const row = choices.get(id);
+      return row && row.name !== id ? row.name + " (" + id + ")" : id;
+    };
     return (
-      <Autocomplete
-        multiple
-        disableCloseOnSelect
-        disabled={disabled}
-        options={[...new Set([...setting.options, ...selected])]}
-        value={selected}
-        onChange={(_, ids) => onChange(ids.join(","))}
-        renderInput={(params) => <TextField {...params} label={setting.label} helperText={help} />}
-      />
+      <Stack spacing={1}>
+        <Autocomplete
+          multiple
+          getOptionLabel={label}
+          getOptionDisabled={(id) =>
+            !selected.includes(id) && choices.get(id)?.reason === "unqualified"
+          }
+          renderOption={(props, id) => {
+            const row = choices.get(id);
+            const { key, ...attrs } = props;
+            return (
+              <li key={key} {...attrs}>
+                <Box>
+                  {label(id)}
+                  {row && (
+                    <Typography variant="body2" color="textSecondary">
+                      {tSettings("providerReview." + row.reason)}{" "}
+                      {row.mode && tSettings("providerMode." + row.mode)}
+                    </Typography>
+                  )}
+                </Box>
+              </li>
+            );
+          }}
+          disableCloseOnSelect
+          disabled={disabled}
+          options={[...new Set([...setting.options, ...selected])]}
+          value={selected}
+          onChange={(_, ids) => onChange(ids.join(","))}
+          renderInput={(params) => (
+            <TextField {...params} label={setting.label} helperText={help} />
+          )}
+        />
+        {setting.providerChoices && (
+          <details>
+            <summary>{tSettings("providerCodes")}</summary>
+            <Typography variant="body2">{tSettings("codeHelp")}</Typography>
+            {setting.providerChoices
+              .filter((row) => row.reason !== "unqualified")
+              .map((row) => (
+                <Typography
+                  key={row.id}
+                  component="div"
+                  variant="body2"
+                  sx={{ overflowWrap: "anywhere" }}
+                >
+                  {row.name} · <code>{row.code}</code>
+                </Typography>
+              ))}
+          </details>
+        )}
+      </Stack>
     );
   }
   if (setting.type === "boolean") {
@@ -556,9 +604,19 @@ function SettingsGroupPanel({
         // Form values are JSON scalars or the server's own JSON; the API validates each type.
         body[s.key] = renderedValues[s.key] as SettingsUpdate[string];
       }
+      const grants = group.settings.find((s) => s.key === "dataUse.approvedSources");
+      if (grants?.providerChoices && body[grants.key]) {
+        const codes = new Map(grants.providerChoices.map((choice) => [choice.id, choice.code]));
+        body[grants.key] = String(body[grants.key])
+          .split(",")
+          .map((id) => codes.get(id) ?? id)
+          .join(",");
+      }
       if (resuming && recipients && confirmed === preview)
         body.confirmHostedRecipients = recipients;
       unwrapAdminResponse(await updateAdminSettings(body, { client }));
+      if (grants && Object.hasOwn(body, grants.key))
+        body[grants.key] = renderedValues[grants.key] as SettingsUpdate[string];
       delete body.confirmHostedRecipients;
       setConfirmed(undefined);
       acknowledge(
@@ -764,6 +822,35 @@ function SettingsGroupPanel({
       </Stack>
 
       <Stack sx={{ gap: 1.5, borderTop: 1, borderColor: "divider", pt: 2 }}>
+        {group.settings
+          .find((s) => s.key === "dataUse.approvedSources")
+          ?.providerChoices?.filter(
+            (row) =>
+              [
+                "transitous",
+                "overpass-ch-geocoding",
+                "overpass-ch-routing",
+                "overpass-ch-poi",
+                "maptiler-satellite",
+                "maptiler",
+                "search-nlp-cloud",
+              ].includes(row.id) ||
+              String(renderedValues["dataUse.approvedSources"] ?? "")
+                .split(",")
+                .includes(row.id),
+          )
+          .map((row) => (
+            <Box key={row.id} sx={{ borderTop: 1, borderColor: "divider", py: 1 }}>
+              <Typography variant="subtitle2">
+                {row.name} · {row.id}
+              </Typography>
+              <Typography variant="body2" color="textSecondary">
+                {t("providerReview." + (gate?.value === true ? "localOnly" : row.reason))}{" "}
+                {row.mode && t("providerMode." + row.mode)}
+                {t.has("disclosure." + row.id) && " " + t("disclosure." + row.id)}
+              </Typography>
+            </Box>
+          ))}
         {resuming && (
           <Alert severity="warning">
             {t("resumeReview")} {recipients?.join(", ")}

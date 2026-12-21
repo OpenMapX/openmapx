@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { systemSecret } from "../db/schema";
+import { approvalCode } from "../services/provider-policy";
 
 const state = vi.hoisted(() => ({
   rows: [] as { key: string; value: unknown }[],
@@ -55,15 +56,20 @@ afterEach(() => {
   invalidateMapSettings();
   vi.unstubAllEnvs();
 });
+function approve(key: string) {
+  vi.stubEnv("DATA_USE_APPROVED_SOURCES", approvalCode("maptiler-satellite", key));
+}
 describe("effective map settings", () => {
   it("uses environment credentials over admin credentials", async () => {
     state.secrets = [storedKey("db-key")];
     vi.stubEnv("MAPTILER_API_KEY", "env-key");
+    approve("env-key");
     expect((await loadMapSettings()).maptilerApiKey).toBe("env-key");
   });
   it("treats whitespace credentials as absent", async () => {
     state.secrets = [storedKey("db-key")];
     vi.stubEnv("MAPTILER_API_KEY", "  ");
+    approve("db-key");
     expect((await loadMapSettings()).maptilerApiKey).toBe("db-key");
   });
   it("keeps the map working without a stored key that cannot be decrypted, warning once", async () => {
@@ -88,15 +94,18 @@ describe("effective map settings", () => {
   it("decrypts nothing while MAPTILER_API_KEY overrides the stored key", async () => {
     state.secrets = [{ ...storedKey("db-key"), keyVersion: 2 }];
     vi.stubEnv("MAPTILER_API_KEY", "env-key");
+    approve("env-key");
     expect((await loadMapSettings()).maptilerApiKey).toBe("env-key");
     expect(state.secretReads).toBe(0);
   });
   it("observes key rotation without waiting for invalidation", async () => {
     state.secrets = [storedKey("first")];
+    approve("first");
     expect((await loadMapSettings()).maptilerApiKey).toBe("first");
     state.secrets = [storedKey("second")];
-    expect((await loadMapSettings()).maptilerApiKey).toBe("second");
+    expect((await loadMapSettings()).maptilerApiKey).toBe("");
     expect(state.reads).toBe(2);
+    approve("second");
     invalidateMapSettings();
     expect((await loadMapSettings()).maptilerApiKey).toBe("second");
   });

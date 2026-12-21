@@ -56,7 +56,11 @@ import {
 } from "./services/backup-targets/registry";
 import { getMetricsRecorder } from "./services/metrics/recorder";
 import { cursorCodecFromEnvironment } from "./services/opaque-cursor";
-import { allowProviderRequest, hostedSourceAllowed } from "./services/provider-access";
+import {
+  allowProviderRequest,
+  hostedSourceAllowed,
+  revalidateProviderAccess,
+} from "./services/provider-access";
 import { admitTransitousRequest } from "./services/provider-daily-budget";
 import {
   getProviderHealth,
@@ -505,6 +509,7 @@ export function buildIntegrationContext(args: {
       headers.set("user-agent", USER_AGENT_TRANSIT);
       await admitTransitousRequest(signal);
     }
+    await revalidateProviderAccess();
   };
   scope.allowRequest = (url) => policy.allowDestination?.(url) === true;
   const http = createHttpClient(log, policy);
@@ -679,6 +684,7 @@ export function buildIntegrationContext(args: {
         .slice(0, 16);
     },
     async getDisallowedSourceIds() {
+      if (id === "search-nlp") await revalidateProviderAccess();
       const denied = (await disallowedSourceResolver?.()) ?? new Set<string>();
       // SDK-based cloud inference bypasses ctx.http. Keep local models and
       // deterministic parsing usable when this particular operation is refused.

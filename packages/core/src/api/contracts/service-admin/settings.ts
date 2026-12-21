@@ -17,6 +17,17 @@ export const adminSettingSchema = z.strictObject({
   description: z.string().optional(),
   type: z.enum(["string", "number", "boolean", "object", "select"]),
   options: z.array(z.string()).optional(),
+  providerChoices: z
+    .array(
+      z.strictObject({
+        id: z.string(),
+        name: z.string(),
+        code: z.string(),
+        reason: z.string(),
+        mode: z.string(),
+      }),
+    )
+    .optional(),
   secret: z.boolean(),
   /** A configured secret is always the redaction marker `***`, never its value. */
   value: adminJsonValueSchema,

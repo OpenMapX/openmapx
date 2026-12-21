@@ -8,16 +8,30 @@ export { FetchJsonHttpError } from "./fetch-json-error";
 // API-hosted integrations can also reach the fixed-host helpers. The API
 // supplies the active integration scope without importing server code here.
 let requestGuard: ((url: URL) => boolean | undefined) | undefined;
-export function installScopedRequestGuard(check: (url: URL) => boolean | undefined) {
+let refreshGuard: (() => Promise<void>) | undefined;
+export function installScopedRequestGuard(
+  check: (url: URL) => boolean | undefined,
+  refresh?: () => Promise<void>,
+) {
+  refreshGuard = refresh;
   requestGuard = check;
   return () => {
-    if (requestGuard === check) requestGuard = undefined;
+    if (requestGuard === check) {
+      requestGuard = undefined;
+      refreshGuard = undefined;
+    }
   };
 }
 export function checkScopedRequest(url: URL) {
   const allowed = requestGuard?.(url);
   if (allowed === false) throw new Error("Provider request is not authorized");
   return allowed === true;
+}
+
+export async function admitScopedRequest(url: URL) {
+  if (!checkScopedRequest(url)) return false;
+  await refreshGuard?.();
+  return checkScopedRequest(url);
 }
 
 /** Default HTTP timeout for upstream JSON APIs. */
@@ -378,7 +392,8 @@ async function request<T>(url: string, options: FetchJsonOptions): Promise<T> {
     : timeoutController.signal;
   try {
     signal.throwIfAborted();
-    const scoped = requestGuard && checkScopedRequest(new URL(url));
+    const scoped = requestGuard && (await admitScopedRequest(new URL(url)));
+    signal.throwIfAborted();
     const fetchPromise = fetch(url, {
       ...init,
       ...(scoped || hasPotentiallyCredentialBearingHeaders(headers)

@@ -3,6 +3,7 @@ import { getAllIntegrations } from "../integration-host";
 import { safeErrorClass } from "../utils/safe-log-fields";
 import { appLogger } from "./app-logger";
 import { installProviderAccess, providerServices } from "./provider-access";
+import { approvalCode, deniedByPolicy, localOrLink, sourceDecision } from "./provider-policy";
 import { resolveSettingValues, settingDefinition, settingFromEnvironment } from "./settings";
 
 type Selection = { localOnly: boolean; approved: Set<string> };
@@ -21,10 +22,12 @@ let access = {
   enabled: empty,
 };
 export function bindProviderAccess() {
-  return installProviderAccess(() =>
-    cache?.authoritative && Date.now() - cache.at < CACHE_TTL_MS
-      ? access
-      : { ...access, ready: false, revision: "closed:" },
+  return installProviderAccess(
+    () =>
+      cache?.authoritative && Date.now() - cache.at < CACHE_TTL_MS
+        ? access
+        : { ...access, ready: false, revision: "closed:" },
+    refreshDataUsePolicy,
   );
 }
 
@@ -89,12 +92,7 @@ async function loadPolicy(
       },
       selection: {
         localOnly: values["dataUse.localQueriesOnly"] !== false,
-        approved: new Set(
-          String(values["dataUse.approvedSources"] ?? "")
-            .split(",")
-            .map((id) => id.trim())
-            .filter(Boolean),
-        ),
+        approved: effectiveApprovals(values["dataUse.approvedSources"]),
       },
       authoritative: true,
     };
@@ -121,97 +119,138 @@ async function loadPolicy(
   }
 }
 
-// Data and link licences are independent of hosted service eligibility.
-const managed = new Set(["osrm", "brouter", "motis-rt"]);
-const links = new Set(["ride-deeplink", "flights", "food-delivery", "hotels"]);
-export function providerSettingsPreview(values: Record<string, unknown>) {
-  const sources = new Set<string>(["search-nlp-cloud"]);
-  const recipients = new Set<string>();
-  const approved = new Set(
-    String(values["dataUse.approvedSources"] || "")
-      .split(",")
-      .map((id) => id.trim())
-      .filter(Boolean),
-  );
-  const denied = computeGatedSources(
-    {
-      allowGreyArea: values[GREY_AREA_SETTING] === true,
-      allowNonCommercial: values[NON_COMMERCIAL_SETTING] === true,
-    },
-    { approved, localOnly: false },
-  );
-  for (const integration of getAllIntegrations()) {
-    if (links.has(integration.id)) continue;
-    for (const ds of integration.manifest.dataSources ?? []) {
-      if (managed.has(ds.sourceId)) continue;
-      sources.add(ds.sourceId);
-      if (integration.enabled && !denied.has(ds.sourceId)) recipients.add(ds.sourceId);
+// A receipt covers all consumers sharing a grant. Changes to any consumer
+// invalidate that grant, without invalidating unrelated provider accounts.
+function reviewCatalog(needed?: Set<string>) {
+  const facts = new Map<string, Map<string, unknown>>();
+  for (const owner of getAllIntegrations()) {
+    const add = (id: string, declaration: unknown) => {
+      if (needed && !needed.has(id)) return;
+      const entries = facts.get(id) ?? new Map<string, unknown>();
+      entries.set(owner.id, [
+        declaration,
+        owner.config,
+        owner.manifest.version,
+        owner.enabled,
+        id === "maptiler" ? process.env.MAPTILER_API_KEY : null,
+      ]);
+      facts.set(id, entries);
+    };
+    for (const ds of owner.manifest.dataSources ?? []) {
+      if (!localOrLink(owner, ds)) add(ds.sourceId, ds);
     }
-    if (integration.enabled && integration.id === "search-nlp" && approved.has("search-nlp-cloud"))
-      recipients.add("search-nlp-cloud");
+    if (owner.id === "search-nlp") add("search-nlp-cloud", "queries");
+  }
+  return new Map(
+    [...facts].map(([id, entries]) => [
+      id,
+      approvalCode(id, [
+        Object.fromEntries(entries),
+        id === "transitous" ? process.env.TRANSITOUS_CONTACT : null,
+      ]),
+    ]),
+  );
+}
+
+function effectiveApprovals(raw: unknown, catalog?: Map<string, string>) {
+  const codes = new Set(
+    String(raw ?? "")
+      .split(",")
+      .map((id) => id.trim()),
+  );
+  if (!catalog) {
+    const ids = new Set(
+      [...codes]
+        .filter((code) => /\.v1-[0-9a-f]{32}$/.test(code))
+        .map((code) => code.slice(0, -36)),
+    );
+    if (!ids.size) return new Set<string>();
+    catalog = reviewCatalog(ids);
+  }
+  return new Set([...catalog].filter(([, code]) => codes.has(code)).map(([id]) => id));
+}
+
+export function providerSettingsPreview(values: Record<string, unknown>, satelliteKey = "") {
+  const catalog = reviewCatalog();
+  if (satelliteKey)
+    catalog.set("maptiler-satellite", approvalCode("maptiler-satellite", satelliteKey));
+  const approved = effectiveApprovals(values["dataUse.approvedSources"], catalog);
+  const policy = {
+    allowGreyArea: values[GREY_AREA_SETTING] === true,
+    allowNonCommercial: values[NON_COMMERCIAL_SETTING] === true,
+  };
+  const selection = { approved, localOnly: false };
+  const denied = computeGatedSources(policy, selection);
+  const recipients = new Set<string>();
+  const choices = new Map<
+    string,
+    { id: string; name: string; code: string; reason: string; mode: string }
+  >();
+  for (const owner of getAllIntegrations()) {
+    for (const ds of owner.manifest.dataSources ?? []) {
+      const id = ds.sourceId;
+      const code = catalog.get(id);
+      if (!code || localOrLink(owner, ds)) continue;
+      const result = sourceDecision(owner, ds, policy, selection);
+      if (owner.enabled && approved.has(id) && !denied.has(id)) recipients.add(id);
+      const reason = !owner.enabled
+        ? "disabled"
+        : result === "data"
+          ? approved.has(id)
+            ? "permitted"
+            : "approval"
+          : result;
+      if (!choices.has(id) || owner.enabled)
+        choices.set(id, {
+          id,
+          name: ds.name ?? id,
+          code,
+          reason,
+          mode: id.startsWith("overpass-ch-") ? String(owner.config?.overpassChMode ?? "off") : "",
+        });
+    }
+    if (owner.id === "search-nlp") {
+      const id = "search-nlp-cloud";
+      if (owner.enabled && approved.has(id)) recipients.add(id);
+      choices.set(id, {
+        id,
+        name: "Cloud NLP",
+        code: catalog.get(id) ?? "",
+        reason: !owner.enabled ? "disabled" : approved.has(id) ? "permitted" : "approval",
+        mode: "",
+      });
+    }
   }
   if (values["basemap.onlineApproved"] === true && values["basemap.provider"] === "openfreemap")
     recipients.add("openfreemap");
-  if (
-    values["basemap.imagery"] === "maptiler" &&
-    values["maptiler.satelliteProxyApproved"] === true
-  )
-    recipients.add("maptiler-satellite");
-  return { sources: [...sources].sort(), recipients: [...recipients].sort() };
+  const sat = "maptiler-satellite";
+  const code = catalog.get(sat);
+  if (code) {
+    const selected =
+      values["basemap.imagery"] === "maptiler" &&
+      values["maptiler.satelliteProxyApproved"] === true;
+    if (selected && approved.has(sat)) recipients.add(sat);
+    choices.set(sat, {
+      id: sat,
+      name: "MapTiler Satellite",
+      code,
+      reason: !selected ? "agreement" : approved.has(sat) ? "permitted" : "approval",
+      mode: "",
+    });
+  }
+  return {
+    approved: [...approved].sort(),
+    choices: [...choices.values()].sort((a, b) => a.id.localeCompare(b.id)),
+    sources: [...catalog.keys()].sort(),
+    recipients: [...recipients].sort(),
+  };
 }
 
 function computeGatedSources(policy: DataUsePolicy, selection: Selection) {
   const gated = new Set<string>();
-  for (const integration of getAllIntegrations()) {
-    for (const ds of integration.manifest.dataSources ?? []) {
-      const id = ds.sourceId;
-      const approved = selection.approved.has(id);
-      const config = integration.config ?? {};
-      if (
-        ["met-norway", "open-meteo", "open-meteo-air-quality", "open-meteo-marine"].includes(id)
-      ) {
-        // Freshness and aggregate product quotas are not established.
-        gated.add(id);
-      } else if (id === "openweathermap" || id === "bright-sky") {
-        if (!approved || selection.localOnly) gated.add(id);
-      } else if (id === "transitous") {
-        if (
-          selection.localOnly ||
-          !approved ||
-          !policy.allowNonCommercial ||
-          !(
-            "hostedTransitousAllowed" in integration && integration.hostedTransitousAllowed === true
-          )
-        )
-          gated.add(id);
-      } else if (id.startsWith("overpass-ch-")) {
-        if (
-          selection.localOnly ||
-          config.overpassChPlan !== "paid-approved" ||
-          !config.overpassChKey ||
-          !config.overpassChMode ||
-          config.overpassChMode === "off"
-        )
-          gated.add(id);
-      } else if (id === "maptiler") {
-        if (selection.localOnly || config.proxyAgreement !== true) gated.add(id);
-      } else if (id === "opensnowmap" || id === "waymarked-trails" || id === "komoot") {
-        gated.add(id);
-      } else if (ds.commercialUse === "no" || ds.commercialUse === "unknown") {
-        if (
-          !approved ||
-          selection.localOnly ||
-          !(ds.commercialUse === "no" ? policy.allowNonCommercial : policy.allowGreyArea)
-        )
-          gated.add(id);
-      } else if (
-        ds.commercialUse === "conditional" &&
-        !managed.has(id) &&
-        !(links.has(integration.id) && ds.endUserExposure === "direct") &&
-        (!approved || selection.localOnly)
-      ) {
-        gated.add(id);
-      }
+  for (const owner of getAllIntegrations()) {
+    for (const ds of owner.manifest.dataSources ?? []) {
+      if (deniedByPolicy(sourceDecision(owner, ds, policy, selection))) gated.add(ds.sourceId);
     }
   }
   return gated;

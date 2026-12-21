@@ -4,6 +4,7 @@ import {
   isControlledEngineUrl,
   isDemoEngineUrl,
   isPlatformEndpointId,
+  providerHostname,
   resolvePlatformEndpoint,
 } from "@openmapx/core/utils/platform-endpoints";
 import {
@@ -57,7 +58,7 @@ type ActiveIntegration = EngineIntegration & {
 };
 /** The public service and this integration's configured hosted replacement. */
 export function isTransitousDestination(url: URL, hostedOrigin: string | undefined) {
-  const host = url.hostname.replace(/\.+$/, "");
+  const host = providerHostname(url);
   return (
     host === "transitous.org" || host.endsWith(".transitous.org") || url.origin === hostedOrigin
   );
@@ -188,7 +189,7 @@ export function engineConfigurationError(
 export function isPublicEngineOrigin(id: string, url: string) {
   // Explicit hosted URLs still get public DNS checks and no private engine token.
   if (id === "valhalla" && isStadiaValhalla(url)) return true;
-  const host = URL.parse(url)?.hostname.replace(/\.+$/, "");
+  const host = providerHostname(URL.parse(url));
   return (
     isDemoEngineUrl(url) ||
     (!!host &&
