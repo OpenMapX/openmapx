@@ -11,6 +11,8 @@ export type PreviewAdminOperation200Update = {
   revisionId: string;
   /** @pattern ^[a-f0-9]{64}$ */
   digest: string;
+  /** @pattern ^[0-9]{13}\.[a-f0-9]{32}\.[a-f0-9]{64}$ */
+  confirmationToken: string;
   steps: PreviewAdminOperation200UpdateStepsItem[];
   builds: PreviewAdminOperation200UpdateBuildsItem[];
   /** @nullable */

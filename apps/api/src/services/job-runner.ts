@@ -247,10 +247,11 @@ class AdminJobRunner {
     type: RetainedMaintenanceJobType,
     payload: Record<string, unknown>,
     actorId: string,
-    key: string,
+    key: Parameters<typeof retainMaintenanceJob>[3],
     intent?: Record<string, unknown>,
     transaction?: Parameters<typeof retainMaintenanceJob>[5],
   ): Promise<string> {
+    if (type === "data.operation.run" && !transaction) await refuseWhileUpdateOpen(type, actorId);
     const id = await retainMaintenanceJob(type, payload, actorId, key, intent, transaction);
     if (!transaction) this.schedulePump();
     return id;

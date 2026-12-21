@@ -9,6 +9,7 @@ import { resolveBetterAuthSecret } from "../auth-secret";
  */
 export function apiKeyedDigest(
   purpose:
+    | "refresh-confirmation"
     | "immediate-configuration-intent"
     | "configuration-source"
     | "extension-settings-request"

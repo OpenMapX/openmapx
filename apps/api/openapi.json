@@ -88989,6 +88989,10 @@
                           "type": "string",
                           "pattern": "^[a-f0-9]{64}$"
                         },
+                        "confirmationToken": {
+                          "type": "string",
+                          "pattern": "^[0-9]{13}\\.[a-f0-9]{32}\\.[a-f0-9]{64}$"
+                        },
                         "steps": {
                           "type": "array",
                           "items": {
@@ -89051,6 +89055,7 @@
                         "version",
                         "revisionId",
                         "digest",
+                        "confirmationToken",
                         "steps",
                         "builds",
                         "region",
@@ -89879,6 +89884,11 @@
                   {
                     "type": "object",
                     "properties": {
+                      "confirmationToken": {
+                        "type": "string",
+                        "pattern": "^[0-9]{13}\\.[a-f0-9]{32}\\.[a-f0-9]{64}$",
+                        "description": "Required for update. Retry the same preview with the same token."
+                      },
                       "previewDigest": {
                         "type": "string",
                         "pattern": "^[a-f0-9]{64}$",
@@ -120933,6 +120943,10 @@
                                       "maxLength": 512,
                                       "pattern": "^[a-z][a-z0-9_-]*(?:\\/[a-z][a-z0-9_-]*)*$"
                                     },
+                                    "sourceIdentity": {
+                                      "type": "string",
+                                      "pattern": "^[a-f0-9]{64}$"
+                                    },
                                     "sizeBytes": {
                                       "type": "integer",
                                       "minimum": 0,
@@ -120964,6 +120978,10 @@
                                       "enum": [
                                         true
                                       ]
+                                    },
+                                    "sourceIdentity": {
+                                      "type": "string",
+                                      "pattern": "^[a-f0-9]{64}$"
                                     }
                                   },
                                   "required": [
@@ -123184,6 +123202,10 @@
                               "maxLength": 512,
                               "pattern": "^[a-z][a-z0-9_-]*(?:\\/[a-z][a-z0-9_-]*)*$"
                             },
+                            "sourceIdentity": {
+                              "type": "string",
+                              "pattern": "^[a-f0-9]{64}$"
+                            },
                             "sizeBytes": {
                               "type": "integer",
                               "minimum": 0,
@@ -123215,6 +123237,10 @@
                               "enum": [
                                 true
                               ]
+                            },
+                            "sourceIdentity": {
+                              "type": "string",
+                              "pattern": "^[a-f0-9]{64}$"
                             }
                           },
                           "required": [
@@ -125373,6 +125399,10 @@
                               "maxLength": 512,
                               "pattern": "^[a-z][a-z0-9_-]*(?:\\/[a-z][a-z0-9_-]*)*$"
                             },
+                            "sourceIdentity": {
+                              "type": "string",
+                              "pattern": "^[a-f0-9]{64}$"
+                            },
                             "sizeBytes": {
                               "type": "integer",
                               "minimum": 0,
@@ -125404,6 +125434,10 @@
                               "enum": [
                                 true
                               ]
+                            },
+                            "sourceIdentity": {
+                              "type": "string",
+                              "pattern": "^[a-f0-9]{64}$"
                             }
                           },
                           "required": [

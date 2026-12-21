@@ -21,7 +21,7 @@ import { type QueryKey, useMutation } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
-import { adminErrorText } from "@/lib/admin/adminRequestError";
+import { AdminRequestError, adminErrorText } from "@/lib/admin/adminRequestError";
 import { useServiceJobRegistration } from "@/lib/admin/serviceAdminJobs";
 import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
 import {
@@ -160,7 +160,13 @@ function OperationView({
         const jobId = await runAdminOperation(
           client,
           operation.id,
-          update ? { ...values, previewDigest: preview?.update?.digest ?? "" } : values,
+          update
+            ? {
+                ...values,
+                previewDigest: preview?.update?.digest ?? "",
+                confirmationToken: preview?.update?.confirmationToken ?? "",
+              }
+            : values,
         );
         register({ client, apiUrl, jobId, effect });
         if (execution.active) {
@@ -177,6 +183,8 @@ function OperationView({
   });
 
   const busy = previewMutation.isPending || runMutation.isPending;
+  const unconfirmed =
+    runMutation.error instanceof AdminRequestError && runMutation.error.unconfirmed;
   const requiredMissing = operation.fields.some(
     (field) =>
       field.required &&
@@ -276,7 +284,7 @@ function OperationView({
             <Button
               variant="contained"
               color={destructive ? "warning" : "primary"}
-              disabled={busy || (update && runMutation.isError)}
+              disabled={busy || (update && runMutation.isError && !unconfirmed)}
               onClick={() => runMutation.mutate()}
             >
               {runMutation.isPending ? t("queueing") : tCommon("confirm")}

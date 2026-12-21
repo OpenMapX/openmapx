@@ -3,6 +3,11 @@
 
 export type RunAdminOperationBody = {
   /**
+   * Required for update. Retry the same preview with the same token.
+   * @pattern ^[0-9]{13}\.[a-f0-9]{32}\.[a-f0-9]{64}$
+   */
+  confirmationToken?: string;
+  /**
    * Required for update. Use the digest from the current preview.
    * @pattern ^[a-f0-9]{64}$
    */

@@ -16,4 +16,4 @@ Before upgrading, check `openmapx control status` and finish or resolve outstand
 
 Review `openmapx data update --preview`. Stop affected build consumers, schedule any timetable interruption and add `--allow-transit-restart` when needed. Use `openmapx data activate-valhalla` to review and approve a separate routing build. Check the serving engines afterwards.
 
-For Admin update requests, submit the original fields and `preview.update.digest` as `previewDigest`. Preview again after a conflict. Pending version 1 refreshes can only be observed. Resolve them before running a new refresh or downgrading.
+For Admin update requests, submit the original fields with `preview.update.digest` as `previewDigest` and `preview.update.confirmationToken` as `confirmationToken`. Confirm within 30 minutes. Retry the same request after a lost reply. Preview again after a conflict or to start another job. Pending version 1 refreshes can only be observed. Resolve them before running a new refresh or downgrading.

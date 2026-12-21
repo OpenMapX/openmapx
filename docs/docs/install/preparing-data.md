@@ -126,6 +126,8 @@ Bundles support the four build targets above. Export and import require a versio
 
 Run `openmapx data update --preview` on the host. Check the region, countries, source steps, builds and services to stop. The preview reads local configuration and files. Download sizes, available releases and the data each service currently serves can still change. If the applied configuration predates this command or the environment has changed, review the service selection and run `openmapx compose render` first.
 
+If the refresh links street data to Nominatim or Regol, check that `infra/docker/data/osm/` contains no other PBF extracts. These services each use a single input filename. If the street extract or applied configuration changes before transit starts, check the original job before starting a new refresh.
+
 For example, with only local OSRM routing and hosted maps, the refresh downloads the configured street extract and builds OSRM. It skips transit and map fonts. Stop OSRM before proceeding.
 
 ```bash
@@ -139,7 +141,7 @@ A region argument requests a street download. `--countries DE,AT` requests a tim
 
 ## Refreshing data in Admin
 
-Open **Admin → Data → Operations → Refresh source data**. Choose **Preview refresh** and check the downloads, service interruptions and remaining host actions. Confirmation permits any listed MOTIS restart. An empty preview queues nothing. If the configuration or permissions change, preview again. Follow the job in **Activity**. Admin links selected sources only when their prerequisites succeed and no host builds are pending. To complete prepared builds, use the host workflow above.
+Open **Admin → Data → Operations → Refresh source data**. Choose **Preview refresh** and check the downloads, service interruptions and remaining host actions. Confirmation permits any listed MOTIS restart. Confirm within 30 minutes. If the reply is lost, retry **Confirm** in the same dialog to retrieve the original job. If you closed the dialog, check **Activity** before requesting a new preview. An empty preview queues nothing. If the configuration or permissions change, preview again. Follow the job in **Activity**. Admin links selected sources only when their prerequisites succeed and no host builds are pending. To complete prepared builds, use the host workflow above.
 
 Run `openmapx check` after preparation. A healthy service can still be serving old data. [Valhalla](../guides/routing-engines.md#prepare-or-replace-a-managed-graph) requires a separately approved graph build. Restarting it alone keeps the existing graph. Regol builds a replacement database in the background, then geors follows it. Wait for matching input and index evidence and try a search before relying on a change. [Tachyon](../guides/geocoders.md#refreshing-and-sizing) uses a separate host timer.
 

@@ -68,6 +68,7 @@ afterEach(() => {
 const update = {
   version: 1,
   digest: "a".repeat(64),
+  confirmationToken: `1800000000000.${"c".repeat(32)}.${"d".repeat(64)}`,
   revisionId: `cfg1_${"b".repeat(43)}`,
   steps: ["osm"],
   builds: ["osrm"],
@@ -120,6 +121,7 @@ describe("AdminOperationCard", () => {
       region: "europe/germany",
       failFast: true,
       previewDigest: update.digest,
+      confirmationToken: update.confirmationToken,
     });
     expect(onError).not.toHaveBeenCalled();
   });
@@ -243,4 +245,30 @@ describe("AdminOperationCard", () => {
     await userEvent.clear(screen.getByLabelText(/Target/));
     expect(button.hasAttribute("disabled")).toBe(true);
   });
+});
+
+it("reuses the confirmation after an unconfirmed submission", async () => {
+  responses.push(
+    jsonResponse(200, { ok: true, input: {}, preview: [], risk: "normal", update }),
+    jsonResponse(502, { error: "Gateway error" }),
+    jsonResponse(200, { ok: true, jobId: "retained" }),
+  );
+  const queued = vi.fn();
+  render(
+    <AdminOperationCard
+      apiUrl="http://api.test"
+      operation={updateContract}
+      onQueued={queued}
+      onError={vi.fn()}
+    />,
+    { wrapper: wrapper() },
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Preview refresh" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Confirm" }));
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Confirm" }).hasAttribute("disabled")).toBe(false),
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
+  await waitFor(() => expect(queued).toHaveBeenCalledWith("retained", updateContract));
+  expect(fetchCalls[2]?.[1]?.body).toEqual(fetchCalls[1]?.[1]?.body);
 });

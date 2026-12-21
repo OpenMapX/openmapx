@@ -11,6 +11,7 @@ import { administrationSdkFetch } from "./helpers/administration-sdk-fetch";
 
 const {
   session: fakeSession,
+  getAdminSession: mockGetAdminSession,
   requireAdmin: mockRequireAdmin,
   writeAuditLog: mockWriteAuditLog,
 } = installAdminRouteMocks();
@@ -36,9 +37,17 @@ vi.mock("@openmapx/core/data-manager-sdk", async (original) => ({
   getDataUpdateFacts: () => getFacts(),
 }));
 
+const lookup = vi.fn().mockResolvedValue(null);
+vi.mock("../../services/retained-maintenance-job", () => ({
+  lookupMaintenanceJob: (...args: unknown[]) => lookup(...args),
+  MaintenanceRequestConflict: class extends Error {},
+}));
 const mockJobRunnerEnqueue = vi.fn().mockResolvedValue("job-123");
 vi.mock("../../services/job-runner.js", () => ({
-  jobRunner: { enqueue: (...args: unknown[]) => mockJobRunnerEnqueue(...args) },
+  jobRunner: {
+    enqueue: (...args: unknown[]) => mockJobRunnerEnqueue(...args),
+    enqueueMaintenance: (...args: unknown[]) => mockJobRunnerEnqueue(...args),
+  },
 }));
 vi.mock("@openmapx/core/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@openmapx/core/server")>()),
@@ -51,12 +60,14 @@ vi.mock("../../services/service-registry.js", () => ({
 let app: FastifyInstance;
 
 beforeAll(async () => {
+  vi.stubEnv("BETTER_AUTH_SECRET", "synthetic-secret-for-refresh-confirmation-tests");
   const { adminOperationsRoute } = await import("../admin-operations.js");
   app = await createAdminTestApp(adminOperationsRoute);
 });
 
 afterAll(async () => {
   await app?.close();
+  vi.unstubAllEnvs();
 });
 
 beforeEach(() => {
@@ -105,6 +116,7 @@ describe("POST /admin/operations/:id/preview", () => {
       risk: "normal",
       update: {
         version: 1,
+        confirmationToken: expect.any(String),
         digest: expect.stringMatching(/^[a-f0-9]{64}$/),
         revisionId: dataFacts.applied.revisionId,
         steps: ["osm", "transit"],
@@ -234,7 +246,16 @@ it("checks submitted inputs, policy, projection and revision before queueing", a
   const request = (action: string, payload: Record<string, string>) =>
     app.inject({ method: "POST", url: `/admin/operations/update/${action}`, payload });
   const preview = (await request("preview", {})).json();
-  const confirm = { previewDigest: preview.update.digest };
+  const confirm = {
+    previewDigest: preview.update.digest,
+    confirmationToken: preview.update.confirmationToken,
+  };
+  expect((await request("run", { previewDigest: preview.update.digest })).statusCode).toBe(409);
+  mockGetAdminSession.mockReturnValueOnce({ user: { id: "other" } });
+  expect((await request("run", confirm)).statusCode).toBe(409);
+  expect((await request("run", { ...confirm, previewDigest: "b".repeat(64) })).statusCode).toBe(
+    409,
+  );
   expect((await request("run", {})).statusCode).toBe(409);
   expect((await request("run", { ...confirm, countries: "de" })).statusCode).toBe(409);
   for (const data of [
@@ -254,8 +275,9 @@ it("checks submitted inputs, policy, projection and revision before queueing", a
   expect((await request("run", confirm)).statusCode).toBe(200);
   expect(mockJobRunnerEnqueue).toHaveBeenCalledWith(
     "data.operation.run",
-    { operation: "update", version: 2, input: {}, ...confirm },
+    { operation: "update", version: 2, input: {}, previewDigest: confirm.previewDigest },
     fakeSession.user.id,
+    expect.objectContaining({ key: expect.stringMatching(/^refresh:/) }),
   );
 });
 it("previews empty work but never creates an empty job", async () => {
@@ -275,7 +297,10 @@ it("previews empty work but never creates an empty job", async () => {
   const result = await app.inject({
     method: "POST",
     url: "/admin/operations/update/run",
-    payload: { previewDigest: response.json().update.digest },
+    payload: {
+      previewDigest: response.json().update.digest,
+      confirmationToken: response.json().update.confirmationToken,
+    },
   });
   expect(result.statusCode).toBe(409);
   expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
@@ -294,17 +319,49 @@ it("passes preview identity and raw fields through Fastify and the generated cli
     expect(preview.update?.countries).toEqual(["AT", "DE"]);
     expect(preview.update?.digest).toMatch(/^[a-f0-9]{64}$/);
     const previewDigest = preview.update?.digest;
+    const confirmationToken = preview.update?.confirmationToken;
     const job = unwrapAdminResponse(
-      await runAdminOperation("update", { ...raw, previewDigest }, options),
+      await runAdminOperation("update", { ...raw, previewDigest, confirmationToken }, options),
     );
     expect(job.jobId).toBe("job-123");
     expect(mockJobRunnerEnqueue).toHaveBeenCalledWith(
       "data.operation.run",
       { operation: "update", version: 2, input: raw, previewDigest },
       fakeSession.user.id,
+      expect.objectContaining({ key: expect.stringMatching(/^refresh:/) }),
     );
   } finally {
     await server.close();
     vi.unstubAllGlobals();
+  }
+});
+
+it("returns the retained job before live checks and issues distinct identities for later previews", async () => {
+  const request = (action: string, payload: Record<string, string>) =>
+    app.inject({ method: "POST", url: `/admin/operations/update/${action}`, payload });
+  const first = (await request("preview", {})).json().update;
+  const second = (await request("preview", {})).json().update;
+  expect(first.digest).toBe(second.digest);
+  expect(first.confirmationToken).not.toBe(second.confirmationToken);
+  const confirm = { previewDigest: first.digest, confirmationToken: first.confirmationToken };
+  expect((await request("run", confirm)).json()).toEqual({ ok: true, jobId: "job-123" });
+  const identity = mockJobRunnerEnqueue.mock.calls[0]?.[3];
+  getFacts.mockClear();
+  lookup.mockResolvedValueOnce("job-123");
+  const now = vi.spyOn(Date, "now").mockReturnValue(identity.expiresAt + 1);
+  try {
+    expect((await request("run", confirm)).json()).toEqual({ ok: true, jobId: "job-123" });
+    expect(lookup).toHaveBeenLastCalledWith(
+      "data.operation.run",
+      { operation: "update", version: 2, input: {}, previewDigest: first.digest },
+      fakeSession.user.id,
+      identity.key,
+    );
+    expect((await request("run", confirm)).statusCode).toBe(409);
+    expect(getFacts).not.toHaveBeenCalled();
+    expect(mockJobRunnerEnqueue).toHaveBeenCalledOnce();
+    expect(mockWriteAuditLog).toHaveBeenCalledOnce();
+  } finally {
+    now.mockRestore();
   }
 });

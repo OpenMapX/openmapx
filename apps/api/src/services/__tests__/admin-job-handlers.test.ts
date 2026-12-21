@@ -54,11 +54,16 @@ vi.mock("../service-registry", () => ({
   }),
 }));
 
+vi.mock("../retained-maintenance-job", () => ({
+  lookupMaintenanceJob: async () => null,
+  MaintenanceRequestConflict: class extends Error {},
+}));
 const enqueue = vi.fn().mockResolvedValue("queued-job");
 const audit = vi.fn();
 vi.mock("../job-runner", () => ({
   jobRunner: {
     enqueue: (...args: unknown[]) => enqueue(...args),
+    enqueueMaintenance: (...args: unknown[]) => enqueue(...args),
   },
 }));
 vi.mock("../../utils/audit-log", () => ({ writeAuditLog: (...args: unknown[]) => audit(...args) }));
@@ -97,6 +102,7 @@ describe("admin job handlers", () => {
       [{ countries: "  , " }, { kind: "update" }],
       [{}, { kind: "update" }],
     ])("executes actual update route payload %j exactly once", async (raw, effect) => {
+      vi.stubEnv("BETTER_AUTH_SECRET", "synthetic-secret-for-refresh-confirmation-tests");
       enqueue.mockClear();
       audit.mockClear();
       runAdminOperationMock.mockClear();
@@ -113,7 +119,11 @@ describe("admin job handlers", () => {
         const response = await app.inject({
           method: "POST",
           url: "/admin/operations/update/run",
-          payload: { ...raw, previewDigest: preview.json().update.digest },
+          payload: {
+            ...raw,
+            previewDigest: preview.json().update.digest,
+            confirmationToken: preview.json().update.confirmationToken,
+          },
         });
         expect(response.statusCode).toBe(200);
         const payload = enqueue.mock.calls[0]?.[1];
@@ -128,6 +138,7 @@ describe("admin job handlers", () => {
         });
         expect(audit.mock.calls[0]?.[0].details).toEqual(preview.json().input);
       } finally {
+        vi.unstubAllEnvs();
         await app.close();
       }
     });
