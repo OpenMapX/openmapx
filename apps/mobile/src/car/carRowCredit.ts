@@ -57,7 +57,7 @@ function osmRow(receipt: Attribution): string | undefined {
   const wording = routing
     ? `Routing: <a href="https://github.com/valhalla/valhalla">Valhalla</a>, ${osm}`
     : osm;
-  if (receipt.attributionText === wording) return staticAttributionText(receipt.attributionText);
+  return receipt.attributionText === wording ? staticAttributionText(wording) : undefined;
 }
 
 /** null makes the row unavailable. An empty string is an authoritative empty receipt. */
