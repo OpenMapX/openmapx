@@ -5,6 +5,12 @@ import {
   getAdminOperation,
   parseAdminOperationInput,
 } from "../services/admin-operation-catalog";
+import {
+  resolveUpdatePlan,
+  staleUpdate,
+  UpdateConflict,
+  updateLines,
+} from "../services/admin-update-plan";
 import { jobRunner } from "../services/job-runner";
 import { writeAuditLog } from "../utils/audit-log";
 import { getAdminSession, requireAdmin } from "../utils/require-admin";
@@ -41,10 +47,24 @@ export async function adminOperationsRoute(app: FastifyInstance): Promise<void> 
         reply.status(400);
         return { error: parsed.error, issues: parsed.issues };
       }
+      const operation = definition.effect(parsed.input);
+      let plan: Awaited<ReturnType<typeof resolveUpdatePlan>> | undefined;
+      if (operation.kind === "update") {
+        try {
+          plan = await resolveUpdatePlan(operation);
+        } catch (error) {
+          if (!(error instanceof UpdateConflict)) throw error;
+          reply.status(409);
+          return { error: error.message };
+        }
+      }
       return {
         ok: true,
         input: parsed.input,
-        preview: definition.preview(parsed.input),
+        preview: plan
+          ? updateLines(plan, operation.failFast)
+          : (definition.preview?.(parsed.input) ?? []),
+        ...(plan ? { update: plan.update } : {}),
         risk: definition.risk,
         ...(definition.confirmation ? { confirmation: definition.confirmation } : {}),
       };
@@ -66,19 +86,35 @@ export async function adminOperationsRoute(app: FastifyInstance): Promise<void> 
         reply.status(404);
         return { error: "Unknown operation" };
       }
-      const parsed = parseAdminOperationInput(definition, req.body);
+      const raw = { ...req.body };
+      const previewDigest = raw.previewDigest;
+      if (definition.id === "update") delete raw.previewDigest;
+      const parsed = parseAdminOperationInput(definition, raw);
       if (!parsed.ok) {
         reply.status(400);
         return { error: parsed.error, issues: parsed.issues };
       }
 
+      if (definition.id === "update") {
+        try {
+          if (!previewDigest) throw new UpdateConflict(staleUpdate);
+          const { update } = await resolveUpdatePlan(definition.effect(parsed.input));
+          if (update.digest !== previewDigest) throw new UpdateConflict(staleUpdate);
+          if (!update.steps.length) throw new UpdateConflict("There is no source data to refresh.");
+        } catch (error) {
+          if (!(error instanceof UpdateConflict)) throw error;
+          reply.status(409);
+          return { error: error.message };
+        }
+      }
       const adminSession = getAdminSession(req);
       const payload: DataOperationJobPayload = {
         operation: definition.id,
         version: definition.version,
         // Keep validated RAW JSON: execution parses/transforms it once again at
         // its own trust boundary (e.g. countries text -> typed countryCodes).
-        input: req.body ?? {},
+        input: raw,
+        ...(previewDigest ? { previewDigest } : {}),
       };
       const jobId = await jobRunner.enqueue(
         "data.operation.run",

@@ -31,9 +31,29 @@ export function DataOperationLauncher({ operationIds }: { operationIds: readonly
     catalog.data?.operations
       .filter((op) => operationIds.includes(op.id))
       .map((op) => {
-        if (locale === "en") return op;
         if (op.id === "update")
-          return { ...op, title: t("refreshSourceData"), description: t("refreshDescription") };
+          return {
+            ...op,
+            title: t("refreshSourceData"),
+            description: t("refreshDescription"),
+            fields: op.fields.map((field) => {
+              switch (field.name) {
+                case "region":
+                  return { ...field, helpText: t("refreshRegion") };
+                case "countries":
+                  return {
+                    ...field,
+                    label: t("refreshCountries"),
+                    helpText: t("refreshCountryHint"),
+                  };
+                case "failFast":
+                  return { ...field, label: t("refreshFailFast") };
+                default:
+                  return field;
+              }
+            }),
+          };
+        if (locale === "en") return op;
         if (op.id === "clean" && op.confirmation)
           return {
             ...op,

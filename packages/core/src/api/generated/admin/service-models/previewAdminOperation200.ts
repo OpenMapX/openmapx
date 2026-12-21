@@ -3,11 +3,13 @@
 import type { PreviewAdminOperation200Confirmation } from "./previewAdminOperation200Confirmation";
 import type { PreviewAdminOperation200Input } from "./previewAdminOperation200Input";
 import type { PreviewAdminOperation200Risk } from "./previewAdminOperation200Risk";
+import type { PreviewAdminOperation200Update } from "./previewAdminOperation200Update";
 
 export type PreviewAdminOperation200 = {
   ok: true;
   input: PreviewAdminOperation200Input;
   preview: string[];
+  update?: PreviewAdminOperation200Update;
   risk: PreviewAdminOperation200Risk;
   confirmation?: PreviewAdminOperation200Confirmation;
 };

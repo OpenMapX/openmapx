@@ -1,12 +1,40 @@
+import { createApiClient } from "@openmapx/core";
+import {
+  previewAdminOperation,
+  runAdminOperation,
+  unwrapAdminResponse,
+} from "@openmapx/core/api-admin-sdk";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAdminTestApp, installAdminRouteMocks } from "./admin-test-helpers.js";
+import { administrationSdkFetch } from "./helpers/administration-sdk-fetch";
 
 const {
   session: fakeSession,
   requireAdmin: mockRequireAdmin,
   writeAuditLog: mockWriteAuditLog,
 } = installAdminRouteMocks();
+
+const dataFacts = {
+  applied: {
+    revisionId: `cfg1_${"a".repeat(43)}`,
+    facts: {
+      version: 1,
+      enabled: ["osrm"],
+      region: "europe/germany",
+      countries: [],
+      basemap: "hosted",
+    },
+  },
+  allowedRegions: ["europe/germany"],
+  allowedCountries: ["DE", "AT"],
+  existingExtracts: [],
+};
+const getFacts = vi.fn(async () => ({ status: 200, data: dataFacts }));
+vi.mock("@openmapx/core/data-manager-sdk", async (original) => ({
+  ...(await original<typeof import("@openmapx/core/data-manager-sdk")>()),
+  getDataUpdateFacts: () => getFacts(),
+}));
 
 const mockJobRunnerEnqueue = vi.fn().mockResolvedValue("job-123");
 vi.mock("../../services/job-runner.js", () => ({
@@ -70,11 +98,23 @@ describe("POST /admin/operations/:id/preview", () => {
       ok: true,
       input: { region: "europe/germany", countries: ["DE", "AT"], failFast: true },
       preview: [
-        "Refresh OSM, transit and map glyphs and sync hardlinks for europe/germany",
-        "Limit transit imports to DE, AT",
+        "Download OSM for europe/germany",
+        "Refresh transit for AT, DE",
         "Stop at the first failing step",
       ],
       risk: "normal",
+      update: {
+        version: 1,
+        digest: expect.stringMatching(/^[a-f0-9]{64}$/),
+        revisionId: dataFacts.applied.revisionId,
+        steps: ["osm", "transit"],
+        builds: ["osrm"],
+        region: "europe/germany",
+        countries: ["AT", "DE"],
+        followUp: [],
+        links: [],
+        enabled: ["osrm"],
+      },
     });
     expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
     expect(mockWriteAuditLog).not.toHaveBeenCalled();
@@ -188,4 +228,83 @@ describe("POST /admin/operations/:id/run", () => {
     expect(response.statusCode).toBe(404);
     expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
   });
+});
+
+it("checks submitted inputs, policy, projection and revision before queueing", async () => {
+  const request = (action: string, payload: Record<string, string>) =>
+    app.inject({ method: "POST", url: `/admin/operations/update/${action}`, payload });
+  const preview = (await request("preview", {})).json();
+  const confirm = { previewDigest: preview.update.digest };
+  expect((await request("run", {})).statusCode).toBe(409);
+  expect((await request("run", { ...confirm, countries: "de" })).statusCode).toBe(409);
+  for (const data of [
+    { ...dataFacts, allowedCountries: ["DE"] },
+    { ...dataFacts, allowedRegions: [] },
+    { ...dataFacts, applied: { ...dataFacts.applied, revisionId: `cfg1_${"b".repeat(43)}` } },
+    {
+      ...dataFacts,
+      applied: { ...dataFacts.applied, facts: { ...dataFacts.applied.facts, version: 2 } },
+    },
+  ]) {
+    getFacts.mockResolvedValueOnce({ status: 200, data });
+    expect((await request("run", confirm)).statusCode).toBe(409);
+  }
+  expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
+  expect(mockWriteAuditLog).not.toHaveBeenCalled();
+  expect((await request("run", confirm)).statusCode).toBe(200);
+  expect(mockJobRunnerEnqueue).toHaveBeenCalledWith(
+    "data.operation.run",
+    { operation: "update", version: 2, input: {}, ...confirm },
+    fakeSession.user.id,
+  );
+});
+it("previews empty work but never creates an empty job", async () => {
+  const data = {
+    ...dataFacts,
+    applied: { ...dataFacts.applied, facts: { ...dataFacts.applied.facts, enabled: [] } },
+  };
+  getFacts
+    .mockResolvedValueOnce({ status: 200, data })
+    .mockResolvedValueOnce({ status: 200, data });
+  const response = await app.inject({
+    method: "POST",
+    url: "/admin/operations/update/preview",
+    payload: {},
+  });
+  expect(response.json().update).toMatchObject({ steps: [], countries: [], region: null });
+  const result = await app.inject({
+    method: "POST",
+    url: "/admin/operations/update/run",
+    payload: { previewDigest: response.json().update.digest },
+  });
+  expect(result.statusCode).toBe(409);
+  expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
+});
+
+it("passes preview identity and raw fields through Fastify and the generated client", async () => {
+  const { adminOperationsRoute } = await import("../admin-operations.js");
+  const server = await createAdminTestApp(adminOperationsRoute, { prefix: "/api" });
+  vi.stubGlobal("fetch", administrationSdkFetch(server));
+  try {
+    const options = {
+      client: createApiClient({ baseUrl: "https://app.test", credentials: "include" }),
+    };
+    const raw = { countries: "de, at", failFast: true };
+    const preview = unwrapAdminResponse(await previewAdminOperation("update", raw, options));
+    expect(preview.update?.countries).toEqual(["AT", "DE"]);
+    expect(preview.update?.digest).toMatch(/^[a-f0-9]{64}$/);
+    const previewDigest = preview.update?.digest;
+    const job = unwrapAdminResponse(
+      await runAdminOperation("update", { ...raw, previewDigest }, options),
+    );
+    expect(job.jobId).toBe("job-123");
+    expect(mockJobRunnerEnqueue).toHaveBeenCalledWith(
+      "data.operation.run",
+      { operation: "update", version: 2, input: raw, previewDigest },
+      fakeSession.user.id,
+    );
+  } finally {
+    await server.close();
+    vi.unstubAllGlobals();
+  }
 });

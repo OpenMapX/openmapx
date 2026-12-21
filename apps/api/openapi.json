@@ -88972,6 +88972,95 @@
                         "type": "string"
                       }
                     },
+                    "update": {
+                      "type": "object",
+                      "properties": {
+                        "version": {
+                          "type": "number",
+                          "enum": [
+                            1
+                          ]
+                        },
+                        "revisionId": {
+                          "type": "string",
+                          "pattern": "^cfg1_[A-Za-z0-9_-]{43}$"
+                        },
+                        "digest": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{64}$"
+                        },
+                        "steps": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "osm",
+                              "transit",
+                              "fonts"
+                            ]
+                          }
+                        },
+                        "builds": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "osrm",
+                              "otp",
+                              "pelias",
+                              "tileserver"
+                            ]
+                          }
+                        },
+                        "region": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "countries": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "followUp": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "links": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "osm",
+                              "fonts"
+                            ]
+                          }
+                        },
+                        "enabled": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "version",
+                        "revisionId",
+                        "digest",
+                        "steps",
+                        "builds",
+                        "region",
+                        "countries",
+                        "followUp",
+                        "links",
+                        "enabled"
+                      ],
+                      "additionalProperties": false
+                    },
                     "risk": {
                       "type": "string",
                       "enum": [
@@ -89383,6 +89472,25 @@
               }
             }
           },
+          "409": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "413": {
             "description": "Response",
             "content": {
@@ -89770,6 +89878,13 @@
                 "anyOf": [
                   {
                     "type": "object",
+                    "properties": {
+                      "previewDigest": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$",
+                        "description": "Required for update. Use the digest from the current preview."
+                      }
+                    },
                     "additionalProperties": {
                       "description": "Recursive JSON. Objects with an own __proto__ key are rejected at every depth.",
                       "allOf": [
@@ -90173,6 +90288,25 @@
             }
           },
           "404": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
             "description": "Response",
             "content": {
               "application/json": {

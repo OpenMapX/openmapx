@@ -32,7 +32,7 @@ vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
 
 const updateContract: AdminOperationContract = {
   id: "update",
-  version: 1,
+  version: 2,
   group: "osm",
   title: "Refresh source data",
   description: "Refreshes OSM data.",
@@ -65,13 +65,26 @@ afterEach(() => {
   fetchCalls.length = 0;
 });
 
+const update = {
+  version: 1,
+  digest: "a".repeat(64),
+  revisionId: `cfg1_${"b".repeat(43)}`,
+  steps: ["osm"],
+  builds: ["osrm"],
+  countries: [],
+  region: "europe/germany",
+  links: [],
+  enabled: ["osrm"],
+  followUp: [],
+};
 describe("AdminOperationCard", () => {
   it("previews the server effect, then queues on confirm", async () => {
     responses.push(
       jsonResponse(200, {
         ok: true,
         input: { region: "europe/germany", failFast: true },
-        preview: ["Update OSM data for europe/germany", "Stop at the first failing step"],
+        preview: ["Download OSM for europe/germany"],
+        update,
         risk: "normal",
       }),
       jsonResponse(200, { ok: true, jobId: "job-9" }),
@@ -90,10 +103,10 @@ describe("AdminOperationCard", () => {
 
     await userEvent.type(screen.getByLabelText("Region"), "europe/germany");
     await userEvent.click(screen.getByLabelText("Fail fast"));
-    await userEvent.click(screen.getByRole("button", { name: "Queue Refresh source data" }));
+    await userEvent.click(screen.getByRole("button", { name: "Preview refresh" }));
 
-    expect(await screen.findByText("Update OSM data for europe/germany")).toBeTruthy();
-    expect(screen.getByText(/openmapx services build/)).toBeTruthy();
+    expect(await screen.findByText("Download OSM for europe/germany")).toBeTruthy();
+    expect(screen.getByText(/Pending builds on the host: osrm/)).toBeTruthy();
     expect(fetchCalls[0]?.[0]).toBe("http://api.test/api/admin/operations/update/preview");
     expect(JSON.parse(String(fetchCalls[0]?.[1]?.body))).toEqual({
       region: "europe/germany",
@@ -103,7 +116,66 @@ describe("AdminOperationCard", () => {
     await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
     await waitFor(() => expect(onQueued).toHaveBeenCalledWith("job-9", updateContract));
     expect(fetchCalls[1]?.[0]).toBe("http://api.test/api/admin/operations/update/run");
+    expect(JSON.parse(String(fetchCalls[1]?.[1]?.body))).toEqual({
+      region: "europe/germany",
+      failFast: true,
+      previewDigest: update.digest,
+    });
     expect(onError).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      { ...update, steps: [], builds: [], enabled: [], region: null },
+      /require no source downloads/,
+    ],
+    [undefined, /preview is incompatible/],
+  ] as const)("does not confirm unavailable or empty work", async (plan, notice) => {
+    responses.push(
+      jsonResponse(200, { ok: true, input: {}, preview: [], risk: "normal", update: plan }),
+    );
+    render(
+      <AdminOperationCard
+        apiUrl="http://api.test"
+        operation={updateContract}
+        onQueued={vi.fn()}
+        onError={vi.fn()}
+      />,
+      { wrapper: wrapper() },
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Preview refresh" }));
+    expect(await screen.findByText(notice)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Confirm" })).toBeNull();
+    expect(screen.queryByText(/Pending builds/)).toBeNull();
+    expect(fetchCalls).toHaveLength(1);
+  });
+
+  it("requires another preview after a stale confirmation", async () => {
+    responses.push(
+      jsonResponse(200, {
+        ok: true,
+        input: {},
+        preview: [],
+        risk: "normal",
+        update: { ...update, enabled: ["valhalla"], builds: [], followUp: ["activate-valhalla"] },
+      }),
+      jsonResponse(409, { error: "The refresh plan changed." }),
+    );
+    render(
+      <AdminOperationCard
+        apiUrl="http://api.test"
+        operation={updateContract}
+        onQueued={vi.fn()}
+        onError={vi.fn()}
+      />,
+      { wrapper: wrapper() },
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Preview refresh" }));
+    expect(await screen.findByText(/Valhalla activation requires separate approval/)).toBeTruthy();
+    expect(screen.queryByText(/Pending builds/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(await screen.findByText("The refresh plan changed.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Confirm" }).hasAttribute("disabled")).toBe(true);
   });
 
   it("shows server validation issues on the offending field", async () => {
@@ -124,7 +196,7 @@ describe("AdminOperationCard", () => {
       { wrapper: wrapper() },
     );
     await userEvent.type(screen.getByLabelText("Region"), "Europe");
-    await userEvent.click(screen.getByRole("button", { name: "Queue Refresh source data" }));
+    await userEvent.click(screen.getByRole("button", { name: "Preview refresh" }));
     expect(await screen.findByText("Use lowercase path segments")).toBeTruthy();
     expect(onError).not.toHaveBeenCalled();
     expect(screen.queryByRole("dialog")).toBeNull();

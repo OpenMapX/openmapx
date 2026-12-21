@@ -1,6 +1,27 @@
 import Fastify from "fastify";
 import { describe, expect, it, vi } from "vitest";
 
+vi.mock("@openmapx/core/data-manager-sdk", async (original) => ({
+  ...(await original<typeof import("@openmapx/core/data-manager-sdk")>()),
+  getDataUpdateFacts: async () => ({
+    status: 200,
+    data: {
+      applied: {
+        revisionId: `cfg1_${"a".repeat(43)}`,
+        facts: {
+          version: 1,
+          enabled: ["osrm"],
+          region: "europe/germany",
+          countries: [],
+          basemap: "hosted",
+        },
+      },
+      allowedRegions: ["europe/germany"],
+      allowedCountries: ["DE", "AT"],
+      existingExtracts: [],
+    },
+  }),
+}));
 const runCliMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 const runAdminOperationMock = vi.hoisted(() => vi.fn());
 // Stub the heavy import chain so the argv-guard tests don't bring in the real
@@ -92,14 +113,19 @@ describe("admin job handlers", () => {
         const response = await app.inject({
           method: "POST",
           url: "/admin/operations/update/run",
-          payload: raw,
+          payload: { ...raw, previewDigest: preview.json().update.digest },
         });
         expect(response.statusCode).toBe(200);
         const payload = enqueue.mock.calls[0]?.[1];
         const ctx = dataCtx(payload);
         await handleDataOperationJob(ctx);
         expect(runAdminOperationMock.mock.calls).toEqual([[ctx, effect]]);
-        expect(payload).toEqual({ operation: "update", version: 1, input: raw });
+        expect(payload).toEqual({
+          operation: "update",
+          version: 2,
+          input: raw,
+          previewDigest: preview.json().update.digest,
+        });
         expect(audit.mock.calls[0]?.[0].details).toEqual(preview.json().input);
       } finally {
         await app.close();
@@ -204,7 +230,7 @@ describe("admin job handlers", () => {
           });
           expect(response.statusCode).toBe(400);
           await expect(
-            handleDataOperationJob(dataCtx({ operation: "update", version: 1, input })),
+            handleDataOperationJob(dataCtx({ operation: "update", version: 2, input })),
           ).rejects.toThrow(/Invalid input/);
         }
         expect(enqueue).not.toHaveBeenCalled();
@@ -212,6 +238,17 @@ describe("admin job handlers", () => {
       } finally {
         await app.close();
       }
+    });
+
+    it("requires a preview digest for new updates and prevents fresh version 1 jobs", async () => {
+      runAdminOperationMock.mockClear();
+      await expect(
+        handleDataOperationJob(dataCtx({ operation: "update", version: 2, input: {} })),
+      ).rejects.toThrow("preview digest");
+      await expect(
+        handleDataOperationJob(dataCtx({ operation: "update", version: 1, input: {} })),
+      ).rejects.toThrow("catalog version");
+      expect(runAdminOperationMock).not.toHaveBeenCalled();
     });
 
     it("re-validates the stored input before submitting", async () => {
