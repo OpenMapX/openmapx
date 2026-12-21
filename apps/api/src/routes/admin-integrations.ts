@@ -109,7 +109,9 @@ export async function adminIntegrationsRoute(app: FastifyInstance): Promise<void
     const all = getAllIntegrations();
     return Promise.all(
       all.map(async (integration) => {
-        const cached = getCachedHealthStatus(integration.id);
+        const cached = integration.manifest.healthCheck
+          ? getCachedHealthStatus(integration.id)
+          : undefined;
         const statuses = await computeCredentialStatus(integration);
         // `configured` is true when every required secret has an effective
         // resolved value (or when the integration declares no secrets at all).
@@ -191,10 +193,10 @@ export async function adminIntegrationsRoute(app: FastifyInstance): Promise<void
     const integration = getIntegration(request.params.id);
     if (!integration) return reply.status(404).send({ error: "Integration not found" });
 
-    const [cached, snapshot] = await Promise.all([
-      Promise.resolve(getCachedHealthStatus(integration.id)),
-      inspectIntegrationCredentialView(integration),
-    ]);
+    const cached = integration.manifest.healthCheck
+      ? getCachedHealthStatus(integration.id)
+      : undefined;
+    const snapshot = await inspectIntegrationCredentialView(integration);
 
     const credentialStatus = snapshot.credentials;
     const resolvedConfig = maskSecretConfigValues(

@@ -1,3 +1,4 @@
+import { USER_AGENT_TRANSIT } from "@openmapx/core/http/userAgent";
 import { mobilityHttpTransport } from "@openmapx/core/mobility-http-transport";
 import {
   getGeorsJson,
@@ -15,8 +16,14 @@ export function createBuiltInSharingRuntime(ctx: HostIntegrationContext) {
     resolveContributors,
     cache: ctx.cache,
     transport: mobilityHttpTransport,
-    http: ctx.http,
-    // The instances the deployment uses, as their health checks probe them.
+    // This transport serves only MOTIS rentals, including the hosted fallback.
+    http: {
+      getText: (url, options) =>
+        ctx.http.getText(url, {
+          ...options,
+          headers: { "User-Agent": USER_AGENT_TRANSIT },
+        }),
+    },
     motisUrl: ctx.resolvePlatformEndpoint("motis")?.url,
     resolveNominatim() {
       const endpoint = ctx.resolvePlatformEndpoint("nominatim");

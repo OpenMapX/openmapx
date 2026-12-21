@@ -20,10 +20,6 @@ vi.mock("../adapter.js", async (original) => ({
     ],
   })),
 }));
-vi.mock("../rentals-capability.js", () => ({
-  primeRentalFormFactors: vi.fn(),
-  getRentalFormFactors: () => [],
-}));
 
 const a = { sourceId: "feed_a", name: "A", notes: "Required notice" };
 const b = { sourceId: "feed_b", name: "B" };

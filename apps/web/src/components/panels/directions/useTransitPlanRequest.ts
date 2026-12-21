@@ -54,7 +54,7 @@ export function useTransitPlanRequest({
     [waypoints],
   );
   const allWaypointsFilled = routeWaypoints.length === waypoints.length && waypoints.length >= 2;
-  const { data: transitPlanningCapabilities } = useTransitPlanningCapabilities();
+  const { data: transitPlanningCapabilities } = useTransitPlanningCapabilities(enabled);
   const debouncedDepartureTime = useDebounce(transitDepartureTime, 500);
   const debouncedArrivalTime = useDebounce(transitArrivalTime, 500);
   const departAt =

@@ -1,4 +1,9 @@
-import { fetchFixtureHttpClient } from "@openmapx/integration-framework/testing";
+import {
+  createMockIntegrationContext,
+  fakeHttpClient,
+  fetchFixtureHttpClient,
+  nth,
+} from "@openmapx/integration-framework/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 function jsonResponse(body: unknown, init: ResponseInit = {}): Response {
@@ -28,6 +33,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 describe("@hey-api/client-fetch runtime integrations", () => {
@@ -107,6 +113,59 @@ describe("@hey-api/client-fetch runtime integrations", () => {
     });
   });
 
+  it("keeps hosted setup and metadata reads offline and identifies departures, alerts and rental discovery", async () => {
+    vi.stubEnv("DOMAIN", "maps.example.org");
+    vi.stubEnv("OPENMAPX_VERSION", "2027.1.0-beta.1");
+    vi.stubEnv("MOTIS_URL", "");
+    vi.stubEnv("TRANSITOUS_URL", "https://hosted.example");
+    const http = fakeHttpClient(({ url }) =>
+      url.includes("/rentals")
+        ? { providerGroups: [{ formFactors: ["BICYCLE"] }] }
+        : { stopTimes: [] },
+    );
+    const transit = createMockIntegrationContext({ id: "transit-motis", http });
+    const live = createMockIntegrationContext({ id: "live-transit-motis", http });
+    (await import("@integrations/transit-motis/index.js")).setup(transit);
+    (await import("@integrations/live-transit-motis/index.js")).setup(live);
+    const planner = nth(transit.registered.transit, 0);
+    JSON.stringify([planner.capabilities, planner.planningMetadata]);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(http.calls).toHaveLength(0);
+    await planner.getDepartures?.("mo:stop", 10);
+    await nth(live.registered.realtime, 0).getAlertsForStop?.("mo:stop");
+    await Promise.all([planner.refreshRentalFormFactors?.(), planner.refreshRentalFormFactors?.()]);
+    expect(planner.planningMetadata?.rentalFormFactors).toEqual(["BICYCLE"]);
+    expect(http.calls.map((c) => new URL(c.url).pathname)).toEqual([
+      expect.stringContaining("stoptimes"),
+      expect.stringContaining("stoptimes"),
+      expect.stringContaining("/rentals"),
+    ]);
+    for (const call of http.calls) {
+      expect(new Headers(call.options?.headers).get("User-Agent")).toBe(
+        "Open-MapX/2027.1.0-beta.1 (transit@maps.example.org)",
+      );
+    }
+  });
+
+  it.each([
+    "Planner/2",
+    "contact@example.com",
+    "Planner/2 (invalid@)",
+    "Planner/2 (a@b.test)\r\nOther: text",
+  ])(
+    "keeps contact and version when the Transitous override is incomplete (%j)",
+    async (transitousUserAgent) => {
+      const { createTransitousInstance } = await import("@integrations/transit-motis/instances.js");
+      const http = fakeHttpClient(() => []);
+      await createTransitousInstance({ http, transitousUserAgent }).client.get({
+        url: "/api/v6/map/stops",
+      });
+      expect(new Headers(nth(http.calls, 0).options?.headers).get("User-Agent")).toMatch(
+        /^Open-MapX\/[^ ]+ \(transit@.+\)$/,
+      );
+    },
+  );
+
   it("works with transit-motis instances and the generated MOTIS SDK", async () => {
     const fetchMock = vi.fn(async (input: unknown, init?: RequestInit) => {
       const request = getRequest(input, init);
@@ -129,7 +188,7 @@ describe("@hey-api/client-fetch runtime integrations", () => {
     const { motisLocalInstance, transitousInstance } = createTransitMotisInstances({
       localUrl: "http://local.example",
       transitousUrl: "https://cloud.example",
-      transitousUserAgent: "OpenMapX-Test/1.0",
+      transitousUserAgent: "OpenMapX-Test/1.0 (https://maps.example/contact)",
     });
 
     const cloud = await motis.stops({
@@ -148,7 +207,9 @@ describe("@hey-api/client-fetch runtime integrations", () => {
     const localRequest = getRequest(fetchMock.mock.calls[1]?.[0], fetchMock.mock.calls[1]?.[1]);
 
     expect(cloudRequest.url).toBe("https://cloud.example/api/v6/map/stops?max=0.1%2C0.1&min=0%2C0");
-    expect(cloudRequest.headers.get("User-Agent")).toBe("OpenMapX-Test/1.0");
+    expect(cloudRequest.headers.get("User-Agent")).toBe(
+      "OpenMapX-Test/1.0 (https://maps.example/contact)",
+    );
     expect(cloudRequest.signal).toBeInstanceOf(AbortSignal);
 
     expect(localRequest.url).toBe("http://local.example/api/v6/map/stops?max=0.1%2C0.1&min=0%2C0");
@@ -172,6 +233,7 @@ describe("@hey-api/client-fetch runtime integrations", () => {
       }
 
       if (url.origin === "https://cloud.example" && url.pathname === "/api/v1/geocode") {
+        expect(request.headers.get("User-Agent")).toMatch(/^Open-MapX\/[^ ]+ \(transit@.+\)$/);
         expect(url.searchParams.get("text")).toBe("Berlin");
         expect(url.searchParams.get("language")).toBe("de");
         return jsonResponse([

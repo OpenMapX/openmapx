@@ -3,8 +3,8 @@
   "description": "Transit stop geocoding",
   "dataSources": {
     "transitous": {
-      "purpose": "Forward geocoding and autocomplete for transit stops and addresses",
-      "dataSent": "Search query text, language",
+      "purpose": "Forward and reverse geocoding and autocomplete for transit stops and addresses",
+      "dataSent": "Search text or coordinates, language and an optional location for nearby suggestions, application version and operator contact",
       "dataReceived": "Matches with type (STOP/ADDRESS/PLACE), name, coordinates, transport modes, score"
     },
     "motis": {

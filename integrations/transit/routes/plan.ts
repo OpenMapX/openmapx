@@ -23,14 +23,11 @@ import {
 export function createPlanHandlers(orchestrator: TransitOrchestrator, session: RefreshSession) {
   return {
     async capabilities(_req, reply) {
-      const providers = orchestrator
-        .collectProviders()
-        .filter((provider) => provider.capabilities.planning)
-        .map((provider) => ({
-          id: provider.id,
-          features: provider.capabilities.planningFeatures,
-          metadata: provider.planningMetadata,
-        }));
+      const providers = (await orchestrator.planningProviders()).map((provider) => ({
+        id: provider.id,
+        features: provider.capabilities.planningFeatures,
+        metadata: provider.planningMetadata,
+      }));
       reply.header("Cache-Control", "private, max-age=60");
       reply.send({ providers });
     },

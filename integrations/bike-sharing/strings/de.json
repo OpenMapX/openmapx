@@ -158,7 +158,7 @@
     },
     "transitous": {
       "purpose": "Ergänzende Bikesharing-Stationen und Freifahrzeuge aus GBFS-Feeds, aggregiert über die Transitous-(MOTIS-)Instanz",
-      "dataSent": "Begrenzungsrahmen-Koordinaten (Minimal- und Maximalecke aus Breitengrad/Längengrad)",
+      "dataSent": "Begrenzungsrahmen-Koordinaten (Minimal- und Maximalecke aus Breitengrad/Längengrad), Anwendungsversion und Kontakt des Instanzbetreibers",
       "dataReceived": "Stationsstandorte, verfügbare Fahrräder, Freifahrzeug-Positionen, Fahrzeugtypen, Betreibernamen"
     }
   }

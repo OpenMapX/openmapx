@@ -845,6 +845,26 @@ describe("actual integration producers through generated SDK", () => {
     }
   });
 
+  it("ignores an old local failure when the new generation has no health check", async () => {
+    const sdk = await import("@openmapx/core/api-admin-sdk");
+    const { app, client } = await wire();
+    const hosted = {
+      ...MOCK_INTEGRATION,
+      manifest: { ...MOCK_INTEGRATION.manifest, healthCheck: undefined },
+    };
+    mockGetCachedHealthStatus.mockReturnValue({ status: "down", error: "old server" });
+    mockGetIntegration.mockReturnValue(hosted);
+    mockGetAllIntegrations.mockReturnValue([hosted]);
+    try {
+      const expected = { hasHealthCheck: false, health: null, status: "healthy" };
+      expect((await sdk.listAdminIntegrations({ client })).data).toMatchObject([expected]);
+      expect((await sdk.getAdminIntegration(hosted.id, { client })).data).toMatchObject(expected);
+    } finally {
+      mockGetCachedHealthStatus.mockReturnValue(null);
+      await app.close();
+    }
+  });
+
   it("preserves 400/401/403/404/413/415/429/500/503 and bounded health inputs", async () => {
     const sdk = await import("@openmapx/core/api-admin-sdk");
     const { app, client } = await wire();

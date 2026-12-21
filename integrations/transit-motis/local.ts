@@ -39,7 +39,7 @@ import {
   type ObservedMotisReachabilityCapabilities,
   resolveMotisReachabilityCapabilities,
 } from "./reachability.js";
-import { getRentalFormFactors, primeRentalFormFactors } from "./rentals-capability.js";
+import { getRentalFormFactors, refreshRentalFormFactors } from "./rentals-capability.js";
 import { resolveMotisTrip } from "./resolve-trip.js";
 
 const LOCAL_REACHABILITY_TTL_MS = 15_000;
@@ -195,9 +195,6 @@ export function setupLocal(
     if (!hostedFallbackEnabled)
       throw new Error("hosted MOTIS fallback disabled by operations profile");
   };
-  // Warm the live rental-capability probe so the access options reflect reality
-  // by the time the directions panel opens.
-  primeRentalFormFactors(motisLocalInstance);
 
   // Capture the host's AttributionIndex (when present). All MOTIS-derived
   // responses resolve feed-level attribution by looking up extracted feed
@@ -278,6 +275,7 @@ export function setupLocal(
     // snapshot — which may be absent/unmounted, leaving every rental access mode
     // greyed even when MOTIS has shared-mobility feeds loaded. Getters so the
     // capabilities route serialises the latest cached value.
+    refreshRentalFormFactors: () => refreshRentalFormFactors(motisLocalInstance),
     planningMetadata: {
       source: "transit-motis-local",
       instance: "ms",

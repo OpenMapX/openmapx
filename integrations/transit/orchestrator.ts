@@ -509,6 +509,20 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
     return (await partitionByHealth(providers)).healthy;
   }
 
+  async function prepareRentals(providers: TransitProvider[]) {
+    // A failed optional lookup must not prevent ordinary journey planning.
+    await Promise.allSettled(
+      providers.map(async (provider) => provider.refreshRentalFormFactors?.()),
+    );
+  }
+
+  async function planningProviders() {
+    const planners = collectProviders().filter((provider) => provider.capabilities.planning);
+    const available = await filterHealthy(planners);
+    await prepareRentals(available);
+    return available;
+  }
+
   function providersOverlapping(bbox: BBox): TransitProvider[] {
     return collectProviders().filter((p) => providerOverlapsBbox(p, bbox));
   }
@@ -791,6 +805,7 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
     const { healthy, coolingDown } = await partitionByHealth(
       providersOverlapping(tripBbox).filter((p) => p.planTrip && (!pagePlanner || p === issuer)),
     );
+    if (params.rentalFilters) await prepareRentals(healthy);
     const required = requiredPlanningCapabilities(params, waypointCount);
     const requestFor = (provider: TransitProvider) =>
       supportsPlanningRequest(provider, required) ? rentalRequestFor(provider, params) : null;
@@ -1488,6 +1503,7 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
 
   return {
     collectProviders,
+    planningProviders,
     enrichJourneyPlatforms: (base: MobilityResult<VehicleJourney | null>) =>
       enrichJourneyPlatforms(
         { ctx, timed: boundTimed, healthy: (id) => providerHealth.isHealthy(id) },

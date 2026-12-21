@@ -17,13 +17,22 @@ export interface TransitousInstanceOptions {
   transitousUserAgent?: string;
 }
 
+// Keep a deployment contact even if an old override only names the client.
+function transitousAgent(override?: string): string {
+  const value = override?.trim();
+  if (!value || value.length > 512 || !/^[ -~]+$/.test(value) || !/^[^ /]+\/[^ /]+ /.test(value))
+    return USER_AGENT_TRANSIT;
+  const hasContact = /https?:\/\/[^\s()]+\.[^\s()]+|[^\s()@]+@[^\s()@]+\.[^\s()@]+/i.test(value);
+  return hasContact ? value : USER_AGENT_TRANSIT;
+}
+
 export function createTransitousInstance(options: TransitousInstanceOptions): MotisInstance {
   return createMotisInstance({
     baseUrl: options.transitousUrl?.trim() || DEFAULT_TRANSITOUS_URL,
     fetch: options.http ? motisFetch(options.http) : undefined,
     prefix: "mo:",
     provider: "mo",
-    userAgent: options.transitousUserAgent?.trim() || USER_AGENT_TRANSIT,
+    userAgent: transitousAgent(options.transitousUserAgent),
   });
 }
 

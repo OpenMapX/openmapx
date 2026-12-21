@@ -4,7 +4,7 @@
   "dataSources": {
     "transitous": {
       "purpose": "Globale Nahverkehrsdaten — Haltestellen, Abfahrten, Reiseplanung mit Tarifen, Live-Fahrzeug-Radar, Fahrtverfolgung",
-      "dataSent": "Haltestellen-ID, Zeitfenster, Suchbegriff, Start- und Zielkoordinaten, Abfahrts-/Ankunftszeit, Kartenausschnitt für Haltestellen und Fahrzeugpositionen, Fahrt-ID",
+      "dataSent": "Haltestellen-ID, Zeitfenster, Suchbegriff, Start- und Zielkoordinaten, Abfahrts-/Ankunftszeit, Kartenausschnitt für Haltestellen und Fahrzeugpositionen, Fahrt-ID, Anwendungsversion und Kontakt des Instanzbetreibers",
       "dataReceived": "Haltestellen mit Verkehrsmitteln, Abfahrten/Ankünfte mit Verspätungen/Ausfällen/Gleisen, Reiserouten mit Tarifen und Abschnittsgeometrie, Fahrzeugpositionen"
     },
     "motis": {

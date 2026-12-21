@@ -526,6 +526,18 @@ describe("DirectionsPanelContent", () => {
     ]);
   });
 
+  it("requests transit planning options only after switching from driving to transit", async () => {
+    const requests = vi.spyOn(globalThis, "fetch");
+    const plannerCalls = () =>
+      requests.mock.calls.filter(([url]) => String(url).includes("/transit/planning-capabilities"));
+    seedOriginDestination();
+    renderPanel();
+    await act(async () => {});
+    expect(plannerCalls()).toHaveLength(0);
+    act(() => useDirectionsStore.getState().setMode("transit"));
+    await waitFor(() => expect(plannerCalls()).toHaveLength(1));
+  });
+
   it("switching travel mode updates request params (walking then transit)", () => {
     seedOriginDestination();
     renderPanel();

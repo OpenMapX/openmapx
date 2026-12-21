@@ -5,6 +5,7 @@ import {
   reverseGeocode as motisReverseGeocode,
 } from "@motis-project/motis-client";
 import type { AutocompleteResult, ReverseGeocodingResult, SearchResult } from "@openmapx/core";
+import { USER_AGENT_TRANSIT } from "@openmapx/core/http/userAgent";
 import { type HttpClient, motisFetch } from "@openmapx/integration-framework";
 import {
   formatAddress,
@@ -29,6 +30,7 @@ interface MotisInstance {
 const transitousInstance: MotisInstance = (() => {
   const client = createClient({
     baseUrl: "https://api.transitous.org",
+    headers: { "User-Agent": USER_AGENT_TRANSIT },
     querySerializer: QUERY_SERIALIZER,
   });
   return { client, prefix: "mo:", provider: "mo" };

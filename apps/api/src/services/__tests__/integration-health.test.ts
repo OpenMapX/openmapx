@@ -712,6 +712,29 @@ describe("integration-health ${endpoint:...} placeholders", () => {
     expect(JSON.stringify(status)).not.toMatch(/s3cret-pass|mapper/);
   });
 
+  it.each(["", "https://hosted.example.org"])(
+    "never schedules Transitous probes (override %s)",
+    async (url) => {
+      vi.stubEnv("TRANSITOUS_URL", url);
+      vi.stubEnv("MOTIS_URL", "");
+      const integrations = [
+        "transit-motis",
+        "live-transit-motis",
+        "geocoding-motis",
+        "bike-sharing",
+        "car-sharing",
+        "scooter-sharing",
+      ].map((id) => manifestIntegration(id));
+      await executeAllIntegrationHealthChecks(integrations, { scheduled: true });
+      const hosts = coreServerMocks.safeFetchStatus.mock.calls.map(
+        ([url]) => new URL(url).hostname,
+      );
+      expect(hosts).not.toContain("api.transitous.org");
+      expect(hosts).not.toContain("hosted.example.org");
+      expect(hosts).toContain("api.citybik.es");
+    },
+  );
+
   it.each(["transit-motis", "live-transit-motis", "geocoding-motis"])(
     "refuses shared authenticated origins for %s probes",
     async (id) => {
@@ -728,7 +751,7 @@ describe("integration-health ${endpoint:...} placeholders", () => {
         /separate origins/,
       );
       const results = await executeIntegrationHealthCheck(integration);
-      expect(results.map((r) => r.status)).toEqual(["down", "down"]);
+      expect(results.map((r) => r.status)).toEqual(["down"]);
       expect(coreServerMocks.safeFetchStatus).not.toHaveBeenCalled();
     },
   );
@@ -817,21 +840,14 @@ describe("integration-health ${endpoint:...} placeholders", () => {
     },
     {
       id: "transit-motis",
-      statusId: "transit-motis:MOTIS self-hosted",
+      statusId: "transit-motis",
       config: { endpoint: "https://motis.lan:8080" },
       probe: "https://motis.lan:8080/api/v1/health",
       trustedHost: "motis.lan",
     },
     {
-      id: "transit-motis",
-      statusId: "transit-motis:Transitous",
-      config: { transitousUrl: "https://transitous.example.org" },
-      probe: "https://transitous.example.org/api/v1/health",
-      trustedHost: "transitous.example.org",
-    },
-    {
       id: "live-transit-motis",
-      statusId: "live-transit-motis:MOTIS self-hosted",
+      statusId: "live-transit-motis",
       services: { motis: "http://motis:8080" },
       config: { endpoint: "https://motis.lan:8080" },
       probe: "http://motis:8080/api/v1/health",
@@ -839,8 +855,10 @@ describe("integration-health ${endpoint:...} placeholders", () => {
     },
     {
       id: "geocoding-motis",
-      statusId: "geocoding-motis:Transitous",
-      probe: "https://api.transitous.org/api/v1/health",
+      statusId: "geocoding-motis",
+      config: { endpoint: "https://motis.example.org" },
+      probe: "https://motis.example.org/api/v1/health",
+      trustedHost: "motis.example.org",
     },
     {
       id: "bike-sharing",
@@ -911,7 +929,7 @@ describe("integration-health ${endpoint:...} placeholders", () => {
 
   it.each([
     ["geocoding-pelias", "geocoding-pelias", "pelias endpoint not configured"],
-    ["transit-motis", "transit-motis:MOTIS self-hosted", "motis endpoint not configured"],
+    ["transit-motis", "transit-motis", "motis endpoint not configured"],
   ])("%s reports no instance as unconfigured", async (id, statusId, url) => {
     vi.stubEnv("PELIAS_URL", "");
     vi.stubEnv("MOTIS_URL", "");
@@ -977,7 +995,7 @@ describe("integration-health ${endpoint:...} placeholders", () => {
       coreServerMocks.safeFetchStatus.mock.calls.map(
         ([, options]) => options.headers.Authorization,
       ),
-    ).toEqual(["Bearer fixture-token", undefined]);
+    ).toEqual(["Bearer fixture-token"]);
   });
 
   it("probes an operator's private instance, sending its URL credentials as Basic auth", async () => {

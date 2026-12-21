@@ -102,6 +102,9 @@ it("uses the host endpoints, exact contributor receipts and per-category decisio
     "https://motis.test/api/v1/rentals",
     "https://hosted.test/api/v1/rentals",
   ]);
+  expect(new Headers(http.calls[1]?.options?.headers).get("User-Agent")).toMatch(
+    /^Open-MapX\/[^ ]+ \(transit@.+\)$/,
+  );
   expect(recordProviderCall).toHaveBeenCalledWith(
     { providerId: "shared-mobility-bike", method: "source-policy", outcome: "ok" },
     0,

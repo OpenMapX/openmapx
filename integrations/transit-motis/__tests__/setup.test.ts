@@ -42,7 +42,7 @@ function registeredProviders(
 
 beforeEach(() => {
   delete process.env.MOTIS_URL;
-  // The rental-capability probe runs in the background; keep it offline.
+  // Setup must not contact either server.
   vi.stubGlobal(
     "fetch",
     vi.fn(async () => {

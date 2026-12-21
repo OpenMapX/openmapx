@@ -35,10 +35,6 @@ vi.mock("node:fs", async (load) => {
     },
   };
 });
-vi.mock("../rentals-capability.js", () => ({
-  primeRentalFormFactors: () => {},
-  getRentalFormFactors: () => [],
-}));
 
 const directories: string[] = [];
 afterEach(() => {
