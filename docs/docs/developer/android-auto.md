@@ -56,17 +56,19 @@ Speech uses the existing navigation audio ports. No second car TTS engine or for
 
 Every JSON message has `{ v: 1, type, ... }`. This is separate from the nested phone bridge's negotiated protocol. The page sends through `OpenMapXCar.postMessage(JSON.stringify(message))`; native replies through `JavaScriptReplyProxy`, delivered to `OpenMapXCar.onmessage`.
 
-| Direction     | Type            | Fields and meaning                                                                                                             |
-| ------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Native → page | `car-hello`     | `locale: "en" \| "de"`, `units: "metric" \| "imperial"`, `dark: boolean`; after ready                                          |
-| Native → page | `car-viewport`  | `width`, `height`, `stable` and `visible` edge insets `{top,right,bottom,left}`, `dark`; CSS pixels                            |
-| Native → page | `car-snapshot`  | `message`: validated phone `snapshot.update` (full/progress) or `session.stopped` envelope                                     |
-| Native → page | `car-preview`   | `routes: [{coordinates: [lng,lat][]}]`, `selected` index; `{routes: []}` clears, without `selected`                            |
-| Native → page | `car-camera`    | `action: "pan"` with `dx,dy`; `"zoom"` with `factor` and optional `x,y`; `"fling"` with `vx,vy`; `"recenter"`; or `"overview"` |
-| Native → page | `car-position`  | `lng`, `lat`, `accuracy`, optional `bearing`, `speedMps`; idle map position only                                               |
-| Page → native | `car-ready`     | No extra fields; listener installed                                                                                            |
-| Page → native | `car-map-state` | `following: boolean`; controls recenter visibility                                                                             |
-| Page → native | `car-error`     | Bounded lowercase/hyphen/digit `code`; gap requests full state, style/WebGL loss requests recovery                             |
+| Direction     | Type            | Fields and meaning                                                                                                                |
+| ------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Native → page | `car-hello`     | `locale: "en" \| "de"`, `units: "metric" \| "imperial"`, `dark: boolean`; after ready                                             |
+| Native → page | `car-viewport`  | `width`, `height`, `stable` and `visible` edge insets `{top,right,bottom,left}`, `dark`; CSS pixels                               |
+| Native → page | `car-snapshot`  | `message`: validated phone `snapshot.update` (full/progress) or `session.stopped` envelope                                        |
+| Native → page | `car-preview`   | `planId`, `selected` index and bounded routes with coordinates and captured geometry suppliers. `{routes: []}` clears the preview |
+| Native → page | `car-camera`    | `action: "pan"` with `dx,dy`; `"zoom"` with `factor` and optional `x,y`; `"fling"` with `vx,vy`; `"recenter"`; or `"overview"`    |
+| Native → page | `car-position`  | `lng`, `lat`, `accuracy`, optional `bearing`, `speedMps`; idle map position only                                                  |
+| Page → native | `car-ready`     | Listener installed. `previewCredits: true` opts this document into attributed previews                                            |
+| Page → native | `car-map-state` | `following: boolean`; controls recenter visibility                                                                                |
+| Page → native | `car-error`     | Bounded lowercase/hyphen/digit `code`; gap requests full state, style/WebGL loss requests recovery                                |
+
+Send an empty preview to a page that did not opt in. Each selected route needs its own evidence. The host sends `car-credit-probe` with the document generation, probe ID, plan ID, selected index and viewport revision. The renderer returns `car-credit-status` for that request with its credit revision and fit decision. A `car-credit-changed` message invalidates an earlier decision. Check again after confirmation before starting or replacing a trip. A failed or expired check prevents the new start. Preserve any trip already in progress.
 
 The shared parser uses strict shapes, finite bounds, the 8 MiB mobile message ceiling and aggregate snapshot limits. Preview permits up to nine routes and 100,000 coordinates across them (the planner currently produces at most eight). Viewport dimensions/insets are bounded at 32,768 and must leave positive safe areas. Native separately limits page-to-host messages to 4,096 characters and checks origin, main frame and version. Do not assume native parses every field with the shared TypeScript Zod validator.
 
