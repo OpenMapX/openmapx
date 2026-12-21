@@ -1,9 +1,8 @@
 "use client";
 
 import Alert from "@mui/material/Alert";
+import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import Card from "@mui/material/Card";
-import CardContent from "@mui/material/CardContent";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
@@ -42,6 +41,7 @@ export interface AdminOperationCardProps {
   onQueued: (jobId: string, operation: AdminOperationContract) => void;
   onError: (message: string) => void;
   refreshKeys?: readonly QueryKey[];
+  region?: string;
 }
 
 function fieldIssue(
@@ -118,6 +118,7 @@ function OperationView({
   onQueued,
   onError,
   refreshKeys,
+  region,
 }: AdminOperationCardProps) {
   const t = useTranslations("adminServices");
   const tCommon = useTranslations("common");
@@ -193,37 +194,49 @@ function OperationView({
   );
 
   return (
-    <Card variant="outlined" data-operation-id={operation.id}>
-      <CardContent>
-        <Stack spacing={1.5}>
-          <div>
-            <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-              {operation.title}
-            </Typography>
-            <Typography variant="caption" sx={{ color: "text.secondary" }}>
-              {operation.description}
-            </Typography>
-          </div>
-          {operation.fields.map((field) => (
-            <OperationField
-              key={field.name}
-              field={field}
-              value={values[field.name] ?? (field.kind === "boolean" ? false : "")}
-              disabled={busy || !!preview}
-              issue={fieldIssue(runMutation.error ?? previewMutation.error, field)}
-              onChange={(value) => setValues((current) => ({ ...current, [field.name]: value }))}
-            />
-          ))}
+    <Box component="section" sx={{ overflowWrap: "anywhere" }} data-operation-id={operation.id}>
+      <Stack spacing={1.5}>
+        <div>
+          <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+            {operation.title}
+          </Typography>
+          <Typography variant="caption" sx={{ color: "text.secondary" }}>
+            {operation.description}
+          </Typography>
+        </div>
+        {region && operation.fields.some((field) => field.name === "region") && (
           <Button
-            variant="contained"
-            color={destructive ? "warning" : "primary"}
-            onClick={() => previewMutation.mutate()}
-            disabled={busy || requiredMissing}
+            size="small"
+            sx={{ alignSelf: "start" }}
+            disabled={busy || !!preview}
+            onClick={() => setValues((current) => ({ ...current, region }))}
           >
-            {update ? t("refreshPreview") : t("queueTitle", { title: operation.title })}
+            {t("useRegion", { region })}
           </Button>
-        </Stack>
-      </CardContent>
+        )}
+        {operation.fields.map((field) => (
+          <OperationField
+            key={field.name}
+            field={field}
+            value={values[field.name] ?? (field.kind === "boolean" ? false : "")}
+            disabled={busy || !!preview}
+            issue={fieldIssue(runMutation.error ?? previewMutation.error, field)}
+            onChange={(value) => setValues((current) => ({ ...current, [field.name]: value }))}
+          />
+        ))}
+        {operation.id === "download-osm" && (
+          <Typography variant="body2">{t("downloadImpact")}</Typography>
+        )}
+        <Button
+          variant="contained"
+          color={destructive ? "warning" : "primary"}
+          onClick={() => previewMutation.mutate()}
+          disabled={busy || requiredMissing}
+        >
+          {update ? t("refreshPreview") : t("queueTitle", { title: operation.title })}
+        </Button>
+      </Stack>
+
       <Dialog
         open={preview !== null}
         onClose={busy ? undefined : () => setPreview(null)}
@@ -241,7 +254,13 @@ function OperationView({
               {adminErrorText(runMutation.error, t("operationFailed"))}
             </Alert>
           )}
-          <Stack sx={{ gap: 1.5, pt: 0.5 }}>
+          <Stack sx={{ gap: 1.5, pt: 0.5, overflowWrap: "anywhere" }}>
+            <Typography variant="caption" color="textSecondary">
+              {t("operationId", { id: operation.id })}
+            </Typography>
+            {operation.id === "download-osm" && (
+              <Typography variant="body2">{t("downloadImpact")}</Typography>
+            )}
             {destructive && operation.confirmation && (
               <Alert severity="warning">{operation.confirmation.message}</Alert>
             )}
@@ -292,6 +311,6 @@ function OperationView({
           )}
         </DialogActions>
       </Dialog>
-    </Card>
+    </Box>
   );
 }
