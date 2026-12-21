@@ -3,9 +3,9 @@ import Accordion from "@mui/material/Accordion";
 import AccordionDetails from "@mui/material/AccordionDetails";
 import AccordionSummary from "@mui/material/AccordionSummary";
 import Alert from "@mui/material/Alert";
+import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import MuiLink from "@mui/material/Link";
-import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Table from "@mui/material/Table";
 import TableBody from "@mui/material/TableBody";
@@ -46,8 +46,18 @@ function SelectionView() {
   const services = useServicesList();
   const ids = (list: string[] | undefined) => (list?.length ? list.join(", ") : tCommon("none"));
   const requested = selection.data?.requestedIds ?? [];
+  const effective = selection.data?.effectiveIds ?? [];
+  const dependencies = effective.filter((id) => !requested.includes(id));
+  const excluded = requested.filter((id) => !effective.includes(id));
+  const differences =
+    selection.data && !selection.isError && !services.isError
+      ? services.data?.services
+          .filter((service) => effective.includes(service.id) !== service.enabled)
+          .map((service) => service.id)
+      : [];
+
   return (
-    <Paper variant="outlined" sx={{ p: 2 }}>
+    <Box component="section" sx={{ overflowWrap: "anywhere" }}>
       <Stack sx={{ gap: 1.5 }}>
         <Typography component="h2" variant="subtitle1" sx={{ fontWeight: 650 }}>
           {t("serviceSelection")}
@@ -68,19 +78,6 @@ function SelectionView() {
             {t("failedToLoadServiceSelection")}
           </Alert>
         )}
-        {selection.data && (
-          <Stack sx={{ gap: 0.5, overflowWrap: "anywhere" }}>
-            <Typography variant="body2">
-              {t("requestedValue", { value: ids(selection.data.requestedIds) })}
-            </Typography>
-            <Typography variant="body2">
-              {t("effectiveValue", { value: ids(selection.data.effectiveIds) })}
-            </Typography>
-            <Typography variant="body2" sx={{ color: "text.secondary" }}>
-              {t("sourceValue", { value: selection.data.source })}
-            </Typography>
-          </Stack>
-        )}
         {!!selection.data?.warnings.length && (
           <Alert severity="warning">{selection.data.warnings.join("; ")}</Alert>
         )}
@@ -89,29 +86,25 @@ function SelectionView() {
             {t("missingServiceIds", { missingIds: selection.data.missingIds.join(", ") })}
           </Alert>
         )}
-        <Stack sx={{ gap: 0.75 }}>
-          <Typography variant="body2">{t("changeSelectionOnHost")}</Typography>
-          <Typography variant="caption" sx={{ color: "text.secondary" }}>
-            {t("hostSelectionEnable")}
-          </Typography>
-          <HostCommand command={HOST_SELECTION_COMMANDS.enable} />
-          <Typography variant="caption" sx={{ color: "text.secondary" }}>
-            {t("hostSelectionDisable")}
-          </Typography>
-          <HostCommand command={HOST_SELECTION_COMMANDS.disable} />
-          <Typography variant="caption" sx={{ color: "text.secondary" }}>
-            {t("hostSelectionStart")}
-          </Typography>
-          <HostCommand command={HOST_SELECTION_COMMANDS.start} />
-          <MuiLink
-            href="https://docs.openmapx.org/install/managing-services/#service-selection"
-            target="_blank"
-            rel="noopener"
-            variant="body2"
-          >
-            {t("serviceSelectionGuide")}
-          </MuiLink>
-        </Stack>
+        {excluded.length > 0 && (
+          <Alert severity="warning">{t("excludedValue", { value: ids(excluded) })}</Alert>
+        )}
+        {!!differences?.length && (
+          <Alert severity="warning">{t("selectionDifference", { value: ids(differences) })}</Alert>
+        )}
+        {selection.data && (
+          <Stack sx={{ gap: 0.5, overflowWrap: "anywhere" }}>
+            <Typography variant="body2">
+              {t("requestedValue", { value: ids(selection.data.requestedIds) })}
+            </Typography>
+            <Typography variant="body2">
+              {t("dependenciesValue", { value: ids(dependencies) })}
+            </Typography>
+            <Typography variant="body2" sx={{ color: "text.secondary" }}>
+              {t("sourceValue", { value: selection.data.source })}
+            </Typography>
+          </Stack>
+        )}
         <Accordion disableGutters variant="outlined">
           <AccordionSummary>{t("servicesAndMembership")}</AccordionSummary>
           <AccordionDetails sx={{ p: 0 }}>
@@ -147,9 +140,11 @@ function SelectionView() {
                         <TableCell>
                           {root
                             ? t("root")
-                            : service.enabled
-                              ? t("requiredDependency")
-                              : t("disabled")}
+                            : !selection.data
+                              ? t("failedToLoadServiceSelection")
+                              : effective.includes(service.id)
+                                ? t("requiredDependency")
+                                : t("disabled")}
                         </TableCell>
                       </TableRow>
                     );
@@ -159,7 +154,39 @@ function SelectionView() {
             </TableContainer>
           </AccordionDetails>
         </Accordion>
+        <Stack sx={{ gap: 0.75 }}>
+          <Typography variant="body2">{t("changeSelectionOnHost")}</Typography>
+          {(
+            [
+              ["enable", "hostSelectionEnable", "enableImpact"],
+              ["disable", "hostSelectionDisable", "disableImpact"],
+              ["start", "hostSelectionStart", "startImpact"],
+            ] as const
+          ).map(([action, label, impact]) => (
+            <Box key={action} component="details">
+              <Typography
+                variant="subtitle2"
+                component="summary"
+                sx={{ cursor: "pointer", py: 0.75 }}
+              >
+                {t(label)}
+              </Typography>
+              <Typography variant="body2" color="textSecondary" sx={{ mb: 1 }}>
+                {t(impact)}
+              </Typography>
+              <HostCommand command={HOST_SELECTION_COMMANDS[action]} />
+            </Box>
+          ))}
+          <MuiLink
+            href="https://docs.openmapx.org/install/managing-services/#service-selection"
+            target="_blank"
+            rel="noopener"
+            variant="body2"
+          >
+            {t("serviceSelectionGuide")}
+          </MuiLink>
+        </Stack>
       </Stack>
-    </Paper>
+    </Box>
   );
 }

@@ -201,7 +201,7 @@ describe("service administration visible behavior with the generated SDK", () =>
     );
     mount(<ServiceSelectionEditor />);
     expect(await screen.findByText(`Requested: ${hostile}`)).toBeInTheDocument();
-    expect(screen.getByText(`Effective: ${hostile}, dependency`)).toBeInTheDocument();
+    expect(screen.getByText("Required dependencies: dependency")).toBeInTheDocument();
     expect(screen.getByText("Source: env")).toBeInTheDocument();
     expect(screen.getByText(/Selection is controlled by OPENMAPX_SERVICES/)).toBeInTheDocument();
     expect(screen.getByText("Synthetic warning")).toBeInTheDocument();
@@ -230,7 +230,8 @@ describe("service administration visible behavior with the generated SDK", () =>
     );
     mount(<ServiceSelectionEditor />);
     expect(await screen.findByText("Requested: None")).toBeInTheDocument();
-    expect(screen.getByText("Effective: None")).toBeInTheDocument();
+    expect(screen.getByText("Required dependencies: None")).toBeInTheDocument();
+    expect(screen.queryByText(/^Effective:/)).toBeNull();
   });
   it("uses normalized list capabilities in the existing integration binding picker", async () => {
     let bound = false;
