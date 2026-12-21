@@ -1,7 +1,6 @@
 import { LRUCache } from "lru-cache";
 import type { MobilityHttpTransport } from "./json-transport.js";
 
-const DEFAULT_NOMINATIM_URL = process.env.NOMINATIM_URL ?? "https://nominatim.openstreetmap.org";
 const CITY_NAME_TTL_MS = 24 * 60 * 60 * 1000;
 
 export interface NominatimClient {
@@ -22,8 +21,7 @@ export function createNominatimClient(options: {
   /** Runtime updates availability and calls clearCache on each invalidation. */
   isCacheAvailable?: () => boolean;
 }): NominatimClient {
-  const trimmed = options.url?.trim();
-  const defaultUrl = trimmed && trimmed.length > 0 ? trimmed : DEFAULT_NOMINATIM_URL;
+  const configured = options.url?.trim();
   // Entry budget, rather than a memory-byte estimate.
   const cityNameCache = new LRUCache<string, { city: string | null; expiresAt: number }>({
     max: 4096,
@@ -39,9 +37,22 @@ export function createNominatimClient(options: {
       cityNameCache.clear();
     },
     async reverseGeocodeCity(lat, lng, lang) {
-      const endpoint = options.resolveEndpoint ? options.resolveEndpoint() : { url: defaultUrl };
+      const endpoint = options.resolveEndpoint
+        ? options.resolveEndpoint()
+        : configured
+          ? { url: configured }
+          : null;
       if (!endpoint) return null;
       const { url: baseUrl, localGet } = endpoint;
+      const base = URL.parse(baseUrl);
+      if (
+        !base ||
+        !["http:", "https:"].includes(base.protocol) ||
+        base.username ||
+        base.password ||
+        /(^|\.)nominatim\.(openstreetmap|osm)\.org\.*$/.test(base.hostname)
+      )
+        return null;
       const effectiveLang = lang ?? "en";
       const key = `${baseUrl}:${Math.round(lat * 10) / 10},${Math.round(lng * 10) / 10}:${effectiveLang}`;
       const startedGeneration = generation;
@@ -64,11 +75,17 @@ export function createNominatimClient(options: {
         }>(url.toString(), {
           headers: { "User-Agent": options.transport.userAgent },
           timeoutMs: 5_000,
+          allowedRedirectOrigin: base.origin,
         });
         const city =
           result?.address?.city ?? result?.address?.town ?? result?.address?.village ?? null;
 
-        if (!localGet && generation === startedGeneration && isCacheAvailable()) {
+        if (
+          generation !== startedGeneration ||
+          (options.resolveEndpoint && options.resolveEndpoint()?.url !== baseUrl)
+        )
+          return null;
+        if (!localGet && isCacheAvailable()) {
           cityNameCache.set(key, { city, expiresAt: Date.now() + CITY_NAME_TTL_MS });
         }
         return city;

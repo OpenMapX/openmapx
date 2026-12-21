@@ -21,7 +21,7 @@
       "endpointAuthorization": {
         "type": "string",
         "title": "Endpoint authorization",
-        "description": "Optional Authorization header value, including the scheme (for example Bearer followed by the token). Only for the configured engine, never the public default or a managed service.",
+        "description": "Optional Authorization header value, including the scheme. Used only for the confirmed operator-controlled endpoint.",
         "x-openmapx-secret": true
       },
       "endpoint": {
@@ -29,6 +29,12 @@
         "title": "Pelias endpoint URL",
         "description": "Base URL of the self-hosted Pelias server.",
         "format": "url"
+      },
+      "controlledEndpoint": {
+        "type": "string",
+        "title": "Operator-controlled endpoint",
+        "format": "url",
+        "description": "Confirm that you control the search server by entering its exact base URL, including any path. A changed destination requires a new declaration."
       }
     }
   },
@@ -49,7 +55,7 @@
       "providerCountry": "US",
       "providerPrivacyUrl": "-",
       "endUserExposure": "server-only",
-      "personalData": false,
+      "personalData": true,
       "cookies": false,
       "dpaAvailable": false,
       "licensing": {

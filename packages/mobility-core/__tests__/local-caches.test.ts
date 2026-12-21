@@ -75,6 +75,7 @@ describe("city local cache", () => {
   it("evicts least recently used results after 4096 distinct coordinates", async () => {
     let calls = 0;
     const client = createNominatimClient({
+      url: "https://city.test",
       transport: transport(async () => ({ address: { city: `city-${++calls}` } })),
     });
     await client.reverseGeocodeCity(0, 0);
@@ -89,6 +90,7 @@ describe("city local cache", () => {
     vi.useFakeTimers();
     let calls = 0;
     const client = createNominatimClient({
+      url: "https://city.test",
       transport: transport(async () => (++calls === 1 ? {} : { address: { city: "fresh" } })),
     });
     expect(await client.reverseGeocodeCity(52, 13)).toBeNull();
@@ -101,6 +103,7 @@ describe("city local cache", () => {
   it("retries transport failures without caching them", async () => {
     let calls = 0;
     const client = createNominatimClient({
+      url: "https://city.test",
       transport: transport(async () => {
         if (++calls === 1) throw new Error("offline");
         return { address: { city: "recovered" } };
@@ -114,6 +117,7 @@ describe("city local cache", () => {
     const old = deferred<unknown>();
     let calls = 0;
     const client = createNominatimClient({
+      url: "https://city.test",
       transport: transport(async () =>
         ++calls === 1 ? old.promise : { address: { city: "new" } },
       ),
@@ -122,7 +126,7 @@ describe("city local cache", () => {
     client.clearCache();
     expect(await client.reverseGeocodeCity(52, 13)).toBe("new");
     old.resolve({ address: { city: "old" } });
-    expect(await pending).toBe("old");
+    expect(await pending).toBeNull();
     expect(await client.reverseGeocodeCity(52, 13)).toBe("new");
   });
 });
@@ -253,6 +257,7 @@ describe("runtime invalidation", () => {
     };
     let cities = 0;
     const runtime = createSharedMobilityRuntime({
+      nominatimUrl: "https://city.test",
       cache: subscribedCache,
       http: { getText: () => Promise.reject(new Error("no MOTIS rentals in this test")) },
       transport: transport(async (url) =>
@@ -292,6 +297,7 @@ describe("runtime invalidation", () => {
     let cityCalls = 0;
     let probeCalls = 0;
     const runtime = createSharedMobilityRuntime({
+      nominatimUrl: "https://city.test",
       cache: subscribedCache,
       http: { getText: () => Promise.reject(new Error("no MOTIS rentals in this test")) },
       transport: transport(async (url) => {
@@ -311,4 +317,13 @@ describe("runtime invalidation", () => {
     expect((await runtime.probeSystem(entry(1)))?.systemData).toBeDefined();
     runtime.dispose();
   });
+});
+
+it("never reconstructs a public rental lookup or accepts the public hostname explicitly", async () => {
+  const request = vi.fn();
+  for (const url of [undefined, "", "https://NOMINATIM.openstreetmap.org.:443"]) {
+    const client = createNominatimClient({ transport: transport(request), url });
+    expect(await client.reverseGeocodeCity(52, 13)).toBeNull();
+  }
+  expect(request).not.toHaveBeenCalled();
 });

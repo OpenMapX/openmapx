@@ -20,7 +20,7 @@ function reply() {
 
 const CAFE: AutocompleteResult = { id: "cafe", label: "Café", type: "poi" };
 
-function harness(id = "geocoding-maptiler") {
+function harness(id = "geocoding-pelias") {
   const autocomplete = vi.fn<GeocodingProvider["autocomplete"]>(async () => [{ ...CAFE }]);
   const provider: GeocodingProvider = {
     geocode: async () => [],
@@ -41,7 +41,14 @@ function harness(id = "geocoding-maptiler") {
     },
   });
   const integrations = [
-    { id, providers: new Map([["geocoding", [provider]]]) },
+    {
+      id,
+      isBuiltIn: true,
+      manifest: { id: "geocoding-pelias" },
+      config: {},
+      resolvedServices: { pelias: { enabled: true, url: "http://pelias.test" } },
+      providers: new Map([["geocoding", [provider]]]),
+    },
   ] as unknown as ReturnType<HostIntegrationContext["getIntegrationsByDomain"]>;
   ctx.getIntegrationsByDomain = () => integrations;
   setup(ctx);

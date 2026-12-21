@@ -1,5 +1,4 @@
 import { services as coreServices } from "@openmapx/core/server";
-import { resolvePlatformEndpoint } from "@openmapx/core/utils/platform-endpoints";
 import { GEORS_URL, resolvePhotonEndpoints } from "@openmapx/integration-framework";
 import {
   type EngineIntegration,
@@ -77,11 +76,9 @@ export function integrationHttpPolicy(
     if (conflict) return { configurationError: conflict };
     for (const id of endpointKeys(integration).keys()) {
       if (dynamicNominatim && id === "nominatim") continue;
-      // Photon can switch away from a local service without a reload. Validate
-      // its configured backup now, then restrict each request to active URLs.
-      const endpoint = dynamicPhoton
-        ? resolvePlatformEndpoint("photon", { configuredUrl: integration.config.endpoint }, env)
-        : resolveEngine(active, id, env);
+      // Dynamic Photon bindings, including credentials, are evaluated on every dispatch.
+      if (dynamicPhoton) continue;
+      const endpoint = resolveEngine(active, id, env);
       if (!endpoint || endpoint.source === "service" || endpoint.source === "default") continue;
       const value = endpoint.url;
       const error = engineUrlError(value);
@@ -138,24 +135,30 @@ export function integrationHttpPolicy(
     };
   }
   if (dynamicPhoton) {
-    // Photon and Tachyon can switch without a generation reload.
-    const active = () => resolvePhotonEndpoints(integration.config, (id) => services.get(id), env);
+    function current(): IntegrationHttpPolicy {
+      const active = resolvePhotonEndpoints(integration.config, (id) => services.get(id), env);
+      const primary = active[0];
+      if (!primary || primary.sourceId === "overpass-ch-geocoding") return {};
+      if (primary.source === "service")
+        return { allowPrivateHosts: active.map((e) => new URL(e.url).hostname) };
+      const error = engineUrlError(primary.url);
+      if (error) return { configurationError: error };
+      const origin = new URL(primary.url).origin;
+      const value = engineAuthorization(integration, "photon", primary.url);
+      return { engineOrigins: [origin], authorization: value ? { origin, value } : undefined };
+    }
     return {
+      get configurationError() {
+        return current().configurationError;
+      },
       get allowPrivateHosts() {
-        return [
-          ...hosts,
-          ...active()
-            .filter((e) => e.source === "service")
-            .map((e) => new URL(e.url).hostname),
-        ];
+        return [...hosts, ...(current().allowPrivateHosts ?? [])];
       },
       get engineOrigins() {
-        return active().some((e) => e.source === "operator" || e.source === "setting")
-          ? origins
-          : [];
+        return current().engineOrigins ?? [];
       },
       get authorization() {
-        return this.engineOrigins?.length ? authorization : undefined;
+        return current().authorization;
       },
     };
   }

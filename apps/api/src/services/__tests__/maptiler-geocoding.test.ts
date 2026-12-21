@@ -5,7 +5,11 @@ import { describe, expect, it } from "vitest";
 import { createHttpClient } from "../../integration-clients.js";
 import { geocodingAdapterContract } from "./support/geocoding-adapter-contract.js";
 
-const { mockFetch, mockOk, mockNotOk } = geocodingAdapterContract("MapTiler");
+const { mockFetch, mockOk: streamed } = geocodingAdapterContract("MapTiler");
+const mockOk = (body: unknown) =>
+  streamed(body, { headers: { "content-type": "application/json" } });
+const mockNotOk = (status = 500) =>
+  streamed({ error: "failed" }, { status, headers: { "content-type": "application/json" } });
 
 function makeMaptilerResponse(features: unknown[]) {
   return { features };

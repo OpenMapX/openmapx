@@ -146,7 +146,10 @@ describe("integration HTTP private-host policy", () => {
         id,
         manifest: manifest(id),
         isBuiltIn: true,
-        config: { [key]: "https://configured-private:8443/path" },
+        config: {
+          [key]: "https://configured-private:8443/path",
+          controlledEndpoint: "https://configured-private:8443/path",
+        },
       },
       new Map(),
       {},
@@ -180,7 +183,13 @@ describe("integration HTTP private-host policy", () => {
     ["routing", "DATA_MANAGER_URL"],
   ])("retains the operator endpoint for %s / %s", (id, key) => {
     const policy = integrationHttpPolicy(
-      { ...integration, id, manifest: manifest(id), isBuiltIn: true },
+      {
+        ...integration,
+        id,
+        manifest: manifest(id),
+        isBuiltIn: true,
+        config: { controlledEndpoint: "https://configured-private:4000" },
+      },
       new Map(),
       { [key]: "https://configured-private:4000" },
     );
@@ -316,7 +325,11 @@ describe("remote engine configuration", () => {
     "https://osrm.example",
   ])("accepts %s", (endpoint) => {
     expect(
-      integrationHttpPolicy(osrm, new Map(), { OSRM_URL: endpoint }).authorization?.origin,
+      integrationHttpPolicy(
+        { ...osrm, config: { ...osrm.config, controlledEndpoint: endpoint } },
+        new Map(),
+        { OSRM_URL: endpoint },
+      ).authorization?.origin,
     ).toBe(new URL(endpoint).origin);
   });
   it.each([
@@ -332,8 +345,12 @@ describe("remote engine configuration", () => {
   ])("refuses an unsafe URL at save and activation for %s", (endpoint) => {
     expect(engineConfigurationError(osrm, { endpoint })).toMatch(/HTTPS|credentials/);
     expect(
-      integrationHttpPolicy(osrm, new Map(), { OSRM_URL: endpoint }).configurationError,
-    ).toMatch(/HTTPS|credentials/);
+      integrationHttpPolicy(
+        { ...osrm, config: { ...osrm.config, controlledEndpoint: endpoint } },
+        new Map(),
+        { OSRM_URL: endpoint },
+      ).authorization,
+    ).toBeUndefined();
   });
   it("updates private destinations and credentials when the Photon service selection changes", () => {
     const policy = integrationHttpPolicy(
@@ -341,7 +358,11 @@ describe("remote engine configuration", () => {
         id: "geocoding-photon",
         isBuiltIn: true,
         manifest: manifest("geocoding-photon"),
-        config: { endpoint: "https://remote.example", endpointAuthorization: "Bearer fixture" },
+        config: {
+          endpoint: "https://remote.example",
+          controlledEndpoint: "https://remote.example",
+          endpointAuthorization: "Bearer fixture",
+        },
       },
       new Map([["photon", { serviceId: "photon", enabled: true, url: "http://local-photon" }]]),
       {},
@@ -351,6 +372,9 @@ describe("remote engine configuration", () => {
       expect(policy.authorization).toBeUndefined();
       setPhotonServices({ photon: null, tachyon: "http://local-tachyon" });
       expect(policy.allowPrivateHosts).toEqual(["local-tachyon"]);
+      expect(policy.engineOrigins).toEqual([]);
+      expect(policy.authorization).toBeUndefined();
+      setPhotonServices({ photon: null, tachyon: null });
       expect(policy.engineOrigins).toEqual(["https://remote.example"]);
       expect(policy.authorization?.origin).toBe("https://remote.example");
       setPhotonServices({ photon: "http://replacement", tachyon: null });
@@ -414,12 +438,19 @@ describe("remote engine configuration", () => {
   it("reports only the winning source, without the URL or secret", () => {
     vi.stubEnv("OSRM_URL", "");
     try {
-      expect(endpointSources(osrm)).toEqual({ osrm: "default" });
+      expect(endpointSources(osrm)).toBeUndefined();
       vi.stubEnv("OSRM_URL", "https://operator.example");
-      expect(endpointSources(osrm)).toEqual({ osrm: "operator" });
+      expect(endpointSources(osrm)).toBeUndefined();
+      expect(
+        endpointSources({ ...osrm, config: { controlledEndpoint: "https://operator.example" } }),
+      ).toEqual({ osrm: "operator" });
       const configured = {
         ...osrm,
-        config: { ...osrm.config, endpoint: "https://setting.example" },
+        config: {
+          ...osrm.config,
+          endpoint: "https://setting.example",
+          controlledEndpoint: "https://setting.example",
+        },
       };
       expect(endpointSources(configured)).toEqual({ osrm: "setting" });
       expect(
@@ -440,7 +471,11 @@ it("switches private geocoding authority without sending operator credentials to
       id: "geocoding-nominatim",
       isBuiltIn: true,
       manifest: manifest("geocoding-nominatim"),
-      config: { endpoint: "https://operator.test", endpointAuthorization: "Bearer secret" },
+      config: {
+        endpoint: "https://operator.test",
+        controlledEndpoint: "https://operator.test",
+        endpointAuthorization: "Bearer secret",
+      },
     },
     new Map(),
   );
@@ -492,7 +527,11 @@ it("ignores unusable Nominatim settings while local and validates them again on 
         id: "geocoding",
         isBuiltIn: true,
         manifest: manifest("geocoding"),
-        config: { nominatimUrl: "https://operator.test", endpointAuthorization: "line\nbreak" },
+        config: {
+          nominatimUrl: "https://operator.test",
+          controlledEndpoint: "https://operator.test",
+          endpointAuthorization: "line\nbreak",
+        },
       },
       new Map(),
     );

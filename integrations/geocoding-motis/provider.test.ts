@@ -29,7 +29,7 @@ const MATCH = {
 
 beforeEach(() => {
   vi.mocked(motisClient.geocode).mockResolvedValue({ data: [MATCH] } as never);
-  // The local endpoint answers the reachability probe.
+  // No synthetic reachability probe should precede a query.
   vi.stubGlobal(
     "fetch",
     vi.fn(async () => new Response(null, { status: 200 })),
@@ -45,10 +45,7 @@ describe("MOTIS geocoder attribution", () => {
   it("credits a self-hosted MOTIS that answered", async () => {
     const motisGeocodingService = provider("http://motis:8080");
     const [result] = await motisGeocodingService.autocomplete("bushof", "de");
-    expect(globalThis.fetch).toHaveBeenCalledWith(
-      "http://motis:8080/api/v1/health",
-      expect.objectContaining({ redirect: "error" }),
-    );
+    expect(globalThis.fetch).not.toHaveBeenCalled();
     expect(result?.sourceIds).toEqual(["motis"]);
   });
 
@@ -61,27 +58,10 @@ describe("MOTIS geocoder attribution", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("credits the actual reverse-geocoding fallback rather than both configured instances", async () => {
-    const motisGeocodingService = provider("http://motis:8080");
-    vi.mocked(motisClient.reverseGeocode)
-      .mockResolvedValueOnce({ data: [] } as never)
-      .mockResolvedValueOnce({
-        data: [{ ...MATCH, areas: [{ default: true, name: "Aachen" }] }],
-      } as never);
-    const result = await motisGeocodingService.reverseGeocode(50.776, 6.09, "de");
-    expect(result?.sourceIds).toEqual(["transitous"]);
-  });
-
-  it("credits Transitous when the local MOTIS is unreachable", async () => {
-    const motisGeocodingService = provider("http://motis:8080");
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => {
-        throw new Error("ECONNREFUSED");
-      }),
-    );
-    const [result] = await motisGeocodingService.autocomplete("bushof", "de");
-    expect(result?.sourceIds).toEqual(["transitous"]);
+  it("keeps an empty reverse result local", async () => {
+    vi.mocked(motisClient.reverseGeocode).mockResolvedValueOnce({ data: [] } as never);
+    expect(await provider("http://motis:8080").reverseGeocode(50.776, 6.09)).toBeNull();
+    expect(motisClient.reverseGeocode).toHaveBeenCalledOnce();
   });
 });
 
@@ -106,20 +86,13 @@ describe("MOTIS geocoder failures", () => {
     }
   });
 
-  it("preserves a reverse lookup failure when the fallback has no match", async () => {
-    const geocoder = provider("http://motis:8080");
-    vi.mocked(motisClient.reverseGeocode)
-      .mockRejectedValueOnce(new Error("HTTP 503"))
-      .mockResolvedValueOnce({ data: [] } as never);
-    await expect(geocoder.reverseGeocode(50.776, 6.09)).rejects.toThrow("HTTP 503");
-  });
-
-  it("still answers from Transitous when only the local MOTIS fails", async () => {
-    const motisGeocodingService = provider("http://motis:8080");
-    vi.mocked(motisClient.geocode)
-      .mockRejectedValueOnce(new Error("HTTP 503"))
-      .mockResolvedValueOnce({ data: [MATCH] } as never);
-    const [result] = await motisGeocodingService.geocode("bushof", "de");
-    expect(result?.sourceIds).toEqual(["transitous"]);
+  it("never sends a second query to Transitous after local failures", async () => {
+    const service = provider("http://motis:8080");
+    vi.mocked(motisClient.geocode).mockRejectedValueOnce(new Error("HTTP 503"));
+    vi.mocked(motisClient.reverseGeocode).mockRejectedValueOnce(new Error("HTTP 503"));
+    await expect(service.geocode("Aachen")).rejects.toThrow("HTTP 503");
+    await expect(service.reverseGeocode(50.776, 6.09)).rejects.toThrow("HTTP 503");
+    expect(motisClient.geocode).toHaveBeenCalledOnce();
+    expect(motisClient.reverseGeocode).toHaveBeenCalledOnce();
   });
 });

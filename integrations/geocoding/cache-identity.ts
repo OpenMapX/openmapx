@@ -3,6 +3,8 @@ import { getOsmQueryEngineState } from "@openmapx/core";
 import {
   type HostIntegrationContext,
   isGeorsActive,
+  type LoadedIntegration,
+  resolveIntegrationPlatformEndpoint,
   resolvePhotonEndpoints,
 } from "@openmapx/integration-framework";
 
@@ -16,6 +18,32 @@ function canonical(value: unknown): unknown {
     );
   }
   return value;
+}
+
+function searchEndpoint(integration: LoadedIntegration) {
+  const id = integration.id.slice("geocoding-".length);
+  if (
+    !integration.id.startsWith("geocoding-") ||
+    (id !== "nominatim" && id !== "pelias" && id !== "photon" && id !== "motis")
+  )
+    return null;
+  if (!id || !integration.isBuiltIn) return null;
+  return resolveIntegrationPlatformEndpoint(
+    integration,
+    (key) => integration.resolvedServices?.[key],
+    id,
+  );
+}
+
+/** Only an active built-in service can join another local engine in the same request. */
+export function managedGeocoder(ctx: HostIntegrationContext, id: string) {
+  const entry = ctx.getIntegrationsByDomain("geocoding").find((i) => i.id === id);
+  return !!entry && searchEndpoint(entry)?.source === "service";
+}
+
+export function remoteSearch(ctx: HostIntegrationContext) {
+  const primary = ctx.getProviderOrder("geocoding")[0];
+  return !primary || !managedGeocoder(ctx, primary);
 }
 
 /**
@@ -32,6 +60,7 @@ export function geocodingCacheIdentity(ctx: HostIntegrationContext): string {
       id: integration.id,
       config: integration.config,
       services: integration.resolvedServices,
+      endpoint: searchEndpoint(integration),
       photon:
         integration.id === "geocoding-photon"
           ? resolvePhotonEndpoints(integration.config, (id) => integration.resolvedServices?.[id])
@@ -50,6 +79,7 @@ export function geocodingCacheIdentity(ctx: HostIntegrationContext): string {
     .update(
       JSON.stringify(
         canonical({
+          version: 2,
           chain: ctx.getProviderOrderFingerprint("geocoding"),
           config: owner?.config ?? ctx.config,
           providers,

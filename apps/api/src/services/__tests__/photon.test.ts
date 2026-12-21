@@ -35,6 +35,7 @@ async function loadModule() {
   const ctx = createMockIntegrationContext({
     http: fetchFixtureHttpClient((url, init) => fetch(url, init)),
     id: "geocoding-photon",
+    requiredServices: { photon: "https://photon.test" },
   });
   setup(ctx);
   const photonService = ctx.registered.geocoding[0];
@@ -160,7 +161,7 @@ describe("geocode", () => {
     mockFetch.mockResolvedValueOnce(mockNotOk(429));
     const { photonService } = await loadModule();
 
-    await expect(photonService.geocode("Berlin")).rejects.toThrow("HTTP 429");
+    await expect(photonService.geocode("Berlin")).rejects.toThrow("Photon error 429");
   });
 });
 

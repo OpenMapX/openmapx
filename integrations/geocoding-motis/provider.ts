@@ -41,24 +41,6 @@ function sourceIdsFor(instance: MotisInstance): string[] {
   return instance.provider === "mo" ? ["transitous"] : ["motis"];
 }
 
-async function isMotisLocalReachable(
-  transport: HttpClient,
-  motisLocalBaseUrl: string,
-): Promise<boolean> {
-  try {
-    const res = await transport.getText(`${motisLocalBaseUrl}/api/v1/health`, {
-      timeoutMs: 2000,
-      contentTypes: ["application/json", "text/plain"],
-      maxBytes: 65536,
-      redirect: "error",
-      discardErrorBody: true,
-    });
-    return res.status >= 200 && res.status < 300;
-  } catch {
-    return false;
-  }
-}
-
 function matchToSearchResult(match: Match, instance: MotisInstance): SearchResult {
   const type: SearchResult["type"] = match.type === "ADDRESS" ? "address" : "poi";
   return {
@@ -111,25 +93,15 @@ export function createMotisGeocodingService(
   localUrl: string | undefined,
   transitousUrl: string | undefined,
 ): GeocodingProviderImpl {
-  const local = localUrl ? createInstance(http, localUrl, "ms") : undefined;
-  const hosted = transitousUrl ? createInstance(http, transitousUrl, "mo") : undefined;
-
+  // A local failure or empty response never expands the set of recipients.
+  const selected = localUrl
+    ? createInstance(http, localUrl, "ms")
+    : transitousUrl
+      ? createInstance(http, transitousUrl, "mo")
+      : undefined;
   async function lookup<T>(run: (instance: MotisInstance) => Promise<T>): Promise<T> {
-    if (local && localUrl && (!hosted || (await isMotisLocalReachable(http, localUrl)))) {
-      try {
-        const results = await run(local);
-        if (!hosted || (Array.isArray(results) ? results.length : results)) return results;
-      } catch (error) {
-        if (!hosted) throw error;
-        const fallback = await run(hosted);
-        // A reverse lookup miss must not turn a local failure into a
-        // cacheable answer that no address exists at the requested point.
-        if (fallback === null) throw error;
-        return fallback;
-      }
-    }
-    if (!hosted) throw new Error("No MOTIS geocoder available");
-    return run(hosted);
+    if (!selected) throw new Error("No MOTIS geocoder available");
+    return run(selected);
   }
 
   return {

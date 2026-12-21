@@ -25,6 +25,7 @@ async function loadModule() {
   return {
     nominatimService: createNominatimService(
       fetchFixtureHttpClient((url, init) => fetch(url, init)),
+      "https://nominatim.test",
     ),
   };
 }

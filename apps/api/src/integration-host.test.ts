@@ -138,6 +138,7 @@ it("keeps hosted-only MOTIS available without a local health check and restores 
     writeTestIntegration(parent, planner.id, { ...planner, dependencies: [] });
     vi.stubEnv("INTEGRATION_TRANSIT_MOTIS_ENABLED", "false");
     vi.stubEnv("INTEGRATION_TRANSIT_MOTIS_HOSTED_RUNTIME_FALLBACK", "true");
+    vi.stubEnv("TRANSITOUS_CONTACT", "test@example.org");
     const directory = writeTestIntegration(parent, manifest.id, { ...manifest, dependencies: [] });
     writeFileSync(join(directory, "index.js"), "export function setup() {}");
     vi.stubEnv("MOTIS_URL", "");
@@ -189,7 +190,7 @@ describe("integration route rate tiers", () => {
 });
 
 it.each([true, false])(
-  "omits Stadia probes and restores the check for another engine (enabled=%s)",
+  "keeps the Valhalla probe template for unresolved and declared engines (enabled=%s)",
   async (enabled) => {
     const parent = mkdtempSync(join(tmpdir(), "valhalla-health-"));
     try {
@@ -210,7 +211,7 @@ it.each([true, false])(
       await initIntegrations(makeApp(), [{ directory: parent, isBuiltIn: true }]);
       expect(getIntegration(manifest.id)?.loadState).toBe("loaded");
       expect(getIntegration(manifest.id)?.enabled).toBe(enabled);
-      expect(getIntegration(manifest.id)?.manifest.healthCheck).toBeUndefined();
+      expect(getIntegration(manifest.id)?.manifest.healthCheck).toEqual(manifest.healthCheck);
       // Admin stages changes against a capture of the live generation.
       const read = openAdministrativeConfigurationRead({
         services: [],
@@ -227,6 +228,7 @@ it.each([true, false])(
           [manifest.id]: {
             enabled: { value: enabled, source: "database" },
             endpoint: { value: "https://router.example", source: "database" },
+            controlledEndpoint: { value: "https://router.example", source: "database" },
           },
         },
       });
@@ -3659,6 +3661,7 @@ describe("operator-set provider order", () => {
     for (const id of ids) integration(id, ["transit"]);
     try {
       vi.stubEnv("MOTIS_OPERATIONS_PROFILE", "regional-assisted");
+      vi.stubEnv("TRANSITOUS_CONTACT", "test@example.org");
       vi.stubEnv("TRANSITOUS_URL", "https://hosted.example");
       vi.stubEnv("MOTIS_URL", "https://motis.example");
       await initIntegrations(makeApp(), [{ directory: root, isBuiltIn: true }]);
@@ -3715,7 +3718,7 @@ describe("operator-set provider order", () => {
       setPhotonServices(null);
       await initIntegrations(makeApp(), [{ directory: root, isBuiltIn: true }]);
       const ctx = ctxOf("geocoding");
-      expect(ctx.getProviderOrder("geocoding")).toEqual(["geocoding-maptiler"]);
+      expect(ctx.getProviderOrder("geocoding")).toEqual([]);
       setPhotonServices(local);
       expect(ctx.getProviderOrder("geocoding")).toEqual(["geocoding-photon"]);
       expect(getProviderOrder("geocoding")).toEqual(["geocoding-photon"]);

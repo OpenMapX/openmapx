@@ -248,7 +248,10 @@ describe("integration-health SSRF guard", () => {
       { type: "http", urlTemplate: "${service:valhalla}/health" },
     ]);
     integration.manifest.endpointConfigKeys = { osrm: "endpoint" };
-    integration.config = { endpoint: "https://127.0.0.1:7777" };
+    integration.config = {
+      endpoint: "https://127.0.0.1:7777",
+      controlledEndpoint: "https://127.0.0.1:7777",
+    };
     const results = await executeIntegrationHealthCheck(integration);
     expect(results.map((r) => r.status)).toEqual(["down", "unconfigured"]);
     expect(coreServerMocks.safeFetchStatus).not.toHaveBeenCalled();
@@ -700,7 +703,8 @@ describe("integration-health ${endpoint:...} placeholders", () => {
       },
     ],
   ])("never sends the operator's endpoint %s", async (_where, healthCheck) => {
-    vi.stubEnv("OVERPASS_URL", "https://mapper:s3cret-pass@overpass.example.org");
+    vi.stubEnv("OVERPASS_URL", "https://overpass.example.org");
+    vi.stubEnv("OVERPASS_CONTROLLED_ENDPOINT", "https://overpass.example.org");
 
     const [status] = await executeIntegrationHealthCheck({
       ...makeIntegration(healthCheck),
@@ -772,6 +776,7 @@ describe("integration-health ${endpoint:...} placeholders", () => {
 
   it("resolves endpoint placeholders for an installed integration", async () => {
     vi.stubEnv("OVERPASS_URL", "https://overpass.example.org");
+    vi.stubEnv("OVERPASS_CONTROLLED_ENDPOINT", "https://overpass.example.org");
 
     const [status] = await executeIntegrationHealthCheck({
       // biome-ignore lint/suspicious/noTemplateCurlyInString: manifest template syntax
@@ -822,7 +827,10 @@ describe("integration-health ${endpoint:...} placeholders", () => {
     {
       id: "geocoding-nominatim",
       statusId: "geocoding-nominatim",
-      config: { endpoint: "https://nominatim.lan:8080" },
+      config: {
+        endpoint: "https://nominatim.lan:8080",
+        controlledEndpoint: "https://nominatim.lan:8080",
+      },
       probe: "https://nominatim.lan:8080/status",
       trustedHost: "nominatim.lan",
     },
@@ -830,25 +838,25 @@ describe("integration-health ${endpoint:...} placeholders", () => {
       id: "geocoding-photon",
       statusId: "geocoding-photon",
       env: { PHOTON_URL: "https://photon.example.org" },
+      config: { controlledEndpoint: "https://photon.example.org" },
       probe: "https://photon.example.org/status",
       trustedHost: "photon.example.org",
-    },
-    {
-      id: "geocoding-photon",
-      statusId: "geocoding-photon",
-      probe: "https://photon.komoot.io/status",
     },
     {
       id: "routing-osrm",
       statusId: "routing-osrm",
       env: { OSRM_URL: "https://osrm.example.org/" },
+      config: { controlledEndpoint: "https://osrm.example.org/" },
       probe: "https://osrm.example.org/nearest/v1/driving/13.388860,52.517037?number=1",
       trustedHost: "osrm.example.org",
     },
     {
       id: "routing-valhalla",
       statusId: "routing-valhalla",
-      config: { endpoint: "https://valhalla.lan:8002" },
+      config: {
+        endpoint: "https://valhalla.lan:8002",
+        controlledEndpoint: "https://valhalla.lan:8002",
+      },
       probe: "https://valhalla.lan:8002/status",
       trustedHost: "valhalla.lan",
     },
@@ -915,7 +923,11 @@ describe("integration-health ${endpoint:...} placeholders", () => {
     const integration = manifestIntegration(
       "geocoding-nominatim",
       { nominatim: "http://stale" },
-      { endpoint: "https://operator.test", endpointAuthorization: "Bearer secret" },
+      {
+        endpoint: "https://operator.test",
+        controlledEndpoint: "https://operator.test",
+        endpointAuthorization: "Bearer secret",
+      },
     );
     try {
       setNominatimServices({ geors: "blocked", nominatim: null });
@@ -935,7 +947,7 @@ describe("integration-health ${endpoint:...} placeholders", () => {
     const integration = manifestIntegration(
       "routing-valhalla",
       {},
-      { endpoint: "https://engine.example" },
+      { endpoint: "https://engine.example", controlledEndpoint: "https://engine.example" },
     );
     await executeIntegrationHealthCheck(integration);
     expect(coreServerMocks.safeFetchStatus).toHaveBeenCalledWith(
@@ -970,6 +982,7 @@ describe("integration-health ${endpoint:...} placeholders", () => {
   });
 
   it.each([
+    ["geocoding-photon", "geocoding-photon", "photon endpoint not configured"],
     ["geocoding-pelias", "geocoding-pelias", "pelias endpoint not configured"],
     ["transit-motis", "transit-motis", "motis endpoint not configured"],
   ])("%s reports no instance as unconfigured", async (id, statusId, url) => {
@@ -997,7 +1010,11 @@ describe("integration-health ${endpoint:...} placeholders", () => {
     const integration = manifestIntegration(
       "routing-osrm",
       {},
-      { endpoint: "https://remote.test/osrm", endpointAuthorization },
+      {
+        endpoint: "https://remote.test/osrm",
+        controlledEndpoint: "https://remote.test/osrm",
+        endpointAuthorization,
+      },
     );
     const result = await executeIntegrationHealthCheck(integration);
     expect(result[0]?.status).toBe(expected);
@@ -1019,7 +1036,7 @@ describe("integration-health ${endpoint:...} placeholders", () => {
         { endpoint: "https://mapper:fixture-secret@remote.test" },
       ),
     );
-    expect(result[0]?.status).toBe("down");
+    expect(result[0]?.status).toBe("unconfigured");
     expect(JSON.stringify(result)).not.toMatch(/mapper|fixture-secret/);
     expect(coreServerMocks.safeFetchStatus).not.toHaveBeenCalled();
   });
@@ -1040,48 +1057,23 @@ describe("integration-health ${endpoint:...} placeholders", () => {
     ).toEqual(["Bearer fixture-token"]);
   });
 
-  it("probes an operator's private instance, sending its URL credentials as Basic auth", async () => {
-    vi.stubEnv("OVERPASS_URL", "http://mapper:s3cret-pass@overpass.lan:8080/api/interpreter");
-
-    const [status] = await executeIntegrationHealthCheck(manifestIntegration("poi-overpass"));
-
-    expect(status).toMatchObject({ status: "up", url: "http://overpass.lan:8080/api/status" });
-    expect(coreServerMocks.safeFetchStatus).toHaveBeenCalledWith(
-      "http://overpass.lan:8080/api/status",
-      expect.objectContaining({
-        allowPrivateHosts: ["overpass.lan"],
-        allowedRedirectOrigin: "http://overpass.lan:8080",
-        headers: expect.objectContaining({
-          Authorization: `Basic ${Buffer.from("mapper:s3cret-pass").toString("base64")}`,
-        }),
-      }),
-    );
-  });
-
-  it("never shows URL credentials, even in an error message that repeats them", async () => {
-    vi.stubEnv("OVERPASS_URL", "https://mapper:s3cret-pass@overpass.example.org");
-    coreServerMocks.safeFetchStatus.mockRejectedValue(
-      new Error("request to https://mapper:s3cret-pass@overpass.example.org failed"),
-    );
-
-    const [status] = await executeIntegrationHealthCheck(manifestIntegration("poi-overpass"));
-
-    expect(status?.status).toBe("down");
-    expect(JSON.stringify(status)).not.toMatch(/s3cret-pass|mapper/);
-  });
-
-  it("probes the public default, as a public host, when nothing is configured", async () => {
-    vi.stubEnv("OVERPASS_URL", "");
-
-    setEngines(true);
-    const [status] = await executeIntegrationHealthCheck(manifestIntegration("transit-overpass"));
-
-    expect(status?.url).toBe("https://overpass-api.de/api/status");
-    expect(coreServerMocks.safeFetchStatus).toHaveBeenCalledWith(
-      "https://overpass-api.de/api/status",
-      expect.objectContaining({ allowPrivateHosts: [] }),
-    );
-  });
+  it.each([
+    "",
+    "http://mapper:s3cret-pass@overpass.lan:8080/api/interpreter",
+    "https://overpass-api.de",
+    "https://overpass.private.coffee",
+  ])(
+    "refuses public and credential-bearing Overpass URLs without exposing them (%s)",
+    async (url) => {
+      vi.stubEnv("OVERPASS_URL", url);
+      vi.stubEnv("OVERPASS_CONTROLLED_ENDPOINT", url);
+      setEngines(true);
+      const [status] = await executeIntegrationHealthCheck(manifestIntegration("transit-overpass"));
+      expect(status?.status).toBe("unconfigured");
+      expect(JSON.stringify(status)).not.toMatch(/s3cret-pass|mapper/);
+      expect(coreServerMocks.safeFetchStatus).not.toHaveBeenCalled();
+    },
+  );
 
   it("reports an endpoint id it does not know as unconfigured, without a request", async () => {
     const [status] = await executeIntegrationHealthCheck({
@@ -1766,6 +1758,7 @@ describe("scheduled integration health checks", () => {
       urlTemplate: "${endpoint:nominatim}/health",
     });
     trusted.id = "dedup-trusted";
+    trusted.config.controlledEndpoint = "https://shared.example.org";
     trusted.isBuiltIn = true;
 
     vi.mocked(globalThis.fetch).mockResolvedValue(new Response(null, { status: 404 }));

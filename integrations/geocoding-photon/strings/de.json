@@ -3,12 +3,12 @@
   "description": "Vorwärts- und Rückwärtsgeokodierung mit Photon oder Tachyon",
   "dataSources": {
     "photon": {
-      "purpose": "Vorwärts-Geokodierung, Autovervollständigung und Rückwärts-Geokodierung mit Komotos Photon (OSM-basiert)",
+      "purpose": "Suche, Autovervollständigung und Rückwärtsgeokodierung über einen lokalen oder vom Betreiber kontrollierten Photon-Server.",
       "dataSent": "Suchtext oder Koordinaten (Breitengrad, Längengrad), Ergebnislimit, Sprache",
       "dataReceived": "GeoJSON-Features mit OSM-ID/Typ, Name, Straße, Stadt, Bundesland, Land, OSM-Schlüssel/Wert"
     },
     "komoot": {
-      "purpose": "Vorwärts-Geokodierung, Autovervollständigung und Rückwärts-Geokodierung mit Komotos Photon (OSM-basiert)",
+      "purpose": "Nur für frühere Quellenangaben. Der öffentliche Photon-Demoserver ist deaktiviert.",
       "dataSent": "Suchtext oder Koordinaten (Breitengrad, Längengrad), Ergebnislimit, Sprache",
       "dataReceived": "GeoJSON-Features mit OSM-ID/Typ, Name, Straße, Stadt, Bundesland, Land, OSM-Schlüssel/Wert"
     },
@@ -16,6 +16,11 @@
       "purpose": "Lokale Suche, Autovervollständigung und Rückwärtsgeokodierung mit Tachyon",
       "dataSent": "Suchtext oder Koordinaten, optional Kartenmitte und Zoomstufe, Standortgewichtung, Ergebnislimit und Sprache",
       "dataReceived": "Namen, Anschriften, Koordinaten und verfügbare OSM-Tags und Kennungen. Vorgefertigte Indizes können Daten aus nationalen Adressregistern enthalten."
+    },
+    "overpass-ch-geocoding": {
+      "purpose": "Suche und Autovervollständigung über ein kostenpflichtiges Konto bei overpass.ch, optional mit separat aktivierter Rückwärtsgeokodierung.",
+      "dataSent": "Suchtext, Sprache und Kartenmittelpunkt oder genaue Koordinaten zur Rückwärtsgeokodierung. Der Anbieter erfasst Nutzungsdaten einschließlich Hashwerten der Anfragen.",
+      "dataReceived": "GeoJSON-Features mit OSM-ID/Typ, Name, Straße, Stadt, Bundesland, Land, OSM-Schlüssel/Wert"
     }
   }
 }

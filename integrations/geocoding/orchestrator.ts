@@ -13,6 +13,7 @@ import {
 import { runWithProviderHealth } from "@openmapx/integration-framework/provider-execution";
 import { type ContributingRecord, withContributors } from "@openmapx/mobility-core/contributors";
 import type { GeocodingProvider } from "@openmapx/provider-kit/geocoding";
+import { managedGeocoder } from "./cache-identity.js";
 
 /**
  * Selected entries already warned about, per context. A reload builds new
@@ -51,7 +52,11 @@ function selectedChain(ctx: HostIntegrationContext): OrderedProvider<Geocoder>[]
     }
   }
   if (chain.length === 0) throw new Error("No geocoding provider is selected and loaded");
-  return chain;
+  const primary = ctx.getProviderOrder("geocoding")[0];
+  if (!primary || chain[0]?.integrationId !== primary)
+    throw new Error("Primary geocoder unavailable");
+  if (!managedGeocoder(ctx, primary)) return chain.slice(0, 1);
+  return chain.filter(({ integrationId }) => managedGeocoder(ctx, integrationId));
 }
 
 /**
@@ -84,20 +89,20 @@ function tagRecord<T extends ContributingRecord & { provider?: string; sourceIds
   return withContributors(tagged, contributors);
 }
 
-/**
- * Returns a GeocodingProvider that tries the operator's selected geocoders in
- * order (the geocoding integration's `providerOrder`, by integration id). The
- * first one with results answers; an error moves on to the next. When none has
- * results and one of them failed, the call fails with that error: "nothing
- * found" requires all geocoders to agree, except for a covered reverse lookup.
- *
- * The selection is resolved at call time, so a call fails with "No geocoding
- * provider is selected and loaded" when none of it is loaded. Each result
- * carries a `provider` tag (the serving integration ID) via tagProvider.
- */
+function canRetryLocally(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const { status, code } = error as Error & { status?: number; code?: string };
+  return (
+    (status !== undefined && status >= 500) ||
+    error.name === "TimeoutError" ||
+    ["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "EHOSTUNREACH"].includes(code ?? "")
+  );
+}
+
+/** Follow the selected local order. A remote primary owns the whole request. */
 export function getGeocodingProvider(
   ctx: HostIntegrationContext,
-  excludedAutocomplete?: ReadonlySet<string>,
+  excluded?: ReadonlySet<string>,
 ): GeocodingProvider {
   return {
     async geocode(query, lang, proximity) {
@@ -105,6 +110,7 @@ export function getGeocodingProvider(
       let failure: unknown;
       let failed = false;
       for (const { provider, integrationId } of chain) {
+        if (excluded?.has(integrationId)) throw new Error("Geocoder blocked");
         try {
           const catalogue = captureIntegrationContributorCatalogue(ctx, "geocoding");
           const results = await runWithProviderHealth(ctx.providerHealth, integrationId, () =>
@@ -112,6 +118,7 @@ export function getGeocodingProvider(
           );
           if (results.length > 0) return tagProvider(catalogue, results, integrationId);
         } catch (err) {
+          if (!canRetryLocally(err)) throw err;
           failure = err;
           failed = true;
         }
@@ -124,15 +131,18 @@ export function getGeocodingProvider(
       let failure: unknown;
       let failed = false;
       for (const { provider, integrationId } of chain) {
+        if (excluded?.has(integrationId)) throw new Error("Geocoder blocked");
         context?.signal.throwIfAborted();
-        if (excludedAutocomplete?.has(integrationId)) continue;
+
         try {
           const catalogue = captureIntegrationContributorCatalogue(ctx, "geocoding");
           const results = await runWithProviderHealth(ctx.providerHealth, integrationId, () =>
             provider.autocomplete(query, lang, bias, context),
           );
+          context?.signal.throwIfAborted();
           if (results.length > 0) return tagProvider(catalogue, results, integrationId);
         } catch (err) {
+          if (!canRetryLocally(err)) throw err;
           failure = err;
           failed = true;
         }
@@ -141,7 +151,7 @@ export function getGeocodingProvider(
       return [];
     },
     async reverseGeocode(lat, lng, lang) {
-      return prepareReverseLookup(ctx, lat, lng, lang).run();
+      return prepareReverseLookup(ctx, lat, lng, lang, excluded).run();
     },
   };
 }
@@ -152,6 +162,7 @@ export function prepareReverseLookup(
   lat: number,
   lng: number,
   lang?: string,
+  excluded?: ReadonlySet<string>,
 ) {
   const extract = getOsmQueryEngineState().extractCoverage;
   let failure: unknown;
@@ -181,6 +192,7 @@ export function prepareReverseLookup(
       } of chain) {
         // A reverse result cannot carry an incomplete-area marker.
         if (partial) continue;
+        if (excluded?.has(integrationId)) throw new Error("Geocoder blocked");
         try {
           const catalogue = captureIntegrationContributorCatalogue(ctx, "geocoding");
           const coveredLookup = coverage === "covered" && provider.reverseGeocodeInExtract;
@@ -190,11 +202,13 @@ export function prepareReverseLookup(
           if (result) return tagRecord(catalogue, result, integrationId);
           if (coveredLookup) return null;
         } catch (err) {
+          if (!canRetryLocally(err)) throw err;
           failure = err;
           failed = true;
         }
       }
       if (failed) throw failure;
+      if (chain.every((entry) => entry.partial)) throw new Error("Outside geocoder coverage");
       return null;
     },
   };

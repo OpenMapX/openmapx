@@ -125,7 +125,7 @@ function buildLabel(p: PhotonProperties): string {
 }
 
 async function fetchPhoton(
-  http: HttpClient,
+  http: Pick<HttpClient, "getText">,
   params: Record<string, string>,
   path: string,
   lang: string,
@@ -135,7 +135,6 @@ async function fetchPhoton(
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
 
   const options = { timeoutMs: 4000, headers: { "Accept-Language": lang } };
-  if (!endpoint.rejectRedirects) return http.get<PhotonResponse>(url.toString(), options);
   const response = await http.getText(url.toString(), {
     ...options,
     redirect: "error",
@@ -159,18 +158,44 @@ function language(endpoint: PhotonEndpoint, lang?: string): string {
   return base && ["local", "en", "de", "fr", "it"].includes(base) ? base : NATIVE_LANG;
 }
 
-// Capture the ordered pair once. Each attempt owns both biases and native-name evidence.
+// A single request deadline includes every local refinement and admission wait.
+// A remote destination can only be the primary. Never expand a local miss into
+// a remote query or continue to another recipient after a hosted attempt.
 export function createPhotonService(
-  http: HttpClient,
+  http: Pick<HttpClient, "getText">,
   endpoints: () => readonly PhotonEndpoint[],
 ): GeocodingProviderImpl {
-  async function first<T>(attempt: (endpoint: PhotonEndpoint) => Promise<T>, empty: T): Promise<T> {
+  async function first<T>(
+    attempt: (client: Pick<HttpClient, "getText">, endpoint: PhotonEndpoint) => Promise<T>,
+    empty: T,
+    caller?: AbortSignal,
+  ): Promise<T> {
+    const deadline = AbortSignal.timeout(4_000);
+    const signal = caller ? AbortSignal.any([caller, deadline]) : deadline;
+    const client: Pick<HttpClient, "getText"> = {
+      getText: (url, options) => http.getText(url, { ...options, signal }),
+    };
     let failure: { error: unknown } | undefined;
-    for (const endpoint of endpoints()) {
+    const choices = endpoints();
+    if (!choices.length) throw new Error("Photon unavailable");
+    for (const endpoint of choices) {
+      signal.throwIfAborted();
+      if (endpoint.source !== "service" && endpoint !== choices[0]) break;
       try {
-        const answer = await attempt(endpoint);
-        if (Array.isArray(answer) ? answer.length > 0 : answer !== null) return answer;
+        const answer = await attempt(client, endpoint);
+        signal.throwIfAborted();
+        if (
+          endpoint.source !== "service" ||
+          (Array.isArray(answer) ? answer.length > 0 : answer !== null)
+        )
+          return answer;
       } catch (error) {
+        signal.throwIfAborted();
+        if (
+          endpoint.source !== "service" ||
+          !(error instanceof FetchJsonHttpError && error.status >= 500)
+        )
+          throw error;
         failure = { error };
       }
     }
@@ -179,17 +204,21 @@ export function createPhotonService(
   }
   return {
     geocode: (q, lang, proximity) =>
-      first((e) => single.geocode(http, e, q, language(e, lang), proximity), []),
+      first((client, e) => single.geocode(client, e, q, language(e, lang), proximity), []),
     reverseGeocode: (lat, lng, lang) =>
-      first((e) => single.reverseGeocode(http, e, lat, lng, language(e, lang)), null),
-    autocomplete: (q, lang, bias) =>
-      first((e) => single.autocomplete(http, e, q, language(e, lang), bias), []),
+      first((client, e) => single.reverseGeocode(client, e, lat, lng, language(e, lang)), null),
+    autocomplete: (q, lang, bias, context) =>
+      first(
+        (client, e) => single.autocomplete(client, e, q, language(e, lang), bias),
+        [],
+        context?.signal,
+      ),
   };
 }
 
 const single = {
   async geocode(
-    http: HttpClient,
+    http: Pick<HttpClient, "getText">,
     endpoint: PhotonEndpoint,
     query: string,
     lang: string,
@@ -214,7 +243,7 @@ const single = {
   },
 
   async reverseGeocode(
-    http: HttpClient,
+    http: Pick<HttpClient, "getText">,
     endpoint: PhotonEndpoint,
     lat: number,
     lng: number,
@@ -241,7 +270,7 @@ const single = {
   },
 
   async autocomplete(
-    http: HttpClient,
+    http: Pick<HttpClient, "getText">,
     endpoint: PhotonEndpoint,
     query: string,
     lang: string,
@@ -249,7 +278,18 @@ const single = {
   ): Promise<AutocompleteResult[]> {
     const base = { q: query, lang };
     let features: PhotonFeature[];
-    if (bias) {
+    if (endpoint.source !== "service") {
+      if (query.trim().length < 3) return [];
+      features = (
+        await fetchPhoton(
+          http,
+          { ...base, ...(bias ? biasParams(bias, WIDE_BIAS) : { limit: UNBIASED_LIMIT }) },
+          "/api",
+          lang,
+          endpoint,
+        )
+      ).features;
+    } else if (bias) {
       const lookups = await Promise.allSettled([
         fetchPhoton(http, { ...base, ...biasParams(bias, LOCAL_BIAS) }, "/api", lang, endpoint),
         fetchPhoton(http, { ...base, ...biasParams(bias, WIDE_BIAS) }, "/api", lang, endpoint),
@@ -324,14 +364,14 @@ function nameStartsWith(name: string | undefined, query: string): boolean {
  * place, the native name that does: the match the ranking can see.
  */
 async function nativeNamesFor(
-  http: HttpClient,
+  http: Pick<HttpClient, "getText">,
   features: readonly PhotonFeature[],
   query: string,
   params: Record<string, string>,
   endpoint: PhotonEndpoint,
 ): Promise<Map<string, string>> {
   const names = new Map<string, string>();
-  if (params.lang === NATIVE_LANG) return names;
+  if (endpoint.source !== "service" || params.lang === NATIVE_LANG) return names;
   if (features.every((f) => nameStartsWith(f.properties.name, query))) return names;
   try {
     const native = await fetchPhoton(

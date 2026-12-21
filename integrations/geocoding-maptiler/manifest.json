@@ -33,13 +33,14 @@
           "cost": "Free tier: up to 100k tile loads/month, no credit card.",
           "notes": "Free plan is for non-commercial and evaluation use; service pauses for the month once the quota is exhausted."
         }
+      },
+      "proxyAgreement": {
+        "type": "boolean",
+        "default": false,
+        "title": "MapTiler geocoding agreement",
+        "description": "Confirm a written agreement covering server requests, API forwarding and use of results in this application. Select MapTiler first in the provider order to enable search."
       }
     }
-  },
-  "healthCheck": {
-    "type": "http",
-    "urlTemplate": "https://api.maptiler.com/geocoding/test.json?key=${apiKey}&limit=1",
-    "requiredConfigKeys": ["apiKey"]
   },
   "quality": "built-in",
   "dataSources": [
@@ -52,7 +53,7 @@
       "providerCountry": "CH",
       "providerPrivacyUrl": "https://www.maptiler.com/privacy-policy/",
       "endUserExposure": "server-only",
-      "personalData": false,
+      "personalData": true,
       "cookies": false,
       "dpaAvailable": true,
       "dpaUrl": "https://explore.openli.com/privacy/maptiler-cloud/data-processing-agreements",

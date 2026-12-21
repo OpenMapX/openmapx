@@ -91,12 +91,20 @@ function harness(adapter: (typeof adapters)[number], managed = true) {
             ? hosted
             : fetchFixtureHttpClient((url, init) => fetch(url, init)),
         requiredServices: managed ? { [adapter.name]: service } : {},
-        config: { apiKey: "fixture", endpoint: service },
+        config: {
+          apiKey: "fixture",
+          endpoint: service,
+          controlledEndpoint: service,
+          proxyAgreement: true,
+        },
       });
       register(provider);
       return {
         id: manifest.id,
         manifest: provider.manifest,
+        isBuiltIn: true,
+        config: provider.config,
+        resolvedServices: managed ? { [adapter.name]: { enabled: true, url: service } } : {},
         providers: new Map([["geocoding", provider.registered.geocoding]]),
       };
     },
@@ -143,22 +151,20 @@ function harness(adapter: (typeof adapters)[number], managed = true) {
 }
 
 describe.each(adapters)("managed $name", (adapter) => {
-  it("skips the German extract in Tokyo and never uses it as a last resort", async () => {
+  it("skips the German extract in Tokyo without promoting a listed hosted service", async () => {
     const { reverse, local, hosted, order, health } = harness(adapter);
-    expect(await reverse(...tokyo)).toMatchObject({ provider: "geocoding-maptiler" });
+    expect(await reverse(...tokyo)).toMatchObject({ code: "GEOCODING_UNAVAILABLE" });
     order.pop();
-    expect(await reverse(...tokyo)).toBeNull();
-    expect(health.isHealthy.mock.calls).toEqual([["geocoding-maptiler"]]);
+    expect(await reverse(...tokyo)).toMatchObject({ code: "GEOCODING_UNAVAILABLE" });
+    expect(health.isHealthy).not.toHaveBeenCalled();
     expect(local).not.toHaveBeenCalled();
-    expect(hosted.calls).toHaveLength(1);
+    expect(hosted.calls).toHaveLength(0);
   });
 
-  it("falls through on a covered timeout, skips the cooling geocoder and accepts its empty recovery", async () => {
+  it("records outages and cooling without expanding the local recipient list", async () => {
     const { provider, local, hosted, health } = harness(adapter);
     local.mockRejectedValueOnce(new DOMException("deadline", "TimeoutError"));
-    expect(await provider.reverseGeocode(...berlin)).toMatchObject({
-      provider: "geocoding-maptiler",
-    });
+    await expect(provider.reverseGeocode(...berlin)).rejects.toThrow("deadline");
     expect(health.recordFailure).toHaveBeenCalledWith(
       adapter.manifest.id,
       expect.any(Number),
@@ -166,45 +172,28 @@ describe.each(adapters)("managed $name", (adapter) => {
       undefined,
       true,
     );
-    health.isHealthy.mockImplementation(async (id) => id !== adapter.manifest.id);
-    expect(await provider.reverseGeocode(...berlin)).toMatchObject({
-      provider: "geocoding-maptiler",
-    });
-    expect(await provider.geocode("Tokyo")).toMatchObject([{ provider: "geocoding-maptiler" }]);
-    expect(await provider.autocomplete("Tokyo")).toMatchObject([
-      { provider: "geocoding-maptiler" },
-    ]);
+    health.isHealthy.mockResolvedValue(false);
+    await expect(provider.reverseGeocode(...berlin)).rejects.toThrow("cooling down");
+    await expect(provider.geocode("Tokyo")).rejects.toThrow("cooling down");
+    await expect(provider.autocomplete("Tokyo")).rejects.toThrow("cooling down");
     expect(local).toHaveBeenCalledOnce();
     health.isHealthy.mockResolvedValue(true);
     expect(await provider.reverseGeocode(...berlin)).toBeNull();
     expect(local).toHaveBeenCalledTimes(2);
-    expect(hosted.calls).toHaveLength(4);
+    expect(hosted.calls).toHaveLength(0);
     expect(health.recordSuccess).toHaveBeenLastCalledWith(adapter.manifest.id, expect.any(Number));
-  });
-
-  it("caches repeated outside lookups for a day", async () => {
-    const { reverse, local, hosted, cache, header, health } = harness(adapter);
-    for (let i = 0; i < 2; i++) {
-      expect(await reverse(...tokyo)).toMatchObject({ provider: "geocoding-maptiler" });
-    }
-    expect(local).not.toHaveBeenCalled();
-    expect(hosted.calls).toHaveLength(1);
-    expect(health.isHealthy).toHaveBeenCalledOnce();
-    expect([...cache.ttls.values()]).toEqual([86400]);
-    expect(header).toHaveBeenCalledWith("Cache-Control", "public, max-age=86400");
   });
 
   it("separates points on opposite sides of the extract in the same rounded cell", async () => {
     const { reverse, local, hosted, cache } = harness(adapter);
-    // Both longitudes round to 16.0000, the eastern edge of the fixture.
-    expect(await reverse(52, 16.00001)).toMatchObject({ provider: "geocoding-maptiler" });
+    expect(await reverse(52, 16.00001)).toMatchObject({ code: "GEOCODING_UNAVAILABLE" });
     expect(await reverse(52, 15.99999)).toBeNull();
     expect(local).toHaveBeenCalledOnce();
-    expect(hosted.calls).toHaveLength(1);
-    expect(cache.values.size).toBe(2);
+    expect(hosted.calls).toHaveLength(0);
+    expect(cache.values.size).toBe(1);
   });
 
-  it("does not cache a fallback after a classification failure", async () => {
+  it("does not cache a classification failure", async () => {
     const { reverse, local, hosted, cache, header } = harness(adapter);
     coverage({
       get outer(): CoveragePolygon["outer"] {
@@ -212,21 +201,20 @@ describe.each(adapters)("managed $name", (adapter) => {
       },
       exclusions: [],
     });
-    for (let i = 0; i < 2; i++) {
-      expect(await reverse(...berlin)).toMatchObject({ provider: "geocoding-maptiler" });
-    }
+    expect(await reverse(...berlin)).toMatchObject({ code: "GEOCODING_UNAVAILABLE" });
     expect(local).not.toHaveBeenCalled();
-    expect(hosted.calls).toHaveLength(2);
+    expect(hosted.calls).toHaveLength(0);
     expect(cache.values.size).toBe(0);
     expect(header).toHaveBeenCalledWith("Cache-Control", "no-store");
   });
 
-  it("stops on an empty covered lookup and re-evaluates coverage and order for the same point", async () => {
+  it("keeps local misses and honors an explicit change of primary", async () => {
     const { reverse, local, hosted, order, cache, header } = harness(adapter);
     expect(await reverse(...berlin)).toBeNull();
-    expect(cache.values.size).toBe(1);
-    expect(header).toHaveBeenCalledWith("Cache-Control", "public, max-age=86400");
+    expect([...cache.ttls.values()]).toEqual([86400]);
+    expect(local).toHaveBeenCalledOnce();
     expect(hosted.calls).toHaveLength(0);
+    expect(header).toHaveBeenCalledWith("Cache-Control", "no-store");
     coverage({
       outer: germany.outer,
       exclusions: [
@@ -239,12 +227,11 @@ describe.each(adapters)("managed $name", (adapter) => {
         ],
       ],
     });
-    expect(await reverse(...berlin)).toMatchObject({ provider: "geocoding-maptiler" });
-    expect(local).toHaveBeenCalledTimes(1);
+    expect(await reverse(...berlin)).toMatchObject({ code: "GEOCODING_UNAVAILABLE" });
     coverage(germany);
     order.reverse();
     expect(await reverse(...berlin)).toMatchObject({ provider: "geocoding-maptiler" });
-    expect(hosted.calls).toHaveLength(2);
+    expect(hosted.calls).toHaveLength(1);
   });
 
   it("credits the local geocoder for a covered match", async () => {
@@ -261,10 +248,10 @@ describe.each(adapters)("managed $name", (adapter) => {
     expect(hosted.calls).toHaveLength(0);
   });
 
-  it("continues after an upstream failure inside the extract", async () => {
+  it("stops after an upstream failure inside the extract", async () => {
     const { reverse, local } = harness(adapter);
     local.mockResolvedValueOnce(Response.json({}, { status: 503 }));
-    expect(await reverse(...berlin)).toMatchObject({ provider: "geocoding-maptiler" });
+    expect(await reverse(...berlin)).toMatchObject({ code: "GEOCODING_UNAVAILABLE" });
   });
 
   it("does not mistake an error in a successful HTTP response for a miss", async () => {
@@ -274,58 +261,44 @@ describe.each(adapters)("managed $name", (adapter) => {
         ? { error: "Internal error" }
         : { geocoding: { errors: ["Internal error"] }, features: [] };
     local.mockResolvedValueOnce(Response.json(error));
-    expect(await reverse(...berlin)).toMatchObject({ provider: "geocoding-maptiler" });
+    expect(await reverse(...berlin)).toMatchObject({ code: "GEOCODING_UNAVAILABLE" });
   });
 
-  it("keeps the normal fallback and cache for a configured endpoint", async () => {
-    const { reverse, local, hosted } = harness(adapter, false);
-    for (let i = 0; i < 2; i++)
-      expect(await reverse(...berlin)).toMatchObject({ provider: "geocoding-maptiler" });
-    expect(local).toHaveBeenCalledTimes(1);
-    expect(hosted.calls).toHaveLength(1);
-  });
-
-  it("keeps trying geocoders when the extract is unknown", async () => {
-    const { reverse, local } = harness(adapter);
+  it.each([true, false])("does not infer an area gap from a miss (managed=%s)", async (managed) => {
+    const { reverse, local, hosted } = harness(adapter, managed);
     coverage();
-    expect(await reverse(...tokyo)).toMatchObject({ provider: "geocoding-maptiler" });
+    expect(await reverse(...tokyo)).toBeNull();
     expect(local).toHaveBeenCalledOnce();
+    expect(hosted.calls).toHaveLength(0);
   });
-
-  it("treats a text search bias as a hint and falls through on empty", async () => {
-    const { provider, local } = harness(adapter);
+  it("keeps a text search bias local on an empty answer", async () => {
+    const { provider, local, hosted } = harness(adapter);
     if (adapter.name === "nominatim") local.mockImplementation(async () => Response.json([]));
     const proximity: [number, number] = [tokyo[1], tokyo[0]];
-    expect(await provider.geocode("Tokyo", "en", proximity)).toMatchObject([
-      { provider: "geocoding-maptiler" },
-    ]);
-    expect(await provider.autocomplete("Tokyo", "en", { proximity })).toMatchObject([
-      { provider: "geocoding-maptiler" },
-    ]);
+    expect(await provider.geocode("Tokyo", "en", proximity)).toEqual([]);
+    expect(await provider.autocomplete("Tokyo", "en", { proximity })).toEqual([]);
     expect(local).toHaveBeenCalledTimes(2);
+    expect(hosted.calls).toHaveLength(0);
   });
 });
 
-it("keeps the hosted-only cache when an unlisted regional geocoder is loaded", async () => {
-  const { reverse, local, hosted, order } = harness(nominatimAdapter);
+it("keeps a hosted primary out of shared caches", async () => {
+  const { reverse, local, hosted, order, cache } = harness(nominatimAdapter);
   order.shift();
   expect(await reverse(...berlin)).toMatchObject({ provider: "geocoding-maptiler" });
   expect(await reverse(...berlin)).toMatchObject({ provider: "geocoding-maptiler" });
-  expect(hosted.calls).toHaveLength(1);
+  expect(hosted.calls).toHaveLength(2);
   expect(local).not.toHaveBeenCalled();
+  expect(cache.values.size).toBe(0);
 });
 
-it("treats geors coverage as unknown even when the previous managed service covered the point", async () => {
+it("treats geors coverage as unknown even when the previous service covered the point", async () => {
   const { provider, local, hosted } = harness(nominatimAdapter);
   setNominatimServices({ geors: "enabled", nominatim: "http://nominatim.test" });
-  for (const [lat, lng] of [berlin, tokyo]) {
-    expect(await provider.reverseGeocode(lat, lng)).toMatchObject({
-      provider: "geocoding-maptiler",
-    });
-  }
+  for (const [lat, lng] of [berlin, tokyo])
+    expect(await provider.reverseGeocode(lat, lng)).toBeNull();
   expect(local).toHaveBeenCalledTimes(2);
-  expect(hosted.calls).toHaveLength(2);
   setNominatimServices({ geors: "off", nominatim: "http://nominatim.test" });
   expect(await provider.reverseGeocode(...berlin)).toBeNull();
-  expect(hosted.calls).toHaveLength(2);
+  expect(hosted.calls).toHaveLength(0);
 });

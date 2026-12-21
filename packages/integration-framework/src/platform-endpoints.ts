@@ -3,7 +3,9 @@ import {
   FetchJsonHttpError,
   type ResolvedPlatformEndpoint,
 } from "@openmapx/core";
+import { parseRetryAfterMs } from "@openmapx/core/retry-after";
 import {
+  isControlledEngineUrl,
   PLATFORM_ENDPOINTS,
   platformEndpointServiceId,
   resolvePlatformEndpoint,
@@ -57,14 +59,28 @@ export async function getGeorsJson<T>(
 ): Promise<T> {
   if (appliedNominatimServices?.geors !== "enabled" || new URL(url).origin !== GEORS_URL)
     throw new Error("geors service unavailable");
+  return getGeocoderJson<T>(http, url, options);
+}
+
+/** Keep each query and any credential on the exact selected engine. */
+export async function getGeocoderJson<T>(
+  http: HttpClient,
+  url: string,
+  options: HttpClientOptions,
+): Promise<T> {
   const response = await http.getResponse<T>(url, {
     ...options,
     redirect: "error",
     maxBytes: configuredJsonMaxBytes(),
-    contentTypes: ["application/json"],
+    contentTypes: ["application/json", "application/geo+json"],
+    responseHeaders: ["retry-after"],
   });
   if (response.status < 200 || response.status >= 300)
-    throw new FetchJsonHttpError("geors lookup failed", response.status);
+    throw new FetchJsonHttpError(
+      `Geocoder HTTP ${response.status}`,
+      response.status,
+      parseRetryAfterMs(response.headers["retry-after"]) ?? undefined,
+    );
   return response.body;
 }
 
@@ -73,12 +89,12 @@ export async function getGeorsJson<T>(
 export function defaultGeocodingOrder(): string[] {
   return appliedPhotonServices?.tachyon || appliedPhotonServices?.photon
     ? ["geocoding-photon"]
-    : ["geocoding-maptiler"];
+    : [];
 }
 
 export interface PhotonEndpoint extends ResolvedPlatformEndpoint {
   rejectRedirects?: boolean;
-  sourceId: "photon" | "komoot" | "tachyon";
+  sourceId: "photon" | "overpass-ch-geocoding" | "tachyon";
 }
 
 /** One decision for requests, the primary health probe and cache identity. */
@@ -86,40 +102,45 @@ export function resolvePhotonEndpoints(
   config: Record<string, unknown>,
   requiredService: RequiredServiceLookup,
   env?: Record<string, string | undefined>,
-): [PhotonEndpoint] | [PhotonEndpoint, PhotonEndpoint] {
-  function local(id: "photon" | "tachyon") {
-    if (appliedPhotonServices) return appliedPhotonServices[id];
+): [] | [PhotonEndpoint] | [PhotonEndpoint, PhotonEndpoint] {
+  function local(id: "photon" | "tachyon"): PhotonEndpoint | null {
     const service = requiredService(id);
-    return service?.enabled ? service.url : null;
+    const url = appliedPhotonServices
+      ? appliedPhotonServices[id]
+      : service?.enabled
+        ? service.url
+        : null;
+    if (!url) return null;
+    const endpoint = resolvePlatformEndpoint("photon", { selfHostedUrl: url }, {});
+    return endpoint ? { ...endpoint, sourceId: id, rejectRedirects: true } : null;
   }
 
-  const resolved = resolvePlatformEndpoint(
-    "photon",
-    {
-      selfHostedUrl: local("photon"),
-      configuredUrl: config.endpoint,
-    },
-    env,
-  );
-  if (!resolved) throw new Error("Photon has no endpoint");
-  const host = URL.parse(resolved.url)?.hostname.toLowerCase().replace(/\.+$/, "");
-  const komoot = host === "komoot.io" || host?.endsWith(".komoot.io");
-  const photon: PhotonEndpoint = { ...resolved, sourceId: komoot ? "komoot" : "photon" };
-  const url = local("tachyon");
-  if (!url) return [photon];
-
-  const tachyon: PhotonEndpoint = {
-    url,
-    source: "service",
-    sourceId: "tachyon",
-    rejectRedirects: true,
-  };
-  if (resolved.source === "service")
+  const tachyon = local("tachyon");
+  const photon = local("photon");
+  if (tachyon && photon)
     return config.primaryEngine === "photon" ? [photon, tachyon] : [tachyon, photon];
-  // Only an explicitly configured, non-Komoot host may back up local Tachyon.
-  return komoot || resolved.source === "default"
-    ? [tachyon]
-    : [tachyon, { ...photon, rejectRedirects: true }];
+  if (tachyon) return [tachyon];
+  if (photon) return [photon];
+  if (config.overpassChMode === "primary") {
+    if (
+      config.overpassChPlan !== "paid-approved" ||
+      typeof config.overpassChKey !== "string" ||
+      !/^[!-~]+$/.test(config.overpassChKey)
+    )
+      return [];
+    return [
+      {
+        url: "https://api.overpass.ch/v1/geocode",
+        source: "setting",
+        sourceId: "overpass-ch-geocoding",
+        rejectRedirects: true,
+      },
+    ];
+  }
+  const endpoint = resolvePlatformEndpoint("photon", { configuredUrl: config.endpoint }, env);
+  return endpoint && isControlledEngineUrl(endpoint.url, config.controlledEndpoint)
+    ? [{ ...endpoint, sourceId: "photon", rejectRedirects: true }]
+    : [];
 }
 
 /**
@@ -136,19 +157,24 @@ export function resolveIntegrationPlatformEndpoint(
   env?: Record<string, string | undefined>,
 ): ResolvedPlatformEndpoint | null {
   if (id === "photon" && integration.manifest.id === "geocoding-photon") {
-    const [{ url, source }] = resolvePhotonEndpoints(integration.config, requiredService, env);
-    return { url, source };
+    const [primary] = resolvePhotonEndpoints(integration.config, requiredService, env);
+    return primary ? { url: primary.url, source: primary.source } : null;
   }
   if (id === "nominatim" && appliedNominatimServices) {
     const { geors, nominatim } = appliedNominatimServices;
     if (geors === "blocked") return null;
     if (geors === "enabled") return { url: GEORS_URL, source: "service" };
     const key = integration.manifest.endpointConfigKeys?.nominatim;
-    return resolvePlatformEndpoint(
+    const selected = resolvePlatformEndpoint(
       id,
       { selfHostedUrl: nominatim, configuredUrl: key ? integration.config[key] : undefined },
       env,
     );
+    return selected &&
+      (selected.source === "service" ||
+        isControlledEngineUrl(selected.url, integration.config.controlledEndpoint))
+      ? selected
+      : null;
   }
   const serviceId = platformEndpointServiceId(id);
   const service =
@@ -162,6 +188,13 @@ export function resolveIntegrationPlatformEndpoint(
     },
     env,
   );
+  if (
+    endpoint &&
+    endpoint.source !== "service" &&
+    ["nominatim", "pelias", "photon", "osrm", "valhalla"].includes(id) &&
+    !isControlledEngineUrl(endpoint.url, integration.config.controlledEndpoint)
+  )
+    return null;
   if (
     id === "valhalla" &&
     integration.manifest.id === "routing-valhalla" &&

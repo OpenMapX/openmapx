@@ -33,18 +33,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("credits Komoot only when its public instance answers", async () => {
-  mockFetch.mockImplementation(() => mockOk({ features: [{ properties: { name: "Berlin" } }] }));
-  for (const [url, source] of [
-    ["https://photon.test", "photon"],
-    ["https://photon.komoot.io", "komoot"],
-    ["https://photon.komoot.io.", "komoot"],
-    ["http://photon:2322", "photon"],
-  ] as const) {
+it.each(["https://photon.komoot.io", "https://photon.komoot.io."])(
+  "never queries the demo at %s",
+  async (url) => {
     setPhotonUrl(url);
-    expect((await photonService.reverseGeocode(52, 13))?.sourceIds).toEqual([source]);
-  }
-});
+    await expect(photonService.reverseGeocode(52, 13)).rejects.toThrow("unavailable");
+    expect(mockFetch).not.toHaveBeenCalled();
+  },
+);
 
 describe("Photon geocoding provider", () => {
   it("expands single-char osm types into canonical osm ids and maps type", async () => {
@@ -369,7 +365,7 @@ it.each(["geocode", "reverseGeocode", "autocomplete"] as const)(
     expect(new URL(String(mockFetch.mock.calls[0]?.[0])).hostname).toBe("photon.test");
   },
 );
-it("keeps the same acquired endpoint for supplemental native-name data", async () => {
+it("drops supplemental native-name evidence after endpoint revocation", async () => {
   mockFetch.mockImplementationOnce(() => {
     setPhotonUrl("https://photon.komoot.io");
     return Promise.resolve(
@@ -408,9 +404,8 @@ it("keeps the same acquired endpoint for supplemental native-name data", async (
   const [result] = await requiredAutocomplete("Köln");
   expect(mockFetch.mock.calls.map((call) => new URL(String(call[0])).hostname)).toEqual([
     "photon.test",
-    "photon.test",
   ]);
-  expect(result?.searchMatch?.value).toBe("Köln");
+  expect(result?.searchMatch).toBeUndefined();
   expect(result?.sourceIds).toEqual(["photon"]);
 });
 
@@ -504,7 +499,7 @@ describe("Photon-compatible engines", () => {
     ]);
   });
 
-  it("allows an explicit hosted alternate but never promotes public Photon", async () => {
+  it("never treats an endpoint URL as permission to fall back", async () => {
     const local = { tachyon: both.tachyon };
     mockFetch.mockImplementation(() => mockOk({ features: [] }));
     for (const endpoint of [undefined, "https://photon.komoot.io.", "https://geo.test/"]) {
@@ -514,9 +509,8 @@ describe("Photon-compatible engines", () => {
       ["tachyon", "default"],
       ["tachyon", "default"],
       ["tachyon", "default"],
-      ["geo.test", null],
     ]);
-    expect(mockFetch.mock.calls[3]?.[1].redirect).toBe("error");
+    expect(mockFetch.mock.calls[0]?.[1].redirect).toBe("error");
   });
 
   it("does not turn a failure followed by a miss into a cacheable negative", async () => {
@@ -525,5 +519,77 @@ describe("Photon-compatible engines", () => {
       .mockResolvedValueOnce(mockOk({ features: [] }));
     await expect(registered(both).geocode("missing")).rejects.toThrow(/503/);
     expect(calls()).toHaveLength(2);
+  });
+});
+
+describe("overpass.ch Photon account", () => {
+  function account(reverse = false) {
+    const admitSharedRequest = vi.fn(async () => ({ allowed: true, remaining: 12 }));
+    const deferSharedRequests = vi.fn();
+    const ctx = createMockIntegrationContext({
+      id: "geocoding-photon",
+      http: fetchFixtureHttpClient((url, init) => fetch(url, init)),
+      config: {
+        overpassChMode: "primary",
+        overpassChPlan: "paid-approved",
+        overpassChKey: "fixture-secret",
+        overpassChReverse: reverse,
+      },
+    });
+    Object.assign(ctx, {
+      upstreamRuntime: { admitSharedRequest, deferSharedRequests },
+      getDisallowedSourceIds: async () => new Set<string>(),
+    });
+    setup(ctx);
+    const provider = ctx.registered.geocoding[0];
+    if (!provider) throw Error("Missing provider");
+    return { provider, admitSharedRequest, deferSharedRequests };
+  }
+  it("uses a single authenticated request per settled biased query and credits the hosted product", async () => {
+    const { provider, admitSharedRequest } = account();
+    mockFetch.mockResolvedValueOnce(
+      mockOk({
+        features: [
+          {
+            geometry: { coordinates: [7, 51] },
+            properties: {
+              name: "Cologne",
+              osm_type: "R",
+              osm_id: 1,
+              osm_key: "place",
+              osm_value: "city",
+            },
+          },
+        ],
+      }),
+    );
+    await expect(provider.autocomplete("Kö", "de")).resolves.toEqual([]);
+    const rows = await provider.autocomplete("Köln", "en", { proximity: [7, 51] });
+    expect(rows[0]?.sourceIds).toEqual(["overpass-ch-geocoding"]);
+    expect(mockFetch).toHaveBeenCalledOnce();
+    expect(admitSharedRequest).toHaveBeenCalledTimes(2);
+    const [url, options] = mockFetch.mock.calls[0] ?? [];
+    expect(url).toMatch(/^https:\/\/api\.overpass\.ch\/v1\/geocode\/api\?/);
+    expect(url).not.toContain("fixture-secret");
+    expect(options).toMatchObject({
+      redirect: "error",
+      headers: { "X-API-Key": "fixture-secret" },
+    });
+    await expect(provider.reverseGeocode(52, 13)).rejects.toThrow("unavailable");
+    expect(mockFetch).toHaveBeenCalledOnce();
+  });
+  it("guards each hosted attempt and shares 429 cooldown", async () => {
+    const { provider, admitSharedRequest, deferSharedRequests } = account(true);
+    mockFetch.mockResolvedValueOnce(new Response("", { status: 429 }));
+    await expect(provider.reverseGeocode(52, 13)).rejects.toMatchObject({ status: 429 });
+    expect(mockFetch.mock.calls[0]?.[0]).toContain("/v1/geocode/reverse?");
+    expect(deferSharedRequests).toHaveBeenCalledWith({
+      scope: "overpass-ch",
+      key: "geocoding",
+      delayMs: 60_000,
+    });
+    admitSharedRequest.mockResolvedValueOnce({ allowed: false, remaining: 0 });
+    await expect(provider.geocode("Tokyo")).rejects.toThrow("deferred");
+    expect(mockFetch).toHaveBeenCalledOnce();
   });
 });
