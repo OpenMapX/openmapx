@@ -443,6 +443,7 @@
     "hideLegend": "Legende ausblenden"
   },
   "footer": {
+    "retrieved": "Abgerufen am",
     "licenceVariesByItem": "Abhängig vom Eintrag",
     "termsOfUse": "Nutzungsbedingungen",
     "sourceLink": "Quelle",

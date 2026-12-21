@@ -100,7 +100,7 @@ describe("grouped content credits", () => {
     expect(screen.queryByRole("button", { name: "Credits" })).toBeNull();
   });
 
-  it("can consolidate complete panel credits at the bottom without moving image credits", () => {
+  it("keeps panel notices where their content is rendered without moving image credits", () => {
     render(
       intl(
         <StrictMode>
@@ -119,13 +119,15 @@ describe("grouped content credits", () => {
         </StrictMode>,
       ),
     );
-    expect(screen.getByRole("region", { name: "Header" }).textContent).toBe("");
-    expect(screen.getByRole("region", { name: "Overview" }).childElementCount).toBe(0);
-    const footers = screen.getAllByRole("contentinfo");
-    const footer = footers.at(-1);
-    if (!footer) throw new Error("Panel footer missing");
-    expect(within(footer).getAllByText("Required adjacent notice")).toHaveLength(1);
-    expect(within(footer).getByText("Distinct notice")).toBeTruthy();
+    expect(
+      within(screen.getByRole("region", { name: "Header" })).getByText("Required adjacent notice"),
+    ).toBeVisible();
+    const overview = within(screen.getByRole("region", { name: "Overview" }));
+    expect(overview.getByText("Distinct notice")).toBeVisible();
+    expect(overview.queryByText(/Observations/)).toBeNull();
+    const footer = screen.getAllByRole("group").at(-1);
+    if (!footer) throw new Error("Missing footer");
+    expect(footer.textContent).toBe("Credits");
     expect(
       screen.getByText("End of panel content").compareDocumentPosition(footer) &
         Node.DOCUMENT_POSITION_FOLLOWING,
@@ -151,14 +153,14 @@ describe("grouped content credits", () => {
     rerender(content([optional], false));
     expect(screen.queryByText("Required adjacent notice")).toBeNull();
     expect(screen.queryByText("Distinct notice")).toBeNull();
-    expect(screen.getAllByRole("contentinfo")).toHaveLength(1);
+    expect(screen.getAllByRole("group")).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Credits" }));
     expect(within(screen.getByRole("dialog")).getByText("Observations")).toBeTruthy();
     rerender(content([], false));
-    expect(screen.queryByRole("contentinfo")).toBeNull();
+    expect(screen.queryByRole("group")).toBeNull();
   });
 
-  it("deduplicates visible notices without losing separately captured detail entries", () => {
+  it("preserves adjacent notices in distinct sections and separates their acquisition times", () => {
     render(
       intl(
         <AttributionDetailsGroup placement="footer">
@@ -167,7 +169,7 @@ describe("grouped content credits", () => {
         </AttributionDetailsGroup>,
       ),
     );
-    expect(screen.getAllByText("Required adjacent notice")).toHaveLength(1);
+    expect(screen.getAllByText("Required adjacent notice")).toHaveLength(2);
     fireEvent.click(screen.getByRole("button", { name: "Credits" }));
     expect(within(screen.getByRole("dialog")).getAllByRole("listitem")).toHaveLength(2);
   });
@@ -189,7 +191,7 @@ describe("grouped content credits", () => {
       within(screen.getByRole("region", { name: "Weather" })).getByText("Required adjacent notice"),
     ).toBeTruthy();
     expect(screen.getAllByText("Required adjacent notice")).toHaveLength(1);
-    const footer = screen.getAllByRole("contentinfo").at(-1);
+    const footer = screen.getAllByRole("group").at(-1);
     if (!footer) throw new Error("Panel footer missing");
     expect(within(footer).queryByText("Required adjacent notice")).toBeNull();
     fireEvent.click(within(footer).getByRole("button", { name: "Credits" }));
@@ -236,4 +238,28 @@ describe("grouped content credits", () => {
       within(screen.getByRole("dialog")).getByRole("img", { name: "OpenWeather" }),
     ).toBeTruthy();
   });
+});
+
+it("collects supplemental details and leaves only necessary text in place", () => {
+  render(
+    intl(
+      <AttributionDetailsGroup placement="footer" label="Data sources">
+        <section aria-label="Result">
+          <AttributionStrip
+            attributions={[source, optional]}
+            additionalDetails={[{ html: "Independent notice" }]}
+          />
+        </section>
+        <AttributionStrip attributions={[]} additionalDetails={[{ html: "Only a supplement" }]} />
+      </AttributionDetailsGroup>,
+    ),
+  );
+  expect(
+    within(screen.getByRole("region", { name: "Result" })).getByText("Required adjacent notice"),
+  ).toBeVisible();
+  expect(screen.queryByText("Data sources")).toBeNull();
+  expect(screen.queryByText(/Observations/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Credits" }));
+  expect(screen.getByText("Independent notice")).toBeVisible();
+  expect(screen.getByText("Only a supplement")).toBeVisible();
 });

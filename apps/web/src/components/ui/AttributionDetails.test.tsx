@@ -135,7 +135,7 @@ it("retains same-named credit and publisher links when their destinations differ
     expect(destinations).toContain(url);
 });
 
-it("uses the supplied linked source credit as the heading without repeating its generated source name", () => {
+it("keeps the canonical name when only the destination matches the supplied wording", () => {
   const dialog = show({
     sourceId: "weather",
     name: "Weather gateway (agency observations)",
@@ -149,7 +149,10 @@ it("uses the supplied linked source credit as the heading without repeating its 
       ],
     },
   });
-  const heading = within(dialog.getByRole("heading", { name: "Agency via Gateway" }));
+  expect(
+    dialog.getByRole("heading", { name: "Weather gateway (agency observations)" }),
+  ).toBeVisible();
+  const heading = dialog;
   expect(heading.getByRole("link", { name: "Agency" })).toHaveAttribute(
     "href",
     "https://agency.example/",
@@ -158,7 +161,7 @@ it("uses the supplied linked source credit as the heading without repeating its 
     "href",
     "https://gateway.example/",
   );
-  expect(dialog.queryByText("Weather gateway (agency observations)")).toBeNull();
+
   expect(dialog.getByRole("link", { name: "CC-BY-4.0" })).toBeTruthy();
 });
 
@@ -269,4 +272,29 @@ it("retains explicitly supplied credit and modification notes", () => {
     },
   });
   expect(dialog.getByText("Adapted from the original dataset; names translated")).toBeVisible();
+});
+
+it("retains a change notice and timestamp in details even without a permanent credit", () => {
+  const dialog = show({
+    sourceId: "a",
+    name: "Museum",
+    modified: true,
+    retrievedAt: "2026-03-07T10:00:00Z",
+    licensing: {
+      version: 1,
+      bindings: [
+        {
+          scope: "data",
+          subject: "Access times",
+          license: { kind: "spdx", expression: "CC-BY-4.0" },
+        },
+      ],
+    },
+  });
+  expect(dialog.getByText("data modified")).toBeVisible();
+  expect(dialog.getByText("Access times")).toBeVisible();
+  expect(screen.getByRole("dialog").querySelector("time")).toHaveAttribute(
+    "datetime",
+    "2026-03-07T10:00:00Z",
+  );
 });

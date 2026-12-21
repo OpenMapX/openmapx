@@ -443,6 +443,7 @@
     "hideLegend": "Hide overlay legend"
   },
   "footer": {
+    "retrieved": "Retrieved",
     "licenceVariesByItem": "Varies by item",
     "termsOfUse": "Terms of use",
     "sourceLink": "Source",

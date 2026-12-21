@@ -30,6 +30,7 @@ import {
 } from "@openmapx/mobility-core/contributors";
 import type { WebSdk } from "@openmapx/web-sdk";
 import { useLocale } from "next-intl";
+import { createElement } from "react";
 import { AttributionStrip } from "@/integration-api/components/AttributionStrip";
 import Dialog from "@/integration-api/components/Dialog";
 import { LocationMinimap } from "@/integration-api/components/LocationMinimap";
@@ -169,7 +170,11 @@ export const webSdkHost = Object.freeze({
   PRIMARY_BLUE_HEX,
   BRAND_HEX,
   Dialog,
-  AttributionStrip,
+  AttributionStrip: (props) =>
+    createElement(AttributionStrip, {
+      ...props,
+      provenanceDisplay: props.provenanceDisplay ?? "chips",
+    }),
   LocationMinimap,
   MapControlButton,
   useFullScreenOnMobile,

@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from "vitest";
 import { AttributionStrip } from "./AttributionStrip";
 
 vi.mock("next-intl", () => ({
+  useLocale: () => "en",
   useTranslations: () => (key: string, values?: Record<string, unknown>) => {
     if (key === "showMore") return `+${String(values?.count ?? 0)} more`;
     if (key === "showLess") return "Show less";
@@ -42,17 +43,25 @@ const tfl: Attribution = {
 
 describe("AttributionStrip", () => {
   it("returns null when there are no attributions", () => {
-    const markup = renderToStaticMarkup(<AttributionStrip attributions={[]} />);
+    const markup = renderToStaticMarkup(
+      <AttributionStrip provenanceDisplay="chips" attributions={[]} />,
+    );
     expect(markup).toBe("");
   });
 
   it("returns null for nullish inputs", () => {
-    expect(renderToStaticMarkup(<AttributionStrip attributions={null} />)).toBe("");
-    expect(renderToStaticMarkup(<AttributionStrip attributions={undefined} />)).toBe("");
+    expect(
+      renderToStaticMarkup(<AttributionStrip provenanceDisplay="chips" attributions={null} />),
+    ).toBe("");
+    expect(
+      renderToStaticMarkup(<AttributionStrip provenanceDisplay="chips" attributions={undefined} />),
+    ).toBe("");
   });
 
   it("renders one chip per attribution with name and SPDX license", () => {
-    const markup = renderToStaticMarkup(<AttributionStrip attributions={[delfi]} />);
+    const markup = renderToStaticMarkup(
+      <AttributionStrip provenanceDisplay="chips" attributions={[delfi]} />,
+    );
     expect(markup).toContain("DELFI");
     expect(markup).toContain("CC-BY-4.0");
     // Linkified by default because attribution.url is set
@@ -60,7 +69,9 @@ describe("AttributionStrip", () => {
   });
 
   it("deduplicates attributions by sourceId", () => {
-    const markup = renderToStaticMarkup(<AttributionStrip attributions={[delfi, delfi, tfl]} />);
+    const markup = renderToStaticMarkup(
+      <AttributionStrip provenanceDisplay="chips" attributions={[delfi, delfi, tfl]} />,
+    );
     // Each unique sourceId appears once in the data-source-id attribute.
     expect(markup.match(/data-source-id="delfi-de"/g)?.length).toBe(1);
     expect(markup.match(/data-source-id="tfl"/g)?.length).toBe(1);
@@ -70,7 +81,9 @@ describe("AttributionStrip", () => {
     // Two distinct registry feeds both crediting the same agency.
     const dbRegio: Attribution = { sourceId: "dyn:de/db-regio", name: "Deutsche Bahn AG" };
     const dbSmart: Attribution = { sourceId: "dyn:de/db-smartrbl", name: "Deutsche Bahn AG" };
-    const markup = renderToStaticMarkup(<AttributionStrip attributions={[dbRegio, dbSmart]} />);
+    const markup = renderToStaticMarkup(
+      <AttributionStrip provenanceDisplay="chips" attributions={[dbRegio, dbSmart]} />,
+    );
     expect(markup.match(/data-source-id=/g)?.length).toBe(1);
     expect(markup).toContain('data-source-id="dyn:de/db-regio"');
     expect(markup).not.toContain('data-source-id="dyn:de/db-smartrbl"');
@@ -82,19 +95,28 @@ describe("AttributionStrip", () => {
       { sourceId: "agency", name: "Agency", attributionText: "Required notice B" },
       { sourceId: "other-feed", name: "Agency", url: "https://other.example" },
     ];
-    const markup = renderToStaticMarkup(<AttributionStrip attributions={credits} />);
+    const markup = renderToStaticMarkup(
+      <AttributionStrip provenanceDisplay="chips" attributions={credits} />,
+    );
     expect(markup.match(/data-source-id=/g)?.length).toBe(3);
     expect(markup).toContain('href="https://other.example"');
   });
 
   it("falls back to /licenses anchor when attribution has no url", () => {
-    const markup = renderToStaticMarkup(<AttributionStrip attributions={[tfl]} />);
+    const markup = renderToStaticMarkup(
+      <AttributionStrip provenanceDisplay="chips" attributions={[tfl]} />,
+    );
     expect(markup).toContain("/licenses#source-tfl");
   });
 
   it("renders plain source credits as linked text with an accessible localized label", () => {
     const markup = renderToStaticMarkup(
-      <AttributionStrip attributions={[delfi, delfi, tfl]} variant="plain" label="Datenquellen" />,
+      <AttributionStrip
+        provenanceDisplay="chips"
+        attributions={[delfi, delfi, tfl]}
+        variant="plain"
+        label="Datenquellen"
+      />,
     );
     expect(markup).toContain('aria-label="Datenquellen"');
     expect(markup.match(/data-source-id="delfi-de"/g)?.length).toBe(1);
@@ -106,7 +128,7 @@ describe("AttributionStrip", () => {
 
   it("renders chips without anchors when navigable=false", () => {
     const markup = renderToStaticMarkup(
-      <AttributionStrip attributions={[delfi]} navigable={false} />,
+      <AttributionStrip provenanceDisplay="chips" attributions={[delfi]} navigable={false} />,
     );
     expect(markup).not.toContain("<a ");
     expect(markup).toContain("DELFI");
@@ -120,7 +142,9 @@ describe("AttributionStrip", () => {
       attributionText:
         'Routing © <a href="https://stadiamaps.com/">Stadia Maps</a>, © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
     };
-    const { container } = render(<AttributionStrip attributions={[routing]} />);
+    const { container } = render(
+      <AttributionStrip provenanceDisplay="chips" attributions={[routing]} />,
+    );
 
     fireEvent.mouseOver(container.querySelector("[data-idx]") as HTMLElement);
 
@@ -146,7 +170,12 @@ describe("AttributionStrip", () => {
       attributionText: "Public transport data via Transitous",
     };
     const { container } = render(
-      <AttributionStrip attributions={[transitous]} variant="panel-header" label="Data sources" />,
+      <AttributionStrip
+        provenanceDisplay="chips"
+        attributions={[transitous]}
+        variant="panel-header"
+        label="Data sources"
+      />,
     );
     expect(container.querySelector("[data-source-id]")?.textContent).toContain(
       "Public transport data via Transitous",
@@ -161,6 +190,7 @@ describe("AttributionStrip", () => {
   it("keeps a short license label on the chip", () => {
     const markup = renderToStaticMarkup(
       <AttributionStrip
+        provenanceDisplay="chips"
         attributions={[
           {
             sourceId: "entur",
@@ -180,7 +210,9 @@ describe("AttributionStrip", () => {
       { sourceId: "c", name: "Charlie", licensing: licensingFromDeclaration("CC0-1.0") },
       { sourceId: "d", name: "Delta", licensing: licensingFromDeclaration("CC0-1.0") },
     ];
-    const { container } = render(<AttributionStrip attributions={items} maxVisible={2} />);
+    const { container } = render(
+      <AttributionStrip provenanceDisplay="chips" attributions={items} maxVisible={2} />,
+    );
     expect(container.querySelectorAll("[data-source-id]").length).toBe(2);
     const toggle = container.querySelector("button");
     expect(toggle?.textContent).toBe("+2 more");
@@ -194,7 +226,9 @@ describe("AttributionStrip", () => {
   });
 
   it("renders no toggle when item count is within maxVisible", () => {
-    const { container } = render(<AttributionStrip attributions={[delfi, tfl]} maxVisible={3} />);
+    const { container } = render(
+      <AttributionStrip provenanceDisplay="chips" attributions={[delfi, tfl]} maxVisible={3} />,
+    );
     expect(screen.getByRole("button", { name: "attributions" })).not.toBeNull();
     expect(screen.queryByRole("button", { name: /more/ })).toBeNull();
     expect(container.querySelectorAll("[data-source-id]").length).toBe(2);
@@ -207,14 +241,18 @@ it("never puts required notices behind maxVisible or a hover-only tooltip", () =
     { sourceId: "a", name: "A", attributionText: "Exact required notice A" },
     { sourceId: "b", name: "B", attributionText: "Exact required notice B" },
   ];
-  const { container } = render(<AttributionStrip attributions={items} maxVisible={1} />);
+  const { container } = render(
+    <AttributionStrip provenanceDisplay="chips" attributions={items} maxVisible={1} />,
+  );
   expect(container.textContent).toContain("Exact required notice A");
   expect(container.textContent).toContain("Exact required notice B");
   expect(container.querySelectorAll("[data-source-id]")).toHaveLength(3);
 });
 
 it("makes every full licence, notice and software subject reachable in one touch action", () => {
-  const { container } = render(<AttributionStrip attributions={[delfi]} />);
+  const { container } = render(
+    <AttributionStrip provenanceDisplay="chips" attributions={[delfi]} />,
+  );
   fireEvent.click(screen.getByRole("button", { name: "attributions" }));
   expect(screen.getByRole("dialog").textContent).toContain("CC-BY-4.0");
   expect(
@@ -229,6 +267,7 @@ it("opens details without triggering an enclosing image/map action", () => {
     // biome-ignore lint/a11y/noStaticElementInteractions: Simulates an enclosing image click listener, not a product control.
     <div role="presentation" onClick={parent}>
       <AttributionStrip
+        provenanceDisplay="chips"
         attributions={[
           { sourceId: "cc", name: "Author", licensing: licensingFromDeclaration("CC-BY-4.0") },
         ]}
@@ -245,7 +284,7 @@ it("keeps gallery navigation shortcuts from reaching the window while attributio
   const shortcuts = vi.fn();
   window.addEventListener("keydown", shortcuts);
   try {
-    render(<AttributionStrip attributions={[delfi]} />);
+    render(<AttributionStrip provenanceDisplay="chips" attributions={[delfi]} />);
     fireEvent.click(screen.getByRole("button", { name: "attributions" }));
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "ArrowRight" });
     expect(shortcuts).not.toHaveBeenCalled();
@@ -257,7 +296,7 @@ it("keeps gallery navigation shortcuts from reaching the window while attributio
 });
 
 it("moves focus before hiding the background and restores it after the dialog exits", async () => {
-  render(<AttributionStrip attributions={[delfi]} />);
+  render(<AttributionStrip provenanceDisplay="chips" attributions={[delfi]} />);
   const trigger = screen.getByRole("button", { name: "attributions" });
   trigger.focus();
   const hiddenFocusedElements: string[] = [];
@@ -292,6 +331,7 @@ it("moves focus before hiding the background and restores it after the dialog ex
 it("retains mandatory branding in the details dialog even if the dialog covers the image or map footer", () => {
   render(
     <AttributionStrip
+      provenanceDisplay="chips"
       attributions={[
         {
           sourceId: "mapillary",
@@ -360,10 +400,10 @@ it("keeps optional provenance in details while required image notices stay adjac
   };
   const { container } = render(
     <AttributionStrip
+      provenanceDisplay="details"
       attributions={[delfi, required]}
       variant="plain"
       surface="image"
-      provenanceDisplay="details"
       maxVisible={0}
     />,
   );
@@ -372,7 +412,7 @@ it("keeps optional provenance in details while required image notices stay adjac
   expect(screen.queryByText(/more/)).toBeNull();
   expect(screen.getAllByRole("button")).toHaveLength(1);
   expect(container.querySelector('img[alt="Mapillary"]')).not.toBeNull();
-  const visible = container.querySelector('[data-source-id="image-service"]');
+  const visible = container.querySelector("[data-attribution-notice]");
   expect(visible).toHaveStyle({ whiteSpace: "normal", overflowWrap: "anywhere" });
   expect(visible).not.toHaveStyle({ textOverflow: "ellipsis" });
   fireEvent.click(screen.getByRole("button", { name: "attributions" }));
@@ -404,7 +444,9 @@ it("renders a shared mandatory notice once while retaining every captured grant 
       ],
     },
   };
-  const { container } = render(<AttributionStrip attributions={[first, second]} variant="plain" />);
+  const { container } = render(
+    <AttributionStrip provenanceDisplay="chips" attributions={[first, second]} variant="plain" />,
+  );
   expect(container.textContent?.match(/Shared credit/g)).toHaveLength(1);
   fireEvent.click(screen.getByRole("button", { name: "attributions" }));
   const dialog = screen.getByRole("dialog");
@@ -435,6 +477,7 @@ it("links a notice whose source has no logo and shows no logo row in its details
   render(
     <IntegrationRegistryContext.Provider value={new IntegrationRegistry([supplier])}>
       <AttributionStrip
+        provenanceDisplay="chips"
         attributions={[
           {
             sourceId: "rates",
@@ -471,7 +514,9 @@ it("shares identical optional source labels without dropping distinct software g
       ],
     },
   };
-  const { container } = render(<AttributionStrip attributions={[first, second]} variant="plain" />);
+  const { container } = render(
+    <AttributionStrip provenanceDisplay="chips" attributions={[first, second]} variant="plain" />,
+  );
   expect(container.textContent?.match(/DELFI/g)).toHaveLength(1);
   fireEvent.click(screen.getByRole("button", { name: "attributions" }));
   expect(screen.getByRole("dialog").textContent).toContain("CC-BY-4.0");

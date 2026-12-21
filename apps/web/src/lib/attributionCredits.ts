@@ -1,6 +1,6 @@
 import { creditLicensing, safeHref } from "@openmapx/core";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
-import { contributorKey } from "@openmapx/mobility-core/contributors";
+
 import {
   type AttributionLogo,
   DISPLAY_LICENSE_SCOPES,
@@ -67,9 +67,8 @@ export function dedupeCreditsForDisplay(attributions: readonly Attribution[]): A
   const seen = new Set<string>();
   return attributions.filter((receipt) => {
     if (!receipt?.sourceId) return false;
-    // Multiple feeds can credit the same agency. Their full credit, links and
-    // license must match before one presentation can discharge both receipts.
-    const key = contributorKey({ ...receipt, sourceId: "" });
+    // Resolve every distinct supplier and timestamp before merging visible notices.
+    const key = JSON.stringify(receipt);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;

@@ -23,6 +23,7 @@ import { useAttributionLabels } from "@/lib/attributionLabels";
 import { resolveAttributionLogos, useAttributionLogoAssets } from "@/lib/useAttributionLogoAssets";
 import { AttributionDetails } from "./AttributionDetails";
 import { AttributionNotices } from "./AttributionNotices";
+import { AttributionRow } from "./AttributionRow";
 import { useGroupedAttributionDetails } from "./attributionGroupContext";
 
 /**
@@ -66,6 +67,8 @@ export interface AttributionStripProps {
   additionalLogos?: readonly AttributionLogoRef[];
   /** Contextual contrast, for example white credits on an image. */
   color?: string;
+  inset?: boolean;
+  divider?: boolean;
 }
 
 /**
@@ -79,9 +82,10 @@ export function AttributionStrip({
   label,
   navigable = true,
   maxVisible,
-  provenanceDisplay = "chips",
+  provenanceDisplay = "details",
   surface = "content",
-  keepVisibleWithContent = false,
+  inset,
+  divider,
   additionalDetails = [],
   additionalLogos = [],
   color,
@@ -99,23 +103,24 @@ export function AttributionStrip({
     ? projectAttributionPresentations(presentations)
     : { details: [], visible: [] };
   const logos = group.visible.flatMap((notice) => notice.logos);
-  const grouped = useGroupedAttributionDetails(
-    {
-      attributions: keepVisibleWithContent
-        ? items.filter((_, index) => !presentations[index]?.visibleHtml)
-        : items,
-      entries: group.details,
-      logos,
-    },
-    surface === "content",
-  );
-  if (
-    (items.length === 0 && additionalDetails.length === 0) ||
-    (grouped === "footer" && !keepVisibleWithContent)
-  )
-    return null;
-  const showOptional =
-    provenanceDisplay === "chips" && !(grouped === "footer" && keepVisibleWithContent);
+  const entries = additionalDetails.length
+    ? mergeAttributionDetails([...group.details, ...additionalDetails])
+    : group.details;
+  const allLogos = [...logos, ...additionalLogos];
+  const grouped = useGroupedAttributionDetails({ entries, logos: allLogos }, surface === "content");
+  if (!entries.length && !resolveAttributionLogos(allLogos, resolveLogo).length) return null;
+  if (provenanceDisplay === "details")
+    return (
+      <AttributionRow
+        notices={group.visible}
+        color={color}
+        label={label}
+        inset={inset ?? isPanelHeader}
+        divider={divider}
+        action={grouped ? null : <AttributionDetails entries={entries} logos={allLogos} />}
+      />
+    );
+
   const optional = new Map<string, Attribution>();
   for (const [index, attr] of items.entries()) {
     if (presentations[index]?.visibleHtml) continue;
@@ -125,14 +130,9 @@ export function AttributionStrip({
     if (!optional.has(key)) optional.set(key, attr);
   }
   const eligible = [...optional.values()];
-  const collapsible =
-    showOptional && typeof maxVisible === "number" && eligible.length > maxVisible;
+  const collapsible = typeof maxVisible === "number" && eligible.length > maxVisible;
   const selected = new Set(
-    !showOptional
-      ? []
-      : collapsible && !expanded
-        ? eligible.slice(0, Math.max(0, maxVisible))
-        : eligible,
+    collapsible && !expanded ? eligible.slice(0, Math.max(0, maxVisible)) : eligible,
   );
   const visibleItems: { attr?: Attribution; notice?: VisibleAttribution; key: string }[] = [
     ...group.visible.map((notice) => ({
@@ -172,7 +172,7 @@ export function AttributionStrip({
   return (
     <Box
       sx={containerSx}
-      role="contentinfo"
+      role="group"
       aria-label={isPlain ? (label ?? "Data sources") : "Data sources"}
     >
       {label && isPanelHeader && (
@@ -239,10 +239,10 @@ export function AttributionStrip({
               href={link.href}
               target={link.external ? "_blank" : undefined}
               rel={link.external ? "noopener noreferrer" : undefined}
-              underline="hover"
+              underline="always"
               sx={{
                 color: "inherit",
-                textDecoration: "none",
+                textUnderlineOffset: "2px",
                 overflowWrap: isPlain ? "anywhere" : undefined,
                 ...fitSx,
               }}
@@ -297,12 +297,7 @@ export function AttributionStrip({
           {expanded ? tc("showLess") : tc("showMore", { count: hiddenCount })}
         </Typography>
       )}
-      {!grouped && (
-        <AttributionDetails
-          entries={mergeAttributionDetails([...group.details, ...additionalDetails])}
-          logos={[...logos, ...additionalLogos]}
-        />
-      )}
+      {!grouped && <AttributionDetails entries={entries} logos={[...logos, ...additionalLogos]} />}
     </Box>
   );
 }

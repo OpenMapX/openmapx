@@ -37,8 +37,8 @@ export function AttributionText({ html, sx }: AttributionTextProps) {
         {
           "& a": {
             color: "inherit",
-            textDecoration: "none",
-            "&:hover": { textDecoration: "underline" },
+            textDecoration: "underline",
+            textUnderlineOffset: "2px",
           },
         },
         ...(Array.isArray(sx) ? sx : [sx]),

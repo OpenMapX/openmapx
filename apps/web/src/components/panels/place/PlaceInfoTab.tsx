@@ -23,7 +23,6 @@ import {
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
-import { useAttributionGroupPlacement } from "@/components/ui/attributionGroupContext";
 import { useTransientFlag } from "@/hooks/useTimers";
 import { humanizeOsmTagValue } from "@/lib/humanizeOsmTagValue";
 import { PanelSectionTitle } from "../shared/PanelSectionTitle";
@@ -273,7 +272,6 @@ function ExternalRefRow({ ref }: { ref: ExternalRef }) {
 }
 
 export function PlaceInfoTab({ place, isLoading }: Props) {
-  const creditPlacement = useAttributionGroupPlacement();
   const t = useTranslations("place");
   const [rawTagsExpanded, setRawTagsExpanded] = useState(false);
   const infoDescription = place.wikipediaExtract ?? place.description;
@@ -296,7 +294,6 @@ export function PlaceInfoTab({ place, isLoading }: Props) {
       contributorsForField(place, place.ids[ref.scheme] ? `ids.${ref.scheme}` : "coordinates"),
     ),
   );
-  const hasInlineCredits = placeAttributions.length > 0 && creditPlacement !== "footer";
   const hasAnyContent =
     hasDescription || hasFacts || hasOsmTags || hasExternalRefs || placeAttributions.length > 0;
 
@@ -429,9 +426,8 @@ export function PlaceInfoTab({ place, isLoading }: Props) {
       )}
       {placeAttributions.length > 0 && (
         <>
-          {hasInlineCredits &&
-            (hasDescription || hasFacts || osmGroups.length > 0 || hasExternalRefs) && <Divider />}
           <AttributionStrip
+            divider={hasDescription || hasFacts || osmGroups.length > 0 || hasExternalRefs}
             attributions={placeAttributions}
             variant="panel-header"
             label={t("dataSources")}
@@ -441,11 +437,7 @@ export function PlaceInfoTab({ place, isLoading }: Props) {
       )}
       {hasOsmTags && (
         <>
-          {(hasDescription ||
-            hasFacts ||
-            osmGroups.length > 0 ||
-            hasExternalRefs ||
-            hasInlineCredits) && <Divider />}
+          {(hasDescription || hasFacts || osmGroups.length > 0 || hasExternalRefs) && <Divider />}
           <Box
             component="button"
             type="button"

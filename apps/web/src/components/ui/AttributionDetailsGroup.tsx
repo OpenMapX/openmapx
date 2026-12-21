@@ -1,80 +1,66 @@
 "use client";
-
 import Box from "@mui/material/Box";
 import type { SxProps, Theme } from "@mui/material/styles";
 import { mergeAttributionDetails } from "@openmapx/core/attribution";
-import { type ReactNode, useCallback, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
 import { AttributionDetails } from "./AttributionDetails";
-import { AttributionStrip } from "./AttributionStrip";
+import { AttributionRow } from "./AttributionRow";
 import {
   AttributionGroupContext,
   type AttributionGroupContribution,
   type AttributionGroupPlacement,
 } from "./attributionGroupContext";
 
-/**
- * Mounted content owns its captured receipts, including when tabs/place change.
- * By default only the details action is shared. Panels can explicitly collect
- * complete content credits in one footer; image credits always stay image-bound.
- */
+/** Every participating result keeps its permanent notices. Only the disclosure is shared. */
 export function AttributionDetailsGroup({
   children,
-  placement = "details",
   label,
   footerSx,
+  active = true,
 }: {
   children: ReactNode;
   placement?: AttributionGroupPlacement;
+  active?: boolean;
   label?: string;
-  /** Match an already padded content owner without adding a second gutter. */
   footerSx?: SxProps<Theme>;
 }) {
-  const [contributions, setContributions] = useState(
-    new Map<string, AttributionGroupContribution>(),
-  );
-  const register = useCallback((id: string, contribution: AttributionGroupContribution | null) => {
-    setContributions((previous) => {
-      if (!contribution && !previous.has(id)) return previous;
+  const [members, setMembers] = useState(new Map<string, string>());
+  const owner = useRef<HTMLDivElement>(null);
+  const register = useCallback((id: string, snapshot: string | null) => {
+    setMembers((previous) => {
+      if ((previous.get(id) ?? null) === snapshot) return previous;
       const next = new Map(previous);
-      if (contribution) next.set(id, contribution);
+      if (snapshot) next.set(id, snapshot);
       else next.delete(id);
       return next;
     });
   }, []);
-  const context = useMemo(() => ({ register, placement }), [register, placement]);
-  const members = [...contributions.values()];
-  const entries = mergeAttributionDetails(members.flatMap((member) => member.entries));
+  const context = useMemo(() => ({ register, members }), [register, members]);
+  const { entries, logos } = useMemo(() => {
+    const values = Array.from(
+      members.values(),
+      (snapshot) => JSON.parse(snapshot) as AttributionGroupContribution,
+    );
+    return {
+      entries: mergeAttributionDetails(values.flatMap((value) => value.entries)),
+      logos: values.flatMap((value) => value.logos),
+    };
+  }, [members]);
   return (
-    <>
-      <AttributionGroupContext.Provider value={context}>
+    <Box ref={owner} sx={{ display: "contents" }}>
+      <AttributionGroupContext.Provider value={active ? context : null}>
         {children}
       </AttributionGroupContext.Provider>
-      {/* The footer must not register its own receipts (or join an outer panel). */}
-      <AttributionGroupContext.Provider value={null}>
-        {entries.length > 0 && (
-          <Box
-            sx={[
-              ...(label ? [] : [{ px: 2, py: 1, color: "text.secondary", fontSize: "0.6875rem" }]),
-              ...(Array.isArray(footerSx) ? footerSx : footerSx ? [footerSx] : []),
-            ]}
-          >
-            {placement === "footer" ? (
-              <AttributionStrip
-                attributions={members.flatMap((member) => member.attributions)}
-                variant={label ? "panel-header" : "plain"}
-                label={label}
-                additionalDetails={entries}
-                additionalLogos={members.flatMap((member) => member.logos)}
-              />
-            ) : (
-              <AttributionDetails
-                entries={entries}
-                logos={members.flatMap((member) => member.logos)}
-              />
-            )}
-          </Box>
-        )}
-      </AttributionGroupContext.Provider>
-    </>
+      {active && (entries.length > 0 || logos.length > 0) && (
+        <AttributionRow
+          inset
+          label={label}
+          sx={footerSx}
+          action={
+            <AttributionDetails entries={entries} logos={logos} fallbackFocusTarget={owner} />
+          }
+        />
+      )}
+    </Box>
   );
 }

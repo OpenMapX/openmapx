@@ -48,10 +48,14 @@ export function AttributionNotices({ notices }: { notices: readonly VisibleAttri
     return (
       <Box
         key={JSON.stringify([notice.html, occurrence])}
+        data-attribution-notice=""
         component="span"
         sx={{
+          whiteSpace: "normal",
           overflowWrap: "anywhere",
-          ...(notice.prominence === "normal" ? { fontSize: "1rem", lineHeight: 1.4 } : {}),
+          ...(notice.prominence === "normal"
+            ? { fontSize: "1rem", lineHeight: 1.4, fontWeight: 400, color: "text.primary" }
+            : {}),
         }}
       >
         {index > 0 && " | "}
