@@ -1,9 +1,11 @@
+import { airQualityForecastResponseSchema } from "@openmapx/air-quality/api";
 import type { AirQualityProvider, IntegrationContext } from "@openmapx/integration-framework";
 import {
   createMockIntegrationContext,
   routeRequest,
 } from "@openmapx/integration-framework/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { MemoryUpstreamRuntime } from "../../overlay-air-quality/test-helpers.js";
 
 import { setup } from "../index.js";
 import { evidence, fakeReply, integration } from "./fixtures.js";
@@ -34,6 +36,8 @@ describe("canonical forecast route", () => {
       evidence({ at: now, forecast: true, value: 55 }),
       evidence({ at: "2026-08-30T13:00:00.000Z", forecast: true, value: 40 }),
     ]);
+    const runtime = new MemoryUpstreamRuntime();
+    Object.assign(ctx, { upstreamRuntime: runtime });
     setup(ctx);
     const handler = ctx.registered.routes.find(({ path }) => path === "/forecast")?.handler;
     if (!handler) throw new Error("forecast route missing");
@@ -44,6 +48,14 @@ describe("canonical forecast route", () => {
     );
 
     expect(output.state.statusCode).toBe(200);
+    expect([...runtime.values.keys()]).toContainEqual(
+      expect.stringContaining("air-quality:forecast:v2:"),
+    );
+    const serialized = airQualityForecastResponseSchema.parse(
+      JSON.parse(JSON.stringify(output.state.payload)),
+    );
+    for (const frame of serialized.evidence)
+      expect(frame.sources).toEqual(evidence({ at: now }).sources);
     expect(output.state.payload).toMatchObject({
       status: "ok",
       window: { startAt: now, endAt: "2026-08-30T14:00:00.000Z", requestedHours: 2 },

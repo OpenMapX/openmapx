@@ -14,7 +14,12 @@ import type {
   ProviderCallContext,
   StationViewportQuery,
 } from "@openmapx/integration-framework";
-import { licensingFromDeclaration } from "@openmapx/mobility-core/licensing";
+import {
+  isSafeAttributionUrl,
+  type LicenseBinding,
+  licensingFromDeclaration,
+  parseLicensing,
+} from "@openmapx/mobility-core/licensing";
 import { pMapSettled } from "p-map";
 import {
   loadOpenAQCached,
@@ -22,14 +27,21 @@ import {
   OPENAQ_SERIES_TTL,
   OpenAQCacheUnavailableError,
 } from "./cache-policy.js";
+import manifest from "./manifest.json";
 import { type OpenAQClient, OpenAQClientError, type OpenAQPage } from "./openaq-client.js";
-import type { OpenAQHour, OpenAQLatest, OpenAQLocation, OpenAQParameter } from "./schemas.js";
+import type {
+  OpenAQHour,
+  OpenAQLatest,
+  OpenAQLicense,
+  OpenAQLocation,
+  OpenAQParameter,
+} from "./schemas.js";
 import { rankStationDemand } from "./station-demand.js";
 
 const PROVIDER_ID = "openaq";
 const SOURCE_ID = "openaq";
 const SCHEMA_REVISION = "openaq-v3-openapi-3.0.0";
-const SERIES_REVISION = "openmapx-openaq-series-v1";
+const SERIES_REVISION = "openmapx-openaq-series-v2";
 const POINT_RADIUS_METERS = 25_000;
 const MAX_POINT_LOCATIONS = 4;
 const MAX_POINT_SENSORS = 8;
@@ -73,17 +85,93 @@ function stationClass(location: OpenAQLocation): ProviderEvidence["spatial"]["st
   return /\b(purpleair|airgradient|clarity node)\b/i.test(instruments) ? "low-cost" : "unknown";
 }
 
-function activeLicense(location: OpenAQLocation, observedAt: string | null) {
-  const date = observedAt?.slice(0, 10) ?? null;
-  return (
-    location.licenses?.find(
-      (license) =>
-        (date === null || !license.dateFrom || license.dateFrom <= date) &&
-        (date === null || !license.dateTo || license.dateTo >= date),
-    ) ??
-    location.licenses?.[0] ??
-    null
+type Grant = NonNullable<OpenAQLocation["licenses"]>[number];
+type Catalog = ReadonlyMap<number, OpenAQLicense>;
+const sourceTerms = parseLicensing(manifest.dataSources[0]?.licensing);
+const service = sourceTerms?.bindings.find((binding) => binding.scope === "service");
+const originator = sourceTerms?.bindings.find((binding) => binding.scope === "data");
+
+// OpenAQ supplies UTC instants. The upper endpoint of a measurement interval
+// is exclusive, unlike the inclusive calendar dates on its location grants.
+function grantsForSample(
+  location: OpenAQLocation,
+  catalog: Catalog,
+  sample: PollutantSeries["samples"][number],
+  instantaneous: boolean,
+): Grant[] | null {
+  const start = Date.parse(sample.startAt);
+  const end = Date.parse(sample.endAt);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end || end - start > 3600000)
+    return null;
+  // Latest has a measurement instant, not an hourly period. Its synthetic
+  // one-millisecond interval is only for the pollutant-series contract.
+  const dates = new Set([
+    new Date(instantaneous ? end : start).toISOString().slice(0, 10),
+    new Date(instantaneous ? end : end - 1).toISOString().slice(0, 10),
+  ]);
+  // A non-UTC offset in a UTC field gives two plausible calendar dates.
+  for (const [text, instant] of [
+    [sample.startAt, instantaneous ? end : start],
+    [sample.endAt, instantaneous ? end : end - 1],
+  ] as const) {
+    const offset = /([+-])(\d\d):(\d\d)$/.exec(text);
+    if (offset)
+      dates.add(
+        new Date(
+          instant +
+            (offset[1] === "-" ? -1 : 1) * (Number(offset[2]) * 60 + Number(offset[3])) * 60000,
+        )
+          .toISOString()
+          .slice(0, 10),
+      );
+  }
+  const grants: Grant[] = [];
+  for (const date of dates) {
+    const matches = location.licenses?.filter(
+      (g) => (!g.dateFrom || g.dateFrom <= date) && (!g.dateTo || g.dateTo >= date),
+    );
+    const grant = matches?.[0];
+    if (
+      !grant ||
+      matches?.some(
+        (other) =>
+          other.id !== grant.id ||
+          other.name !== grant.name ||
+          other.attribution.name !== grant.attribution.name ||
+          other.attribution.url !== grant.attribution.url,
+      )
+    )
+      return null;
+    const terms = catalog.get(grant.id);
+    if (
+      terms?.commercialUseAllowed !== true ||
+      terms.redistributionAllowed !== true ||
+      terms.modificationAllowed !== true ||
+      typeof terms.attributionRequired !== "boolean" ||
+      typeof terms.shareAlikeRequired !== "boolean" ||
+      !isSafeAttributionUrl(terms.sourceUrl)
+    )
+      return null;
+    grants.push(...(matches ?? []));
+  }
+  return grants;
+}
+
+function licensedSeries(location: OpenAQLocation, raw: PollutantSeries[], catalog: Catalog) {
+  const applicable = new Set<Grant>();
+  const series = raw.flatMap((item) => {
+    const samples = item.samples.filter((sample) => {
+      const grants = grantsForSample(location, catalog, sample, item.cadenceMinutes === null);
+      if (!grants) return false;
+      for (const grant of grants) applicable.add(grant);
+      return true;
+    });
+    return samples.length ? [{ ...item, samples }] : [];
+  });
+  const grants = [...applicable].sort(
+    (a, b) => (a.dateFrom ?? "").localeCompare(b.dateFrom ?? "") || a.id - b.id,
   );
+  return { series, grants };
 }
 
 function knownContributor(value: string | null | undefined): string | null {
@@ -165,19 +253,47 @@ function seriesFromHours(
 
 function evidenceFromSeries(
   location: OpenAQLocation,
-  series: PollutantSeries[],
+  raw: PollutantSeries[],
   options: {
     requestedPoint?: readonly [number, number];
-    licenseUrls?: ReadonlyMap<number, string>;
-  } = {},
+    catalog: Catalog;
+  },
 ): ProviderEvidence | null {
+  if (!service || !originator) return null;
+  const { series, grants } = licensedSeries(location, raw, options.catalog);
   const coordinates = coordinateTuple(location);
   if (!coordinates || series.length === 0) return null;
   const allEnds = series.flatMap((item) => item.samples.map((sample) => sample.endAt));
   const observedAt = allEnds.sort((left, right) => Date.parse(right) - Date.parse(left))[0] ?? null;
-  const license = activeLicense(location, observedAt);
-  const owner = knownContributor(location.owner.name);
+  const owner = knownContributor(location.owner?.name);
   const provider = knownContributor(location.provider.name);
+  const bindings: LicenseBinding[] = [service];
+  const declarations: { text: string; url: string }[] = [];
+  const notices = new Set<string>();
+  const urls = new Set<string>();
+  for (const grant of grants) {
+    const terms = options.catalog.get(grant.id);
+    if (!terms) return null;
+    const binding = licensingFromDeclaration(grant.name, terms.sourceUrl).bindings[0];
+    if (!binding) return null;
+    const notice = knownContributor(grant.attribution.name) ?? owner ?? provider ?? "OpenAQ";
+    const subject = `${grant.name} (${grant.dateFrom ?? "…"} – ${grant.dateTo ?? "…"})`;
+    notices.add(notice);
+    bindings.push({
+      ...binding,
+      subject,
+      notice,
+      attribution: originator.attribution,
+      ...(terms.shareAlikeRequired ? { conditions: ["Share alike required"] } : {}),
+    });
+    if (isSafeAttributionUrl(grant.attribution.url)) {
+      urls.add(grant.attribution.url);
+      declarations.push({ text: `${subject} ${notice}`, url: grant.attribution.url });
+    }
+  }
+  const licensing = parseLicensing({ version: 1, bindings, declarations });
+  const attribution = [...notices].join(" · ");
+  if (!licensing || attribution.length > 1024) return null;
   const spatialSupportId = `openaq-location-${location.id}`;
   const originRecords = series.flatMap((item) =>
     item.samples.map((sample) => ({
@@ -224,13 +340,11 @@ function evidenceFromSeries(
       {
         sourceId: SOURCE_ID,
         name: provider ? `OpenAQ via ${provider}` : "OpenAQ",
-        url: license?.attribution.url ?? null,
+        url: urls.size === 1 ? ([...urls][0] ?? null) : null,
         owner,
-        licensing: license
-          ? licensingFromDeclaration(license.name, options.licenseUrls?.get(license.id))
-          : null,
+        licensing,
         methodologyUrl: "https://docs.openaq.org/resources/measurements",
-        attribution: knownContributor(license?.attribution.name) ?? owner ?? provider ?? "OpenAQ",
+        attribution,
       },
     ],
   };
@@ -241,8 +355,8 @@ export function buildOpenAQEvidence(
   inputs: readonly { sensor: OpenAQLocation["sensors"][number]; hours: readonly OpenAQHour[] }[],
   options: {
     requestedPoint?: readonly [number, number];
-    licenseUrls?: ReadonlyMap<number, string>;
-  } = {},
+    catalog: Catalog;
+  },
 ): ProviderEvidence | null {
   const series = inputs.flatMap((input) => {
     const item = seriesFromHours(location, input);
@@ -255,7 +369,7 @@ function buildLatestEvidence(
   location: OpenAQLocation,
   sensor: OpenAQLocation["sensors"][number],
   latest: OpenAQLatest,
-  licenseUrls: ReadonlyMap<number, string>,
+  catalog: Catalog,
 ): ProviderEvidence | null {
   const mappedPollutant = pollutant(sensor.parameter);
   const mappedUnit = unit(sensor.parameter.units);
@@ -289,7 +403,7 @@ function buildLatestEvidence(
       },
     ],
   };
-  return evidenceFromSeries(location, [series], { licenseUrls });
+  return evidenceFromSeries(location, [series], { catalog });
 }
 
 function spatialKey(latitude: number, longitude: number): string {
@@ -329,18 +443,23 @@ export function createOpenAQProvider(
     }
   }
 
-  async function loadLicenseUrls(signal: AbortSignal): Promise<ReadonlyMap<number, string>> {
+  async function loadCatalog(signal: AbortSignal): Promise<Catalog> {
     try {
       const catalog = await cached("licenses", "metadata", signal, () =>
         client.listLicenses(signal),
       );
-      return new Map(catalog.items.map((license) => [license.id, license.sourceUrl]));
+      const permissions = new Map<number, OpenAQLicense>();
+      const conflicts = new Set<number>();
+      for (const license of catalog.items) {
+        if (permissions.has(license.id)) conflicts.add(license.id);
+        permissions.set(license.id, license);
+      }
+      for (const id of conflicts) permissions.delete(id);
+      return permissions;
     } catch (error) {
       if (signal.aborted) throw error;
-      ctx.log.warn(
-        "OpenAQ license catalog unavailable; retaining license names without terms URLs",
-      );
-      return new Map();
+      ctx.log.warn("OpenAQ license catalog unavailable, withholding unverified measurements");
+      throw error;
     }
   }
 
@@ -377,7 +496,7 @@ export function createOpenAQProvider(
       limit: MAX_POINT_LOCATIONS,
     }).selected;
     if (selected.length === 0) return [];
-    const licenseUrls = await loadLicenseUrls(call.signal);
+    const catalog = await loadCatalog(call.signal);
     const output: ProviderEvidence[] = [];
     let quotaFailure: OpenAQClientError | null = null;
     let firstFailure: unknown = null;
@@ -425,7 +544,7 @@ export function createOpenAQProvider(
       const evidence = buildOpenAQEvidence(
         location,
         settled.flatMap((item) => (item.status === "fulfilled" ? [item.value] : [])),
-        { requestedPoint: [query.latitude, query.longitude], licenseUrls },
+        { requestedPoint: [query.latitude, query.longitude], catalog },
       );
       if (evidence) output.push(evidence);
     }
@@ -454,8 +573,10 @@ export function createOpenAQProvider(
       zoom: query.zoom,
       limit: Math.min(query.limit, 100),
     });
-    const licenseUrls =
-      demand.selected.length > 0 ? await loadLicenseUrls(call.signal) : new Map<number, string>();
+    const catalog =
+      demand.selected.length > 0
+        ? await loadCatalog(call.signal)
+        : new Map<number, OpenAQLicense>();
     const settled = await pMapSettled(
       demand.selected,
       async (location) => {
@@ -476,9 +597,11 @@ export function createOpenAQProvider(
               Date.parse(right.item.datetime.utc) - Date.parse(left.item.datetime.utc) ||
               left.sensor.id - right.sensor.id,
           );
-        return candidates[0]
-          ? buildLatestEvidence(location, candidates[0].sensor, candidates[0].item, licenseUrls)
-          : null;
+        for (const candidate of candidates) {
+          const result = buildLatestEvidence(location, candidate.sensor, candidate.item, catalog);
+          if (result) return result;
+        }
+        return null;
       },
       { concurrency: 5, signal: call.signal },
     );

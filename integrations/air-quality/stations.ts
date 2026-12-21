@@ -8,8 +8,8 @@ import {
   convertConcentration,
   type Pollutant,
 } from "@openmapx/air-quality";
+import { airQualityCredits } from "@openmapx/air-quality/attribution";
 import type { HostIntegrationContext, StationViewportQuery } from "@openmapx/integration-framework";
-import { snapshotContributors } from "@openmapx/integration-framework";
 
 import { resolvePointJurisdiction } from "./jurisdiction.js";
 import { normalizeProviderEvidence } from "./normalize.js";
@@ -128,15 +128,8 @@ function toFeature(
       owner: item.sources.find(({ owner }) => owner !== null)?.owner ?? null,
       providerId: item.providerId,
       sourceIds: item.sourceIds,
-      contributors: snapshotContributors(
-        item.sources.map((source) => ({
-          sourceId: source.sourceId,
-          name: source.name,
-          ...(source.url ? { url: source.url } : {}),
-          ...(source.licensing ? { licensing: source.licensing } : {}),
-          ...(source.attribution ? { attributionText: source.attribution } : {}),
-        })),
-      ),
+      // The marker and its popup display a concentration, never the optional index.
+      contributors: airQualityCredits([item], false),
       localIndex:
         localIndex?.standardId === null || localIndex === null
           ? null

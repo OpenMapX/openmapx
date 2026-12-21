@@ -93,6 +93,7 @@ describe("canonical station route", () => {
       {
         sourceId: "fixture-source",
         name: "Fixture source",
+        publisher: { name: "Fixture authority" },
         url: "https://example.test/data",
         licensing: licensingFromDeclaration("CC-BY-4.0"),
         attributionText: "Fixture authority",
@@ -144,6 +145,19 @@ describe("canonical station route", () => {
     const base = { south: "52", west: "13", north: "53", east: "15", zoom: "8", limit: "1" };
     const first = await invoke(ctx, base);
     const cursor = (first.payload as { nextCursor: string }).nextCursor;
+    const codec = ctx.cursorCodec;
+    if (!codec) throw new Error("Missing cursor codec");
+    const payload = codec.decode(cursor, "air-quality-stations-v1") as Record<string, unknown>;
+    expect(payload.schemaRevision).toBe("air-quality-stations-2");
+    const old = codec.encode(
+      "air-quality-stations-v1",
+      { ...payload, schemaRevision: "air-quality-stations-1" },
+      60000,
+    );
+    expect(await invoke(ctx, { ...base, cursor: old })).toMatchObject({
+      statusCode: 409,
+      payload: { code: "CURSOR_EXPIRED" },
+    });
     const invalid = await invoke(ctx, { ...base, pollutant: "pm10", cursor });
     expect(invalid).toMatchObject({ statusCode: 400, payload: { code: "INVALID_QUERY" } });
   });

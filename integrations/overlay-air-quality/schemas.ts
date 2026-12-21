@@ -29,7 +29,7 @@ export const openAQLocationSchema = z.object({
     code: z.string().min(2),
     name: z.string().min(1),
   }),
-  owner: z.object({ id: z.number().int(), name: z.string().min(1) }),
+  owner: z.object({ id: z.number().int(), name: z.string().min(1) }).nullish(),
   provider: z.object({ id: z.number().int(), name: z.string().min(1) }),
   isMobile: z.boolean(),
   isMonitor: z.boolean(),

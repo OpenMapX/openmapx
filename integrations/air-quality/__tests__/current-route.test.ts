@@ -1,3 +1,4 @@
+import { airQualityCurrentResponseSchema } from "@openmapx/air-quality/api";
 import type {
   AirQualityProvider,
   IntegrationContext,
@@ -8,6 +9,15 @@ import {
   routeRequest,
 } from "@openmapx/integration-framework/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import licenses from "../../overlay-air-quality/__fixtures__/license.json";
+import locations from "../../overlay-air-quality/__fixtures__/location-detail.json";
+import hours from "../../overlay-air-quality/__fixtures__/sensor-hours.json";
+import { buildOpenAQEvidence } from "../../overlay-air-quality/provider";
+import {
+  openAQHoursResponseSchema,
+  openAQLicensesResponseSchema,
+  openAQLocationsResponseSchema,
+} from "../../overlay-air-quality/schemas";
 import { MemoryUpstreamRuntime } from "../../overlay-air-quality/test-helpers.js";
 import { setup } from "../index.js";
 import { evidence, fakeReply, integration } from "./fixtures.js";
@@ -158,9 +168,13 @@ describe("canonical current route", () => {
     });
     let runtimeNow = Date.parse(now);
     const ctx = context(provider(call));
-    Object.assign(ctx, { upstreamRuntime: new MemoryUpstreamRuntime(() => runtimeNow) });
+    const runtime = new MemoryUpstreamRuntime(() => runtimeNow);
+    Object.assign(ctx, { upstreamRuntime: runtime });
     const first = await invoke(ctx, { lat: "52.52", lng: "13.405" });
     expect(first.payload).toMatchObject({ meta: { cache: "miss" } });
+    expect([...runtime.values.keys()]).toContainEqual(
+      expect.stringContaining("air-quality:current:v2:"),
+    );
 
     fail = true;
     const fresh = await invoke(ctx, { lat: "52.52", lng: "13.405" });
@@ -178,6 +192,12 @@ describe("canonical current route", () => {
         warnings: expect.arrayContaining(["stale_cache", "partial_providers"]),
       },
     });
+    for (const reply of [fresh, stale]) {
+      const received = airQualityCurrentResponseSchema.parse(
+        JSON.parse(JSON.stringify(reply.payload)),
+      );
+      expect(received.evidence[0]?.sources).toEqual(evidence({ at: now }).sources);
+    }
     expect(call).toHaveBeenCalledTimes(2);
   });
 
@@ -229,4 +249,54 @@ describe("canonical current route", () => {
     });
     expect(cached.payload).not.toMatchObject({ meta: { warnings: ["stale_cache"] } });
   });
+});
+
+it("rejects two competing terms within one provider observation", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(now);
+  const input = evidence({ at: now });
+  input.sources.push(...input.sources.map((source) => ({ ...source, attribution: "Conflicting" })));
+  const result = await invoke(context(provider(async () => [input])), {
+    lat: "52.52",
+    lng: "13.405",
+  });
+  expect(result.payload).toMatchObject({ status: "unavailable", evidence: [] });
+});
+
+it("keeps the dated originator and service together through the strict OpenAQ response", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(now);
+  const station = openAQLocationsResponseSchema.parse(locations).results[0];
+  const sensor = station?.sensors[0];
+  const grant = openAQLicensesResponseSchema.parse(licenses).results[0];
+  if (!station || !sensor || !grant) throw new Error("Incomplete OpenAQ fixtures");
+  station.licenses = [
+    {
+      id: grant.id,
+      name: "CC BY 4.0",
+      attribution: { name: "Station notice", url: "https://example.test/credit" },
+      dateFrom: "2026-08-30",
+    },
+  ];
+  const record = buildOpenAQEvidence(
+    station,
+    [{ sensor, hours: openAQHoursResponseSchema.parse(hours).results }],
+    { catalog: new Map([[grant.id, grant]]) },
+  );
+  if (!record) throw new Error("Missing observation");
+  const ctx = context({ ...provider(async () => [record]), id: "openaq", sourceIds: ["openaq"] });
+  const result = await invoke(ctx, { lat: "35.1353", lng: "-106.584702" });
+  const serialized = airQualityCurrentResponseSchema.parse(
+    JSON.parse(JSON.stringify(result.payload)),
+  );
+  expect(serialized.evidence[0]?.sources).toMatchObject([
+    {
+      sourceId: "openaq",
+      owner: null,
+      attribution: "Station notice",
+      licensing: {
+        bindings: [{ scope: "service" }, { scope: "data", license: { url: grant.sourceUrl } }],
+      },
+    },
+  ]);
 });

@@ -5,7 +5,7 @@
     "openaq": {
       "purpose": "Luftqualitätsmessstellen und schadstoffspezifische Sensormessreihen",
       "dataSent": "Begrenzungsrahmen- oder Radius-Koordinaten; Standort- und Sensor-IDs für aktuelle und stündliche Messungen",
-      "dataReceived": "Stations- und Sensormetadaten, stündliche Schadstoffmessungen, Dateneigentümer, Anbieter, Quellenangabe und quellenspezifische Lizenz"
+      "dataReceived": "Stations- und Sensormetadaten, aktuelle und stündliche Schadstoffmessungen, Dateneigentümer, Anbieter, Quellenangaben, Lizenzzeiträume, Nutzungsrechte und Links zu den Bedingungen"
     }
   }
 }

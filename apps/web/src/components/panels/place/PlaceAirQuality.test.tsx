@@ -644,3 +644,65 @@ describe("PlaceAirQuality", () => {
     expect(screen.getByTestId("air-quality-forecast-frames")).toBeVisible();
   });
 });
+
+function credited(id: string, text: string) {
+  const source = {
+    ...nth(evidence().sources, 0),
+    sourceId: id,
+    attribution: text,
+    licensing: null,
+  };
+  return { sourceIds: [id], sources: [source] };
+}
+it("credits the actual headline and comparison inputs, without modifying raw concentrations", () => {
+  const first = evidence({
+    ...credited("first", "First credit"),
+    indices: [index({ derivation: "openmapx-computed-index" })],
+  });
+  const other = evidence({
+    ...credited("second", "Other credit"),
+    observationId: "other",
+    indices: [index({ indexId: "comparison", inputObservationIds: ["other"] })],
+  });
+  hooks.current.data = response({
+    comparisonStandardId: "us-epa-2024",
+    comparisonIndexIds: ["comparison"],
+    evidence: [first, other],
+  });
+  renderSection();
+  const primary = screen.getByText("airQuality.currentHeading").parentElement;
+  expect(primary).toHaveTextContent("First credit");
+  expect(primary).not.toHaveTextContent("Other credit");
+  expect(primary).toHaveTextContent("data modified");
+  const comparison = screen.getByText("airQuality.comparison.heading").parentElement;
+  expect(comparison).toHaveTextContent("Other credit");
+  expect(comparison).not.toHaveTextContent("First credit");
+  for (const card of screen.getAllByTestId("air-quality-evidence-ground"))
+    expect(card).not.toHaveTextContent("data modified");
+});
+it("groups only contiguous forecast frames with common credits and keeps changing methodology", () => {
+  const data = forecast();
+  const entries = ["A", "A", "B", "C", "A"].map((label, i) => {
+    const id = label === "C" ? "alternative" : "same";
+    const item = evidence({
+      ...credited(id, "Terms " + label),
+      observationId: "sample-" + i,
+      indices: [],
+      forecastFor: new Date(Date.parse(AT) + 3600000 * i).toISOString(),
+    });
+    nth(item.sources, 0).methodologyUrl = "https://example.test/" + label;
+    return item;
+  });
+  const series = nth(data.series, 0);
+  series.evidenceIds = entries.map((e) => e.observationId);
+  data.series = [series];
+  data.evidence = [...entries, evidence({ ...credited("hidden", "Hidden credit") })];
+  hooks.forecast.data = data;
+  renderSection();
+  fireEvent.click(screen.getByRole("button", { name: "airQuality.forecast.show" }));
+  const panel = screen.getByTestId("air-quality-forecast-ground-series");
+  expect(panel).toHaveTextContent(/Terms A.*Terms B.*Terms C.*Terms A/);
+  expect(within(panel).getAllByText("Terms A")).toHaveLength(2);
+  expect(panel.querySelector('a[href="https://example.test/B"]')).not.toBeNull();
+  expect(panel).not.toHaveTextContent("Hidden credit");
+});
