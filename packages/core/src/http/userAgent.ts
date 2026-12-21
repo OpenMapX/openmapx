@@ -37,12 +37,16 @@ const CONTACT_DOMAIN = contactDomain();
 /** Default user-agent — suitable for most API calls. Carries no project URL (every one contains `nmap`). */
 export const USER_AGENT = `${APP_NAME}/${APP_VERSION}`;
 
+const releaseVersion = process.env.OPENMAPX_VERSION?.trim();
+const transitVersion =
+  releaseVersion && /^[A-Za-z0-9._+-]{1,64}$/.test(releaseVersion) ? releaseVersion : APP_VERSION;
+
 /**
  * User-agent with an explicit contact email — required by some transit APIs
  * (Transitous, iRail, GTFS catalogs). The contact domain follows the
  * deployment's `DOMAIN` (see {@link contactDomain}).
  */
-export const USER_AGENT_TRANSIT = `${APP_NAME}/${APP_VERSION} (transit@${CONTACT_DOMAIN})`;
+export const USER_AGENT_TRANSIT = `${APP_NAME}/${transitVersion} (transit@${CONTACT_DOMAIN})`;
 
 /**
  * User-agent with a contact URL — the form Nominatim / Wikidata-style endpoints

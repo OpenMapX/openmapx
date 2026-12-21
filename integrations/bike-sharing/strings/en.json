@@ -158,7 +158,7 @@
     },
     "transitous": {
       "purpose": "Supplementary bike-sharing stations and free-floating bikes from GBFS feeds aggregated by the Transitous (MOTIS) deployment",
-      "dataSent": "Bounding-box coordinates (min and max latitude/longitude corners)",
+      "dataSent": "Bounding-box coordinates (min and max latitude/longitude corners), application version and operator contact",
       "dataReceived": "Station locations, available bikes, free-floating vehicle positions, vehicle types, operator names"
     }
   }

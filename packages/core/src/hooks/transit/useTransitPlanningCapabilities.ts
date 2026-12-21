@@ -37,6 +37,6 @@ export function transitPlanningCapabilitiesQueryOptions() {
   };
 }
 
-export function useTransitPlanningCapabilities() {
-  return useQuery(transitPlanningCapabilitiesQueryOptions());
+export function useTransitPlanningCapabilities(enabled = true) {
+  return useQuery({ ...transitPlanningCapabilitiesQueryOptions(), enabled });
 }

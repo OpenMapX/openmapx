@@ -220,6 +220,8 @@ export interface TransitProvider {
   readonly role: TransitProviderRole;
   readonly capabilities: TransitCapabilities;
   readonly planningMetadata?: TransitPlanningMetadata;
+  /** Refresh cached rental types on planning-options or rental requests. Metadata reads stay offline. */
+  refreshRentalFormFactors?(): Promise<void>;
   readonly attribution: Attribution[];
 
   getStop?(id: string): Promise<MobilityResult<TransitStop | null>>;

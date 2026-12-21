@@ -4,7 +4,7 @@
   "dataSources": {
     "transitous": {
       "purpose": "Global transit data — stops, departures, journey planning with fares, live vehicle radar, trip tracking",
-      "dataSent": "Stop ID, time window, search text, origin and destination coordinates, departure/arrival time, bounding box for stops and vehicles, trip ID",
+      "dataSent": "Stop ID, time window, search text, origin and destination coordinates, departure/arrival time, bounding box for stops and vehicles, trip ID, application version and operator contact",
       "dataReceived": "Stops with modes, departures/arrivals with delays/cancellations/tracks, itineraries with fares and leg geometry, vehicle positions"
     },
     "motis": {

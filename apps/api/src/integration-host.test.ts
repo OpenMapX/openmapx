@@ -120,6 +120,31 @@ afterEach(async () => {
   vi.mocked(secretsKeyProblem).mockReturnValue(null);
 });
 
+it("keeps hosted-only MOTIS available without a local health check and restores the check on reload", async () => {
+  const parent = mkdtempSync(join(tmpdir(), "motis-health-"));
+  try {
+    const manifest = JSON.parse(
+      readFileSync(
+        new URL("../../../integrations/geocoding-motis/manifest.json", import.meta.url),
+        "utf8",
+      ),
+    );
+    const directory = writeTestIntegration(parent, manifest.id, { ...manifest, dependencies: [] });
+    writeFileSync(join(directory, "index.js"), "export function setup() {}");
+    vi.stubEnv("MOTIS_URL", "");
+    const app = makeApp();
+    await initIntegrations(app, [{ directory: parent, isBuiltIn: true }]);
+    expect(getIntegration(manifest.id)?.loadState).toBe("loaded");
+    expect(getIntegration(manifest.id)?.manifest.healthCheck).toBeUndefined();
+    vi.stubEnv("MOTIS_URL", "https://motis.test");
+    await reloadIntegrations();
+    expect(getIntegration(manifest.id)?.manifest.healthCheck).toBeDefined();
+  } finally {
+    vi.unstubAllEnvs();
+    rmSync(parent, { recursive: true, force: true });
+  }
+});
+
 describe("integration route rate tiers", () => {
   it("uses exactly the declared tier and stops before the handler on 429", async () => {
     const publicLimit = vi.fn(async () => undefined);

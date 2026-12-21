@@ -198,7 +198,15 @@ function fixture(rentalFilters = false, withFallback = false) {
         ...options,
       },
     );
-  return { plan, chain, planTrip, fallbackPlan };
+  return {
+    plan,
+    chain,
+    planTrip,
+    fallbackPlan,
+    provider,
+    ctx,
+    capabilities: () => invoke("GET /planning-capabilities", {}),
+  };
 }
 
 beforeEach(() => {
@@ -210,6 +218,23 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllEnvs();
+});
+
+it("loads rental types for the first planning options response only when the source is allowed", async () => {
+  const { provider, ctx, capabilities } = fixture(true, true);
+  const refresh = vi.fn(async () => {
+    await Promise.resolve();
+    if (provider.planningMetadata) provider.planningMetadata.rentalFormFactors = ["BICYCLE"];
+  });
+  provider.refreshRentalFormFactors = refresh;
+  ctx.getDisallowedSourceIds = async () => new Set(["test-source"]);
+  await capabilities();
+  expect(refresh).not.toHaveBeenCalled();
+  ctx.getDisallowedSourceIds = async () => new Set();
+  const response = await capabilities();
+  expect(response.body).toMatchObject({
+    providers: [{ metadata: { rentalFormFactors: ["BICYCLE"] } }, expect.anything()],
+  });
 });
 
 describe("POST /plan/chain", () => {

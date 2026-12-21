@@ -178,7 +178,7 @@
     },
     "transitous": {
       "purpose": "Carsharing-Stationen, Fahrzeuge und Betriebsgebiete über die Transitous-Fallback-API für Mietfahrzeuge",
-      "dataSent": "Begrenzungsrahmen-Koordinaten (Minimal- und Maximalecke aus Breitengrad/Längengrad)",
+      "dataSent": "Begrenzungsrahmen-Koordinaten (Minimal- und Maximalecke aus Breitengrad/Längengrad), Anwendungsversion und Kontakt des Instanzbetreibers",
       "dataReceived": "Freifahrzeug-Positionen, Stationsstandorte, Fahrzeugtypen, Betreibernamen"
     }
   }

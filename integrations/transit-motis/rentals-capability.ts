@@ -36,50 +36,38 @@ export function routableFormFactorsFromGroups(
 
 const REFRESH_TTL_MS = 15 * 60_000;
 const MIN_RETRY_MS = 30_000;
-const cache = new Map<string, { factors: TransitRentalFormFactor[]; at: number }>();
-const lastAttempt = new Map<string, number>();
-const inflight = new Set<string>();
+// Keep each generation's answers and pending requests with its own client.
+interface RentalState {
+  factors: TransitRentalFormFactor[];
+  retryAt: number;
+  pending?: Promise<void>;
+}
+const cache = new WeakMap<MotisInstance, RentalState>();
 
-async function probe(instance: MotisInstance): Promise<void> {
+export async function refreshRentalFormFactors(instance: MotisInstance): Promise<void> {
+  const state = cache.get(instance) ?? { factors: [], retryAt: 0 };
+  if (state.pending) return state.pending;
+  if (Date.now() < state.retryAt) return;
+  cache.set(instance, state);
+  state.pending = probe(instance, state);
   try {
-    const { data } = await motisRentals({ client: instance.client, query: {} });
-    cache.set(instance.provider, {
-      factors: routableFormFactorsFromGroups(data?.providerGroups),
-      at: Date.now(),
-    });
-  } catch {
-    // Keep the last known value; a transient MOTIS blip must not blank the
-    // rental options. Retry is bounded by MIN_RETRY_MS below.
+    await state.pending;
+  } finally {
+    state.pending = undefined;
   }
 }
 
-/**
- * Refresh in the background when the cached value is stale/absent, at most once
- * per MIN_RETRY_MS while a probe keeps failing (so a down MOTIS isn't hammered)
- * and once per REFRESH_TTL_MS once it succeeds.
- */
-function ensureFresh(instance: MotisInstance): void {
-  const key = instance.provider;
-  const entry = cache.get(key);
-  if (entry && Date.now() - entry.at < REFRESH_TTL_MS) return;
-  if (inflight.has(key)) return;
-  if (Date.now() - (lastAttempt.get(key) ?? 0) < MIN_RETRY_MS) return;
-  inflight.add(key);
-  lastAttempt.set(key, Date.now());
-  void probe(instance).finally(() => inflight.delete(key));
+async function probe(instance: MotisInstance, state: RentalState): Promise<void> {
+  try {
+    const { data } = await motisRentals({ client: instance.client, query: {}, throwOnError: true });
+    state.factors = routableFormFactorsFromGroups(data.providerGroups);
+    state.retryAt = Date.now() + REFRESH_TTL_MS;
+  } catch {
+    // Preserve the last successful answer during an outage.
+    state.retryAt = Date.now() + MIN_RETRY_MS;
+  }
 }
 
-/** Kick off an initial background probe (call once at setup). */
-export function primeRentalFormFactors(instance: MotisInstance): void {
-  ensureFresh(instance);
-}
-
-/**
- * Latest known routable rental form factors for the instance, derived live from
- * MOTIS `/rentals` (the source of truth for what the engine can actually route).
- * Triggers a lazy background refresh; returns [] until the first probe lands.
- */
 export function getRentalFormFactors(instance: MotisInstance): TransitRentalFormFactor[] {
-  ensureFresh(instance);
-  return cache.get(instance.provider)?.factors ?? [];
+  return cache.get(instance)?.factors ?? [];
 }

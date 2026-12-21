@@ -96,11 +96,6 @@
       "url": "https://api.entur.io/mobility/v2/graphql"
     },
     {
-      "name": "Transitous Rentals",
-      "type": "http",
-      "urlTemplate": "${endpoint:transitous}/api/v1/health"
-    },
-    {
       "name": "NRW Mobidrom E-Scooter",
       "type": "http",
       "url": "https://www.mobilitaetsdaten.nrw/api/systemadapter-gbfs-provider/conflated/v3.0/e-scooter-sharing-nrw/manifest.json",
@@ -338,7 +333,7 @@
       "url": "https://api.transitous.org/",
       "commercialUse": "conditional",
       "attribution": "Public transport data via <a href=\"https://transitous.org/\">Transitous</a> (see <a href=\"https://transitous.org/sources/\">data sources</a>)",
-      "notes": "The Transitous public API (api.transitous.org) is 'not intended for commercial or for-profit purposes' — commercial use is decided case-by-case on request, and open-source clients must publish their source and visibly link transitous.org/sources/ for attribution (see transitous.org/api/). Upstream MOTIS is MIT licensed; that software license is separate from OpenMapX integration code, Transitous tooling, and the per-source timetable data licenses (mostly CC-BY / CC-BY-SA / open-government licences).",
+      "notes": "The public Transitous API requires open-source, non-commercial use, a contact in the User-Agent and a visible link to transitous.org/sources/. Coordinate automated or heavy use with Transitous (transitous.org/api/). Upstream MOTIS is MIT licensed; that software license is separate from OpenMapX integration code, Transitous tooling, and the per-source timetable data licenses (mostly CC-BY / CC-BY-SA / open-government licences).",
       "providerCountry": "DE",
       "providerPrivacyUrl": "https://transitous.org/privacy/",
       "endUserExposure": "server-only",

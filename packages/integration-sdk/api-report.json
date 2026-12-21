@@ -8818,6 +8818,9 @@
             ],
             "signature": "number"
           },
+          "refreshRentalFormFactors?": {
+            "signature": "(() => Promise<void>) | undefined"
+          },
           "refreshTrip?": {
             "signature": "((opts: TripRefreshRequest) => Promise<MobilityResult<TripItinerary | null>>) | undefined"
           },

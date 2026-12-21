@@ -61,6 +61,7 @@ import {
 } from "./services/provider-health/registry";
 import { getSecret } from "./services/secrets";
 import { createRedisUpstreamRuntime, type UpstreamRedisClient } from "./services/upstream-runtime";
+import { resolveEngine } from "./utils/engine-endpoints";
 import { integrationHttpPolicy } from "./utils/integration-http-policy";
 
 /** The scope each loaded integration's code runs in, for this generation. */
@@ -456,6 +457,22 @@ export function buildIntegrationContext(args: {
       [...requiresMap].map(([key, service]) => [key, Object.freeze({ ...service })]),
     ),
   );
+  // The only check on these providers is the optional local MOTIS. A hosted-only
+  // generation has no active probe. An unconfigured local check would incorrectly
+  // mark a working hosted provider unavailable in /capabilities.
+  if (
+    integration.isBuiltIn &&
+    Array.isArray(manifest.healthCheck) &&
+    manifest.healthCheck.length === 1 &&
+    manifest.endpointConfigKeys?.motis &&
+    manifest.endpointConfigKeys.transitous &&
+    !resolveEngine(integration, "motis") &&
+    (id !== "transit-motis" ||
+      (config.hostedRuntimeFallback !== false &&
+        process.env.MOTIS_OPERATIONS_PROFILE !== "regional-sovereign"))
+  ) {
+    integration.manifest = { ...manifest, healthCheck: undefined };
+  }
   // An installed integration that fails is left out of a generation that goes
   // on, so nothing it registers may activate before its setup has returned.
   let pendingActivations: Array<{ activate: () => void; rollback?: () => void }> | null =

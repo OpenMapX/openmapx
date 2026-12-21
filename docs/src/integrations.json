@@ -300,7 +300,7 @@
           }
         ],
         "credit": "Public transport data via Transitous (see data sources)",
-        "sent": "Bounding-box coordinates (min and max latitude/longitude corners)",
+        "sent": "Bounding-box coordinates (min and max latitude/longitude corners), application version and operator contact",
         "exposure": "server-only",
         "commercial": "conditional",
         "privacy": "https://transitous.org/privacy/",
@@ -566,7 +566,7 @@
           }
         ],
         "credit": "Public transport data via Transitous (see data sources)",
-        "sent": "Bounding-box coordinates (min and max latitude/longitude corners)",
+        "sent": "Bounding-box coordinates (min and max latitude/longitude corners), application version and operator contact",
         "exposure": "server-only",
         "commercial": "conditional",
         "privacy": "https://transitous.org/privacy/",
@@ -1386,7 +1386,7 @@
           }
         ],
         "credit": "Public transport data via Transitous (see data sources)",
-        "sent": "Search query text, language",
+        "sent": "Search text or coordinates, language and an optional location for nearby suggestions, application version and operator contact",
         "exposure": "server-only",
         "commercial": "conditional",
         "privacy": "https://transitous.org/privacy/",
@@ -2480,7 +2480,7 @@
           }
         ],
         "credit": "Public transport data via Transitous (see data sources)",
-        "sent": "A stop ID (for alerts) or trip ID (for trip updates) for Transitous-served journeys is sent to api.transitous.org; no user or location data is included.",
+        "sent": "Stop ID for alerts, trip ID for trip updates or map bounds for vehicle positions, application version and operator contact",
         "exposure": "server-only",
         "commercial": "conditional",
         "privacy": "https://transitous.org/privacy/",
@@ -4821,7 +4821,7 @@
           }
         ],
         "credit": "Public transport data via Transitous (see data sources)",
-        "sent": "Bounding-box coordinates (min and max latitude/longitude corners)",
+        "sent": "Bounding-box coordinates (min and max latitude/longitude corners), application version and operator contact",
         "exposure": "server-only",
         "commercial": "conditional",
         "privacy": "https://transitous.org/privacy/",
@@ -5445,7 +5445,7 @@
           }
         ],
         "credit": "Public transport data via Transitous (see data sources)",
-        "sent": "Stop ID, time window, search text, origin and destination coordinates, departure/arrival time, bounding box for stops and vehicles, trip ID",
+        "sent": "Stop ID, time window, search text, origin and destination coordinates, departure/arrival time, bounding box for stops and vehicles, trip ID, application version and operator contact",
         "exposure": "server-only",
         "commercial": "conditional",
         "privacy": "https://transitous.org/privacy/",

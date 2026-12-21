@@ -13,7 +13,7 @@ import {
   getMotisReachabilitySeeds,
   resolveMotisReachabilityCapabilities,
 } from "./reachability.js";
-import { getRentalFormFactors, primeRentalFormFactors } from "./rentals-capability.js";
+import { getRentalFormFactors, refreshRentalFormFactors } from "./rentals-capability.js";
 import { resolveMotisTrip, supportsStructuredTripResolution } from "./resolve-trip.js";
 
 function wrapTransitous<T>(data: T, receipts = attributionTransitous()) {
@@ -134,7 +134,6 @@ export function setupCloud(
     }
     return;
   }
-  primeRentalFormFactors(transitousInstance);
   const primary = role === "primary";
 
   ctx.registerTransitProvider({
@@ -191,6 +190,7 @@ export function setupCloud(
     },
     // Live rental form factors from the Transitous MOTIS `/rentals` (this
     // provider previously exposed none, so its rentals never reached the UI).
+    refreshRentalFormFactors: () => refreshRentalFormFactors(transitousInstance),
     planningMetadata: {
       source: "transit-motis-transitous",
       instance: "mo",

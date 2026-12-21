@@ -3,9 +3,9 @@
   "description": "Live alerts and trip updates from MOTIS",
   "dataSources": {
     "transitous": {
-      "purpose": "Realtime service alerts and trip updates for journeys served by the global Transitous network — used when a trip or stop comes from Transitous (a `mo:` id) rather than the self-hosted MOTIS instance",
-      "dataSent": "A stop ID (for alerts) or trip ID (for trip updates) for Transitous-served journeys is sent to api.transitous.org; no user or location data is included.",
-      "dataReceived": "Service alerts (title, description, severity, effect, validity periods) and trip-level deltas (expected times, delay in seconds, platform, cancellation status)"
+      "purpose": "Service alerts, trip updates and estimated vehicle positions from Transitous",
+      "dataSent": "Stop ID for alerts, trip ID for trip updates or map bounds for vehicle positions, application version and operator contact",
+      "dataReceived": "Service alerts (title, description, severity, effect, validity periods) and trip-level deltas (expected times, delay in seconds, platform, cancellation status), estimated vehicle positions"
     },
     "motis-rt": {
       "purpose": "Realtime service alerts and trip updates (delays, platform changes, cancellations) passed through from GTFS-RT feeds ingested by MOTIS",

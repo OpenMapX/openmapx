@@ -1,5 +1,11 @@
-import { describe, expect, it } from "vitest";
-import { routableFormFactorsFromGroups } from "../rentals-capability.js";
+import { fakeHttpClient, httpStatus } from "@openmapx/integration-framework/testing";
+import { describe, expect, it, vi } from "vitest";
+import { createTransitousInstance } from "../instances.js";
+import {
+  getRentalFormFactors,
+  refreshRentalFormFactors,
+  routableFormFactorsFromGroups,
+} from "../rentals-capability.js";
 
 describe("routableFormFactorsFromGroups", () => {
   it("unions routable form factors across groups in a stable order", () => {
@@ -24,4 +30,31 @@ describe("routableFormFactorsFromGroups", () => {
     expect(routableFormFactorsFromGroups(undefined)).toEqual([]);
     expect(routableFormFactorsFromGroups([{ formFactors: [] }] as never)).toEqual([]);
   });
+});
+
+it("shares discovery within a generation, keeps the last answer on failure and retries only on demand", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    let failing = false;
+    const http = fakeHttpClient(() =>
+      failing ? httpStatus(503) : { providerGroups: [{ formFactors: ["CAR"] }] },
+    );
+    const instance = createTransitousInstance({ http });
+    await refreshRentalFormFactors(instance);
+    expect(getRentalFormFactors(instance)).toEqual(["CAR"]);
+    expect(getRentalFormFactors(createTransitousInstance({ http }))).toEqual([]);
+    await refreshRentalFormFactors(instance);
+    expect(http.calls).toHaveLength(1);
+    failing = true;
+    vi.setSystemTime(Date.now() + 15 * 60_000);
+    await refreshRentalFormFactors(instance);
+    expect(getRentalFormFactors(instance)).toEqual(["CAR"]);
+    await refreshRentalFormFactors(instance);
+    expect(http.calls).toHaveLength(2);
+    vi.setSystemTime(Date.now() + 30_000);
+    await refreshRentalFormFactors(instance);
+    expect(http.calls).toHaveLength(3);
+  } finally {
+    vi.useRealTimers();
+  }
 });

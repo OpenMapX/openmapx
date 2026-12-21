@@ -10,10 +10,6 @@ vi.mock("@motis-project/motis-client", async (original) => ({
   oneToAll: mocks.oneToAll,
   stops: mocks.stops,
 }));
-vi.mock("../rentals-capability.js", () => ({
-  primeRentalFormFactors: vi.fn(),
-  getRentalFormFactors: () => [],
-}));
 
 import { attribution } from "../attributions";
 import { setupCloud } from "../cloud";
