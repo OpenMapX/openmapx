@@ -493,7 +493,10 @@ export function registerDataCommands(program: Command): void {
             failFast: options.failFast === true,
             transport: createCliTransport(),
           });
-          if (receipt.phase === "complete") log.ok("Update complete");
+          if (receipt.phase === "complete")
+            log.ok(
+              "Data prepared and linked. Run openmapx check to verify serving engines. Restart Valhalla during maintenance if its graph is stale. Tachyon refreshes separately.",
+            );
           else log.info("Source data complete; preparing graph builds");
         } catch (error) {
           log.err(`update failed: ${(error as Error).message}`);

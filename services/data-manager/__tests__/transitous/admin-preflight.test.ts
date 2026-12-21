@@ -53,7 +53,7 @@ beforeEach(async () => {
     MOTIS_SLOT_MEMORY_GB: "16",
     MOTIS_SLOT_CPU: "4",
     MOTIS_FILE_DESCRIPTOR_LIMIT: "65536",
-    MOTIS_BUILD_TIMEOUT_HOURS: "12",
+    MOTIS_IMPORT_TIMEOUT_MS: "3600000",
   }))
     vi.stubEnv(key, value);
   vi.mocked(fs.statfsSync).mockReturnValue({
@@ -73,6 +73,36 @@ it("normalizes a checked country subset without accepting empty or unauthorized 
   expect(() => normalizeTransitPreflightCountries([], policy())).toThrow(/Select/);
   expect(() => normalizeTransitPreflightCountries(["de", "us"], policy())).toThrow(/scope/);
 });
+it("previews the managed street file and the effective staging timeout", async () => {
+  const options = {
+    dataDir: root,
+    policy: resolveOperationsProfile({ countries: ["de"], osmInput: "de.osm.pbf" }),
+  };
+  mkdirSync(join(root, "osm"));
+  writeFileSync(join(root, "osm/de.osm.pbf"), "managed");
+  vi.stubEnv("MOTIS_IMPORT_TIMEOUT_MS", "5400000");
+  const { result } = await createTransitPreflightController(options).inspect(["de"]);
+  expect(result.capacity.buildTimeoutHours).toBe(1.5);
+  expect(result.estimate.osmBytes).toBe(7);
+});
+
+it("rejects a preview if the regional download was replaced with a same-size file", async () => {
+  const options = {
+    dataDir: root,
+    policy: resolveOperationsProfile({ countries: ["de"], osmInput: "de.osm.pbf" }),
+  };
+  mkdirSync(join(root, "osm"));
+  const path = join(root, "osm/de.osm.pbf");
+  writeFileSync(path, "old");
+  const controller = createTransitPreflightController(options);
+  const { preflightId, fingerprint } = await controller.inspect(["de"]);
+  writeFileSync(path + ".tmp", "new");
+  fs.renameSync(path + ".tmp", path);
+  await expect(
+    controller.verify({ countries: ["de"], preflightId, fingerprint }),
+  ).rejects.toMatchObject({ code: "PREFLIGHT_STALE" });
+});
+
 it("uses the live slot street extract and producer archive for preview and honors a lower disk quota", async () => {
   const options = {
     dataDir: root,
@@ -109,7 +139,7 @@ it("derives a bounded preview from actual desired sources, pins and capacity", a
     verifyTransitPreflightBinding({ dataDir: root, policy: policy() }, ["de"], binding),
   ).resolves.toBeUndefined();
 });
-it.each(["catalog", "pins", "capacity", "expiry"])(
+it.each(["catalog", "pins", "capacity", "timeout", "expiry"])(
   "refuses stale %s evidence at admission and worker execution",
   async (change) => {
     const options = { dataDir: root, policy: policy() },
@@ -134,6 +164,7 @@ it.each(["catalog", "pins", "capacity", "expiry"])(
       });
     if (change === "capacity")
       vi.mocked(fs.statfsSync).mockReturnValue({ bsize: 4096, bavail: 1, ffree: 1 } as fs.StatsFs);
+    if (change === "timeout") vi.stubEnv("MOTIS_IMPORT_TIMEOUT_MS", "7200000");
     if (change === "expiry") vi.spyOn(Date, "now").mockReturnValue(Date.now() + 301000);
     await expect(controller.verify(request)).rejects.toMatchObject({ code: "PREFLIGHT_STALE" });
     await expect(verifyTransitPreflightBinding(options, ["de"], binding)).rejects.toMatchObject({

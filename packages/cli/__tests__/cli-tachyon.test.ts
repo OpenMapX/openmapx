@@ -3,11 +3,14 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import * as downloads from "../src/lib/openfreemap-download";
 import { changeTachyon, tachyonStatus } from "../src/lib/tachyon";
+import { date, shard } from "./helpers/tachyon";
 
 let root: string;
 let live: string;
 beforeEach(() => {
+  vi.spyOn(downloads, "availableBytes").mockReturnValue(10 * 1024 ** 3);
   root = mkdtempSync(join(tmpdir(), "tachyon-"));
   live = join(root, "data/tachyon");
   mkdirSync(live, { recursive: true });
@@ -19,27 +22,7 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-const date = "2026-12-13";
-function shard(cc: string, version = 4, extra: string[] = [], rev = 2) {
-  const meta = Buffer.from(
-    JSON.stringify({
-      cc,
-      rev,
-      data_date: date,
-      entries: 100,
-      sources: ["OpenStreetMap (ODbL) via a Photon dump", ...extra],
-    }),
-  );
-  const head = Buffer.alloc(40);
-  head.write("TACHYON");
-  head[7] = version;
-  [1, 1, 40, meta.length].forEach((value, i) => {
-    head.writeBigUInt64LE(BigInt(value), 8 + i * 8);
-  });
-  return Buffer.concat([head, meta]);
-}
-
-function registry(files: Record<string, Buffer>, corrupt?: string) {
+function registry(files: Record<string, Buffer>, corrupt?: string, downloading?: () => void) {
   const blobs = new Map<string, Buffer>();
   function store(file: Buffer) {
     const sha = createHash("sha256").update(file).digest("hex");
@@ -62,13 +45,19 @@ function registry(files: Record<string, Buffer>, corrupt?: string) {
     size: catalog.length,
     annotations: { "org.opencontainers.image.title": "shards.json" },
   };
+  const transfers: Buffer[] = [];
   vi.stubGlobal("fetch", async (url: string) => {
     if (url.includes("/token?")) return Response.json({ token: "anonymous" });
     if (url.endsWith("/manifests/v4-index")) return Response.json({ layers: [layer] });
     const bytes = blobs.get(url.slice(-64));
     if (!bytes) throw Error("Unexpected request");
+    if (bytes !== catalog) {
+      downloading?.();
+      transfers.push(bytes);
+    }
     return new Response(new Uint8Array(bytes));
   });
+  return transfers;
 }
 
 it("previews and installs the whole catalogue on a fresh instance, including world places", async () => {
@@ -181,4 +170,101 @@ it("refreshes released files only, respecting opt-out, manual replacements and r
   await refresh();
   expect(readFileSync(active)).toEqual(original);
   expect(offline).not.toHaveBeenCalled();
+});
+
+it("checks all staged bytes before any transfer, counting neither unchanged indexes nor hard-linked backups", async () => {
+  writeFileSync(join(root, ".env"), "", { mode: 0o600 });
+  const lu = shard("lu");
+  const de = shard("de");
+  const world = shard("world");
+  writeFileSync(join(live, "de.idx"), de);
+  const transfers = registry({ de, lu, world });
+  const reserve = 5 * 1024 ** 3;
+  const space = vi
+    .mocked(downloads.availableBytes)
+    .mockReturnValue(reserve + lu.length + world.length - 1);
+  await expect(changeTachyon(root, "download", ["planet"])).rejects.toThrow(/space/);
+  expect(transfers).toEqual([]);
+  expect(existsSync(join(live, ".update"))).toBe(false);
+  space.mockReturnValue(reserve + lu.length + world.length);
+  await changeTachyon(root, "download", ["planet"]);
+  expect(transfers).toEqual([lu, world]);
+
+  const updated = shard("lu", 4, ["BD-Adresses (CACLR), ACT Luxembourg (CC0)"]);
+  const refreshes = registry({ de, lu: updated, world });
+  space.mockReturnValue(reserve + updated.length - 1);
+  await expect(changeTachyon(root, "refresh", [])).rejects.toThrow(/space/);
+  expect(refreshes).toEqual([]);
+  expect(readFileSync(join(live, "lu.idx"))).toEqual(lu);
+  space.mockReturnValue(reserve + updated.length);
+  await changeTachyon(root, "refresh", []);
+  expect(readFileSync(join(live, "lu.idx.previous"))).toEqual(lu);
+  expect(refreshes).toEqual([updated]);
+});
+
+it.each([{ codes: [] }, { codes: ["planet"] }])(
+  "remembers worldwide intent for $codes, keeping rollbacks and custom files intact",
+  async ({ codes }) => {
+    writeFileSync(join(root, ".env"), "", { mode: 0o600 });
+    const initial = { lu: shard("lu"), world: shard("world") };
+    registry(initial);
+    await changeTachyon(root, "download", codes);
+    const updated = {
+      ...initial,
+      lu: shard("lu", 4, ["BD-Adresses (CACLR), ACT Luxembourg (CC0)"]),
+    };
+    registry(updated);
+    await changeTachyon(root, "refresh", []);
+    await changeTachyon(root, "rollback", ["lu"]);
+    const custom = shard("de", 3);
+    writeFileSync(join(live, "de.idx"), custom);
+    const nl = shard("nl");
+    const transfers = registry({ ...updated, de: shard("de"), nl });
+    await changeTachyon(root, "refresh", []);
+    expect(transfers).toEqual([nl]);
+    expect(readFileSync(join(live, "nl.idx"))).toEqual(nl);
+    expect(readFileSync(join(live, "lu.idx"))).toEqual(initial.lu);
+    expect(readFileSync(join(live, "de.idx"))).toEqual(custom);
+    expect(existsSync(join(live, "de.idx.sha256"))).toBe(false);
+    rmSync(join(live, "nl.idx"));
+    await changeTachyon(root, "refresh", []);
+    expect(existsSync(join(live, "nl.idx"))).toBe(false);
+  },
+);
+
+it("never infers worldwide intent from world, a full named set or a planet preview", async () => {
+  writeFileSync(join(root, ".env"), "", { mode: 0o600 });
+  const initial = { de: shard("de"), world: shard("world") };
+  registry(initial);
+  await changeTachyon(root, "download", ["de", "world"]);
+  const transfers = registry({ ...initial, nl: shard("nl") });
+  await changeTachyon(root, "download", ["planet"], true);
+  await changeTachyon(root, "refresh", []);
+  expect(transfers).toEqual([]);
+});
+
+it("defers scheduled downloads during a restore", async () => {
+  writeFileSync(join(root, ".env"), "", { mode: 0o600 });
+  registry({ de: shard("de") });
+  await changeTachyon(root, "download", ["de"]);
+  mkdirSync(join(root, "state"));
+  writeFileSync(join(root, "state/restore-instance.json"), '{"version":1,"completedAt":null}');
+  vi.stubGlobal("fetch", () => {
+    throw Error("unexpected network");
+  });
+  await changeTachyon(root, "refresh", []);
+});
+
+it("protects a local build installed while a newly published country is downloading", async () => {
+  writeFileSync(join(root, ".env"), "", { mode: 0o600 });
+  const initial = { de: shard("de"), world: shard("world") };
+  registry(initial);
+  await changeTachyon(root, "download", []);
+  const custom = shard("nl", 3);
+  registry({ ...initial, nl: shard("nl") }, undefined, () =>
+    writeFileSync(join(live, "nl.idx"), custom),
+  );
+  await expect(changeTachyon(root, "refresh", [])).rejects.toThrow(/changed/i);
+  expect(readFileSync(join(live, "nl.idx"))).toEqual(custom);
+  expect(existsSync(join(live, "nl.idx.sha256"))).toBe(false);
 });

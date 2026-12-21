@@ -3,6 +3,7 @@ import {
   cpSync,
   existsSync,
   linkSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -27,10 +28,11 @@ import { preserveTransitPending, publishTransitChange } from "./owned-ops.js";
 import { checkStagedImport } from "./preflight.js";
 import { beginMotisSlotReuse } from "./slot-state.js";
 import { readTransitSourceManifest, TRANSIT_SOURCE_MANIFEST_FILENAME } from "./source-manifest.js";
+import { streetInput } from "./street-input.js";
 import type { StageFn, StageResult } from "./types.js";
 
 // Reuse the inactive slot and its compiled data/ cache. New inputs come from
-// the producer or, for unchanged street data, the live slot. Promotion switches
+// the producer and the managed regional download when available. Promotion switches
 // the live alias after the staging server has imported and passed its probes.
 
 /** Overwrite `dest` with a hardlink to `src`, falling back to a copy across devices. */
@@ -113,34 +115,48 @@ export const run: StageFn = async (ctx) => {
         { stagingDir, linkedFeeds: 0, missingFeeds },
       );
     }
-    const osmSource = !osm
-      ? "none"
-      : existsSync(join(outDir, osm))
-        ? "out"
-        : existsSync(join(ctx.motisDataDir, osm))
-          ? "live"
-          : "missing";
+    const street = osm
+      ? streetInput(ctx.dataDir, ctx.slotLayout.slots[ctx.slotLayout.record.activeSlot], osm)
+      : undefined;
+    const osmSource = street?.source ?? (osm ? "missing" : "none");
     if (osmSource === "missing") {
-      return finish("failed", `Missing street extract ${osm} in the feed directory and live slot`, {
-        stagingDir,
-        osm,
-        osmSource,
-      });
+      return finish(
+        "failed",
+        `Missing street extract ${osm} in regional downloads, the feed directory and live slot`,
+        {
+          stagingDir,
+          osm,
+          osmSource,
+        },
+      );
     }
-    const osmPath = osm ? join(osmSource === "out" ? outDir : ctx.motisDataDir, osm) : undefined;
-
     // Check growth since the preview before replacing the previous slot.
     checkStagedImport(
       stagingDir,
       gtfs.reduce((bytes, feed) => bytes + statSync(join(outDir, feed)).size, 0),
-      osmPath ? statSync(osmPath).size : 0,
+      street?.stat.size ?? 0,
     );
     if (ctx.slotLayout.record.previousHealthySlot) {
       await publishTransitChange(ctx, () => beginMotisSlotReuse(ctx.slotLayout));
     }
     copyMetadata(configSrc, join(stagingDir, "config.yml"));
     for (const feed of gtfs) linkOrCopy(join(outDir, feed), join(stagingDir, feed));
-    if (osmPath && osm) linkOrCopy(osmPath, join(stagingDir, osm));
+    if (street && osm) {
+      const target = join(stagingDir, osm);
+      // A replacement may race the space check. Never proceed with a different
+      // inode (or a symlink) than the one we measured.
+      linkOrCopy(street.path, target);
+      const current = lstatSync(street.path);
+      const staged = lstatSync(target);
+      if (
+        current.dev !== street.stat.dev ||
+        current.ino !== street.stat.ino ||
+        current.mtimeMs !== street.stat.mtimeMs ||
+        !staged.isFile() ||
+        staged.size !== street.stat.size
+      )
+        throw Error("Street extract changed during staging. Retry the transit sync.");
+    }
 
     // Prune top-level feed archives left over from a previous build that the
     // current config no longer references (keeps the dir matched to the config).

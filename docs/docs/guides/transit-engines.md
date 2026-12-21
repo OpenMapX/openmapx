@@ -33,7 +33,11 @@ Other transit providers use their declared rectangles to identify relevant reque
 
 For other coverage, enable a regional integration, configure any [required credentials and provider order](../administration/integrations-administration.md) and try the same trip. Check attribution to see who answered. Compare dates and modes before assuming a missing route means a provider failure.
 
-To prevent hosted MOTIS transit requests, turn off `hostedRuntimeFallback` on `transit-motis`. Without a local endpoint this also removes its primary hosted service. This setting only affects `transit-motis`. Check `live-transit-motis`, `geocoding-motis` and bike, car and scooter sharing separately. They can still send requests to Transitous, including after a local miss or error. Review [transit reachability](../administration/motis-operations-profiles.md#transit-reachability), other providers, mobility services and [OSM queries](./osm-data-queries.md). Enforce network restrictions independently.
+To keep MOTIS queries local, turn off `hostedRuntimeFallback` in **Admin → Integrations → transit-motis**. This also covers live transit, geocoding, autocomplete and bike, car and scooter rentals. It applies even when the planner itself is disabled. Only the default `regional-assisted` profile permits hosted queries. The `regional-sovereign` and `planet` profiles block them regardless of the switch.
+
+Without a local endpoint, the affected MOTIS features become unavailable. A failed local request or an empty result cannot trigger a Transitous query. If hosted queries unexpectedly stop, check the profile and verify the API can read the saved setting, then reload the integrations.
+
+The switch leaves [timetable downloads](#self-hosting-motis) and other providers unchanged. Review [transit reachability](../administration/motis-operations-profiles.md#transit-reachability), other providers, mobility services and [OSM queries](./osm-data-queries.md). Enforce network restrictions independently.
 
 ## Run regional MOTIS {/* #self-hosting-motis */}
 
@@ -46,15 +50,14 @@ MOTIS_OPERATIONS_PROFILE=regional-assisted
 TRANSITOUS_COUNTRIES=de
 TRANSIT_SOURCE=build
 MOTIS_REGION=europe/germany
-MOTIS_SLOT_MEMORY=16g
-MOTIS_SLOT_MEMORY_GB=16
-MOTIS_SLOT_CPU=4
+SERVICE_MOTIS_OPENMAPX_MEMORY_MIB=16384
+SERVICE_MOTIS_OPENMAPX_CPU_LIMIT=4
 TRANSITOUS_SYNC_CRON=disabled
 ```
 
 `TRANSIT_SOURCE=build` downloads feeds from their origins. Review access conditions and permitted destinations first. The capacity check and street router use the extract named by `MOTIS_REGION`, falling back to `OPENMAPX_REGION`. For example, `europe/germany` selects `europe-germany.osm.pbf`. A missing file referenced by the generated configuration stops the sync before import.
 
-MOTIS keeps two slots, so a replacement can build while the current timetable serves requests. Budget for both. `MOTIS_SLOT_MEMORY` limits each container and `MOTIS_SLOT_MEMORY_GB` reports capacity to preflight. Use the same amount in both. Leave scheduled sync disabled until the first manual run succeeds.
+MOTIS keeps two slots, so a replacement can build while the current timetable serves requests. Budget for both. Set memory and CPU once on the primary service. Compose applies them to both slots and reports those limits to Data Manager. Leave scheduled sync disabled until the first manual run succeeds.
 
 ### Prepare data and credentials
 
@@ -64,11 +67,9 @@ Run from the instance directory as the deployment account. Skip the download if 
 openmapx data download osm europe/germany
 ```
 
-Wait for the download to finish. The sync looks for the extract in the timetable input directory or the live MOTIS directory. On first setup, copy it into place. Allow space for the extra copy. On later refreshes, write a new file and rename it into place between jobs. Overwriting an existing file in place can change a live copy through a hard link.
+Wait for the download to finish. Sync uses the matching file from `infra/docker/data/osm/` directly. It pins the current file in the staging slot with a hard link where possible. If you supply an extract manually, write a new file and rename it into place between jobs. Editing a linked file in place can also change the live dataset. When there is no regional download, sync can still use a matching file in `data/gtfs/` or the live slot, in that order.
 
 ```bash
-mkdir -p infra/docker/data/gtfs
-cp infra/docker/data/osm/europe-germany.osm.pbf infra/docker/data/gtfs/
 openmapx services enable motis motis-staging
 openmapx services start motis motis-staging
 openmapx services start api data-manager
@@ -91,6 +92,8 @@ openmapx data sync --countries de
 Follow the job in **Activity**. A sync acquires schedules, imports and tests a candidate and briefly interrupts service during promotion. The requested sources become active only after successful activation. A failed import can leave the staging container running while it waits for a retry. If the outcome is uncertain, consult [MOTIS recovery](../administration/motis-operations-profiles.md) before retrying.
 
 Once the catalog is available, run `openmapx data source list`. If restricted feeds failed, add their keys and review a new sync in Admin. Check `openmapx services logs motis-staging --tail 100` for import errors.
+
+Run `openmapx check` after promotion. Compare the serving slot and dataset identifier with the completed sync. A street file warning means the live file cannot be matched to the current regional download by hard link. Check the region and sync again after a replacement. A manually supplied file or a copy on another filesystem also requires manual verification.
 
 Check the live service on the Docker host. Substitute coordinates within your extract.
 

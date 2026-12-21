@@ -1,10 +1,12 @@
 import { existsSync, lstatSync, readdirSync, statfsSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { join } from "node:path";
 import { atomicWriteJsonSync } from "../../utils/atomic-write.js";
 import { datasetIdFromArchive, GTFS_ARCHIVE_RE } from "./internal.js";
+import { motisImportTimeoutMs } from "./motis-probe.js";
 import { isTransitousHostname, type MotisOperationsPolicy } from "./operations-profile.js";
 import { motisSlotPaths, readMotisSlotState } from "./slot-state.js";
 import { writeTransitSourceManifest } from "./source-manifest.js";
+import { streetInput } from "./street-input.js";
 import type { StageFn, StageResult } from "./types.js";
 
 const GIB = 1024 ** 3;
@@ -76,7 +78,9 @@ export function measureTransitInputs(
   const dirs = active ? [producer, motisSlotPaths(dataDir).slots[active]] : [producer];
   const selected = sources.map(({ region, name }) => `${region}_${name}`.toLowerCase());
   const sizes = new Map<string, number>(selected.map((key) => [key, 0] as const));
-  let osmBytes: number | undefined;
+  const street = osmInput
+    ? streetInput(dataDir, active ? motisSlotPaths(dataDir).slots[active] : undefined, osmInput)
+    : undefined;
   for (const dir of dirs) {
     if (!existsSync(dir)) continue;
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -85,18 +89,6 @@ export function measureTransitInputs(
       const previous = sizes.get(key);
       if (previous !== undefined)
         sizes.set(key, Math.max(previous, lstatSync(join(dir, entry.name)).size));
-    }
-    if (
-      osmBytes === undefined &&
-      osmInput &&
-      !isAbsolute(osmInput) &&
-      !osmInput.split(/[\\/]/).includes("..")
-    ) {
-      const file = join(dir, osmInput);
-      if (existsSync(file)) {
-        const stat = lstatSync(file);
-        if (stat.isFile()) osmBytes = stat.size;
-      }
     }
   }
   let measuredCompressedBytes = 0;
@@ -110,8 +102,12 @@ export function measureTransitInputs(
     feedCount: sources.length,
     measuredCompressedBytes,
     unknownFeedCount,
-    osmBytes,
-    osmAvailable: osmBytes !== undefined,
+    osmBytes: street?.stat.size,
+    osmAvailable: street !== undefined,
+    // A hard link changes ctime even when the input bytes stay immutable.
+    streetIdentity: street
+      ? [street.source, street.stat.dev, street.stat.ino, street.stat.size, street.stat.mtimeMs]
+      : null,
   };
 }
 
@@ -255,9 +251,6 @@ export function runMotisPreflight(input: RunMotisPreflightInput): MotisPreflight
   if (input.capacity.fileDescriptorLimit < Math.max(4096, input.feedCount * 8)) {
     blockers.push("file-descriptor limit is too low for the selected feed count");
   }
-  if (input.capacity.buildTimeoutHours < input.policy.updateCadenceHours / 2) {
-    warnings.push("build timeout is short relative to the profile update cadence");
-  }
   if (estimate.basis === "conservative-defaults" || input.unknownFeedCount) {
     warnings.push("size estimate uses conservative defaults for feeds without measured history");
   }
@@ -274,6 +267,16 @@ export function runMotisPreflight(input: RunMotisPreflightInput): MotisPreflight
 function envNumber(name: string, fallback: number): number {
   const value = Number(process.env[name]);
   return Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
+/** The managed Compose renderer supplies the effective limits for both slots. */
+export function motisResourceConfig() {
+  return {
+    slotMemoryGb: envNumber("MOTIS_SLOT_MEMORY_GB", 16),
+    slotCpu: envNumber("MOTIS_SLOT_CPU", 4),
+    fileDescriptorLimit: envNumber("MOTIS_FILE_DESCRIPTOR_LIMIT", 65_536),
+    buildTimeoutHours: motisImportTimeoutMs() / 3_600_000,
+  };
 }
 
 export const run: StageFn = async (ctx) => {
@@ -297,10 +300,7 @@ export const run: StageFn = async (ctx) => {
     capacity: {
       freeDiskBytes: availableTransitBytes(filesystem),
       freeInodes: filesystem.ffree,
-      slotMemoryGb: envNumber("MOTIS_SLOT_MEMORY_GB", 16),
-      slotCpu: envNumber("MOTIS_SLOT_CPU", 4),
-      fileDescriptorLimit: envNumber("MOTIS_FILE_DESCRIPTOR_LIMIT", 65_536),
-      buildTimeoutHours: envNumber("MOTIS_BUILD_TIMEOUT_HOURS", 12),
+      ...motisResourceConfig(),
     },
     selectedFeedIds: [...(ctx.state.expectedFeedIds ?? [])],
     selectedSources: sources.map((source) => ({

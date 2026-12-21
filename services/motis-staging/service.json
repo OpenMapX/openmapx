@@ -26,7 +26,7 @@
         "condition": "service_started"
       }
     ],
-    "memory": "${MOTIS_SLOT_MEMORY:-16g}",
+    "memory": "16g",
     "restart": "unless-stopped",
     "healthcheck": {
       "type": "http",

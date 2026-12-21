@@ -12,7 +12,12 @@ import {
   sourceIdForFailure,
 } from "./internal.js";
 import { type MotisOperationsPolicy, transitAllowedCountries } from "./operations-profile.js";
-import { availableTransitBytes, measureTransitInputs, runMotisPreflight } from "./preflight.js";
+import {
+  availableTransitBytes,
+  measureTransitInputs,
+  motisResourceConfig,
+  runMotisPreflight,
+} from "./preflight.js";
 
 const hash = (value: unknown) => createHash("sha256").update(canonicalJson(value)).digest("hex");
 const fail = (message: string, statusCode = 409) =>
@@ -38,10 +43,6 @@ export function normalizeTransitPreflightCountries(
   if (policy.profile !== "planet" && selected.some((c) => !allowed.has(c)))
     throw fail("Selected countries exceed the instance transit scope", 422);
   return selected;
-}
-function configuredNumber(name: string) {
-  const value = Number(process.env[name]);
-  return Number.isFinite(value) && value > 0 ? value : 0;
 }
 export async function collectTransitPreflight(
   options: TransitPreflightOptions,
@@ -73,12 +74,7 @@ export async function collectTransitPreflight(
       if (offset + page.limit >= page.total) break;
     }
   }
-  const resourceConfig = {
-    slotMemoryGb: configuredNumber("MOTIS_SLOT_MEMORY_GB"),
-    slotCpu: configuredNumber("MOTIS_SLOT_CPU"),
-    fileDescriptorLimit: configuredNumber("MOTIS_FILE_DESCRIPTOR_LIMIT"),
-    buildTimeoutHours: configuredNumber("MOTIS_BUILD_TIMEOUT_HOURS"),
-  };
+  const resourceConfig = motisResourceConfig();
   let filesystem: StatsFs | undefined;
   try {
     filesystem = statfsSync(options.dataDir);
@@ -90,9 +86,14 @@ export async function collectTransitPreflight(
     freeDiskBytes: filesystem ? availableTransitBytes(filesystem) : 0,
     ...(filesystem ? { freeInodes: filesystem.ffree } : {}),
   };
+  const { streetIdentity, ...inputs } = measureTransitInputs(
+    options.dataDir,
+    sources,
+    options.policy.osmInput,
+  );
   const result = runMotisPreflight({
     policy: { ...options.policy, countries: selected },
-    ...measureTransitInputs(options.dataDir, sources, options.policy.osmInput),
+    ...inputs,
     capacity,
     selectedFeedIds: sources.map((s) => s.id),
     selectedSources: sources.map((s) => ({
@@ -115,6 +116,7 @@ export async function collectTransitPreflight(
       generation,
       revision,
       policy: options.policy,
+      streetIdentity,
       resourceConfig,
     }),
     result,

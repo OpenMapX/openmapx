@@ -107,6 +107,17 @@ describe("collectChecks", () => {
     ).toBe(0);
   });
 
+  it("exits nonzero on missing Tachyon coverage but keeps historical reload failures advisory", () => {
+    for (const status of ["fail", "warn"] as const) {
+      const checks = collectChecks({
+        ...base,
+        rows: [{ Service: "tachyon", State: "running", Health: "healthy" }],
+        probes: new Map([["tachyon", { status, detail: "Tachyon coverage" }]]),
+      });
+      expect(checkExitCode(checks)).toBe(status === "fail" ? 1 : 0);
+    }
+  });
+
   it("bounds messages", () => {
     const checks = collectChecks({ ...base, stateErrors: [`bad state ${"x".repeat(900)}`] });
     const check = checks.find((c) => c.id === "deployment.state");

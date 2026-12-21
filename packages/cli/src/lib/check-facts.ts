@@ -2,7 +2,7 @@
  * What `openmapx check` reads from the host, the checkout and Docker. The
  * checks themselves are derived from these facts in `check-results.ts`.
  */
-import { statSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { services as coreServices } from "@openmapx/core/server";
 import { instanceStorageRoots, measureStorage, type StorageStatus } from "@openmapx/core/storage";
@@ -13,6 +13,7 @@ import { assertCliDeploymentSecrets } from "./deployment-secret-policy";
 import { dockerCompose, dockerRun } from "./docker";
 import { ensureHostImages } from "./image-acquisition";
 import { serviceFileReport } from "./service-file-report";
+import { tachyonCoverageProblem } from "./tachyon";
 import { codePattern } from "./tachyon-registry";
 
 export interface PsLine {
@@ -178,7 +179,7 @@ const tachyonHealth = z.object({
   reloadFailed: z.int().nonnegative(),
 });
 
-function tachyonProbe(body: string): ProbeResult {
+function tachyonProbe(body: string, infraDir?: string): ProbeResult {
   let health: z.infer<typeof tachyonHealth>;
   try {
     health = tachyonHealth.parse(JSON.parse(body));
@@ -186,6 +187,10 @@ function tachyonProbe(body: string): ProbeResult {
     return { status: "fail", detail: "invalid Tachyon health response" };
   }
   const { shards } = health.index;
+  const loaded = new Map(shards.map(({ cc, data }) => [cc, data]));
+  if (loaded.size !== shards.length)
+    return { status: "fail", detail: "Duplicate Tachyon shard codes" };
+  const problem = infraDir && tachyonCoverageProblem(infraDir, loaded);
   const coverage =
     shards.length <= 6 ? shards.map((s) => s.cc).join(", ") : `${shards.length} indexes`;
   const dates = shards
@@ -198,12 +203,14 @@ function tachyonProbe(body: string): ProbeResult {
   if (first && dates.length < shards.length) range += `, ${shards.length - dates.length} undated`;
   // Both counts are cumulative. A failure may predate the last successful reload.
   return {
-    status: "ok",
-    detail: `Serving ${coverage} (${range}). Reloads since start: ${health.reloads} succeeded, ${health.reloadFailed} failed.`,
+    status: problem ? "fail" : health.reloadFailed ? "warn" : "ok",
+    detail:
+      `Serving ${coverage} (${range}). Reloads since start: ${health.reloads} succeeded, ${health.reloadFailed} failed.` +
+      (problem ? ` ${problem}.` : ""),
   };
 }
 
-function regolProbe(body: string): ProbeResult {
+function regolProbe(body: string, infraDir?: string): ProbeResult {
   // Never forward the build error text, which can include local paths.
   const data = /^regol: data (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ(?: \(the PBF's mtime\))?)$/m.exec(
     body,
@@ -211,17 +218,136 @@ function regolProbe(body: string): ProbeResult {
   const gol = /^regol: gol (osm-\d{8}T\d{6}Z(?:-\d+)?\.gol)$/m.exec(body)?.[1];
   const build = /^regol: build (idle|building|failed)\b/m.exec(body)?.[1];
   if (!data || !gol || !build) return { status: "fail", detail: "invalid regol status response" };
+  const staleLink = infraDir && !streetLinksCurrent(infraDir, "regol-server");
   const state = build === "building" ? "Rebuilding" : `Build ${build}`;
   return {
-    status: build === "failed" ? "warn" : "ok",
-    detail: `Serving ${gol}, data ${data}. ${state}.`,
+    status: build === "failed" || staleLink ? "warn" : "ok",
+    detail:
+      `Serving ${gol}, data ${data}. ${state}.` +
+      (staleLink ? " Check for a single regional extract and run openmapx data link." : ""),
   };
+}
+
+const streetFilename = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]*\.pbf$/);
+function streetLinksCurrent(infraDir: string, engine: "regol-server" | "valhalla") {
+  const sources = join(infraDir, "data/osm");
+  const single = engine === "regol-server";
+  const linked = join(
+    infraDir,
+    single ? "data/.inputs/regol-server/osm-pbf" : "data/valhalla/osm-pbf",
+  );
+  const files = (dir: string) => readdirSync(dir).filter((name) => name.endsWith(".pbf"));
+  try {
+    const expected = files(sources);
+    return (
+      (single ? expected.length === 1 : expected.length > 0) &&
+      expected.length === files(linked).length &&
+      expected.every((name) => {
+        const source = lstatSync(join(sources, name));
+        const target = lstatSync(join(linked, single ? "data.osm.pbf" : name));
+        return (
+          source.isFile() &&
+          target.isFile() &&
+          source.ino === target.ino &&
+          source.dev === target.dev
+        );
+      })
+    );
+  } catch {
+    return false;
+  }
+}
+
+function valhallaProbe(body: string, infraDir?: string): ProbeResult {
+  if (infraDir && !streetLinksCurrent(infraDir, "valhalla"))
+    return {
+      status: "warn",
+      detail:
+        "Cannot match the linked Valhalla inputs to the regional downloads. Check the extracts, run openmapx data link and verify again before restarting.",
+    };
+  try {
+    const { openmapx_osm: osm } = z
+      .object({
+        openmapx_osm: z.object({
+          state: z.enum(["current", "changed", "unknown"]),
+          files: z.array(streetFilename).max(256),
+        }),
+      })
+      .parse(JSON.parse(body));
+    if (osm.state === "current" && osm.files.length)
+      return { status: "ok", detail: `Graph built from ${osm.files.join(", ")}.` };
+    if (osm.state === "changed")
+      return {
+        status: "warn",
+        detail: `Serving the previous graph (${osm.files.join(", ")}). During maintenance run openmapx services restart valhalla.`,
+      };
+  } catch {
+    // Older supervisors cannot attest the PBF used to build the graph.
+  }
+  return {
+    status: "warn",
+    detail:
+      "Graph input unverified. Check tile-only settings before running openmapx services restart valhalla during maintenance.",
+  };
+}
+
+function motisProbe(infraDir: string): ProbeResult {
+  const root = join(infraDir, "data", "motis");
+  const read = (name: string): unknown => {
+    const file = join(root, name);
+    const stat = lstatSync(file);
+    if (!stat.isFile() || stat.size > 4 * 1024 ** 2) throw Error("Invalid MOTIS state");
+    return JSON.parse(readFileSync(file, "utf8"));
+  };
+  try {
+    const slot = z.enum(["A", "B"]);
+    const state = z
+      .object({ activeSlot: slot, datasetEpoch: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/) })
+      .parse(read("slot-state.json"));
+    const live = z
+      .object({ role: z.literal("live"), phase: z.literal("serving"), slot })
+      .parse(read("serving-live.json"));
+    const dir = join("slots", live.slot);
+    const manifest = z
+      .object({
+        epoch: z.string(),
+        operationsPolicy: z.object({ osmInput: streetFilename.optional() }),
+      })
+      .parse(read(join(dir, "motis-candidate-manifest.json")));
+    if (state.activeSlot !== live.slot || state.datasetEpoch !== manifest.epoch)
+      return {
+        status: "warn",
+        detail: "MOTIS serving slot or epoch differs from the committed timetable.",
+      };
+    const detail = `Serving slot ${live.slot}, epoch ${state.datasetEpoch}.`;
+    const osm = manifest.operationsPolicy.osmInput;
+    if (!osm) return { status: "ok", detail };
+    const input = lstatSync(join(infraDir, "data", "osm", osm), { throwIfNoEntry: false });
+    const served = lstatSync(join(root, dir, osm));
+    if (
+      !input?.isFile() ||
+      !served.isFile() ||
+      served.dev !== input.dev ||
+      served.ino !== input.ino
+    )
+      return {
+        status: "warn",
+        detail: `${detail} Cannot match ${osm} to the regional download. Check the extract and run openmapx data sync.`,
+      };
+    return { status: "ok", detail: `${detail} Streets from ${osm}.` };
+  } catch {
+    return {
+      status: "warn",
+      detail: "Cannot verify the active MOTIS timetable. Check transit sync and serving state.",
+    };
+  }
 }
 
 async function runDeepProbe(
   serviceId: string,
   network: string,
   probe: DeepProbe,
+  infraDir?: string,
 ): Promise<ProbeResult> {
   const url = `http://${coreServices.serviceNetworkAlias(serviceId)}:${probe.port}${probe.path}`;
   const result = await dockerRun(buildProbeArgs(network, url));
@@ -232,8 +358,10 @@ async function runDeepProbe(
   if (probe.expect && !result.stdout.toLowerCase().includes(probe.expect.toLowerCase())) {
     return { status: "fail", detail: `response missing "${probe.expect}"` };
   }
-  if (serviceId === "tachyon") return tachyonProbe(result.stdout);
-  if (serviceId === "regol-server") return regolProbe(result.stdout);
+  if (serviceId === "tachyon") return tachyonProbe(result.stdout, infraDir);
+  if (serviceId === "valhalla") return valhallaProbe(result.stdout, infraDir);
+  if (serviceId === "motis" && infraDir) return motisProbe(infraDir);
+  if (serviceId === "regol-server") return regolProbe(result.stdout, infraDir);
   if (serviceId === "geors") {
     try {
       const { gol, stale } = z
@@ -264,6 +392,7 @@ export async function probeRunningServices(
   rows: readonly PsLine[],
   network: string,
   ensureProbeImage: () => Promise<unknown>,
+  infraDir?: string,
 ): Promise<Map<string, ProbeResult>> {
   const probes = new Map<string, ProbeResult>();
   let image: { ready: true } | { ready: false; detail: string } | undefined;
@@ -285,7 +414,7 @@ export async function probeRunningServices(
       probes.set(service, { status: "fail", detail: image.detail });
       continue;
     }
-    probes.set(service, await runDeepProbe(service, network, probe));
+    probes.set(service, await runDeepProbe(service, network, probe, infraDir));
   }
   return probes;
 }
@@ -583,8 +712,11 @@ export async function gatherCheckFacts(input: {
 
   const probes =
     input.probe && rows.length > 0
-      ? await probeRunningServices(rows, await detectComposeNetwork(), () =>
-          ensureHostImages([PROBE_IMAGE], { infraDir }),
+      ? await probeRunningServices(
+          rows,
+          await detectComposeNetwork(),
+          () => ensureHostImages([PROBE_IMAGE], { infraDir }),
+          infraDir,
         )
       : new Map<string, ProbeResult>();
 

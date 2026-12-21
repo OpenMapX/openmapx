@@ -580,6 +580,7 @@ export interface ComposeBindMount {
 }
 
 export interface ComposeServiceSnippet {
+  ulimits?: { nofile: { soft: number; hard: number } };
   image: string;
   container_name: string;
   expose?: string[];
@@ -859,17 +860,14 @@ export function renderServiceSnippet(
   )
     throw Error("Configure the primary MOTIS slot to coordinate both resource limits");
   const motis = ctx.resolvedServiceConfigs?.get("motis");
-  const resolved =
-    service.isBuiltIn && m.id === "motis-staging"
-      ? {
-          ...ownResolved,
-          ...Object.fromEntries(
-            Object.entries(motis ?? {}).filter(
-              ([key]) => key === "OPENMAPX_MEMORY_MIB" || key === "OPENMAPX_CPU_LIMIT",
-            ),
-          ),
-        }
-      : ownResolved;
+  const motisLimits = {
+    OPENMAPX_MEMORY_MIB: motis?.OPENMAPX_MEMORY_MIB ?? 16384,
+    OPENMAPX_CPU_LIMIT: motis?.OPENMAPX_CPU_LIMIT ?? 4,
+  };
+  const nofile = 65_536;
+  const isSlot = service.isBuiltIn && (m.id === "motis" || m.id === "motis-staging");
+  const resolved = isSlot ? { ...ownResolved, ...motisLimits } : ownResolved;
+  if (isSlot) snippet.ulimits = { nofile: { soft: nofile, hard: nofile } };
   if (resolved) {
     const env = snippet.environment ?? {};
     for (const [key, value] of Object.entries(resolved)) {
@@ -894,16 +892,19 @@ export function renderServiceSnippet(
   }
   // Keep the transit preflight's declared envelope consistent with both slots.
   // Its profile minimums, headroom and runtime checks remain authoritative.
-  if (service.isBuiltIn && m.id === "data-manager" && motis) {
+  if (
+    service.isBuiltIn &&
+    m.id === "data-manager" &&
+    (motis || ctx.allServices?.some((s) => s.isBuiltIn && s.manifest.id === "motis"))
+  ) {
     const env = snippet.environment ?? {};
-    if (motis.OPENMAPX_MEMORY_MIB !== undefined)
-      env.MOTIS_SLOT_MEMORY_GB = String(
-        runtimeResourceNumber("OPENMAPX_MEMORY_MIB", motis.OPENMAPX_MEMORY_MIB) / 1024,
-      );
-    if (motis.OPENMAPX_CPU_LIMIT !== undefined)
-      env.MOTIS_SLOT_CPU = String(
-        runtimeResourceNumber("OPENMAPX_CPU_LIMIT", motis.OPENMAPX_CPU_LIMIT),
-      );
+    env.MOTIS_SLOT_MEMORY_GB = String(
+      runtimeResourceNumber("OPENMAPX_MEMORY_MIB", motisLimits.OPENMAPX_MEMORY_MIB) / 1024,
+    );
+    env.MOTIS_SLOT_CPU = String(
+      runtimeResourceNumber("OPENMAPX_CPU_LIMIT", motisLimits.OPENMAPX_CPU_LIMIT),
+    );
+    env.MOTIS_FILE_DESCRIPTOR_LIMIT = String(nofile);
     snippet.environment = env;
   }
   // Vault secrets (the container track): mount each as a Docker secret at

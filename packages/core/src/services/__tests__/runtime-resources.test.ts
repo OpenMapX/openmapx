@@ -86,37 +86,43 @@ describe("operator runtime resources", () => {
   it("refuses community resource escalation regardless of its claimed built-in id", () => {
     expect(() => render("redis", { OPENMAPX_MEMORY_MIB: 4096 }, false)).toThrow();
   });
-  it("coordinates both MOTIS slots and the data-manager capacity projection", () => {
-    const values = new Map([["motis", { OPENMAPX_MEMORY_MIB: 32768, OPENMAPX_CPU_LIMIT: 8 }]]);
-    for (const id of ["motis", "motis-staging"])
-      expect(
+  it.each([
+    { config: {}, memory: 16384, cpu: 4 },
+    { config: { OPENMAPX_MEMORY_MIB: 32768, OPENMAPX_CPU_LIMIT: 8 }, memory: 32768, cpu: 8 },
+    { config: { OPENMAPX_CPU_LIMIT: 2.5 }, memory: 16384, cpu: 2.5 },
+  ])(
+    "coordinates both MOTIS slots and preflight at $memory MiB and $cpu CPUs",
+    ({ config, memory, cpu }) => {
+      const allServices = expectedIds.map((id) => ({
+        manifest: manifest(id),
+        directory: resolve(servicesDir, id),
+        isBuiltIn: true,
+        enabled: true,
+      }));
+      const snippet = (id: string) =>
         renderServiceSnippet(
           { manifest: manifest(id), directory: "/fake", isBuiltIn: true, enabled: true },
           {
             existsSync: () => true,
-            resolvedServiceConfigs: values,
-            // The staging slot runs the primary's entrypoint script.
-            allServices: [
-              { manifest: manifest("motis"), directory: "/fake", isBuiltIn: true, enabled: true },
-            ],
+            allServices,
+            resolvedServiceConfigs: new Map([["motis", config]]),
           },
-        ).deploy?.resources?.limits,
-      ).toEqual({ memory: "32768m", cpus: "8" });
-    expect(
-      renderServiceSnippet(
-        { manifest: manifest("data-manager"), directory: "/fake", isBuiltIn: true, enabled: true },
-        {
-          existsSync: () => true,
-          allServices: expectedIds.map((id) => ({
-            manifest: manifest(id),
-            directory: resolve(servicesDir, id),
-            isBuiltIn: true,
-            enabled: true,
-          })),
-          resolvedServiceConfigs: values,
-        },
-      ).environment,
-    ).toMatchObject({ MOTIS_SLOT_MEMORY_GB: "32", MOTIS_SLOT_CPU: "8" });
+        );
+      for (const id of ["motis", "motis-staging"]) {
+        const slot = snippet(id);
+        expect(slot.deploy?.resources?.limits).toEqual({ memory: `${memory}m`, cpus: String(cpu) });
+        expect(slot.ulimits?.nofile).toEqual({ soft: 65536, hard: 65536 });
+      }
+      const dm = snippet("data-manager");
+      expect(dm.environment).toMatchObject({
+        MOTIS_SLOT_MEMORY_GB: String(memory / 1024),
+        MOTIS_SLOT_CPU: String(cpu),
+        MOTIS_FILE_DESCRIPTOR_LIMIT: "65536",
+      });
+      expect(dm.environment).not.toHaveProperty("MOTIS_BUILD_TIMEOUT_HOURS");
+    },
+  );
+  it("rejects separate staging resource overrides", () => {
     expect(() => render("motis-staging", { OPENMAPX_MEMORY_MIB: 4096 })).toThrow(/primary/);
   });
   it("synthesizes only finite Elasticsearch heap flags and capitalizes Valhalla booleans", () => {

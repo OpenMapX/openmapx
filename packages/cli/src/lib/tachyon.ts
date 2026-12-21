@@ -15,8 +15,10 @@ import { join } from "node:path";
 import { parseEnv } from "node:util";
 import { services } from "@openmapx/core/server";
 import { z } from "zod";
+import { hostLeases } from "./backup-schedule";
 import { assertCliExecutionAvailable } from "./execution-deadline";
 import { openUpdateRefusal } from "./open-update-guard";
+import { availableBytes } from "./openfreemap-download";
 import { log } from "./output";
 import { sha256File } from "./sha256-file";
 import { codePattern, downloadTachyonIndex, tachyonCatalog } from "./tachyon-registry";
@@ -79,6 +81,58 @@ function inspect(path: string, code: string) {
   }
 }
 
+const planetFile = ".planet.json";
+
+// Only an explicit worldwide installation may follow new publications. Remember
+// which codes existed then so a removed file can never look like a new country.
+function planetCodes(dir: string) {
+  const file = services.readOwnedStateFile(join(dir, planetFile), 8192);
+  if (!file) return;
+  const codes = z.array(z.string().regex(codePattern)).min(2).parse(JSON.parse(file.toString()));
+  const known = new Set(codes);
+  if (!known.has("world") || codes.length !== known.size)
+    throw Error("Invalid Tachyon worldwide selection");
+  return known;
+}
+
+function indexCodes(files: string[], suffix = ".idx") {
+  return files.filter((file) => file.endsWith(suffix)).map((file) => file.slice(0, -suffix.length));
+}
+
+export function tachyonCoverageProblem(infraDir: string, loaded: Map<string, string>) {
+  const dir = join(infraDir, "data", "tachyon");
+  try {
+    if (!lstatSync(dir).isDirectory()) throw Error();
+    const files = readdirSync(dir);
+    const installed = new Set(indexCodes(files));
+    const expected = new Set([
+      ...installed,
+      ...indexCodes(files, ".idx.sha256"),
+      ...(planetCodes(dir) ?? []),
+    ]);
+    for (const code of expected) if (!codePattern.test(code)) throw Error();
+    const missing = [...expected].filter((code) => !loaded.has(code));
+    const absent = [...new Set([...expected, ...loaded.keys()])].filter(
+      (code) => !installed.has(code),
+    );
+    const different = [...installed].filter(
+      (code) =>
+        loaded.has(code) && inspect(join(dir, `${code}.idx`), code).data_date !== loaded.get(code),
+    );
+    const describe = (codes: string[]) =>
+      codes.length > 6 ? `${codes.length} indexes` : codes.join(", ");
+    return [
+      missing.length && `Missing from service: ${describe(missing)}`,
+      absent.length && `Missing from disk: ${describe(absent)}`,
+      different.length && `Different data date: ${describe(different)}`,
+    ]
+      .filter(Boolean)
+      .join(". ");
+  } catch {
+    return "Could not verify local Tachyon coverage. Check data tachyon status";
+  }
+}
+
 export function tachyonStatus(infraDir: string) {
   const dir = join(infraDir, "data", "tachyon");
   const files = lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()
@@ -117,16 +171,25 @@ function refreshEnabled(infraDir: string) {
   return value === "true" || value === "1";
 }
 
+function refreshAllowed(infraDir: string) {
+  if (!refreshEnabled(infraDir)) return false;
+  const leases = hostLeases(infraDir);
+  if (leases === "busy" || leases.some(({ targets }) => targets.includes("tachyon"))) {
+    log.info("Tachyon refresh deferred during host maintenance.");
+    return false;
+  }
+  return true;
+}
+
 async function planDownload(dir: string, requested: string[], refresh: boolean) {
   const managed = new Map<string, string>();
+  let known: Set<string> | undefined;
   // A new installation gets all published indexes. A regional installation
   // must explicitly request planet to expand its coverage.
   let selection: string[] | "planet" = requested;
   if (!requested.length) {
     const files = lstatSync(dir, { throwIfNoEntry: false }) ? readdirSync(dir) : [];
-    const installed = files
-      .filter((file) => file.endsWith(".idx"))
-      .map((file) => file.slice(0, -4));
+    const installed = indexCodes(files);
     if (refresh) {
       // Only a successful explicit download opts a file into scheduled updates.
       for (const code of installed) {
@@ -134,8 +197,13 @@ async function planDownload(dir: string, requested: string[], refresh: boolean) 
         const hash = services.readOwnedStateFile(join(dir, `${code}.idx.sha256`), 64)?.toString();
         if (hash) managed.set(code, hash);
       }
-      if (!managed.size) return { changes: [], markers: new Map<string, string>() };
-      selection = [...managed.keys()];
+      if (!managed.size) return;
+      known = planetCodes(dir);
+      // A manually reduced set remains regional until the next planet download.
+      selection =
+        known && [...known].every((code) => installed.includes(code))
+          ? "planet"
+          : [...managed.keys()];
     } else selection = installed.length ? installed : "planet";
   } else if (requested.length === 1 && requested[0] === "planet") {
     selection = "planet";
@@ -149,9 +217,18 @@ async function planDownload(dir: string, requested: string[], refresh: boolean) 
   for (const index of indexes) {
     const active = join(dir, index.name);
     const current = regular(active);
-    if (refresh) {
+    if (refresh && !current) {
+      // Only a genuinely new shard. Never re-enroll a rollback or an orphaned backup.
+      if (
+        selection !== "planet" ||
+        known?.has(index.code) ||
+        regular(`${active}.previous`) ||
+        regular(`${active}.sha256`)
+      )
+        continue;
+    } else if (refresh) {
       const expected = managed.get(index.code);
-      if (!current || !expected || expected === index.sha256) continue;
+      if (!expected || expected === index.sha256) continue;
       if (
         (await sha256File(active)) !== expected ||
         inspect(active, index.code).data_date > index.date
@@ -160,7 +237,7 @@ async function planDownload(dir: string, requested: string[], refresh: boolean) 
         continue;
       }
     }
-    markers.set(index.name, index.sha256);
+    markers.set(`${index.name}.sha256`, index.sha256);
     if (!refresh && current?.size === index.bytes && (await sha256File(active)) === index.sha256)
       continue;
     changes.push({ index, active, current });
@@ -169,7 +246,11 @@ async function planDownload(dir: string, requested: string[], refresh: boolean) 
   log.info(
     `${selection === "planet" ? "Worldwide" : "Selected"} Tachyon indexes: ${changes.length} of ${indexes.length} to download, ${downloadSize(bytes)}`,
   );
-  return { changes, markers };
+  if (selection === "planet") {
+    const planet = new Set([...(known ?? []), ...indexes.map((index) => index.code)]);
+    if (planet.size !== known?.size) markers.set(planetFile, JSON.stringify([...planet]));
+  }
+  return { changes, markers, bytes };
 }
 
 export async function changeTachyon(
@@ -179,7 +260,8 @@ export async function changeTachyon(
   dryRun = false,
 ) {
   const refresh = action === "refresh";
-  if (refresh && !refreshEnabled(infraDir)) return;
+  if (refresh && requested.length) throw Error("Tachyon refresh accepts no selection");
+  if (refresh && !refreshAllowed(infraDir)) return;
   const codes = [...new Set(requested.map((code) => code.toLowerCase()))];
   if (action === "rollback" && (!codes.length || codes.some((code) => !codePattern.test(code))))
     throw Error("Use two-letter country codes or world");
@@ -206,12 +288,20 @@ export async function changeTachyon(
     const pending: string[] = [];
     const managedNames: string[] = [];
     if (action !== "rollback") {
-      const { changes, markers } = await planDownload(dir, codes, refresh);
-      for (const [name, hash] of markers) {
-        writeFileSync(join(stage, `${name}.sha256`), hash, { flag: "wx", mode: 0o600 });
+      const plan = await planDownload(dir, codes, refresh);
+      if (!plan) return;
+      const { changes, markers, bytes } = plan;
+      // All changed files coexist in staging. Existing copies already occupy
+      // space and hard-linking the live files allocates no second copy.
+      if (bytes && availableBytes(stage) < bytes + 5 * 1024 ** 3)
+        throw Error(
+          `Not enough space for ${downloadSize(bytes)} of Tachyon indexes plus 5 GiB reserve`,
+        );
+      for (const [name, content] of markers) {
+        writeFileSync(join(stage, name), content, { flag: "wx", mode: 0o600 });
         managedNames.push(name);
       }
-      for (const { index, active, current } of changes) {
+      for (const { index } of changes) {
         const path = join(stage, index.name);
         log.info(`Downloading ${index.name} (${downloadSize(index.bytes)}, ${index.date})`);
         await downloadTachyonIndex(index, path);
@@ -229,6 +319,13 @@ export async function changeTachyon(
             `Unrecognized Tachyon sources for ${index.name}. Build from a Photon dump instead.`,
           );
         chmodSync(path, 0o644);
+      }
+      // A local build may have been published while the downloads ran. Check
+      // all live paths again before installing any part of the batch.
+      for (const { index, active, current } of changes) {
+        const latest = regular(active);
+        if (latest?.ino !== current?.ino || latest?.mtimeMs !== current?.mtimeMs)
+          throw Error(`Tachyon index changed during download: ${index.name}`);
         if (current) linkSync(active, join(stage, `${index.name}.previous`));
         regular(`${active}.previous`);
         pending.push(index.name);
@@ -243,10 +340,11 @@ export async function changeTachyon(
     }
     if (!pending.length && !managedNames.length) return;
     assertCliExecutionAvailable();
+    if (refresh && !refreshAllowed(infraDir)) return;
     const refusal = openUpdateRefusal(infraDir, `data tachyon ${action}`);
     if (refusal) throw Error(refusal);
-    // All downloads verified before changing any live path. Each rename
-    // replaces one whole file without writing through an existing mmap.
+    // Atomically replace existing files without writing through a live mmap.
+    // For new countries a hard link also refuses a concurrent local build.
     for (const name of pending) {
       const live = join(dir, name);
       const backup = `${live}.previous`;
@@ -256,7 +354,8 @@ export async function changeTachyon(
         renameSync(backup, live);
       } else {
         const replacing = regular(`${staged}.previous`);
-        renameSync(staged, live);
+        if (refresh && !replacing) linkSync(staged, live);
+        else renameSync(staged, live);
         // Keep both generations recoverable if saving the backup fails.
         if (replacing) {
           keepStage = true;
@@ -268,9 +367,7 @@ export async function changeTachyon(
     }
     // A repeat download can enroll an existing prebuilt index without
     // touching its mmap or previous copy. An interrupted update fails closed.
-    for (const name of managedNames) {
-      renameSync(join(stage, `${name}.sha256`), join(dir, `${name}.sha256`));
-    }
+    for (const name of managedNames) renameSync(join(stage, name), join(dir, name));
     if (pending.length)
       log.info("Check /health for loaded dates and reloadFailed after the next 30-second scan.");
   } finally {

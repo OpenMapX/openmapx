@@ -3,8 +3,10 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
+  symlinkSync,
   truncateSync,
   writeFileSync,
 } from "node:fs";
@@ -212,6 +214,32 @@ function makeCtx(dataDir: string) {
 // run() behaviour tests
 
 describe("assemble-staging run()", () => {
+  it("pins the regional download ahead of stale feed and live copies", async () => {
+    const osm = "germany.osm.pbf";
+    const fx = setupFixture({ withConfig: true, feeds: ["feed.gtfs.zip"], osmInLive: osm });
+    mkdirSync(join(fx.dataDir, "osm"));
+    const current = join(fx.dataDir, "osm", osm);
+    writeFileSync(current, "fresh");
+    writeFileSync(join(fx.outDir, osm), "stale");
+    const result = await run(makeCtx(fx.dataDir));
+    expect(result.status).toBe("succeeded");
+    expect(result.artifacts?.osmSource).toBe("regional");
+    const staged = join(fx.stagingDir, osm);
+    expect(statSync(staged).ino).toBe(statSync(current).ino);
+    writeFileSync(current + ".new", "next");
+    renameSync(current + ".new", current);
+    expect(readFileSync(staged, "utf8")).toBe("fresh");
+    expect(readFileSync(join(fx.liveDir, osm), "utf8")).toBe("fake-osm-data");
+  });
+
+  it("refuses an unsafe regional file instead of silently reusing the live slot", async () => {
+    const osm = "germany.osm.pbf";
+    const fx = setupFixture({ withConfig: true, feeds: ["feed.gtfs.zip"], osmInLive: osm });
+    mkdirSync(join(fx.dataDir, "osm"));
+    symlinkSync(join(fx.liveDir, osm), join(fx.dataDir, "osm", osm));
+    expect((await run(makeCtx(fx.dataDir))).status).toBe("failed");
+  });
+
   it("stops before import when the downloaded feeds outgrow the remaining disk budget", async () => {
     const fx = setupFixture({
       withConfig: true,

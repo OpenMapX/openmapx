@@ -2,16 +2,11 @@ import { existsSync, readdirSync } from "node:fs";
 import { verifyCandidateManifestAsync } from "./candidate.js";
 import { runFunctionalProbes, writeCapabilitySnapshot } from "./functional-probes.js";
 import { healthUrl } from "./motis-endpoints.js";
-import { parseIntEnv, pollUntilHealthy } from "./motis-probe.js";
+import { motisImportTimeoutMs, pollUntilHealthy } from "./motis-probe.js";
 import { awaitMotisSlot, inactiveSlot } from "./slot-state.js";
 import type { StageFn, StageResult } from "./types.js";
 
 const DEFAULT_STAGING_URL = "http://localhost:8082";
-// 60 min: a route_shapes-augmented dataset is much larger, so staging MOTIS
-// takes longer to load it before it answers health probes. Override with
-// MOTIS_IMPORT_TIMEOUT_MS. The poll exits as soon as staging is healthy, so a
-// fast (no-route_shapes) load still passes quickly — this only raises the ceiling.
-const DEFAULT_IMPORT_TIMEOUT_MS = 60 * 60_000;
 const FUNCTIONAL_BUDGET_MS = 60_000;
 
 /**
@@ -44,8 +39,7 @@ export const run: StageFn = async (ctx) => {
   try {
     const manifest = await verifyCandidateManifestAsync(ctx.motisStagingDataDir, ctx.abortSignal);
     const baseUrl = process.env.MOTIS_STAGING_URL ?? DEFAULT_STAGING_URL;
-    const importDeadline =
-      Date.now() + parseIntEnv("MOTIS_IMPORT_TIMEOUT_MS", DEFAULT_IMPORT_TIMEOUT_MS);
+    const importDeadline = Date.now() + motisImportTimeoutMs();
     const request = ctx.state.stagingRequest;
     if (!request) return finish("failed", "motis-staging was not started for this candidate");
     await awaitMotisSlot(ctx.slotLayout, "staging", inactiveSlot(ctx.slotLayout), {
