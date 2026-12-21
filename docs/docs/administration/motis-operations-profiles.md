@@ -35,6 +35,8 @@ The experimental minimums of 64 GB RAM, 8 CPUs and 500 GB free disk only allow t
 
 ## Two-slot activation and recovery
 
+The staging container can be healthy while waiting for work. Promotion separately requires a serving candidate and a successful query. Preflight includes the space needed to isolate shared timetable files before writing. `MOTIS_FREE_DISK_BYTES` can lower the usable space estimate, never raise it above filesystem availability.
+
 MOTIS keeps two dataset slots under `infra/docker/data/motis/slots/`. The `live` alias names the slot the `motis` service serves. While a candidate is tested, the `staging` alias names the other slot for `motis-staging`. The first sync creates the layout. Data Manager switches slots itself; neither MOTIS container is recreated.
 
 1. Sync replaces the contents of the inactive slot. Once that starts, only the live timetable and any separately retained catalog copy are available for recovery. `motis-staging` imports it, and Data Manager tests it. Keep both services running. A build can take considerable time.

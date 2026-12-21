@@ -46,7 +46,7 @@ Start the service only after the build succeeds. The build prepares a replacemen
 | `pelias`     | `pelias`, `pelias-pip`, `pelias-placeholder`, `elasticsearch` | `pelias/`                         |
 | `tileserver` | `tileserver`                                                  | `tile-mbtiles/`                   |
 
-Use explicit IDs. `openmapx services build-all` and `openmapx data update` can build installed engines outside your selection. The host update waits for transit sync to finish. Check each outcome in **Activity**.
+Use explicit IDs to prepare an engine outside your selection. Run `openmapx services build-all --preview` to see every installed build and its consumers. Running it without `--preview` includes unselected engines. If a batch fails, inspect the completed builds before retrying. The batch leaves the new files unlinked.
 
 ### Other engines and formats
 
@@ -122,11 +122,28 @@ When an import or rollback reports that its data was not committed, the served d
 
 Bundles support the four build targets above. Export and import require a version 2 build record with source and artifact fingerprints. Rebuild the artifact if its record lacks this evidence. For MOTIS, run transit sync on the serving host; it keeps its previous dataset in [its own slots](../administration/motis-operations-profiles.md#two-slot-activation-and-recovery). Configure feed credentials on the serving host. Transit sync does not produce a transferable bundle. Valhalla, Nominatim, Overpass and regol have no bundle workflow.
 
+## Refresh the applied services
+
+Run `openmapx data update --preview` on the host. Check the region, countries, source steps, builds and services to stop. The preview reads local configuration and files. Download sizes, available releases and the data each service currently serves can still change. If the applied configuration predates this command or the environment has changed, review the service selection and run `openmapx compose render` first.
+
+For example, with only local OSRM routing and hosted maps, the refresh downloads the configured street extract and builds OSRM. It skips transit and map fonts. Stop OSRM before proceeding.
+
+```bash
+openmapx services stop osrm
+openmapx data update
+openmapx services start osrm
+openmapx check
+```
+
+A region argument requests a street download. `--countries DE,AT` requests a timetable sync. Leave both out to use the applied defaults for the selected services. If the preview includes transit, check that the MOTIS street region matches and that staging can run. Schedule a maintenance window and pass `--allow-transit-restart` to the update. Promotion restarts the live timetable server even after a successful staging test. For a timetable-only refresh with an existing extract use `openmapx data sync`. See [MOTIS operations](../administration/motis-operations-profiles.md).
+
 ## Refreshing data in Admin
 
-Use **Admin → Data → Operations** to queue work and follow the job in **Activity**. **Refresh source data** downloads the OSM extract, syncs transit, refreshes map glyphs and applies the current hardlink plan. Run `openmapx data update` on the host when you also need to rebuild prepared artifacts and render configuration. Stop the affected consumers before a rebuild.
+Open **Admin → Data → Operations → Refresh source data**. Choose **Preview refresh** and check the downloads, service interruptions and remaining host actions. Confirmation permits any listed MOTIS restart. An empty preview queues nothing. If the configuration or permissions change, preview again. Follow the job in **Activity**. Admin links selected sources only when their prerequisites succeed and no host builds are pending. To complete prepared builds, use the host workflow above.
 
-Finishing the host update means the files are prepared and linked. Run `openmapx check` to verify the serving data. [Valhalla](../guides/routing-engines.md) needs a maintenance restart for changed inputs. Regol builds a replacement database in the background, then geors follows it. MOTIS uses its configured region during transit sync. [Tachyon](../guides/geocoders.md#refreshing-and-sizing) uses a separate host timer for its own catalogue.
+Run `openmapx check` after preparation. A healthy service can still be serving old data. [Valhalla](../guides/routing-engines.md#prepare-or-replace-a-managed-graph) requires a separately approved graph build. Restarting it alone keeps the existing graph. Regol builds a replacement database in the background, then geors follows it. Wait for matching input and index evidence and try a search before relying on a change. [Tachyon](../guides/geocoders.md#refreshing-and-sizing) uses a separate host timer.
+
+A later failure can leave completed downloads or a promoted timetable in place. Check **Activity** and `openmapx control status` before retrying. An expired deadline does not prove a worker stopped. Verify the original operation, serving containers and any overdue backups before resolving an unknown outcome.
 
 **Hardlink Sync** uses the configuration last applied on the host. If the selection has changed, apply it on the host first. If the generation changes during a refresh, check the job and the active configuration before retrying the sync. Let a pending cancellation settle before starting another job.
 
@@ -134,7 +151,7 @@ Finishing the host update means the files are prepared and linked. Run `openmapx
 
 **Cleanup Data** in Admin and `openmapx data clean <target>` on the host delete files immediately. [Verify backups](../administration/backup-and-restore.md) and stop affected consumers first. The CLI asks for confirmation, or takes `--yes` in scripts (for example `openmapx data clean fonts --yes`). It has no preview and does not stop consumers. Prefer a single target such as `fonts` or `osm`.
 
-Use `all` to remove every known dataset and its consumer copies. The CLI uses the data types declared by service manifests, including the MOTIS feed proxy configuration. Both cleanup methods keep retained generations, transit slots and unrelated files. The API stores its erasure journal and runtime files separately under `infra/docker/state/api/`.
+Use `all` to remove every known dataset and its consumer copies. The CLI uses the data types declared by service manifests, including the MOTIS feed proxy configuration. Both cleanup methods keep retained generations, transit slots and unrelated files. OSM cleanup removes Regol’s linked input and the PBFs tracked in Valhalla’s mount. It keeps their built indexes, the routing graph and support databases. The API stores its erasure journal and runtime files separately under `infra/docker/state/api/`.
 
 Download or rebuild the data, restore any required configuration and sync hardlinks before restarting consumers. Check each service before returning it to use.
 
