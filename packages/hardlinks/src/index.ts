@@ -236,6 +236,12 @@ function linkFileAt(
   return { linked: 1, skipped: 0 };
 }
 
+// The downloader keeps private checksum evidence beside each extract. It
+// must remain single-linked, and is never a second consumer input.
+function consumerFile(entry: HardlinkEntry, name: string): boolean {
+  return entry.dataType !== "osm-pbf" || !name.endsWith(".osm.pbf.openmapx.json");
+}
+
 function collectSourceFiles(sourceDir: string, relBase = ""): string[] {
   const out: string[] = [];
   for (const entry of readdirSync(sourceDir, { withFileTypes: true })) {
@@ -294,7 +300,7 @@ function linkTreeWithSentinel(
   }
   mkdirSync(targetDir, { recursive: true, mode: 0o755 });
 
-  const sourcePaths = collectSourceFiles(sourceDir);
+  const sourcePaths = collectSourceFiles(sourceDir).filter((name) => consumerFile(entry, name));
   const sourceSet = new Set(sourcePaths);
 
   for (const relPath of sourcePaths) {
@@ -338,7 +344,9 @@ function linkSingleFileWithSentinel(
 ): ApplyHardlinkResult {
   const result: ApplyHardlinkResult = { linked: 0, skipped: 0, pruned: 0 };
 
-  const files = readdirSync(sourceDir, { withFileTypes: true }).filter((entry) => entry.isFile());
+  const files = readdirSync(sourceDir, { withFileTypes: true }).filter(
+    (file) => file.isFile() && consumerFile(entry, file.name),
+  );
   if (files.length !== 1) {
     throw new Error(
       `cannot link ${sourceDir} as ${targetFilename}: expected exactly one source file, found ${files.length}`,

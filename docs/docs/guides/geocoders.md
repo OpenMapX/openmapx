@@ -47,7 +47,7 @@ After a timeout, a connection outage or a server error, the [provider circuit br
 
 If the results come from another provider, check the selected order, the provider's **Health** tab and the local query examples below. During a switch, keep the previous index until you have verified the replacement.
 
-The order governs general geocoding. Separate lookups for OpenStreetMap references, place details and specialist codes can still use other sources. Check whether [geors](#geors) is selected, Geocoding's `nominatimUrl` and [OSM query settings](./osm-data-queries.md) for those requests. The optional `geocoding-motis` can send lookups to [Transitous](./transit-engines.md) when local MOTIS is unavailable or returns no match.
+The order governs general geocoding. Separate lookups for OpenStreetMap references, place details and specialist codes can still use other sources. Check whether [geors](#geors) is selected, Geocoding's `nominatimUrl` and [OSM query settings](./osm-data-queries.md) for those requests. The optional `geocoding-motis` can send lookups to [Transitous](./transit-engines.md) when hosted queries are allowed and local MOTIS is unavailable or returns no match.
 
 :::caution[Public geocoders have usage restrictions]
 
@@ -106,7 +106,7 @@ Ranking can differ from Photon. Tachyon uses the map zoom and ignores Photon's l
 
 On an empty installation the default download includes every available country and the global places index. Allow about **11 GB** for the initial transfer and **40 GB of SSD space** for the live files, a rollback copy and a staged refresh. The service has a 2 GiB memory limit and reads indexes from disk as needed.
 
-Preview the transfer size first. The preview fetches the catalogue and checks existing files without downloading indexes.
+Preview the transfer size first. The preview fetches the catalogue and checks existing files without downloading indexes. Before a download or refresh, the CLI requires enough free space on the index filesystem for the changed files plus a 5 GiB reserve. Existing files stay in place until the entire download passes verification.
 
 ```bash
 openmapx data tachyon download --dry-run
@@ -120,7 +120,7 @@ If you already have indexes, `download` refreshes only the installed files. Use 
 
 The CLI contacts GitHub Container Registry directly for [Tachyon's prebuilt files](https://github.com/marselnenaj/tachyon/blob/v0.2.10/docs/pipeline.md). GitHub receives the download requests, including which indexes you fetch. Neither GitHub nor GraphHopper receives searches through this download process. The CLI checks each file's size and SHA-256 against the publisher's catalogue, then checks the format, country, data date and sources before installing any downloads.
 
-Check the country codes, dates and sources in `status`, then [start and test the service](#start-and-test-tachyon). Status describes files on disk. Run `openmapx check` to see the loaded indexes, their data dates and reload counts since startup. For large sets, the summary shows a count. Use `/health` for the full list.
+Check the country codes, dates and sources in `status`, then [start and test the service](#start-and-test-tachyon). Status describes files on disk. Run `openmapx check` to see the loaded indexes, their data dates and reload counts since startup. For large sets, the summary shows a count. Use `/health` for the full list. A reload failure since startup produces a warning. The check fails if it cannot verify coverage or if the loaded countries or dates differ from disk. Wait for the next 30-second scan and compare the files with `/health`. The failure count can include earlier attempts even after a successful reload.
 
 ### Tachyon address registers
 
@@ -194,19 +194,32 @@ Even after `ready: true`, the first searches can exceed OpenMapX's four-second r
 
 ### Refresh or roll back {/* #refreshing-and-sizing */}
 
-For **automatic updates**, run `openmapx data tachyon refresh` once a day as the deployment account. Add this line to that account's crontab, adjusting the instance and executable paths. Check the first run and monitor failures.
+For **automatic updates**, set up one daily host timer for `openmapx data tachyon refresh`. The command checks the publisher's v4 catalogue against the SHA-256 files saved by `download`. It can download changed indexes, including corrections for the same date. It skips older dates, local builds, rolled-back files and empty installations. It leaves the running server version unchanged.
+
+- The default download on an empty installation and `download planet` also enroll newly published countries. Removing an index pauses expansion until the worldwide set is complete again.
+- Choosing country codes on the first download keeps the installation regional, even with `world`. Naming a country later updates just that file and leaves the existing coverage choice unchanged. For older installations, run `openmapx data tachyon download planet` once to follow the full catalogue, or name just the files to manage, for example `openmapx data tachyon download de nl`. The manual command can replace custom builds.
+
+On Linux with systemd, download [openmapx-tachyon.service](pathname:///systemd/openmapx-tachyon.service) and [openmapx-tachyon.timer](pathname:///systemd/openmapx-tachyon.timer). Review both files. In the service file, adjust `User`, `WorkingDirectory` and the executable path in `ExecStart` to match the deployment account with Docker access, the instance directory and the installed launcher. Run these commands from the directory containing the reviewed files. A missed run can start immediately.
+
+```sh
+sudo install -m 0644 openmapx-tachyon.service openmapx-tachyon.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now openmapx-tachyon.timer
+systemctl list-timers openmapx-tachyon.timer
+sudo journalctl -u openmapx-tachyon.service
+```
+
+If you use cron instead, add this line to the deployment account's crontab, adjusting both paths. Make sure cron can find Docker.
 
 ```cron
 17 3 * * * cd /home/openmapx/openmapx && /usr/local/bin/openmapx data tachyon refresh
 ```
 
-OpenMapX does not install a timer for you. Set `TACHYON_AUTO_REFRESH=false` in `infra/docker/.env` to pause the job. The next check reads that file directly.
-
-Each check compares the publisher's v4 catalogue with the SHA-256 files saved by `download`. It downloads changed indexes, including corrections for the same date, without adding countries, installing older dates or upgrading the server. An empty installation, a local build or a rolled-back file stays untouched. For prebuilt indexes installed before this feature, run `openmapx data tachyon download` once to record the checksums. On mixed installations, specify only the codes you want to manage, for example `openmapx data tachyon download de nl`. The manual command can replace custom builds.
+Check the first run and monitor failures. If host maintenance defers a refresh, run it again after maintenance or wait for the next daily check. Set `TACHYON_AUTO_REFRESH=false` in `infra/docker/.env` to pause the job. The next check reads that file directly.
 
 For **manual updates**, use `download` for prebuilt files or repeat the [local build](#build-from-a-photon-dump) with a fresh dump. Use one writer at a time. **Never overwrite or truncate a live file in place.** Each replacement is an atomic rename. A set of countries can change one at a time. Tachyon checks for changes every 30 seconds.
 
-Repeat the [health check and sample search](#start-and-test-tachyon). For changed files, check that `reloads` increased, `reloadFailed` stayed unchanged and `index.shards` shows the expected dates. A successful search alone can come from the old index. The failure count includes earlier attempts, even after a successful reload.
+Repeat the [health check and sample search](#start-and-test-tachyon). For changed files, check that `reloads` increased, `reloadFailed` stayed unchanged and `index.shards` shows the expected dates. A successful search alone can come from the old index.
 
 If a reload fails, restore the previous file **before** restarting. Each changed download keeps the last file as `<code>.idx.previous`. A repeat download of identical data leaves it intact. To restore Germany, check for `de.idx.previous` and run:
 
@@ -221,7 +234,7 @@ Rollback consumes the saved copy and pauses automatic updates for that file unti
 
 ## geors
 
-Choose [geors](https://github.com/Fanna1119/geors) to look up places and addresses in a local OpenStreetMap extract without running Nominatim. It reads the same extract and database as [regol-server](./osm-data-queries.md#enabling-regol-server). Use a Linux amd64 host with a local filesystem. Leave room for the current and replacement indexes, temporary sort files and the Rust build cache. The default container limit is 6 GiB. Large imports can require more. Set `SERVICE_GEORS_OPENMAPX_MEMORY_MIB` in `infra/docker/.env` to change it.
+Choose [geors](https://github.com/Fanna1119/geors) to look up places and addresses in a local OpenStreetMap extract without running Nominatim. It reads the same extract and database as [regol-server](./osm-data-queries.md#enabling-regol-server). Use a Linux amd64 host with a local filesystem. Leave room for the Rust build cache and both the current and replacement indexes. Before importing, geors checks for free space in `infra/docker/data/geors/state` equal to four times the PBF size plus 1 GiB. This estimate covers the new address index and temporary files. Actual usage varies. The service checks space again as it sorts and writes the OSM lookup tables. The default container limit is 6 GiB. Large imports can require more. Set `SERVICE_GEORS_OPENMAPX_MEMORY_MIB` in `infra/docker/.env` to change it.
 
 1. [Prepare the extract and start regol-server](./osm-data-queries.md#enabling-regol-server). Confirm it serves the expected data. If a single-country extract lacks complete country boundaries, set `SERVICE_GEORS_GEORS_DEFAULT_COUNTRY` to the two-letter country code, for example `DE` for Berlin. This helps import addresses. It cannot supply missing country polygons.
 2. Run the following in the instance directory. The first start downloads locked Rust dependencies from GitHub and crates.io and compiles the service. Changes to the embedded source or compiler can require another build. Leave the service on its private network.
@@ -233,7 +246,7 @@ Choose [geors](https://github.com/Fanna1119/geors) to look up places and address
    openmapx check
    ```
 
-3. Wait for the log line beginning with `Serving geors with`. Compare the `.gol` filename with `regol: gol` at `http://127.0.0.1:8084/api/status`. Run `openmapx services start api` to apply the selection. Check **Admin → System → Deployment**. Until the API uses the new selection, its previous endpoints can still receive requests.
+3. Look for `Serving geors with` after a build or `Reopened geors with` after a restart. Check that `openmapx check` reports fresh data. Compare the `.gol` filename with `regol: gol` at `http://127.0.0.1:8084/api/status`. Run `openmapx services start api` to apply the selection. Check **Admin → System → Deployment**. Until the API uses the new selection, its previous endpoints can still receive requests.
 4. Open a known place inside the extract. Check its address and contact information. To include geors in general search, enable **Nominatim and geors Geocoding** and [add it to the provider order](#pointing-the-app-at-your-geocoder). Use it alone to test a local address and a point outside the extract.
 
 ### Coverage and privacy
@@ -244,7 +257,9 @@ Worldwide Tachyon can find places outside the local extract. Details there may b
 
 ### Refresh or switch back
 
-[Refresh the regol extract](./osm-data-queries.md#enabling-regol-server) with a replacement file and run `openmapx data link`. Never overwrite a linked file in place. After regol publishes the new database, geors checks for changes every 30 seconds. It keeps serving the previous pair during preparation. If `openmapx check` reports stale data, check both services' logs, file permissions and free space. Restore a valid extract and relink it. A restart while the database and input disagree can leave geors unavailable until they match.
+[Refresh the regol extract](./osm-data-queries.md#enabling-regol-server) with a replacement file and run `openmapx data link`. Never overwrite a linked file in place. Every 30 seconds, geors checks whether regol has published a database matching the linked extract. It keeps serving the previous pair while preparing a replacement. After a failure, a retry for the same input waits one minute. The wait doubles up to 15 minutes. A new matching input can start on the next check.
+
+If `openmapx check` reports stale data, check both services' logs, file permissions and free space. Restore a valid extract and relink it if necessary. After a restart, `Reopened geors with` means the saved indexes and their original regol database are still available. They can serve stale results until the refresh succeeds. If the database is gone, the indexes are incomplete or the engine or country setting has changed, geors remains unavailable until it can build a matching pair.
 
 Before switching back, check the Nominatim endpoint and provider order. The public default may receive coordinates and searches again. Stop geors while it is still selected, then run `openmapx services disable geors` and `openmapx services start api`. Keep regol-server explicitly selected if you use it independently.
 

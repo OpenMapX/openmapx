@@ -33,7 +33,7 @@ it("awaits the installed Full Update workflow before printing success", async ()
     );
     release();
     await running;
-    expect(f.ok).toHaveBeenCalledWith("Update complete");
+    expect(f.ok).toHaveBeenCalledWith(expect.stringContaining("openmapx check"));
   } finally {
     release();
     await running;

@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh managed OpenMapX Tachyon indexes
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=openmapx
+WorkingDirectory=/home/openmapx/openmapx
+ExecStart=/usr/local/bin/openmapx data tachyon refresh

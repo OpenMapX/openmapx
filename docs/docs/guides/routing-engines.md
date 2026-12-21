@@ -53,7 +53,11 @@ curl -fsS http://127.0.0.1:8002/route \
 
 Look for a route summary under `trip.summary`. For other modes try `bicycle` or `pedestrian` with closer points. The bundled configuration limits driving to 5,000 km and 20 locations, cycling to 500 km and walking to 250 km.
 
-To change those limits, use a [service file override](../install/managing-services.md#service-file-overrides) for `valhalla/config/valhalla.json`. The container uses a writable copy. Turning off `SERVICE_VALHALLA_BUILD_ELEVATION` removes the data needed for local elevation profiles. To refresh, download the new extract, run `openmapx data link`, then restart Valhalla during maintenance. Inspect logs for a completed rebuild and verify a route.
+To change those limits, use a [service file override](../install/managing-services.md#service-file-overrides) for `valhalla/config/valhalla.json`. The container uses a writable copy. Turning off `SERVICE_VALHALLA_BUILD_ELEVATION` removes the data needed for local elevation profiles. To refresh, download the new extract and run `openmapx data link`, or use `openmapx data update` for the whole stack.
+
+Run `openmapx check` to see which linked files Valhalla built from. A changed input needs a restart. Schedule downtime for `openmapx services restart valhalla`. At startup the managed service rebuilds the graph and its tile archive when a linked file changes, even under the same name. The first start with no recorded build also rebuilds from any linked PBFs. This can take hours. Leave `SERVICE_VALHALLA_USE_TILES_IGNORE_PBF` off unless you manage tiles separately. With that option enabled, verify the tile source yourself.
+
+After the engine is ready, run `openmapx check` again and verify a route. If a link changed during the build, repeat the restart with stable inputs.
 
 ## OSRM
 

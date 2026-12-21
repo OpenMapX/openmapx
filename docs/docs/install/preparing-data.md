@@ -126,6 +126,8 @@ Bundles support the four build targets above. Export and import require a versio
 
 Use **Admin → Data → Operations** to queue work and follow the job in **Activity**. **Refresh source data** downloads the OSM extract, syncs transit, refreshes map glyphs and applies the current hardlink plan. Run `openmapx data update` on the host when you also need to rebuild prepared artifacts and render configuration. Stop the affected consumers before a rebuild.
 
+Finishing the host update means the files are prepared and linked. Run `openmapx check` to verify the serving data. [Valhalla](../guides/routing-engines.md) needs a maintenance restart for changed inputs. Regol builds a replacement database in the background, then geors follows it. MOTIS uses its configured region during transit sync. [Tachyon](../guides/geocoders.md#refreshing-and-sizing) uses a separate host timer for its own catalogue.
+
 **Hardlink Sync** uses the configuration last applied on the host. If the selection has changed, apply it on the host first. If the generation changes during a refresh, check the job and the active configuration before retrying the sync. Let a pending cancellation settle before starting another job.
 
 ## Cleaning up

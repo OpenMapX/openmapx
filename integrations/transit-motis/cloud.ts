@@ -123,17 +123,6 @@ export function setupCloud(
   transitousInstance: MotisInstance,
   role: "primary" | "fallback",
 ): void {
-  if (
-    ctx.config.hostedRuntimeFallback === false ||
-    process.env.MOTIS_OPERATIONS_PROFILE === "regional-sovereign"
-  ) {
-    if (role === "primary") {
-      ctx.log.warn(
-        "[transit-motis] no local MOTIS and hosted Transitous disabled; MOTIS transit is unavailable",
-      );
-    }
-    return;
-  }
   const primary = role === "primary";
 
   ctx.registerTransitProvider({

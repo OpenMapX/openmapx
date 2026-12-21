@@ -31,6 +31,7 @@ export function engineUrlError(value: string): string | null {
 export interface EngineIntegration {
   id: string;
   isBuiltIn: boolean;
+  hostedTransitousAllowed?: boolean;
   config: Record<string, unknown>;
   manifest?: Pick<IntegrationManifest, "endpointConfigKeys" | "configSchema" | "requires">;
 }
@@ -52,19 +53,50 @@ export function endpointKeys(integration: EngineIntegration) {
 type ActiveIntegration = EngineIntegration & {
   resolvedServices?: Record<string, { enabled: boolean; url: string }>;
 };
+/** The public service and this integration's configured hosted replacement. */
+export function isTransitousDestination(url: URL, hostedOrigin: string | undefined) {
+  const host = url.hostname.replace(/\.+$/, "");
+  return (
+    host === "transitous.org" || host.endsWith(".transitous.org") || url.origin === hostedOrigin
+  );
+}
+
+export function configuredTransitousOrigin(
+  integration: EngineIntegration,
+  env: Record<string, string | undefined> = process.env,
+) {
+  const key = integration.manifest?.endpointConfigKeys?.transitous;
+  const endpoint = resolvePlatformEndpoint(
+    "transitous",
+    { configuredUrl: key ? integration.config[key] : undefined },
+    env,
+  );
+  return endpoint ? URL.parse(endpoint.url)?.origin : undefined;
+}
+
 export function resolveEngine(
   integration: ActiveIntegration,
   id: string,
   env: Record<string, string | undefined> = process.env,
 ) {
   const service = (key: string) => integration.resolvedServices?.[key];
-  if (isPlatformEndpointId(id))
-    return resolveIntegrationPlatformEndpoint(
+  if (isPlatformEndpointId(id)) {
+    const endpoint = resolveIntegrationPlatformEndpoint(
       { manifest: { ...integration.manifest, id: integration.id }, config: integration.config },
       service,
       id,
       env,
     );
+    if (integration.hostedTransitousAllowed === false) {
+      if (id === "transitous") return null;
+      if (id === "motis" && endpoint) {
+        const url = URL.parse(endpoint.url);
+        if (url && isTransitousDestination(url, configuredTransitousOrigin(integration, env)))
+          return null;
+      }
+    }
+    return endpoint;
+  }
   const local = service(id);
   if (local?.enabled) return { url: local.url, source: "service" as const };
   const url = integration.config.endpoint;

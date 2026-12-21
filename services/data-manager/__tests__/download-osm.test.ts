@@ -1,8 +1,20 @@
-import { copyFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { applyHardlinkPlan } from "@openmapx/hardlinks";
 import { describe, expect, it, vi } from "vitest";
+import { curlAtomicWithResult } from "../src/jobs/atomic-download.js";
 import {
   downloadOsm,
   fetchExpectedMd5,
@@ -10,7 +22,9 @@ import {
   resolveOsmPolyUrl,
   resolveOsmUrl,
 } from "../src/jobs/download-osm.js";
+import { inspectOsmInventory } from "../src/osm-inventory.js";
 import { StateStore } from "../src/state.js";
+import { withLoopbackServer } from "./helpers/loopback-server.js";
 
 /** No Geofabrik request from tests: the region has no boundary. */
 const noBoundary = async () => {
@@ -84,6 +98,55 @@ const STAMPED_PBF = join(
 );
 
 describe("downloadOsm extract time", () => {
+  it("links only the downloaded PBF to Regol and Valhalla and keeps inventory readable", async ({
+    onTestFinished,
+  }) => {
+    const dataDir = mkdtempSync(join(tmpdir(), "openmapx-link-osm-"));
+    onTestFinished(() => rmSync(dataDir, { recursive: true, force: true }));
+    const name = "europe-monaco.osm.pbf";
+    const source = join(dataDir, "osm", name);
+    await downloadOsm({
+      boundaryImpl: noBoundary,
+      region: "europe/monaco",
+      dataDir,
+      store: new StateStore(dataDir),
+      verifyChecksum: false,
+      downloadImpl: (_url, target, options) =>
+        withLoopbackServer(
+          (_request, response) => response.end(readFileSync(STAMPED_PBF)),
+          (url) => curlAtomicWithResult(url, target, options),
+        ),
+    });
+    expect(statSync(source).mode & 0o022).toBe(0);
+    expect(existsSync(source + ".openmapx.json")).toBe(true);
+    const plan = [
+      {
+        source: "data/osm",
+        target: "data/.inputs/regol-server/osm-pbf",
+        dataType: "osm-pbf",
+        consumerService: "regol-server",
+        targetFilename: "data.osm.pbf",
+      },
+      {
+        source: "data/osm",
+        target: "data/valhalla/osm-pbf",
+        dataType: "osm-pbf",
+        consumerService: "valhalla",
+      },
+    ];
+    expect(applyHardlinkPlan(plan, { rootDir: dataDir }).linked).toBe(2);
+    expect(statSync(join(dataDir, ".inputs/regol-server/osm-pbf/data.osm.pbf")).ino).toBe(
+      statSync(source).ino,
+    );
+    expect(statSync(join(dataDir, "valhalla/osm-pbf", name)).ino).toBe(statSync(source).ino);
+    expect(statSync(source + ".openmapx.json").nlink).toBe(1);
+    expect(inspectOsmInventory(dataDir)).toMatchObject({ unavailable: false, total: 1 });
+    copyFileSync(STAMPED_PBF, join(dataDir, "osm", "fr.osm.pbf"));
+    expect(() => applyHardlinkPlan(plan, { rootDir: dataDir })).toThrow(
+      /expected exactly one source file/,
+    );
+  });
+
   it("records the time the extract is current to and its diff feed", async () => {
     const dataDir = mkdtempSync(join(tmpdir(), "openmapx-osm-header-"));
     const store = new StateStore(dataDir);

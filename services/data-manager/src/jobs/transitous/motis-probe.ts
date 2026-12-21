@@ -13,6 +13,10 @@ import { get as httpsClientGet } from "node:https";
 const httpClient = { get: httpClientGet };
 const httpsClient = { get: httpsClientGet };
 
+export function motisImportTimeoutMs(): number {
+  return parseIntEnv("MOTIS_IMPORT_TIMEOUT_MS", 3_600_000);
+}
+
 export const DEFAULT_PROBE_TIMEOUT_MS = 5_000;
 
 /** Parse a positive-integer env var (milliseconds), falling back when unset/invalid. */

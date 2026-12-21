@@ -732,6 +732,9 @@ configure_environment() {
   cp "$infra/.env.example" "$env_file"
   chmod 600 "$env_file"
   set_env DOMAIN "$domain"
+  # The runner can already have an outbound proxy on 127.0.0.2:443.
+  # All HTTPS smoke clients use localhost. Do not claim every interface.
+  set_env TRAEFIK_HOST_PORT_443 127.0.0.1:443
   set_env ACME_EMAIL install-smoke@openmapx.org
   set_env_secret POSTGRES_PASSWORD
   set_env_secret BETTER_AUTH_SECRET

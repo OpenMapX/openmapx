@@ -219,8 +219,10 @@ export async function prepareGenerationConfig(
     directory: string,
   ) => Promise<Record<string, ConfigValueWithSource>>,
   gates: ReadonlyMap<string, InstalledLoadGate>,
+  env: Readonly<NodeJS.ProcessEnv> = process.env,
 ): Promise<{
   configOf: (manifest: IntegrationManifest, directory: string) => Promise<Record<string, unknown>>;
+  hostedTransitousAllowed: boolean;
   orders: ReadonlyMap<string, () => readonly string[]>;
 }> {
   const configs = new Map<string, Promise<Record<string, ConfigValueWithSource>>>();
@@ -241,11 +243,21 @@ export async function prepareGenerationConfig(
     );
   const orders = new Map<string, () => readonly string[]>();
   const seen = new Set<string>();
+  let hostedTransitousAllowed = false;
   for (const { manifest: raw, directory, isBuiltIn } of sorted) {
     if (!validateManifest(raw, { firstParty: isBuiltIn }).valid) continue;
     const manifest = raw as unknown as IntegrationManifest;
     if (seen.has(manifest.id)) continue;
     seen.add(manifest.id);
+    // Resolve the deployment policy before any consumer runs, including
+    // when the planner itself is disabled. Only the assisted profile allows
+    // hosted runtime queries. Timetable acquisition has its own controls.
+    if (isBuiltIn && manifest.id === "transit-motis") {
+      const setting = (await withSourcesOf(manifest, directory)).hostedRuntimeFallback;
+      hostedTransitousAllowed =
+        setting?.value === true &&
+        (env.MOTIS_OPERATIONS_PROFILE ?? "regional-assisted") === "regional-assisted";
+    }
     // A held-back integration keeps its id in the registry but sets no order.
     if (!isBuiltIn && gates.has(directory)) continue;
     if (!ORCHESTRATOR_IDS.has(manifest.id)) continue;
@@ -264,7 +276,7 @@ export async function prepareGenerationConfig(
     );
     orders.set(manifest.id, () => order);
   }
-  return { configOf, orders };
+  return { configOf, orders, hostedTransitousAllowed };
 }
 
 /** One generation owns the dependency and extension-ownership snapshot.

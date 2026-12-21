@@ -1,3 +1,4 @@
+import { fakeHttpClient } from "@openmapx/integration-framework/testing";
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockMotisGeocode = vi.fn();
@@ -52,7 +53,14 @@ function makeMatch(overrides: Record<string, unknown> = {}) {
 }
 
 async function loadModule() {
-  return import("@integrations/geocoding-motis/provider.js");
+  const { createMotisGeocodingService } = await import("@integrations/geocoding-motis/provider.js");
+  return {
+    motisGeocodingService: createMotisGeocodingService(
+      fakeHttpClient(),
+      undefined,
+      "https://cloud.example",
+    ),
+  };
 }
 
 // geocode

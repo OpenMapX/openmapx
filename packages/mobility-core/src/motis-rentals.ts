@@ -65,19 +65,11 @@ export interface DecodedMotisRentalId {
   nativeId: string;
 }
 
-const DEFAULT_TRANSITOUS_URL = process.env.TRANSITOUS_URL ?? "https://api.transitous.org";
-/** The self-hosted MOTIS, if any; without one rentals come from Transitous. */
-const DEFAULT_MOTIS_URL = process.env.MOTIS_URL?.trim() || undefined;
 const LOCAL_BREAKER_FAILURES = 2;
 const LOCAL_BREAKER_OPEN_MS = 15_000;
 const RENTALS_TIMEOUT_MS = 15_000;
 /** A dense city viewport with zones answers a few MiB. */
 const MAX_RENTALS_BYTES = 32 * 1024 * 1024;
-
-function configuredUrl(url: string | undefined, fallback: string): string {
-  const trimmed = url?.trim();
-  return trimmed && trimmed.length > 0 ? trimmed : fallback;
-}
 
 function sourceIndex(entries: readonly MotisRentalSourceIndexEntry[]): ReadonlyMap<string, string> {
   const byProvider = new Map<string, string>();
@@ -722,14 +714,16 @@ export function createMotisRentalsClient(options: {
   rentalSourceIndex?: readonly MotisRentalSourceIndexEntry[];
   resolveContributors?: (sourceIds: readonly string[]) => Attribution[];
 }): MotisRentalsClient {
-  const localUrl = options.motisUrl?.trim() || DEFAULT_MOTIS_URL;
+  // The host resolves defaults and policy together. An absent endpoint must
+  // stay absent during a local failure or while the circuit breaker is open.
+  const localUrl = options.motisUrl?.trim();
+  const hostedUrl = options.transitousUrl?.trim();
   const localInstance: MotisInstance | undefined = localUrl
     ? { baseUrl: localUrl, origin: "motis-local" }
     : undefined;
-  const hostedInstance: MotisInstance = {
-    baseUrl: configuredUrl(options.transitousUrl, DEFAULT_TRANSITOUS_URL),
-    origin: "transitous",
-  };
+  const hostedInstance: MotisInstance | undefined = hostedUrl
+    ? { baseUrl: hostedUrl, origin: "transitous" }
+    : undefined;
   const sources = options.rentalSourceIndex ?? [];
   let localFailures = 0;
   let localBreakerOpenUntil = 0;
@@ -762,6 +756,7 @@ export function createMotisRentalsClient(options: {
         }
       }
 
+      if (!hostedInstance) return emptySnapshot("motis-local", "local MOTIS rentals unavailable");
       const hosted = await queryRentals(options.http, hostedInstance, bbox);
       if (hosted.data) {
         return mapMotisRentalSnapshot(

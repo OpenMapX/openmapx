@@ -166,7 +166,7 @@ export function setupLocal(
   instances: TransitMotisInstances,
   managed = false,
 ): void {
-  const { motisLocalInstance, motisLocalReachabilityInstance, transitousInstance } = instances;
+  const { motisLocalInstance, motisLocalReachabilityInstance } = instances;
   let cachedLocalReachable = false;
   let cachedLocalReachableAt = 0;
   const isMotisReachable = async (): Promise<boolean> => {
@@ -188,12 +188,10 @@ export function setupLocal(
     cachedLocalReachableAt = Date.now();
     return cachedLocalReachable;
   };
-  const hostedFallbackEnabled =
-    ctx.config.hostedRuntimeFallback !== false &&
-    process.env.MOTIS_OPERATIONS_PROFILE !== "regional-sovereign";
-  const requireHostedFallback = (): void => {
-    if (!hostedFallbackEnabled)
+  const requireHostedFallback = (): MotisInstance => {
+    if (!instances.transitousInstance)
       throw new Error("hosted MOTIS fallback disabled by operations profile");
+    return instances.transitousInstance;
   };
 
   // Capture the host's AttributionIndex (when present). All MOTIS-derived
@@ -305,7 +303,7 @@ export function setupLocal(
         ]);
         return wrapLocal(local);
       }
-      requireHostedFallback();
+      const transitousInstance = requireHostedFallback();
       return wrapTransitous(
         await motis.getStops(transitousInstance, [lng - deg, lat - deg, lng + deg, lat + deg]),
       );
@@ -321,7 +319,7 @@ export function setupLocal(
         const local = await motis.getStopById(motisLocalInstance, localId);
         return wrapLocal(local);
       }
-      requireHostedFallback();
+      const transitousInstance = requireHostedFallback();
       return wrapTransitous(await motis.getStopById(transitousInstance, cloudId));
     },
     async getDepartures(id, min) {
@@ -335,7 +333,7 @@ export function setupLocal(
         });
         return wrapLocalRT(local);
       }
-      requireHostedFallback();
+      const transitousInstance = requireHostedFallback();
       return wrapTransitousRT(await motis.getDepartures(transitousInstance, cloudId, min));
     },
     async getDeparturesAt(id, min, time) {
@@ -355,7 +353,7 @@ export function setupLocal(
         );
         return wrapLocalRT(local);
       }
-      requireHostedFallback();
+      const transitousInstance = requireHostedFallback();
       return wrapTransitousRT(
         await motis.getDepartures(transitousInstance, cloudId, min, undefined, time),
       );
@@ -426,7 +424,7 @@ export function setupLocal(
         });
         return wrapLocalRT(local);
       }
-      requireHostedFallback();
+      const transitousInstance = requireHostedFallback();
       return wrapTransitousRT(await motis.getArrivals(transitousInstance, cloudId, min));
     },
     async searchStopsByName(q, limit, context) {
@@ -437,7 +435,7 @@ export function setupLocal(
         context?.signal.throwIfAborted();
         return wrapLocal(local);
       }
-      requireHostedFallback();
+      const transitousInstance = requireHostedFallback();
       const hosted = await motis.searchByName(transitousInstance, q, lim);
       context?.signal.throwIfAborted();
       return wrapTransitous(hosted);
@@ -487,7 +485,7 @@ export function setupLocal(
         const local = await motis.getTrip(motisLocalInstance, localId);
         if (local) return wrapLocalRT(local);
       }
-      requireHostedFallback();
+      const transitousInstance = requireHostedFallback();
       return wrapTransitousRT(await motis.getTrip(transitousInstance, cloudId));
     },
     async getReachabilityCapabilities(): Promise<TransitReachabilityCapabilities> {
@@ -504,8 +502,8 @@ export function setupLocal(
         });
       }
       return resolveMotisReachabilityCapabilities({
-        source: hostedFallbackEnabled ? "transitous" : "self-hosted-motis",
-        runtimeHealthy: hostedFallbackEnabled,
+        source: instances.transitousInstance ? "transitous" : "self-hosted-motis",
+        runtimeHealthy: !!instances.transitousInstance,
         operatorEnabled: false,
       });
     },
@@ -538,7 +536,7 @@ export function setupLocal(
           if (signal?.aborted) throw error;
         }
       }
-      requireHostedFallback();
+      const transitousInstance = requireHostedFallback();
       const receipts = snapshotContributors(attributionTransitous());
       const seeds = captureDurationOnlyReachabilitySeeds(
         await getMotisReachabilitySeeds(transitousInstance, request, signal),
@@ -633,7 +631,7 @@ export function setupLocal(
       if (await isMotisReachableCached()) {
         return wrapLocal(await motis.getStopTransfers(motisLocalInstance, localId));
       }
-      requireHostedFallback();
+      const transitousInstance = requireHostedFallback();
       return wrapTransitous(await motis.getStopTransfers(transitousInstance, cloudId));
     },
   });

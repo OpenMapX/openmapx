@@ -1,4 +1,4 @@
-import { existsSync, renameSync, statSync, unlinkSync } from "node:fs";
+import { existsSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { execa } from "execa";
 import { dataWorkerSignal, publishDataChange } from "./execution/worker-scope.js";
 
@@ -88,6 +88,11 @@ export async function curlAtomicWithResult(
   }
   args.push(url);
 
+  // Inventory rejects group/world-writable data. Reserve the file before curl
+  // writes it so even umask 002 is safe, while respecting stricter masks.
+  if (opts.publication === "data-output") {
+    writeFileSync(tmpPath, "", { flag: "wx", mode: 0o644 });
+  }
   const child = execa("curl", args, {
     stdio: "inherit",
     cancelSignal: opts.signal,

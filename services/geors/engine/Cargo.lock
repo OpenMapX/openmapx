@@ -1190,6 +1190,7 @@ dependencies = [
  "geors-core",
  "osmpbf",
  "regol",
+ "rustix 1.1.6",
  "serde",
  "serde_json",
  "tempfile",
@@ -1276,6 +1277,29 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "prost"
+version = "0.14.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3ef0b569d1d907ab3a28596aee62cf1f61dacb0529a4bedcd8e7460e2d5228b4"
+dependencies = [
+ "bytes",
+ "prost-derive",
+]
+
+[[package]]
+name = "prost-derive"
+version = "0.14.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1ad9c5423459fa2f729b8d9235fab810aa29628b171467744fc86d21460ad70d"
+dependencies = [
+ "anyhow",
+ "itertools",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -1432,14 +1456,19 @@ version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bc8313bfbc4c40460e9881500ffcc5af1ce8209a14d2333deb4fbcffcb8e60cc"
 dependencies = [
+ "anyhow",
  "crc32c",
+ "flate2",
  "geo 0.34.0",
+ "getrandom",
  "libc",
  "memmap2 0.9.12",
  "once_cell",
+ "prost",
  "rayon",
  "regex",
  "rstar 0.14.0",
+ "tempfile",
  "uom",
 ]
 

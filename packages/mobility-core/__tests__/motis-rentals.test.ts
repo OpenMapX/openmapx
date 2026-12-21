@@ -448,6 +448,27 @@ describe("MOTIS rental request fallback", () => {
     expect(url.searchParams.get("withZones")).toBe("true");
   });
 
+  it.each([undefined, "https://local.test"])(
+    "preserves a missing hosted endpoint even during an outage and an open breaker (%s)",
+    async (motisUrl) => {
+      const calls: string[] = [];
+      const client = createMotisRentalsClient({
+        motisUrl,
+        http: rentalsHttp((url) => {
+          calls.push(new URL(url).origin);
+          if (calls.length === 1) throw new Error("timeout");
+          return jsonResponse({}, 503);
+        }),
+      });
+      for (let i = 0; i < 3; i++) {
+        const result = await client.fetchMotisRentals([13.3, 52.4, 13.5, 52.6]);
+        expect(result.origin).toBe("motis-local");
+        expect(result.completeness.providers).toBe(false);
+      }
+      expect(calls).toEqual(motisUrl ? [motisUrl, motisUrl] : []);
+    },
+  );
+
   it("asks Transitous directly when the deployment has no local MOTIS", async () => {
     const calls: string[] = [];
     const client = createMotisRentalsClient({

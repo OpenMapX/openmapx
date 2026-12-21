@@ -710,6 +710,45 @@ class TrafficWatchdogTest(unittest.TestCase):
             finally:
                 fixture.close()
 
+    def test_same_name_replacement_requires_rebuild_and_serving_before_acknowledgement(self):
+        with tempfile.TemporaryDirectory() as root:
+            graph = pathlib.Path(root)
+            pbf = graph / "de.osm.pbf"
+            pbf.write_bytes(b"old")
+            env = {}
+            started = watchdog.prepare_street_build(graph, env, False)
+            self.assertEqual(env["force_rebuild"], "True")
+            self.assertEqual(watchdog.street_status(graph)["state"], "unknown")
+            watchdog.confirm_street_build(graph, started)
+            self.assertEqual(watchdog.street_status(graph), {"state":"current", "files":["de.osm.pbf"]})
+            self.assertIsNone(watchdog.prepare_street_build(graph, {}, False))
+            replacement = graph / "new"
+            replacement.write_bytes(b"new")
+            replacement.replace(pbf)
+            self.assertEqual(watchdog.street_status(graph)["state"], "changed")
+            for coordinated, flags in [(True, {}), (False, {"use_tiles_ignore_pbf": "True"})]:
+                self.assertIsNone(watchdog.prepare_street_build(graph, flags, coordinated))
+                self.assertNotIn("force_rebuild", flags)
+            started = watchdog.prepare_street_build(graph, {}, False)
+            replacement.write_bytes(b"other")
+            replacement.replace(pbf)
+            watchdog.confirm_street_build(graph, started)
+            self.assertNotEqual(watchdog.street_status(graph)["state"], "current")
+            env = {}
+            watchdog.prepare_street_build(graph, env, False)
+            self.assertEqual(env["force_rebuild"], "True")
+
+    def test_status_reports_verified_street_inputs_only(self):
+        with tempfile.TemporaryDirectory() as root:
+            fixture = HttpFixture(root)
+            try:
+                fixture.backend.response_body = b'{"tileset_last_modified":42,"openmapx_osm":{"state":"current"}}'
+                status, _, body = fixture.request("GET", "/status")
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(body)["openmapx_osm"]["state"], "unknown")
+            finally:
+                fixture.close()
+
     def test_proxy_forwards_get_status_and_backend_http_errors(self):
         with tempfile.TemporaryDirectory() as root:
             fixture = HttpFixture(root)

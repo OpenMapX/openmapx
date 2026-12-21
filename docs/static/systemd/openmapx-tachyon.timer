@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for OpenMapX Tachyon index updates daily
+
+[Timer]
+OnCalendar=*-*-* 03:17:00
+RandomizedDelaySec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

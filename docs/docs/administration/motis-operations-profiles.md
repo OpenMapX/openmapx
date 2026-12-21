@@ -25,7 +25,9 @@ OpenMapX uses the selected archives in the feed directory and the active slot. I
 
 Before a refresh can rewrite inputs shared with a running timetable, Data Manager copies the shared files. A catalog validation can also copy the previous healthy slot for rollback. Each copy has a separate check for the larger of the copy size and the profile minimum (40 GiB for regional operation), plus 64 MiB. Check the peak disk and memory use during a second sync while the first timetable serves journeys.
 
-Set `MOTIS_SLOT_MEMORY` to the Docker ceiling and `MOTIS_SLOT_MEMORY_GB` to the corresponding capacity for the check. Size both slots. If you enable `MOTIS_ROUTE_SHAPES=missing` for feeds lacking geometry, measure its extra memory, disk and import time on staging first.
+Set `SERVICE_MOTIS_OPENMAPX_MEMORY_MIB` and `SERVICE_MOTIS_OPENMAPX_CPU_LIMIT` on the primary service. Both slots receive the same limits, by default 16 GiB, four CPUs and 65,536 open files each. These are ceilings. Allow for both services running together and leave resources for other processes.
+
+The preflight reports the staging readiness deadline set by `MOTIS_IMPORT_TIMEOUT_MS` in hours. Activation has its own wait, `MOTIS_PROMOTE_RESTART_TIMEOUT_MS`. Each defaults to 3,600,000 milliseconds (one hour). Both waits count towards the overall 24-hour transit sync budget. If you enable `MOTIS_ROUTE_SHAPES=missing` for feeds lacking geometry, measure its extra memory, disk and import time on staging first.
 
 ### Planet acceptance gate
 

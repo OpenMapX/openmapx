@@ -23,49 +23,28 @@ const QUERY_SERIALIZER = { array: { explode: false, style: "form" } } as const;
 
 interface MotisInstance {
   client: Client;
-  prefix: string;
-  provider: string;
+  provider: "ms" | "mo";
 }
 
-const transitousInstance: MotisInstance = (() => {
+function createInstance(http: HttpClient, baseUrl: string, provider: "ms" | "mo"): MotisInstance {
   const client = createClient({
-    baseUrl: "https://api.transitous.org",
+    baseUrl,
+    fetch: motisFetch(http),
     headers: { "User-Agent": USER_AGENT_TRANSIT },
     querySerializer: QUERY_SERIALIZER,
   });
-  return { client, prefix: "mo:", provider: "mo" };
-})();
-
-let transport: HttpClient;
-let motisLocalBaseUrl: string | undefined;
-
-const motisLocalInstance: MotisInstance = (() => {
-  const client = createClient({ querySerializer: QUERY_SERIALIZER });
-  return { client, prefix: "ms:", provider: "ms" };
-})();
-
-/**
- * Set the self-hosted MOTIS base URL (called from setup()); undefined when the
- * deployment has none, so every lookup goes to Transitous directly.
- */
-export function setMotisLocalUrl(url: string | undefined, http: HttpClient): void {
-  transport = http;
-  motisLocalBaseUrl = url;
-  if (url) motisLocalInstance.client.setConfig({ fetch: motisFetch(transport), baseUrl: url });
-}
-
-/** Update the Transitous cloud base URL. */
-export function setTransitousUrl(url: string): void {
-  transitousInstance.client.setConfig({ fetch: motisFetch(transport), baseUrl: url });
+  return { client, provider };
 }
 
 /** Manifest sourceIds of the instance that answered. */
 function sourceIdsFor(instance: MotisInstance): string[] {
-  return instance === transitousInstance ? ["transitous"] : ["motis"];
+  return instance.provider === "mo" ? ["transitous"] : ["motis"];
 }
 
-async function isMotisLocalReachable(): Promise<boolean> {
-  if (!motisLocalBaseUrl) return false;
+async function isMotisLocalReachable(
+  transport: HttpClient,
+  motisLocalBaseUrl: string,
+): Promise<boolean> {
   try {
     const res = await transport.getText(`${motisLocalBaseUrl}/api/v1/health`, {
       timeoutMs: 2000,
@@ -78,10 +57,6 @@ async function isMotisLocalReachable(): Promise<boolean> {
   } catch {
     return false;
   }
-}
-
-async function preferredMotisClient() {
-  return (await isMotisLocalReachable()) ? motisLocalInstance : transitousInstance;
 }
 
 function matchToSearchResult(match: Match, instance: MotisInstance): SearchResult {
@@ -130,103 +105,82 @@ function matchToAutocompleteResult(match: Match, instance: MotisInstance): Autoc
   };
 }
 
-export const motisGeocodingService: GeocodingProviderImpl = {
-  async geocode(query: string, lang?: string): Promise<SearchResult[]> {
-    const instance = await preferredMotisClient();
-    try {
-      const { data } = await motisGeocode({
-        client: instance.client,
-        query: {
-          text: query,
-          language: lang ? [lang] : undefined,
-        },
-        throwOnError: true,
-      });
-      const results = (data ?? []).map((m) => matchToSearchResult(m, instance));
-      if (results.length > 0 || instance === transitousInstance) return results;
-    } catch (error) {
-      if (instance === transitousInstance) throw error;
-    }
-    // Fall back to Transitous; its failure is the caller's to see, not "no match".
-    const { data } = await motisGeocode({
-      client: transitousInstance.client,
-      query: {
-        text: query,
-        language: lang ? [lang] : undefined,
-      },
-      throwOnError: true,
-    });
-    return (data ?? []).map((m) => matchToSearchResult(m, transitousInstance));
-  },
+/** Clients belong to this generation. A missing hosted endpoint is final. */
+export function createMotisGeocodingService(
+  http: HttpClient,
+  localUrl: string | undefined,
+  transitousUrl: string | undefined,
+): GeocodingProviderImpl {
+  const local = localUrl ? createInstance(http, localUrl, "ms") : undefined;
+  const hosted = transitousUrl ? createInstance(http, transitousUrl, "mo") : undefined;
 
-  async autocomplete(
-    query: string,
-    lang?: string,
-    bias?: GeocodingBias,
-  ): Promise<AutocompleteResult[]> {
-    const geocodeQuery = {
-      text: query,
-      language: lang ? [lang] : undefined,
-      // MOTIS biases towards `place` ("lat,lon"); it has no zoom-scaled radius.
-      place: bias ? `${bias.proximity[1]},${bias.proximity[0]}` : undefined,
-    };
-    const instance = await preferredMotisClient();
-    try {
-      const { data } = await motisGeocode({
-        client: instance.client,
-        query: geocodeQuery,
-        throwOnError: true,
-      });
-      const results = (data ?? []).map((m) => matchToAutocompleteResult(m, instance));
-      if (results.length > 0 || instance === transitousInstance) return results;
-    } catch (error) {
-      if (instance === transitousInstance) throw error;
-    }
-    // Fall back to Transitous; its failure is the caller's to see, not "no match".
-    const { data } = await motisGeocode({
-      client: transitousInstance.client,
-      query: geocodeQuery,
-      throwOnError: true,
-    });
-    return (data ?? []).map((m) => matchToAutocompleteResult(m, transitousInstance));
-  },
-
-  async reverseGeocode(
-    lat: number,
-    lng: number,
-    _lang?: string,
-  ): Promise<ReverseGeocodingResult | null> {
-    const instances = (await isMotisLocalReachable())
-      ? [motisLocalInstance, transitousInstance]
-      : [transitousInstance];
-    let failure: unknown;
-    let failed = false;
-    for (const inst of instances) {
+  async function lookup<T>(run: (instance: MotisInstance) => Promise<T>): Promise<T> {
+    if (local && localUrl && (!hosted || (await isMotisLocalReachable(http, localUrl)))) {
       try {
+        const results = await run(local);
+        if (!hosted || (Array.isArray(results) ? results.length : results)) return results;
+      } catch (error) {
+        if (!hosted) throw error;
+        const fallback = await run(hosted);
+        // A reverse lookup miss must not turn a local failure into a
+        // cacheable answer that no address exists at the requested point.
+        if (fallback === null) throw error;
+        return fallback;
+      }
+    }
+    if (!hosted) throw new Error("No MOTIS geocoder available");
+    return run(hosted);
+  }
+
+  return {
+    geocode(query: string, lang?: string): Promise<SearchResult[]> {
+      return lookup(async (instance) => {
+        const { data } = await motisGeocode({
+          client: instance.client,
+          query: { text: query, language: lang ? [lang] : undefined },
+          throwOnError: true,
+        });
+        return (data ?? []).map((m) => matchToSearchResult(m, instance));
+      });
+    },
+
+    autocomplete(
+      query: string,
+      lang?: string,
+      bias?: GeocodingBias,
+    ): Promise<AutocompleteResult[]> {
+      return lookup(async (instance) => {
+        const { data } = await motisGeocode({
+          client: instance.client,
+          query: {
+            text: query,
+            language: lang ? [lang] : undefined,
+            // MOTIS biases towards `place` ("lat,lon"); it has no zoom-scaled radius.
+            place: bias ? `${bias.proximity[1]},${bias.proximity[0]}` : undefined,
+          },
+          throwOnError: true,
+        });
+        return (data ?? []).map((m) => matchToAutocompleteResult(m, instance));
+      });
+    },
+
+    async reverseGeocode(lat: number, lng: number): Promise<ReverseGeocodingResult | null> {
+      return lookup(async (instance) => {
         const { data } = await motisReverseGeocode({
-          client: inst.client,
+          client: instance.client,
           query: { place: `${lat},${lng}` },
           throwOnError: true,
         });
         const match = data?.[0];
-        if (!match) continue;
-
+        if (!match) return null;
         const address =
           formatAddress(
             { road: match.street, house_number: match.houseNumber },
             { appendCountry: false },
           ) || match.name;
-        const defaultArea = match.areas.find((a) => a.default === true);
-        const city = defaultArea?.name ?? "";
-
-        return { address, city, sourceIds: sourceIdsFor(inst) };
-      } catch (error) {
-        // Try the next instance; if none answers, the failure is reported.
-        failure = error;
-        failed = true;
-      }
-    }
-    if (failed) throw failure;
-    return null;
-  },
-};
+        const city = match.areas.find((a) => a.default === true)?.name ?? "";
+        return { address, city, sourceIds: sourceIdsFor(instance) };
+      });
+    },
+  };
+}

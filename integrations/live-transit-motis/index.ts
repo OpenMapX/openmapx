@@ -15,7 +15,6 @@ import {
   type RealtimeProvider,
   type TripUpdate,
 } from "@openmapx/integration-framework";
-import type { Attribution } from "@openmapx/mobility-core/attribution";
 import { freshnessNow } from "@openmapx/mobility-core/freshness";
 import { mapMotisAlert } from "@openmapx/mobility-core/motis-alerts";
 import { createMotisInstance, type MotisInstance } from "@openmapx/mobility-core/motis-client";
@@ -27,65 +26,33 @@ import type { LiveTransitVehicle } from "@openmapx/mobility-core/transit";
 
 const attribution = createManifestAttribution();
 
-const TRANSITOUS_URL = "https://api.transitous.org";
 const PROVIDER_ID = "live-transit-motis";
 const SOURCE_ID = "motis-rt";
 const ALERT_PREFIX = "mr:";
 
-interface LiveTransitMotisInstances {
-  /** The self-hosted MOTIS; absent when the deployment runs on Transitous. */
-  local?: MotisInstance;
-  transitous: MotisInstance;
-}
-
-function createLiveTransitMotisInstances(ctx: HostIntegrationContext): LiveTransitMotisInstances {
-  // The self-hosted MOTIS, if any: the service, the `endpoint` setting or
-  // MOTIS_URL. Without one, live data comes from Transitous directly.
-  const localUrl = ctx.resolvePlatformEndpoint("motis")?.url;
-  return {
-    ...(localUrl
-      ? {
-          local: createMotisInstance({
-            fetch: motisFetch(ctx.http),
-            baseUrl: localUrl,
-            prefix: "ms:",
-            provider: "ms",
-            userAgent: USER_AGENT_TRANSIT,
-          }),
-        }
-      : {}),
-    transitous: createMotisInstance({
-      fetch: motisFetch(ctx.http),
-      baseUrl: ctx.resolvePlatformEndpoint("transitous")?.url ?? TRANSITOUS_URL,
-      prefix: "mo:",
-      provider: "mo",
-      userAgent: USER_AGENT_TRANSIT,
-    }),
+function createLiveTransitMotisInstances(ctx: HostIntegrationContext) {
+  const instance = (endpoint: "motis" | "transitous", provider: "ms" | "mo") => {
+    const baseUrl = ctx.resolvePlatformEndpoint(endpoint)?.url;
+    return baseUrl
+      ? createMotisInstance({
+          fetch: motisFetch(ctx.http),
+          baseUrl,
+          prefix: `${provider}:`,
+          provider,
+          userAgent: USER_AGENT_TRANSIT,
+        })
+      : undefined;
   };
+  return { local: instance("motis", "ms"), transitous: instance("transitous", "mo") };
 }
 
-function routeForId(
-  id: string,
-  instances: LiveTransitMotisInstances,
-): { client: MotisInstance["client"]; sourceId: string; attribution: Attribution[] } {
+function routeForId(id: string, instances: ReturnType<typeof createLiveTransitMotisInstances>) {
   const local = id.startsWith("mo:") ? undefined : instances.local;
+  const instance = local ?? instances.transitous;
+  if (!instance) return null;
   const sourceId = local ? SOURCE_ID : "transitous";
   const attr = attribution.bySource(sourceId);
-  return {
-    client: (local ?? instances.transitous).client,
-    sourceId,
-    attribution: attr ? [attr] : [],
-  };
-}
-
-/** The instance serving interpolated vehicles, and the source it credits. */
-function vehicleSource(instances: LiveTransitMotisInstances): {
-  instance: MotisInstance;
-  sourceId: string;
-} {
-  return instances.local
-    ? { instance: instances.local, sourceId: SOURCE_ID }
-    : { instance: instances.transitous, sourceId: "transitous" };
+  return { client: instance.client, sourceId, attribution: attr ? [attr] : [] };
 }
 
 /** MOTIS id prefixes the local + cloud + RT providers all share. */
@@ -201,6 +168,8 @@ async function getInterpolatedVehicles(
 
 export function setup(ctx: HostIntegrationContext): void {
   const instances = createLiveTransitMotisInstances(ctx);
+  const vehicleInstance = instances.local ?? instances.transitous;
+  if (!vehicleInstance) return;
   ctx.onActivate(() => attribution.set(ctx.manifest.dataSources ?? []));
 
   const provider: RealtimeProvider = {
@@ -214,9 +183,9 @@ export function setup(ctx: HostIntegrationContext): void {
       tripUpdates: true,
     },
     async getVehiclePositions(bbox: BBox) {
-      const { instance, sourceId } = vehicleSource(instances);
+      const sourceId = instances.local ? SOURCE_ID : "transitous";
       const attr = attribution.bySource(sourceId);
-      const data = await getInterpolatedVehicles(instance, sourceId, bbox);
+      const data = await getInterpolatedVehicles(vehicleInstance, sourceId, bbox);
       if (sourceId === SOURCE_ID)
         return wrapMotisWithFeedAttribution(data, ctx.attributionIndex, true);
       return withAttribution(
@@ -226,7 +195,9 @@ export function setup(ctx: HostIntegrationContext): void {
       );
     },
     async getAlertsForStop(stopId) {
-      const { client, sourceId, attribution: attr } = routeForId(stopId, instances);
+      const route = routeForId(stopId, instances);
+      if (!route) return withAttribution([], [], freshnessNow({ hasRealtimeData: true }));
+      const { client, sourceId, attribution: attr } = route;
       try {
         const { data } = await stoptimes({
           client,
@@ -259,7 +230,9 @@ export function setup(ctx: HostIntegrationContext): void {
       if (!MOTIS_ID_PREFIX_RE.test(tripId)) {
         return withAttribution(null, attribution.all(), freshnessNow({ hasRealtimeData: true }));
       }
-      const { client, sourceId, attribution: attr } = routeForId(tripId, instances);
+      const route = routeForId(tripId, instances);
+      if (!route) return withAttribution(null, [], freshnessNow({ hasRealtimeData: true }));
+      const { client, sourceId, attribution: attr } = route;
       try {
         const { data } = await motisTrip({
           client,

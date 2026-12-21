@@ -254,6 +254,54 @@ def read_json(path, maximum=MAX_EVIDENCE_BYTES):
     return json.loads(raw)
 
 
+STREET_RECEIPT = ".openmapx-pbf.json"
+
+
+def street_inputs(graph):
+    # The host publishes immutable hardlinks by replacement. The image's
+    # file_hashes.txt hashes their names, which survive regional updates.
+    files = {}
+    for path in sorted(graph.glob("*.pbf")):
+        entry = path.lstat()
+        if not stat.S_ISREG(entry.st_mode) or not entry.st_size:
+            raise ValueError("Invalid Valhalla street input")
+        files[path.name] = [entry.st_ino, entry.st_size, entry.st_mtime_ns]
+    return files
+
+
+def prepare_street_build(graph, env, coordinated):
+    # Offline traffic maintenance restarts an already attested graph.
+    if coordinated or env.get("use_tiles_ignore_pbf") == "True":
+        return None
+    inputs = street_inputs(graph)
+    path = graph / STREET_RECEIPT
+    if not inputs or (inputs == optional_json(path) and env.get("force_rebuild") != "True"):
+        return None
+    # An interrupted build must not leave the old receipt beside partial tiles.
+    path.unlink(missing_ok=True)
+    fsync_directory(graph)
+    env["force_rebuild"] = "True"  # Rebuild both the tiles and the tar extract.
+    return inputs
+
+
+def confirm_street_build(graph, started):
+    if started == street_inputs(graph):
+        atomic_json(graph / STREET_RECEIPT, started)
+
+
+def street_status(graph):
+    try:
+        built = optional_json(graph / STREET_RECEIPT)
+        if isinstance(built, dict) and built:
+            return {
+                "state": "current" if built == street_inputs(graph) else "changed",
+                "files": sorted(built),
+            }
+    except (OSError, ValueError):
+        pass
+    return {"state": "unknown", "files": []}
+
+
 def graph_metadata_snapshot(graph_dir):
     graph_dir = Path(graph_dir)
     maintenance = graph_dir / MAINTENANCE_FENCE
@@ -509,7 +557,7 @@ def eligible_request(path, body):
     }
 
 
-def sanitized_response(body, proof=None):
+def sanitized_response(body, proof=None, streets=None):
     try:
         value = json.loads(body)
     except (UnicodeDecodeError, json.JSONDecodeError):
@@ -517,6 +565,8 @@ def sanitized_response(body, proof=None):
     if not isinstance(value, dict):
         return body
     value.pop("openmapx_traffic_proof", None)
+    if streets is not None:
+        value["openmapx_osm"] = streets
     if proof is not None:
         value["openmapx_traffic_proof"] = proof
     return json.dumps(value, separators=(",", ":")).encode()
@@ -675,7 +725,10 @@ class ProofProxyHandler(http.server.BaseHTTPRequestHandler):
                     self.server.child_alive,
                     now_ms,
                 )
-            response_body = sanitized_response(response_body, proof)
+            streets = None
+            if response.status == 200 and urlsplit(self.path).path == "/status":
+                streets = street_status(self.server.graph_dir)
+            response_body = sanitized_response(response_body, proof, streets)
             self.send_response(response.status, response.reason)
             response_connection_headers = {
                 token.strip().lower()
@@ -1054,6 +1107,7 @@ def serve(command, graph_dir, state_dir, proxy_address, backend_address, mainten
     if coordinated:
         # Offline authority just attested these tiles. Startup may not rebuild them.
         child_env["use_tiles_ignore_pbf"] = "True"
+    building = prepare_street_build(Path(graph_dir), child_env, coordinated)
     child = subprocess.Popen(command, start_new_session=True, env=child_env)
     proxy = None
     proxy_thread = None
@@ -1139,6 +1193,9 @@ def serve(command, graph_dir, state_dir, proxy_address, backend_address, mainten
                 return 78
             if (graph_dir / ".traffic-disable.json").exists():
                 return 78
+            if building and backend_serving(backend_address):
+                confirm_street_build(Path(graph_dir), building)
+                building = None
             # Keep checking the journal while the online tool runs. Never
             # interrupt the scripted image's initial graph build.
             if refresh:

@@ -2,18 +2,16 @@ import { USER_AGENT_TRANSIT } from "@openmapx/core";
 import { type HttpClient, motisFetch } from "@openmapx/integration-framework";
 import { createMotisInstance, type MotisInstance } from "@openmapx/mobility-core/motis-client";
 
-const DEFAULT_TRANSITOUS_URL = "https://api.transitous.org";
 const REACHABILITY_TIMEOUT_MS = 30_000;
 
 export interface TransitMotisInstances {
   motisLocalInstance: MotisInstance;
   motisLocalReachabilityInstance: MotisInstance;
-  transitousInstance: MotisInstance;
+  transitousInstance?: MotisInstance;
 }
 
 export interface TransitousInstanceOptions {
   http?: HttpClient;
-  transitousUrl?: string;
   transitousUserAgent?: string;
 }
 
@@ -26,9 +24,11 @@ function transitousAgent(override?: string): string {
   return hasContact ? value : USER_AGENT_TRANSIT;
 }
 
-export function createTransitousInstance(options: TransitousInstanceOptions): MotisInstance {
+export function createTransitousInstance(
+  options: TransitousInstanceOptions & { transitousUrl: string },
+): MotisInstance {
   return createMotisInstance({
-    baseUrl: options.transitousUrl?.trim() || DEFAULT_TRANSITOUS_URL,
+    baseUrl: options.transitousUrl,
     fetch: options.http ? motisFetch(options.http) : undefined,
     prefix: "mo:",
     provider: "mo",
@@ -37,7 +37,7 @@ export function createTransitousInstance(options: TransitousInstanceOptions): Mo
 }
 
 export function createTransitMotisInstances(
-  options: TransitousInstanceOptions & { localUrl: string },
+  options: TransitousInstanceOptions & { localUrl: string; transitousUrl?: string },
 ): TransitMotisInstances {
   const local = {
     baseUrl: options.localUrl,
@@ -53,6 +53,8 @@ export function createTransitMotisInstances(
       fetch: options.http ? motisFetch(options.http, REACHABILITY_TIMEOUT_MS) : undefined,
       timeoutMs: REACHABILITY_TIMEOUT_MS,
     }),
-    transitousInstance: createTransitousInstance(options),
+    transitousInstance: options.transitousUrl
+      ? createTransitousInstance({ ...options, transitousUrl: options.transitousUrl })
+      : undefined,
   };
 }

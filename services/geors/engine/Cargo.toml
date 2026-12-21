@@ -14,7 +14,12 @@ geors = { git = "https://github.com/Fanna1119/geors", rev = "d47fdc157e67bb447e7
 geors-core = { git = "https://github.com/Fanna1119/geors", rev = "d47fdc157e67bb447e75852678f49403b5c173c2" }
 osmpbf = "0.3.8"
 regol = { version = "=0.6.0", features = ["mmap"] }
+rustix = { version = "1", features = ["fs"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"
 tokio = { version = "1", features = ["macros","net","rt-multi-thread","sync","time"] }
+
+[dev-dependencies]
+regol = { version = "=0.6.0", features = ["build"] }
+tokio = { version = "1", features = ["test-util"] }
