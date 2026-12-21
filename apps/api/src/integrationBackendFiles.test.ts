@@ -45,6 +45,7 @@ const inventory = {
   "geocoding-db-ris": { attributionIndex: "Credit DB RIS station results" },
   "geocoding-entur": policy,
   "geocoding-photon": policy,
+  hotels: policy,
   "overlay-satellite": policy,
   "knowledge-ourairports": { attributionIndex: "Credit airport details" },
   "landmark-models": { ...policy, getIntegrationsByDomain: "Find enabled landmark providers" },
