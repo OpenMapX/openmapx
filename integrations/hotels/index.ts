@@ -121,16 +121,20 @@ export function setup(ctx: IntegrationContext): void {
     reply.send({ providers });
   });
 
+  const ratesAllowed = async () => !(await ctx.getDisallowedSourceIds?.())?.has("liteapi");
   ctx.registerRoute("GET", "/config", async (_req, reply) => {
-    reply.header("Cache-Control", "public, max-age=60");
-    reply.send({ liveEnabled: ratesProvider !== null, defaultCurrency: liteApiCurrency });
+    reply.header("Cache-Control", "private, no-store");
+    reply.send({
+      liveEnabled: ratesProvider !== null && (await ratesAllowed()),
+      defaultCurrency: liteApiCurrency,
+    });
   });
 
   ctx.registerRoute(
     "GET",
     "/offers",
     async (req, reply) => {
-      if (!ratesProvider) {
+      if (!ratesProvider || !(await ratesAllowed())) {
         // Live rates not configured — deep-links remain the experience.
         reply.status(204).send({});
         return;

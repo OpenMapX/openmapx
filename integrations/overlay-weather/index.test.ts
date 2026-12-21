@@ -5,6 +5,7 @@ import {
   createRecordingReply,
   fakeHttpClient,
   httpStatus,
+  routeRequest,
 } from "@openmapx/integration-framework/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildRainViewerTileUrl, canonicalizeRainViewerHost, setup } from "./index.js";
@@ -335,4 +336,19 @@ describe("OpenWeatherMap tile route", () => {
     expect((await call({ layer: "secret_layer", z: "1", x: "0", y: "0" })).status).toBe(400);
     expect(http.calls).toHaveLength(0);
   });
+});
+
+it("requires approval in addition to the configured key", async () => {
+  const ctx = createMockIntegrationContext({ config: { owmApiKey: "key" } });
+  const denied = new Set(["openweathermap"]);
+  ctx.getDisallowedSourceIds = async () => denied;
+  setup(ctx);
+  const route = ctx.registered.routes.find((r) => r.path === "/config");
+  if (!route) throw Error("missing config route");
+  for (const available of [false, true]) {
+    const { reply, result } = createRecordingReply();
+    await route.handler(routeRequest(), reply);
+    expect(result.body).toMatchObject({ temperature: available });
+    denied.clear();
+  }
 });

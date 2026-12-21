@@ -63,7 +63,7 @@ export const neighborhoodsRoute: FastifyPluginAsync = async (fastify) => {
           if (!ownerEnabled()) throw ownerDisabled;
           return fetchNeighborhoods(rs, rw, rn, re, lang);
         });
-        reply.header("Cache-Control", "public, max-age=86400");
+        reply.header("Cache-Control", "private, no-store");
         reply.header("X-Cache", status);
         return data;
       } catch (error) {

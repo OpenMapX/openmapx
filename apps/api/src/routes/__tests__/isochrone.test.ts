@@ -82,7 +82,7 @@ describe("GET /isochrone", () => {
     expect(res.statusCode).toBe(200);
     const body = res.json();
     expect(body).toEqual(MOCK_ISOCHRONE_RESULT);
-    expect(res.headers["cache-control"]).toBe("public, max-age=3600");
+    expect(res.headers["cache-control"]).toBe("private, no-store");
   });
 
   it("passes sorted contour minutes to provider", async () => {

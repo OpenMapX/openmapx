@@ -314,6 +314,35 @@ describeDatabase("the background work of createApp() and start()", () => {
       );
     });
 
+    it.skipIf(background)(
+      "reloads saved provider changes without Redis on a serve-only replica",
+      async () => {
+        const host = await import("./integration-host");
+        const { refreshDataUsePolicy } = await import("./services/data-use-policy");
+        const { hostedSourceAllowed } = await import("./services/provider-access");
+        const id = "serve-only-demo";
+        expect(host.getIntegration(id)?.enabled).toBe(true);
+        try {
+          await fixture.sql`insert into integration_config(integration_id, config) values (${id}, '{"enabled":false}')`;
+          await refreshDataUsePolicy();
+          expect(hostedSourceAllowed("media")).toBe(false);
+          await vi.waitFor(() => expect(host.getIntegration(id)?.enabled).toBe(false), {
+            timeout: 30000,
+          });
+        } finally {
+          await fixture.sql`delete from integration_config where integration_id = ${id}`;
+          await vi.waitFor(
+            async () => {
+              await refreshDataUsePolicy();
+              expect(host.getIntegration(id)?.enabled).toBe(true);
+            },
+            { timeout: 30000 },
+          );
+        }
+      },
+      75000,
+    );
+
     it("starts what serving reads and serves health checks", async () => {
       for (const hook of SERVING_HOOKS) expect(hooks.calls).toContain(hook);
       expect(hooks.calls.includes("holdBackIncompatibleCode")).toBe(!background);

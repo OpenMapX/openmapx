@@ -21,14 +21,20 @@ let access = {
   approved: empty,
   enabled: empty,
 };
-export function bindProviderAccess() {
-  return installProviderAccess(
+let registryCurrent: (() => Promise<boolean>) | undefined;
+export function bindProviderAccess(checkRegistry?: () => Promise<boolean>) {
+  registryCurrent = checkRegistry;
+  const unbind = installProviderAccess(
     () =>
       cache?.authoritative && Date.now() - cache.at < CACHE_TTL_MS
         ? access
         : { ...access, ready: false, revision: "closed:" },
     refreshDataUsePolicy,
   );
+  return () => {
+    unbind();
+    if (registryCurrent === checkRegistry) registryCurrent = undefined;
+  };
 }
 
 export interface DataUsePolicy {
@@ -50,6 +56,7 @@ interface PolicyCache {
   // together on every refresh so the synchronous getters (used by the hot
   // per-response preSerialization hook) always have an answer without awaiting.
   gatedSources: Set<string>;
+  gatedRequests: Set<string>;
   gatedIntegrations: Set<string>;
 }
 
@@ -79,6 +86,13 @@ async function loadPolicy(
     | boolean
     | undefined;
   try {
+    if (registryCurrent && !(await registryCurrent())) {
+      return {
+        value: { allowNonCommercial: false, allowGreyArea: false },
+        selection: closed,
+        authoritative: false,
+      };
+    }
     const values = await resolveSettingValues([
       NON_COMMERCIAL_SETTING,
       GREY_AREA_SETTING,
@@ -133,6 +147,7 @@ function reviewCatalog(needed?: Set<string>) {
         owner.manifest.version,
         owner.enabled,
         id === "maptiler" ? process.env.MAPTILER_API_KEY : null,
+        id === "tomtom" ? [process.env.TOMTOM_TRAFFIC_KEY, process.env.TOMTOM_TRAFFIC_URL] : null,
       ]);
       facts.set(id, entries);
     };
@@ -256,24 +271,27 @@ function computeGatedSources(policy: DataUsePolicy, selection: Selection) {
   return gated;
 }
 
-/**
- * Integration ids whose data sources are *entirely* gated by the current policy.
- * Used by orchestrators that key on the integration/provider rather than a
- * per-item `source` field — transit (`provider.id` ≠ `sourceId`), knowledge
- * (results merge into one untagged object), and the AQI route — where the
- * per-item response filter can't reach the data. An integration with at least
- * one still-allowed source is kept; its permitted data flows and any gated
- * per-item rows are handled by `filterGatedSources` downstream.
- */
-function computeGatedIntegrations(gatedSources: Set<string>): Set<string> {
-  const result = new Set<string>();
-  if (gatedSources.size === 0) return result;
-  for (const integration of getAllIntegrations()) {
-    const sources = integration.manifest.dataSources ?? [];
-    if (sources.length === 0) continue;
-    if (sources.every((ds) => gatedSources.has(ds.sourceId))) result.add(integration.id);
+// Attribution follows the data. A locally stored copy can remain displayable
+// while an outbound query or a new acquisition requires explicit approval.
+function requestRestrictions(gatedSources: Set<string>, selection: Selection) {
+  const gatedRequests = new Set(gatedSources);
+  const gatedIntegrations = new Set<string>();
+  for (const owner of getAllIntegrations()) {
+    const sources = owner.manifest.dataSources ?? [];
+    let usable = false;
+    for (const ds of sources) {
+      if (gatedSources.has(ds.sourceId)) continue;
+      if (localOrLink(owner, ds)) {
+        // An attribution for a basemap underneath the nautical overlay
+        // does not supply an independently usable nautical operation.
+        if (owner.id !== "overlay-nautical") usable = true;
+      } else if (selection.localOnly || !selection.approved.has(ds.sourceId)) {
+        gatedRequests.add(ds.sourceId);
+      } else usable = true;
+    }
+    if (sources.length && !usable) gatedIntegrations.add(owner.id);
   }
-  return result;
+  return { gatedRequests, gatedIntegrations };
 }
 
 /**
@@ -288,30 +306,30 @@ export async function refreshDataUsePolicy(): Promise<void> {
     .then(({ value, authoritative, selection }) => {
       if (started !== generation) return;
       const gatedSources = computeGatedSources(value, selection);
-      const gatedIntegrations = computeGatedIntegrations(gatedSources);
+      const { gatedRequests, gatedIntegrations } = requestRestrictions(gatedSources, selection);
       const enabled = new Set(
         getAllIntegrations()
           .filter((i) => i.enabled)
           .map((i) => i.id),
       );
-      const revision =
-        createHmac("sha256", cacheSecret)
-          .update(
-            JSON.stringify([
-              value,
-              selection.localOnly,
-              [...selection.approved].sort(),
-              [...gatedSources].sort(),
-              [...enabled].sort(),
-              providerServices(),
-              getAllIntegrations()
-                .filter((i) => i.enabled)
-                .map((i) => [i.id, i.config, i.resolvedServices]),
-              authoritative,
-            ]),
-          )
-          .digest("hex")
-          .slice(0, 20) + ":";
+      const revision = `${createHmac("sha256", cacheSecret)
+        .update(
+          JSON.stringify([
+            value,
+            selection.localOnly,
+            [...selection.approved].sort(),
+            [...gatedSources].sort(),
+            [...gatedRequests].sort(),
+            [...enabled].sort(),
+            providerServices(),
+            getAllIntegrations()
+              .filter((i) => i.enabled)
+              .map((i) => [i.id, i.config, i.resolvedServices]),
+            authoritative,
+          ]),
+        )
+        .digest("hex")
+        .slice(0, 20)}:`;
       access = {
         ready: authoritative,
         revision,
@@ -321,7 +339,15 @@ export async function refreshDataUsePolicy(): Promise<void> {
         blocked: gatedIntegrations,
         enabled,
       };
-      cache = { value, selection, authoritative, at: Date.now(), gatedSources, gatedIntegrations };
+      cache = {
+        value,
+        selection,
+        authoritative,
+        at: Date.now(),
+        gatedSources,
+        gatedRequests,
+        gatedIntegrations,
+      };
     })
     .finally(() => {
       if (started === generation) inFlight = null;
@@ -383,7 +409,7 @@ export function invalidateDataUsePolicy(
     authoritative: false,
     at: 0,
     gatedSources,
-    gatedIntegrations: computeGatedIntegrations(gatedSources),
+    ...requestRestrictions(gatedSources, selection),
   };
 }
 
@@ -393,6 +419,10 @@ export async function getDataUsePolicy(): Promise<DataUsePolicy> {
 
 export async function getGatedSourceIds(): Promise<Set<string>> {
   return (await ensureFresh()).gatedSources;
+}
+
+export async function getGatedRequestIds(): Promise<Set<string>> {
+  return (await ensureFresh()).gatedRequests;
 }
 
 export async function getGatedIntegrationIds(): Promise<Set<string>> {
@@ -413,7 +443,10 @@ export function getGatedSourceIdsSync(): Set<string> {
 
 /** Synchronous companion to {@link getGatedIntegrationIds}. */
 export function getGatedIntegrationIdsSync(): Set<string> {
-  return cache?.gatedIntegrations ?? computeGatedIntegrations(getGatedSourceIdsSync());
+  return (
+    cache?.gatedIntegrations ??
+    requestRestrictions(getGatedSourceIdsSync(), closed).gatedIntegrations
+  );
 }
 
 /**
@@ -507,7 +540,7 @@ export function filterGatedSources<T>(value: T, gated: Set<string>): T {
 /** Existing policy authority, leased for a shared road-event writer. */
 export async function getRoadConditionsPolicySnapshot() {
   const current = await ensureFresh();
-  const disallowedSourceIds = [...current.gatedSources].sort();
+  const disallowedSourceIds = [...current.gatedRequests].sort();
   const revision = createHash("sha256")
     .update(JSON.stringify({ policy: current.value, disallowedSourceIds }))
     .digest("hex");

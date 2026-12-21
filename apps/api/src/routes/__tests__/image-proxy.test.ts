@@ -35,6 +35,7 @@ import { buildTestApp } from "../../test/app.js";
 import { createSafePinoOptions } from "../../utils/safe-log-fields.js";
 import {
   cameraMediaSourcesOf,
+  cameraRedirectAllowed,
   isAllowedHost,
   isCameraHost,
   isStaticImageHost,
@@ -182,6 +183,32 @@ describe("image-proxy camera media hosts", () => {
       { sourceId: "fi-digitraffic-cameras", mediaHosts: ["weathercam.digitraffic.fi"] },
       { sourceId: "gb-tfl-jamcams", mediaHosts: TFL_HOSTS },
     ]);
+  });
+
+  it("requires an approved camera source for the initial still and each redirect", () => {
+    const approved = new Set<string>();
+    const dispose = installProviderAccess(() => ({
+      ready: true,
+      revision: "one",
+      localOnly: false,
+      approved,
+      denied: new Set(),
+      enabled: new Set(),
+      blocked: new Set(),
+    }));
+    try {
+      declareCameraHosts(["weathercam.digitraffic.fi", "images.example.org"]);
+      const from = new URL(DIGITRAFFIC_STILL);
+      const to = new URL("https://images.example.org/image.jpg");
+      expect(isAllowedHost(from)).toBe(false);
+      approved.add(CAMERA_SOURCE);
+      expect(isAllowedHost(from)).toBe(true);
+      expect(cameraRedirectAllowed(from, to)).toBe(true);
+      approved.clear();
+      expect(cameraRedirectAllowed(from, to)).toBe(false);
+    } finally {
+      dispose();
+    }
   });
 
   it("refuses a host whose only declaring source the data-use policy disallows", () => {
@@ -949,6 +976,19 @@ describe("image-proxy route", () => {
         redirects.validateRedirectUrl(
           new URL("https://unrelated.example/file.jpg"),
           new URL(panorama.url),
+        ),
+      ).toBe(false);
+      const original = new URL(panorama.url);
+      original.hash = "";
+      const instance = new URL(original.pathname, "https://panoramax.ign.fr");
+      expect(redirects.validateRedirectUrl(instance, original)).toBe(true);
+      snapshot.approved.delete("panoramax");
+      expect(
+        redirects.validateRedirectUrl(
+          new URL(
+            "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/x/sd.jpg",
+          ),
+          instance,
         ),
       ).toBe(false);
       snapshot.approved.delete("flickr");

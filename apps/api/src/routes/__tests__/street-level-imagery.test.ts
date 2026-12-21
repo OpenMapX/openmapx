@@ -140,6 +140,7 @@ describe("coverage capabilities acquisition", () => {
 
 import Fastify from "fastify";
 import { getAllIntegrations, getIntegrationProviders } from "../../integration-host.js";
+import { allowProviderRequest, installProviderAccess } from "../../services/provider-access";
 import { streetLevelRoute } from "../street-level-imagery";
 
 it("serves captured per-layer credits through Fastify's actual providers response", async () => {
@@ -158,4 +159,52 @@ it("serves captured per-layer credits through Fastify's actual providers respons
   );
   expect(response.json()[0].coverage.layerContributors.dots[0].sourceId).toBe("b");
   await app.close();
+});
+
+it("publishes only approved street imagery and admits only the reviewed tile operation", async () => {
+  const id = "street-level-imagery-mapillary";
+  const dataSources = [source("mapillary")];
+  const config = { accessToken: "test-token" };
+  vi.mocked(getAllIntegrations).mockReturnValue([
+    { id, config, manifest: { dataSources } },
+  ] as never);
+  vi.mocked(getIntegrationProviders).mockReturnValue([
+    { id: "mapillary", capabilities: () => coverageCaps },
+  ] as never);
+  const state = {
+    ready: true,
+    revision: "v1",
+    localOnly: false,
+    approved: new Set<string>(),
+    enabled: new Set([id]),
+    denied: new Set<string>(),
+    blocked: new Set<string>(),
+  };
+  const dispose = installProviderAccess(() => state);
+  const app = Fastify();
+  await app.register(streetLevelRoute, { prefix: "/api" });
+  const providers = async () => {
+    const res = await app.inject("/api/street-level-imagery/providers");
+    expect(res.headers["cache-control"]).toContain("no-store");
+    return res.json();
+  };
+  const tile = (path = "/maps/vtp/mly1_public/2/5/1/1") =>
+    allowProviderRequest(id, new URL(`https://tiles.mapillary.com${path}`), dataSources, false);
+  try {
+    expect(await providers()).toEqual([]);
+    expect(tile()).toBe(false);
+    state.approved.add("mapillary");
+    expect(await providers()).toHaveLength(1);
+    expect(tile()).toBe(true);
+    expect(tile("/other")).toBe(false);
+    config.accessToken = "";
+    expect(await providers()).toEqual([]);
+    config.accessToken = "test-token";
+    state.localOnly = true;
+    expect(await providers()).toEqual([]);
+    expect(tile()).toBe(false);
+  } finally {
+    dispose();
+    await app.close();
+  }
 });

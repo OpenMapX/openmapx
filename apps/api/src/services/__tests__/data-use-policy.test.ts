@@ -26,6 +26,7 @@ const {
   getRoadConditionsPolicySnapshot,
   filterGatedSources,
   getGatedSourceIds,
+  getGatedRequestIds,
   getGatedSourceIdsSync,
   getGatedIntegrationIds,
   getDataUsePolicy,
@@ -123,6 +124,43 @@ describe("getDataUsePolicy", () => {
     invalidateDataUsePolicy();
     expect((await getDataUsePolicy()).allowNonCommercial).toBe(true);
   });
+});
+
+it("binds TomTom approval to both the configured endpoint and traffic account", () => {
+  getAllIntegrationsMock.mockReturnValue([
+    {
+      id: "overlay-traffic-tomtom",
+      manifest: { dataSources: [{ sourceId: "tomtom", commercialUse: "yes" }] },
+    },
+  ]);
+  const code = () => providerSettingsPreview({}).choices[0]?.code;
+  vi.stubEnv("TOMTOM_TRAFFIC_KEY", "old-account");
+  const original = code();
+  vi.stubEnv("TOMTOM_TRAFFIC_KEY", "new-account");
+  const changed = code();
+  expect(changed).not.toBe(original);
+  vi.stubEnv("TOMTOM_TRAFFIC_URL", "https://traffic.example");
+  expect(code()).not.toBe(changed);
+});
+
+it("keeps local data visible while gating hosted capabilities and road acquisitions", async () => {
+  const dataSources = [{ sourceId: "wikidata", commercialUse: "yes" }];
+  getAllIntegrationsMock.mockReturnValue([
+    { id: "search-notable-places", manifest: { dataSources } },
+    { id: "knowledge-wikidata", manifest: { dataSources } },
+  ]);
+  expect(await getGatedSourceIds()).toEqual(new Set());
+  expect(await getGatedRequestIds()).toEqual(new Set(["wikidata"]));
+  expect(await getGatedIntegrationIds()).toEqual(new Set(["knowledge-wikidata"]));
+  const before = await getRoadConditionsPolicySnapshot();
+  expect(before.disallowedSourceIds).toEqual(["wikidata"]);
+  vi.stubEnv("DATA_USE_APPROVED_SOURCES", providerSettingsPreview({}).choices[0]?.code);
+  await refreshDataUsePolicy();
+  expect(await getGatedIntegrationIds()).toEqual(new Set());
+  expect((await getRoadConditionsPolicySnapshot()).revision).not.toBe(before.revision);
+  vi.stubEnv("DATA_USE_LOCAL_QUERIES_ONLY", "true");
+  await refreshDataUsePolicy();
+  expect((await getRoadConditionsPolicySnapshot()).disallowedSourceIds).toEqual(["wikidata"]);
 });
 
 describe("getGatedSourceIds", () => {

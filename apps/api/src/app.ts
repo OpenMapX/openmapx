@@ -108,7 +108,7 @@ import {
   bindProviderAccess,
   filterGatedSources,
   getGatedIntegrationIds,
-  getGatedSourceIds,
+  getGatedRequestIds,
   getGatedSourceIdsSync,
   getRoadConditionsPolicySnapshot,
   invalidateDataUsePolicy,
@@ -364,7 +364,41 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   // data the response filter would only have to strip. The integration-keyed
   // variant serves transit / knowledge, whose items aren't tagged with a `source`.
   installPhotoProjection(projectPhoto);
-  const unbindProviderAccess = bindProviderAccess();
+  // A serve-only replica can miss a notification, or run without Redis.
+  // Compare committed row identities, without reading any credential values.
+  // A save during reload is observed again on the next policy read.
+  const registryVersion = async () => {
+    const rows = await sql`
+      select integration_id, 'config' as kind, '' as key, xmin::text as version from integration_config
+      union all select integration_id, 'secret', key, xmin::text from integration_secret
+      union all select integration_id, 'binding', '', version::text from integration_binding_revision
+      order by 1, 2, 3`;
+    return JSON.stringify(rows);
+  };
+  let loadedVersion: string | undefined;
+  let replicaReload: Promise<void> | undefined;
+  const unbindProviderAccess = bindProviderAccess(
+    background
+      ? undefined
+      : async () => {
+          if (loadedVersion === undefined || replicaReload) return false;
+          const version = await registryVersion();
+          if (version === loadedVersion) return true;
+          // Do not await setup inside its own policy check. Admission stays closed
+          // until a complete generation has replaced the old one.
+          replicaReload = reloadIntegrations()
+            .then(() => {
+              loadedVersion = version;
+            })
+            .catch(() => {
+              server.log.warn("Could not reload changed integration settings on this replica");
+            })
+            .finally(() => {
+              replicaReload = undefined;
+            });
+          return false;
+        },
+  );
   const unbindGuard = installScopedRequestGuard((url) => {
     const scope = currentIntegrationScope();
     if (!scope) return undefined;
@@ -373,7 +407,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     return (
       !scope.revoked &&
       !["transitous.org", "overpass.ch", "maptiler.com"].some(
-        (domain) => hostname === domain || hostname.endsWith("." + domain),
+        (domain) => hostname === domain || hostname.endsWith(`.${domain}`),
       ) &&
       scope.allowRequest?.(url) === true
     );
@@ -395,8 +429,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   server.addHook("onClose", async () => unbindProviderAccess());
   server.addHook("onRequest", (request, _reply, done) => {
     if (
-      !/^\/api\/(integrations\/|places|traffic|image-proxy|elevation|isochrone|winter-sports|neighborhoods|capabilities)/.test(
-        request.url,
+      !/^\/api\/(integrations\/|places|traffic|image-proxy|street-level-imagery|elevation|isochrone|winter-sports|neighborhoods|capabilities)/.test(
+        request.routeOptions.url ?? request.url,
       )
     )
       return done();
@@ -435,7 +469,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       done(null, JSON.stringify({ error: "Provider settings changed. Retry the request." }));
     }, done);
   });
-  setDisallowedSourceResolver(getGatedSourceIds);
+  setDisallowedSourceResolver(getGatedRequestIds);
   setRoadConditionsPolicyResolver(getRoadConditionsPolicySnapshot);
   setDisallowedIntegrationResolver(getGatedIntegrationIds);
   // The image proxy refuses a camera host whose only declaring sources the
@@ -587,10 +621,12 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
         log: server.log,
       });
   });
+  const startingVersion = background ? undefined : await registryVersion();
   await initIntegrations(server, [
     { directory: integrationsDir, isBuiltIn: true },
     { directory: customIntegrationsDir, isBuiltIn: false },
   ]);
+  loadedVersion = startingVersion;
   // After the load, so the item can name the integration automatic safe mode blames.
   await syncSafeModeAttention();
   // Runtime integrations supplied their first sources during setup, before

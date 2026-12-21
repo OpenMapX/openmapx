@@ -42,6 +42,16 @@ const local = new Set([
   "osm",
   "openstreetmap",
 ]);
+// Their credits describe local indexes, packaged assets or a separately
+// configured backup destination. They cannot authorize a provider request.
+const localConsumers = new Set([
+  "backup-target-s3",
+  "search-notable-places",
+  "poi-overture",
+  "knowledge-overture",
+  "overlay-ambient-places",
+  "overlay-sun-time",
+]);
 const links = new Set(["ride-deeplink", "flights", "food-delivery", "hotels"]);
 type Source = { sourceId: string; commercialUse?: string; endUserExposure?: string; url?: string };
 type Owner = { id: string; config?: Record<string, unknown>; hostedTransitousAllowed?: boolean };
@@ -49,7 +59,13 @@ export type ProviderSelection = { localOnly: boolean; approved: Set<string> };
 type Policy = { allowGreyArea: boolean; allowNonCommercial: boolean };
 
 export function localOrLink(owner: Owner, source: Source) {
-  return local.has(source.sourceId) || (links.has(owner.id) && source.endUserExposure === "direct");
+  return (
+    localConsumers.has(owner.id) ||
+    (owner.id === "poi-search" && source.sourceId === "name-suggestion-index") ||
+    source.endUserExposure === "build-time" ||
+    local.has(source.sourceId) ||
+    (links.has(owner.id) && source.endUserExposure === "direct")
+  );
 }
 
 // The receipt is deployment-specific and only meaningful for this product,
@@ -67,7 +83,7 @@ export function approvalCode(id: string, facts: unknown) {
     )
     .digest("hex")
     .slice(0, 32);
-  return id + ".v1-" + receipt;
+  return `${id}.v1-${receipt}`;
 }
 
 export function sourceDecision(

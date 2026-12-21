@@ -128,7 +128,10 @@ export function cameraMediaSourcesOf(
 function matchesAdmittedCameraSource(url: URL): boolean {
   const gated = gatedSourceIds();
   return cameraMediaSources.some(
-    (source) => !gated.has(source.sourceId) && matchesMediaHost(url, source.mediaHosts),
+    (source) =>
+      !gated.has(source.sourceId) &&
+      hostedSourceAllowed(source.sourceId, true) &&
+      matchesMediaHost(url, source.mediaHosts),
   );
 }
 
@@ -250,6 +253,7 @@ export function cameraRedirectAllowed(from: URL, to: URL) {
   return cameraMediaSources.some(
     (source) =>
       !gated.has(source.sourceId) &&
+      hostedSourceAllowed(source.sourceId, true) &&
       matchesMediaHost(from, source.mediaHosts) &&
       matchesMediaHost(to, source.mediaHosts),
   );
@@ -299,8 +303,8 @@ export function isPanoramaxPictureRequest(url: URL): boolean {
 const MAX_PANORAMAX_REDIRECTS = 2;
 
 /**
- * The redirects a request to a catalogue's per-picture endpoint may follow to
- * hosts no allowlist names, or null for any other request.
+ * Redirects for a catalogue picture, or null for other requests. The running
+ * host also requires a signed reference and a known delivery destination.
  *
  * Panoramax sends a picture at most two redirects: the catalogue's endpoint to
  * the instance holding it (a file, or that instance's own per-picture
@@ -314,15 +318,30 @@ const MAX_PANORAMAX_REDIRECTS = 2;
 export function panoramaxRedirectPolicy(
   request: URL,
 ): ((next: URL, previous: URL | undefined) => boolean) | null {
-  if (providerPolicyInstalled() || !isPanoramaxPictureRequest(request)) return null;
+  if (!isPanoramaxPictureRequest(request)) return null;
+  const signed = providerPolicyInstalled();
+  if (signed && verifiedOwner(request) !== "photos-panoramax") return null;
+  const original = new URL(request);
+  original.hash = "";
   let redirects = 0;
   return (next, previous) => {
     redirects += 1;
     if (redirects > MAX_PANORAMAX_REDIRECTS || previous === undefined) return false;
     const fromPictureEndpoint =
       previous.protocol === "https:" && PANORAMAX_PICTURE_PATH.test(previous.pathname);
-    const fromRequest = previous.href === request.href;
+    const fromRequest = previous.href === original.href;
     if (redirects === 1 ? !fromRequest : !fromPictureEndpoint) return false;
-    return next.protocol === "https:" && next.port === "";
+    if (next.protocol !== "https:" || next.port || next.username || next.password || next.hash)
+      return false;
+    if (!signed) return true;
+    // A catalogue signature covers only this picture and known delivery hosts.
+    // Unknown federation members require their own review.
+    if (verifiedOwner(request) !== "photos-panoramax") return false;
+    return (
+      (next.hostname === "panoramax.ign.fr" && next.pathname === original.pathname) ||
+      (next.hostname === "panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net" &&
+        next.pathname.startsWith("/derivates/")) ||
+      (next.hostname === "panoramax.mapcomplete.org" && next.pathname.startsWith("/derivatives/"))
+    );
   };
 }

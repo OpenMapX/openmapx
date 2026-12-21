@@ -192,6 +192,7 @@ export const imageProxyRoute: FastifyPluginAsync = async (fastify) => {
           ? (parsed.href.split("#")[0] ?? parsed.href)
           : url;
         const panoramaxRedirect = panoramaxRedirectPolicy(parsed);
+        let admittedImage = imageUrl;
         try {
           // Manual redirect handling — each Location target is re-checked against
           // the allowlist, so an allowed host cannot redirect out to an arbitrary
@@ -205,9 +206,15 @@ export const imageProxyRoute: FastifyPluginAsync = async (fastify) => {
             maxRedirects: 5,
             validateRedirectUrl: (next, previous) => {
               if (policyChanged()) return false;
-              // A reference authorizes only this exact photo, never a new
-              // target chosen by the publisher.
-              if (providerPolicyInstalled()) return cameraRedirectAllowed(parsed, next);
+              if (providerPolicyInstalled()) {
+                if (
+                  previous?.href !== admittedImage ||
+                  !(panoramaxRedirect?.(next, previous) ?? cameraRedirectAllowed(parsed, next))
+                )
+                  return false;
+                admittedImage = next.href;
+                return true;
+              }
               // Asked on every redirect, so it counts the whole chain.
               const federated = panoramaxRedirect?.(next, previous) ?? false;
               return (
@@ -222,7 +229,9 @@ export const imageProxyRoute: FastifyPluginAsync = async (fastify) => {
               if (
                 providerPolicyInstalled() &&
                 (!isAllowedHost(parsed) ||
-                  (new URL(input).href !== imageUrl &&
+                  new URL(input).href !== admittedImage ||
+                  (admittedImage !== imageUrl &&
+                    !panoramaxRedirect &&
                     !cameraRedirectAllowed(parsed, new URL(input))))
               ) {
                 throw new Error("Media policy changed");

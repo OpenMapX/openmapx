@@ -110,7 +110,7 @@ const productOrigins: Record<string, readonly string[]> = {
   wikimedia: ["commons.wikimedia.org"],
   "wikimedia-commons": ["commons.wikimedia.org"],
   wikidata: ["www.wikidata.org", "query.wikidata.org"],
-  mapillary: ["graph.mapillary.com"],
+  mapillary: ["graph.mapillary.com", "tiles.mapillary.com"],
   tomtom: ["api.tomtom.com"],
 };
 export function allowProviderRequest(
@@ -161,6 +161,12 @@ export function allowProviderRequest(
     id === "hotels" &&
     !(host === "api.liteapi.travel" && url.pathname.startsWith("/v3.0/")) &&
     !(host === "www.wikidata.org" && /^\/wiki\/Special:EntityData\/Q\d+\.json$/.test(url.pathname))
+  )
+    return false;
+  if (
+    host === "tiles.mapillary.com" &&
+    (id !== "street-level-imagery-mapillary" ||
+      !/^\/maps\/vtp\/mly1_public\/2\/\d+\/\d+\/\d+$/.test(url.pathname))
   )
     return false;
   const known = sources.filter((ds) => {
