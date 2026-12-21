@@ -1,19 +1,17 @@
 /** Business progress, never execution authority. Uses original indexed private
  * records so retention/capacity/recovery remain owned by the control family. */
-import { z } from "zod";
 import { controlDigest } from "../build-artifacts/control-records";
-import type { ExecutionHandle } from "../build-artifacts/execution-record";
+import { readDataWorkflowProgress } from "../build-artifacts/data-update-records";
+import {
+  type ExecutionHandle,
+  hasDataUpdateSelection,
+  verifyDataWorkflowCheckpoint,
+} from "../build-artifacts/execution-record";
 import { AnchoredDirectory, identity, sameInode } from "../build-artifacts/filesystem";
-import { readPrivateRecord, writePrivateRecord } from "../build-artifacts/private-records";
+import { writePrivateRecord } from "../build-artifacts/private-records";
 import { canonicalJson } from "../ops/canonical-json";
 import { type DataWorkflowReceipt, dataWorkflowReceiptSchema } from "../ops/job-evidence";
 
-const bodySchema = z.strictObject({
-  version: z.literal(1),
-  operationKey: z.string(),
-  fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
-  receipt: dataWorkflowReceiptSchema,
-});
 const phases = ["osm", "transit", "fonts", "build", "link", "complete"] as const;
 export async function openAdminDataWorkflow(options: {
   dataRoot: string;
@@ -42,25 +40,22 @@ export async function openAdminDataWorkflow(options: {
   }
   const name = `data-workflow-${state.execution.operationKey}.json`;
   const read = () => {
-    let raw: unknown;
     try {
-      raw = readPrivateRecord(state.installation, "observations", name, 65536);
+      return readDataWorkflowProgress(state);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
       throw error;
     }
-    const body = bodySchema.parse(raw);
-    if (
-      body.operationKey !== state.execution.operationKey ||
-      body.fingerprint !== state.execution.fingerprint
-    )
-      throw Error("Workflow owner changed");
-    return body.receipt;
   };
+  const selected = hasDataUpdateSelection(state);
+  const existing = read();
+  if (existing && selected) await verifyDataWorkflowCheckpoint(state, existing);
   return {
     read,
     async checkpoint(value) {
       const receipt = dataWorkflowReceiptSchema.parse(value);
+      if (!selected) throw Error("Legacy Full Update permits observation only");
+      await verifyDataWorkflowCheckpoint(state, receipt);
       const prior = read();
       if (prior) {
         if (
@@ -69,20 +64,14 @@ export async function openAdminDataWorkflow(options: {
             (child, index) => controlDigest(child) !== controlDigest(receipt.children[index]),
           ) ||
           prior.completedBuildIds.some((id) => !receipt.completedBuildIds.includes(id)) ||
-          prior.failedBuildIds.some((id) => !receipt.failedBuildIds.includes(id))
+          prior.failedBuildIds.some((id) => !receipt.failedBuildIds.includes(id)) ||
+          prior.skippedBuildIds.some((id) => !receipt.skippedBuildIds.includes(id)) ||
+          (prior.revisionId !== undefined && prior.revisionId !== receipt.revisionId)
         )
           throw Error("Workflow progress cannot be replaced or rewound");
         if (canonicalJson(prior) === canonicalJson(receipt)) return;
       }
-      if (
-        receipt.phase === "complete" &&
-        (receipt.children.length !== 3 ||
-          receipt.children.some((child) => child.status !== "succeeded") ||
-          receipt.failedBuildIds.length ||
-          receipt.skippedBuildIds.length ||
-          !receipt.revisionId)
-      )
-        throw Error("Incomplete Full Update cannot be reported complete");
+
       const record = {
         version: 1 as const,
         operationKey: state.execution.operationKey,
