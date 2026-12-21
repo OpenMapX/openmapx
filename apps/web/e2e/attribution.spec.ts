@@ -1,0 +1,124 @@
+import { DIRECTIONS_URL, expect, test } from "./support";
+
+const sources = [
+  "City archive",
+  "Regional network",
+  "Street survey",
+  "Road register",
+  "Open timetable",
+].map((name, index) => ({
+  name,
+  sourceId: "fixture-" + index,
+  url: "https://source.example/" + index,
+  modified: true,
+  retrievedAt: "2026-03-07T10:00:00Z",
+  licensing: {
+    version: 1,
+    bindings: [
+      {
+        scope: "data",
+        subject: "Route segments",
+        license: { kind: "spdx", expression: "CC-BY-4.0" },
+        notice: "Survey " + index,
+      },
+    ],
+  },
+}));
+for (const width of [390, 1280, 320, 440, 844, 1440]) {
+  test("route credits remain reachable at " + width + "px", async ({ page }) => {
+    const german = width === 1440;
+    const name = german ? "Quellen" : "Credits";
+    const publisher = "Landesamt für Vermessung und Geoinformation Hamburg";
+    if (german)
+      await page
+        .context()
+        .addCookies([{ name: "NEXT_LOCALE", value: "de", url: "http://127.0.0.1:4311" }]);
+    if (width === 440 || german) await page.emulateMedia({ colorScheme: "dark" });
+    await page.setViewportSize({
+      width,
+      height: width === 320 ? 640 : width === 440 ? 880 : width === 844 ? 390 : german ? 900 : 844,
+    });
+    await page.route("**/api/integrations/routing/directions**", async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      const contributors = german
+        ? [
+            ...sources,
+            {
+              name: publisher,
+              sourceId: "land",
+              url: "https://source.example/land",
+              attributionText:
+                '<a href="https://source.example/land">' +
+                publisher +
+                '</a> · <a href="https://source.example/record">Datenblatt</a>',
+            },
+          ]
+        : sources;
+      for (const candidate of body.routes) {
+        candidate.contributors = contributors;
+        for (const leg of candidate.legs) leg.contributors = contributors;
+      }
+      await route.fulfill({ response, json: body });
+    });
+    await page.goto(DIRECTIONS_URL);
+    await expect(page.getByText(german ? "Beste Route" : "Best route")).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    const credits = page.getByRole("button", { name, exact: true });
+    const map = page.getByTestId("map-attributions");
+    await expect(credits).toHaveCount(1);
+    await expect(map).toContainText("OpenStreetMap");
+    await expect(page.getByText("City archive", { exact: false })).toHaveCount(0);
+    const osm = map.getByRole("link", { name: "OpenStreetMap contributors" });
+    await expect(osm).toHaveAttribute("href", "https://www.openstreetmap.org/copyright");
+    await expect
+      .poll(() =>
+        osm.evaluate((el) => {
+          const rect = el.getBoundingClientRect();
+          return el.contains(
+            document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2),
+          );
+        }),
+      )
+      .toBe(true);
+    const content = page.locator("[data-attribution-row]").filter({
+      hasNot: page.getByRole("button", { name: german ? "Kartendaten" : "Map credits" }),
+    });
+    if (width === 320)
+      expect(
+        await content.filter({ has: credits }).evaluate((el) => el.clientHeight),
+      ).toBeLessThanOrEqual(48);
+    if (german) {
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = "200%";
+      });
+      const row = content.filter({ has: page.getByRole("link", { name: publisher }) });
+      await expect(row).toHaveCount(1);
+      await expect(row.getByRole("link", { name: publisher })).toHaveAttribute(
+        "href",
+        "https://source.example/land",
+      );
+      await expect(row.getByRole("link", { name: "Datenblatt" })).toHaveAttribute(
+        "href",
+        "https://source.example/record",
+      );
+      expect(await row.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    }
+    await credits.scrollIntoViewIfNeeded();
+    if (german) await credits.click({ timeout: 5000 });
+    else await credits.press("Enter");
+    const dialog = page.getByRole("dialog", { name });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText("Survey 4");
+    await expect(dialog).toContainText(german ? "Daten verändert" : "data modified");
+    await expect(dialog).toContainText("2026");
+    await expect(dialog.getByRole("link", { name: "City archive" })).toHaveAttribute(
+      "href",
+      "https://source.example/0",
+    );
+    expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(credits).toBeFocused();
+  });
+}
