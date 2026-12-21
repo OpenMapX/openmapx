@@ -235,7 +235,7 @@ async function start() {
   }
   map.on("moveend", updateCoverage);
   activePackages = packages;
-  new ResizeObserver(() => map?.resize()).observe(footer);
+  new ResizeObserver(() => map?.resize()).observe(map.getContainer());
   areas.ariaLabel = settings.overviewTitle;
   for (const area of packages) {
     const option = new Option(area.name, area.id);

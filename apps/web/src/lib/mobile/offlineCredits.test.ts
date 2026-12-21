@@ -1,7 +1,7 @@
 import type { NativeNavigationProjection } from "@openmapx/core";
 import { expect, it } from "vitest";
 import { offlineMapCredits } from "../map";
-import { offlineCredits, renderOfflineCredits } from "./offlineCredits";
+import { offlineCredits, renderOfflineCredits, supportsPackageCredits } from "./offlineCredits";
 
 const credit = (name: string) => ({ name, sourceId: name });
 const labels = { modified: "changed", credits: "Credits", close: "Close" };
@@ -13,6 +13,13 @@ const packages = [
   },
   { manifest: { attribution: ["OpenFreeMap", "Other terms https://source.example/"] } },
 ];
+it("rejects empty or oversized packages before replacing existing map credits", () => {
+  expect(supportsPackageCredits([])).toBe(false);
+  expect(supportsPackageCredits([" "])).toBe(false);
+  expect(supportsPackageCredits(["x".repeat(2049)])).toBe(false);
+  expect(supportsPackageCredits(Array(65).fill("Credit"))).toBe(false);
+  expect(supportsPackageCredits(["© City"])).toBe(true);
+});
 it("keeps literal nonstandard package notices across the installed style", () => {
   const credits = offlineMapCredits(packages);
   expect(credits.map((c) => c.name)).toEqual([
@@ -30,6 +37,9 @@ it("keeps literal nonstandard package notices across the installed style", () =>
   expect(footer.querySelector("img, a")).toBeNull();
   expect(footer.textContent).toContain("https://www.openstreetmap.org/copyright");
   expect(footer.querySelector("button")?.textContent).toBe("Credits");
+  renderOfflineCredits(footer, offlineCredits([], null, false, labels), labels, {});
+  expect(footer.hidden).toBe(true);
+  expect(footer.childElementCount).toBe(0);
 });
 it("recomputes the displayed step independently of the two painted geometry suppliers", () => {
   const route = {
@@ -71,4 +81,9 @@ it("keeps a displayed transit leg independent of map coverage and ignores hidden
   } as unknown as NativeNavigationProjection;
   expect(offlineCredits([], view, false, labels).visible).toEqual(["Current"]);
   expect(offlineCredits([], { ...view, weakGps: true }, false, labels).visible).toEqual([]);
+  const leg = view.itinerary?.legs[1];
+  if (!leg) throw new Error("Missing current leg");
+  Object.assign(leg.from, { contributors: [] });
+  Object.assign(leg.to, { contributors: [credit("Destination")] });
+  expect(offlineCredits([], view, false, labels).visible).toEqual(["Destination"]);
 });

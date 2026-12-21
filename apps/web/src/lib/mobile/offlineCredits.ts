@@ -10,7 +10,6 @@ import { upcomingManeuverIndex } from "@openmapx/core/navigation";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import {
   contributorsForNestedRecordFields,
-  contributorsForRecordFields,
   snapshotContributors,
 } from "@openmapx/mobility-core/contributors";
 import { captureGeometryContributors } from "@openmapx/mobility-core/geometry-contributors";
@@ -66,7 +65,6 @@ function cueCredits(view: Projection) {
           )
         : [];
     }),
-    contributorsForRecordFields(leg, ["route.shortName", "from.name", "to.name"]),
   );
 }
 
@@ -80,7 +78,7 @@ export function offlineCredits(
 ) {
   const geometry =
     drawn && view?.route?.geometry
-      ? captureGeometryContributors(view.route).flatMap((span) => span.contributors)
+      ? captureGeometryContributors(view.route).flatMap((span) => span.contributors ?? [])
       : [];
   const present = (receipts: readonly Attribution[], surface: "map" | "content") =>
     receipts.map((receipt) => buildAttributionPresentation(receipt, surface, labels));
@@ -118,7 +116,7 @@ export function renderOfflineCredits(
   const old = footer.querySelector("dialog");
   const wasOpen = old?.open;
   const restore = footer.contains(document.activeElement);
-  old?.close();
+  if (wasOpen) old.close();
   footer.replaceChildren();
   footer.hidden = !projection.details.length;
   if (footer.hidden) return;
