@@ -323,6 +323,7 @@ export function prepareIntegration(
   const integration: LoadedIntegration = {
     id,
     manifest,
+    declaredManifestJson: JSON.stringify(manifest),
     config,
     directory,
     isBuiltIn,

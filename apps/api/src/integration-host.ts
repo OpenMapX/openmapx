@@ -557,7 +557,8 @@ async function doReloadIntegrations(
           return (
             !captured ||
             captured.directory !== item.directory ||
-            JSON.stringify(captured.manifest) !== JSON.stringify(item.manifest)
+            (captured.declaredManifestJson ?? JSON.stringify(captured.manifest)) !==
+              JSON.stringify(item.manifest)
           );
         }))
     )

@@ -899,6 +899,19 @@ describe("integration-health ${endpoint:...} placeholders", () => {
       setNominatimServices(null);
     }
   });
+  it("limits keyless Valhalla status redirects to the configured origin", async () => {
+    const integration = manifestIntegration(
+      "routing-valhalla",
+      {},
+      { endpoint: "https://engine.example" },
+    );
+    await executeIntegrationHealthCheck(integration);
+    expect(coreServerMocks.safeFetchStatus).toHaveBeenCalledWith(
+      "https://engine.example/status",
+      expect.objectContaining({ allowedRedirectOrigin: "https://engine.example" }),
+    );
+  });
+
   it("only probes the managed engine when a hosted key remains", async () => {
     const integration = manifestIntegration(
       "routing-valhalla",

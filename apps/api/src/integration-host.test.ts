@@ -177,9 +177,45 @@ it.each([true, false])(
       expect(getIntegration(manifest.id)?.loadState).toBe("loaded");
       expect(getIntegration(manifest.id)?.enabled).toBe(enabled);
       expect(getIntegration(manifest.id)?.manifest.healthCheck).toBeUndefined();
-      vi.stubEnv("VALHALLA_URL", "https://router.example");
-      await reloadIntegrations();
-      expect(getIntegration(manifest.id)?.manifest.healthCheck).toEqual(manifest.healthCheck);
+      // Admin stages changes against a capture of the live generation.
+      const read = openAdministrativeConfigurationRead({
+        services: [],
+        integrations: getAllIntegrations().map((entry) => ({
+          ...entry,
+          manifest: structuredClone(entry.manifest),
+        })),
+        env: {},
+        integrationRows: [],
+        integrationSecretRows: [],
+        bindingRows: [],
+        bindingRevisionRows: [],
+        integrationReloadSnapshot: {
+          [manifest.id]: {
+            enabled: { value: enabled, source: "database" },
+            endpoint: { value: "https://router.example", source: "database" },
+          },
+        },
+      });
+      const stage = () =>
+        withAdministrativeConfigurationReadScope(read, () => reloadIntegrations(read));
+      try {
+        vi.mocked(getServiceRegistry).mockImplementationOnce(
+          () => ({ list: () => [] }) as unknown as ReturnType<typeof getServiceRegistry>,
+        );
+        await stage();
+        expect(getIntegration(manifest.id)?.manifest.healthCheck).toEqual(manifest.healthCheck);
+        writeFileSync(
+          join(directory, "manifest.json"),
+          JSON.stringify({
+            ...manifest,
+            dependencies: [],
+            healthCheck: undefined,
+          }),
+        );
+        await expect(stage()).rejects.toThrow("Captured integration registry changed");
+      } finally {
+        closeAdministrativeConfigurationRead(read);
+      }
     } finally {
       vi.unstubAllEnvs();
       rmSync(parent, { recursive: true, force: true });
