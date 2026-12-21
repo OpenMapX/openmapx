@@ -264,6 +264,16 @@ describe("assemble-staging run()", () => {
       expect(readFileSync(join(fx.stagingDir, name))).toEqual(original);
     }
   });
+  it.each(["config.yml", CANDIDATE_MANIFEST_FILENAME])(
+    "refuses a stale %s if no fresh config was generated",
+    async (name) => {
+      const fx = setupFixture({});
+      const ctx = makeCtx(fx.dataDir);
+      writeFileSync(join(fx.stagingDir, name), "previous");
+      expect((await run(ctx)).status).toBe("failed");
+    },
+  );
+
   it("returns status 'skipped' when config.yml is absent from outDir", async () => {
     const fx = setupFixture({});
     const result = await run(makeCtx(fx.dataDir));

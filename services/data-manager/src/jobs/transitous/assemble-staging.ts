@@ -17,7 +17,11 @@ import {
 } from "@openmapx/core/build-artifacts/motis-portable";
 import { pinnedAtlasCommit, pinnedTransitousCommit } from "@openmapx/core/catalog-pins";
 import { parseFeedCredentialMapJson } from "@openmapx/transitous-core/feed-credentials";
-import { CANDIDATE_PROXY_DIRNAME, createCandidateManifestAsync } from "./candidate.js";
+import {
+  CANDIDATE_MANIFEST_FILENAME,
+  CANDIDATE_PROXY_DIRNAME,
+  createCandidateManifestAsync,
+} from "./candidate.js";
 import { GTFS_ARCHIVE_RE, resolveTransitousApiKeysPath } from "./internal.js";
 import { preserveTransitPending, publishTransitChange } from "./owned-ops.js";
 import { checkStagedImport } from "./preflight.js";
@@ -75,16 +79,26 @@ export const run: StageFn = async (ctx) => {
   try {
     const outDir = ctx.outDir;
     const configSrc = join(outDir, "config.yml");
+    const stagingDir = ctx.motisStagingDataDir;
     if (!existsSync(configSrc)) {
-      // gen-full-config didn't produce a config (older catalog / fixture). The
-      // downstream motis-import stage skips on a missing config too.
+      // An ordinary sync can continue after a skipped stage. Never let it
+      // import a previous candidate when generation didn't produce a config.
+      if (
+        ["config.yml", CANDIDATE_MANIFEST_FILENAME].some((name) =>
+          existsSync(join(stagingDir, name)),
+        )
+      ) {
+        return finish(
+          "failed",
+          "No fresh config.yml was generated. Refusing to reuse a stale MOTIS candidate.",
+        );
+      }
       return finish("skipped", `no config.yml at ${configSrc}; nothing to assemble`);
     }
 
     const configText = readFileSync(configSrc, "utf-8");
     const { gtfs, osm } = parseConfigInputs(configText);
 
-    const stagingDir = ctx.motisStagingDataDir;
     mkdirSync(stagingDir, { recursive: true, mode: 0o700 });
 
     // Resolve only the inputs we will actually use. Files left by an earlier
