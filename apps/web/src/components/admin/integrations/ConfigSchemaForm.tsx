@@ -4,19 +4,33 @@ import type {
   AdminIntegrationResolvedConfig,
   ConfigurationOwnership,
 } from "@openmapx/core/api-contracts";
+import { ORCHESTRATOR_BY_DOMAIN } from "@openmapx/integration-framework";
 import { useMutation } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { useMemo } from "react";
 import { useIntegrationAdmin } from "@/lib/admin/integrationAdmin";
 import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
 import { SchemaConfigForm } from "../shared/SchemaConfigForm";
+import { declaresProviderOrder } from "./ProviderOrderEditor";
 
-const excludedKeys = ["enabled"];
+const toggleOnly = ["enabled"] as const;
+const toggleAndOrder = ["enabled", "providerOrder"] as const;
+
+// Bulk and detail reconcile the same draft. Only a registered orchestrator
+// with an order setting delegates that field to the dedicated editor.
+export function integrationConfigEditors(
+  integrationId: string,
+  schema: Record<string, unknown> | undefined,
+) {
+  const orderedDomains = declaresProviderOrder(schema)
+    ? Object.entries(ORCHESTRATOR_BY_DOMAIN).flatMap(([domain, owner]) =>
+        owner === integrationId ? [domain] : [],
+      )
+    : [];
+  return { orderedDomains, excludeKeys: orderedDomains.length ? toggleAndOrder : toggleOnly };
+}
 
 interface ConfigSchemaFormProps {
   integrationId: string;
-  /** Keys another control on the page edits, beside `enabled`. */
-  excludeKeys?: readonly string[];
   /** The manifest configSchema object. */
   schema: Record<string, unknown> | undefined;
   /** Resolved config values with source annotations. */
@@ -35,7 +49,6 @@ interface ConfigSchemaFormProps {
  */
 export function ConfigSchemaForm({
   integrationId,
-  excludeKeys,
   schema,
   resolvedConfig,
   ownership,
@@ -44,10 +57,7 @@ export function ConfigSchemaForm({
   const t = useTranslations("adminIntegrations");
   const admin = useIntegrationAdmin();
   const owner = useAdminMutationOwner(admin.client, integrationId);
-  const excluded = useMemo(
-    () => (excludeKeys?.length ? [...excludedKeys, ...excludeKeys] : excludedKeys),
-    [excludeKeys],
-  );
+  const { excludeKeys } = integrationConfigEditors(integrationId, schema);
 
   const saveMutation = useMutation({
     retry: false,
@@ -71,7 +81,7 @@ export function ConfigSchemaForm({
       schema={schema}
       resolvedConfig={resolvedConfig}
       ownership={ownership}
-      excludeKeys={excluded}
+      excludeKeys={excludeKeys}
       onSave={async (diff) => {
         await saveMutation.mutateAsync(diff);
       }}

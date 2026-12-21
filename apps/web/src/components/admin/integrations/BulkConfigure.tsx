@@ -25,6 +25,7 @@ import TableRow from "@mui/material/TableRow";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import NextLink from "next/link";
 import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
@@ -34,7 +35,8 @@ import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
 import { AdminPageHeader } from "../shared/AdminPageHeader";
 import { useAdminToast } from "../shared/AdminToast";
 import { useConfigSourceLabel } from "../shared/configSourceLabel";
-import { ConfigSchemaForm } from "./ConfigSchemaForm";
+import { extractConfigFields } from "../shared/SchemaConfigForm";
+import { ConfigSchemaForm, integrationConfigEditors } from "./ConfigSchemaForm";
 import { CredentialSetupGuide } from "./CredentialSetupGuide";
 import { isSwitchedOn } from "./IntegrationStatusDot";
 import { LoadStateChip } from "./LoadStateChip";
@@ -218,26 +220,16 @@ function IntegrationAccordion({ entry }: { entry: IntegrationListEntry }) {
   );
 }
 
-function hasEditableConfigFields(schema: Record<string, unknown> | undefined): boolean {
-  if (!schema) return false;
-  const props = (schema.properties ?? schema) as Record<string, { "x-openmapx-secret"?: boolean }>;
-  return Object.entries(props).some(([key, def]) => {
-    if (key === "type" || key === "properties") return false;
-    if (key === "enabled") return false;
-    if (def?.["x-openmapx-secret"]) return false;
-    return true;
-  });
-}
-
 function IntegrationPanel({ data }: { data: IntegrationDetail }) {
   const t = useTranslations("adminIntegrations");
   const secretCredentials = data.credentialStatus;
-  // Only render the Configuration block if ConfigSchemaForm would actually
-  // produce inputs. Otherwise it falls back to a "No editable configuration
-  // fields…" info alert which is just noise next to a Credentials table.
-  const showConfig = hasEditableConfigFields(data.manifest.configSchema);
-
-  if (!showConfig && data.credentialStatus.length === 0) {
+  const { orderedDomains, excludeKeys } = integrationConfigEditors(
+    data.id,
+    data.manifest.configSchema,
+  );
+  const showConfig = extractConfigFields(data.manifest.configSchema, excludeKeys).length > 0;
+  const showOrder = orderedDomains.length > 0;
+  if (!showConfig && !showOrder && data.credentialStatus.length === 0) {
     return (
       <Alert severity="info" variant="outlined">
         {t("thisIntegrationHasNoConfigurable")}
@@ -251,6 +243,15 @@ function IntegrationPanel({ data }: { data: IntegrationDetail }) {
         gap: 2.5,
       }}
     >
+      {showOrder && (
+        <Button
+          component={NextLink}
+          href={`/admin/integrations/${encodeURIComponent(data.id)}?tab=configuration`}
+          sx={{ alignSelf: "start" }}
+        >
+          {t("providerOrderTitle")}
+        </Button>
+      )}
       {showConfig && (
         <Box>
           <Typography

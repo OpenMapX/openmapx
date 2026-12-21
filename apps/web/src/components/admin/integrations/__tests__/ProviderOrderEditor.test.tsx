@@ -6,10 +6,12 @@ import type {
 import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, createTestQueryClient, render, screen, userEvent, waitFor } from "@/test";
+import { AdminDraftProvider } from "../../AdminDraftProvider";
 import { AdminToastProvider } from "../../shared/AdminToast";
+import { BulkConfigure } from "../BulkConfigure";
 import { IntegrationDetail } from "../IntegrationDetail";
 import { ProviderOrderEditor } from "../ProviderOrderEditor";
-import { detail } from "./fixtures";
+import { detail, summary } from "./fixtures";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithCatalog());
 
@@ -107,6 +109,17 @@ function serve(server: Server) {
       );
       return Response.json({ ok: true, message: "ok", reloaded: 1, enabled: 1, updated: [] });
     }
+    if (url.pathname === "/api/admin/integrations")
+      return Response.json(Object.keys(server.details).map((id) => ({ ...summary, id, name: id })));
+    if (url.pathname === "/api/admin/integrations/env-vars")
+      return Response.json({
+        integrations: Object.keys(server.details).map((id) => ({
+          id,
+          name: id,
+          enabled: true,
+          envVars: [],
+        })),
+      });
     if (server.detailStatus && url.pathname.startsWith("/api/admin/integrations/"))
       return Response.json({ error: "Unavailable" }, { status: server.detailStatus });
     if (url.pathname === "/api/admin/provider-order")
@@ -371,10 +384,16 @@ describe("provider order editor", () => {
     expect(patches).toEqual([]);
   });
 
-  it("replaces the generic field on an orchestrator's configuration tab", async () => {
+  it("keeps ordinary bulk drafts on the configuration tab and delegates order to its editor in both views", async () => {
     serve({
       domains: [weather],
       details: {
+        reviews: orchestrator("reviews", [], "default", undefined, {
+          type: "object",
+          properties: {
+            providerOrder: { type: "array", items: { type: "string" }, title: "Reviews order" },
+          },
+        }),
         weather: orchestrator("weather", [], "default", undefined, {
           type: "object",
           properties: {
@@ -386,16 +405,36 @@ describe("provider order editor", () => {
     });
     const client = createTestQueryClient();
     client.setDefaultOptions({ queries: { retry: false } });
-    render(
+    const view = (bulk: boolean) => (
       <QueryClientProvider client={client}>
         <AdminToastProvider>
-          <IntegrationDetail id="weather" />
+          <AdminDraftProvider>
+            {bulk ? <BulkConfigure /> : <IntegrationDetail id="weather" />}
+          </AdminDraftProvider>
         </AdminToastProvider>
-      </QueryClientProvider>,
+      </QueryClientProvider>
     );
+    const mounted = render(view(true));
+    await userEvent.click(await screen.findByRole("button", { name: /reviews reviews/ }));
+    expect(await screen.findByRole("link", { name: "Provider order" })).toHaveAttribute(
+      "href",
+      "/admin/integrations/reviews?tab=configuration",
+    );
+    expect(screen.queryByText("Reviews order")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /weather weather/ }));
+    const timeout = await screen.findByRole("spinbutton");
+    expect(screen.queryByText("Order field")).not.toBeInTheDocument();
+    expect(
+      screen
+        .getAllByRole("link", { name: "Provider order" })
+        .map((link) => link.getAttribute("href")),
+    ).toContain("/admin/integrations/weather?tab=configuration");
+    await userEvent.type(timeout, "42");
+    mounted.rerender(view(false));
     await userEvent.click(await screen.findByRole("tab", { name: /Configuration/ }));
     expect(await screen.findByRole("heading", { name: "Provider order" })).toBeInTheDocument();
     expect(await screen.findByText("Timeout field")).toBeInTheDocument();
+    expect(screen.getByRole("spinbutton")).toHaveValue(42);
     expect(screen.queryByText("Order field")).not.toBeInTheDocument();
   });
 

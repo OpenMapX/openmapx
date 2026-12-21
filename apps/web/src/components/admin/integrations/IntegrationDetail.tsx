@@ -35,7 +35,6 @@ import Tabs from "@mui/material/Tabs";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { buildLicensingHtml, safeHref } from "@openmapx/core";
-import { ORCHESTRATOR_BY_DOMAIN } from "@openmapx/integration-framework";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import NextLink from "next/link";
@@ -59,21 +58,20 @@ import { useConfigSourceLabel } from "../shared/configSourceLabel";
 import { ErrorState } from "../shared/ErrorState";
 import { ExtensionManagedNote, isExtensionManaged } from "../shared/ExtensionManaged";
 import { MetaRow } from "../shared/MetaRow";
+import { extractConfigFields } from "../shared/SchemaConfigForm";
 import { useClientPagination } from "../shared/tableHooks";
-import { ConfigSchemaForm } from "./ConfigSchemaForm";
+import { ConfigSchemaForm, integrationConfigEditors } from "./ConfigSchemaForm";
 import { CredentialSetupGuide } from "./CredentialSetupGuide";
 import { DomainChip } from "./DomainChip";
 import { HealthHistoryChart } from "./HealthHistoryChart";
 import { IntegrationStatusDot, isSwitchedOn } from "./IntegrationStatusDot";
-import { declaresProviderOrder, ProviderOrderEditor } from "./ProviderOrderEditor";
+import { ProviderOrderEditor } from "./ProviderOrderEditor";
 import { RequiredServicesPanel } from "./RequiredServicesPanel";
 import { SetCredentialDialog } from "./SetCredentialDialog";
 import { StatusBadge } from "./StatusBadge";
 
 type CredentialStatus = import("@openmapx/core/api-contracts").AdminIntegrationCredential;
 type IntegrationDetailData = import("@openmapx/core/api-contracts").AdminIntegrationDetail;
-
-const PROVIDER_ORDER_KEYS = ["providerOrder"] as const;
 
 const SOURCE_COLOR: Record<string, "default" | "primary" | "secondary" | "success" | "info"> = {
   default: "default",
@@ -439,15 +437,13 @@ function ConfigTab({
   const sourceLabel = useConfigSourceLabel();
   const entries = Object.entries(data.resolvedConfig);
   const { paged: pagedEntries, paginationProps: entriesPagination } = useClientPagination(entries);
-  // Only an orchestrator that stores an order can take one; for the others a
-  // saved order would be refused as an unknown setting.
-  const orderedDomains = declaresProviderOrder(data.manifest.configSchema)
-    ? Object.entries(ORCHESTRATOR_BY_DOMAIN).flatMap(([domain, owner]) =>
-        owner === integrationId ? [domain] : [],
-      )
-    : [];
-  // The editor owns the setting; the generic form must not offer it a second time.
-  const editorKeys = orderedDomains.length > 0 ? PROVIDER_ORDER_KEYS : undefined;
+  const { orderedDomains, excludeKeys } = integrationConfigEditors(
+    integrationId,
+    data.manifest.configSchema,
+  );
+  const showConfig =
+    orderedDomains.length === 0 ||
+    extractConfigFields(data.manifest.configSchema, excludeKeys).length > 0;
 
   return (
     <Stack
@@ -461,7 +457,7 @@ function ConfigTab({
         </Box>
       ))}
       {/* Editable config form */}
-      {data.manifest.configSchema && (
+      {data.manifest.configSchema && showConfig && (
         <Box sx={{ maxWidth: 760 }}>
           <Box>
             <Typography
@@ -475,7 +471,6 @@ function ConfigTab({
             </Typography>
             <ConfigSchemaForm
               integrationId={integrationId}
-              excludeKeys={editorKeys}
               schema={data.manifest.configSchema}
               resolvedConfig={data.resolvedConfig}
               ownership={data.ownership}
