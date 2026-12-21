@@ -3,146 +3,28 @@ import {
   type AttributionLogo,
   type AttributionSurface,
   DISPLAY_LICENSE_SCOPES,
-  isSafeAttributionUrl,
   type Licensing,
   licensingLinks,
-  licensingReferenceUrls,
   parseLicensing,
 } from "@openmapx/mobility-core/licensing";
 import escapeHtml from "escape-html";
-import { type DefaultTreeAdapterTypes, parseFragment } from "parse5";
+import { serializeAttributionDetail } from "./attribution-detail";
+import {
+  isUnstatedLicence,
+  parseAttributionHtml,
+  safeExternalUrl,
+  sanitizeAttributionHtml,
+} from "./attribution-html";
+
+export {
+  isUnstatedLicence,
+  parseAttributionHtml,
+  sanitizeAttributionHtml,
+} from "./attribution-html";
+
 import type { Attribution } from "../types/dataSource";
 import type { IntegrationDataSource } from "../types/integrationMeta";
 import { requiresChangeNotice } from "../utils/changeNotice";
-
-function safeExternalUrl(value: string | undefined, baseUrl?: string): string | undefined {
-  if (!value) return undefined;
-  try {
-    const url = new URL(value, baseUrl);
-    return isSafeAttributionUrl(url.href) ? (baseUrl ? url.href : value) : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-type HtmlNode = DefaultTreeAdapterTypes.Node;
-
-function attributionFragment(html: string): DefaultTreeAdapterTypes.DocumentFragment {
-  let incompleteTag = false;
-  const fragment = parseFragment(html, {
-    onParseError: (error) => {
-      if (error.code === "eof-in-tag") incompleteTag = true;
-    },
-  });
-  // The HTML parser drops dangling tags. Keep malformed notices in full as
-  // literal text, rather than silently losing their trailing source wording.
-  return incompleteTag ? parseFragment(escapeHtml(html)) : fragment;
-}
-
-function children(node: HtmlNode): HtmlNode[] {
-  if ("content" in node) return node.content.childNodes;
-  return "childNodes" in node ? node.childNodes : [];
-}
-
-function hiddenSpan(node: HtmlNode): boolean {
-  if (!("tagName" in node) || node.tagName !== "span") return false;
-  const style = node.attrs.find((attr) => attr.name === "style")?.value;
-  return (
-    style
-      ?.split(";")
-      .some((declaration) => /^\s*display\s*:\s*none\s*(?:!important)?\s*$/i.test(declaration)) ??
-    false
-  );
-}
-
-/** Plain text and HTTP(S) links, never HTML suitable for insertion into a DOM. */
-export function parseAttributionHtml(
-  html: string,
-  options: { linkBaseUrl?: string; omitHiddenSpans?: boolean } = {},
-): { text: string; links: { label: string; url: string }[] } {
-  const parts: string[] = [];
-  const links: { label: string; url: string }[] = [];
-  const pending: ({ node: HtmlNode } | { url: string; start: number })[] = [
-    { node: attributionFragment(html) },
-  ];
-  while (pending.length) {
-    const item = pending.pop();
-    if (!item) break;
-    if ("url" in item) {
-      links.push({ label: parts.slice(item.start).join("").trim(), url: item.url });
-      continue;
-    }
-    const node = item.node;
-    if (options.omitHiddenSpans && hiddenSpan(node)) continue;
-    if ("value" in node) {
-      parts.push(node.value.replace(/\u00a0/g, " "));
-      continue;
-    }
-    if ("tagName" in node && node.tagName === "a") {
-      const url = safeExternalUrl(
-        node.attrs.find((attr) => attr.name === "href")?.value,
-        options.linkBaseUrl,
-      );
-      if (url) pending.push({ url, start: parts.length });
-    }
-    const childNodes = children(node);
-    for (const child of [...childNodes].reverse()) pending.push({ node: child });
-  }
-  return { text: parts.join("").trim(), links };
-}
-
-/**
- * Parse-and-rebuild manifest HTML with only HTTP(S) anchors and bare code tags.
- * Parsed text and attribute values are escaped; input never supplies tag syntax.
- */
-export function sanitizeAttributionHtml(html: string, options: { urlLabel?: string } = {}): string {
-  const out: string[] = [];
-  const pending: (HtmlNode | "</a>" | "</code>")[] = [attributionFragment(html)];
-  while (pending.length) {
-    const node = pending.pop();
-    if (!node) break;
-    if (typeof node === "string") {
-      out.push(node);
-      continue;
-    }
-    if ("value" in node) {
-      const text = node.value.replace(/\u00a0/g, " ");
-      const parent = node.parentNode;
-      const linked = parent && "tagName" in parent && parent.tagName === "a";
-      if (options.urlLabel && linked && /^https?:\/\/\S+$/.test(text.trim())) {
-        out.push(escapeHtml(options.urlLabel));
-      } else if (options.urlLabel && !linked) {
-        // Link bare archive URLs instead of printing their transport spelling.
-        const tokens = text.split(/(https?:\/\/[^\s<>]+)/g);
-        out.push(
-          tokens
-            .map((token) => {
-              const match = token.match(/^(https?:\/\/.*?)([;,.]*)$/);
-              const url = match && safeExternalUrl(match[1]);
-              return url
-                ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(options.urlLabel ?? "")}</a>${escapeHtml(match?.[2] ?? "")}`
-                : escapeHtml(token);
-            })
-            .join(""),
-        );
-      } else out.push(escapeHtml(text));
-      continue;
-    }
-    if ("tagName" in node && node.tagName === "a") {
-      const href = safeExternalUrl(node.attrs.find((attr) => attr.name === "href")?.value);
-      if (href) {
-        out.push(`<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">`);
-        pending.push("</a>");
-      }
-    } else if ("tagName" in node && node.tagName === "code") {
-      out.push("<code>");
-      pending.push("</code>");
-    }
-    const childNodes = children(node);
-    for (const child of [...childNodes].reverse()) pending.push(child);
-  }
-  return out.join("");
-}
 
 /**
  * Build an HTML attribution string for a single data source.
@@ -175,18 +57,6 @@ export function buildAttributionHtml(ds: {
   });
 }
 
-/** Placeholders a catalogue leaves where its licence is yet to be filled in. */
-const LICENCE_PLACEHOLDER =
-  /^(?:todo|tbd|tba|n\/?a|-|\?+|licence not specified|license not specified)$/i;
-
-/** Whether a grant names no licence: unknown, and without a licence name of its own. */
-export function isUnstatedLicence(license: Licensing["bindings"][number]["license"]): boolean {
-  return (
-    license.kind === "unknown" &&
-    (!license.raw?.trim() || LICENCE_PLACEHOLDER.test(license.raw.trim()))
-  );
-}
-
 /**
  * The licensing a credit shows: without grants that name no licence. "Licence
  * not specified" beside a source tells a reader nothing, so the credit names
@@ -198,7 +68,11 @@ export function creditLicensing(
   options: { keepLinked?: boolean } = {},
 ): Licensing | undefined {
   const bindings = licensing.bindings.filter(
-    (binding) => !isUnstatedLicence(binding.license) || (options.keepLinked && binding.license.url),
+    (binding) =>
+      !isUnstatedLicence(binding.license) ||
+      Boolean(
+        binding.notice || binding.conditions?.length || (options.keepLinked && binding.license.url),
+      ),
   );
   return bindings.length > 0 ? { ...licensing, bindings } : undefined;
 }
@@ -220,7 +94,10 @@ export function buildLicensingHtml(
   };
   return parts
     .map((part) => {
-      const label = link(part.label, part.url);
+      const label = link(
+        part.label === "Licence not specified" ? (part.url ? "Terms" : part.subject) : part.label,
+        part.url,
+      );
       const atoms =
         part.licenses && part.licenses.length > 1
           ? ` [${part.licenses.map((atom) => link(atom.label, atom.url)).join(", ")}]`
@@ -242,13 +119,17 @@ export function buildRuntimeAttributionHtml(
   const credit = attribution.attributionText
     ? sanitizeAttributionHtml(attribution.attributionText)
     : nameLink;
-  const shown = attribution.licensing && creditLicensing(attribution.licensing);
+  const shown =
+    attribution.licensing && creditLicensing(attribution.licensing, { keepLinked: true });
   const licensing = shown ? buildLicensingHtml(shown, options) : "";
   return licensing ? `${credit} (${licensing})` : credit;
 }
 
 export interface AttributionDetail {
   html: string;
+  /** Present on generated entries so independent wording survives a new projection. */
+  supplements?: readonly string[];
+  labels?: AttributionLabels;
   links?: readonly { label: string; url: string }[];
   /** Captured identity and grants for a readable, structured credits view. */
   attribution?: Attribution;
@@ -263,6 +144,7 @@ export interface AttributionDetail {
 export type AttributionLogoRef = AttributionLogo | `source:${string}`;
 
 export interface AttributionPresentation {
+  labels?: AttributionLabels;
   detail?: Attribution;
   /** Complete captured receipt, including software subjects and supplied notices. */
   fullHtml: string;
@@ -298,49 +180,14 @@ export function buildAttributionPresentation(
     attribution.modified && requiresChangeNotice(attribution.licensing)
       ? escapeHtml(labels.modified)
       : "";
-  const fullParts = [buildRuntimeAttributionHtml(attribution, { includeSoftware: true })];
-  const original = parseAttributionHtml(fullParts[0] ?? "");
-  const sourceUrl = safeExternalUrl(attribution.url);
-  const hasIdentity = original.text.includes(attribution.name);
-  const hasSourceLink =
-    !sourceUrl ||
-    original.links.some(
-      (link) =>
-        link.url === sourceUrl &&
-        (link.label.includes(attribution.name) || attribution.name.includes(link.label)),
-    );
-  if (!hasIdentity || !hasSourceLink) {
-    const identity = escapeHtml(attribution.name);
-    fullParts.push(
-      sourceUrl
-        ? `<a href="${escapeHtml(sourceUrl)}" target="_blank" rel="noopener noreferrer">${identity}</a>`
-        : identity,
-    );
-  }
+  const fullHtml = serializeAttributionDetail({ html: "", attribution }, labels, "html");
   if (attribution.publisher) {
     const publisherUrl = safeExternalUrl(attribution.publisher.url);
     const name = escapeHtml(attribution.publisher.name);
     publisherHtml = publisherUrl
       ? `<a href="${escapeHtml(publisherUrl)}" target="_blank" rel="noopener noreferrer">${name}</a>`
       : name;
-    fullParts.push(publisherHtml);
   }
-  if (attribution.notes) fullParts.push(escapeHtml(attribution.notes));
-  if (modified) fullParts.push(modified);
-  if (attribution.retrievedAt) fullParts.push(escapeHtml(attribution.retrievedAt));
-  if (attribution.licensing) {
-    const represented = new Set(
-      parseAttributionHtml(fullParts.join(" — ")).links.map((link) => link.url),
-    );
-    for (const url of licensingReferenceUrls(attribution.licensing)) {
-      if (!represented.has(url)) {
-        fullParts.push(
-          `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Terms</a>`,
-        );
-      }
-    }
-  }
-  const fullHtml = fullParts.filter(Boolean).join(" — ");
   const licensing =
     attribution.licensing === undefined ? undefined : parseLicensing(attribution.licensing);
   const noted = (html: string) => (html && modified ? `${html} — ${modified}` : html);
@@ -349,7 +196,7 @@ export function buildAttributionPresentation(
   const sourceLogo: AttributionLogoRef = `source:${attribution.sourceId}`;
   if (!licensing || licensing.bindings.length === 0) {
     const visibleHtml = noted(buildRuntimeAttributionHtml(attribution));
-    return { detail, fullHtml, visibleHtml, logos: visibleHtml ? [sourceLogo] : [] };
+    return { detail, labels, fullHtml, visibleHtml, logos: visibleHtml ? [sourceLogo] : [] };
   }
   const visible = licensing.bindings
     .map((binding) => ({ binding, decision: resolveBindingPlacement(binding, surface) }))
@@ -357,7 +204,7 @@ export function buildAttributionPresentation(
   const logos: AttributionLogoRef[] = [
     ...new Set(visible.flatMap(({ decision }) => (decision.logo ? [decision.logo] : []))),
   ];
-  if (visible.length === 0) return { detail, fullHtml, visibleHtml: "", logos };
+  if (visible.length === 0) return { detail, labels, fullHtml, visibleHtml: "", logos };
   const prominence = visible.some(({ decision }) => decision.prominence === "normal")
     ? ("normal" as const)
     : undefined;
@@ -384,25 +231,36 @@ export function buildAttributionPresentation(
   // A partial compact override cannot replace another subject's unknown notice.
   // Its independently required links/wording nevertheless still need display.
   const publisher = visible.some(({ decision }) => decision.includePublisher) ? publisherHtml : "";
-  const perItemNotices = certified
-    ? []
-    : visible
-        .filter(({ binding }) => binding.license.kind === "per-item")
-        .flatMap(({ binding }) => [binding.notice, ...(binding.conditions ?? [])])
-        .filter((notice): notice is string => Boolean(notice))
-        .map(escapeHtml);
+  const perItemNotices = visible
+    .filter(({ binding }) => binding.license.kind === "per-item")
+    .flatMap(({ binding }) => [binding.notice, ...(binding.conditions ?? [])])
+    .filter((notice): notice is string => Boolean(notice))
+    .map(escapeHtml);
   const supplemental = certified
     ? []
     : visible.flatMap(({ decision }) =>
         decision.compactText ? [sanitizeAttributionHtml(decision.compactText)] : [],
       );
+  // An embedded minimum covers only the identical labelled link, never a name prefix.
+  const rendered = parseAttributionHtml(visibleHtml);
+  const uncovered = supplemental.filter((html) => {
+    const part = parseAttributionHtml(html);
+    return (
+      !part.links.length ||
+      part.text !== part.links[0]?.label ||
+      !part.links.every((link) =>
+        rendered.links.some((other) => other.url === link.url && other.label === link.label),
+      )
+    );
+  });
   const shownHtml = noted(
-    [...new Set([visibleHtml, ...supplemental, ...perItemNotices, publisher])]
+    [...new Set([visibleHtml, ...uncovered, ...perItemNotices, publisher])]
       .filter(Boolean)
       .join(" | "),
   );
   return {
     detail,
+    labels,
     fullHtml,
     visibleHtml: shownHtml,
     logos: shownHtml ? [...logos, sourceLogo] : logos,

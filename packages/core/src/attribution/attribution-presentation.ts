@@ -4,6 +4,8 @@ import {
   type AttributionPresentation,
   parseAttributionHtml,
 } from "./attribution";
+import { needsChange, serializeAttributionDetail } from "./attribution-detail";
+import { sanitizeAttributionHtml } from "./attribution-html";
 
 /** Whole credited fragment, never a prefix of another publisher's name. */
 function containsNoticeText(candidate: string, notice: string): boolean {
@@ -134,42 +136,61 @@ export function mergeAttributionDetails(
   entries: readonly AttributionDetail[],
 ): AttributionDetail[] {
   const groups = new Map<string, AttributionDetail[]>();
+  const distinct = <T>(items: readonly T[]): T[] => [
+    ...new Map(items.map((item) => [JSON.stringify(item), item])).values(),
+  ];
   for (const entry of entries) {
     const attr = entry.attribution;
-    const { sourceId: _sourceId, licensing: _licensing, ...identity } = attr ?? {};
-    const key = attr ? JSON.stringify(identity) : entry.html;
+    const { licensing: _licensing, ...identity } = attr ?? {};
+    const change = needsChange(attr);
+    const key = JSON.stringify(attr ? [identity, change] : [entry.html, entry.links]);
     const bucket = groups.get(key) ?? [];
+    groups.set(key, bucket);
+    if (!attr) {
+      if (!bucket.length)
+        bucket.push({ ...structuredClone(entry), html: sanitizeAttributionHtml(entry.html) });
+      continue;
+    }
     const previous = bucket.at(-1);
-    if (!previous?.attribution || !attr) {
-      groups.set(key, [structuredClone(entry)]);
-      continue;
-    }
-    const distinct = <T>(items: readonly T[]): T[] => [
-      ...new Map(items.map((item) => [JSON.stringify(item), item])).values(),
-    ];
-    const bindings = distinct([
-      ...(previous.attribution.licensing?.bindings ?? []),
-      ...(attr.licensing?.bindings ?? []),
-    ]);
-    const declarations = distinct([
-      ...(previous.attribution.licensing?.declarations ?? []),
-      ...(attr.licensing?.declarations ?? []),
-    ]);
-    // The portable contract bounds each array. Keep another complete source
-    // snapshot instead of creating an invalid aggregate that renderers reject.
-    if (bindings.length > 64 || declarations.length > 64) {
-      bucket.push(structuredClone(entry));
-      continue;
-    }
-    if (bindings.length || declarations.length)
-      previous.attribution.licensing = {
-        version: 1,
-        bindings,
-        declarations,
+    const copy = structuredClone(entry);
+    copy.supplements = entry.supplements ?? (entry.html ? [entry.html] : []);
+    if (previous?.attribution) {
+      const bindings = distinct([
+        ...(previous.attribution.licensing?.bindings ?? []),
+        ...(attr.licensing?.bindings ?? []),
+      ]);
+      const declarations = distinct([
+        ...(previous.attribution.licensing?.declarations ?? []),
+        ...(attr.licensing?.declarations ?? []),
+      ]);
+      const union = {
+        ...attr,
+        licensing:
+          bindings.length || declarations.length
+            ? { version: 1 as const, bindings, declarations }
+            : attr.licensing,
       };
-    previous.links = distinct([...(previous.links ?? []), ...(entry.links ?? [])]);
+      if (bindings.length <= 64 && declarations.length <= 64 && needsChange(union) === change) {
+        previous.attribution = structuredClone(union);
+        previous.links = distinct([...(previous.links ?? []), ...(entry.links ?? [])]);
+        previous.supplements = distinct([...(previous.supplements ?? []), ...copy.supplements]);
+        continue;
+      }
+    }
+    bucket.push(copy);
   }
-  return [...groups.values()].flat();
+  return [...groups.values()].flat().map((entry) =>
+    entry.attribution
+      ? {
+          ...entry,
+          html: serializeAttributionDetail(
+            entry,
+            entry.labels ?? { modified: "data modified" },
+            "html",
+          ),
+        }
+      : entry,
+  );
 }
 
 /** Deduplicate complete and permanent notices independently, keeping the stricter copy. */
@@ -183,6 +204,14 @@ export function projectAttributionPresentations(
     const notice = readNotice(entry.visibleHtml);
     let merged = false;
     for (const group of groups) {
+      if (
+        group.members.some(
+          (member) =>
+            Boolean(member.detail?.modified) !== Boolean(entry.detail?.modified) ||
+            needsChange(member.detail) !== needsChange(entry.detail),
+        )
+      )
+        continue;
       const combined = mergeVisibleNotice(group.notice, notice);
       if (!combined) continue;
       // Parse each distinct generated fragment once too, preserving HTML
@@ -194,14 +223,23 @@ export function projectAttributionPresentations(
     }
     if (!merged) groups.push({ notice, members: [entry] });
   }
-  const fullHtml = dedupeNotices(entries.map((entry) => readNotice(entry.fullHtml)));
+  const details = mergeAttributionDetails(
+    entries
+      .filter((entry) => entry.fullHtml)
+      .map((entry) =>
+        entry.detail
+          ? {
+              attribution: entry.detail,
+              html: entry.fullHtml,
+              supplements: [],
+              labels: entry.labels,
+            }
+          : { html: entry.fullHtml },
+      ),
+  );
   return {
-    fullHtml,
-    details: mergeAttributionDetails(
-      entries
-        .filter((entry) => entry.fullHtml)
-        .map((entry) => ({ html: entry.fullHtml, attribution: entry.detail })),
-    ),
+    fullHtml: details.map((entry) => entry.html),
+    details,
     visible: groups.map(({ notice, members }) => ({
       html: notice.html,
       logos: [...new Set(members.flatMap((entry) => entry.logos))],
