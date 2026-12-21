@@ -4,6 +4,7 @@ import { type OfflineMapPackageManifest, validateOfflineMapPackageManifest } fro
 import { BridgeError, NativeCommandError } from "../mobile/bridgeClient";
 import { NativeOfflinePackageStorage } from "./nativeArchiveStorage";
 import { type OfflinePackageApi, OfflinePackageApiError } from "./packageApi";
+import { withOfflinePackageLock } from "./packageLock";
 import { type OfflinePackageMetric, recordOfflinePackageMetric } from "./packageMetrics";
 import { validateLocalPmtilesArchive } from "./pmtilesReader";
 import { resetOfflinePackageRuntime } from "./runtime";
@@ -96,16 +97,6 @@ function baseRecord(
   };
 }
 
-async function withOfflinePackageLock<T>(packageId: string, task: () => Promise<T>): Promise<T> {
-  const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
-  if (!locks) return await task();
-  return await locks.request(
-    `openmapx-offline-package:${packageId}`,
-    { mode: "exclusive" },
-    async () => await task(),
-  );
-}
-
 export function downloadOfflinePackage(
   api: OfflinePackageApi,
   storage: OfflinePackageStorage,
@@ -123,7 +114,7 @@ export function downloadOfflinePackage(
   if (existing) return existing;
 
   activeDownloads.add(packageId);
-  const operation = withOfflinePackageLock(packageId, () =>
+  const operation = withOfflinePackageLock(packageId, "download", () =>
     downloadOfflinePackageImpl(api, storage, rawManifest, options),
   );
   const tracked = operation.finally(() => {
@@ -299,7 +290,9 @@ async function downloadOfflinePackageImpl(
         response.status === 206 &&
         rangeStart === prefix &&
         response.headers.get("etag") === manifest.archive.etag;
-      if (prefix > 0 && !resumeAccepted) {
+      // Only an ignored, mismatched or unsatisfiable range warrants starting over.
+      // Other HTTP errors leave the verified prefix available for the next retry.
+      if (prefix > 0 && !resumeAccepted && [200, 206, 416].includes(response.status)) {
         await response.body?.cancel();
         await file.truncate(0);
         await file.flush();

@@ -5,6 +5,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { idbClear } from "./idbStore";
 import { readIntegrationStorageOwners } from "./integrationStorageOwners";
 import { createOfflinePackageStorage } from "./offlineAreas";
+import { withOfflinePackageLock } from "./offlineAreas/packageLock";
 import { disableRecentMapDataAfterDeletion } from "./recentMapDataCache";
 import { isAppShellCacheName } from "./swCaches";
 
@@ -100,7 +101,11 @@ function deleteDatabase(
 async function removeOfflinePackages(): Promise<void> {
   const storage = createOfflinePackageStorage();
   const packages = await storage.list();
-  await Promise.all(packages.map((record) => storage.delete(record.id)));
+  const results = await Promise.allSettled(
+    packages.map(({ id }) => withOfflinePackageLock(id, "remove", () => storage.delete(id))),
+  );
+  const failed = results.find((result) => result.status === "rejected");
+  if (failed) throw failed.reason;
 }
 
 /** Clear account-related browser state after the server confirms deletion. */

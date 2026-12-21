@@ -60,6 +60,7 @@ import {
   type OfflinePackageRecord,
   validateOfflineStyleAssets,
 } from "@/lib/offlineAreas";
+import { withOfflinePackageLock } from "@/lib/offlineAreas/packageLock";
 import { requestPersistentStorage } from "@/lib/persistentStorage";
 import {
   isRecentMapDataCacheEnabled,
@@ -178,12 +179,14 @@ export function OfflineSettingsClient() {
 
   const deletePackage = async (record: OfflinePackageEntry) => {
     const storage = getStorage();
-    await storage.delete(record.id);
-    if (record.status !== "unsupported") {
-      const remaining = await storage.list();
-      if (remaining.every((r) => r.status !== "unsupported"))
-        await deleteOfflineGlyphCacheIfUnused(record.manifest, remaining);
-    }
+    await withOfflinePackageLock(record.id, "remove", async () => {
+      await storage.delete(record.id);
+      if (record.status !== "unsupported") {
+        const remaining = await storage.list();
+        if (remaining.every((r) => r.status !== "unsupported"))
+          await deleteOfflineGlyphCacheIfUnused(record.manifest, remaining);
+      }
+    });
     notifyOfflinePackageChanged(record.id);
     await getDefaultResolverRefresh();
     refresh();

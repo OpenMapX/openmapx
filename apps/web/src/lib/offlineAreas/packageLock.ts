@@ -1,0 +1,30 @@
+const localLocks = new Set<string>();
+
+/**
+ * Downloads may wait for another tab. A removal must fail promptly if busy
+ * so it cannot run after the user has left the confirmation dialog.
+ */
+export async function withOfflinePackageLock<T>(
+  packageId: string,
+  operation: "download" | "remove",
+  task: () => Promise<T>,
+): Promise<T> {
+  const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
+  if (locks) {
+    const options: LockOptions = { mode: "exclusive" };
+    if (operation === "remove") options.ifAvailable = true;
+    return await locks.request(`openmapx-offline-package:${packageId}`, options, async (lock) => {
+      if (!lock) throw new Error("Offline package is busy");
+      return await task();
+    });
+  }
+
+  // Without Web Locks we can still exclude conflicting work in this tab.
+  if (localLocks.has(packageId)) throw new Error("Offline package is busy");
+  localLocks.add(packageId);
+  try {
+    return await task();
+  } finally {
+    localLocks.delete(packageId);
+  }
+}
