@@ -274,7 +274,7 @@ describe("producer → Fastify JSON → generated runtime metadata SDK", () => {
           domains: ["transit", "weather"],
         },
       },
-      features: { osmContributions: false },
+      features: { osmContributions: false, elevationSampling: expect.any(Boolean) },
     });
     expect(response.headers.get("cache-control")).toBe("public, max-age=60");
     expect(wire[0]?.body).not.toContain("private-sdk-");

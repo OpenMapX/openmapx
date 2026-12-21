@@ -24,6 +24,7 @@ import { useGroundRouteStart } from "./useGroundRouteStart";
 
 vi.mock("@openmapx/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@openmapx/core")>()),
+  useCapabilities: () => ({ data: { features: { elevationSampling: true } } }),
   useSession: () => ({ data: null, isPending: false }),
 }));
 

@@ -26,6 +26,8 @@ export interface IntegrationLoadError {
 export interface LoadedIntegration {
   id: string;
   manifest: IntegrationManifest;
+  /** Registry drift checks compare the declaration before runtime probes and sources change. */
+  declaredManifestJson?: string;
   config: Record<string, unknown>;
   /** Host snapshot of this generation's resolved bindings; not part of public metadata. */
   resolvedServices?: Readonly<

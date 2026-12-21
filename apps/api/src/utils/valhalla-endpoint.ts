@@ -1,26 +1,27 @@
 import { resolvePlatformEndpoint } from "@openmapx/core";
+import { isStadiaValhalla } from "@openmapx/integration-framework";
+import { getIntegration } from "../integration-host.js";
 import { serviceUrl } from "../services/service-registry.js";
+import { engineUrlError } from "./engine-endpoints.js";
 
-/**
- * Resolved Valhalla base URL, as integrations and health checks resolve it:
- * the self-hosted service, then VALHALLA_URL, then Stadia Maps. Stadia hosts a
- * Valhalla-compatible API on the same paths and needs VALHALLA_API_KEY (free
- * non-commercial tier); a self-hosted Valhalla works key-less.
- */
-export function valhallaBaseUrl(): string {
+/** Only the credential-free URL identifies the server in the elevation cache. */
+export function valhallaEndpoint(path: string): { url: string; apiKey?: string } | null {
   const endpoint = resolvePlatformEndpoint("valhalla", { selfHostedUrl: serviceUrl("valhalla") });
-  if (!endpoint) throw new Error("Valhalla has a public default endpoint");
-  return endpoint.url;
-}
+  if (!endpoint) return null;
+  const url = `${endpoint.url}${path}`;
+  if (endpoint.source === "service")
+    return process.env.SERVICE_VALHALLA_BUILD_ELEVATION?.toLowerCase() === "false" ? null : { url };
 
-/**
- * Full Valhalla endpoint URL for a path like "/height". Appends
- * `api_key` when VALHALLA_API_KEY is set (required by Stadia; ignored by
- * key-less self-hosted instances).
- */
-export function valhallaEndpoint(path: string): string {
-  const url = `${valhallaBaseUrl()}${path}`;
-  const key = process.env.VALHALLA_API_KEY;
-  if (!key) return url;
-  return `${url}${url.includes("?") ? "&" : "?"}api_key=${encodeURIComponent(key)}`;
+  // Remote sampling sends route geometry. Only enabled integrations publish
+  // their supplier disclosures, even when another engine calculated the route.
+  if (
+    !getIntegration("routing-valhalla")?.enabled ||
+    engineUrlError(endpoint.url) ||
+    endpoint.url.includes("?") ||
+    endpoint.url.includes("#")
+  )
+    return null;
+  const apiKey = process.env.VALHALLA_API_KEY?.trim();
+  if (!apiKey) return isStadiaValhalla(endpoint.url) ? null : { url };
+  return { url, apiKey };
 }

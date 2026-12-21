@@ -27,7 +27,11 @@ export const serviceCapabilitySchema = z.strictObject({
 });
 export const capabilitiesResponseSchema = z.strictObject({
   services: z.record(z.string(), serviceCapabilitySchema),
-  features: z.strictObject({ osmContributions: z.boolean() }),
+  features: z.strictObject({
+    osmContributions: z.boolean(),
+    // Older servers omit this. Inline route heights need no sampling endpoint.
+    elevationSampling: z.boolean().optional(),
+  }),
 });
 export type ServiceCapability = z.infer<typeof serviceCapabilitySchema>;
 export type CapabilitiesResponse = z.infer<typeof capabilitiesResponseSchema>;

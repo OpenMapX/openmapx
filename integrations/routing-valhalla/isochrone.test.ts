@@ -161,7 +161,11 @@ describe("Valhalla isochrones", () => {
   });
 
   it("sends the configured API key", async () => {
-    valhalla.settings = { bidirectionalAlternates: true, apiKey: "test-stadia-key" };
+    valhalla.settings = {
+      url: "https://api.stadiamaps.com",
+      bidirectionalAlternates: true,
+      apiKey: "test-stadia-key",
+    };
     await isochrone(origin, "driving", [10]);
     expect(requestOf(0).url).toBe("https://api.stadiamaps.com/isochrone?api_key=test-stadia-key");
   });

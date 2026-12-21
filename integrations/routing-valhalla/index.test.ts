@@ -11,6 +11,7 @@ afterEach(() => vi.unstubAllEnvs());
 
 it.each([
   ["", "", false],
+  ["", "leftover-key", false],
   ["https://api-eu.stadiamaps.com", "  ", false],
   ["https://api.stadiamaps.com", "test-key", true],
   ["http://valhalla:8002", "", true],

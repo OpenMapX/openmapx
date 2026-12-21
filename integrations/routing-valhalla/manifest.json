@@ -27,27 +27,15 @@
       "endpoint": {
         "type": "string",
         "title": "Valhalla endpoint URL",
-        "description": "Base URL of the Valhalla server. Defaults to Stadia Maps (https://api.stadiamaps.com), which needs an API key below. Leave blank to use the default, point at a self-hosted service resolved via the `valhalla` capability, or set another Valhalla-compatible host.",
+        "description": "Base URL of a Valhalla-compatible server. A managed Valhalla service takes precedence. If this field is blank, OpenMapX uses VALHALLA_URL if set. There is no public fallback.",
         "format": "url"
       },
       "apiKey": {
         "type": "string",
         "title": "Valhalla API key",
-        "description": "API key appended as `?api_key=` to requests. Required for Stadia Maps (free non-commercial tier); leave blank for key-less self-hosted instances. Set it here in the admin panel or via INTEGRATION_ROUTING_VALHALLA_API_KEY.",
+        "description": "Only for an explicitly configured Stadia Maps endpoint under an agreement that permits backend routing and caching. A key alone does not enable routing.",
         "format": "password",
-        "x-openmapx-secret": true,
-        "x-openmapx-setup": {
-          "url": "https://client.stadiamaps.com/dashboard/",
-          "urlLabel": "Get Stadia Maps API key",
-          "steps": [
-            "Sign up at client.stadiamaps.com/signup (free, no credit card).",
-            "Open the dashboard and click 'Manage Properties'.",
-            "Select your property from the dropdown.",
-            "Under Authentication Configuration, generate your API key and copy it."
-          ],
-          "cost": "Free tier: 200,000 credits/month, no credit card.",
-          "notes": "Only needed for the hosted Stadia Maps default; self-hosted Valhalla needs no key. Stadia's free tier is non-commercial / evaluation use only."
-        }
+        "x-openmapx-secret": true
       },
       "bidirectionalAlternates": {
         "type": "boolean",
@@ -60,19 +48,11 @@
   "endpointConfigKeys": {
     "valhalla": "endpoint"
   },
-  "healthCheck": [
-    {
-      "name": "Valhalla",
-      "type": "ping",
-      "urlTemplate": "${endpoint:valhalla}/status"
-    },
-    {
-      "name": "Stadia Maps",
-      "type": "http",
-      "urlTemplate": "https://api.stadiamaps.com/geocoding/v1/search?text=test&size=1&api_key=${apiKey}",
-      "requiredConfigKeys": ["apiKey"]
-    }
-  ],
+  "healthCheck": {
+    "name": "Valhalla",
+    "type": "ping",
+    "urlTemplate": "${endpoint:valhalla}/status"
+  },
   "quality": "built-in",
   "dataSources": [
     {
@@ -80,7 +60,7 @@
       "name": "Valhalla",
       "url": "https://github.com/valhalla/valhalla",
       "attribution": "Routing: <a href=\"https://github.com/valhalla/valhalla\">Valhalla</a>, © <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap contributors</a>",
-      "notes": "Self-hosted or other operator-configured Valhalla endpoint. Requests stay with the instance operator's chosen host. Street isochrones for the travel-time overlay are requested from the same endpoint. The core elevation API also sends route geometry coordinates and sampling parameters to its independently configured Valhalla height endpoint. Height responses do not identify the underlying DEM; routing-engine MIT and OSM notices do not establish DEM ownership.",
+      "notes": "Self-hosted or other operator-configured Valhalla endpoint. Requests stay with the instance operator's chosen host. Street isochrones for the travel-time overlay are requested from the same endpoint. The separate elevation API sends route geometry and sampling parameters only to the managed service or the server set by VALHALLA_URL. Height responses do not identify the underlying DEM; routing-engine MIT and OSM notices do not establish DEM ownership.",
       "commercialUse": "yes",
       "providerCountry": "XX",
       "providerPrivacyUrl": "https://github.com/valhalla/valhalla",
@@ -121,7 +101,7 @@
       "name": "Stadia Maps",
       "url": "https://stadiamaps.com/",
       "attribution": "Routing © <a href=\"https://stadiamaps.com/\">Stadia Maps</a>, © <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap contributors</a>",
-      "notes": "Hosted Valhalla, used only when no self-hosted or other endpoint is configured. Free tier requires an API key and is limited to non-commercial / evaluation use; commercial use needs a paid Stadia plan. Street isochrones for the travel-time overlay use the same fallback and key. The core elevation API may also request height samples for route geometry from Stadia Maps. Elevation attribution links to https://stadiamaps.com/attribution/ for original elevation data sources; height responses do not identify the selected underlying DEM.",
+      "notes": "Only used with an explicit Stadia Maps endpoint and key. Check that your agreement permits backend requests and server-side caching. Routing and street isochrones share an endpoint. Separate elevation sampling requires its own configuration. See https://stadiamaps.com/attribution/ for original elevation data sources. Height responses do not identify the underlying DEM.",
       "commercialUse": "conditional",
       "providerCountry": "US",
       "providerPrivacyUrl": "https://stadiamaps.com/privacy/privacy-policy/",

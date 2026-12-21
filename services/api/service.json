@@ -110,7 +110,7 @@
       "MOTIS_CAPABILITY_SNAPSHOT_PATH": "${MOTIS_CAPABILITY_SNAPSHOT_PATH:-}",
       "OPENMAPX_OVERPASS_TRANSIT_FALLBACK": "${OPENMAPX_OVERPASS_TRANSIT_FALLBACK:-}",
       "OSRM_URL": "${OSRM_URL:-https://router.project-osrm.org}",
-      "VALHALLA_URL": "${VALHALLA_URL:-https://api.stadiamaps.com}",
+      "VALHALLA_URL": "${VALHALLA_URL:-}",
       "VALHALLA_API_KEY": "${VALHALLA_API_KEY:-}",
       "MOTIS_URL": "${MOTIS_URL:-}",
       "MOTIS_OPERATIONS_PROFILE": "${MOTIS_OPERATIONS_PROFILE:-regional-assisted}",

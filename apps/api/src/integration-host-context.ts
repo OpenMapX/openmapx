@@ -6,6 +6,7 @@ import {
   type IntegrationContext,
   type IntegrationDataSource,
   type IntegrationManifest,
+  isStadiaValhalla,
   type LoadedIntegration,
   type Logger,
   orchestratorOf,
@@ -303,6 +304,13 @@ function buildIntegrationDb(
     : undefined;
 }
 
+function omitStadiaProbe(integration: LoadedIntegration): void {
+  if (!integration.isBuiltIn || integration.id !== "routing-valhalla") return;
+  const endpoint = resolveEngine(integration, "valhalla");
+  if (endpoint && isStadiaValhalla(endpoint.url))
+    integration.manifest = { ...integration.manifest, healthCheck: undefined };
+}
+
 export function prepareIntegration(
   id: string,
   manifest: IntegrationManifest,
@@ -315,6 +323,7 @@ export function prepareIntegration(
   const integration: LoadedIntegration = {
     id,
     manifest,
+    declaredManifestJson: JSON.stringify(manifest),
     config,
     directory,
     isBuiltIn,
@@ -326,6 +335,8 @@ export function prepareIntegration(
     loadState: "loaded",
     shutdownHandlers: [],
   };
+  // Disabled integrations skip setup but Admin can still request a manual check.
+  if (!integration.enabled) omitStadiaProbe(integration);
   return { integration, log: createLogger(id, fastify) };
 }
 
@@ -655,6 +666,8 @@ export function buildIntegrationContext(args: {
         : Promise.resolve(new Set<string>());
     },
   };
+  // The enabled generation now has its managed service bindings.
+  omitStadiaProbe(integration);
   if (integration.isBuiltIn) attachBackupTargetHost(ctx, integration, http, shutdownHandlers, live);
   // The host alone receives these lifecycle transitions. A setup result
   // cannot be published without closing registration first.

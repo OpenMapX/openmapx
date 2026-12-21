@@ -22,7 +22,7 @@ import { processLogger } from "../process-logger";
 import {
   engineAuthorization,
   engineUrlError,
-  isDefaultOrigin,
+  isPublicEngineOrigin,
   motisOriginError,
   validAuthorization,
 } from "../utils/engine-endpoints";
@@ -456,7 +456,7 @@ async function executeSingleHealthCheck(
           trusted:
             integration.isBuiltIn &&
             endpoint.source !== "default" &&
-            !isDefaultOrigin(endpointId, endpoint.url),
+            !isPublicEngineOrigin(endpointId, endpoint.url),
           engine: integration.isBuiltIn && remote && endpointId !== "overpass",
           authorization:
             endpointId === "overpass" && integration.isBuiltIn
@@ -638,6 +638,10 @@ async function executeSingleHealthCheck(
 
   if (publicOverpassHost(checkUrl)) overpassProbe = true;
   const engineOrigin = hostExempt && endpoint?.engine ? endpoint.origin : undefined;
+  // A custom Valhalla status URL must not redirect a probe to a hosted provider.
+  const pinRedirectOrigin =
+    (integration.isBuiltIn && integration.id === "routing-valhalla") ||
+    Object.keys(interpolatedHeaders).length > 0;
   const runProbe = async (): Promise<RawHttpProbeOutcome> => {
     const start = Date.now();
     try {
@@ -649,8 +653,7 @@ async function executeSingleHealthCheck(
         },
         timeoutMs: TIMEOUT,
         ...(overpassProbe || endpoint?.origin === GEORS_URL ? { maxRedirects: 0 } : {}),
-        allowedRedirectOrigin:
-          Object.keys(interpolatedHeaders).length > 0 ? new URL(checkUrl).origin : undefined,
+        allowedRedirectOrigin: pinRedirectOrigin ? new URL(checkUrl).origin : undefined,
         allowPrivateHosts: hostExempt && !engineOrigin ? [new URL(checkUrl).hostname] : [],
         engineOrigins: engineOrigin ? [engineOrigin] : undefined,
       });
@@ -672,6 +675,7 @@ async function executeSingleHealthCheck(
       sortedHeaders,
       hostExempt,
       engineOrigin,
+      pinRedirectOrigin,
       overpassProbe,
     ]);
     let shared = inFlightProbes.get(dedupKey);

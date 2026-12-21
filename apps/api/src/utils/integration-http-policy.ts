@@ -6,7 +6,7 @@ import {
   endpointKeys,
   engineAuthorization,
   engineUrlError,
-  isDefaultOrigin,
+  isPublicEngineOrigin,
   motisOriginError,
   resolveEngine,
   validAuthorization,
@@ -86,7 +86,7 @@ export function integrationHttpPolicy(
       const value = endpoint.url;
       const error = engineUrlError(value);
       if (error) return { configurationError: error };
-      if (isDefaultOrigin(id, value)) continue;
+      if (isPublicEngineOrigin(id, value)) continue;
       const origin = new URL(value).origin;
       origins.push(origin);
       const header = engineAuthorization(integration, id, value);
@@ -117,7 +117,7 @@ export function integrationHttpPolicy(
       if (source === "default") return {};
       const error = engineUrlError(url);
       if (error) return { configurationError: error };
-      if (isDefaultOrigin("nominatim", url)) return {};
+      if (isPublicEngineOrigin("nominatim", url)) return {};
       const origin = new URL(url).origin;
       const value = engineAuthorization(integration, "nominatim", url);
       return { engineOrigins: [origin], authorization: value ? { origin, value } : undefined };

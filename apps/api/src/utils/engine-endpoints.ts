@@ -1,6 +1,10 @@
 import { isIP } from "node:net";
 import { engineAddressClass } from "@openmapx/core/http/safe-download";
-import { isPlatformEndpointId, PLATFORM_ENDPOINTS } from "@openmapx/core/utils/platform-endpoints";
+import {
+  isPlatformEndpointId,
+  PLATFORM_ENDPOINTS,
+  resolvePlatformEndpoint,
+} from "@openmapx/core/utils/platform-endpoints";
 import {
   type IntegrationManifest,
   isStadiaValhalla,
@@ -95,8 +99,13 @@ export function requiredCredentials<T extends { key: string }>(
   return credentials.filter(({ key }) => {
     if (key === "endpointAuthorization") return false;
     if (key === "apiKey" && integration.id === "routing-valhalla") {
-      const endpoint = resolveEngine(integration, "valhalla");
-      return !endpoint || isStadiaValhalla(endpoint.url);
+      // Inspect the selected URL before the runtime filters out keyless Stadia.
+      const service = integration.resolvedServices?.valhalla;
+      const endpoint = resolvePlatformEndpoint("valhalla", {
+        selfHostedUrl: service?.enabled ? service.url : null,
+        configuredUrl: integration.config.endpoint,
+      });
+      return !!endpoint && isStadiaValhalla(endpoint.url);
     }
     return true;
   });
@@ -129,7 +138,9 @@ export function engineConfigurationError(
 }
 
 // Compose supplies some public defaults as environment variables, too.
-export function isDefaultOrigin(id: string, url: string) {
+export function isPublicEngineOrigin(id: string, url: string) {
+  // Explicit hosted URLs still get public DNS checks and no private engine token.
+  if (id === "valhalla" && isStadiaValhalla(url)) return true;
   const fallback = isPlatformEndpointId(id) && PLATFORM_ENDPOINTS[id].publicDefault;
   return !!fallback && URL.parse(url)?.origin === new URL(fallback).origin;
 }
@@ -141,7 +152,7 @@ export function engineAuthorization(integration: EngineIntegration, id: string, 
     !integration.isBuiltIn ||
     id === "transitous" ||
     !endpointKeys(integration).get(id) ||
-    isDefaultOrigin(id, url) ||
+    isPublicEngineOrigin(id, url) ||
     typeof value !== "string" ||
     !value.trim()
   )

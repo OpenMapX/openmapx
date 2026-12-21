@@ -9,13 +9,13 @@ Choose a provider for the travel modes you need. A single Valhalla service can h
 
 | Provider                                     | Modes                                                            | Without a local service or custom endpoint |
 | -------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------ |
-| [Valhalla](#valhalla)                        | Driving, motorcycle, cycling and walking, including timed routes | Stadia Maps requires an API key            |
+| [Valhalla](#valhalla)                        | Driving, motorcycle, cycling and walking, including timed routes | No automatic public endpoint               |
 | [OSRM](#osrm)                                | Regional driving                                                 | Limited public demo                        |
 | [BRouter](#optional-brouter-bicycle-routing) | Cycling with bicycle-specific preferences                        | No automatic public endpoint               |
 
 In **Admin → Integrations**, open `routing-valhalla`, `routing-osrm` or `routing-brouter`. For a hosted service, check the endpoint and credentials there. For local routing, prepare the service below, then [apply the selection](#verifying-the-engine).
 
-**Routing → Configuration → Provider order** defaults to BRouter, Valhalla, then OSRM. Only compatible providers can answer. OpenMapX skips Stadia Maps and shows Valhalla as **Unconfigured** when the Stadia endpoint has no API key. Local Valhalla needs no Stadia key. A later provider can receive start and end coordinates, intermediate stops, travel mode and time if the preferred provider cannot serve a route. Disable [providers](../administration/integrations-administration.md) that must never receive requests.
+**Routing → Configuration → Provider order** defaults to BRouter, Valhalla, then OSRM. Only compatible providers can answer. Without a managed service or an explicit endpoint, OpenMapX shows Valhalla as **Unconfigured** and skips it. A key alone does not enable routing. A later provider can receive start and end coordinates, intermediate stops, travel mode and time if the preferred provider cannot serve a route. Disable [providers](../administration/integrations-administration.md) that must never receive requests.
 
 For managed Valhalla and OSRM, OpenMapX checks the [current extract boundary](./osm-data-queries.md#coverage-of-the-local-extract). Keep the road graph and the extract in the OSM data directory in sync. The API checks the recorded boundary every ten minutes. It cannot verify which graph a running engine loaded. Custom endpoints and engines without a known boundary keep their usual order.
 
@@ -25,11 +25,13 @@ A local router only handles the route calculation. Requests for alerts, junction
 
 ## Limit hosted requests {/* #engine-request-budgets */}
 
-For Stadia, check your account terms and save the API key under **Credentials**. Remove the key when moving to a service that does not need it. A configured key is sent to the selected endpoint. The [OSRM demo policy](https://github.com/Project-OSRM/osrm-backend/wiki/Demo-server) restricts use to reasonable, non-commercial requests at most once per second. Use your own engine or a contracted endpoint for sustained traffic.
+Before using a hosted engine, check that your agreement allows OpenMapX to send requests through its API and cache results on the server. Remove saved credentials before changing endpoints. The [OSRM demo policy](https://github.com/Project-OSRM/osrm-backend/wiki/Demo-server) restricts use to reasonable, non-commercial requests at most once per second. Use your own engine or a contracted endpoint for sustained traffic.
 
 Routing's `providerRequestsPerMinute` and `providerRequestsPerDay` apply to each engine across all clients. The defaults are 3,000 and 500,000. The `router.project-osrm.org` adapter caps these at 60 and 10,000 respectively. A per-minute limit cannot guarantee one-second spacing. Set budgets for your plan and monitor usage at the provider.
 
 ## Valhalla
+
+For a remote engine, [configure the endpoint](../install/configuration.md#backend-endpoint-overrides) in **Valhalla Routing → Configuration**. This sends directions and street isochrone requests to that server. Separate elevation sampling can send the full route geometry, including routes from other providers. It uses the managed service first. With no managed service, remote sampling requires **Valhalla Routing** to be enabled and `VALHALLA_URL` to be set. Leave both servers unset to skip sampling.
 
 Run the commands from your [installation](../install/getting-started.md) directory on the Docker host. Choose an [OpenStreetMap extract](../install/preparing-data.md) that covers the entire journey. You can reuse an existing extract. Check [capacity](../install/requirements.md) before considering `planet`.
 
@@ -91,4 +93,4 @@ Test an untimed cycling route without stop optimization. Timed routes, stop opti
 
 After changing local services, check `openmapx services selected` and run `openmapx services start api` to apply the selected endpoints. This can briefly interrupt the API. Enable the matching integration and request [directions](../features/directions.md) in each required mode. Check attribution to see who answered.
 
-If a direct query succeeds but the map uses another service, check the requested mode, provider order, quota, coverage and [endpoint precedence](../administration/integrations-administration.md#the-config-cascade). A selected local service wins over the provider's endpoint setting. For Valhalla and OSRM, the platform's `VALHALLA_URL` or `OSRM_URL` comes next, before the public default.
+If a direct query succeeds but the map uses another service, check the requested mode, provider order, quota, coverage and [endpoint precedence](../administration/integrations-administration.md#the-config-cascade). A selected local service wins over the provider's endpoint setting. Next, OpenMapX checks `VALHALLA_URL` or `OSRM_URL`. Only OSRM has a public fallback.

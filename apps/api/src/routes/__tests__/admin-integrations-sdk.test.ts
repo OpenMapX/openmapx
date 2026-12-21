@@ -779,6 +779,37 @@ describe("actual integration producers through generated SDK", () => {
       await app.close();
     }
   });
+  it("keeps Valhalla unconfigured when only a routing key remains", async () => {
+    const sdk = await import("@openmapx/core/api-admin-sdk");
+    const { app, client } = await wire();
+    const id = "routing-valhalla";
+    const integration = {
+      ...MOCK_INTEGRATION,
+      id,
+      config: { apiKey: "synthetic-secret" },
+      manifest: {
+        ...MOCK_INTEGRATION.manifest,
+        id,
+        endpointConfigKeys: { valhalla: "endpoint" },
+        healthCheck: { type: "ping", url: "https://engine.example/status" },
+      },
+    };
+    vi.stubEnv("VALHALLA_URL", "");
+    try {
+      mockGetAllIntegrations.mockReturnValueOnce([integration]);
+      expect((await sdk.listAdminIntegrations({ client })).data).toMatchObject([
+        { id, configured: false, status: "unconfigured" },
+      ]);
+      mockGetIntegration.mockReturnValueOnce(integration);
+      expect((await sdk.getAdminIntegration(id, { client })).data).toMatchObject({
+        configured: false,
+        status: "unconfigured",
+      });
+    } finally {
+      vi.unstubAllEnvs();
+      await app.close();
+    }
+  });
   it("reports an integration whose code failed to load as failed, with the load phase", async () => {
     const sdk = await import("@openmapx/core/api-admin-sdk");
     const { app, client } = await wire();

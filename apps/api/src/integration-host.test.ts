@@ -179,6 +179,75 @@ describe("integration route rate tiers", () => {
   });
 });
 
+it.each([true, false])(
+  "omits Stadia probes and restores the check for another engine (enabled=%s)",
+  async (enabled) => {
+    const parent = mkdtempSync(join(tmpdir(), "valhalla-health-"));
+    try {
+      const manifest = JSON.parse(
+        readFileSync(
+          new URL("../../../integrations/routing-valhalla/manifest.json", import.meta.url),
+          "utf8",
+        ),
+      );
+      const directory = writeTestIntegration(parent, manifest.id, {
+        ...manifest,
+        dependencies: [],
+      });
+      writeFileSync(join(directory, "index.js"), "export function setup() {}");
+      vi.stubEnv("VALHALLA_URL", "https://api.stadiamaps.com");
+      vi.stubEnv("INTEGRATION_ROUTING_VALHALLA_API_KEY", "synthetic-key");
+      vi.stubEnv("INTEGRATION_ROUTING_VALHALLA_ENABLED", String(enabled));
+      await initIntegrations(makeApp(), [{ directory: parent, isBuiltIn: true }]);
+      expect(getIntegration(manifest.id)?.loadState).toBe("loaded");
+      expect(getIntegration(manifest.id)?.enabled).toBe(enabled);
+      expect(getIntegration(manifest.id)?.manifest.healthCheck).toBeUndefined();
+      // Admin stages changes against a capture of the live generation.
+      const read = openAdministrativeConfigurationRead({
+        services: [],
+        integrations: getAllIntegrations().map((entry) => ({
+          ...entry,
+          manifest: structuredClone(entry.manifest),
+        })),
+        env: {},
+        integrationRows: [],
+        integrationSecretRows: [],
+        bindingRows: [],
+        bindingRevisionRows: [],
+        integrationReloadSnapshot: {
+          [manifest.id]: {
+            enabled: { value: enabled, source: "database" },
+            endpoint: { value: "https://router.example", source: "database" },
+          },
+        },
+      });
+      const stage = () =>
+        withAdministrativeConfigurationReadScope(read, () => reloadIntegrations(read));
+      try {
+        vi.mocked(getServiceRegistry).mockImplementationOnce(
+          () => ({ list: () => [] }) as unknown as ReturnType<typeof getServiceRegistry>,
+        );
+        await stage();
+        expect(getIntegration(manifest.id)?.manifest.healthCheck).toEqual(manifest.healthCheck);
+        writeFileSync(
+          join(directory, "manifest.json"),
+          JSON.stringify({
+            ...manifest,
+            dependencies: [],
+            healthCheck: undefined,
+          }),
+        );
+        await expect(stage()).rejects.toThrow("Captured integration registry changed");
+      } finally {
+        closeAdministrativeConfigurationRead(read);
+      }
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(parent, { recursive: true, force: true });
+    }
+  },
+);
+
 describe("host and dispatcher request tier ownership", () => {
   function installTiers(app: FastifyInstance, max = 2) {
     const buckets = {

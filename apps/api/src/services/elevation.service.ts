@@ -6,6 +6,7 @@
 import type { ElevationApiResponse } from "@openmapx/core";
 import { encodePolyline } from "@openmapx/core";
 import { itemAt } from "@openmapx/core/item-at";
+import { isStadiaValhalla } from "@openmapx/integration-framework";
 import { snapshotContributors } from "@openmapx/mobility-core/contributors";
 import { valhallaEndpoint } from "../utils/valhalla-endpoint.js";
 
@@ -41,9 +42,8 @@ export type ElevationResult = ElevationApiResponse;
  * Custom/self-hosted height servers expose no DEM certificate in range_height.
  */
 function heightProviderContributors(endpoint: string) {
-  const host = new URL(endpoint).hostname.toLowerCase();
   return snapshotContributors(
-    ["api.stadiamaps.com", "api-eu.stadiamaps.com"].includes(host)
+    isStadiaValhalla(endpoint)
       ? [
           {
             sourceId: "stadia-maps",
@@ -61,7 +61,9 @@ export const elevationService = {
   async getElevation(
     coordinates: [number, number][],
     routeDistanceMetres?: number,
+    endpoint = valhallaEndpoint("/height"),
   ): Promise<ElevationResult | null> {
+    if (!endpoint) return null;
     try {
       // Simplify input to max 500 points before sending to Valhalla
       const simplified = simplifyCoords(coordinates, 500);
@@ -80,12 +82,15 @@ export const elevationService = {
         shape_format: "polyline6",
       };
 
-      const endpoint = valhallaEndpoint("/height");
-      const contributors = heightProviderContributors(endpoint);
+      const contributors = heightProviderContributors(endpoint.url);
+      const requestUrl = endpoint.apiKey
+        ? `${endpoint.url}?api_key=${encodeURIComponent(endpoint.apiKey)}`
+        : endpoint.url;
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 10_000);
-      const res = await fetch(endpoint, {
+      const res = await fetch(requestUrl, {
         method: "POST",
+        redirect: "error",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
         signal: controller.signal,

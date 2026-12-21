@@ -60,9 +60,8 @@ read-only). Orchestrators no longer select providers by built-in provider ids:
 - Isochrones: `ISOCHRONE_PROVIDER` is removed. Street isochrones come from the first
   routing engine in order that offers them (built in: `routing-valhalla`, whose
   `endpoint` now also applies to isochrones); without one, `/api/isochrone`
-  answers 503. Against Stadia Maps, isochrones use
-  `INTEGRATION_ROUTING_VALHALLA_API_KEY`; `VALHALLA_API_KEY` now serves elevation
-  and bus road-snapping only. The travel-time overlay's `apiKey` setting and
+  answers 503. Isochrones use the routing integration's credentials.
+  `VALHALLA_API_KEY` only applies to separate elevation requests. The travel-time overlay's `apiKey` setting and
   `INTEGRATION_OVERLAY_TOOL_TRAVEL_TIME_API_KEY` are removed; its health follows
   whether an isochrone-capable engine is loaded.
 - Routing engines follow `providerOrder` (default BRouter, Valhalla, OSRM); a
@@ -94,7 +93,7 @@ Routing, geocoding, weather, POI, photo and isochrone caches start cold.
 
 Operators who set `INTEGRATION_GEOCODING_PROVIDER`, `ISOCHRONE_PROVIDER`,
 `INTEGRATION_OVERLAY_TOOL_TRAVEL_TIME_API_KEY`, or only `VALHALLA_API_KEY` for
-Stadia isochrones; development databases that stored the geocoding `provider` or
+street isochrones; development databases that stored the geocoding `provider` or
 the travel-time overlay `apiKey` through the admin interface; clients of the admin
 integration API; operators deciding which community integrations to install;
 authors of integration artifacts and of scripts that match the old
@@ -110,9 +109,7 @@ published yet.
 
 Replace `INTEGRATION_GEOCODING_PROVIDER=photon,maptiler` with
 `INTEGRATION_GEOCODING_PROVIDER_ORDER=geocoding-photon,geocoding-maptiler` (each old
-name becomes `geocoding-<name>`), and list every geocoder that should be asked. With
-the hosted Stadia Valhalla, set `INTEGRATION_ROUTING_VALHALLA_API_KEY` (keep
-`VALHALLA_API_KEY` for elevation). Remove `ISOCHRONE_PROVIDER` and
+name becomes `geocoding-<name>`), and list every geocoder that should be asked. For street isochrones, configure a compatible routing engine and its credentials. Remove `ISOCHRONE_PROVIDER` and
 `INTEGRATION_OVERLAY_TOOL_TRAVEL_TIME_API_KEY`. A database that stored the removed
 geocoding `provider` or overlay `apiKey` keys refuses later configuration changes and
 must be recreated; there is no migration, and no released version precedes this
