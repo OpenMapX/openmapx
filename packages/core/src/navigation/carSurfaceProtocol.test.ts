@@ -221,12 +221,29 @@ it("retains every literal destination once and refuses mandatory interactive lin
     sourceId: "x",
     name: "Agency",
     url: "https://example.com/",
-    attributionText: '<a href="https://example.com/">Source</a>',
-    notes: "Notice",
+    licensing: {
+      version: 1 as const,
+      bindings: [
+        {
+          scope: "data" as const,
+          subject: "Routes",
+          license: { kind: "spdx" as const, expression: "CC0-1.0" },
+        },
+      ],
+    },
   };
   const entry = buildAttributionPresentation(receipt, "map");
   const text = carCreditText([entry], ["https://example.com/", "https://logo.example/"]);
-  expect(text).toContain("Notice");
+  expect(text).toContain("Agency");
+  for (const extra of [
+    { notes: "Provide a link back to our website" },
+    { attributionText: "Verlinkung der Originalseite nötig" },
+    { licensing: undefined },
+  ]) {
+    expect(
+      carCreditText([buildAttributionPresentation({ ...receipt, ...extra }, "map")]),
+    ).toBeNull();
+  }
   expect(text?.match(/https:\/\/example.com\//g)).toHaveLength(1);
   expect(text).toContain("https://logo.example/");
   expect(

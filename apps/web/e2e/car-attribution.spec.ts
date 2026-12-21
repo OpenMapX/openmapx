@@ -53,7 +53,23 @@ test("car preview requires a measured credit and clears on unsupported replaceme
                   [13.385, 52.52],
                   [13.392, 52.53],
                 ],
-                contributors: [{ sourceId, name: "Test route", url: "https://source.example/" }],
+                contributors: [
+                  {
+                    sourceId,
+                    name: "Test route",
+                    url: "https://source.example/",
+                    licensing: {
+                      version: 1 as const,
+                      bindings: [
+                        {
+                          scope: "data" as const,
+                          subject: "Routes",
+                          license: { kind: "spdx" as const, expression: "CC0-1.0" },
+                        },
+                      ],
+                    },
+                  },
+                ],
               },
             ],
             selected: 0,

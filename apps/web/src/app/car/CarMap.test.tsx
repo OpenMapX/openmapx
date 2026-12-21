@@ -18,7 +18,20 @@ const viewport: CarViewport = {
   visible: { top: 24, left: 18, right: 5, bottom: 20 },
   dark: false,
 };
-const receipt = (name: string) => ({ name, sourceId: name });
+const receipt = (name: string) => ({
+  name,
+  sourceId: name,
+  licensing: {
+    version: 1 as const,
+    bindings: [
+      {
+        scope: "data" as const,
+        subject: "Routes",
+        license: { kind: "spdx" as const, expression: "CC0-1.0" },
+      },
+    ],
+  },
+});
 const preview: CarPreview = {
   v: 1,
   type: "car-preview",
@@ -30,7 +43,7 @@ const preview: CarPreview = {
         [1, 2],
         [3, 4],
       ],
-      contributors: [receipt("A")],
+      contributors: [receipt("Route A")],
     },
     {
       coordinates: [
@@ -66,7 +79,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe("car presentation", () => {
-  it("keeps explicit duties on software beside the data grant", () => {
+  it("rejects a changed grant until its added software notice has static approval", () => {
     const source = structuredClone(OPENMAPTILES_ATTRIBUTION);
     const code = source.licensing?.bindings.find((b) => b.scope === "software");
     if (!code) throw new Error("Missing software binding");
@@ -77,8 +90,7 @@ describe("car presentation", () => {
       () => undefined,
       false,
     ).base;
-    expect(band.text).toContain(code.notice);
-    expect(band.text).toContain("BSD-3-Clause");
+    expect(band.text).toBeNull();
   });
   it.each([false, true])(
     "keeps installed style, displayed spans and labels, active trip=%s",
@@ -103,7 +115,7 @@ describe("car presentation", () => {
       expect(model.preview.text).toContain("https://www.openstreetmap.org/copyright");
       expect(model.preview.text).toContain("Flow");
       expect(model.preview.text?.includes("Current trip")).toBe(active);
-      expect(model.preview.text).toContain("A |");
+      expect(model.preview.text).toContain("Route A");
       expect(model.preview.text).toContain("B label");
       expect(model.preview.text).toContain("West");
       expect(model.preview.text).toContain("East");
@@ -111,7 +123,7 @@ describe("car presentation", () => {
       expect(model.start.text).not.toContain("Current trip");
       expect(model.start.text).not.toContain("B label");
       expect(model.start.text).toContain("West");
-      expect(model.start.text).not.toContain("A |");
+      expect(model.start.text).not.toContain("Route A");
       const measure = vi.fn();
       vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
         () => new DOMRect(18, 410, 694, 50),

@@ -176,7 +176,20 @@ it("plans a test drive from the given origin without reading the phone's positio
 });
 
 it("keeps eight candidates, field-specific metrics and geometry spans independently", async () => {
-  const provider = { sourceId: "p", name: "Provider" };
+  const provider = {
+    sourceId: "p",
+    name: "Provider",
+    licensing: {
+      version: 1 as const,
+      bindings: [
+        {
+          scope: "data" as const,
+          subject: "Routes",
+          license: { kind: "spdx" as const, expression: "CC0-1.0" },
+        },
+      ],
+    },
+  };
   const edge = { sourceId: "e", name: "Geometry" };
   const route = {
     ...groundSessionFixture().payload.startPackage.route,
@@ -193,7 +206,7 @@ it("keeps eight candidates, field-specific metrics and geometry spans independen
   }));
   const rows = await planner.plan(destination, preferences, [12, 51]);
   expect(rows).toHaveLength(8);
-  expect(rows?.[0]).toMatchObject({ credit: "Provider" });
+  expect(rows?.[0]).toMatchObject({ credit: expect.stringContaining("Provider") });
   const preview = planner.previewRoutes();
   expect(preview[0]).toEqual({
     coordinates: route.geometry,
@@ -204,7 +217,7 @@ it("keeps eight candidates, field-specific metrics and geometry spans independen
   expect(preview[7]).toEqual(preview[0]);
 });
 
-it("retains the captured OSM and routing destinations in templates and never applies that minimum to a changed licence", () => {
+it("uses only the reviewed OSM data credit in native rows and refuses a changed licence", () => {
   const { carRowCredit } = require("./carRowCredit");
   const { dataSourceToAttribution } = require("@openmapx/mobility-core/contributors");
   const photon = dataSourceToAttribution(
@@ -222,10 +235,8 @@ it("retains the captured OSM and routing destinations in templates and never app
   const osm = "© OpenStreetMap contributors (https://www.openstreetmap.org/copyright)";
   expect(carRowCredit({ contributors: [photon] }, ["label"], "en")).toBe(osm);
   expect(carRowCredit({ contributors: [valhalla] }, ["duration", "distance"], "de")).toBe(
-    `Routing: Valhalla (https://github.com/valhalla/valhalla), ${osm}`,
+    "Valhalla · © OpenStreetMap | openstreetmap.org/copyright",
   );
   valhalla.licensing.bindings[1].notice = "Additional mandatory notice";
-  expect(carRowCredit({ contributors: [valhalla] }, ["duration", "distance"], "en")).toContain(
-    "Additional mandatory notice",
-  );
+  expect(carRowCredit({ contributors: [valhalla] }, ["duration", "distance"], "en")).toBeNull();
 });

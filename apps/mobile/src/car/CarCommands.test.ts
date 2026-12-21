@@ -399,7 +399,23 @@ it("strips upstream search receipts from the destination and retains empty label
             ...destination,
             contributors: [ignored],
             fieldContributors: {
-              label: [{ name: "Label", sourceId: "a", url: "https://example.com/" }],
+              label: [
+                {
+                  name: "Label",
+                  sourceId: "a",
+                  url: "https://example.com/",
+                  licensing: {
+                    version: 1 as const,
+                    bindings: [
+                      {
+                        scope: "data" as const,
+                        subject: "Routes",
+                        license: { kind: "spdx" as const, expression: "CC0-1.0" },
+                      },
+                    ],
+                  },
+                },
+              ],
             },
           },
           { ...destination, contributors: [ignored], fieldContributors: { label: [] } },
@@ -414,7 +430,7 @@ it("strips upstream search receipts from the destination and retains empty label
     await jest.advanceTimersByTimeAsync(500);
     expect(results.at(-1)).toEqual({
       results: [
-        { destination, credit: "Label (https://example.com/)" },
+        { destination, credit: expect.stringContaining("Label (https://example.com/)") },
         { destination, credit: "" },
         { credit: null },
       ],

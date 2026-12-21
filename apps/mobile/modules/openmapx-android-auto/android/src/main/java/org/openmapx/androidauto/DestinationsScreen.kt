@@ -29,10 +29,10 @@ import androidx.lifecycle.LifecycleOwner
 import org.json.JSONArray
 import org.json.JSONObject
 
-private data class RowCredit(val line: String, val title: String = "")
+private data class RowCredit(val line: String, val title: String = "", val second: String = "")
 
 /**
- * The supported rows have a title and one secondary line. Split independent
+ * ListTemplate allows two secondary lines. Search uses only one. Split independent
  * notices only at their separator. Check both complete lines and allow room
  * for localized duration and distance spans. Never supply an ellipsized variant.
  */
@@ -50,6 +50,10 @@ private fun CarContext.rowCredit(row: JSONObject, mapList: Boolean): RowCredit? 
   }
   if (fits(text, 18f)) return RowCredit(text)
   if (mapList) {
+    val parts = text.split(" | ")
+    if (parts.size == 2 && parts.all { it.isNotBlank() && fits(it, 18f) }) {
+      return RowCredit(parts[0], second = parts[1])
+    }
     val split = text.indexOf(", © ")
     if (split > 0) {
       val title = text.substring(0, split + 1)
@@ -311,6 +315,7 @@ class PreviewScreen(context: CarContext, private val routes: JSONArray, private 
         )
         row.setTitle(CarText.create(metrics)).setOnClickListener { select(i) }
         if (credit.line.isNotEmpty()) row.addText(credit.line)
+        if (credit.second.isNotEmpty()) row.addText(credit.second)
       }
       // The same letter as the route's badge on the map; the selected one in blue.
       row.setImage(

@@ -126,6 +126,19 @@ class CarCreditTest {
   }
 
   @Test
+  @Config(qualifiers = "w800dp-h480dp")
+  fun nativeRouteCreditFitsTwoLinesBesideTheMap() {
+    val context = TestCarContext.createCarContext(org.robolectric.RuntimeEnvironment.getApplication())
+    val credit = "Valhalla · © OpenStreetMap | openstreetmap.org/copyright"
+    val routes = JSONArray().put(JSONObject().put("index",0).put("durationSeconds",3).put("credit",credit))
+    val preview = PreviewScreen(context, routes, "p").onGetTemplate() as MapWithContentTemplate
+    val items = requireNotNull((preview.contentTemplate as ListTemplate).singleList).items
+    val route = items.single() as androidx.car.app.model.Row
+    assertNotNull(route.onClickDelegate)
+    assertEquals(credit.split(" | "),route.texts.map { it.toString() })
+  }
+
+  @Test
   @Config(qualifiers = "w2048dp-h720dp")
   fun capturedOsmAndValhallaWordingFitsTheWideTemplate() {
     val context = TestCarContext.createCarContext(org.robolectric.RuntimeEnvironment.getApplication())

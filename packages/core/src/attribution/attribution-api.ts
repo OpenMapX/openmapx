@@ -7,4 +7,10 @@ export {
 } from "./attribution-detail";
 export { staticAttributionText } from "./attribution-html";
 export * from "./attribution-presentation";
-export { carCreditText, supportsStaticCarCredit } from "./carCredits";
+export {
+  carCreditText,
+  OPENFREEMAP_ATTRIBUTION,
+  OPENMAPTILES_ATTRIBUTION,
+  osmRow,
+  supportsStaticCarCredit,
+} from "./carCredits";
