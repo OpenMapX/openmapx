@@ -122,3 +122,15 @@ for (const width of [390, 1280, 320, 440, 844, 1440]) {
     await expect(credits).toBeFocused();
   });
 }
+
+test("globe sky attribution follows the rendered texture", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/?map=20,0,0,0,0&globe=1");
+  const map = page.getByTestId("map-attributions");
+  const sky = map.getByRole("link", { name: "ESO/S. Brunier" });
+  await expect(sky).toHaveAttribute("href", "https://www.eso.org/public/images/eso0932a/");
+  await expect(map).toContainText("data modified");
+  await map.getByRole("button", { name: "Map credits" }).click();
+  const dialog = page.getByRole("dialog", { name: "Map credits" });
+  await expect(dialog).toContainText("resized");
+});
