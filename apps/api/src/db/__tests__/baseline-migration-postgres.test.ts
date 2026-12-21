@@ -71,6 +71,27 @@ integration("the API migration baseline", () => {
     }
   }, 120_000);
 
+  it("persists restrictive defaults and accepts new provider controls", async () => {
+    const sql = await freshDatabase("provider_defaults");
+    try {
+      await migrateToHead(sql);
+      const rows =
+        await sql`select key, value from system_setting where key like 'dataUse.%' or key='osmQuery.allowPublicOverpass' order by key`;
+      expect(rows).toEqual(
+        ["dataUse.allowGreyArea", "dataUse.allowNonCommercial", "osmQuery.allowPublicOverpass"].map(
+          (key) => ({ key, value: false }),
+        ),
+      );
+      await sql`insert into system_setting(key,value) values ('dataUse.localQueriesOnly','true'::jsonb),('basemap.imagery','"operator"'::jsonb)`;
+      await migrateToHead(sql);
+      expect(
+        await sql`select value from system_setting where key='dataUse.localQueriesOnly'`,
+      ).toEqual([{ value: true }]);
+    } finally {
+      await sql.end({ timeout: 5 });
+    }
+  });
+
   it("lets only one extension own a component", async () => {
     const sql = await freshDatabase("component_ownership");
     try {

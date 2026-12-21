@@ -163,3 +163,10 @@ CREATE TRIGGER openmapx_erase_user_residue BEFORE DELETE ON "user" FOR EACH ROW 
 
 -- The first eligible backup slot belongs to the instance, even before anyone signs up.
 INSERT INTO attention_observation (key, since) VALUES ('backup-schedule-origin', now());
+--> statement-breakpoint
+-- Preserve explicit preferences. Old defaults and a key alone are never grants.
+INSERT INTO system_setting (key,value)
+VALUES ('dataUse.allowGreyArea','false'::jsonb),
+       ('dataUse.allowNonCommercial','false'::jsonb),
+       ('osmQuery.allowPublicOverpass','false'::jsonb)
+ON CONFLICT (key) DO NOTHING;
