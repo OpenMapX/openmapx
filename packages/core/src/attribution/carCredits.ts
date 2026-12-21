@@ -1,7 +1,11 @@
 import { type Attribution, OPENSTREETMAP_ATTRIBUTION } from "@openmapx/mobility-core/attribution";
 import { contributorKey } from "@openmapx/mobility-core/contributors";
 import { isSafeAttributionUrl } from "@openmapx/mobility-core/licensing";
-import { type AttributionPresentation, parseAttributionHtml } from "./attribution";
+import {
+  type AttributionPresentation,
+  buildAttributionPresentation,
+  parseAttributionHtml,
+} from "./attribution";
 import { serializeAttributionDetail } from "./attribution-detail";
 import { staticAttributionText } from "./attribution-html";
 import { projectAttributionPresentations } from "./attribution-presentation";
@@ -147,7 +151,18 @@ export function carCreditText(
   logoDestinations: readonly string[] = [],
 ): string | null {
   if (!entries.every(({ detail }) => supportsStaticCarCredit(detail))) return null;
-  const group = projectAttributionPresentations(entries);
+  // Only the reviewed engine receipts authorize the same OSM data credit.
+  // Show the copyright and ODbL destinations once across style and routes.
+  // The MIT/Apache software declarations are retained in Licenses.
+  const routes = new Set<string>();
+  const projected = entries.map((entry) => {
+    const source = entry.detail;
+    if (!source || !osmRow(source)) return entry;
+    if (source.sourceId === "valhalla")
+      routes.add('Routing: <a href="https://github.com/valhalla/valhalla">Valhalla</a>');
+    return buildAttributionPresentation(OPENSTREETMAP_ATTRIBUTION, "map");
+  });
+  const group = projectAttributionPresentations(projected);
   const fragments = group.details.map((entry) => {
     const source = entry.attribution;
     const grant = source?.licensing;
@@ -173,7 +188,7 @@ export function carCreditText(
     )
       fragments.push(minimum.html);
   }
-  const html = fragments.join(" | ");
+  const html = [...fragments, ...routes].join(" | ");
   const links = new Set(parseAttributionHtml(html).links.map((link) => link.url));
   const other = [...new Set(logoDestinations)].filter((url) => !links.has(url));
   if (!other.every(isSafeAttributionUrl)) return null;

@@ -237,6 +237,19 @@ it("uses only the reviewed OSM data credit in native rows and refuses a changed 
   expect(carRowCredit({ contributors: [valhalla] }, ["duration", "distance"], "de")).toBe(
     "Valhalla · © OpenStreetMap | openstreetmap.org/copyright",
   );
+  const { carCreditText, buildAttributionPresentation } = require("@openmapx/core/attribution");
+  const { OPENSTREETMAP_ATTRIBUTION } = require("@openmapx/mobility-core/attribution");
+  const text = carCreditText(
+    [OPENSTREETMAP_ATTRIBUTION, valhalla, photon].map((r) =>
+      buildAttributionPresentation(r, "map"),
+    ),
+  );
+  expect(text.match(/© OpenStreetMap contributors/g)).toHaveLength(1);
+  expect(text.match(/Valhalla/g)).toHaveLength(1);
+  expect(text).toContain("https://www.openstreetmap.org/copyright");
+  expect(text).toContain("https://opendatacommons.org/licenses/odbl/1-0/");
+  expect(text).toContain("https://github.com/valhalla/valhalla");
+  expect(text).not.toContain("MIT");
   valhalla.licensing.bindings[1].notice = "Additional mandatory notice";
   expect(carRowCredit({ contributors: [valhalla] }, ["duration", "distance"], "en")).toBeNull();
 });
