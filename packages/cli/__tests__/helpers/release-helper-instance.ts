@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { ReleaseUpdateRecord } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
+import { PROVIDER_POLICY_BASELINE } from "../../src/lib/provider-baseline";
 
 export const REPO_ROOT = resolve(import.meta.dirname, "..", "..", "..", "..");
 export const GENERATION_FIXTURE = resolve(import.meta.dirname, "..", "fixtures", "generation-v1");
@@ -121,6 +122,7 @@ export function releaseWith(
   return coreServices.parseReleaseManifest(
     JSON.stringify({
       ...raw,
+      databaseMigrationHead: { tag: "0002_candidate", when: PROVIDER_POLICY_BASELINE + 86_400_000 },
       release,
       images: { ...raw.images, ...images },
       product: { ...raw.product, version: release.slice(1) },

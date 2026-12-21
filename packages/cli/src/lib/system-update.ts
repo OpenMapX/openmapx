@@ -5,6 +5,7 @@
  */
 import { services } from "@openmapx/core/server";
 import { openUpdateRefusal } from "./open-update-guard";
+import { updateRefusal } from "./provider-baseline";
 import { checkRelease, type ReleaseDockerRunner } from "./release";
 import { cliComposeRunner } from "./rollback";
 
@@ -70,7 +71,7 @@ export async function runUpdateCheck(options: UpdateCheckOptions): Promise<{
     return outcome(refusal);
   };
   // As the update's own guard: the ordering first, then the database's schema.
-  const ordering = services.releaseRefusal({ current: applied, candidate, fingerprint: null });
+  const ordering = updateRefusal({ current: applied, candidate, fingerprint: null });
   if (ordering) return refused(ordering);
   let fingerprint: services.DatabaseFingerprint | null;
   try {
@@ -82,7 +83,7 @@ export async function runUpdateCheck(options: UpdateCheckOptions): Promise<{
     fingerprint = null;
   }
   if (fingerprint) {
-    const schema = services.releaseRefusal({ current: applied, candidate, fingerprint });
+    const schema = updateRefusal({ current: applied, candidate, fingerprint });
     if (schema) return refused(schema);
     print("This check found no reason to refuse it.");
   } else

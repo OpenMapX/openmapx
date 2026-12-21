@@ -23,6 +23,7 @@ import {
   runHostUpdateCommand,
 } from "../src/lib/host-release-attempt";
 import type { LauncherContext } from "../src/lib/launcher-reexec";
+import { PROVIDER_POLICY_BASELINE } from "../src/lib/provider-baseline";
 import { revertRefusal } from "../src/release-helper/revert";
 import { formatOneManifest } from "./helpers/backup-manifest";
 import { candidateOf, releaseWith } from "./helpers/release-helper-instance";
@@ -851,6 +852,7 @@ describe("the in-process host attempt", () => {
       JSON.stringify(
         formatOneManifest({
           name: "pre-update-0193",
+          databaseMigration: { tag: "0001_database_objects", when: PROVIDER_POLICY_BASELINE },
           labels: { [services.BACKUP_RESERVED_LABELS.generation]: G0 },
           release: {
             release: update.from.releaseId,

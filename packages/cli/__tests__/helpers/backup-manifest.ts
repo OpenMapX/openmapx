@@ -2,6 +2,7 @@ import { copyFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { services as coreServices } from "@openmapx/core/server";
+import { PROVIDER_POLICY_BASELINE } from "../../src/lib/provider-baseline";
 
 /** The committed format 1 manifest every release must read. */
 export const FORMAT_ONE_FIXTURE = join(
@@ -56,7 +57,10 @@ export function formatOneManifest(raw: Fields): Fields {
     scope: "instance",
     labels: {},
     release: null,
-    databaseMigration: null,
+    databaseMigration:
+      Array.isArray(raw.services) && raw.services.some((s) => s.id === "postgis")
+        ? { tag: "0001_database_objects", when: PROVIDER_POLICY_BASELINE }
+        : null,
     keys: { secretsKey: "a".repeat(64), erasureJournalKey: "b".repeat(64) },
     components: [],
     ...raw,

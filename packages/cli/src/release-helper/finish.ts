@@ -6,6 +6,7 @@
  * `committed`; a failure ends `partial` or `unknown` and never moves the
  * pointer back.
  */
+
 import type {
   ReleaseAttemptRecord,
   ReleaseOutcome,
@@ -14,6 +15,7 @@ import type {
 } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { readInfraEnv } from "../lib/infra-env";
+import { providerBaselineRefusal, requireProviderBaseline } from "../lib/provider-baseline";
 import {
   type AttemptRun,
   type AttemptState,
@@ -114,6 +116,7 @@ export async function continueFinish(
   let state: AttemptState;
   let leftovers: boolean;
   try {
+    requireProviderBaseline(recorded.newestMigrationAt, candidateHead(run.update).when);
     const current = coreServices.currentConfigurationGeneration(run.infraDir);
     run.lease.forward();
     run.signal.throwIfAborted();
@@ -160,6 +163,8 @@ export async function continueFinish(
     return continueReplacement(run, state, pending);
   const now = await readDecidingFingerprint(run.infraDir, run.update, run.clock);
   if (!now) return endAttempt(run, "unknown", "The database fingerprint could not be read");
+  const baseline = providerBaselineRefusal(now.newestMigrationAt);
+  if (baseline) return endAttempt(run, "unknown", baseline.message);
   const head = candidateHead(run.update);
   if (now.newestMigrationAt !== null && now.newestMigrationAt >= head.when)
     return continueReplacement(run, state, pending);

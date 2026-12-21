@@ -337,6 +337,20 @@ it("writes committedRevisionId to progress before the migration's first Docker c
   });
 });
 
+it("keeps the stopped API down after a failed migration if the original release is now unverifiable", async () => {
+  await expect(
+    runApply({
+      migrationExit: 1,
+      onMigrationStart: () => {
+        const directory = dirname(coreServices.configurationGenerationComposeFile(infraDir, G0));
+        rmSync(join(directory, "release-manifest.json"));
+      },
+    }),
+  ).resolves.toBe("unknown");
+  expect(currentGeneration()).not.toBe(G0);
+  expect(docker.started()).not.toContain(apiContainerOfG0);
+});
+
 it("ends contained with G0 current and the API started again when the migration fails", async () => {
   await expect(runApply({ migrationExit: 1 })).resolves.toBe("contained");
   expect(currentGeneration()).toBe(G0);

@@ -7,6 +7,7 @@
  * finish continues from its own phase as a finish does, and an interrupted
  * revert from its first step not yet done.
  */
+
 import { join } from "node:path";
 import type {
   ReleaseAttemptRecord,
@@ -16,6 +17,7 @@ import type {
 } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { readInfraEnv } from "../lib/infra-env";
+import { requireProviderBaseline } from "../lib/provider-baseline";
 import {
   type AttemptState,
   beginAttempt,
@@ -166,6 +168,7 @@ export async function runResolveMode(input: {
     if (point.from !== "verify" && point.from !== "revert-step") {
       const before = earlier?.fingerprintBefore;
       if (!before) throw Error("The interrupted attempt recorded no database fingerprint");
+      requireProviderBaseline(before.newestMigrationAt);
       const pointerMoved =
         coreServices.currentConfigurationGeneration(run.infraDir) !== update.from.revisionId;
       if (

@@ -2,6 +2,7 @@ import { services as coreServices } from "@openmapx/core/server";
 import { execa } from "execa";
 import { cliProcessOptions } from "./execution-deadline";
 import { repoPaths } from "./paths";
+import { requireProviderBaseline } from "./provider-baseline";
 
 const { RELEASE_SELECTOR_ENV, RELEASE_PINNED_SERVICE_IDS } = coreServices;
 
@@ -169,7 +170,10 @@ export async function releaseForStart(
 ): Promise<{ manifest: ReleaseManifest | null; resolved: boolean }> {
   const infraDir = opts.infraDir ?? repoPaths().infraDir;
   const applied = coreServices.readAppliedRelease(infraDir);
-  if (applied) return { manifest: applied.manifest, resolved: false };
+  if (applied) {
+    requireProviderBaseline(applied.manifest.databaseMigrationHead.when);
+    return { manifest: applied.manifest, resolved: false };
+  }
   const selection = coreServices.releaseSelection();
   if (selection.kind === "local") return { manifest: null, resolved: false };
   let candidate: { manifest: ReleaseManifest; ociDigest: string };
@@ -178,6 +182,7 @@ export async function releaseForStart(
   } catch (error) {
     throw new Error(unpinnedReleaseWarning((error as Error).message));
   }
+  requireProviderBaseline(candidate.manifest.databaseMigrationHead.when);
   assertRecoverySelection(infraDir, candidate.manifest);
   await assertCoordinatorSelection(candidate.manifest, opts.docker ?? defaultDocker);
   coreServices.cacheReleaseManifest(infraDir, candidate.manifest, {
@@ -235,6 +240,7 @@ export async function selectRelease(
     throw Error(
       "The applied configuration pins a different release manifest. Use openmapx update apply or openmapx control rollback.",
     );
+  requireProviderBaseline(manifest.databaseMigrationHead.when);
   if (!applied) assertRecoverySelection(infraDir, manifest);
   await assertCoordinatorSelection(manifest, opts.docker ?? defaultDocker);
   coreServices.cacheReleaseManifest(infraDir, manifest, {

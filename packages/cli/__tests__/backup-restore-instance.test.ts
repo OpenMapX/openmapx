@@ -49,6 +49,7 @@ import type { CheckFacts } from "../src/lib/check-results";
 import { cliProcessOptions } from "../src/lib/execution-deadline";
 import { HostAttemptStillRunning } from "../src/lib/host-attempt-takeover";
 import { HostTargetsBusyError } from "../src/lib/host-effect";
+import { PROVIDER_POLICY_BASELINE } from "../src/lib/provider-baseline";
 import { RECOVERY_KIT_TEST_KEYS, writeRecoveryKitSources } from "./helpers/recovery-kit-sources";
 
 const {
@@ -109,7 +110,7 @@ function healthyFacts(overrides: Partial<CheckFacts> = {}): CheckFacts {
 /** The release the backup's selector resolves to. */
 const RELEASE_MANIFEST = {
   release: "v1.0.0",
-  databaseMigrationHead: { tag: "0000_baseline", when: 2000 },
+  databaseMigrationHead: { tag: "0001_database_objects", when: PROVIDER_POLICY_BASELINE },
 } as unknown as coreServices.ReleaseManifest;
 
 /** A trapped `process.exit`: the process is gone, so nothing after it runs. */
@@ -602,7 +603,7 @@ async function addBackup(name: string, options: BackupOptions = {}) {
       options.release === undefined
         ? { release: "v1.0.0", manifestDigest: MANIFEST_DIGEST, ociDigest: OCI_DIGEST }
         : options.release,
-    databaseMigration: { tag: null, when: 2000 },
+    databaseMigration: { tag: null, when: PROVIDER_POLICY_BASELINE },
     keys: {
       secretsKey: sha256(keys.secretsKey),
       erasureJournalKey: sha256(keys.erasureJournalKey),
@@ -706,7 +707,7 @@ describe("the release switch", () => {
       [...ARGV, "--release-repository", releaseRepository],
       {
         repository: releaseRepository,
-        migrationWhen: 2000,
+        migrationWhen: PROVIDER_POLICY_BASELINE,
         manifestDigest: `sha256:${MANIFEST_DIGEST}`,
       },
     );
@@ -732,7 +733,7 @@ describe("the release switch", () => {
     await run({ reexecute });
     expect(reexecute).toHaveBeenCalledWith("v1.0.0", ARGV, {
       repository: coreServices.DEFAULT_RELEASE_MANIFEST_REPOSITORY,
-      migrationWhen: 2000,
+      migrationWhen: PROVIDER_POLICY_BASELINE,
       manifestDigest: `sha256:${MANIFEST_DIGEST}`,
     });
     expect(() => backupReleaseSelector({ release: "main-0123abc", ociDigest: null })).toThrow(
@@ -2154,11 +2155,23 @@ describe("steps 4 to 9", () => {
     expect(renderCalls[0]).not.toHaveProperty("configuration");
   });
 
+  it("refuses a pre-beta backup before starting the backup release", async () => {
+    const { directory } = await addBackup("b1");
+    const path = join(directory, "manifest.json");
+    const manifest = JSON.parse(readFileSync(path, "utf8"));
+    manifest.databaseMigration = { tag: "0001_database_objects", when: 1797807026266 };
+    writeFileSync(path, JSON.stringify(manifest));
+    await expect(run()).resolves.toBe(1);
+    expect(printed()).toContain("provider policy baseline");
+    expect(renderCalls).toEqual([]);
+    expectUnfenced();
+  });
+
   it("refuses a schema newer than the pinned release before any write", async () => {
     const { directory } = await addBackup("b1");
     const path = join(directory, "manifest.json");
     const manifest = JSON.parse(readFileSync(path, "utf8"));
-    manifest.databaseMigration = { tag: null, when: 2001 };
+    manifest.databaseMigration = { tag: null, when: PROVIDER_POLICY_BASELINE + 1 };
     writeFileSync(path, JSON.stringify(manifest));
     await expect(run()).resolves.toBe(1);
     expect(printed()).toContain("newer than");
@@ -2656,6 +2669,7 @@ describe("reexecuteInBackupRelease", () => {
     const runImage = vi.fn(async () => 7);
     const injected = { docker, pull, run: runImage };
     const options = {
+      migrationWhen: manifest.databaseMigrationHead.when,
       manifestDigest: canonical(manifest, "registry.example.org/fork"),
       repository: "registry.example.org/fork/release-manifest",
     };
@@ -2704,7 +2718,11 @@ describe("reexecuteInBackupRelease", () => {
       reexecuteInBackupRelease(
         sha("1"),
         ARGV,
-        { manifestDigest: sha("0"), repository: coreServices.DEFAULT_RELEASE_MANIFEST_REPOSITORY },
+        {
+          manifestDigest: sha("0"),
+          migrationWhen: manifest.databaseMigrationHead.when,
+          repository: coreServices.DEFAULT_RELEASE_MANIFEST_REPOSITORY,
+        },
         injected,
       ),
     ).rejects.toThrow(`not ${sha("0")}; nothing was re-executed`);

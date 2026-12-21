@@ -11,6 +11,7 @@
  * Each phase is an entry point of its own, so `resolve` mode continues an
  * interrupted attempt from the phase it observed.
  */
+
 import { chmodSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -23,6 +24,7 @@ import {
   releasePlanRecordSchema,
 } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
+import { providerBaselineRefusal, requireProviderBaseline } from "../lib/provider-baseline";
 import {
   type AttemptLease,
   adoptAttemptLease,
@@ -99,6 +101,7 @@ async function verify(
   plan: ReleasePlanRecord,
 ): Promise<void> {
   const release = coreServices.parseReleaseManifest(update.to.manifest, update.to.imagePrefix);
+  requireProviderBaseline(release.databaseMigrationHead.when);
   const references = new Set([
     ...coreServices.RELEASE_IMAGE_NAMES.map((name) => release.images[name]),
     ...plan.images,
@@ -519,6 +522,8 @@ export async function continueFromVerify(run: AttemptRun): Promise<ReleaseOutcom
   }
   const before = await readDecidingFingerprint(run.infraDir, run.update, run.clock);
   if (!before) return endAttempt(run, "contained", "The database fingerprint could not be read");
+  const baseline = providerBaselineRefusal(before.newestMigrationAt);
+  if (baseline) return endAttempt(run, "contained", baseline.message);
   run.progress.record({
     fingerprintBefore: {
       newestMigrationAt: before.newestMigrationAt,

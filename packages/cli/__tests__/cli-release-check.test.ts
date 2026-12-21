@@ -192,7 +192,7 @@ describe("CLI checked candidates without selection", () => {
 });
 
 describe("update check from the host", () => {
-  const HEAD = 1794700000000;
+  const HEAD = releaseProvenance().databaseMigrationHead.when;
   const fingerprint = (newestMigrationAt: number | null) => async () => ({
     newestMigrationAt,
     extensionMigrations: { count: 0, newestAppliedAt: null },
@@ -258,6 +258,13 @@ describe("update check from the host", () => {
     expectPinsUnchanged(f);
   });
 
+  it("keeps a legacy baseline out of the proposed update path", async () => {
+    const f = await fixture();
+    f.candidate.sourceSequence = 1001;
+    const { result, printed } = await check(f, fingerprint(1797807026266));
+    expect(result.refusal?.message).toContain("provider policy baseline");
+    expect(printed.join("\n")).not.toContain("Apply it");
+  });
   it("refuses a release that does not know the database's schema", async () => {
     const f = await fixture();
     f.candidate.sourceSequence = 1001;

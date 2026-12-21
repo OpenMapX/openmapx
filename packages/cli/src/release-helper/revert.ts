@@ -46,6 +46,7 @@ import {
 } from "../lib/backup-common";
 import { restoreBackup } from "../lib/backup-restore";
 import { readInfraEnv } from "../lib/infra-env";
+import { providerBaselineRefusal, requireRecoveryGeneration } from "../lib/provider-baseline";
 import { type AttemptRun, beginAttempt, endAttempt, messageOf } from "./apply";
 import { type HelperClock, systemClock } from "./attempt";
 import { stopUpdateMigration } from "./migrate";
@@ -54,6 +55,7 @@ import { helperDocker, inspectListedContainers } from "./render";
 import { observeVerified, rollbackServices, soakServices } from "./replace";
 
 export type RevertRefusal =
+  | "provider_baseline"
   | "no_backup"
   | "backup_missing"
   | "backup_expired"
@@ -223,6 +225,8 @@ export function revertRefusal(input: {
         code: "backup_generation",
         message: `The backup ${backupId} was not taken of the update's original configuration generation`,
       };
+    const baseline = providerBaselineRefusal(manifest.databaseMigration?.when);
+    if (baseline) return { code: "provider_baseline", message: baseline.message };
     if (!generationRetained(infraDir, originalRevisionId)) return pruned(originalRevisionId);
     if (input.missingImages.length > 0) return missing(input.missingImages);
     if ("unavailable" in input.storage)
@@ -367,6 +371,7 @@ export async function continueRevert(
   const originalRevisionId = update.from.revisionId;
   run.restoreOnFailure = false;
   try {
+    requireRecoveryGeneration(infraDir, update);
     await stopUpdateMigration({ infraDir, update, lease });
   } catch (error) {
     return endAttempt(run, "unknown", messageOf(error));

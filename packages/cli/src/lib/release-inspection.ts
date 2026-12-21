@@ -2,6 +2,7 @@ import { accessSync, constants, lstatSync } from "node:fs";
 import { join } from "node:path";
 import type { OpsResultFor } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
+import { updateRefusal } from "./provider-baseline";
 import { releaseIncompatibilities } from "./release-extension-compatibility";
 import {
   createImageInspection,
@@ -198,11 +199,7 @@ export function releaseInspection(
     // independently when the operator runs update apply.
     const refusal =
       applied && checked
-        ? coreServices.releaseRefusal({
-            current: applied,
-            candidate: checked,
-            fingerprint,
-          })
+        ? updateRefusal({ current: applied, candidate: checked, fingerprint })
         : null;
     const migratesDatabase =
       checked && fingerprint !== null

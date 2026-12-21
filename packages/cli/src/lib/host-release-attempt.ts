@@ -35,6 +35,7 @@ import type { StorageStatus, Unavailable } from "@openmapx/core/storage";
 import { execa } from "execa";
 import { interruptedAttempt } from "../release-helper/attempt";
 import { runFinishMode } from "../release-helper/finish";
+import { candidateHead } from "../release-helper/outcome";
 import { runResolveMode } from "../release-helper/resolve";
 import {
   generationImages,
@@ -70,6 +71,7 @@ import {
   runningRelease,
 } from "./launcher-reexec";
 import { exitCommands, type OpenUpdateExits, openUpdateExits } from "./open-update-guard";
+import { requireProviderBaseline } from "./provider-baseline";
 import {
   recordedAttemptOutcome,
   releaseDataAdmission,
@@ -352,6 +354,7 @@ async function pullTargetImages(
     throw new Error(
       "The target generation does not pin the recorded release. Check the update and the retained configuration.",
     );
+  requireProviderBaseline(manifest.databaseMigrationHead.when);
   const pins = new Set(Object.values(manifest.images));
   const pinned = images.filter((reference) => pins.has(reference));
   let platform = "";
@@ -478,6 +481,7 @@ export async function runHostReleaseAttempt(
   services.openReleaseUpdate(infraDir);
   const newest = services.listReleaseUpdates(infraDir)[0];
   if (newest?.updateId !== updateId) throw new Error(`Update ${updateId} is not the newest update`);
+  requireProviderBaseline(candidateHead(newest).when);
   const killedOutcome = newestOutcome(infraDir, updateId);
   const killed = deadHostAttempt(infraDir, updateId, killedOutcome);
   const tookOver =
@@ -818,6 +822,7 @@ export async function runHostUpdateCommand(
       );
       return services.openReleaseUpdate(infraDir)?.update.updateId === newest.updateId ? 1 : 0;
     }
+    requireProviderBaseline(candidateHead(update).when);
     const context = deps.launcher();
     if (context === null) deps.print(OUTSIDE_LAUNCHER);
     else if (!(await runningRelease(update, context, deps.imageIdOf))) {

@@ -1,5 +1,6 @@
 import { services } from "@openmapx/core/server";
 import { dockerCompose } from "./docker";
+import { requireProviderBaseline } from "./provider-baseline";
 
 export interface RollbackPlan {
   currentRevisionId: string;
@@ -43,9 +44,10 @@ export function assertDatabaseAllowsRollback(
   fingerprint: services.DatabaseFingerprint,
 ): void {
   const head = plan.target.manifest.databaseMigrationHead;
+  requireProviderBaseline(head.when, fingerprint.newestMigrationAt);
   if (hasMigrationsNewerThan(fingerprint.newestMigrationAt, head))
     throw new Error(
-      `The database has migrations newer than release ${plan.target.manifest.release} (its newest is ${head.tag}). Its images would run against a newer schema. Restore a backup taken before the update, or fix forward.`,
+      `The database has migrations newer than release ${plan.target.manifest.release} (its newest is ${head.tag}). Its images would run against a newer schema. Recover with a compatible release and backup, or fix forward.`,
     );
 }
 
