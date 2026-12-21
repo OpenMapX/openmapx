@@ -107,7 +107,6 @@ export const savedPlace = pgTable(
     lat: doublePrecision("lat").notNull(),
     lng: doublePrecision("lng").notNull(),
     placeId: text("place_id"),
-    ids: jsonb("ids").$type<Record<string, string>>(),
     fieldContributors: jsonb("field_contributors").$type<SavedPlaceFieldContributors>(),
     fieldContributorsVersion: smallint("field_contributors_version"),
     note: text("note"),
@@ -117,6 +116,7 @@ export const savedPlace = pgTable(
       .defaultNow()
       .$onUpdate(() => new Date())
       .notNull(),
+    ids: jsonb("ids").$type<Record<string, string>>(),
   },
   (table) => [
     foreignKey({
@@ -147,7 +147,6 @@ export const labeledPlace = pgTable(
     lat: doublePrecision("lat").notNull(),
     lng: doublePrecision("lng").notNull(),
     placeId: text("place_id"),
-    ids: jsonb("ids").$type<Record<string, string>>(),
     fieldContributors: jsonb("field_contributors").$type<SavedPlaceFieldContributors>(),
     fieldContributorsVersion: smallint("field_contributors_version"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
@@ -155,6 +154,7 @@ export const labeledPlace = pgTable(
       .defaultNow()
       .$onUpdate(() => new Date())
       .notNull(),
+    ids: jsonb("ids").$type<Record<string, string>>(),
   },
   (table) => [
     foreignKey({

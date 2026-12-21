@@ -63,7 +63,6 @@ CREATE TABLE "admin_action_reauthentication" (
 	"intent_fingerprint" text,
 	"nonce_digest" text NOT NULL,
 	"request_key" text,
-	"auth_policy_revision" text,
 	"status" text DEFAULT 'pending' NOT NULL,
 	"completed_session_id" text,
 	"completed_method" text,
@@ -73,7 +72,7 @@ CREATE TABLE "admin_action_reauthentication" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "admin_action_reauthentication_status_check" CHECK ("admin_action_reauthentication"."status" in ('pending','completed','consumed','superseded','expired')),
-	CONSTRAINT "admin_action_reauthentication_purpose_check" CHECK ("admin_action_reauthentication"."purpose" in ('user.email.verify', 'user.password.set', 'user.password_reset.send', 'user.invitation.send', 'credential.export', 'credential.import', 'transit.credential.update', 'platform.domain.apply', 'privacy.export')),
+	CONSTRAINT "admin_action_reauthentication_purpose_check" CHECK ("admin_action_reauthentication"."purpose" in ('user.email.verify', 'user.password.set', 'user.password_reset.send', 'user.invitation.send', 'credential.export', 'credential.import', 'privacy.export')),
 	CONSTRAINT "admin_action_reauthentication_completed_method_check" CHECK ("admin_action_reauthentication"."completed_method" in ('password','password_totp','password_recovery','passkey','federated'))
 );
 --> statement-breakpoint
@@ -88,8 +87,8 @@ CREATE TABLE "admin_audit_log" (
 	"ip_address" text,
 	"user_agent" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "admin_audit_log_action_check" CHECK ("admin_audit_log"."action" in ('ambient_places.build', 'ambient_places.discard', 'ambient_places.enabled.set', 'ambient_places.resume', 'ambient_places.rollback', 'attention.acknowledge', 'attention.test_notification.send', 'auth.policy.apply', 'backup.copy', 'backup.create', 'backup.delete', 'backup.download', 'backup.prune', 'backup.restore', 'backup.restored', 'backup.verify', 'cache.clear', 'compose.render', 'configuration.migration.apply', 'credential.export', 'credential.import', 'credential.import.preview', 'data.operation.run', 'data_manager.job.cancel', 'dawarich.oidc_secret.rotate', 'dawarich.provision', 'diagnostics.report.download', 'extension.catalog.refresh', 'extension.disable', 'extension.enable', 'extension.install', 'extension.prereleases.set', 'extension.purge', 'extension.remove', 'extension.settings.update', 'extension.source.add', 'extension.source.remove', 'extension.update', 'integration.binding.remove', 'integration.binding.set', 'integration.config.update', 'integration.credential.delete', 'integration.credential.set', 'integration.disable', 'integration.enable', 'integration.reload', 'integration.reload_all', 'job.cancel', 'job.recovery.retry', 'platform.configuration.save', 'provider.reset', 'release.clear', 'safe_mode.leave', 'service.apply', 'service.build', 'service.config.update', 'service.credential.delete', 'service.credential.set', 'service.health.check', 'service.image.pull', 'service.log.read', 'service.restart', 'service.selection.update', 'service.start', 'service.stop', 'service.update', 'setting.test_email.send', 'setting.update', 'standalone.install', 'standalone.preview', 'standalone.remove', 'system.converge', 'system.diagnostics.collect', 'system.revert', 'system.update', 'system.update.check', 'system.update.finish', 'timeline.connect', 'timeline.disconnect', 'timeline.switch', 'timeline.test', 'transit.catalog.activate', 'transit.catalog.cancel', 'transit.catalog.propose', 'transit.catalog.validate', 'transit.credential.update', 'transit.lock.bump', 'transit.source.add', 'transit.source.disable', 'transit.source.enable', 'transit.source.remove', 'user.ban', 'user.create', 'user.delete', 'user.email.verify', 'user.email_verification.send', 'user.impersonate', 'user.invitation.send', 'user.password.reset', 'user.password.set', 'user.password_reset.send', 'user.role.change', 'user.session.revoke', 'user.session.revoke_all', 'user.unban')),
-	CONSTRAINT "admin_audit_log_target_type_check" CHECK ("admin_audit_log"."target_type" in ('ambient_places', 'auth_policy', 'backup', 'cache', 'configuration', 'configuration_migration', 'credential_transfer', 'data_manager_job', 'data_operation', 'extension', 'integration', 'job', 'personal_timeline_connection', 'platform', 'provider', 'release', 'service', 'setting', 'system', 'transit', 'transit_credential', 'transit_source', 'user'))
+	CONSTRAINT "admin_audit_log_action_check" CHECK ("admin_audit_log"."action" in ('ambient_places.build', 'ambient_places.discard', 'ambient_places.enabled.set', 'ambient_places.resume', 'ambient_places.rollback', 'attention.acknowledge', 'attention.test_notification.send', 'auth.policy.apply', 'backup.copy', 'backup.delete', 'backup.download', 'backup.restored', 'cache.clear', 'configuration.migration.apply', 'credential.export', 'credential.import', 'credential.import.preview', 'data.operation.run', 'data_manager.job.cancel', 'diagnostics.report.download', 'extension.catalog.refresh', 'extension.disable', 'extension.enable', 'extension.install', 'extension.prereleases.set', 'extension.purge', 'extension.remove', 'extension.settings.update', 'extension.source.add', 'extension.source.remove', 'extension.update', 'integration.binding.remove', 'integration.binding.set', 'integration.config.update', 'integration.credential.delete', 'integration.credential.set', 'integration.disable', 'integration.enable', 'integration.reload', 'integration.reload_all', 'job.cancel', 'provider.reset', 'setting.test_email.send', 'setting.update', 'system.diagnostics.collect', 'timeline.connect', 'timeline.disconnect', 'timeline.switch', 'timeline.test', 'transit.catalog.activate', 'transit.catalog.cancel', 'transit.catalog.propose', 'transit.catalog.validate', 'transit.lock.bump', 'transit.source.add', 'transit.source.disable', 'transit.source.enable', 'transit.source.remove', 'user.ban', 'user.create', 'user.delete', 'user.email.verify', 'user.email_verification.send', 'user.impersonate', 'user.invitation.send', 'user.password.reset', 'user.password.set', 'user.password_reset.send', 'user.role.change', 'user.session.revoke', 'user.session.revoke_all', 'user.unban')),
+	CONSTRAINT "admin_audit_log_target_type_check" CHECK ("admin_audit_log"."target_type" in ('ambient_places', 'auth_policy', 'backup', 'cache', 'configuration_migration', 'credential_transfer', 'data_manager_job', 'data_operation', 'extension', 'integration', 'job', 'personal_timeline_connection', 'provider', 'setting', 'system', 'transit', 'transit_source', 'user'))
 );
 --> statement-breakpoint
 CREATE TABLE "admin_job" (
@@ -108,7 +107,7 @@ CREATE TABLE "admin_job" (
 	"started_at" timestamp with time zone,
 	"finished_at" timestamp with time zone,
 	CONSTRAINT "admin_job_status_check" CHECK ("admin_job"."status" IN ('queued', 'running', 'cancel_pending', 'succeeded', 'failed', 'cancelled')),
-	CONSTRAINT "admin_job_type_check" CHECK ("admin_job"."type" IN ('artifact.export', 'artifact.import', 'artifact.validate', 'backup.copy.run', 'backup.operation.run', 'backup.prune', 'backup.schedule.run', 'backup.verify.run', 'compose.render', 'compose.start', 'configuration.apply', 'configuration.migration.apply', 'configuration.migration.preview', 'credential.import', 'data.operation.run', 'extension.disable', 'extension.enable', 'extension.install', 'extension.purge', 'extension.remove', 'integration.binding.apply', 'integration.reload', 'platform.apply', 'release.clear', 'service.apply', 'service.batch.run', 'service.core.restart', 'service.image.pull', 'service.restart', 'service.start', 'service.stop', 'standalone.install', 'standalone.preview', 'standalone.remove', 'system.converge', 'system.diagnostics.collect', 'system.revert', 'system.update'))
+	CONSTRAINT "admin_job_type_check" CHECK ("admin_job"."type" IN ('backup.copy.run', 'backup.schedule.run', 'configuration.apply', 'configuration.migration.apply', 'configuration.migration.preview', 'credential.import', 'data.operation.run', 'integration.binding.apply', 'integration.reload', 'service.restart', 'system.diagnostics.collect'))
 );
 --> statement-breakpoint
 CREATE TABLE "admin_job_log" (
@@ -222,7 +221,6 @@ CREATE TABLE "configuration_migration_preview" (
 	"tag" text NOT NULL,
 	"key_version" integer NOT NULL,
 	"expires_at" timestamp with time zone NOT NULL,
-	"consumed_by_job_id" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "configuration_migration_preview_bounds_check" CHECK ("configuration_migration_preview"."kind" in ('migration','credentials') and "configuration_migration_preview"."intent_fingerprint" ~ '^[a-f0-9]{64}$' and octet_length("configuration_migration_preview"."ciphertext") <= 1572864 and length("configuration_migration_preview"."iv") = 16 and length("configuration_migration_preview"."tag") = 24 and "configuration_migration_preview"."expires_at" > "configuration_migration_preview"."created_at" and "configuration_migration_preview"."expires_at" <= "configuration_migration_preview"."created_at" + interval '10 minutes')
 );
@@ -248,6 +246,12 @@ CREATE TABLE "data_disclosure_event" (
 	CONSTRAINT "data_disclosure_event_code_check" CHECK ("data_disclosure_event"."recipient_id" ~ '^[a-z0-9][a-z0-9._-]{0,127}$' and "data_disclosure_event"."operation_code" ~ '^[a-z0-9][a-z0-9._-]{0,127}$' and "data_disclosure_event"."category_code" ~ '^[a-z0-9][a-z0-9._-]{0,127}$' and "data_disclosure_event"."purpose_code" ~ '^[a-z0-9][a-z0-9._-]{0,127}$' and "data_disclosure_event"."legal_basis_code" ~ '^[a-z0-9][a-z0-9._-]{0,127}$')
 );
 --> statement-breakpoint
+CREATE TABLE "data_manager"."ambient_places_setting" (
+	"singleton" smallint PRIMARY KEY DEFAULT 1 NOT NULL,
+	"enabled" boolean NOT NULL,
+	CONSTRAINT "ambient_places_setting_singleton_check" CHECK ("data_manager"."ambient_places_setting"."singleton" = 1)
+);
+--> statement-breakpoint
 CREATE TABLE "data_manager"."configuration_fence" (
 	"maintenance_id" uuid PRIMARY KEY NOT NULL,
 	"fence_id" uuid NOT NULL,
@@ -261,7 +265,7 @@ CREATE TABLE "data_manager"."configuration_fence" (
 	"settled_at" timestamp with time zone,
 	CONSTRAINT "configuration_fence_fence_id_key" UNIQUE("fence_id"),
 	CONSTRAINT "configuration_fence_operation_key_key" UNIQUE("operation_key"),
-	CONSTRAINT "configuration_fence_status_check" CHECK (("data_manager"."configuration_fence"."status" = 'prepared' AND "data_manager"."configuration_fence"."outcome" IS NULL AND "data_manager"."configuration_fence"."settled_at" IS NULL) OR ("data_manager"."configuration_fence"."status" = 'settled' AND "data_manager"."configuration_fence"."outcome" IN ('applied','unused','contained') AND "data_manager"."configuration_fence"."settled_at" IS NOT NULL) OR ("data_manager"."configuration_fence"."status" = 'refused' AND "data_manager"."configuration_fence"."outcome" IS NULL AND "data_manager"."configuration_fence"."settled_at" IS NOT NULL))
+	CONSTRAINT "configuration_fence_status_check" CHECK (("data_manager"."configuration_fence"."status" = 'prepared' AND "data_manager"."configuration_fence"."outcome" IS NULL AND "data_manager"."configuration_fence"."settled_at" IS NULL) OR ("data_manager"."configuration_fence"."status" = 'settled' AND "data_manager"."configuration_fence"."outcome" IS NOT NULL AND "data_manager"."configuration_fence"."outcome" IN ('applied','unused','contained') AND "data_manager"."configuration_fence"."settled_at" IS NOT NULL) OR ("data_manager"."configuration_fence"."status" = 'refused' AND "data_manager"."configuration_fence"."outcome" IS NULL AND "data_manager"."configuration_fence"."settled_at" IS NOT NULL))
 );
 --> statement-breakpoint
 CREATE TABLE "data_manager"."feed_state" (
@@ -298,7 +302,6 @@ CREATE TABLE "data_manager"."job" (
 	"execution_input" jsonb NOT NULL,
 	"execution_state" jsonb NOT NULL,
 	"execution_ref" jsonb NOT NULL,
-	"execution_agent_operations" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"execution_admission" jsonb,
 	"execution_progress" jsonb,
 	"execution_completion" jsonb,
@@ -306,7 +309,7 @@ CREATE TABLE "data_manager"."job" (
 	"ownership_version" integer DEFAULT 0 NOT NULL,
 	CONSTRAINT "job_operation_key_key" UNIQUE("operation_key"),
 	CONSTRAINT "job_status_check" CHECK ("data_manager"."job"."status" IN ('queued','running','cancel_pending','succeeded','failed','cancelled','partially_succeeded','interrupted')),
-	CONSTRAINT "job_trigger_check" CHECK ("data_manager"."job"."trigger" IN ('api','agent','cli','cron','bootstrap')),
+	CONSTRAINT "job_trigger_check" CHECK ("data_manager"."job"."trigger" IN ('api','cli','cron','bootstrap')),
 	CONSTRAINT "job_triggered_by_user_id_check" CHECK ("data_manager"."job"."triggered_by_user_id" IS NULL OR "data_manager"."job"."trigger" = 'api'),
 	CONSTRAINT "job_execution_bounds_check" CHECK ("data_manager"."job"."ownership_version" >= 0 AND ("data_manager"."job"."execution_progress" IS NULL OR octet_length("data_manager"."job"."execution_progress"::text) <= 524288)),
 	CONSTRAINT "job_execution_row_check" CHECK (("data_manager"."job"."execution_admission" IS NULL) = ("data_manager"."job"."execution_progress" IS NULL) AND ("data_manager"."job"."execution_admission" IS NOT NULL OR "data_manager"."job"."finished_at" IS NOT NULL) AND ("data_manager"."job"."execution_completion" IS NULL OR "data_manager"."job"."execution_admission" IS NOT NULL) AND ("data_manager"."job"."released_at" IS NULL OR "data_manager"."job"."finished_at" IS NOT NULL)),
@@ -398,6 +401,7 @@ CREATE TABLE "data_subject_request" (
 	"closed_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"preservation_user_id" text,
 	CONSTRAINT "data_subject_request_kind_check" CHECK ("data_subject_request"."kind" in ('access', 'portability', 'access_and_portability')),
 	CONSTRAINT "data_subject_request_channel_check" CHECK ("data_subject_request"."channel" in ('self_service', 'email', 'post', 'representative', 'internal')),
 	CONSTRAINT "data_subject_request_status_check" CHECK ("data_subject_request"."status" in ('open', 'in_progress', 'waiting_on_requester', 'completed', 'refused')),
@@ -405,7 +409,7 @@ CREATE TABLE "data_subject_request" (
 	CONSTRAINT "data_subject_request_version_check" CHECK ("data_subject_request"."version" > 0),
 	CONSTRAINT "data_subject_request_locator_type_check" CHECK ("data_subject_request"."locator_type" in ('user_id', 'email', 'erasure_reference', 'other_reference')),
 	CONSTRAINT "data_subject_request_account_state_check" CHECK ("data_subject_request"."account_state" in ('current', 'inaccessible', 'deleted', 'unknown')),
-	CONSTRAINT "data_subject_request_identity_check" CHECK (("data_subject_request"."identity_method" is null and "data_subject_request"."identity_verified_at" is null) or ("data_subject_request"."identity_method" in ('account_session', 'manual') and "data_subject_request"."identity_verified_at" is not null))
+	CONSTRAINT "data_subject_request_identity_check" CHECK (("data_subject_request"."identity_method" is null and "data_subject_request"."identity_verified_at" is null) or ("data_subject_request"."identity_method" is not null and "data_subject_request"."identity_method" in ('account_session', 'manual') and "data_subject_request"."identity_verified_at" is not null))
 );
 --> statement-breakpoint
 CREATE TABLE "data_subject_request_event" (
@@ -455,7 +459,7 @@ CREATE TABLE "data_subject_request_preservation" (
 	"released_at" timestamp with time zone,
 	"status" text DEFAULT 'held' NOT NULL,
 	"outcome_code" text,
-	CONSTRAINT "data_subject_request_preservation_status_check" CHECK ("data_subject_request_preservation"."status" in ('held', 'source_capture_pending', 'action_required', 'captured', 'released'))
+	CONSTRAINT "data_subject_request_preservation_status_check" CHECK ("data_subject_request_preservation"."status" in ('held', 'action_required', 'captured', 'released'))
 );
 --> statement-breakpoint
 CREATE TABLE "data_subject_request_task" (
@@ -471,14 +475,6 @@ CREATE TABLE "data_subject_request_task" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "data_subject_request_task_status_check" CHECK ("data_subject_request_task"."status" in ('open', 'resolved')),
 	CONSTRAINT "data_subject_request_task_source_check" CHECK ("data_subject_request_task"."source" in ('openmapx-db', 'redis', 'managed-service', 'operator', 'extension'))
-);
---> statement-breakpoint
-CREATE TABLE "extension_advisory_ack" (
-	"extension_id" text NOT NULL,
-	"advisory_key" text NOT NULL,
-	"acknowledged_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "extension_advisory_ack_pkey" PRIMARY KEY("extension_id","advisory_key"),
-	CONSTRAINT "extension_advisory_ack_advisory_key_check" CHECK ("extension_advisory_ack"."advisory_key" ~ '^[a-f0-9]{64}$')
 );
 --> statement-breakpoint
 CREATE TABLE "extension_catalog_source" (
@@ -504,7 +500,7 @@ CREATE TABLE "extension_name_claim" (
 	"source" text NOT NULL,
 	"claimed_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "extension_name_claim_pkey" PRIMARY KEY("kind","name"),
-	CONSTRAINT "extension_name_claim_kind_check" CHECK ("extension_name_claim"."kind" in ('service', 'integration', 'database-role', 'database-schema'))
+	CONSTRAINT "extension_name_claim_kind_check" CHECK ("extension_name_claim"."kind" in ('extension', 'service', 'integration', 'database-role', 'database-schema'))
 );
 --> statement-breakpoint
 CREATE TABLE "extension_revocation_snapshot" (
@@ -549,19 +545,14 @@ CREATE TABLE "installed_extension" (
 	"name" text NOT NULL,
 	"source_url" text,
 	"source_trust" text DEFAULT 'community' NOT NULL,
-	"installation_kind" text DEFAULT 'catalog' NOT NULL,
-	"provenance" jsonb,
-	"last_operation_id" text,
+	"last_operation_id" text NOT NULL,
 	"installed_version" text NOT NULL,
-	"manifest" jsonb,
+	"manifest" jsonb NOT NULL,
 	"installed_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"installed_by_user_id" text,
 	"enabled" boolean DEFAULT true NOT NULL,
 	"approved_grants" jsonb DEFAULT '{}'::jsonb NOT NULL,
-	CONSTRAINT "installed_extension_source_trust_check" CHECK ("installed_extension"."source_trust" in ('built-in','verified','community')),
-	CONSTRAINT "installed_extension_installation_kind_check" CHECK ("installed_extension"."installation_kind" in ('catalog','standalone')),
-	CONSTRAINT "installed_extension_standalone_provenance_check" CHECK ("installed_extension"."installation_kind" <> 'standalone' or coalesce(("installed_extension"."source_trust" = 'community' and "installed_extension"."id" ~ '^local-[0-9a-f-]{36}$' and jsonb_typeof("installed_extension"."provenance") = 'object' and "installed_extension"."provenance"->>'kind' in ('artifact','source','uploaded-artifact') and "installed_extension"."provenance"->>'contentDigest' ~ '^[a-f0-9]{64}$'),false))
+	CONSTRAINT "installed_extension_source_trust_check" CHECK ("installed_extension"."source_trust" in ('built-in','verified','community'))
 );
 --> statement-breakpoint
 CREATE TABLE "installed_extension_component" (
@@ -578,14 +569,11 @@ CREATE TABLE "installed_extension_component" (
 --> statement-breakpoint
 CREATE TABLE "installed_integration" (
 	"id" text PRIMARY KEY NOT NULL,
-	"repository" text,
+	"repository" text NOT NULL,
 	"installed_version" text NOT NULL,
-	"source_type" text DEFAULT 'registry' NOT NULL,
 	"installed_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"installed_by_user_id" text,
-	"last_transaction_id" text,
-	CONSTRAINT "installed_integration_source_type_check" CHECK ("installed_integration"."source_type" in ('registry','artifact','source','uploaded-artifact'))
+	"last_transaction_id" text NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE "integration_config" (
@@ -652,6 +640,7 @@ CREATE TABLE "labeled_place" (
 	"field_contributors_version" smallint,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"ids" jsonb,
 	CONSTRAINT "labeled_place_place_id_check" CHECK ("labeled_place"."place_id" ~ '^[a-z][a-z0-9-]*:.+' and split_part("labeled_place"."place_id", ':', 1) not in ('style-poi', 'saved', 'label', 'coordinate')),
 	CONSTRAINT "labeled_place_lat_check" CHECK ("labeled_place"."lat" between -90 and 90),
 	CONSTRAINT "labeled_place_lng_check" CHECK ("labeled_place"."lng" between -180 and 180),
@@ -820,25 +809,6 @@ CREATE TABLE "oauth_resource" (
 	CONSTRAINT "oauth_resource_identifier_unique" UNIQUE("identifier")
 );
 --> statement-breakpoint
-CREATE TABLE "parked_location" (
-	"id" uuid PRIMARY KEY DEFAULT uuidv7() NOT NULL,
-	"user_id" text NOT NULL,
-	"vehicle_id" uuid,
-	"lat" double precision NOT NULL,
-	"lng" double precision NOT NULL,
-	"address" text,
-	"note" text,
-	"expires_at" timestamp with time zone,
-	"source" text NOT NULL,
-	"accuracy_meters" double precision,
-	"saved_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "parked_location_user_id_vehicle_id_key" UNIQUE NULLS NOT DISTINCT("user_id","vehicle_id"),
-	CONSTRAINT "parked_location_source_check" CHECK ("parked_location"."source" in ('device','manual','arrival')),
-	CONSTRAINT "parked_location_lat_check" CHECK ("parked_location"."lat" between -90 and 90),
-	CONSTRAINT "parked_location_lng_check" CHECK ("parked_location"."lng" between -180 and 180)
-);
---> statement-breakpoint
 CREATE TABLE "passkey" (
 	"id" text PRIMARY KEY NOT NULL,
 	"name" text,
@@ -897,31 +867,12 @@ CREATE TABLE "personal_vehicle" (
 	CONSTRAINT "personal_vehicle_ev_version_check" CHECK (("personal_vehicle"."ev" is null) = ("personal_vehicle"."ev_version" is null) and ("personal_vehicle"."ev_version" is null or "personal_vehicle"."ev_version" = 1))
 );
 --> statement-breakpoint
-CREATE TABLE "platform_configuration_preview" (
-	"id" uuid PRIMARY KEY DEFAULT uuidv7() NOT NULL,
-	"actor_user_id" text NOT NULL,
-	"operation_key" text NOT NULL,
-	"request_fingerprint" text NOT NULL,
-	"preview_fingerprint" text NOT NULL,
-	"auth_policy_revision" text NOT NULL,
-	"source_revision" uuid NOT NULL,
-	"expected_current_revision_id" text,
-	"preview" jsonb NOT NULL,
-	"consumed_by_job_id" uuid,
-	"consumed_at" timestamp with time zone,
-	"retired_at" timestamp with time zone,
-	"expires_at" timestamp with time zone NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "platform_configuration_preview_bounds_check" CHECK (length("platform_configuration_preview"."operation_key") between 1 and 128 and "platform_configuration_preview"."request_fingerprint" ~ '^[a-f0-9]{64}$' and "platform_configuration_preview"."preview_fingerprint" ~ '^[a-f0-9]{64}$' and "platform_configuration_preview"."auth_policy_revision" ~ '^[a-f0-9]{64}$' and octet_length("platform_configuration_preview"."preview"::text) <= 131072 and jsonb_typeof("platform_configuration_preview"."preview") = 'object' and "platform_configuration_preview"."expires_at" > "platform_configuration_preview"."created_at" and "platform_configuration_preview"."expires_at" <= "platform_configuration_preview"."created_at" + interval '10 minutes' and (("platform_configuration_preview"."consumed_at" is null) = ("platform_configuration_preview"."consumed_by_job_id" is null)) and ("platform_configuration_preview"."retired_at" is null or ("platform_configuration_preview"."consumed_at" is not null and "platform_configuration_preview"."retired_at" >= "platform_configuration_preview"."consumed_at")))
-);
---> statement-breakpoint
 CREATE TABLE "platform_update_check" (
 	"id" smallint PRIMARY KEY NOT NULL,
 	"last_attempt_at" timestamp with time zone,
 	"last_success_at" timestamp with time zone,
 	"last_error" text,
 	"last_reported_update_id" text,
-	"resolve_operation_key" text,
 	CONSTRAINT "platform_update_check_singleton_check" CHECK ("platform_update_check"."id" = 1)
 );
 --> statement-breakpoint
@@ -930,6 +881,15 @@ CREATE TABLE "restore_replay_pending" (
 	"backup" text NOT NULL,
 	"restored_at" timestamp with time zone NOT NULL,
 	CONSTRAINT "restore_replay_pending_singleton_check" CHECK ("restore_replay_pending"."id" = 1)
+);
+--> statement-breakpoint
+CREATE TABLE "saved_journey" (
+	"id" uuid PRIMARY KEY DEFAULT uuidv7() NOT NULL,
+	"user_id" text NOT NULL,
+	"name" text NOT NULL,
+	"intent" jsonb NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE "saved_list" (
@@ -958,20 +918,11 @@ CREATE TABLE "saved_place" (
 	"sort_order" integer DEFAULT 0 NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"ids" jsonb,
 	CONSTRAINT "saved_place_place_id_check" CHECK ("saved_place"."place_id" ~ '^[a-z][a-z0-9-]*:.+' and split_part("saved_place"."place_id", ':', 1) not in ('style-poi', 'saved', 'label', 'coordinate')),
 	CONSTRAINT "saved_place_lat_check" CHECK ("saved_place"."lat" between -90 and 90),
 	CONSTRAINT "saved_place_lng_check" CHECK ("saved_place"."lng" between -180 and 180),
 	CONSTRAINT "saved_place_field_contributors_version_check" CHECK (("saved_place"."field_contributors" is null) = ("saved_place"."field_contributors_version" is null) and ("saved_place"."field_contributors_version" is null or "saved_place"."field_contributors_version" = 1))
-);
---> statement-breakpoint
-CREATE TABLE "service_config" (
-	"service_id" text PRIMARY KEY NOT NULL,
-	"config" jsonb NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"owner_extension_id" text,
-	"schema_version" integer DEFAULT 1 NOT NULL,
-	CONSTRAINT "service_config_schema_version_check" CHECK ("service_config"."schema_version" > 0)
 );
 --> statement-breakpoint
 CREATE TABLE "service_repository" (
@@ -982,20 +933,6 @@ CREATE TABLE "service_repository" (
 	"last_transaction_id" text NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "service_repository_url_key" UNIQUE("url")
-);
---> statement-breakpoint
-CREATE TABLE "service_secret" (
-	"service_id" text NOT NULL,
-	"key" text NOT NULL,
-	"ciphertext" text NOT NULL,
-	"iv" text NOT NULL,
-	"tag" text NOT NULL,
-	"key_version" integer NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"updated_by_user_id" text,
-	"owner_extension_id" text,
-	CONSTRAINT "service_secret_pkey" PRIMARY KEY("service_id","key")
 );
 --> statement-breakpoint
 CREATE TABLE "session" (
@@ -1015,7 +952,6 @@ CREATE TABLE "session_auth_assurance" (
 	"session_id" text PRIMARY KEY NOT NULL,
 	"user_id" text,
 	"method" text NOT NULL,
-	"origin_independent_password_login" boolean DEFAULT false NOT NULL,
 	"authenticated_at" timestamp with time zone NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "session_auth_assurance_method_check" CHECK ("session_auth_assurance"."method" in ('password', 'password_totp', 'password_recovery', 'passkey', 'federated'))
@@ -1026,7 +962,7 @@ CREATE TABLE "share_link" (
 	"user_id" text NOT NULL,
 	"token_hash" text NOT NULL,
 	"target_type" text NOT NULL,
-	"target_id" text,
+	"target_id" uuid,
 	"mode" text NOT NULL,
 	"label" text NOT NULL,
 	"snapshot" jsonb,
@@ -1070,29 +1006,7 @@ CREATE TABLE "system_setting" (
 	"value" jsonb NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_by_user_id" text,
-	CONSTRAINT "system_setting_key_check" CHECK ("system_setting"."key" in ('auth.emailVerificationRequired','auth.sessionDurationHours','auth.twoFaEnabled','auth.passwordMinLength','email.fromAddress','emaillabs.smtpAccount','smtp.host','smtp.port','smtp.user','smtp.security','basemap.provider','dataUse.allowNonCommercial','dataUse.allowGreyArea','extensions.catalogSource','extensions.revocationCheck','extensions.remoteDisable','extensions.prereleaseOptIn','updates.automaticCheck','legal.controller.name','legal.controller.street','legal.controller.postalCode','legal.controller.city','legal.controller.country','legal.controller.email','legal.controller.phone','legal.dataRequestEmail','legal.hosting.provider','legal.hosting.locations','legal.supervisoryAuthority.name','legal.supervisoryAuthority.url','legal.deploymentJurisdiction','legal.privacySources','retention.serverLogDays','retention.privacyCaseDays','retention.auditLogDays','retention.adminJobDays','operations.notifySeverity','operations.notifyEmail','operations.watchdog','backups.scheduleEnabled','backups.scheduleTime','backups.keepLocal','backups.keepOffHost','backups.verifyWeekly','platform.configuration'))
-);
---> statement-breakpoint
-CREATE TABLE "transit_credential_preview" (
-	"id" uuid PRIMARY KEY DEFAULT uuidv7() NOT NULL,
-	"actor_user_id" text NOT NULL,
-	"operation_key" text NOT NULL,
-	"intent_fingerprint" text NOT NULL,
-	"ciphertext" text NOT NULL,
-	"iv" text NOT NULL,
-	"tag" text NOT NULL,
-	"key_version" integer NOT NULL,
-	"authorization_ciphertext" text,
-	"authorization_iv" text,
-	"authorization_tag" text,
-	"authorization_key_version" integer,
-	"candidate_id" uuid,
-	"credentials_revision" text,
-	"consumed_at" timestamp with time zone,
-	"expires_at" timestamp with time zone NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "transit_credential_preview_bounds_check" CHECK (octet_length("transit_credential_preview"."ciphertext") <= 1500000 and length("transit_credential_preview"."intent_fingerprint") = 64 and length("transit_credential_preview"."iv") = 16 and length("transit_credential_preview"."tag") = 24),
-	CONSTRAINT "transit_credential_preview_authorization_check" CHECK (("transit_credential_preview"."authorization_ciphertext" is null and "transit_credential_preview"."authorization_iv" is null and "transit_credential_preview"."authorization_tag" is null and "transit_credential_preview"."authorization_key_version" is null) or ("transit_credential_preview"."authorization_ciphertext" is not null and "transit_credential_preview"."authorization_iv" is not null and "transit_credential_preview"."authorization_tag" is not null and "transit_credential_preview"."authorization_key_version" is not null))
+	CONSTRAINT "system_setting_key_check" CHECK ("system_setting"."key" in ('auth.emailVerificationRequired','auth.sessionDurationHours','auth.twoFaEnabled','auth.passwordMinLength','email.fromAddress','emaillabs.smtpAccount','smtp.host','smtp.port','smtp.user','smtp.security','basemap.provider','basemap.hostedFallback','osmQuery.primaryEngine','osmQuery.allowPublicOverpass','dataUse.allowNonCommercial','dataUse.allowGreyArea','extensions.catalogSource','extensions.revocationCheck','extensions.prereleaseOptIn','updates.automaticCheck','legal.controller.name','legal.controller.street','legal.controller.postalCode','legal.controller.city','legal.controller.country','legal.controller.email','legal.controller.phone','legal.dataRequestEmail','legal.hosting.provider','legal.hosting.locations','legal.supervisoryAuthority.name','legal.supervisoryAuthority.url','legal.deploymentJurisdiction','legal.privacySources','retention.serverLogDays','retention.privacyCaseDays','retention.auditLogDays','retention.adminJobDays','operations.notifySeverity','operations.notifyEmail'))
 );
 --> statement-breakpoint
 CREATE TABLE "two_factor" (
@@ -1167,6 +1081,7 @@ ALTER TABLE "configuration_migration_preview" ADD CONSTRAINT "configuration_migr
 ALTER TABLE "data_disclosure_event" ADD CONSTRAINT "data_disclosure_event_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "data_manager"."job_stage" ADD CONSTRAINT "job_stage_job_id_fkey" FOREIGN KEY ("job_id") REFERENCES "data_manager"."job"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "data_manager"."offline_package_job_owner" ADD CONSTRAINT "offline_package_job_owner_job_id_fkey" FOREIGN KEY ("job_id") REFERENCES "data_manager"."offline_package_job"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "data_subject_request" ADD CONSTRAINT "data_subject_request_preservation_user_id_fkey" FOREIGN KEY ("preservation_user_id") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "data_subject_request" ADD CONSTRAINT "data_subject_request_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "data_subject_request" ADD CONSTRAINT "data_subject_request_actor_user_id_fkey" FOREIGN KEY ("actor_user_id") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "data_subject_request_event" ADD CONSTRAINT "data_subject_request_event_request_id_fkey" FOREIGN KEY ("request_id") REFERENCES "public"."data_subject_request"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -1175,10 +1090,7 @@ ALTER TABLE "data_subject_request_notification" ADD CONSTRAINT "data_subject_req
 ALTER TABLE "data_subject_request_notification" ADD CONSTRAINT "data_subject_request_notification_recipient_user_id_fkey" FOREIGN KEY ("recipient_user_id") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "data_subject_request_preservation" ADD CONSTRAINT "data_subject_request_preservation_request_id_fkey" FOREIGN KEY ("request_id") REFERENCES "public"."data_subject_request"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "data_subject_request_task" ADD CONSTRAINT "data_subject_request_task_request_id_fkey" FOREIGN KEY ("request_id") REFERENCES "public"."data_subject_request"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "extension_advisory_ack" ADD CONSTRAINT "extension_advisory_ack_extension_id_fkey" FOREIGN KEY ("extension_id") REFERENCES "public"."installed_extension"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "installed_extension" ADD CONSTRAINT "installed_extension_installed_by_user_id_fkey" FOREIGN KEY ("installed_by_user_id") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "installed_extension_component" ADD CONSTRAINT "installed_extension_component_extension_id_fkey" FOREIGN KEY ("extension_id") REFERENCES "public"."installed_extension"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "installed_integration" ADD CONSTRAINT "installed_integration_installed_by_user_id_fkey" FOREIGN KEY ("installed_by_user_id") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "integration_secret" ADD CONSTRAINT "integration_secret_updated_by_user_id_fkey" FOREIGN KEY ("updated_by_user_id") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "labeled_place" ADD CONSTRAINT "labeled_place_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "mangrove_keypair" ADD CONSTRAINT "mangrove_keypair_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -1196,22 +1108,18 @@ ALTER TABLE "oauth_consent" ADD CONSTRAINT "oauth_consent_user_id_user_id_fk" FO
 ALTER TABLE "oauth_refresh_token" ADD CONSTRAINT "oauth_refresh_token_client_id_oauth_client_client_id_fk" FOREIGN KEY ("client_id") REFERENCES "public"."oauth_client"("client_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "oauth_refresh_token" ADD CONSTRAINT "oauth_refresh_token_session_id_session_id_fk" FOREIGN KEY ("session_id") REFERENCES "public"."session"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "oauth_refresh_token" ADD CONSTRAINT "oauth_refresh_token_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "parked_location" ADD CONSTRAINT "parked_location_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "parked_location" ADD CONSTRAINT "parked_location_vehicle_id_fkey" FOREIGN KEY ("vehicle_id") REFERENCES "public"."personal_vehicle"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "passkey" ADD CONSTRAINT "passkey_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "personal_timeline_connection" ADD CONSTRAINT "personal_timeline_connection_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "personal_vehicle" ADD CONSTRAINT "personal_vehicle_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "platform_configuration_preview" ADD CONSTRAINT "platform_configuration_preview_actor_user_id_fkey" FOREIGN KEY ("actor_user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "saved_journey" ADD CONSTRAINT "saved_journey_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "saved_list" ADD CONSTRAINT "saved_list_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "saved_place" ADD CONSTRAINT "saved_place_list_id_fkey" FOREIGN KEY ("list_id") REFERENCES "public"."saved_list"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "service_secret" ADD CONSTRAINT "service_secret_updated_by_user_id_fkey" FOREIGN KEY ("updated_by_user_id") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "session" ADD CONSTRAINT "session_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "session_auth_assurance" ADD CONSTRAINT "session_auth_assurance_session_id_fkey" FOREIGN KEY ("session_id") REFERENCES "public"."session"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "session_auth_assurance" ADD CONSTRAINT "session_auth_assurance_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "share_link" ADD CONSTRAINT "share_link_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "system_secret" ADD CONSTRAINT "system_secret_updated_by_user_id_fkey" FOREIGN KEY ("updated_by_user_id") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "system_setting" ADD CONSTRAINT "system_setting_updated_by_user_id_fkey" FOREIGN KEY ("updated_by_user_id") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "transit_credential_preview" ADD CONSTRAINT "transit_credential_preview_actor_user_id_fkey" FOREIGN KEY ("actor_user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "two_factor" ADD CONSTRAINT "two_factor_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "integration_application_receipt" ADD CONSTRAINT "integration_application_receipt_actor_user_id_fkey" FOREIGN KEY ("actor_user_id") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 CREATE UNIQUE INDEX "account_provider_id_account_id_key" ON "account" USING btree ("provider_id","account_id");--> statement-breakpoint
@@ -1233,9 +1141,8 @@ CREATE INDEX "admin_audit_log_target_type_target_id_idx" ON "admin_audit_log" US
 CREATE INDEX "admin_job_type_idx" ON "admin_job" USING btree ("type") WHERE "admin_job"."status" IN ('queued', 'running', 'cancel_pending');--> statement-breakpoint
 CREATE INDEX "admin_job_created_by_user_id_idx" ON "admin_job" USING btree ("created_by_user_id");--> statement-breakpoint
 CREATE INDEX "admin_job_created_at_idx" ON "admin_job" USING btree ("created_at");--> statement-breakpoint
-CREATE UNIQUE INDEX "admin_job_active_system_maintenance_key" ON "admin_job" USING btree ((true)) WHERE "admin_job"."type" IN ('system.update', 'system.converge', 'system.revert') AND "admin_job"."status" IN ('queued', 'running', 'cancel_pending');--> statement-breakpoint
-CREATE UNIQUE INDEX "admin_job_active_backup_maintenance_key" ON "admin_job" USING btree ((true)) WHERE "admin_job"."type" IN ('system.update', 'system.converge', 'system.revert', 'backup.schedule.run') AND NOT ("admin_job"."type" = 'system.update' AND ("admin_job"."payload" ->> 'operation') IS NOT DISTINCT FROM 'check') AND "admin_job"."status" IN ('queued', 'running', 'cancel_pending');--> statement-breakpoint
-CREATE UNIQUE INDEX "admin_job_active_backup_long_job_key" ON "admin_job" USING btree ((true)) WHERE "admin_job"."type" IN ('backup.copy.run', 'backup.verify.run') AND "admin_job"."status" IN ('queued', 'running', 'cancel_pending');--> statement-breakpoint
+CREATE UNIQUE INDEX "admin_job_active_backup_maintenance_key" ON "admin_job" USING btree ((true)) WHERE "admin_job"."type" IN ('backup.schedule.run') AND "admin_job"."status" IN ('queued', 'running', 'cancel_pending');--> statement-breakpoint
+CREATE UNIQUE INDEX "admin_job_active_backup_long_job_key" ON "admin_job" USING btree ((true)) WHERE "admin_job"."type" IN ('backup.copy.run') AND "admin_job"."status" IN ('queued', 'running', 'cancel_pending');--> statement-breakpoint
 CREATE UNIQUE INDEX "admin_job_active_diagnostics_key" ON "admin_job" USING btree ((true)) WHERE "admin_job"."type" IN ('system.diagnostics.collect') AND "admin_job"."status" IN ('queued', 'running', 'cancel_pending');--> statement-breakpoint
 CREATE UNIQUE INDEX "admin_job_log_job_id_source_event_id_key" ON "admin_job_log" USING btree ("job_id","source_event_id") WHERE "admin_job_log"."source_event_id" IS NOT NULL;--> statement-breakpoint
 CREATE INDEX "app_log_created_at_idx" ON "app_log" USING btree ("created_at");--> statement-breakpoint
@@ -1264,6 +1171,7 @@ CREATE UNIQUE INDEX "offline_package_job_request_key_live_key" ON "data_manager"
 CREATE INDEX "offline_package_job_status_created_at_idx" ON "data_manager"."offline_package_job" USING btree ("status","created_at");--> statement-breakpoint
 CREATE INDEX "offline_package_job_package_id_idx" ON "data_manager"."offline_package_job" USING btree ("package_id");--> statement-breakpoint
 CREATE INDEX "offline_package_job_owner_principal_idx" ON "data_manager"."offline_package_job_owner" USING btree ("principal");--> statement-breakpoint
+CREATE INDEX "data_subject_request_preservation_user_id_idx" ON "data_subject_request" USING btree ("preservation_user_id");--> statement-breakpoint
 CREATE INDEX "data_subject_request_user_id_status_idx" ON "data_subject_request" USING btree ("user_id","status");--> statement-breakpoint
 CREATE INDEX "data_subject_request_status_due_at_idx" ON "data_subject_request" USING btree ("status","due_at");--> statement-breakpoint
 CREATE INDEX "data_subject_request_actor_user_id_idx" ON "data_subject_request" USING btree ("actor_user_id");--> statement-breakpoint
@@ -1282,9 +1190,7 @@ CREATE INDEX "data_subject_request_task_status_idx" ON "data_subject_request_tas
 CREATE INDEX "extension_name_claim_extension_id_idx" ON "extension_name_claim" USING btree ("extension_id");--> statement-breakpoint
 CREATE INDEX "health_history_service_id_checked_at_idx" ON "health_history" USING btree ("service_id","checked_at");--> statement-breakpoint
 CREATE INDEX "health_history_checked_at_idx" ON "health_history" USING btree ("checked_at");--> statement-breakpoint
-CREATE INDEX "installed_extension_installed_by_user_id_idx" ON "installed_extension" USING btree ("installed_by_user_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "installed_extension_component_kind_component_id_key" ON "installed_extension_component" USING btree ("kind","component_id");--> statement-breakpoint
-CREATE INDEX "installed_integration_installed_by_user_id_idx" ON "installed_integration" USING btree ("installed_by_user_id");--> statement-breakpoint
 CREATE INDEX "integration_secret_updated_by_user_id_idx" ON "integration_secret" USING btree ("updated_by_user_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "integration_task_run_running_key" ON "integration_task_run" USING btree ("integration_id","task_name") WHERE "integration_task_run"."status" = 'running';--> statement-breakpoint
 CREATE INDEX "integration_task_run_started_at_idx" ON "integration_task_run" USING btree ("started_at");--> statement-breakpoint
@@ -1310,17 +1216,12 @@ CREATE INDEX "oauthRefreshToken_clientId_idx" ON "oauth_refresh_token" USING btr
 CREATE INDEX "oauthRefreshToken_sessionId_idx" ON "oauth_refresh_token" USING btree ("session_id");--> statement-breakpoint
 CREATE INDEX "oauthRefreshToken_userId_idx" ON "oauth_refresh_token" USING btree ("user_id");--> statement-breakpoint
 CREATE INDEX "oauthRefreshToken_authorizationCodeId_idx" ON "oauth_refresh_token" USING btree ("authorization_code_id");--> statement-breakpoint
-CREATE INDEX "parked_location_vehicle_id_idx" ON "parked_location" USING btree ("vehicle_id");--> statement-breakpoint
-CREATE INDEX "parked_location_expires_at_idx" ON "parked_location" USING btree ("expires_at") WHERE "parked_location"."expires_at" is not null;--> statement-breakpoint
 CREATE UNIQUE INDEX "passkey_credential_id_key" ON "passkey" USING btree ("credential_id");--> statement-breakpoint
 CREATE INDEX "passkey_userId_idx" ON "passkey" USING btree ("user_id");--> statement-breakpoint
 CREATE INDEX "passkey_credentialID_idx" ON "passkey" USING btree ("credential_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "personal_vehicle_user_id_default_key" ON "personal_vehicle" USING btree ("user_id") WHERE "personal_vehicle"."is_default";--> statement-breakpoint
-CREATE UNIQUE INDEX "platform_configuration_preview_actor_user_id_operation_key_key" ON "platform_configuration_preview" USING btree ("actor_user_id","operation_key");--> statement-breakpoint
-CREATE UNIQUE INDEX "platform_configuration_preview_preview_fingerprint_key" ON "platform_configuration_preview" USING btree ("preview_fingerprint");--> statement-breakpoint
-CREATE INDEX "platform_configuration_preview_expires_at_idx" ON "platform_configuration_preview" USING btree ("expires_at");--> statement-breakpoint
+CREATE INDEX "saved_journey_user_id_idx" ON "saved_journey" USING btree ("user_id");--> statement-breakpoint
 CREATE INDEX "saved_place_list_id_idx" ON "saved_place" USING btree ("list_id");--> statement-breakpoint
-CREATE INDEX "service_secret_updated_by_user_id_idx" ON "service_secret" USING btree ("updated_by_user_id");--> statement-breakpoint
 CREATE INDEX "session_expires_at_idx" ON "session" USING btree ("expires_at");--> statement-breakpoint
 CREATE INDEX "session_userId_idx" ON "session" USING btree ("user_id");--> statement-breakpoint
 CREATE INDEX "session_auth_assurance_user_id_authenticated_at_idx" ON "session_auth_assurance" USING btree ("user_id","authenticated_at");--> statement-breakpoint
@@ -1328,8 +1229,6 @@ CREATE INDEX "share_link_user_id_idx" ON "share_link" USING btree ("user_id");--
 CREATE INDEX "share_link_expires_at_idx" ON "share_link" USING btree ("expires_at") WHERE "share_link"."expires_at" is not null;--> statement-breakpoint
 CREATE INDEX "system_secret_updated_by_user_id_idx" ON "system_secret" USING btree ("updated_by_user_id");--> statement-breakpoint
 CREATE INDEX "system_setting_updated_by_user_id_idx" ON "system_setting" USING btree ("updated_by_user_id");--> statement-breakpoint
-CREATE UNIQUE INDEX "transit_credential_preview_actor_user_id_operation_key_key" ON "transit_credential_preview" USING btree ("actor_user_id","operation_key");--> statement-breakpoint
-CREATE INDEX "transit_credential_preview_expires_at_idx" ON "transit_credential_preview" USING btree ("expires_at");--> statement-breakpoint
 CREATE INDEX "twoFactor_secret_idx" ON "two_factor" USING btree ("secret");--> statement-breakpoint
 CREATE INDEX "twoFactor_userId_idx" ON "two_factor" USING btree ("user_id");--> statement-breakpoint
 CREATE INDEX "verification_identifier_idx" ON "verification" USING btree ("identifier");--> statement-breakpoint

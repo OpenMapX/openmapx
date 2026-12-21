@@ -1,1 +1,0 @@
-ALTER TABLE "data_manager"."job" DROP COLUMN "execution_agent_operations";

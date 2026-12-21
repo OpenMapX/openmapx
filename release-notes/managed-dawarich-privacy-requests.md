@@ -4,7 +4,7 @@ impacts: [breaking, migration, operator-action]
 
 ## What changes
 
-The OpenMapX privacy archive includes the timeline connection record but leaves managed location history to a separate operator review. The operations agent no longer runs a Ruby collector inside Dawarich. A download leaves the case open for the operator to check the source. Migration `0020` removes the unused pending capture status.
+The OpenMapX privacy archive includes the timeline connection record but leaves managed location history to a separate operator review. The operations agent no longer runs a Ruby collector inside Dawarich. A download leaves the case open for the operator to check the source. The database no longer accepts the pending capture status.
 
 ## Who is affected
 

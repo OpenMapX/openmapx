@@ -1,1 +1,0 @@
-ALTER TABLE "share_link" ALTER COLUMN "target_id" SET DATA TYPE uuid USING "target_id"::uuid;

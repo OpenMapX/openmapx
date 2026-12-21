@@ -12,4 +12,4 @@ All installations that store saved places or labels.
 
 ## Required action
 
-Apply migration 0024 with the normal database upgrade before starting the updated API. It adds a nullable column to each table. Existing places keep their original identifiers and require no backfill.
+No action is required. New installations include an optional field for provider identifiers on both saved places and labels.

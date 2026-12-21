@@ -1,1 +1,0 @@
-DROP TABLE "parked_location";

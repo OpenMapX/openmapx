@@ -98,14 +98,16 @@ The Expo host in `apps/mobile` needs its own native toolchains. See [Mobile arch
 
 ## API migrations
 
-Append migrations under `apps/api/src/db/migrations`. Keep the generated `0000_baseline.sql` and custom `0001_database_objects.sql` intact. Release preparation records shipped migrations, journal timestamps and checksums in `released-migrations.json`. Editing a released file or reusing an earlier timestamp can cause existing databases to skip a change.
+Check `apps/api/src/db/migrations/released-migrations.json` before changing the schema. [Release preparation](./product-releases.md#prepare-a-candidate) records each shipped migration’s tag, journal timestamp and SQL checksum. Never clear this list, edit a listed migration or reuse its timestamp. Existing databases could skip a change.
 
 1. Edit the schema exported from `apps/api/src/db/schema.ts`. Use timezone-aware timestamps, database-generated `uuidv7()` for random IDs and generated identity columns for integer counters. Keep natural keys and Better Auth IDs as text.
-2. Run `pnpm -C apps/api db:generate` for schema changes or `pnpm -C apps/api db:generate --custom --name <name>` for data or custom SQL. Keep journal timestamps strictly increasing.
+2. Generate migrations according to the release list. Keep journal timestamps strictly increasing.
+   - **Empty list** — Keep exactly two migrations. Save `0001_database_objects.sql` outside the migrations directory. Move the SQL files and the entire `meta` directory out of the way, leaving the release list in place. Run `pnpm -C apps/api db:generate --name baseline` and then `pnpm -C apps/api db:generate --custom --name database_objects`. Restore the saved custom SQL into the new second file and update it for any objects or initial rows that Drizzle cannot generate. Use an empty database and new storage. Do not restore a backup from an earlier baseline.
+   - **Listed migrations** — Append a migration with `pnpm -C apps/api db:generate` for schema changes or `pnpm -C apps/api db:generate --custom --name <name>` for data or custom SQL. Keep the baseline and all released migrations intact.
 3. Review the SQL and journal. Test against a disposable migrated database. To apply migrations explicitly, run `pnpm -C apps/api exec node --env-file=.env node_modules/drizzle-kit/bin.cjs migrate`.
 4. Commit the migration and snapshots together. Run `pnpm check-drizzle-drift` with a clean migrations directory. If generation asks a question or changes files, resolve it and inspect the resulting diff.
 
-For Better Auth indexes, edit `apps/api/src/auth/schema-indexes-plugin.ts`. Regenerate `auth-schema.ts` with `pnpm -C apps/api auth:generate` using a disposable migrated database and a valid `BETTER_AUTH_SECRET`. Check the result before formatting it with `pnpm exec biome check --write apps/api/src/db/auth-schema.ts`. A configuration failure can leave an empty file. Restore a known good copy before retrying, then generate the incremental migration.
+For Better Auth indexes, edit `apps/api/src/auth/schema-indexes-plugin.ts`. Regenerate `auth-schema.ts` with `pnpm -C apps/api auth:generate` using a disposable migrated database and a valid `BETTER_AUTH_SECRET`. Check the result before formatting it with `pnpm exec biome check --write apps/api/src/db/auth-schema.ts`. A configuration failure can leave an empty file. Restore a known good copy before retrying, then follow the migration steps above.
 
 ## Contribute
 
