@@ -86,6 +86,7 @@ function processorReplacingAlerts(): NavigationProcessor<"ground"> {
 }
 
 interface Harness {
+  database: ReturnType<typeof openTestDatabase>;
   coordinator: NavigationCoordinator;
   repository: SessionRepository;
   sent: Array<{ type: string; payload: unknown; options: SendStamp }>;
@@ -173,6 +174,7 @@ async function harness(
   };
 
   return {
+    database,
     coordinator: new NavigationCoordinator(deps),
     repository,
     sent,
@@ -1149,29 +1151,74 @@ describe("car starts share the coordinator authority", () => {
       await h.close();
     }
   });
-  it("preserves the current trip when a replacement loses authority during permission checks", async () => {
-    const h = await harness({ appActive: false, permission: "background" });
-    try {
-      const startPackage = groundSessionFixture().payload.startPackage;
-      const first = await h.coordinator.startCarTrip(startPackage, context, () => true);
-      let valid = true;
-      h.deps.permissions.state = async () => {
-        valid = false;
-        return "background";
-      };
-      const response = await h.coordinator.startCarTrip(
-        startPackage,
-        context,
-        () => valid,
-        first?.sessionId,
-      );
-      expect(response?.type).toBe("native.error");
-      expect((await h.repository.loadActive(NOW))?.sessionId).toBe(first?.sessionId);
-      expect(h.effectLog).not.toContain("driver.stop");
-    } finally {
-      await h.close();
-    }
-  });
+  it.each([1, 2])(
+    "preserves the current trip when a replacement loses authority during permission check %i",
+    async (at) => {
+      const h = await harness({ appActive: false, permission: "background" });
+      try {
+        const startPackage = groundSessionFixture().payload.startPackage;
+        const first = await h.coordinator.startCarTrip(startPackage, context, () => true);
+        let valid = true;
+        let reads = 0;
+        h.deps.permissions.state = async () => {
+          if (++reads === at) valid = false;
+          return "background";
+        };
+        const response = await h.coordinator.startCarTrip(
+          startPackage,
+          context,
+          () => valid,
+          first?.sessionId,
+        );
+        expect(response?.type).toBe("native.error");
+        expect((await h.repository.loadActive(NOW))?.sessionId).toBe(first?.sessionId);
+        expect(h.effectLog).not.toContain("driver.stop");
+      } finally {
+        await h.close();
+      }
+    },
+  );
+  it.each([false, true])(
+    "rolls back car Start when preview expires during the session write (replacement %s)",
+    async (replace) => {
+      const h = await harness({ appActive: false, permission: "background" });
+      try {
+        const pkg = groundSessionFixture().payload.startPackage;
+        const first = replace ? await h.coordinator.startCarTrip(pkg, context, () => true) : null;
+        const transaction = h.database.withExclusiveTransactionAsync.bind(h.database);
+        let valid = true;
+        h.database.withExclusiveTransactionAsync = (task) =>
+          transaction(async (tx) => {
+            const run = tx.runAsync.bind(tx);
+            const spy = jest.spyOn(tx, "runAsync").mockImplementation(async (sql, args) => {
+              const result = await run(sql, args);
+              if (sql.includes("active_navigation")) valid = false;
+              return result;
+            });
+            try {
+              await task(tx);
+            } finally {
+              spy.mockRestore();
+            }
+          });
+        const response = await h.coordinator.startCarTrip(
+          pkg,
+          context,
+          () => valid,
+          first?.sessionId,
+        );
+        expect(response?.type).toBe("native.error");
+        const remaining = await h.repository.loadActive(NOW);
+        expect(remaining?.sessionId).toBe(first?.sessionId);
+        if (first?.sessionId)
+          expect(await h.repository.readTerminalAck(first.sessionId)).toBeNull();
+        expect(h.effectLog).not.toContain("driver.stop");
+      } finally {
+        await h.close();
+      }
+    },
+  );
+
   it("requires the background grant even when a host is connected", async () => {
     const h = await harness({ appActive: false, permission: "foreground-only" });
     h.deps.permissions.state = async () => "foreground";

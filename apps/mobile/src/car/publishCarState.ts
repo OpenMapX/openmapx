@@ -15,34 +15,6 @@ let last: {
   fingerprint?: string;
   ownership?: string;
 } | null = null;
-interface Replacement {
-  sessionId: string;
-  stopped?: () => Promise<void>;
-}
-const replacements = new Map<string, Replacement>();
-
-/**
- * The serial coordinator first ends the confirmed trip and then commits its
- * replacement. Showing the intervening empty map would revoke the renderer
- * decision for this very command. Coalesce only that trip's stop, flushing
- * it if no replacement snapshot was delivered. Phone updates are independent.
- */
-export async function withCarReplacement<T>(
-  instance: string,
-  sessionId: string | undefined,
-  work: () => Promise<T>,
-): Promise<T> {
-  if (sessionId === undefined) return work();
-  const replacement: Replacement = { sessionId };
-  replacements.set(instance, replacement);
-  try {
-    return await work();
-  } finally {
-    replacements.delete(instance);
-    await replacement.stopped?.().catch(() => {});
-  }
-}
-
 /** Read committed state independently of whether the phone document accepted its message. */
 export function publishCarState(
   repository: SessionRepository,
@@ -65,7 +37,6 @@ async function publish(
   const session = await repository.loadActive(now);
   if (!session && !(await repository.ownsDeviceWork())) return;
   if (last && last.instance !== repository.instance) last = null;
-  const replacement = replacements.get(repository.instance);
   if (session?.kind !== "ground" || session.status !== "active") {
     if (pending) clearTimeout(pending);
     pending = null;
@@ -98,13 +69,6 @@ async function publish(
           }
         : null,
     });
-    if (replacement && replacement.sessionId === previous?.id && ack?.finalStatus === "stopped") {
-      replacement.stopped = async () => {
-        last = null;
-        await native.publish(terminal);
-      };
-      return;
-    }
     last = null;
     await native.publish(terminal);
     return;
@@ -175,6 +139,5 @@ async function publish(
       },
     }),
   );
-  if (replacement) replacement.stopped = undefined;
   last = next;
 }

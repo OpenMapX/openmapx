@@ -73,9 +73,8 @@ it("publishes a full snapshot when only ownership of a route field changes", asy
 });
 
 it.each([true, false])(
-  "publishes the replacement directly or flushes the old stop on failure, started=%s",
+  "publishes the committed replacement or the terminal state, started=%s",
   async (started) => {
-    const { withCarReplacement } = require("./publishCarState");
     const publish = jest.fn(async (_json: string) => {});
     (nativeCar as jest.Mock).mockReturnValue({ publish });
     let session: ReturnType<typeof groundSessionFixture> | null = groundSessionFixture({
@@ -89,15 +88,8 @@ it.each([true, false])(
       readTerminalAck: async () => ({ finalStatus: "stopped", finalRevision: 2 }),
     } as unknown as SessionRepository;
     await publishCarState(repository, 1000, true);
-    await withCarReplacement(repository.instance, "old", async () => {
-      session = null;
-      await publishCarState(repository, 2000, true);
-      expect(publish).toHaveBeenCalledTimes(1);
-      if (started) {
-        session = groundSessionFixture({ sessionId: "new", status: "active" });
-        await publishCarState(repository, 3000, true);
-      }
-    });
+    session = started ? groundSessionFixture({ sessionId: "new", status: "active" }) : null;
+    await publishCarState(repository, 2000, true);
     expect(publish).toHaveBeenCalledTimes(2);
     expect(JSON.parse(publish.mock.calls[1]?.[0] ?? "{}").message).toMatchObject(
       started
