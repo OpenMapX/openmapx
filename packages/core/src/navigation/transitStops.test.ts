@@ -338,6 +338,8 @@ it("changes only realtime field evidence on a matching refresh", async () => {
     contributors: schedule,
   }));
   const before = captureTransitLegStops(legs, { t: stops }, 10);
+  const unchanged = refreshTransitCaptures(before, legs, { t: stops }, 11);
+  expect(unchanged[0]?.stops).toEqual(before[0]?.stops);
   const changed = refreshTransitCaptures(
     before,
     legs,
@@ -345,5 +347,12 @@ it("changes only realtime field evidence on a matching refresh", async () => {
     20,
   );
   expect(changed[0]?.stops[0]?.fieldContributors).toMatchObject({ name: schedule, platform: live });
+  expect(Object.keys(changed[0]?.stops[0]?.fieldContributors ?? {}).sort()).toEqual([
+    "lat",
+    "lng",
+    "name",
+    "platform",
+    "stopId",
+  ]);
   expect(refreshTransitCaptures(changed, legs, {}, 30)).toEqual(changed);
 });

@@ -271,27 +271,8 @@ export function refreshTransitCaptures(
           "canceled",
           "departed",
         ]);
-        const credited =
-          stop.contributors ||
-          stop.fieldContributors ||
-          fresh.contributors ||
-          fresh.fieldContributors;
-        const fieldContributors = credited
-          ? Object.fromEntries(
-              [...new Set([...Object.keys(stable), ...liveFields])].map((field) => [
-                field,
-                contributorsForField(liveFields.has(field) ? fresh : stop, field),
-              ]),
-            )
-          : undefined;
-        return {
+        const merged = {
           ...stable,
-          ...(fieldContributors
-            ? {
-                fieldContributors,
-                contributors: snapshotContributors(...Object.values(fieldContributors)),
-              }
-            : {}),
           expectedArrival: fresh.expectedArrival,
           expectedDeparture: fresh.expectedDeparture,
           platform: fresh.platform,
@@ -300,6 +281,29 @@ export function refreshTransitCaptures(
           departurePlatform: fresh.departurePlatform,
           canceled: fresh.canceled,
           departed: fresh.departed,
+        };
+        // Most captures have one receipt for every populated field. Keep that
+        // representation across refreshes instead of multiplying the payload.
+        const fields = Object.keys(merged).filter(
+          (key) =>
+            key !== "contributors" &&
+            key !== "fieldContributors" &&
+            merged[key as keyof typeof merged] !== undefined,
+        );
+        if (
+          !stop.fieldContributors &&
+          !fresh.fieldContributors &&
+          (!fields.some((key) => liveFields.has(key)) ||
+            JSON.stringify(stop.contributors) === JSON.stringify(fresh.contributors))
+        )
+          return merged;
+        const fieldContributors = Object.fromEntries(
+          fields.map((key) => [key, contributorsForField(liveFields.has(key) ? fresh : stop, key)]),
+        );
+        return {
+          ...merged,
+          fieldContributors,
+          contributors: snapshotContributors(...Object.values(fieldContributors)),
         };
       }),
     };

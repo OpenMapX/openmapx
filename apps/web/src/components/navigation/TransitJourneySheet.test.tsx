@@ -84,6 +84,42 @@ it("credits the displayed legs, including a common parent, and captured stops on
   expect(screen.getAllByText("Previous operator")).toHaveLength(1);
   expect(screen.getAllByRole("button", { name: "footer.attributions" })).toHaveLength(1);
 });
+it("credits nested stop and route leaves from indexed and leg overrides", () => {
+  const sources = {
+    "from.name": [{ sourceId: "stop", name: "Stop names" }],
+    "route.shortName": [{ sourceId: "line", name: "Line names" }],
+    "route.longName": [{ sourceId: "unused", name: "Hidden name" }],
+  };
+  const owner = {
+    ...leg,
+    headsign: "Central",
+    route: { shortName: "21", longName: "This alternative label is hidden" },
+  };
+  const props = { currentLegIndex: 0, transitProgress: null };
+  const { rerender } = render(
+    <TransitJourneySheet
+      {...props}
+      itinerary={{ ...itinerary, legs: [{ ...owner, fieldContributors: sources }] }}
+    />,
+  );
+  expect(screen.getByText("Stop names")).toBeVisible();
+  expect(screen.getByText("Line names")).toBeVisible();
+  expect(screen.queryByText("Hidden name")).toBeNull();
+  rerender(
+    <TransitJourneySheet
+      {...props}
+      itinerary={{
+        ...itinerary,
+        legs: [owner],
+        fieldContributors: {
+          "legs.0.route.shortName": [{ sourceId: "index", name: "Indexed line" }],
+        },
+      }}
+    />,
+  );
+  expect(screen.getByText("Indexed line")).toBeVisible();
+});
+
 it("shows captured stop delays without delaySeconds and anchors endpoints to the leg", () => {
   const stops = [
     { name: "Bushof", scheduledDeparture: time("08:44"), expectedDeparture: time("08:46") },

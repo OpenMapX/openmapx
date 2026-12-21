@@ -37,6 +37,7 @@ import type { Attribution } from "@openmapx/mobility-core/attribution";
 import {
   captureResultContributors,
   contributorKey,
+  contributorsForNestedRecordFields,
   contributorsForRecordFields,
   snapshotContributors,
 } from "@openmapx/mobility-core/contributors";
@@ -179,33 +180,70 @@ function StreetLegSummary({ leg, label }: { leg: TripLeg; label: string }) {
   );
 }
 
-function displayedLegContributors(leg: TripLeg) {
+function displayedLegContributors(itinerary: TripItinerary, leg: TripLeg, index: number) {
+  const path = [
+    {
+      field: `legs.${index}`,
+      record: { ...leg, contributors: leg.contributors ?? leg.attributions },
+    },
+  ];
+  const fields = [
+    "mode",
+    "startTime",
+    "endTime",
+    "headsign",
+    "durationSeconds",
+    "scheduledStartTime",
+    "scheduledEndTime",
+    "realtime",
+    "cancelled",
+    "category",
+    "tripShortName",
+    "bikesAllowed",
+    "distanceMeters",
+    "ascentMeters",
+    "steps",
+    "rental",
+    "occupancy",
+    "operatorName",
+    "flex",
+    "alerts",
+    "alternatives",
+    "_intermediateStopCount",
+  ] as const;
+  const endpoint = (field: "from" | "to") => {
+    const record = leg[field];
+    const visible = field === "from" || index === itinerary.legs.length - 1;
+    return contributorsForNestedRecordFields(
+      itinerary,
+      [...path, { record, field }],
+      [
+        ...(visible || (!leg.headsign && !leg.route?.longName) ? ["name"] : []),
+        ...(visible && leg.mode !== "walking" && record.level != null ? ["level"] : []),
+        ...(record.platformCode ? ["platformCode"] : []),
+        ...(record.scheduledPlatformCode ? ["scheduledPlatformCode"] : []),
+      ],
+    );
+  };
   return snapshotContributors(
-    contributorsForRecordFields({ ...leg, contributors: leg.contributors ?? leg.attributions }, [
-      "from",
-      "to",
-      "mode",
-      "startTime",
-      "endTime",
-      "route",
-      "headsign",
-      "durationSeconds",
-      "scheduledStartTime",
-      "scheduledEndTime",
-      "realtime",
-      "cancelled",
-      "category",
-      "tripShortName",
-      "bikesAllowed",
-      "distanceMeters",
-      "ascentMeters",
-      "steps",
-      "rental",
-    ]),
-    contributorsForRecordFields(leg.from, ["name", "platformCode", "scheduledPlatformCode"]),
-    contributorsForRecordFields(leg.to, ["name", "platformCode", "scheduledPlatformCode"]),
+    contributorsForNestedRecordFields(
+      itinerary,
+      path,
+      fields.filter((key) => leg[key] != null),
+    ),
+    endpoint("from"),
+    endpoint("to"),
     leg.route
-      ? contributorsForRecordFields(leg.route, ["shortName", "longName", "color", "textColor"])
+      ? contributorsForNestedRecordFields(
+          itinerary,
+          [...path, { field: "route", record: leg.route }],
+          [
+            "shortName",
+            ...(!leg.headsign && leg.route.longName ? ["longName"] : []),
+            ...(leg.route.color ? ["color"] : []),
+            ...(leg.route.textColor ? ["textColor"] : []),
+          ],
+        )
       : [],
   );
 }
@@ -218,7 +256,7 @@ export function visibleJourneyContributors(
   current: number,
   captures: readonly TransitLegCapture[],
 ): Attribution[] {
-  const byLeg = itinerary.legs.map(displayedLegContributors);
+  const byLeg = itinerary.legs.map((leg, i) => displayedLegContributors(itinerary, leg, i));
   const children = new Set(
     [...byLeg.flat(), ...(itinerary.fare?.contributors ?? [])].map(contributorKey),
   );
@@ -334,7 +372,7 @@ export function TransitLegTimeline({
         const duration =
           (new Date(leg.endTime).getTime() - new Date(leg.startTime).getTime()) / 60000;
         const stops = street ? undefined : renderStops?.(leg, i);
-        const legCredits = displayedLegContributors(leg);
+        const legCredits = displayedLegContributors(itinerary, leg, i);
         const transfer = leg.route ? nextTransferFor(legs, i) : null;
 
         return (
