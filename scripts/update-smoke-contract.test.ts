@@ -577,10 +577,10 @@ describe("update smoke script", () => {
       entries: [
         {
           ...catalog.entries[0],
-          version: "0.10.0",
+          version: "0.11.0",
           manifest:
-            "https://github.com/OpenConditions/openconditions/releases/download/v0.10.0/extension.json",
-          manifestSha256: "7ada0d672b80727aa0d066f730cf12e67a80a19f40d13804f3917ee9be591d45",
+            "https://github.com/OpenConditions/openconditions/releases/download/v0.11.0/extension.json",
+          manifestSha256: "a738f40e20ca373561bac1a6d92bbfea0bc6492203643e4a9978d86c67a0ee4a",
         },
         catalog.entries[1],
       ],

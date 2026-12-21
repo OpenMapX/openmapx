@@ -90,7 +90,11 @@ Check for a known observation in the remote server's coverage. Setting `remoteEn
 
 ### Update or reinstall OpenConditions
 
-An update from 0.10.0 keeps your service selections, instance ID and secrets. A reinstall applies the defaults again. For a remote-only reinstall, repeat both skip flags on both commands.
+Keep your database and instance ID when updating from 0.11.0 to 0.12.0. Ingest runs the migrations at startup. Allow time for the review queue index to build, as writes to situations wait until it finishes.
+
+If you run federation, remove any `protocolVersion` or `protocolVersions` settings in the actor capabilities that conflict with protocol 0.3 before updating. Conflicting settings prevent startup. If you use a registry, [back up its cache separately](https://github.com/OpenConditions/openconditions/blob/v0.12.0/docs/federation-onboarding.md#restoring-or-moving-the-database). Before connecting peers, [check for records whose IDs changed](https://github.com/OpenConditions/openconditions/blob/v0.12.0/docs/release-notes/federation-identity.md#check-changed-ids-after-ingest). Partial feeds can retain duplicates.
+
+An update keeps your service selections and secrets. Both contributions and federation require a healthy primary ingest service. A reinstall applies the defaults again. For a remote-only reinstall, repeat both skip flags on both commands.
 
 Older platform 1.0 hosts that lack `--skip-service` leave both optional services off on a fresh install. Check `openmapx ext preview --help` for the flag. Omit the flags on those hosts. For local data, set `instanceId` during installation, then manually enable and start ingest before contributions. See [Using OpenConditions with OpenMapX](https://github.com/OpenConditions/openconditions#using-openconditions-with-openmapx) for the commands, feed selection, licensing, regional graph coverage, reporting and federation.
 
