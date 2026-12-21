@@ -10,6 +10,7 @@ import * as maplibregl from "maplibre-gl";
 import { useCallback, useRef, useState } from "react";
 import { addLayerInSlot, removeSlottedLayers } from "@/integration-api/map/layerStack";
 import { useMap } from "@/integration-api/map/MapContext";
+import { buildPopupCreditsHtml } from "@/integration-api/map/popupCredits";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
 import { useGeoJsonSourceDataBridge } from "@/integration-api/map/useGeoJsonSourceDataBridge";
 import {
@@ -24,6 +25,7 @@ import { useMapAttributions } from "@/integration-api/overlay/useMapAttributions
 import { useRasterMapAttributions } from "@/integration-api/overlay/useRasterMapAttributions";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
+import { usePopupCreditOptions } from "@/integration-api/runtime/usePopupCreditOptions";
 import { useWinterSportsStore } from "./store";
 
 const RASTER_SOURCE_ID = "openmapx-opensnowmap-source";
@@ -158,6 +160,7 @@ export function WinterSportsLayer() {
     ],
     layerVisible,
   );
+  const currentPopup = useRef<maplibregl.Popup | null>(null);
   const [popupCredits, setPopupCredits] = useState<Attribution[]>([]);
   useMapAttributions("winter-sports-popup", layerVisible ? popupCredits : []);
   const setLoading = useWinterSportsStore((s) => s.setLoading);
@@ -460,6 +463,7 @@ export function WinterSportsLayer() {
       if (map.getLayer(layerId)) map.setFilter(layerId, ["==", ["get", "id"], featureId]);
     }
   };
+  const creditOptions = usePopupCreditOptions();
   useMapOverlayInteraction({
     id: "overlay-winter-sports",
     layerIds: [...INTERACTIVE_LAYERS],
@@ -479,8 +483,20 @@ export function WinterSportsLayer() {
         className: "omx-popup",
       })
         .setLngLat(event.lngLat)
-        .setHTML(html);
-      popup.on("close", () => setPopupCredits([]));
+        .setHTML(
+          html +
+            buildPopupCreditsHtml(
+              readCapturedContributors(props._mapAttributions) ?? [],
+              creditOptions,
+            ),
+        );
+      currentPopup.current = popup;
+      popup.on("close", () => {
+        if (currentPopup.current === popup) {
+          currentPopup.current = null;
+          setPopupCredits([]);
+        }
+      });
       // Showing replaces the previous card, whose close clears its credits first.
       showPopup(popup);
       setPopupCredits(readCapturedContributors(f.properties?._mapAttributions) ?? []);

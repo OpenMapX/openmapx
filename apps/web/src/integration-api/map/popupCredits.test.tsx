@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { resolveAttributionLogo } from "@/lib/useAttributionLogoAssets";
-import { buildPopupCreditsHtml } from "./popupCredits";
+import { buildPopupCreditsHtml, renderPopupCredits } from "./popupCredits";
 
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string) => key,
@@ -72,9 +72,11 @@ function read(html: string) {
 describe("buildPopupCreditsHtml", () => {
   it("links each source and its licence as a panel's credit strip does", () => {
     for (const receipts of [[delfi], [tfl], [mobidata], [delfi, tfl, mobidata]]) {
-      const popup = read(buildPopupCreditsHtml(receipts, { labels }));
+      const popup = read(renderPopupCredits(receipts, { labels }, "chips"));
       const strip = read(
-        renderToStaticMarkup(<AttributionStrip attributions={receipts} variant="plain" />),
+        renderToStaticMarkup(
+          <AttributionStrip provenanceDisplay="chips" attributions={receipts} variant="plain" />,
+        ),
       );
       expect(popup.links).toEqual(strip.links);
       expect(popup.text).toBe(strip.text);
@@ -82,10 +84,10 @@ describe("buildPopupCreditsHtml", () => {
   });
 
   it("links a source to its site, else to its entry on the licenses page", () => {
-    expect(read(buildPopupCreditsHtml([delfi])).links).toEqual([
+    expect(read(renderPopupCredits([delfi], {}, "chips")).links).toEqual([
       ["https://www.delfi.de/", "DELFI · CC-BY-4.0"],
     ]);
-    expect(read(buildPopupCreditsHtml([tfl])).links).toEqual([
+    expect(read(renderPopupCredits([tfl], {}, "chips")).links).toEqual([
       ["/licenses#source-tfl", "Transport for London · OGL-UK-3.0"],
     ]);
   });
@@ -141,7 +143,7 @@ describe("buildPopupCreditsHtml", () => {
   });
 
   it("names a source credited twice once, and nothing without credits", () => {
-    expect(read(buildPopupCreditsHtml([delfi, { ...delfi }])).links).toHaveLength(1);
+    expect(read(renderPopupCredits([delfi, { ...delfi }], {}, "chips")).links).toHaveLength(1);
     expect(buildPopupCreditsHtml([])).toBe("");
   });
 
@@ -243,4 +245,24 @@ describe("installed source logos in popup credits", () => {
     expect(images(html)).toHaveLength(0);
     expect(read(html).links.map(([href]) => href)).toContain("https://acme.example/");
   });
+});
+it("collects optional credits and retains both sets of terms after merging", () => {
+  const receipt = (notice: string): Attribution => ({
+    ...delfi,
+    licensing: {
+      version: 1,
+      bindings: [
+        {
+          scope: "data",
+          subject: "Data",
+          license: { kind: "spdx", expression: "CC-BY-4.0" },
+          notice,
+        },
+      ],
+    },
+  });
+  const html = buildPopupCreditsHtml([receipt("Notice A"), receipt("Notice B")]);
+  expect(read(html).text).toBe("");
+  expect(html).toContain("Notice A");
+  expect(html).toContain("Notice B");
 });

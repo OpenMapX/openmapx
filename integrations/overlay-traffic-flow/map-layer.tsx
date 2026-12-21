@@ -13,6 +13,7 @@ import {
   replaceMapOverlayPopup,
 } from "@/integration-api/map/mapInteractionArbiter";
 import { buildPopupCard, type PopupCardSpec } from "@/integration-api/map/popupCard";
+import { buildPopupCreditsHtml } from "@/integration-api/map/popupCredits";
 import { flowColorExpression } from "@/integration-api/map/trafficFlowExpression";
 import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import { useStyleSyncedLayer } from "@/integration-api/map/useStyleSyncedLayer";
@@ -24,6 +25,7 @@ import { useMapAttributions } from "@/integration-api/overlay/useMapAttributions
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { createVectorTileCoverageContributorResolver } from "@/integration-api/overlay/vectorTileCoverageContributors";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
+import { usePopupCreditOptions } from "@/integration-api/runtime/usePopupCreditOptions";
 import { useTrafficFlowStore } from "./store";
 import { TRAFFIC_FLOW_OPACITY_EXPRESSION, TRAFFIC_FLOW_WITH_DATA_FILTER } from "./visual-style";
 
@@ -294,10 +296,13 @@ export function TrafficFlowLayer() {
   // Keep the latest translator in a ref so the imperative click handler
   // (bound once per effect) always uses the current locale.
   const t = useTranslations("trafficFlow");
+  const creditOptions = usePopupCreditOptions();
+  const creditRef = useRef(creditOptions);
   const tRef = useRef(t);
   useEffect(() => {
+    creditRef.current = creditOptions;
     tRef.current = t;
-  }, [t]);
+  }, [t, creditOptions]);
   const popupRef = useRef<maplibregl.Popup | null>(null);
 
   // Flow is intentionally lower priority than incidents when both overlays
@@ -323,7 +328,11 @@ export function TrafficFlowLayer() {
             .setHTML(
               buildPopupCard(POPUP_SPEC, buildPopupProperties(properties, tRef.current), (k) =>
                 tRef.current(k),
-              ),
+              ) +
+                buildPopupCreditsHtml(
+                  flowFeatureContributors(properties, "popup"),
+                  creditRef.current,
+                ),
             );
           popupRef.current = popup;
           setPopupContributors(flowFeatureContributors(properties, "popup"));

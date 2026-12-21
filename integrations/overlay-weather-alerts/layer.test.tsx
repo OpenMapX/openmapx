@@ -10,6 +10,7 @@ vi.mock("@/integration-api/map/MapContext", () => ({
   useMap: () => ({ mapRef: mapContext.mapRef, mapReady: true, styleVersion: 0 }),
 }));
 vi.mock("@/integration-api/runtime/EnvProvider", () => ({
+  useOptionalEnv: () => undefined,
   useEnv: () => ({ apiUrl: "https://api.test" }),
 }));
 vi.mock("next-intl", () => ({

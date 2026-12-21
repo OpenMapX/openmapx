@@ -1,7 +1,7 @@
 "use client";
 
 import { escapeHtml, formatRelativeTime } from "@openmapx/core";
-import { captureHazardFeatures } from "@openmapx/integration-framework";
+import { captureHazardFeatures, readCapturedContributors } from "@openmapx/integration-framework";
 import * as maplibregl from "maplibre-gl";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useRef } from "react";
@@ -12,12 +12,14 @@ import {
   type MapLayerGroup,
   type SlottedLayer,
 } from "@/integration-api/map/mapLayerGroup";
+import { buildPopupCreditsHtml } from "@/integration-api/map/popupCredits";
 import { useGeoJsonSourceDataBridge } from "@/integration-api/map/useGeoJsonSourceDataBridge";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
 import { useMapOverlayInteraction } from "@/integration-api/map/useMapOverlayInteraction";
 import { useContributorResolver } from "@/integration-api/overlay/useContributorResolver";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
+import { usePopupCreditOptions } from "@/integration-api/runtime/usePopupCreditOptions";
 import { HOTSPOT_POINTS_MIN_ZOOM } from "../bounds";
 import {
   isFireDensityCollection,
@@ -394,6 +396,7 @@ export function HotspotLayer({ active, popupController }: HotspotLayerProps) {
     return () => popupController.close(lease);
   }, [active, popupController]);
 
+  const creditOptions = usePopupCreditOptions();
   useMapOverlayInteraction({
     id: "overlay-wildfires-hotspots",
     layerIds: [CIRCLE_LAYER_ID, DENSITY_LAYER_ID],
@@ -417,7 +420,13 @@ export function HotspotLayer({ active, popupController }: HotspotLayerProps) {
           className: "omx-popup",
         })
           .setLngLat(coords)
-          .setHTML(html)
+          .setHTML(
+            html +
+              buildPopupCreditsHtml(
+                readCapturedContributors(properties._mapAttributions) ?? [],
+                creditOptions,
+              ),
+          )
           .addTo(map),
       );
     },
