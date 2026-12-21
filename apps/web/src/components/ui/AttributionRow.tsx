@@ -51,6 +51,7 @@ export function AttributionRow({
           fontSize: compact ? "0.625rem" : "0.75rem",
           lineHeight: compact ? 1.3 : 17 / 12,
           ...(divider && { borderTop: "1px solid", borderColor: "divider" }),
+          ...(!compact && { "& > button": { marginInlineStart: "auto" } }),
           "& a:focus-visible": { outline: "2px solid currentColor", outlineOffset: 2 },
         },
         ...(Array.isArray(sx) ? sx : sx ? [sx] : []),

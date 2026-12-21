@@ -19,6 +19,18 @@ vi.mock("next-intl", () => ({
   },
 }));
 
+it("aligns a standalone disclosure at the trailing edge", () => {
+  render(
+    <AttributionStrip
+      attributions={[
+        { sourceId: "a", name: "Alpha", licensing: licensingFromDeclaration("CC0-1.0") },
+      ]}
+    />,
+  );
+  const button = screen.getByRole("button", { name: "attributions" });
+  expect(getComputedStyle(button).marginInlineStart).toBe("auto");
+});
+
 const delfi: Attribution = {
   sourceId: "delfi-de",
   name: "DELFI",

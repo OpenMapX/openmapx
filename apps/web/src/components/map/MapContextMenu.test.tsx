@@ -527,6 +527,29 @@ describe("MapContextMenu keyboard behavior", () => {
     expect(fromStyle?.outlineOffset).toBe("2px");
   });
 
+  it("lets a keyboard user tab from the Copy choices to the geocoder credits", async () => {
+    const reverse = {
+      city: "Washington",
+      address: "Jefferson Drive",
+      contributors: [{ name: "Survey", sourceId: "survey" }],
+    };
+    coreTest.reverseData = reverse;
+    render(<MapContextMenu />);
+    fireEvent.keyDown(fake.state.canvas, { key: "ContextMenu" });
+    const main = screen.getByRole("menu");
+    const trigger = screen.getByRole("button", { name: "footer.attributions" });
+    expect(main).not.toContainElement(trigger);
+    await userEvent.keyboard("{ArrowDown}{ArrowRight}");
+    const menu = screen.getByRole("menu");
+    const credits = screen.getByRole("button", { name: "footer.attributions" });
+    expect(menu).not.toContainElement(credits);
+    expect(menu).toContainElement(document.activeElement as HTMLElement);
+    await userEvent.tab();
+    expect(credits).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Survey");
+  });
+
   it("supports roving focus, submenu return, Escape order, and canvas restoration", async () => {
     render(<MapContextMenu />);
     fireEvent.keyDown(fake.state.canvas, { key: "ContextMenu" });
@@ -667,11 +690,8 @@ describe("MapContextMenu copy behavior", () => {
     openAtMapPoint({ coordinates: [13.405, 52.52] });
     await act(async () => pending.resolve());
 
-    expect(
-      within(screen.getByRole("menu", { name: "mapContextMenu.ariaLabel" })).getByText(
-        "52.520000, 13.405000",
-      ),
-    ).toBeDefined();
+    const card = screen.getByRole("menu", { name: "mapContextMenu.ariaLabel" }).parentElement;
+    expect(card).toHaveTextContent("52.520000, 13.405000");
     expect(screen.queryByText("mapContextMenu.copied")).toBeNull();
   });
 
