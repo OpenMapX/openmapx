@@ -1,16 +1,9 @@
 "use client";
 
-import type {
-  AttributionDetail,
-  AttributionLogoRef,
-  VisibleAttribution,
-} from "@openmapx/core/attribution";
+import type { AttributionDetail, AttributionLogoRef } from "@openmapx/core/attribution";
 import { createContext, useContext, useId, useLayoutEffect } from "react";
 
 export interface AttributionGroupContribution {
-  /** Only explicitly related rows can share an exact copy of a simple source credit. */
-  collection?: "place" | "catalogue" | "address";
-  notices?: readonly VisibleAttribution[];
   entries: readonly AttributionDetail[];
   logos: readonly AttributionLogoRef[];
 }
@@ -18,7 +11,6 @@ export type AttributionGroupPlacement = "details" | "footer";
 export const AttributionGroupContext = createContext<{
   register: (id: string, snapshot: string | null) => void;
   members: ReadonlyMap<string, string>;
-  shared: ReadonlySet<string>;
 } | null>(null);
 
 /** Only an acknowledged, current contribution can yield its own disclosure to the owner. */
@@ -39,5 +31,5 @@ export function useGroupedAttributionDetails(
     return () => register(id, null);
   }, [id, register, snapshot]);
   const grouped = Boolean(snapshot && group?.members.get(id) === snapshot);
-  return { grouped, shared: grouped && group?.shared.has(snapshot) };
+  return { grouped };
 }

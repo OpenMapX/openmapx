@@ -67,8 +67,6 @@ export interface AttributionStripProps {
   additionalLogos?: readonly AttributionLogoRef[];
   /** Contextual contrast, for example white credits on an image. */
   color?: string;
-  /** Built-in lists only. The group may show byte-identical plain sources once. */
-  collection?: "place" | "catalogue" | "address";
   inset?: boolean;
   divider?: boolean;
 }
@@ -86,8 +84,6 @@ export function AttributionStrip({
   maxVisible,
   provenanceDisplay = "details",
   surface = "content",
-  collection,
-  keepVisibleWithContent,
   inset,
   divider,
   additionalDetails = [],
@@ -111,24 +107,15 @@ export function AttributionStrip({
     ? mergeAttributionDetails([...group.details, ...additionalDetails])
     : group.details;
   const allLogos = [...logos, ...additionalLogos];
-  const share =
-    collection &&
-    !keepVisibleWithContent &&
-    provenanceDisplay === "details" &&
-    !additionalDetails.length &&
-    !additionalLogos.length &&
-    items.every(
-      (a) => !a.attributionText && !a.publisher && !a.modified && !a.notes && !a.licensing,
-    );
-  const { grouped, shared } = useGroupedAttributionDetails(
-    { entries, logos: allLogos, ...(share ? { collection, notices: group.visible } : {}) },
+  const { grouped } = useGroupedAttributionDetails(
+    { entries, logos: allLogos },
     surface === "content",
   );
   if (!entries.length && !resolveAttributionLogos(allLogos, resolveLogo).length) return null;
   if (provenanceDisplay === "details")
     return (
       <AttributionRow
-        notices={shared ? [] : group.visible}
+        notices={group.visible}
         color={color}
         label={label}
         inset={inset ?? isPanelHeader}

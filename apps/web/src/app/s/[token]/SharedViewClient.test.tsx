@@ -218,6 +218,6 @@ it("collects repeated frozen shared row suppliers into one data credit action", 
       fieldContributors: { name: [receipt] },
     })),
   });
-  expect(screen.getAllByText("Shared row supplier")).toHaveLength(1);
+  expect(screen.getAllByText("Shared row supplier")).toHaveLength(2);
   expect(screen.getAllByRole("button", { name: "Credits" })).toHaveLength(1);
 });

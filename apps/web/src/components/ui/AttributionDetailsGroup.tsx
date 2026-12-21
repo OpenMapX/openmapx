@@ -35,29 +35,17 @@ export function AttributionDetailsGroup({
       return next;
     });
   }, []);
-  const { entries, logos, shared, notices } = useMemo(() => {
-    // Share only identical contributions from a single kind of list row.
-    // Replacing or unmounting a row revokes its acknowledgement before paint.
-    const counts = new Map<string, number>();
-    for (const snapshot of members.values()) counts.set(snapshot, (counts.get(snapshot) ?? 0) + 1);
-    const values: AttributionGroupContribution[] = [];
-    const shared = new Set<string>();
-    const notices = Array.from(counts).flatMap(([snapshot, count]) => {
-      const contribution = JSON.parse(snapshot) as AttributionGroupContribution;
-      values.push(contribution);
-      if (count < 2) return [];
-      if (!contribution.collection || !contribution.notices?.length) return [];
-      shared.add(snapshot);
-      return contribution.notices;
-    });
+  const { entries, logos } = useMemo(() => {
+    const values = Array.from(
+      new Set(members.values()),
+      (snapshot) => JSON.parse(snapshot) as AttributionGroupContribution,
+    );
     return {
-      shared,
-      notices,
       entries: mergeAttributionDetails(values.flatMap((value) => value.entries)),
       logos: values.flatMap((value) => value.logos),
     };
   }, [members]);
-  const context = useMemo(() => ({ register, members, shared }), [register, members, shared]);
+  const context = useMemo(() => ({ register, members }), [register, members]);
   return (
     <Box ref={owner} sx={{ display: "contents" }}>
       <AttributionGroupContext.Provider value={active ? context : null}>
@@ -66,7 +54,7 @@ export function AttributionDetailsGroup({
       {active && (entries.length > 0 || logos.length > 0) && (
         <AttributionRow
           inset
-          notices={notices}
+          notices={[]}
           label={label}
           sx={footerSx}
           action={

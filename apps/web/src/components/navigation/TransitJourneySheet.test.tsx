@@ -105,18 +105,12 @@ it("credits nested stop and route leaves from indexed and leg overrides", () => 
   expect(screen.getByText("Stop names")).toBeVisible();
   expect(screen.getByText("Line names")).toBeVisible();
   expect(screen.queryByText("Hidden name")).toBeNull();
-  rerender(
-    <TransitJourneySheet
-      {...props}
-      itinerary={{
-        ...itinerary,
-        legs: [owner],
-        fieldContributors: {
-          "legs.0.route.shortName": [{ sourceId: "index", name: "Indexed line" }],
-        },
-      }}
-    />,
-  );
+  const indexed = {
+    ...itinerary,
+    legs: [owner],
+    fieldContributors: { "legs.0.route.shortName": [{ sourceId: "index", name: "Indexed line" }] },
+  };
+  rerender(<TransitJourneySheet {...props} itinerary={indexed} />);
   expect(screen.getByText("Indexed line")).toBeVisible();
 });
 

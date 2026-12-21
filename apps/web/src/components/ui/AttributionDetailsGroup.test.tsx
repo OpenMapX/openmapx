@@ -36,26 +36,26 @@ const intl = (children: React.ReactNode) => (
 );
 
 describe("grouped content credits", () => {
-  it("shares identical list sources only while repeated and keeps explicit duties beside every row", () => {
+  it("keeps visible notices with each scrolling row even for repeated sources", () => {
     const plain = { sourceId: "agency", name: "Agency" };
     const content = (second: boolean) =>
       intl(
         <AttributionDetailsGroup>
           <section aria-label="First">
-            <AttributionStrip collection="place" attributions={[plain]} />
+            <AttributionStrip attributions={[plain]} />
           </section>
-          {second && <AttributionStrip collection="place" attributions={[plain]} />}
-          <AttributionStrip collection="place" attributions={[source]} />
-          <AttributionStrip collection="place" attributions={[source]} />
-          <AttributionStrip collection="place" attributions={[secondary]} />
+          {second && <AttributionStrip attributions={[plain]} />}
+          <AttributionStrip attributions={[source]} />
+          <AttributionStrip attributions={[source]} />
+          <AttributionStrip attributions={[secondary]} />
         </AttributionDetailsGroup>,
       );
     const { rerender } = render(content(true));
-    expect(screen.getAllByText("Agency")).toHaveLength(1);
+    expect(screen.getAllByText("Agency")).toHaveLength(2);
     expect(screen.getAllByText("Required adjacent notice")).toHaveLength(2);
     expect(screen.getByText("Distinct notice")).toBeTruthy();
     const first = within(screen.getByRole("region", { name: "First" }));
-    expect(first.queryByText("Agency")).toBeNull();
+    expect(first.getByText("Agency")).toBeVisible();
     rerender(content(false));
     expect(first.getByText("Agency")).toBeTruthy();
   });

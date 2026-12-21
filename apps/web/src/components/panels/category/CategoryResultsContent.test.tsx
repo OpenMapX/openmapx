@@ -1950,7 +1950,7 @@ it("credits displayed transit fields with full notices, native empty rows and ne
   expect(screen.queryByText(/Hidden supplier/)).toBeNull();
 });
 
-it("keeps brand credit controls outside result selection and collects catalogue provenance once", async () => {
+it("keeps brand credit controls outside result selection and credits each visible catalogue image", async () => {
   const catalogue = { sourceId: "name-suggestion-index", name: "Captured catalogue" };
   const brand = {
     qid: "Q123",
@@ -2001,7 +2001,7 @@ it("keeps brand credit controls outside result selection and collects catalogue 
     for (const row of rows) expect(row.querySelector("button, a")).toBeNull();
     expect(container.querySelector("button button")).toBeNull();
     expect(screen.getAllByText("File artist", { exact: false })).toHaveLength(2);
-    expect(screen.getAllByText("Captured catalogue")).toHaveLength(1);
+    expect(screen.getAllByText("Captured catalogue")).toHaveLength(2);
     fireEvent.click(nth(screen.getAllByRole("button", { name: "photoGallery.credits" }), 0));
     expect(usePlaceStore.getState().selectedPlace?.name).not.toBe("One");
     fireEvent.click(screen.getByRole("button", { name: "common.close" }));

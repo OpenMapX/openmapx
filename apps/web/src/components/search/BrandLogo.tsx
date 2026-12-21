@@ -67,7 +67,6 @@ export function BrandLogo({ brand, size = 20, children, render }: BrandLogoProps
         </span>
         {contributorsForField(brand, "logoFile").length > 0 && (
           <AttributionStrip
-            collection="catalogue"
             attributions={contributorsForField(brand, "logoFile")}
             variant="plain"
           />
