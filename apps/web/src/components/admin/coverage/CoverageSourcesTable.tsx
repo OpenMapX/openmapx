@@ -48,7 +48,25 @@ export function CoverageSourcesTable({
         />
       }
     >
-      <TableContainer sx={{ overflowX: "auto" }}>
+      <TableContainer
+        tabIndex={0}
+        role="region"
+        aria-label={t("sources.ariaLabel")}
+        sx={{
+          overflowX: "auto",
+          "&:focus-visible": {
+            outline: "2px solid",
+            outlineColor: "primary.main",
+            outlineOffset: -2,
+          },
+        }}
+      >
+        <Typography
+          variant="caption"
+          sx={{ display: { xs: "block", lg: "none" }, color: "text.secondary", px: 1.5, pb: 1 }}
+        >
+          {t("matrix.scroll")} →
+        </Typography>
         <Table size="small" aria-label={t("sources.ariaLabel")} sx={{ minWidth: 980 }}>
           <TableHead>
             <TableRow>

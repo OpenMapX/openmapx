@@ -37,6 +37,7 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useMemo, useState } from "react";
 import { useActivityClient } from "@/lib/admin/activityQueries";
+import { adminSettingHref } from "@/lib/admin/adminSearch";
 import { useAdminDraft } from "@/lib/admin/useAdminDraft";
 import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
 import { AdminPageHeader } from "../shared/AdminPageHeader";
@@ -979,6 +980,14 @@ export function SystemSettings({
     .filter((setting) => !setting.secret && !setting.envOverride && setting.source !== "env");
   const draft = useAdminDraft({
     id: "settings",
+    resumeLinks: Object.fromEntries(
+      (data?.groups ?? []).flatMap((group) =>
+        group.settings.map(({ key, subgroup }) => [
+          key,
+          adminSettingHref({ key, subgroup, group: group.id }),
+        ]),
+      ),
+    ),
     baseline: Object.fromEntries(ordinarySettings.map((setting) => [setting.key, setting.value])),
     editableKeys: ordinarySettings.map((setting) => setting.key),
     signature: "settings-v1",

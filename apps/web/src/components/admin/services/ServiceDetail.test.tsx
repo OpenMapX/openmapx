@@ -133,7 +133,7 @@ describe("ServiceDetail runtime facts", () => {
       .closest(".MuiChip-root");
     expect(chip).toHaveTextContent("Run “openmapx services start redis” on the host");
     const health = screen.getByText("Healthy");
-    expect(chip?.compareDocumentPosition(health)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(health.compareDocumentPosition(chip as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it("points operators to the host without fetching logs or statistics", async () => {

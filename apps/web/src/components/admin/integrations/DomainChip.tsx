@@ -1,23 +1,8 @@
 "use client";
 
-import type { ChipProps } from "@mui/material/Chip";
-import Chip from "@mui/material/Chip";
+import Typography from "@mui/material/Typography";
 import { useTranslations } from "next-intl";
 import { useCallback } from "react";
-
-type ChipColor = ChipProps["color"];
-
-const DOMAIN_COLOR: Record<string, ChipColor> = {
-  geocoding: "primary",
-  routing: "secondary",
-  transit: "success",
-  "street-level-imagery": "info",
-  "map-overlay": "warning",
-  "poi-search": "error",
-  photos: "primary",
-  knowledge: "secondary",
-  "data-source": "info",
-};
 
 const DOMAIN_LABEL_KEY: Record<string, string> = {
   geocoding: "domainGeocoding",
@@ -66,16 +51,19 @@ interface DomainChipProps {
 }
 
 export function DomainChip({ domain, size = "small" }: DomainChipProps) {
-  const color = DOMAIN_COLOR[domain] ?? "default";
   const domainLabel = useDomainLabel();
 
   return (
-    <Chip
-      label={domainLabel(domain)}
-      color={color}
-      size={size}
-      variant="outlined"
-      sx={{ fontWeight: 500, fontSize: "0.7rem" }}
-    />
+    <Typography
+      component="span"
+      variant={size === "small" ? "caption" : "body2"}
+      sx={{
+        color: "text.secondary",
+        overflowWrap: "anywhere",
+        "& + &::before": { content: '"· "', mr: 0.25 },
+      }}
+    >
+      {domainLabel(domain)}
+    </Typography>
   );
 }

@@ -20,12 +20,21 @@ export function AdminThemeProvider({ children }: { children: ReactNode }) {
           h6: { fontSize: "1.125rem", lineHeight: 1.4, fontWeight: 700 },
           subtitle1: { fontSize: "1rem", lineHeight: 1.45, fontWeight: 650 },
           body2: { fontSize: "0.875rem", lineHeight: 1.5 },
-          caption: { fontSize: "0.75rem", lineHeight: 1.45 },
+          caption: { fontSize: "0.8125rem", lineHeight: 1.45 },
         },
         components: {
           MuiAlert: {
             defaultProps: { variant: "outlined" },
-            styleOverrides: { root: { borderRadius: 10 } },
+            styleOverrides: {
+              root: { borderRadius: 8, alignItems: "flex-start", flexWrap: "wrap", columnGap: 1 },
+              message: {
+                flex: "1 1 16rem",
+                minWidth: 0,
+                overflowWrap: "anywhere",
+                maxWidth: "78ch",
+              },
+              action: { marginLeft: "auto", paddingLeft: 0, maxWidth: "100%", flexWrap: "wrap" },
+            },
           },
           MuiButtonBase: {
             styleOverrides: {
@@ -41,9 +50,12 @@ export function AdminThemeProvider({ children }: { children: ReactNode }) {
             defaultProps: { size: "small", disableElevation: true },
             styleOverrides: {
               root: {
-                minHeight: 34,
+                minHeight: 36,
                 borderRadius: 8,
                 paddingInline: 12,
+                textTransform: "none",
+                lineHeight: 1.4,
+                fontWeight: 600,
                 "@media (pointer: coarse)": { minHeight: 44 },
               },
             },
@@ -68,6 +80,8 @@ export function AdminThemeProvider({ children }: { children: ReactNode }) {
               root: { height: 24, borderRadius: 7, fontWeight: 550 },
               outlined: {
                 "&.MuiChip-colorWarning": { color: "var(--mui-palette-Alert-warningColor)" },
+                "&.MuiChip-colorError": { color: "var(--mui-palette-Alert-errorColor)" },
+                "&.MuiChip-colorSuccess": { color: "var(--mui-palette-Alert-successColor)" },
               },
               labelSmall: { paddingInline: 8 },
             },
@@ -106,7 +120,16 @@ export function AdminThemeProvider({ children }: { children: ReactNode }) {
           MuiDialogTitle: {
             styleOverrides: { root: { padding: "18px 20px 8px", fontSize: "1.125rem" } },
           },
-          MuiFormControl: { defaultProps: { size: "small" } },
+          MuiFormControl: {
+            defaultProps: { size: "small" },
+            styleOverrides: { root: { maxWidth: "100%" } },
+          },
+          MuiFormHelperText: {
+            styleOverrides: {
+              root: { fontSize: "0.8125rem", maxWidth: "68ch", lineHeight: 1.5, marginTop: 5 },
+            },
+          },
+          MuiAccordion: { styleOverrides: { root: { "&.Mui-expanded": { marginBlock: 0 } } } },
           MuiFormControlLabel: {
             styleOverrides: { root: { "@media (pointer: coarse)": { minHeight: 44 } } },
           },
@@ -158,14 +181,15 @@ export function AdminThemeProvider({ children }: { children: ReactNode }) {
           MuiTableCell: {
             styleOverrides: {
               root: ({ theme }: { theme: Theme }) => ({
-                padding: "9px 12px",
+                padding: "10px 12px",
+                fontVariantNumeric: "tabular-nums",
                 borderColor: (theme.vars ?? theme).palette.divider,
                 fontSize: "0.8125rem",
               }),
               head: ({ theme }: { theme: Theme }) => ({
                 backgroundColor: (theme.vars ?? theme).palette.action.hover,
-                color: (theme.vars ?? theme).palette.text.secondary,
-                fontSize: "0.75rem",
+                color: (theme.vars ?? theme).palette.text.primary,
+                fontSize: "0.8125rem",
                 fontWeight: 700,
                 letterSpacing: "0.015em",
                 whiteSpace: "nowrap",
@@ -180,6 +204,9 @@ export function AdminThemeProvider({ children }: { children: ReactNode }) {
               toolbar: {
                 minHeight: "50px !important",
                 paddingInline: 12,
+                textTransform: "none",
+                lineHeight: 1.4,
+                fontWeight: 600,
                 flexWrap: "wrap",
                 justifyContent: "flex-end",
                 rowGap: 4,
@@ -220,7 +247,7 @@ export function AdminThemeProvider({ children }: { children: ReactNode }) {
             defaultProps: { size: "small" },
             styleOverrides: {
               root: {
-                minHeight: 34,
+                minHeight: 36,
                 padding: "5px 11px",
                 textTransform: "none",
                 "@media (pointer: coarse)": { minHeight: 44 },

@@ -47,7 +47,10 @@ import TextField from "@mui/material/TextField";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { safeHref } from "@openmapx/core";
-import type { AdminInstalledExtension } from "@openmapx/core/api-contracts";
+import type {
+  AdminExtensionCatalogEntry,
+  AdminInstalledExtension,
+} from "@openmapx/core/api-contracts";
 import { useFormatter, useTranslations } from "next-intl";
 import { useCallback, useId, useRef, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
@@ -71,6 +74,7 @@ import { AdminPageHeader } from "../shared/AdminPageHeader";
 import { AdminTablePagination } from "../shared/AdminTablePagination";
 import { AdminTableSurface } from "../shared/AdminTableSurface";
 import { useAdminToast } from "../shared/AdminToast";
+import { InventoryTable } from "../shared/InventoryTable";
 import { TableSearchField, TableToolbar } from "../shared/TableToolbar";
 import { useClientPagination } from "../shared/tableHooks";
 import { InstallOnHost, ManageOnHostDialog, PurgeOnHost } from "./ExtensionHostCommands";
@@ -270,6 +274,37 @@ function useExtensionUiSession() {
   return { binding, owner, retire, capture, errorText };
 }
 
+function EntryWarnings({ entry: e }: { entry: AdminExtensionCatalogEntry }) {
+  const t = useTranslations("adminExtensions");
+  return (
+    <>
+      {" "}
+      {e.status === "revoked" && <Alert severity="error">{t("revoked")}</Alert>}
+      {e.status === "stale-revocation-data" && (
+        <Alert severity="warning">{t("securityStatusStaleRevocationData")}</Alert>
+      )}
+      {e.removed && <Alert severity="error">{t("delisted", { delisting: e.removed })}</Alert>}
+      {e.critical && (
+        <Alert severity="error">{t("securityAdvisory", { advisory: e.critical.reason })}</Alert>
+      )}
+      {e.installedCritical && !e.critical && (
+        <Alert severity="error">
+          {t("installedVersionSecurityAdvisory", {
+            advisory: e.installedCritical.reason,
+          })}
+        </Alert>
+      )}
+      {!e.compatible && (
+        <Alert severity="warning">
+          {t("requiresPlatform", {
+            minPlatform: e.minPlatform ?? "",
+            platformVersion: e.platformVersion,
+          })}
+        </Alert>
+      )}
+    </>
+  );
+}
 function BrowseTab() {
   const t = useTranslations("adminExtensions");
   const showToast = useAdminToast();
@@ -280,6 +315,9 @@ function BrowseTab() {
   const { data, isLoading, isError } = useExtensionCatalog({ q, trust, type });
   const refresh = useRefreshExtensionCatalog();
   const entries = data?.entries ?? [];
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const selected = entries.find((entry) => entry.id === detailId);
+  const common = useTranslations("common");
 
   return (
     <Stack sx={{ gap: 2 }}>
@@ -287,16 +325,26 @@ function BrowseTab() {
         <TableToolbar>
           <TableSearchField value={q} onChange={setQ} placeholder={t("searchExtensions")} />
           <FormControl size="small" sx={{ minWidth: 130 }}>
-            <InputLabel>{t("trust")}</InputLabel>
-            <Select label={t("trust")} value={trust} onChange={(e) => setTrust(e.target.value)}>
+            <InputLabel id="admin-trust-label">{t("trust")}</InputLabel>
+            <Select
+              labelId="admin-trust-label"
+              label={t("trust")}
+              value={trust}
+              onChange={(e) => setTrust(e.target.value)}
+            >
               <MenuItem value="">{t("all")}</MenuItem>
               <MenuItem value="verified">{t("verified")}</MenuItem>
               <MenuItem value="community">{t("community")}</MenuItem>
             </Select>
           </FormControl>
           <FormControl size="small" sx={{ minWidth: 130 }}>
-            <InputLabel>{t("type")}</InputLabel>
-            <Select label={t("type")} value={type} onChange={(e) => setType(e.target.value)}>
+            <InputLabel id="admin-type-label">{t("type")}</InputLabel>
+            <Select
+              labelId="admin-type-label"
+              label={t("type")}
+              value={type}
+              onChange={(e) => setType(e.target.value)}
+            >
               <MenuItem value="">{t("all")}</MenuItem>
               <MenuItem value="service">{t("services")}</MenuItem>
               <MenuItem value="integration">{t("integrations")}</MenuItem>
@@ -352,13 +400,49 @@ function BrowseTab() {
 
       <Grid container spacing={2}>
         {entries.map((e) => (
-          <Grid key={e.id} size={{ xs: 12, sm: 6, md: 4 }}>
-            <Card variant="outlined" sx={{ height: "100%" }}>
-              <CardContent sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
-                <Stack direction="row" sx={{ alignItems: "center", gap: 1 }}>
-                  <Typography variant="subtitle1" sx={{ fontWeight: 700, flexGrow: 1 }}>
+          <Grid key={e.id} size={{ xs: 12, sm: 6, lg: 4 }}>
+            <Card
+              variant="outlined"
+              sx={{
+                height: "100%",
+                borderColor: "transparent",
+                overflowWrap: "anywhere",
+                "&:hover, &:focus-within": { borderColor: "divider" },
+              }}
+            >
+              <CardContent
+                sx={{ display: "flex", flexDirection: "column", gap: 1, height: "100%" }}
+              >
+                <Stack direction="row" sx={{ alignItems: "center", gap: 1, flexWrap: "wrap" }}>
+                  <Button
+                    color="inherit"
+                    aria-haspopup="dialog"
+                    aria-label={t("inspectEntry", { name: e.name })}
+                    sx={{
+                      minWidth: 0,
+                      flex: "1 1 10rem",
+                      p: 0,
+                      justifyContent: "flex-start",
+                      fontSize: "1rem",
+                      fontWeight: 700,
+                      textAlign: "left",
+                      "&:hover": {
+                        color: "primary.main",
+                        bgcolor: "transparent",
+                        textDecoration: "underline",
+                      },
+                    }}
+                    onClick={() => setDetailId(e.id)}
+                    startIcon={
+                      e.components.services > 0 ? (
+                        <ServicesIcon color="action" />
+                      ) : (
+                        <ExtensionIcon color="action" />
+                      )
+                    }
+                  >
                     {e.name}
-                  </Typography>
+                  </Button>
                   {e.featured && (
                     <Tooltip title={t("featured")}>
                       <StarIcon fontSize="small" color="warning" />
@@ -415,38 +499,66 @@ function BrowseTab() {
                     }
                   />
                 )}
-                {e.status === "revoked" && <Alert severity="error">{t("revoked")}</Alert>}
-                {e.status === "stale-revocation-data" && (
-                  <Alert severity="warning">{t("securityStatusStaleRevocationData")}</Alert>
-                )}
-                {e.removed && (
-                  <Alert severity="error">{t("delisted", { delisting: e.removed })}</Alert>
-                )}
-                {e.critical && (
-                  <Alert severity="error">
-                    {t("securityAdvisory", { advisory: e.critical.reason })}
-                  </Alert>
-                )}
-                {e.installedCritical && !e.critical && (
-                  <Alert severity="error">
-                    {t("installedVersionSecurityAdvisory", {
-                      advisory: e.installedCritical.reason,
-                    })}
-                  </Alert>
-                )}
-                {!e.compatible && (
-                  <Alert severity="warning">
-                    {t("requiresPlatform", {
-                      minPlatform: e.minPlatform ?? "",
-                      platformVersion: e.platformVersion,
-                    })}
-                  </Alert>
-                )}
+                <EntryWarnings entry={e} />
               </CardContent>
             </Card>
           </Grid>
         ))}
       </Grid>
+      {selected && (
+        <Dialog
+          open
+          onClose={() => setDetailId(null)}
+          fullWidth
+          maxWidth="sm"
+          aria-labelledby="extension-details-title"
+        >
+          <DialogTitle id="extension-details-title" sx={{ overflowWrap: "anywhere" }}>
+            {selected.name}
+          </DialogTitle>
+          <DialogContent>
+            <Stack sx={{ gap: 1.5, overflowWrap: "anywhere" }}>
+              <Stack direction="row" sx={{ gap: 1, alignItems: "center", flexWrap: "wrap" }}>
+                <TrustChip trust={selected.trust} />
+                <Typography variant="body2">
+                  {[
+                    selected.author,
+                    selected.version ? `v${selected.version}` : t("versionUnknown"),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </Typography>
+                <WhatsNewLink changelog={selected.changelog} />
+              </Stack>
+              <Typography variant="body2" component="code" sx={{ userSelect: "all" }}>
+                {t("extensionId", { id: selected.id })}
+              </Typography>
+              {selected.summary && <Typography variant="body2">{selected.summary}</Typography>}
+              <ComponentChips
+                services={selected.components.services}
+                integrations={selected.components.integrations}
+              />
+              {selected.installed && (
+                <Typography variant="body2">
+                  {selected.hasUpdate ? t("installedUpdateAvailable") : t("installed")}{" "}
+                  {selected.installedVersion}
+                </Typography>
+              )}
+              {data && <CatalogNotices catalog={data} />}
+              <EntryWarnings entry={selected} />
+              {!isError &&
+                selected.compatible &&
+                !selected.installed &&
+                !selected.removed &&
+                !selected.critical &&
+                selected.status !== "revoked" && <InstallOnHost />}
+            </Stack>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setDetailId(null)}>{common("close")}</Button>
+          </DialogActions>
+        </Dialog>
+      )}
     </Stack>
   );
 }
@@ -636,133 +748,120 @@ function InstalledTab() {
           })}
         </Alert>
       )}
-      <Typography
-        variant="caption"
-        component="p"
-        sx={{ color: "text.secondary", mb: 1, display: { xs: "block", lg: "none" } }}
-      >
-        {t("installedScrollHint")}
-      </Typography>
       <AdminTableSurface
         pagination={<AdminTablePagination {...paginationProps} count={rows.length} />}
       >
-        <TableContainer>
-          <Table size="small">
-            <TableHead>
-              <TableRow>
-                <TableCell>{t("extension")}</TableCell>
-                <TableCell>{t("statusColumn")}</TableCell>
-                <TableCell>{t("trust")}</TableCell>
-                <TableCell>{t("versionColumn")}</TableCell>
-                <TableCell>{t("components")}</TableCell>
-                <TableCell align="right">{t("actions")}</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {paged.map((ext) => (
-                <TableRow key={ext.id} hover>
-                  <TableCell>
-                    <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                      {ext.name}
-                    </Typography>
-                    <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                      {ext.id}
-                    </Typography>
-                  </TableCell>
-                  <TableCell
-                    sx={{
-                      maxWidth: 300,
-                      // A long state wraps inside its chip instead of widening the table.
-                      "& .MuiChip-root": { height: "auto", maxWidth: "100%", py: 0.25 },
-                      "& .MuiChip-label": { whiteSpace: "normal" },
-                    }}
-                  >
-                    <ExtensionStateChip ext={ext} />
-                    <ExtensionStateDetail ext={ext} />
-                  </TableCell>
-                  <TableCell>
-                    <TrustChip trust={ext.sourceTrust} />
-                  </TableCell>
-                  <TableCell>
-                    {ext.installedVersion}
-                    {(isError || ext.hasUpdate === null) && (
-                      <Typography
-                        variant="caption"
-                        component="div"
-                        sx={{ color: "text.secondary" }}
-                      >
-                        {t("updateStatusUnavailable")}
-                      </Typography>
-                    )}
-                    {!isError && ext.hasUpdate === true && (
+        <InventoryTable
+          label={t("installed")}
+          columns={[
+            t("extension"),
+            t("statusColumn"),
+            t("trust"),
+            t("versionColumn"),
+            t("components"),
+            t("actions"),
+          ]}
+        >
+          {paged.map((ext) => (
+            <TableRow role="row" key={ext.id} hover>
+              <TableCell role="cell">
+                <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                  {ext.name}
+                </Typography>
+                <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                  {ext.id}
+                </Typography>
+              </TableCell>
+              <TableCell
+                role="cell"
+                data-label={t("statusColumn")}
+                sx={{
+                  maxWidth: 300,
+                  // A long state wraps inside its chip instead of widening the table.
+                  "& .MuiChip-root": { height: "auto", maxWidth: "100%", py: 0.25 },
+                  "& .MuiChip-label": { whiteSpace: "normal" },
+                }}
+              >
+                <ExtensionStateChip ext={ext} />
+                <ExtensionStateDetail ext={ext} />
+              </TableCell>
+              <TableCell role="cell" data-label={t("trust")}>
+                <TrustChip trust={ext.sourceTrust} />
+              </TableCell>
+              <TableCell role="cell" data-label={t("versionColumn")}>
+                {ext.installedVersion}
+                {(isError || ext.hasUpdate === null) && (
+                  <Typography variant="caption" component="div" sx={{ color: "text.secondary" }}>
+                    {t("updateStatusUnavailable")}
+                  </Typography>
+                )}
+                {!isError && ext.hasUpdate === true && (
+                  <Chip
+                    size="small"
+                    color="info"
+                    label={t("latestVersion", { latestVersion: ext.latestVersion ?? "" })}
+                    sx={{ ml: 1 }}
+                  />
+                )}
+                <WhatsNewLink changelog={ext.changelog} />
+                {!isError && (ext.prereleaseAvailable || ext.showPrereleases) && (
+                  <Box>
+                    <PrereleaseSwitch
+                      id={ext.id}
+                      checked={ext.showPrereleases}
+                      onRefused={(error) =>
+                        showToast(prereleaseRefusalText(t, ext.name, error), "error")
+                      }
+                    />
+                  </Box>
+                )}
+              </TableCell>
+              <TableCell role="cell" data-label={t("components")}>
+                <Stack sx={{ gap: 0.5 }}>
+                  {ext.components.map((c) => (
+                    <Stack
+                      key={`${c.kind}:${c.componentId}`}
+                      direction="row"
+                      sx={{ gap: 0.5, alignItems: "center" }}
+                    >
                       <Chip
                         size="small"
-                        color="info"
-                        label={t("latestVersion", { latestVersion: ext.latestVersion ?? "" })}
-                        sx={{ ml: 1 }}
+                        variant="outlined"
+                        icon={c.kind === "service" ? <ServicesIcon /> : <ExtensionIcon />}
+                        label={c.componentId}
                       />
-                    )}
-                    <WhatsNewLink changelog={ext.changelog} />
-                    {!isError && (ext.prereleaseAvailable || ext.showPrereleases) && (
-                      <Box>
-                        <PrereleaseSwitch
-                          id={ext.id}
-                          checked={ext.showPrereleases}
-                          onRefused={(error) =>
-                            showToast(prereleaseRefusalText(t, ext.name, error), "error")
-                          }
-                        />
-                      </Box>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    <Stack sx={{ gap: 0.5 }}>
-                      {ext.components.map((c) => (
-                        <Stack
-                          key={`${c.kind}:${c.componentId}`}
-                          direction="row"
-                          sx={{ gap: 0.5, alignItems: "center" }}
-                        >
-                          <Chip
-                            size="small"
-                            variant="outlined"
-                            icon={c.kind === "service" ? <ServicesIcon /> : <ExtensionIcon />}
-                            label={c.componentId}
-                          />
-                          {c.securityRating && <SecurityChip rating={c.securityRating} />}
-                        </Stack>
-                      ))}
+                      {c.securityRating && <SecurityChip rating={c.securityRating} />}
                     </Stack>
-                  </TableCell>
-                  <TableCell align="right">
-                    <Stack direction="row" sx={{ gap: 0.5, justifyContent: "flex-end" }}>
-                      {ext.hasSettings && (
-                        <Tooltip title={t("settingsOfName", { name: ext.name })}>
-                          <IconButton
-                            size="small"
-                            aria-label={t("settingsOfName", { name: ext.name })}
-                            onClick={() => setSettingsOf(ext)}
-                          >
-                            <SettingsIcon fontSize="small" />
-                          </IconButton>
-                        </Tooltip>
-                      )}
-                      <Tooltip title={t("hostCommandsOf", { name: ext.name })}>
-                        <IconButton
-                          size="small"
-                          aria-label={t("hostCommandsOf", { name: ext.name })}
-                          onClick={() => setHostCommandsOf(ext)}
-                        >
-                          <TerminalIcon fontSize="small" />
-                        </IconButton>
-                      </Tooltip>
-                    </Stack>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </TableContainer>
+                  ))}
+                </Stack>
+              </TableCell>
+              <TableCell role="cell" align="right">
+                <Stack direction="row" sx={{ gap: 0.5, justifyContent: "flex-end" }}>
+                  {ext.hasSettings && (
+                    <Tooltip title={t("settingsOfName", { name: ext.name })}>
+                      <IconButton
+                        size="small"
+                        aria-label={t("settingsOfName", { name: ext.name })}
+                        onClick={() => setSettingsOf(ext)}
+                      >
+                        <SettingsIcon fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                  )}
+                  <Tooltip title={t("hostCommandsOf", { name: ext.name })}>
+                    <IconButton
+                      size="small"
+                      aria-label={t("hostCommandsOf", { name: ext.name })}
+                      onClick={() => setHostCommandsOf(ext)}
+                    >
+                      <TerminalIcon fontSize="small" />
+                    </IconButton>
+                  </Tooltip>
+                </Stack>
+              </TableCell>
+            </TableRow>
+          ))}
+        </InventoryTable>
       </AdminTableSurface>
       {retainedSection}
       <ManageOnHostDialog ext={hostCommandsOf} onClose={() => setHostCommandsOf(null)} />

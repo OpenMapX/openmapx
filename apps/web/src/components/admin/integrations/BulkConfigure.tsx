@@ -126,11 +126,18 @@ export function BulkConfigure() {
       {sortedIntegrations.map((entry) => (
         <IntegrationAccordion key={entry.id} entry={entry} />
       ))}
-      <EnvVarReferenceSection
-        loading={envVarsQuery.isLoading}
-        error={envVarsQuery.isError}
-        integrations={envVarsQuery.data?.integrations ?? []}
-      />
+      <Accordion variant="outlined">
+        <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+          {t("environmentVariables")}
+        </AccordionSummary>
+        <AccordionDetails>
+          <EnvVarReferenceSection
+            loading={envVarsQuery.isLoading}
+            error={envVarsQuery.isError}
+            integrations={envVarsQuery.data?.integrations ?? []}
+          />
+        </AccordionDetails>
+      </Accordion>
     </Stack>
   );
 }
@@ -531,7 +538,6 @@ function EnvVarReferenceSection({
           flexWrap: "wrap",
         }}
       >
-        <Typography variant="h6">{t("environmentVariables")}</Typography>
         <Box
           sx={{
             flex: 1,

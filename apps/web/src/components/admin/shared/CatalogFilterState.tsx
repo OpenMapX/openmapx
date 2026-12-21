@@ -15,6 +15,7 @@ interface Filters {
   status: "all" | "enabled" | "disabled" | "unhealthy" | "unconfigured";
   domain: string;
   capability: string;
+  unhealthy: boolean;
 }
 
 const initial: Filters = {
@@ -24,6 +25,7 @@ const initial: Filters = {
   status: "all",
   domain: "all",
   capability: "",
+  unhealthy: false,
 };
 const FilterContext = createContext<[Filters, Dispatch<SetStateAction<Filters>>] | null>(null);
 

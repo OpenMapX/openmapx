@@ -1,21 +1,19 @@
 "use client";
 
-import PlayArrowIcon from "@mui/icons-material/PlayArrow";
-import RefreshIcon from "@mui/icons-material/Refresh";
 import Box from "@mui/material/Box";
-import Button from "@mui/material/Button";
+
 import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { useIntegrationAdmin, useIntegrationReload } from "@/lib/admin/integrationAdmin";
-import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
+import { useIntegrationAdmin } from "@/lib/admin/integrationAdmin";
+
 import { AttentionList } from "../attention/AttentionList";
 import { useAttentionPollingSafe } from "../attention/useAttention";
 import { AdminPageHeader } from "../shared/AdminPageHeader";
 import { AdminTableSurface } from "../shared/AdminTableSurface";
-import { useAdminToast } from "../shared/AdminToast";
+
 import { ErrorState } from "../shared/ErrorState";
 import { InstanceSummary, OverviewHeader } from "./InstanceSummary";
 import { IntegrationCredentials } from "./IntegrationCredentials";
@@ -25,8 +23,6 @@ import { useSyncAttentionCache } from "./useSyncAttentionCache";
 export function AdminOverview() {
   const t = useTranslations("adminOverview");
   const admin = useIntegrationAdmin();
-  const owner = useAdminMutationOwner(admin.client);
-  const showToast = useAdminToast();
 
   const safe = useAttentionPollingSafe();
   const overview = useQuery({
@@ -42,24 +38,6 @@ export function AdminOverview() {
     refetchIntervalInBackground: false,
   });
 
-  const healthSweep = useMutation({
-    mutationKey: ["integration-health-sweep", admin.apiUrl],
-    retry: false,
-    mutationFn: async () => {
-      try {
-        await admin.healthSweep();
-        void admin.refresh();
-        if (owner.active) showToast(t("healthChecksComplete"));
-      } catch (err) {
-        if (owner.active) showToast(t("healthCheckSweepFailed"), "error");
-        throw err;
-      }
-    },
-  });
-
-  const reloadMutation = useIntegrationReload();
-
-  const isBusy = healthSweep.isPending || reloadMutation.isPending;
   const error = overview.isError && (
     <ErrorState
       message={t(data ? "lastKnownOverview" : "failedToLoadOverviewData")}
@@ -91,7 +69,13 @@ export function AdminOverview() {
       {error}
       {(!overview.isError || data.attention.length > 0) && (
         <AdminTableSurface title={t("needsAttention")}>
-          <Box sx={{ px: 1.5 }}>
+          <Box
+            id="overview-attention"
+            tabIndex={-1}
+            aria-label={t("needsAttention")}
+            role="region"
+            sx={{ px: 1.5, scrollMarginTop: 16 }}
+          >
             <AttentionList items={data.attention} />
           </Box>
         </AdminTableSurface>
@@ -101,38 +85,7 @@ export function AdminOverview() {
         services={data.services}
         integrations={data.integrations}
       />
-      <AdminTableSurface
-        title={t("credentialsOverview")}
-        toolbar={
-          <Stack direction="row" sx={{ gap: 1, flexWrap: "wrap" }}>
-            <Button
-              variant="outlined"
-              startIcon={<PlayArrowIcon />}
-              onClick={() => healthSweep.mutate()}
-              disabled={isBusy}
-            >
-              {healthSweep.isPending ? t("running") : t("healthChecks")}
-            </Button>
-            <Button
-              variant="outlined"
-              startIcon={<RefreshIcon />}
-              onClick={() =>
-                reloadMutation.mutate(undefined, {
-                  onSuccess: () => {
-                    if (owner.active) showToast(t("reloadJobQueued"), "info");
-                  },
-                  onError: () => {
-                    if (owner.active) showToast(t("reloadFailed"), "error");
-                  },
-                })
-              }
-              disabled={isBusy}
-            >
-              {reloadMutation.isPending ? t("reloading") : t("reload")}
-            </Button>
-          </Stack>
-        }
-      >
+      <AdminTableSurface title={t("credentialsOverview")}>
         {credentialsOverview.isError ? (
           <ErrorState
             message={t("failedToLoadCredentialsSummary")}

@@ -164,8 +164,12 @@ export function AdminCatalogIdentity({
         variant="body2"
         sx={{
           fontWeight: 650,
-          "& a": { textDecoration: "none", color: "primary.main", display: "block" },
-          "& a:hover": { textDecoration: "underline" },
+          "& a": { textDecoration: "none", color: "text.primary", display: "block" },
+          "& a:hover, & a:focus-visible": {
+            textDecoration: "underline",
+            color: "primary.main",
+            textUnderlineOffset: "3px",
+          },
         }}
       >
         {children}

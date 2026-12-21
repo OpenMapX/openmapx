@@ -5,7 +5,7 @@ import ErrorOutlineIcon from "@mui/icons-material/ErrorOutlineOutlined";
 import HelpOutlineIcon from "@mui/icons-material/HelpOutlineOutlined";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
-import Chip from "@mui/material/Chip";
+import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import Tooltip from "@mui/material/Tooltip";
 import { useTranslations } from "next-intl";
@@ -126,17 +126,30 @@ export function CoverageStatus({
   const t = useTranslations("adminCoverage");
   const text = label ?? t(`status.${status}`);
   const chip = (
-    <Chip
-      icon={<Icon status={status} />}
-      color={COLOR_BY_STATUS[status]}
-      label={text}
-      size={size}
-      variant={status === "unknown" || status === "not-applicable" ? "outlined" : "filled"}
+    <Box
+      component="span"
       sx={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 0.5,
         maxWidth: "100%",
-        "& .MuiChip-label": { overflow: "hidden", textOverflow: "ellipsis" },
+        fontWeight: COLOR_BY_STATUS[status] === "success" ? 500 : 600,
+        fontSize: size === "small" ? "0.8125rem" : "0.875rem",
+        lineHeight: 1.4,
+        overflowWrap: "anywhere",
+        color:
+          COLOR_BY_STATUS[status] === "default" || COLOR_BY_STATUS[status] === "success"
+            ? "text.secondary"
+            : `var(--mui-palette-Alert-${COLOR_BY_STATUS[status]}Color)`,
+        "& svg": {
+          fontSize: "1rem",
+          color: COLOR_BY_STATUS[status] === "success" ? "success.main" : "inherit",
+        },
       }}
-    />
+    >
+      <Icon status={status} />
+      {text}
+    </Box>
   );
   if (reasons.length === 0) return chip;
   return (

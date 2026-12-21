@@ -64,6 +64,9 @@ function PolicyForm({ view }: { view: ReturnType<typeof authPolicyViewSchema.par
   const draft = useAdminDraft({
     id: "authentication-policy",
     signature: "policy-v1",
+    resumeLinks: Object.fromEntries(
+      Object.keys(active).map((key) => [key, "/admin/settings/authentication"]),
+    ),
     baseline: {
       emailVerificationRequired: active.emailVerificationRequired,
       sessionDurationHours: String(active.sessionDurationHours),

@@ -11,10 +11,17 @@ import {
 } from "@/lib/admin/adminDraftContext";
 import { useAdminDraft } from "@/lib/admin/useAdminDraft";
 import { AdminDraftProvider } from "./AdminDraftProvider";
+import { AdminDraftSummary } from "./AdminDraftSummary";
 
 const baseline = { label: "saved", password: "never" };
 function Form() {
-  const draft = useAdminDraft({ id: "sample", baseline, editableKeys: ["label"], signature: "v1" });
+  const draft = useAdminDraft({
+    id: "sample",
+    resumeLinks: { label: "/admin/settings/email?field=email.fromAddress" },
+    baseline,
+    editableKeys: ["label"],
+    signature: "v1",
+  });
   return (
     <>
       <input
@@ -169,4 +176,24 @@ it("does not notify authority consumers for ordinary keystrokes", () => {
   const before = renders;
   fireEvent.change(screen.getByLabelText("Label"), { target: { value: "ordinary edit" } });
   expect(renders).toBe(before);
+});
+
+it("reviews a draft without exposing its value or requesting discard until explicitly chosen", async () => {
+  render(
+    <AdminDraftProvider>
+      <AdminDraftSummary />
+      <Form />
+    </AdminDraftProvider>,
+  );
+  fireEvent.change(screen.getByLabelText("Label"), { target: { value: "local value" } });
+  fireEvent.click(screen.getByRole("button", { name: "1 draft" }));
+  expect(await screen.findByRole("menuitem", { name: "Email" })).toHaveAttribute(
+    "href",
+    "/admin/settings/email?field=email.fromAddress",
+  );
+  expect(screen.getByRole("menu")).not.toHaveTextContent("local value");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  fireEvent.click(screen.getByRole("menuitem", { name: /Discard all drafts/ }));
+  expect(await screen.findByRole("dialog")).toBeVisible();
+  expect(screen.getByDisplayValue("local value")).toBeInTheDocument();
 });

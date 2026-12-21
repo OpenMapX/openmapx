@@ -3,6 +3,8 @@
 import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
+import Checkbox from "@mui/material/Checkbox";
+import FormControlLabel from "@mui/material/FormControlLabel";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Table from "@mui/material/Table";
@@ -14,6 +16,7 @@ import TableRow from "@mui/material/TableRow";
 import Typography from "@mui/material/Typography";
 import type { CoverageDomain, CoverageRegionsResponse } from "@openmapx/core/coverage";
 import { useTranslations } from "next-intl";
+import { useState } from "react";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { AdminTablePagination } from "../shared/AdminTablePagination";
 import { CoverageStatus } from "./CoverageStatus";
@@ -42,6 +45,7 @@ export function RegionCoverageMatrix({
 }) {
   const t = useTranslations("adminCoverage");
   const format = useAdminFormat();
+  const [gaps, setGaps] = useState(false);
 
   return (
     <Paper component="section" variant="outlined" aria-labelledby="coverage-matrix-heading">
@@ -53,13 +57,35 @@ export function RegionCoverageMatrix({
           {t("matrix.description")}
         </Typography>
       </Stack>
-      <TableContainer sx={{ display: { xs: "none", sm: "block" }, overflowX: "auto" }}>
+      <TableContainer
+        tabIndex={0}
+        role="region"
+        aria-label={t("matrix.ariaLabel")}
+        sx={{
+          display: { xs: "none", sm: "block" },
+          overflowX: "auto",
+          scrollPaddingInlineStart: 165,
+          "& th:first-of-type:first-child": {
+            position: "sticky",
+            left: 0,
+            zIndex: 1,
+            bgcolor: "background.paper",
+            borderRight: 1,
+            borderColor: "divider",
+            width: 160,
+            maxWidth: 160,
+          },
+          "& .MuiTableCell-root": { px: 0.75 },
+          "& tbody button:hover": { bgcolor: "action.hover" },
+          "& tbody td button": { width: "100%", minHeight: 56 },
+        }}
+      >
         <Table size="small" aria-label={t("matrix.ariaLabel")} sx={{ minWidth: 780 }}>
           <TableHead>
             <TableRow>
-              <TableCell sx={{ minWidth: 180 }}>{t("matrix.region")}</TableCell>
+              <TableCell sx={{ minWidth: 160 }}>{t("matrix.region")}</TableCell>
               {COVERAGE_MATRIX_DOMAINS.map((domain) => (
-                <TableCell key={domain} align="center" sx={{ minWidth: 100 }}>
+                <TableCell key={domain} align="center" sx={{ minWidth: 96 }}>
                   {t(`domain.${domain}`)}
                 </TableCell>
               ))}
@@ -104,16 +130,22 @@ export function RegionCoverageMatrix({
                   </TableCell>
                   {COVERAGE_MATRIX_DOMAINS.map((domain) => {
                     const summary = row.domains[domain];
+                    const total =
+                      summary.operational + summary.limited + summary.unavailable + summary.unknown;
                     return (
-                      <TableCell key={domain} align="center" sx={{ p: 0.75 }}>
+                      <TableCell key={domain} align="center" sx={{ p: 0.5 }}>
                         <ButtonBase
                           component="button"
                           onClick={() => onSelect(row.region.key, domain)}
-                          aria-label={t("matrix.selectDomain", {
-                            region: row.region.label,
-                            domain: t(`domain.${domain}`),
-                            statusLabel: t(`status.${summary.status}`),
-                          })}
+                          aria-label={
+                            t("matrix.selectDomain", {
+                              region: row.region.label,
+                              domain: t(`domain.${domain}`),
+                              statusLabel: t(`status.${summary.status}`),
+                            }) +
+                            " · " +
+                            t("matrix.operationCount", { count: summary.operational, total })
+                          }
                           sx={{
                             display: "inline-flex",
                             flexDirection: "column",
@@ -128,15 +160,12 @@ export function RegionCoverageMatrix({
                           }}
                         >
                           <CoverageStatus status={summary.status} />
-                          <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                            {t("matrix.operationCount", {
-                              count: summary.operational,
-                              total:
-                                summary.operational +
-                                summary.limited +
-                                summary.unavailable +
-                                summary.unknown,
-                            })}
+                          <Typography
+                            component="span"
+                            variant="caption"
+                            sx={{ color: "text.secondary", fontVariantNumeric: "tabular-nums" }}
+                          >
+                            {format.number(summary.operational)} / {format.number(total)}
                           </Typography>
                         </ButtonBase>
                       </TableCell>
@@ -164,91 +193,50 @@ export function RegionCoverageMatrix({
           </TableBody>
         </Table>
       </TableContainer>
-      <Stack sx={{ display: { xs: "flex", sm: "none" }, gap: 1, p: 1.5 }}>
+      <Stack sx={{ display: { xs: "flex", sm: "none" }, gap: 1, px: 1.5, pb: 1.5 }}>
+        <FormControlLabel
+          sx={{ m: 0, "& .MuiFormControlLabel-label": { fontSize: "0.875rem" } }}
+          control={
+            <Checkbox size="small" checked={gaps} onChange={(e) => setGaps(e.target.checked)} />
+          }
+          label={t("matrix.gapsOnly")}
+        />
         {data.regions.map((row) => {
           const selected = row.region.key === selectedRegionId;
+          const domains = COVERAGE_MATRIX_DOMAINS.filter(
+            (domain) => !gaps || row.domains[domain].status !== "operational",
+          );
           return (
-            <Paper
-              key={row.region.key}
+            <Box
               component="article"
-              variant="outlined"
-              sx={{ p: 1, borderColor: selected ? "primary.main" : "divider" }}
+              key={row.region.key}
+              sx={{ borderTop: 1, borderColor: "divider" }}
             >
               <ButtonBase
-                component="button"
                 onClick={() => onSelect(row.region.key)}
+                aria-pressed={selected}
                 aria-label={t("matrix.selectRegion", { region: row.region.label })}
                 sx={{
-                  display: "flex",
                   width: "100%",
-                  justifyContent: "flex-start",
-                  textAlign: "left",
                   borderRadius: 1,
-                  p: 0.5,
-                  "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main" },
+                  textAlign: "left",
+                  py: 1,
+                  px: 0.5,
+                  justifyContent: "space-between",
+                  bgcolor: selected ? "action.selected" : "transparent",
                 }}
               >
-                <Box sx={{ minWidth: 0 }}>
-                  <Typography variant="body2" sx={{ fontWeight: 650 }} noWrap>
+                <Stack sx={{ minWidth: 0, overflowWrap: "anywhere" }}>
+                  <Typography component="span" variant="subtitle1">
                     {row.region.label}
                   </Typography>
-                  <Typography variant="caption" sx={{ color: "text.secondary" }} noWrap>
+                  <Typography component="span" variant="caption" sx={{ color: "text.secondary" }}>
                     {row.region.key}
                   </Typography>
-                </Box>
-                <ArrowForwardIcon sx={{ ml: "auto", fontSize: 16, color: "text.disabled" }} />
+                </Stack>
+                <ArrowForwardIcon fontSize="small" />
               </ButtonBase>
-              <Box
-                sx={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-                  gap: 0.5,
-                  mt: 0.75,
-                }}
-              >
-                {COVERAGE_MATRIX_DOMAINS.map((domain) => {
-                  const summary = row.domains[domain];
-                  return (
-                    <ButtonBase
-                      key={domain}
-                      component="button"
-                      onClick={() => onSelect(row.region.key, domain)}
-                      aria-label={t("matrix.selectDomain", {
-                        region: row.region.label,
-                        domain: t(`domain.${domain}`),
-                        statusLabel: t(`status.${summary.status}`),
-                      })}
-                      sx={{
-                        display: "flex",
-                        justifyContent: "flex-start",
-                        gap: 0.75,
-                        borderRadius: 1,
-                        p: 0.75,
-                        textAlign: "left",
-                        "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main" },
-                      }}
-                    >
-                      <CoverageStatus status={summary.status} />
-                      <Stack sx={{ minWidth: 0 }}>
-                        <Typography variant="caption" sx={{ fontWeight: 650 }} noWrap>
-                          {t(`domain.${domain}`)}
-                        </Typography>
-                        <Typography variant="caption" sx={{ color: "text.secondary" }} noWrap>
-                          {t("matrix.operationCount", {
-                            count: summary.operational,
-                            total:
-                              summary.operational +
-                              summary.limited +
-                              summary.unavailable +
-                              summary.unknown,
-                          })}
-                        </Typography>
-                      </Stack>
-                    </ButtonBase>
-                  );
-                })}
-              </Box>
-              <Stack direction="row" spacing={2} sx={{ mt: 0.75, px: 0.5 }}>
+              <Stack direction="row" sx={{ gap: 1.5, flexWrap: "wrap", my: 1 }}>
                 <Typography variant="caption" sx={{ color: "text.secondary" }}>
                   {t("matrix.sourceTotal", { count: row.sourceCount })}
                 </Typography>
@@ -259,12 +247,66 @@ export function RegionCoverageMatrix({
                       row.attentionCount > 0
                         ? "var(--mui-palette-Alert-warningColor)"
                         : "text.secondary",
+                    fontWeight: 600,
                   }}
                 >
                   {t("matrix.attentionTotal", { count: row.attentionCount })}
                 </Typography>
               </Stack>
-            </Paper>
+              <Typography
+                component="div"
+                variant="caption"
+                sx={{ textAlign: "right", color: "text.secondary", pb: 0.5 }}
+              >
+                {domains.length ? t("matrix.checks") : t("matrix.noGaps")}
+              </Typography>
+              {domains.map((domain) => {
+                const summary = row.domains[domain];
+                const total =
+                  summary.operational + summary.limited + summary.unavailable + summary.unknown;
+                return (
+                  <ButtonBase
+                    key={domain}
+                    onClick={() => onSelect(row.region.key, domain)}
+                    aria-label={
+                      t("matrix.selectDomain", {
+                        region: row.region.label,
+                        domain: t(`domain.${domain}`),
+                        statusLabel: t(`status.${summary.status}`),
+                      }) +
+                      " · " +
+                      t("matrix.operationCount", { count: summary.operational, total })
+                    }
+                    sx={{
+                      display: "grid",
+                      gridTemplateColumns: "minmax(0,1fr) minmax(0,1.3fr) auto",
+                      alignItems: "center",
+                      width: "100%",
+                      minHeight: 44,
+                      gap: 0.75,
+                      borderTop: 1,
+                      borderColor: "divider",
+                      textAlign: "left",
+                      py: 0.75,
+                      overflowWrap: "anywhere",
+                      "&:hover": { bgcolor: "action.hover" },
+                    }}
+                  >
+                    <Typography variant="body2" component="span" sx={{ fontWeight: 600 }}>
+                      {t(`domain.${domain}`)}
+                    </Typography>
+                    <CoverageStatus status={summary.status} />
+                    <Typography
+                      variant="caption"
+                      component="span"
+                      sx={{ color: "text.secondary", fontVariantNumeric: "tabular-nums" }}
+                    >
+                      {format.number(summary.operational)} / {format.number(total)}
+                    </Typography>
+                  </ButtonBase>
+                );
+              })}
+            </Box>
           );
         })}
       </Stack>

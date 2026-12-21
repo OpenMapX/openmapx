@@ -15,6 +15,7 @@ import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import TextField from "@mui/material/TextField";
 import Tooltip from "@mui/material/Tooltip";
+import Typography from "@mui/material/Typography";
 import type { ApiClient } from "@openmapx/core";
 import {
   clearAdminCache,
@@ -114,26 +115,58 @@ function CacheManagerSession({ apiUrl, client }: { apiUrl: string; client: ApiCl
         title={t("title")}
         subtitle={t("subtitle")}
         actions={
-          <>
-            <Tooltip title={t("refresh")}>
-              <IconButton onClick={() => refetch()} size="small">
-                <RefreshIcon fontSize="small" />
-              </IconButton>
-            </Tooltip>
-            <Button
-              aria-label={t("clearAllLabel")}
-              variant="outlined"
-              color="error"
-              size="small"
-              startIcon={<DeleteSweepIcon />}
-              disabled={namespaces.length === 0 || clearMutation.isPending}
-              onClick={() => setTarget({ kind: "all" })}
-            >
-              {t("clearAll")}
-            </Button>
-          </>
+          <Tooltip title={t("refresh")}>
+            <IconButton aria-label={t("refresh")} onClick={() => refetch()} size="small">
+              <RefreshIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
         }
       />
+
+      {isError ? (
+        <ErrorState message={t("loadFailed")} onRetry={() => refetch()} />
+      ) : (
+        <TableContainer component={Paper} variant="outlined">
+          <Table size="small">
+            <TableHead>
+              <TableRow>
+                <TableCell>{t("namespace")}</TableCell>
+                <TableCell align="right">{t("keys")}</TableCell>
+                <TableCell align="right">{t("actions")}</TableCell>
+              </TableRow>
+            </TableHead>
+            {isLoading ? (
+              <TableSkeleton rows={5} columns={3} />
+            ) : (
+              <TableBody>
+                {namespaces.length === 0 ? (
+                  <TableEmptyState colSpan={3} message={t("empty")} />
+                ) : (
+                  paged.map((ns) => (
+                    <TableRow key={ns.namespace} hover>
+                      <TableCell sx={{ fontFamily: "monospace", overflowWrap: "anywhere" }}>
+                        {ns.namespace}
+                      </TableCell>
+                      <TableCell align="right">{format.number(ns.keyCount)}</TableCell>
+                      <TableCell align="right">
+                        <Button
+                          size="small"
+                          color="error"
+                          disabled={clearMutation.isPending}
+                          onClick={() => setTarget({ kind: "namespace", namespace: ns.namespace })}
+                        >
+                          {t("clear")}
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            )}
+          </Table>
+          <AdminTablePagination {...paginationProps} />
+        </TableContainer>
+      )}
 
       <Paper variant="outlined" sx={{ p: 2 }}>
         <Stack sx={{ gap: 2 }}>
@@ -151,6 +184,7 @@ function CacheManagerSession({ apiUrl, client }: { apiUrl: string; client: ApiCl
           />
           <Stack direction="row" sx={{ gap: 1, flexWrap: "wrap" }}>
             <Button
+              variant="contained"
               disabled={!patternValid || previewMutation.isPending || clearMutation.isPending}
               onClick={() => previewMutation.mutate(pattern)}
             >
@@ -179,49 +213,33 @@ function CacheManagerSession({ apiUrl, client }: { apiUrl: string; client: ApiCl
           )}
         </Stack>
       </Paper>
-      {isError ? (
-        <ErrorState message={t("loadFailed")} onRetry={() => refetch()} />
-      ) : (
-        <TableContainer component={Paper} variant="outlined">
-          <Table size="small">
-            <TableHead>
-              <TableRow>
-                <TableCell>{t("namespace")}</TableCell>
-                <TableCell align="right">{t("keys")}</TableCell>
-                <TableCell align="right">{t("actions")}</TableCell>
-              </TableRow>
-            </TableHead>
-            {isLoading ? (
-              <TableSkeleton rows={5} columns={3} />
-            ) : (
-              <TableBody>
-                {namespaces.length === 0 ? (
-                  <TableEmptyState colSpan={3} message={t("empty")} />
-                ) : (
-                  paged.map((ns) => (
-                    <TableRow key={ns.namespace} hover>
-                      <TableCell sx={{ fontFamily: "monospace" }}>{ns.namespace}</TableCell>
-                      <TableCell align="right">{format.number(ns.keyCount)}</TableCell>
-                      <TableCell align="right">
-                        <Button
-                          size="small"
-                          color="error"
-                          disabled={clearMutation.isPending}
-                          onClick={() => setTarget({ kind: "namespace", namespace: ns.namespace })}
-                        >
-                          {t("clear")}
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            )}
-          </Table>
-          <AdminTablePagination {...paginationProps} />
-        </TableContainer>
-      )}
-
+      <Stack
+        direction="row"
+        sx={{
+          gap: 2,
+          alignItems: "center",
+          justifyContent: "space-between",
+          flexWrap: "wrap",
+          borderTop: 1,
+          borderColor: "divider",
+          pt: 2,
+        }}
+      >
+        <Typography variant="body2" sx={{ color: "text.secondary", maxWidth: "62ch" }}>
+          {t("clearAllHelp")}
+        </Typography>
+        <Button
+          aria-label={t("clearAllLabel")}
+          variant="outlined"
+          color="error"
+          size="small"
+          startIcon={<DeleteSweepIcon />}
+          disabled={namespaces.length === 0 || clearMutation.isPending}
+          onClick={() => setTarget({ kind: "all" })}
+        >
+          {t("clearAll")}
+        </Button>
+      </Stack>
       <ConfirmDialog
         open={target !== null}
         title={t("clearTitle")}

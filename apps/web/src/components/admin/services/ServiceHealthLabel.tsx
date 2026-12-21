@@ -5,8 +5,8 @@ import type { AdminServiceHealth } from "@openmapx/core/api-contracts";
 import { useTranslations } from "next-intl";
 
 const COLORS = {
-  healthy: "success.main",
-  unhealthy: "error.main",
+  healthy: "text.primary",
+  unhealthy: "var(--mui-palette-Alert-errorColor)",
   starting: "var(--mui-palette-Alert-warningColor)",
 } as const;
 
@@ -22,7 +22,7 @@ export function ServiceHealthLabel({ health }: { health: AdminServiceHealth }) {
       component="span"
       variant="caption"
       data-health={health}
-      sx={{ color: COLORS[health], ml: 1, fontWeight: 500 }}
+      sx={{ color: COLORS[health], fontWeight: health === "healthy" ? 550 : 700 }}
     >
       {t(health)}
     </Typography>

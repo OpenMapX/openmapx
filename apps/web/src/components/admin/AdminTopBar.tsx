@@ -23,7 +23,7 @@ import { AdminDraftSummary } from "./AdminDraftSummary";
 import { AdminSearch } from "./AdminSearch";
 import { AdminJobTray } from "./activity/AdminJobTray";
 import { AdminAttentionBell } from "./attention/AdminAttentionBell";
-import { SIDEBAR_WIDTH, TOPBAR_HEIGHT } from "./layoutConstants";
+import { SIDEBAR_QUERY, SIDEBAR_WIDTH, TOPBAR_HEIGHT } from "./layoutConstants";
 
 interface AdminTopBarProps {
   user: { id: string; name: string; email: string; image?: string; role?: string };
@@ -71,8 +71,10 @@ export function AdminTopBar({ user, selfHosted, sidebarOpen, onToggleSidebar }: 
         borderColor: "divider",
         color: "text.primary",
         pt: "var(--omx-safe-top)",
-        width: { md: sidebarOpen ? `calc(100% - ${SIDEBAR_WIDTH}px)` : "100%" },
-        ml: { md: sidebarOpen ? `${SIDEBAR_WIDTH}px` : 0 },
+        [`@media ${SIDEBAR_QUERY}`]: {
+          width: sidebarOpen ? `calc(100% - ${SIDEBAR_WIDTH}px)` : "100%",
+          ml: sidebarOpen ? `${SIDEBAR_WIDTH}px` : 0,
+        },
         transition:
           "width 225ms cubic-bezier(0.4, 0, 0.6, 1) 0ms, margin 225ms cubic-bezier(0.4, 0, 0.6, 1) 0ms",
         zIndex: (theme) => theme.zIndex.drawer - 1,

@@ -271,7 +271,11 @@ export function JobList() {
           }}
         >
           <Stack direction="row" sx={{ alignItems: "center", gap: 1, flexWrap: "wrap", mb: 1 }}>
-            <Typography component="h2" variant="subtitle1" sx={{ flexGrow: 1 }}>
+            <Typography
+              component="div"
+              variant="caption"
+              sx={{ flexGrow: 1, color: "text.secondary", userSelect: "all" }}
+            >
               {t("selectedJobHeading", {
                 source: selection.source.replace("-", "_"),
                 id: selection.id,

@@ -4256,7 +4256,11 @@
       "sourceTotal": "Quellen: {count, number}",
       "attentionTotal": "Aufmerksamkeit: {count, number}",
       "empty": "Keine konfigurierten oder veröffentlichten Regionen gefunden.",
-      "unassigned": "{count, plural, one {# Quelle hat} other {# Quellen haben}} keine verifizierte Regionszuordnung."
+      "unassigned": "{count, plural, one {# Quelle hat} other {# Quellen haben}} keine verifizierte Regionszuordnung.",
+      "gapsOnly": "Nur Lücken und Unbekanntes",
+      "noGaps": "Alle Bereiche betriebsbereit",
+      "checks": "Betriebsbereite Funktionen",
+      "scroll": "Zum Vergleichen der Spalten seitlich scrollen"
     },
     "domain": {
       "addresses": "Adressen",
@@ -4839,7 +4843,7 @@
     "operationFailed": "Vorgang fehlgeschlagen",
     "statusUnavailable": "Status nicht verfügbar",
     "notPublished": "Es ist kein lokaler OSM-Aliasindex veröffentlicht. Die Suche nach Flughäfen und konfigurierten ÖPNV-Codes bleibt verfügbar.",
-    "stale": "Eine neuere OSM-PBF-Datei ist verfügbar. Der bisherige Index bleibt bis zur Neuerstellung durchsuchbar.",
+    "stale": "Bei Änderungen an der OSM-PBF-Datei oder am Indexformat neu erstellen. Der veröffentlichte Index bleibt durchsuchbar.",
     "region": "Region",
     "places": "Orte",
     "terms": "Begriffe",
@@ -4849,7 +4853,10 @@
     "build": "Index erstellen",
     "confirmTitle": "OSM-Suchindex erstellen",
     "confirmMessage": "Den OSM-Code- und Aliasindex für „{region}“ erstellen und atomar veröffentlichen? Dies kann CPU, Datenträger und Datenbank stark beanspruchen.",
-    "startBuild": "Erstellung starten"
+    "startBuild": "Erstellung starten",
+    "searchableStale": "Durchsuchbar · neuere Daten verfügbar",
+    "stillSearchable": "Der am {when} veröffentlichte Index für {region} bleibt durchsuchbar.",
+    "searchableRebuild": "Durchsuchbar · Neuerstellung empfohlen"
   },
   "trafficStatus": {
     "sourceHosted": "Gehostetes {name} (Stadia Maps)",
@@ -5042,7 +5049,15 @@
     "extractCount": "{count, plural, one {# Extrakt} other {# Extrakte}}",
     "dataDirectory": "Datenübersicht",
     "hostDataTransfer": "Vorbereitete Daten verschieben Sie auf dem Host mit <code>openmapx data export</code> und <code>openmapx data import</code> zwischen Instanzen.",
-    "searchShortcut": "Strg / ⌘ K"
+    "searchShortcut": "Strg / ⌘ K",
+    "reviewDrafts": "Ungespeicherte Änderungen ansehen",
+    "discardAll": "Alle Entwürfe verwerfen…",
+    "draftUnavailable": "Editor nicht verfügbar",
+    "acquire": "Daten beziehen",
+    "build": "Aufbereiten und warten",
+    "check": "Abdeckung prüfen",
+    "transitStatus": "MOTIS · {state, select, healthy {funktionsfähig} stale {veraltet} missing {fehlt} other {Fehler}}",
+    "buildSummary": "{count} von {total} Dienstdatensätzen bereit"
   },
   "adminDrafts": {
     "title": "Nicht gespeicherte Verwaltungsänderungen verwerfen?",
@@ -5250,7 +5265,7 @@
     "when": "Zeitpunkt",
     "failedToLoadJobs": "Aufträge konnten nicht geladen werden",
     "noJobsFound": "Keine Aufträge gefunden",
-    "administrationJobsHeading": "Verwaltungsaufträge · {count, number} aktiv",
+    "administrationJobsHeading": "Aufträge dieser Sitzung · {count, number} aktiv",
     "acceptedJobsAppearHereDuring": "Angenommene Aufträge erscheinen hier während dieser Verwaltungssitzung.",
     "outcomeUnknown": "Ergebnis unbekannt",
     "allJobs": "Alle Aufträge",
@@ -5453,7 +5468,8 @@
     "purgeOnHost": "Behaltene Daten auf dem Host löschen",
     "purgeOnHostIntro": "Das Löschen behaltener Daten kann nicht rückgängig gemacht werden.",
     "advisoryDisabledHint": "Das Aktivieren wird abgelehnt, solange dieser Hinweis gilt. Aktualisieren oder deinstallieren Sie sie auf dem Host.",
-    "prereleaseRefused": "Die Vorabversions-Auswahl für {name} konnte nicht gespeichert werden"
+    "prereleaseRefused": "Die Vorabversions-Auswahl für {name} konnte nicht gespeichert werden",
+    "inspectEntry": "Details zu {name} anzeigen"
   },
   "adminIntegrations": {
     "manifest": "Manifest",
@@ -5558,9 +5574,9 @@
     "disabled": "Deaktiviert",
     "builtIn": "Integriert",
     "community": "Community",
-    "bulkConfigure": "Sammelkonfiguration",
-    "runHealthChecks": "Zustandsprüfungen ausführen",
-    "reloadAll": "Alle neu laden",
+    "bulkConfigure": "Mehrere konfigurieren",
+    "runHealthChecks": "Zustand prüfen",
+    "reloadAll": "Alle Integrationen neu laden",
     "reloadFailed": "Neuladen fehlgeschlagen",
     "name": "Name",
     "health": "Zustand",
@@ -5596,7 +5612,7 @@
     "reviewEditableConfigurationAndCredentials": "Bearbeitbare Konfiguration und Zugangsdaten aller Anbieter prüfen",
     "backToIntegrations": "Zurück zu den Integrationen",
     "unconfiguredCount": "{count, number} nicht eingerichtet",
-    "bulkConfigureIntro": "Alle Integrationen auf einer Seite konfigurieren — jeder Bereich bietet dieselben Formularfelder und Zugangsdaten wie die Seite der einzelnen Integration. Der Katalog der Umgebungsvariablen unten listet jeden Überschreibungsschlüssel zum Einfügen in <code>{file}</code>.",
+    "bulkConfigureIntro": "Werte aus <code>{file}</code> haben Vorrang vor den hier gespeicherten Änderungen.",
     "integrationsLoadFailed": "Integrationen konnten nicht geladen werden.",
     "unconfiguredChip": "nicht eingerichtet",
     "disabledChip": "deaktiviert",
@@ -5736,7 +5752,8 @@
     "bindingAutomatic": "automatisch",
     "bindingUnresolved": "nicht aufgelöst",
     "window24h": "24 Std.",
-    "window7d": "7 Tage"
+    "window7d": "7 Tage",
+    "catalogActions": "Weitere Integrationsaktionen"
   },
   "adminOverview": {
     "allSystemsOperational": "Keine offenen Warnungen",
@@ -5859,7 +5876,10 @@
     "noCredentials": "Keine Integration verwendet Zugangsdaten.",
     "credentialSummary": "{missing, plural, one {# fehlender Zugangsdatensatz} other {# fehlende Zugangsdatensätze}} · {affected, number} von {count, plural, one {# Integration betroffen} other {# Integrationen betroffen}}",
     "unknownCount": "{count, number} unbekannt",
-    "lastKnownOverview": "Die Übersicht konnte nicht aktualisiert werden. Die zuletzt verfügbaren Daten werden angezeigt."
+    "lastKnownOverview": "Die Übersicht konnte nicht aktualisiert werden. Die zuletzt verfügbaren Daten werden angezeigt.",
+    "diagnostics": "Speicher und Diagnose",
+    "notices": "Hinweise",
+    "stillActive": "Weiterhin aktiv"
   },
   "adminPages": {
     "titleFormat": "{page} — Verwaltung — OpenMapX",
@@ -6030,7 +6050,7 @@
     "corruptChip": "beschädigt",
     "corruptBackupCannotBeRestored": "Beschädigte Sicherung — kann nicht wiederhergestellt werden",
     "expiredBackupCannotBeRestored": "Abgelaufene Sicherung — kann nicht wiederhergestellt werden",
-    "restoreBackup": "Auf dem Host wiederherstellen",
+    "restoreBackup": "Anleitung zur Wiederherstellung",
     "restoreBackupTitle": "Auf dem Host wiederherstellen",
     "restoringOverwritesCurrentServiceData": "Die Wiederherstellung überschreibt die aktuellen Daten der wiederhergestellten Dienste. Änderungen seit der Sicherung gehen verloren, und die Wiederherstellung der OpenMapX-Datenbank meldet alle ab.",
     "restoreTarget": "Sicherung: <samp>{name}</samp>",
@@ -6088,7 +6108,15 @@
         "restoreTestWeeklyOff": "Wöchentlicher Test aus",
         "restoreTestFailed": "{reason, select, restore_failed {Der Wiederherstellungstest von {backup} ({at}) ist fehlgeschlagen: Der Datenbank-Dump ließ sich nicht in eine Wegwerf-Datenbank laden.} image_missing {Der Wiederherstellungstest von {backup} ({at}) ist fehlgeschlagen: Das PostgreSQL-Image, das der Test braucht, ist auf diesem Host nicht vorhanden.} docker_error {Der Wiederherstellungstest von {backup} ({at}) ist fehlgeschlagen: Docker konnte die Wegwerf-Datenbank nicht ausführen.} digest_mismatch {Der Wiederherstellungstest von {backup} ({at}) ist fehlgeschlagen: Der Datenbank-Dump stimmt nicht mit seinem Manifest überein.} cancelled {Der Wiederherstellungstest von {backup} ({at}) wurde abgebrochen, bevor er fertig war.} other {Der Wiederherstellungstest von {backup} ({at}) ist fehlgeschlagen.}}",
         "agentMessage": "Sicherungsstatus:",
-        "restoreTestSkipped": "Der Wiederherstellungstest von {backup} ({at}) wurde übersprungen: Auf dem Docker-Dateisystem fehlt freier Platz für das Dreifache des Datenbank-Dumps."
+        "restoreTestSkipped": "Der Wiederherstellungstest von {backup} ({at}) wurde übersprungen: Auf dem Docker-Dateisystem fehlt freier Platz für das Dreifache des Datenbank-Dumps.",
+        "maintenance": "Sicherungswartung",
+        "inspect": "Testergebnis ansehen",
+        "differentBackup": "Dieser Test belegt nicht, ob sich {name} wiederherstellen lässt.",
+        "configure": "Downloads und Kopien aktivieren",
+        "inspectStorage": "Speicher prüfen",
+        "reviewTarget": "Externe Sicherungen vor der Verwendung prüfen.",
+        "copyFailed": "Die letzte externe Kopie ist fehlgeschlagen. Vor der Verwendung dieses Ziels den Auftrag prüfen.",
+        "unknownSkip": "Der Wiederherstellungstest von {backup} ({at}) wurde aus unbekanntem Grund übersprungen."
       },
       "copy": {
         "action": "Jetzt extern kopieren",
@@ -6151,7 +6179,7 @@
         "integrityOk": "Geprüft am {at}",
         "integrityFailed": "Prüfung fehlgeschlagen am {at}",
         "notChecked": "Nicht geprüft",
-        "restoreTest": "{result, select, passed {Wiederherstellungstest bestanden} failed {Wiederherstellungstest fehlgeschlagen} skipped {Wiederherstellungstest mangels Speicherplatz übersprungen} other {Wiederherstellungstest}} {at}",
+        "restoreTest": "{result, select, passed {Wiederherstellungstest bestanden} failed {Wiederherstellungstest fehlgeschlagen} skipped {Wiederherstellungstest mangels Speicherplatz übersprungen} unknownSkip {Wiederherstellungstest übersprungen} other {Wiederherstellungstest}} {at}",
         "expired": "Abgelaufen",
         "corruptReason": "{reason, select, missing_manifest {Kein Manifest} invalid_manifest {Ungültiges Manifest} unsafe_entry {Unsicherer Eintrag} missing_file {Fehlende Datei} other {Nicht lesbar}}",
         "corruptReasonHelp": "{reason, select, missing_manifest {Das Verzeichnis hat kein Manifest und kann daher nicht wiederhergestellt werden.} invalid_manifest {Diese Version kann das Manifest nicht lesen; die Sicherung kann daher nicht wiederhergestellt werden.} unsafe_entry {Das ist kein Sicherungsverzeichnis (etwa ein Link oder eine Datei). Entfernen Sie den Eintrag auf dem Host.} missing_file {Eine im Manifest aufgeführte Datei fehlt; die Sicherung kann daher nicht wiederhergestellt werden.} other {Der Eintrag kann nicht gelesen werden.}}",
@@ -6161,7 +6189,8 @@
         "invalidEntries": "{count, plural, one {# Sicherungseintrag konnte nicht validiert werden} other {# Sicherungseinträge konnten nicht validiert werden}}",
         "expiresValue": "Läuft ab am {at}",
         "locations": "Speicherorte",
-        "location": "{location, select, local {Dieser Host} target {Extern} other {{location}}}"
+        "location": "{location, select, local {Dieser Host} target {Extern} other {{location}}}",
+        "filter": "Sicherungen nach Status filtern"
       },
       "restore": {
         "components": "Dienste, die diese Sicherung wiederherstellen kann",
@@ -6179,7 +6208,9 @@
         "hostStop": "Führen Sie nur einen Befehl zur Wiederherstellung aus. <code>--stop-running</code> stoppt betroffene Dienste und Datenbank-Clients einschließlich der API.",
         "hostRestore": "Alle Dienste der Sicherung wiederherstellen",
         "hostRestoreServices": "Einzelne Dienste wiederherstellen und ihre IDs nach <code>--services</code> angeben",
-        "guide": "Anleitung zur Wiederherstellung"
+        "guide": "Anleitung zur Wiederherstellung",
+        "stopIfFailed": "Bei fehlgeschlagener Prüfung abbrechen.",
+        "unproven": "Der aufgezeichnete Wiederherstellungstest wurde nicht bestanden. Die Wiederherstellung aus dieser Sicherung ist nicht belegt."
       },
       "settings": {
         "title": "Zeitplan und Aufbewahrung",
@@ -6474,7 +6505,36 @@
     "configurationValueUnset": "Nicht gesetzt",
     "configurationValueOnHost": "Auf dem Host gesetzt, hier nicht angezeigt",
     "lifecycleOnHost": "Diesen Dienst starten, stoppen und neu starten Sie auf dem Host, zum Beispiel mit <code>openmapx services restart {serviceId}</code>.",
-    "lifecycleOnHostList": "Dienste starten, stoppen, neu starten und bauen Sie auf dem Host mit <code>openmapx services</code>, zum Beispiel <code>openmapx services restart valhalla</code>."
+    "lifecycleOnHostList": "Dienste starten, stoppen, neu starten und bauen Sie auf dem Host mit <code>openmapx services</code>, zum Beispiel <code>openmapx services restart valhalla</code>.",
+    "hostInstructions": "Befehle auf dem Host",
+    "onlyUnhealthy": "Nicht gesund ({count})",
+    "dependenciesValue": "Erforderliche Abhängigkeiten: {value}",
+    "excludedValue": "Angefordert, aber in der wirksamen Auswahl nicht enthalten: {value}",
+    "selectionDifference": "Die gemeldete Aktivierung weicht für {value} von der wirksamen Auswahl ab. Vor Änderungen die Dienstdetails prüfen.",
+    "enableImpact": "Dienst zunächst auswählen. Vor dem Start Daten und Zugangsdaten vorbereiten.",
+    "disableImpact": "Verbraucher auf einen funktionierenden Anbieter umstellen und den noch ausgewählten Dienst stoppen. Andere Dienste benötigen ihn möglicherweise weiterhin.",
+    "startImpact": "Beim Start werden die aktuellen Einstellungen übernommen. Bei geänderter Dienstauswahl auch die API starten. Dies kann Anfragen kurz unterbrechen.",
+    "fingerprintStatus": "Prüfsumme · {state, select, verified {bestätigt} stale {veraltet} other {fehlt}}",
+    "chooseExtract": "Vor dem Download oder der Konvertierung einen Extrakt aus der Liste auswählen, um Region und Größe zu prüfen.",
+    "selectExtract": "Extrakt prüfen",
+    "fileModified": "Datei geändert am {when}",
+    "buildEvidence": "Prüfsummen der Quellen und Laufzeit-Images",
+    "useRegion": "{region} verwenden",
+    "operationId": "Vorgangs-ID: {id}",
+    "downloadImpact": "Ein Download kann den vorhandenen Extrakt dieser Region ersetzen. Vorher Region und freien Speicher prüfen.",
+    "osmWorkflow": "Region vorbereiten",
+    "glyphs": "Kartenbeschriftungen",
+    "sourceMaintenance": "Datenquellen warten",
+    "removeData": "Daten entfernen",
+    "sourcePlan": "Geplante Downloads und Abhängigkeiten",
+    "osmSequence": "Extrakt herunterladen und bei Verwendung von Overpass konvertieren. Unten die Daten abhängiger Dienste prüfen und den Auftrag unter Aktivität verfolgen.",
+    "getRegionExtract": "OSM-Extrakt für {region} herunterladen",
+    "overtureNext": "Nächster Schritt für {region} · {action}",
+    "overtureLinkImpact": "Die Installation einer neuen Places-Version entfernt bestehende Verknüpfungen. Vor der Veröffentlichung von Orten in der Nähe den Abgleich abwarten.",
+    "overtureRestartImpact": "Ein Neustart verwirft den gespeicherten Abgleich für diese Region. Veröffentlichte Places bleiben installiert. Innerhalb derselben Version bleiben vorhandene Verknüpfungen bis zum Austausch verfügbar.",
+    "operationRegion": "Region: {region}",
+    "notableStillPublished": "Der am {when} veröffentlichte Index bekannter Orte bleibt in Verwendung.",
+    "ambientStillPublished": "Der Kartenstand für {name} bleibt sichtbar (veröffentlicht am {when})."
   },
   "adminSettings": {
     "title": "Einstellungen",
@@ -6633,7 +6693,9 @@
           "label": "Standardregion"
         }
       },
-      "recovery": "Bereite vor einem Domainwechsel DNS, TLS und OAuth-Rückrufadressen vor. Prüfe die Passkey-Wiederherstellung und teste die Passwortanmeldung mit einem zweiten Faktor. Behalte den Hostzugriff."
+      "recovery": "Bereite vor einem Domainwechsel DNS, TLS und OAuth-Rückrufadressen vor. Prüfe die Passkey-Wiederherstellung und teste die Passwortanmeldung mit einem zweiten Faktor. Behalte den Hostzugriff.",
+      "change": "Bereitstellung auf dem Host ändern",
+      "impact": "Das Erzeugen der Konfiguration lässt laufende Dienste unverändert. Der Abgleich erstellt geänderte Dienste neu und kann Anfragen unterbrechen."
     },
     "settings": {
       "auth": {
@@ -7119,7 +7181,9 @@
     },
     "rowsPerPage": "Zeilen pro Seite:",
     "displayedRows": "{from, number}–{to, number} von {total, number}",
-    "paginationPage": "{type, select, first {Zur ersten Seite} last {Zur letzten Seite} next {Zur nächsten Seite} other {Zur vorherigen Seite}}"
+    "paginationPage": "{type, select, first {Zur ersten Seite} last {Zur letzten Seite} next {Zur nächsten Seite} other {Zur vorherigen Seite}}",
+    "filtersLabel": "Filter",
+    "filterCount": "Filter ({count})"
   },
   "adminSystem": {
     "health": {
@@ -7155,7 +7219,10 @@
       "loadFailed": "Die letzten Diagnoseergebnisse konnten nicht geladen werden.",
       "activeFailed": "Laufende Diagnosen konnten nicht geprüft werden. Versuchen Sie es erneut, bevor Sie einen weiteren Auftrag starten.",
       "observationFailed": "Der laufende Auftrag konnte nicht gelesen werden. Die Abfrage wird wiederholt.",
-      "jobEnded": "Diagnose beendet: {statusLabel}."
+      "jobEnded": "Diagnose beendet: {statusLabel}.",
+      "storageLevel": "{level, select, critical {Kritisch} warning {Wenig Speicherplatz} other {Normal}}",
+      "used": "{percent} belegt",
+      "availableSections": "{count, plural, one {# verfügbarer Abschnitt} other {# verfügbare Abschnitte}}"
     },
     "cache": {
       "title": "Cache",
@@ -7180,7 +7247,8 @@
       "confirmNamespace": "Alle zwischengespeicherten Schlüssel unter „{namespace}“ leeren? Dies kann nicht rückgängig gemacht werden.",
       "confirmAll": "Den gesamten Anwendungscache leeren (alle Integrations- und API-Caches)? Dies kann nicht rückgängig gemacht werden.",
       "cleared": "{count, plural, one {# Cache-Schlüssel geleert} other {# Cache-Schlüssel geleert}}",
-      "clearFailed": "Cache konnte nicht geleert werden"
+      "clearFailed": "Cache konnte nicht geleert werden",
+      "clearAllHelp": "Alle Cache-Bereiche der Anwendung leeren. Sitzungs- und Auftragsschlüssel bleiben erhalten."
     },
     "maintenance": {
       "loadFailed": "Der Status der Systemwartung konnte nicht geladen werden.",
@@ -7272,7 +7340,7 @@
       "hostHeldStatus": "Datenaufträge sind möglicherweise noch pausiert. Führen Sie <code>openmapx update status</code> auf dem Host aus. Prüfen Sie vor der Freigabe der Dienste, ob der Befehl noch läuft.",
       "hostHeldFinish": "Wenn keine Aktualisierung mehr offen ist und der Launcher beendet wurde, geben Sie die Dienste mit <code>openmapx update finish</code> frei. Das aufgezeichnete Ergebnis bleibt unverändert.",
       "alreadyRestored": "Die Datenbank wurde bereits wiederhergestellt. Setzen Sie die Rückkehr zur vorherigen Version fort, um die übrigen Dienste wieder zu starten.",
-      "finishOnHost": "Führen Sie <code>openmapx update finish</code> aus, um die Aktualisierung auf {to} fortzusetzen. Neue Datenaufträge können erst starten, wenn der Host die Dienste freigibt.",
+      "finishOnHost": "Auf dem Host <code>openmapx update finish</code> ausführen.",
       "returnTo": "Zu {release} zurückkehren",
       "revertBackup": "Dabei wird die Sicherung {backup} von vor der Aktualisierung wiederhergestellt.",
       "revertConfirmation": "Die Datenbank kehrt zum Stand vom {createdAt} zurück. Alles, was danach geschrieben wurde, geht verloren.",
@@ -7292,7 +7360,11 @@
       "queueFailed": "{label} konnte nicht eingereiht werden",
       "notQueued": "{label} wurde nicht eingereiht",
       "rejection": "{message}. {hint, select, wait {Versuchen Sie es in etwa {seconds, plural, one {# Sekunde} other {# Sekunden}} erneut.} retry {Sie können es erneut versuchen.} busy {Versuchen Sie es erneut, wenn der laufende Vorgang abgeschlossen ist.} other {Prüfen Sie die Bereitschaft der Hoststeuerung und versuchen Sie es dann erneut.}}",
-      "releaseDetails": "Manifest und Versionsbindung"
+      "releaseDetails": "Manifest und Versionsbindung",
+      "availableRelease": "{current} → {checked} verfügbar",
+      "reviewHostSteps": "Schritte auf dem Host ansehen",
+      "offlineStatus": "Die angezeigten Informationen können veraltet sein. Vor dem Fortfahren auf dem Host den Fortschritt und die Wiederherstellungsoptionen prüfen.",
+      "finishImpact": "Mit {to} fortfahren. Neue Datenaufträge bleiben pausiert, bis der Host die Dienste freigibt."
     }
   },
   "adminTransit": {

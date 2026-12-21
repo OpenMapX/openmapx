@@ -30,6 +30,7 @@ import { jobOriginPage } from "@/lib/admin/jobOriginPages";
 import { UpdateHostActions } from "../operations/UpdatePreview";
 import { DataManagerJobStages } from "../shared/DataManagerJobStages";
 import { JobStatusChip } from "../shared/JobStatusChip";
+import { useActivityJobLabel } from "./activityJobLabel";
 import { useInvalidateJobsOnStreamClose, useJobLogAutoScroll } from "./useJobDetailEffects";
 import { type JobStreamConnection, useJobEventStream } from "./useJobEventStream";
 
@@ -82,6 +83,7 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
     },
   });
   const data = stream.data ?? query.data;
+  const label = useActivityJobLabel(data ? [data] : undefined);
   const isLoading = !data && query.isLoading;
   const isError = !data && query.isError;
   const connectionLabels: Record<JobStreamConnection, string | null> = {
@@ -133,6 +135,16 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
     );
   }
 
+  const target =
+    data.payload && typeof data.payload === "object" && !Array.isArray(data.payload)
+      ? data.payload
+      : {};
+  const name =
+    "region" in target && typeof target.region === "string"
+      ? target.region
+      : "service" in target && typeof target.service === "string"
+        ? target.service
+        : null;
   const result =
     data.result && typeof data.result === "object" && !Array.isArray(data.result)
       ? data.result
@@ -180,6 +192,10 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
           flexWrap: "wrap",
         }}
       >
+        <Typography component="h2" variant="h6">
+          {label(data)}
+          {name && ` · ${name}`}
+        </Typography>
         <JobStatusChip status={data.status} />
         {connectionLabel && data.source === "application" && isActive(data.status) && (
           <Chip

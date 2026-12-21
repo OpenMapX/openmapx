@@ -17,7 +17,7 @@ import { adminDestinationForPath, adminWorkspaceForPath } from "@/lib/admin/admi
 import { useHydrated } from "@/lib/useHydrated";
 import { AdminSidebar } from "./AdminSidebar";
 import { AdminTopBar } from "./AdminTopBar";
-import { TOPBAR_HEIGHT } from "./layoutConstants";
+import { SIDEBAR_QUERY, TOPBAR_HEIGHT } from "./layoutConstants";
 import { AdminNavigationContext } from "./shared/AdminNavigationContext";
 import { AdminPageHeader } from "./shared/AdminPageHeader";
 import { AdminThemeProvider } from "./shared/AdminThemeProvider";
@@ -58,7 +58,7 @@ function AdminLayoutContent({ children, user, selfHosted = false }: AdminLayoutP
       authority.owner?.role === (user.role ?? "admin"));
   const visibleRole = authorized ? (user.role ?? "admin") : "";
   const hydrated = useHydrated();
-  const desktop = useMediaQuery("(min-width:900px)", { defaultMatches: true });
+  const desktop = useMediaQuery(SIDEBAR_QUERY, { defaultMatches: true });
   const [desktopOpen, setDesktopOpen] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
   const sidebarOpen = desktop ? desktopOpen : mobileOpen;

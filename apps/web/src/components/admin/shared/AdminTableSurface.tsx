@@ -27,7 +27,7 @@ export function AdminTableSurface({
   const hasHeader = title || description || toolbar;
 
   return (
-    <Paper component="section" variant="outlined" sx={{ overflow: "hidden" }}>
+    <Paper component="section" variant="outlined" sx={{ minWidth: 0, overflow: "hidden" }}>
       {hasHeader && (
         <Stack
           direction={{ xs: "column", md: "row" }}
@@ -54,7 +54,9 @@ export function AdminTableSurface({
               )}
             </Box>
           )}
-          {toolbar && <Box sx={{ minWidth: 0, flexGrow: title ? 0 : 1 }}>{toolbar}</Box>}
+          {toolbar && (
+            <Box sx={{ minWidth: 0, maxWidth: "100%", flexGrow: title ? 0 : 1 }}>{toolbar}</Box>
+          )}
         </Stack>
       )}
       {children}

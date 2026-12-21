@@ -61,6 +61,11 @@ export function ConfigSchemaForm({
 
   return (
     <SchemaConfigForm
+      resumeHref={
+        /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(integrationId)
+          ? `/admin/integrations/${integrationId}?tab=configuration`
+          : undefined
+      }
       draftId={JSON.stringify([admin.apiUrl, "integration", integrationId])}
       key={JSON.stringify([admin.apiUrl, integrationId])}
       schema={schema}

@@ -147,6 +147,20 @@ describe("browsing the catalogue", () => {
     expect(writes()).toEqual([]);
   });
 
+  it("inspects the selected package with its trust and fixed preview instructions", async () => {
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "View details for Demo extension" }));
+    const dialog = await screen.findByRole("dialog", { name: "Demo extension" });
+    expect(within(dialog).getByText("ID: demo")).toBeVisible();
+    expect(within(dialog).getByRole("img", { name: "Verified" })).toBeVisible();
+    fireEvent.click(within(dialog).getByText("Install an extension on the host"));
+    expect(shownCommands(dialog)).toEqual([
+      EXTENSION_HOST_COMMANDS.preview,
+      EXTENSION_HOST_COMMANDS.install,
+    ]);
+    expect(writes()).toEqual([]);
+  });
+
   it("shows whether a catalogue entry is installed or has an update, as status only", async () => {
     intercept = (u) =>
       u.pathname.endsWith("/catalog")

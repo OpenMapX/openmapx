@@ -26,6 +26,7 @@ import { useCoverageRegions, useCoverageReport } from "@/lib/admin/coverageHooks
 import { VISUALLY_HIDDEN } from "@/lib/visuallyHidden";
 import { AdminPageHeader } from "../shared/AdminPageHeader";
 import { CompactAlert } from "../shared/CompactAlert";
+import { FilterBar } from "../shared/FilterBar";
 import { CoverageSourcesTable } from "./CoverageSourcesTable";
 import { CoverageStatus } from "./CoverageStatus";
 import { RegionCapabilities } from "./RegionCapabilities";
@@ -162,7 +163,6 @@ export function CoveragePage() {
     <Box>
       <AdminPageHeader
         title={t("title")}
-        subtitle={t("subtitle")}
         actions={
           <>
             {domain === "transit" && (
@@ -197,38 +197,64 @@ export function CoveragePage() {
           sx={{ p: 1.5 }}
           aria-label={t("filters.title")}
         >
-          <Stack
-            direction={{ xs: "column", md: "row" }}
-            spacing={1.5}
-            sx={{ alignItems: { md: "center" }, flexWrap: "wrap" }}
-          >
-            <FormControl
-              size="small"
-              sx={{ minWidth: 210, flex: 1 }}
-              disabled={regionsQuery.isLoading || regionsQuery.data?.regions.length === 0}
-            >
-              <InputLabel id="coverage-region-label">{t("filters.region")}</InputLabel>
-              <Select
-                labelId="coverage-region-label"
-                label={t("filters.region")}
-                value={selectedRegionId}
-                onChange={(event) => changeFilter({ regionId: event.target.value })}
+          <FilterBar
+            applied={[
+              domain ? t(`domain.${domain}`) : "",
+              assessment === "operational" ? "" : t(`assessment.${assessment}`),
+              enabled === undefined
+                ? ""
+                : t(enabled ? "filters.enabledOnly" : "filters.disabledOnly"),
+            ]}
+            onClear={
+              domain || assessment !== "operational" || enabled !== undefined || attention
+                ? () =>
+                    changeFilter({ domain: null, assessment: null, enabled: null, attention: null })
+                : undefined
+            }
+            primary={
+              <FormControl
+                size="small"
+                sx={{ minWidth: 0 }}
+                disabled={regionsQuery.isLoading || regionsQuery.data?.regions.length === 0}
               >
-                {selectedRegionId &&
-                  !regionsQuery.data?.regions.some(
-                    (row) => row.region.key === selectedRegionId,
-                  ) && (
-                    <MenuItem value={selectedRegionId}>
-                      {reportQuery.data?.region.label ?? selectedRegionId}
+                <InputLabel id="coverage-region-label">{t("filters.region")}</InputLabel>
+                <Select
+                  labelId="coverage-region-label"
+                  label={t("filters.region")}
+                  value={selectedRegionId}
+                  onChange={(event) => changeFilter({ regionId: event.target.value })}
+                >
+                  {selectedRegionId &&
+                    !regionsQuery.data?.regions.some(
+                      (row) => row.region.key === selectedRegionId,
+                    ) && (
+                      <MenuItem value={selectedRegionId}>
+                        {reportQuery.data?.region.label ?? selectedRegionId}
+                      </MenuItem>
+                    )}
+                  {regionsQuery.data?.regions.map((row) => (
+                    <MenuItem key={row.region.key} value={row.region.key}>
+                      {row.region.label}
                     </MenuItem>
-                  )}
-                {regionsQuery.data?.regions.map((row) => (
-                  <MenuItem key={row.region.key} value={row.region.key}>
-                    {row.region.label}
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
+                  ))}
+                </Select>
+              </FormControl>
+            }
+            alwaysVisible={
+              <FormControlLabel
+                sx={{ m: 0, "& .MuiFormControlLabel-label": { fontSize: "0.875rem" } }}
+                control={
+                  <Switch
+                    checked={attention}
+                    onChange={(event) =>
+                      changeFilter({ attention: event.target.checked ? "true" : null })
+                    }
+                  />
+                }
+                label={t("filters.attention")}
+              />
+            }
+          >
             <FormControl size="small" sx={{ minWidth: 160 }}>
               <InputLabel id="coverage-domain-label">{t("filters.domain")}</InputLabel>
               <Select
@@ -279,25 +305,13 @@ export function CoveragePage() {
                 <MenuItem value="false">{t("filters.disabledOnly")}</MenuItem>
               </Select>
             </FormControl>
-            <FormControlLabel
-              control={
-                <Switch
-                  checked={attention}
-                  onChange={(event) =>
-                    changeFilter({ attention: event.target.checked ? "true" : null })
-                  }
-                />
-              }
-              label={t("filters.attention")}
-            />
-          </Stack>
+          </FilterBar>
         </Paper>
 
         {collectionStatus && (
           <Stack
-            direction={{ xs: "column", sm: "row" }}
-            spacing={1}
-            sx={{ alignItems: { sm: "center" } }}
+            direction="row"
+            sx={{ alignItems: "center", flexWrap: "wrap", columnGap: 1, rowGap: 0.25 }}
           >
             <Typography variant="body2" sx={{ color: "text.secondary" }}>
               {t("collection.status")}
@@ -320,7 +334,12 @@ export function CoveragePage() {
           </Stack>
         )}
 
-        <Stack component="section" aria-label={t("collection.authorities")} spacing={0.25}>
+        <Stack
+          component="section"
+          aria-label={t("collection.authorities")}
+          sx={{ "&:empty": { display: "none" } }}
+          spacing={0.25}
+        >
           {(report?.authorities ?? regionsQuery.data?.authorities ?? []).map((authority) => (
             <Typography
               key={authority.authority}

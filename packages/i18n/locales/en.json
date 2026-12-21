@@ -4256,7 +4256,11 @@
       "sourceTotal": "Sources: {count, number}",
       "attentionTotal": "Attention: {count, number}",
       "empty": "No configured or published regions were found.",
-      "unassigned": "{count, plural, one {# source has} other {# sources have}} no verified region association."
+      "unassigned": "{count, plural, one {# source has} other {# sources have}} no verified region association.",
+      "gapsOnly": "Only gaps and unknowns",
+      "noGaps": "All domains operational",
+      "checks": "Operational checks",
+      "scroll": "Scroll horizontally to compare columns"
     },
     "domain": {
       "addresses": "Addresses",
@@ -4839,7 +4843,7 @@
     "operationFailed": "Operation failed",
     "statusUnavailable": "Status unavailable",
     "notPublished": "No local OSM alias index is published. Airport and configured transit-code search remain available.",
-    "stale": "A newer OSM PBF is available. The previous index remains searchable until rebuilt.",
+    "stale": "Rebuild for changes to the OSM PBF or index format. The published index remains searchable.",
     "region": "Region",
     "places": "Places",
     "terms": "Terms",
@@ -4849,7 +4853,10 @@
     "build": "Build index",
     "confirmTitle": "Build OSM search index",
     "confirmMessage": "Build and atomically publish the OSM code and alias index for \"{region}\"? This can be CPU-, disk-, and database-intensive.",
-    "startBuild": "Start build"
+    "startBuild": "Start build",
+    "searchableStale": "Searchable · newer data available",
+    "stillSearchable": "The index for {region} published {when} remains searchable.",
+    "searchableRebuild": "Searchable · rebuild recommended"
   },
   "trafficStatus": {
     "sourceHosted": "Hosted {name} (Stadia Maps)",
@@ -5042,7 +5049,15 @@
     "extractCount": "{count, plural, one {# extract} other {# extracts}}",
     "dataDirectory": "Data overview",
     "hostDataTransfer": "Move prepared data between instances on the host with <code>openmapx data export</code> and <code>openmapx data import</code>.",
-    "searchShortcut": "Ctrl / ⌘ K"
+    "searchShortcut": "Ctrl / ⌘ K",
+    "reviewDrafts": "Review unsaved changes",
+    "discardAll": "Discard all drafts…",
+    "draftUnavailable": "Editor unavailable",
+    "acquire": "Acquire data",
+    "build": "Build and maintain",
+    "check": "Check coverage",
+    "transitStatus": "MOTIS · {state, select, healthy {healthy} stale {out of date} missing {missing} other {error}}",
+    "buildSummary": "{count} of {total} service builds ready"
   },
   "adminDrafts": {
     "title": "Discard unsaved administration changes?",
@@ -5250,7 +5265,7 @@
     "when": "When",
     "failedToLoadJobs": "Failed to load jobs",
     "noJobsFound": "No jobs found",
-    "administrationJobsHeading": "Administration jobs · {count, number} active",
+    "administrationJobsHeading": "Jobs this session · {count, number} active",
     "acceptedJobsAppearHereDuring": "Accepted jobs appear here during this administration session.",
     "outcomeUnknown": "Outcome unknown",
     "allJobs": "All jobs",
@@ -5453,7 +5468,8 @@
     "purgeOnHost": "Delete kept data on the host",
     "purgeOnHostIntro": "Deleting kept data cannot be undone.",
     "advisoryDisabledHint": "Enabling is refused while this advisory applies. Update or uninstall it on the host.",
-    "prereleaseRefused": "The pre-release choice for {name} could not be saved"
+    "prereleaseRefused": "The pre-release choice for {name} could not be saved",
+    "inspectEntry": "View details for {name}"
   },
   "adminIntegrations": {
     "manifest": "Manifest",
@@ -5558,9 +5574,9 @@
     "disabled": "Disabled",
     "builtIn": "Built-in",
     "community": "Community",
-    "bulkConfigure": "Bulk Configure",
-    "runHealthChecks": "Run Health Checks",
-    "reloadAll": "Reload All",
+    "bulkConfigure": "Bulk configure",
+    "runHealthChecks": "Run health checks",
+    "reloadAll": "Reload all integrations",
     "reloadFailed": "Reload failed",
     "name": "Name",
     "health": "Health",
@@ -5596,7 +5612,7 @@
     "reviewEditableConfigurationAndCredentials": "Review editable configuration and credentials across providers",
     "backToIntegrations": "Back to integrations",
     "unconfiguredCount": "{count, number} unconfigured",
-    "bulkConfigureIntro": "Configure all integrations on a single page — each panel exposes the same form fields and credentials as its per-integration page. The env-var catalog at the bottom lists every override key ready to paste into <code>{file}</code>.",
+    "bulkConfigureIntro": "Values set in <code>{file}</code> override changes made here.",
     "integrationsLoadFailed": "Failed to load integrations.",
     "unconfiguredChip": "unconfigured",
     "disabledChip": "disabled",
@@ -5736,7 +5752,8 @@
     "bindingAutomatic": "automatic",
     "bindingUnresolved": "unresolved",
     "window24h": "24h",
-    "window7d": "7d"
+    "window7d": "7d",
+    "catalogActions": "More integration actions"
   },
   "adminOverview": {
     "allSystemsOperational": "No open warnings",
@@ -5859,7 +5876,10 @@
     "noCredentials": "No integrations use credentials.",
     "credentialSummary": "{missing, plural, one {# missing credential} other {# missing credentials}} · {affected, number} of {count, plural, one {# integration affected} other {# integrations affected}}",
     "unknownCount": "{count, number} unknown",
-    "lastKnownOverview": "Overview refresh failed. Showing the last available data."
+    "lastKnownOverview": "Overview refresh failed. Showing the last available data.",
+    "diagnostics": "Storage and diagnostics",
+    "notices": "Notices",
+    "stillActive": "Still active"
   },
   "adminPages": {
     "titleFormat": "{page} — Admin — OpenMapX",
@@ -6030,7 +6050,7 @@
     "corruptChip": "corrupt",
     "corruptBackupCannotBeRestored": "Corrupt backup — cannot be restored",
     "expiredBackupCannotBeRestored": "Expired backup — cannot be restored",
-    "restoreBackup": "Restore on the host",
+    "restoreBackup": "Restore instructions",
     "restoreBackupTitle": "Restore on the host",
     "restoringOverwritesCurrentServiceData": "Restoring overwrites the current data of the restored services. Changes since the backup are lost, and restoring the OpenMapX database signs everyone out.",
     "restoreTarget": "Backup: <samp>{name}</samp>",
@@ -6088,7 +6108,15 @@
         "restoreTestWeeklyOff": "Weekly test off",
         "restoreTestFailed": "{reason, select, restore_failed {The restore test of {backup} ({at}) failed: the database dump did not load into a throwaway database.} image_missing {The restore test of {backup} ({at}) failed: the PostgreSQL image the test needs is not on this host.} docker_error {The restore test of {backup} ({at}) failed: Docker could not run the throwaway database.} digest_mismatch {The restore test of {backup} ({at}) failed: the database dump does not match its manifest.} cancelled {The restore test of {backup} ({at}) was cancelled before it finished.} other {The restore test of {backup} ({at}) failed.}}",
         "agentMessage": "Backup status:",
-        "restoreTestSkipped": "The restore test of {backup} ({at}) was skipped: the Docker filesystem lacks free space for three times the database dump."
+        "restoreTestSkipped": "The restore test of {backup} ({at}) was skipped: the Docker filesystem lacks free space for three times the database dump.",
+        "maintenance": "Backup maintenance",
+        "inspect": "Inspect test result",
+        "differentBackup": "This test does not establish whether {name} can be restored.",
+        "configure": "How to enable downloads and copies",
+        "inspectStorage": "Check storage",
+        "reviewTarget": "Check off-host protection before relying on a copy.",
+        "copyFailed": "The last off-host copy failed. Check the job before relying on this target.",
+        "unknownSkip": "The restore test of {backup} ({at}) was skipped for an unknown reason."
       },
       "copy": {
         "action": "Copy off-host now",
@@ -6151,7 +6179,7 @@
         "integrityOk": "Verified {at}",
         "integrityFailed": "Check failed {at}",
         "notChecked": "Not checked",
-        "restoreTest": "{result, select, passed {Restore test passed} failed {Restore test failed} skipped {Restore test skipped for lack of disk space} other {Restore test}} {at}",
+        "restoreTest": "{result, select, passed {Restore test passed} failed {Restore test failed} skipped {Restore test skipped for lack of disk space} unknownSkip {Restore test skipped} other {Restore test}} {at}",
         "expired": "Expired",
         "corruptReason": "{reason, select, missing_manifest {No manifest} invalid_manifest {Invalid manifest} unsafe_entry {Unsafe entry} missing_file {Missing file} other {Unreadable}}",
         "corruptReasonHelp": "{reason, select, missing_manifest {The directory has no manifest, so it cannot be restored.} invalid_manifest {This release cannot read the manifest, so it cannot be restored.} unsafe_entry {This is not a backup directory (for example a link or a file). Remove it on the host.} missing_file {A file the manifest lists is missing, so it cannot be restored.} other {The entry cannot be read.}}",
@@ -6161,7 +6189,8 @@
         "invalidEntries": "{count, plural, one {# backup entry could not be validated} other {# backup entries could not be validated}}",
         "expiresValue": "Expires {at}",
         "locations": "Locations",
-        "location": "{location, select, local {This host} target {Off-host} other {{location}}}"
+        "location": "{location, select, local {This host} target {Off-host} other {{location}}}",
+        "filter": "Backup status filter"
       },
       "restore": {
         "components": "Services this backup can restore",
@@ -6179,7 +6208,9 @@
         "hostStop": "Run only one restore command. <code>--stop-running</code> stops affected services and database clients, including the API.",
         "hostRestore": "Restore all services in the backup",
         "hostRestoreServices": "Restore selected services by listing their IDs after <code>--services</code>",
-        "guide": "Restore guide"
+        "guide": "Restore guide",
+        "stopIfFailed": "Stop if verification fails.",
+        "unproven": "The recorded restore test did not pass. Recovery from this backup is unproven."
       },
       "settings": {
         "title": "Schedule and retention",
@@ -6474,7 +6505,36 @@
     "configurationValueUnset": "Not set",
     "configurationValueOnHost": "Set on the host, not shown here",
     "lifecycleOnHost": "Start, stop and restart this service on the host, for example with <code>openmapx services restart {serviceId}</code>.",
-    "lifecycleOnHostList": "Start, stop, restart and build services on the host with <code>openmapx services</code>, for example <code>openmapx services restart valhalla</code>."
+    "lifecycleOnHostList": "Start, stop, restart and build services on the host with <code>openmapx services</code>, for example <code>openmapx services restart valhalla</code>.",
+    "hostInstructions": "Host commands",
+    "onlyUnhealthy": "Unhealthy ({count})",
+    "dependenciesValue": "Required dependencies: {value}",
+    "excludedValue": "Requested but absent from the effective selection: {value}",
+    "selectionDifference": "Reported enablement differs from the effective selection for {value}. Review the service details before applying changes.",
+    "enableImpact": "Select the service first. Prepare its data and credentials before starting it.",
+    "disableImpact": "Switch consumers to a working provider and stop the service while it is still selected. Other services may still require it.",
+    "startImpact": "Start applies the current settings. If the API selection changed, start the API too. This can briefly interrupt requests.",
+    "fingerprintStatus": "Fingerprint · {state, select, verified {verified} stale {out of date} other {missing}}",
+    "chooseExtract": "Choose a file in the extract list to review its region and size before downloading or converting.",
+    "selectExtract": "Review extract",
+    "fileModified": "File modified {when}",
+    "buildEvidence": "Source fingerprints and runtime images",
+    "useRegion": "Use {region}",
+    "operationId": "Operation ID: {id}",
+    "downloadImpact": "A new download can replace the existing extract for this region. Check the region and free space first.",
+    "osmWorkflow": "Prepare a region",
+    "glyphs": "Map labels",
+    "sourceMaintenance": "Source maintenance",
+    "removeData": "Remove data",
+    "sourcePlan": "Planned downloads and dependencies",
+    "osmSequence": "Download the extract, then convert it if you use Overpass. Check dependent service builds below and follow the job in Activity.",
+    "getRegionExtract": "Download the OSM extract for {region}",
+    "overtureNext": "Next for {region} · {action}",
+    "overtureLinkImpact": "Installing a new Places release clears existing links. Wait for matching to finish before publishing nearby places.",
+    "overtureRestartImpact": "Restarting discards saved matching progress for this region. Published Places stay installed. Within the same release, existing links remain available until replacement.",
+    "operationRegion": "Region: {region}",
+    "notableStillPublished": "The notable places index published {when} remains in use.",
+    "ambientStillPublished": "The map snapshot for {name} remains visible (published {when})."
   },
   "adminSettings": {
     "title": "Settings",
@@ -6633,7 +6693,9 @@
           "label": "Default region"
         }
       },
-      "recovery": "Before changing the domain, prepare DNS, TLS and OAuth callbacks. Check passkey recovery and test a password login with a second factor. Keep host access available."
+      "recovery": "Before changing the domain, prepare DNS, TLS and OAuth callbacks. Check passkey recovery and test a password login with a second factor. Keep host access available.",
+      "change": "Change deployment settings on the host",
+      "impact": "Rendering leaves running services alone. Converging recreates services whose configuration changed and can interrupt requests."
     },
     "settings": {
       "auth": {
@@ -7119,7 +7181,9 @@
     },
     "rowsPerPage": "Rows per page:",
     "displayedRows": "{from, number}–{to, number} of {total, number}",
-    "paginationPage": "{type, select, first {Go to first page} last {Go to last page} next {Go to next page} other {Go to previous page}}"
+    "paginationPage": "{type, select, first {Go to first page} last {Go to last page} next {Go to next page} other {Go to previous page}}",
+    "filtersLabel": "Filters",
+    "filterCount": "Filters ({count})"
   },
   "adminSystem": {
     "health": {
@@ -7155,7 +7219,10 @@
       "loadFailed": "The latest diagnostics results could not be loaded.",
       "activeFailed": "Running diagnostics could not be checked. Retry before starting another job.",
       "observationFailed": "The running job could not be read. Observation will retry.",
-      "jobEnded": "Diagnostics ended: {statusLabel}."
+      "jobEnded": "Diagnostics ended: {statusLabel}.",
+      "storageLevel": "{level, select, critical {Critical} warning {Low space} other {Normal}}",
+      "used": "{percent} used",
+      "availableSections": "{count, plural, one {# available section} other {# available sections}}"
     },
     "cache": {
       "title": "Cache",
@@ -7180,7 +7247,8 @@
       "confirmNamespace": "Clear all cached keys under \"{namespace}\"? This cannot be undone.",
       "confirmAll": "Clear the entire application cache (all integration and API caches)? This cannot be undone.",
       "cleared": "{count, plural, one {Cleared # cache key} other {Cleared # cache keys}}",
-      "clearFailed": "Failed to clear cache"
+      "clearFailed": "Failed to clear cache",
+      "clearAllHelp": "Clear every application cache namespace. Session and job keys are excluded."
     },
     "maintenance": {
       "loadFailed": "System maintenance status could not be loaded.",
@@ -7272,7 +7340,7 @@
       "hostHeldStatus": "Data jobs may still be paused. Run <code>openmapx update status</code> on the host. Check whether the command is still running before releasing the services.",
       "hostHeldFinish": "If no update is open and the launcher has stopped, run <code>openmapx update finish</code> to release the services. This leaves the recorded outcome unchanged.",
       "alreadyRestored": "The database has already been restored. Continue the revert to bring the remaining services back online.",
-      "finishOnHost": "Run <code>openmapx update finish</code> to continue the update to {to}. New data jobs stay paused until the host releases the services.",
+      "finishOnHost": "Run <code>openmapx update finish</code> on the host.",
       "returnTo": "Return to {release}",
       "revertBackup": "This restores the pre-update backup {backup}.",
       "revertConfirmation": "The database returns to {createdAt}. Everything written after that is lost.",
@@ -7292,7 +7360,11 @@
       "queueFailed": "Failed to queue {label}",
       "notQueued": "{label} was not queued",
       "rejection": "{message}. {hint, select, wait {Try again in about {seconds, plural, one {# second} other {# seconds}}.} retry {You can try again.} busy {Try again once the active operation has finished.} other {Check the host-control readiness, then try again.}}",
-      "releaseDetails": "Manifest and release pin"
+      "releaseDetails": "Manifest and release pin",
+      "availableRelease": "{current} → {checked} available",
+      "reviewHostSteps": "Review host steps",
+      "offlineStatus": "The displayed information may be out of date. Check progress and recovery options on the host before continuing.",
+      "finishImpact": "Continue to {to}. New data jobs stay paused until the host releases the services."
     }
   },
   "adminTransit": {
