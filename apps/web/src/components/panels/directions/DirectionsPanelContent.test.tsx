@@ -70,6 +70,7 @@ const useTransitPlanMock = vi.fn();
 const useTransitChainPlanMock = vi.fn();
 const useEvDirectionsMock = vi.fn();
 const useAutocompleteMock = vi.fn();
+const createShare = vi.fn();
 const optimizeMutate = vi.fn();
 const transitCollection = vi.hoisted(() => ({
   journey: undefined as import("@openmapx/mobility-core/transit").VehicleJourney | undefined,
@@ -88,6 +89,7 @@ vi.mock("@openmapx/core", async (importOriginal) => {
       isPending: false,
       error: null,
     }),
+    useCreateShare: () => ({ mutate: createShare, isPending: false }),
     useDirections: (...a: unknown[]) => useDirectionsMock(...a),
     useScheduledDirections: (...a: unknown[]) => useScheduledDirectionsMock(...a),
     useTransitPlan: (...a: unknown[]) => useTransitPlanMock(...a),
@@ -412,6 +414,29 @@ describe("DirectionsPanelContent", () => {
     expect(arg.mode).toBe("driving");
     expect(arg.lang).toBe("de");
     expect(useScheduledDirectionsMock).toHaveBeenCalledWith(null);
+  });
+
+  it("ignores a link that finishes after its share dialog closed", async () => {
+    session.signedIn = true;
+    seedOriginDestination();
+    renderPanel();
+    const openShare = async () => {
+      fireEvent.click(screen.getByRole("button", { name: "place.share" }));
+      fireEvent.click(await screen.findByText("share.createShareLink"));
+    };
+    await openShare();
+    fireEvent.click(await screen.findByText("share.createLink"));
+    const [, callbacks] = nth(createShare.mock.calls, 0);
+    fireEvent.click(screen.getByText("common.close"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    act(() => {
+      useDirectionsStore.getState().setWaypoint(1, [9.99, 53.55], "Hamburg");
+      callbacks.onSuccess({ token: "previous-trip" });
+    });
+    await openShare();
+    await screen.findByRole("dialog");
+    expect(screen.queryByDisplayValue(/previous-trip/)).toBeNull();
+    expect(screen.getByText("share.createLink")).toBeEnabled();
   });
 
   it("disables Save trip while the destination differs from the selected stop", () => {

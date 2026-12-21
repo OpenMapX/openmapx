@@ -17,7 +17,7 @@ import { planState, type RouteRecoveryActions, RouteResultStates } from "./Route
 import { findTransitItinerary } from "./transitPlanPages";
 import type { DirectionsDetailsNavigation } from "./useDirectionsDetailsNavigation";
 import type { TransitDirectionsPlan } from "./useTransitDirectionsPlan";
-import { useTripTimeZones } from "./useTripTimeZones";
+import { arrivalClock, useTripTimeZones } from "./useTripTimeZones";
 
 type TransitItinerary = TransitDirectionsPlan["itineraries"][number];
 
@@ -135,7 +135,7 @@ export function TransitItineraryResults({
           {i < itineraries.length - 1 && <Divider />}
         </Box>
       ))}
-      {zones.destinationOffsetLabel && (
+      {itineraries.some((itinerary) => arrivalClock(itinerary.endTime, zones).label) && (
         <Typography sx={{ fontSize: 11, color: "text.secondary", px: 2, pb: 1 }}>
           {t("arrivalInDestinationTime")}
         </Typography>

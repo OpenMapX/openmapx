@@ -43,6 +43,7 @@ import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { extractFareSummary, formatFare } from "@/lib/fareUtils";
 import { legToMergedDeparture } from "./legDeparture";
 import { TimetableAge } from "./TimetableAge";
+import { arrivalClock } from "./useTripTimeZones";
 
 export function TransitDetailsView({
   itinerary,
@@ -66,14 +67,8 @@ export function TransitDetailsView({
   provider?: string;
   /** Trip-plan envelope attributions, rendered at the bottom of the details. */
   attributions?: Attribution[];
-  /**
-   * Set only when the origin's zone differs from the viewer's; renders the
-   * departure in that zone instead of the viewer's, keeping the pair
-   * internally consistent. No offset chip — see the identical prop on
-   * `TransitItineraryCard`.
-   */
   originTimeZone?: string | null;
-  /** Set only when the trip crosses a time-zone boundary; renders the arrival in that zone with an offset chip. */
+  /** Render the arrival locally. Only a change of UTC offset needs a chip. */
   destinationTimeZone?: string | null;
   onBack: () => void;
   onSelectItinerary?: (parent: TripItinerary, candidate: TripItinerary) => void;
@@ -128,24 +123,18 @@ export function TransitDetailsView({
       useSidebarStore.getState().openDetail(PANEL.PLACE_CARD);
     });
   }
-  // Resolve each offset label before formatting the time it gates: unlike
-  // these helpers, `fmt.time({ timeZone })` throws (rather than degrading)
-  // for a zone id the platform doesn't recognise, so the label doubles as
-  // the validity check that keeps the call below from taking the panel down.
-  const originOffsetLabel = originTimeZone
-    ? tzOffsetLabel(new Date(itinerary.startTime), originTimeZone)
-    : null;
+  // Validate the zone before passing it to Intl.
   const startTime = fmt.time(
     itinerary.startTime,
-    originOffsetLabel ? { timeZone: originTimeZone as string } : undefined,
+    originTimeZone && tzOffsetLabel(new Date(itinerary.startTime), originTimeZone)
+      ? { timeZone: originTimeZone }
+      : undefined,
   );
-  const destinationOffsetLabel = destinationTimeZone
-    ? tzOffsetLabel(new Date(itinerary.endTime), destinationTimeZone)
-    : null;
-  const endTime = fmt.time(
-    itinerary.endTime,
-    destinationOffsetLabel ? { timeZone: destinationTimeZone as string } : undefined,
-  );
+  const { options, label: destinationOffsetLabel } = arrivalClock(itinerary.endTime, {
+    originTimeZone,
+    destinationTimeZone,
+  });
+  const endTime = fmt.time(itinerary.endTime, options);
   const summaryBits: string[] = [];
   if (itinerary.transfers > 0) summaryBits.push(t("transfers", { count: itinerary.transfers }));
   if (itinerary.walkDistance > 0) {
@@ -197,14 +186,6 @@ export function TransitDetailsView({
         >
           ({formatDuration(itinerary.duration, locale)})
         </Typography>
-        {/* This view is an early return from the itinerary list, so the
-            explanatory line the list renders below its cards never reaches
-            the screen here — without it, the chip above is unexplained. Gate
-            on the resolved label, matching the chip above: destinationTimeZone
-            alone can be set while tzOffsetLabel fails to resolve it (a stale
-            or unrecognised tzid), in which case endTime already fell back to
-            the viewer's zone and this caption would otherwise claim a
-            re-zoning that didn't happen. */}
         {destinationOffsetLabel && (
           <Typography sx={{ fontSize: 11, color: "text.secondary", mt: 0.5, display: "block" }}>
             {t("arrivalInDestinationTime")}
