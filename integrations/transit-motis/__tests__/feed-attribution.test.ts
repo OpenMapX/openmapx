@@ -1,10 +1,16 @@
-import type { AttributionIndexHandle } from "@openmapx/integration-framework";
+import type {
+  AttributionIndexHandle,
+  IntegrationContext,
+  TransitProvider,
+} from "@openmapx/integration-framework";
 import { nth } from "@openmapx/integration-framework/testing";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import { licensingFromDeclaration } from "@openmapx/mobility-core/licensing";
 import type { TransitStop, TripItinerary } from "@openmapx/mobility-core/transit";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import * as adapter from "../adapter.js";
 import { attribution } from "../attributions.js";
+import { setupCloud } from "../cloud.js";
 import { __testing, annotateLegsWithAttribution, extractFeedTags } from "../local.js";
 import { encodeMotisRoutePatternId } from "../route-pattern-id.js";
 
@@ -303,4 +309,34 @@ describe("transit-motis feed attribution", () => {
     const out = annotateLegsWithAttribution([itinerary], fakeIndex);
     expect(nth(nth(out, 0).legs, 0).attributions).toBeUndefined();
   });
+});
+it("keeps the hosted service and supplied feed together on the actual plan and ride", async () => {
+  const feed = nth(Object.values(ATTR_BY_ID), 0);
+  const point = { name: "Stop", lat: 50, lng: 6 };
+  const planned = {
+    from: point,
+    to: point,
+    itineraries: [{ legs: [{ from: point, to: point, mode: "bus", attributions: [feed] }] }],
+  };
+  const spy = vi
+    .spyOn(adapter, "planTrip")
+    .mockResolvedValueOnce(planned as Awaited<ReturnType<typeof adapter.planTrip>>);
+  try {
+    const providers: TransitProvider[] = [];
+    setupCloud(
+      {
+        registerTransitProvider: (provider: TransitProvider) => providers.push(provider),
+      } as unknown as IntegrationContext,
+      {} as Parameters<typeof setupCloud>[1],
+      "primary",
+    );
+    const result = await nth(providers, 0).planTrip?.({ from: point, to: point });
+    const trip = result?.data[0]?.itineraries[0];
+    for (const row of [trip, trip?.legs[0]])
+      expect(row?.contributors?.map((a) => a.sourceId).sort()).toEqual(
+        [feed.sourceId, "transitous"].sort(),
+      );
+  } finally {
+    spy.mockRestore();
+  }
 });

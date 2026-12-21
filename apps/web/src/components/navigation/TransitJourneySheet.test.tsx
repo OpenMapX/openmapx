@@ -1,6 +1,6 @@
 import { useNavigationStore } from "@openmapx/core";
 import type { TripItinerary, TripLeg } from "@openmapx/mobility-core/transit";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { TransitJourneySheet } from "./TransitJourneySheet";
 
@@ -47,6 +47,43 @@ const itinerary = {
   walkDistance: 0,
 } satisfies TripItinerary;
 afterEach(() => useNavigationStore.getState().stopNavigation());
+it("credits the displayed legs, including a common parent, and captured stops only once", () => {
+  const current = [{ name: "Current operator", sourceId: "current" }];
+  const earlier = [{ name: "Previous operator", sourceId: "earlier" }];
+  const stops = ["A", "B", "C"].map((name, i) => ({
+    name,
+    stopId: String(i),
+    lat: 50,
+    lng: 6,
+    scheduledDeparture: time("08:47"),
+    fieldContributors: { name: [{ sourceId: "local", name: "Local stop source" }] },
+  }));
+  useNavigationStore.setState({
+    transitCaptures: [
+      { legIndex: 1, tripId: "bus-21", status: "captured", capturedAtMs: 0, stops },
+    ],
+  });
+  render(
+    <TransitJourneySheet
+      itinerary={{
+        ...itinerary,
+        contributors: [...current, ...earlier],
+        legs: [
+          { ...leg, tripId: "earlier", contributors: earlier },
+          { ...leg, contributors: current },
+        ],
+      }}
+      currentLegIndex={1}
+      transitProgress={null}
+    />,
+  );
+  expect(screen.getAllByText("Current operator")).toHaveLength(1);
+  expect(screen.getAllByText("Local stop source")).toHaveLength(1);
+  expect(screen.queryByText("Previous operator")).toBeNull();
+  fireEvent.click(screen.getByText("navigation.showPreviousSteps"));
+  expect(screen.getAllByText("Previous operator")).toHaveLength(1);
+  expect(screen.getAllByRole("button", { name: "footer.attributions" })).toHaveLength(1);
+});
 it("shows captured stop delays without delaySeconds and anchors endpoints to the leg", () => {
   const stops = [
     { name: "Bushof", scheduledDeparture: time("08:44"), expectedDeparture: time("08:46") },

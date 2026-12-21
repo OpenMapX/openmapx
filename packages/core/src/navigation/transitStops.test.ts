@@ -1,7 +1,45 @@
 import { assert, describe, expect, it } from "vitest";
-import { captureTransitLegStops, sliceJourneyToLeg } from "./transitStops";
+import { transitLegCaptureSchema } from "./mobileProtocol";
+import {
+  captureTransitLegStops,
+  journeyStopsWithContributors,
+  sliceJourneyToLeg,
+} from "./transitStops";
 
 const s = (stopId: string) => ({ stopId, name: stopId });
+
+it("binds original journey indices before slicing and round trips explicit empty stop receipts", () => {
+  const source = [{ sourceId: "board", name: "Board" }];
+  const stops = journeyStopsWithContributors({
+    contributors: source,
+    fieldContributors: { "stops.1.name": source, stops: [] },
+    stops: ["A", "B", "C"].map((stopId, i) => ({
+      ...s(stopId),
+      lat: 10,
+      lng: 12,
+      ...(i === 2 ? { contributors: [] } : {}),
+    })),
+  });
+  const [capture] = captureTransitLegStops(
+    [{ tripId: "t", from: { stopId: "B" }, to: { stopId: "C" } }],
+    { t: stops },
+    10,
+  );
+  const parsed = transitLegCaptureSchema.parse(capture);
+  expect(parsed.stops[0]?.fieldContributors?.name).toEqual(source);
+  expect(parsed.stops[1]?.contributors).toEqual([]);
+  expect(parsed.stops[1]?.fieldContributors).toBeUndefined();
+  expect(
+    journeyStopsWithContributors({ contributors: source, stops: [s("A")] })?.[0]?.contributors,
+  ).toEqual(source);
+  expect(journeyStopsWithContributors({ stops: [s("A")] })?.[0]?.contributors).toBeUndefined();
+  expect(
+    transitLegCaptureSchema.safeParse({
+      ...capture,
+      stops: [{ ...parsed.stops[0], contributors: [{ url: "javascript:bad" }] }],
+    }).success,
+  ).toBe(false);
+});
 
 describe("sliceJourneyToLeg", () => {
   it("slices from the board stop to the alight stop inclusive", () => {
@@ -287,4 +325,25 @@ it("captures only bounded known evidence fields on initial load and refresh", as
   assert.isDefined(refreshed);
   expect(refreshed.departurePlatform).toBeUndefined();
   expect(transitLegCaptureSchema.safeParse(updated[0]).success).toBe(true);
+});
+it("changes only realtime field evidence on a matching refresh", async () => {
+  const { refreshTransitCaptures } = await import("./transitStops");
+  const schedule = [{ name: "Static", sourceId: "s" }];
+  const live = [{ name: "Live", sourceId: "l" }];
+  const legs = [{ tripId: "t", from: { stopId: "A" }, to: { stopId: "B" } }];
+  const stops = ["A", "B"].map((stopId) => ({
+    ...s(stopId),
+    lat: 10,
+    lng: 12,
+    contributors: schedule,
+  }));
+  const before = captureTransitLegStops(legs, { t: stops }, 10);
+  const changed = refreshTransitCaptures(
+    before,
+    legs,
+    { t: stops.map((stop) => ({ ...stop, platform: "7", contributors: live })) },
+    20,
+  );
+  expect(changed[0]?.stops[0]?.fieldContributors).toMatchObject({ name: schedule, platform: live });
+  expect(refreshTransitCaptures(changed, legs, {}, 30)).toEqual(changed);
 });

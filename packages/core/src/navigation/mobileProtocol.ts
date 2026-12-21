@@ -78,8 +78,8 @@ const MAX_TEXT_LENGTH = 512;
  * installed app calls without a WebView (`nativeClientOperations` in the API
  * contracts). Raise both bounds when a schema there changes, too.
  */
-export const MOBILE_PROTOCOL_MIN = 3;
-export const MOBILE_PROTOCOL_MAX = 3;
+export const MOBILE_PROTOCOL_MIN = 4;
+export const MOBILE_PROTOCOL_MAX = 4;
 
 /**
  * The SHA-256 of the native client contract each protocol version speaks.
@@ -94,6 +94,8 @@ export const NATIVE_CLIENT_CONTRACT_DIGESTS: Readonly<Record<number, string>> = 
   2: "e335c56bf02b66c2a4bc86669e05932d63dd2d4ebb78d7c093a42d2bd8a1de96",
   // Only the bridge offline archive store messages changed in v3.
   3: "e335c56bf02b66c2a4bc86669e05932d63dd2d4ebb78d7c093a42d2bd8a1de96",
+  // Native geocoding, transit refresh and captured stops retain credit evidence.
+  4: "abe4f4495b63f2404cb330b739f8cd6f5ee04020f98d85cfa8fae9fad696bce8",
 });
 
 /**
@@ -231,13 +233,13 @@ export const unitsSchema = z.enum(["metric", "imperial"]);
 export const groundModeSchema = z.enum(["driving", "walking", "cycling", "motorcycle"]);
 
 // Canonical receipt validators also copy nested publisher metadata at the wire boundary.
-const contributorSchema = z.unknown().transform((value, ctx) => {
+export const contributorSchema = z.unknown().transform((value, ctx) => {
   const receipts = parseContributors(value);
   if (receipts !== undefined) return receipts;
   ctx.addIssue({ code: "custom", message: "Invalid contributor receipts" });
   return z.NEVER;
 });
-const fieldContributorSchema = z.preprocess(
+export const fieldContributorSchema = z.preprocess(
   (value) => {
     if (typeof value !== "string") return value;
     try {
@@ -247,6 +249,14 @@ const fieldContributorSchema = z.preprocess(
     }
   },
   z.record(z.string(), contributorSchema),
+);
+
+export const geometryContributorSchema = z.array(
+  z.object({
+    startIndex: z.number().int().nonnegative(),
+    endIndex: z.number().int().positive(),
+    contributors: contributorSchema,
+  }),
 );
 
 const routeStepSchema = z
@@ -278,15 +288,7 @@ export const navigationRouteSchema = z
   .object({
     contributors: contributorSchema.optional(),
     fieldContributors: fieldContributorSchema.optional(),
-    geometryContributors: z
-      .array(
-        z.object({
-          startIndex: z.number().int().nonnegative(),
-          endIndex: z.number().int().positive(),
-          contributors: contributorSchema,
-        }),
-      )
-      .optional(),
+    geometryContributors: geometryContributorSchema.optional(),
     distance: z.number().finite().nonnegative(),
     duration: z.number().finite().nonnegative(),
     geometry: z.array(lngLatSchema).min(2),
@@ -386,6 +388,8 @@ export const transitLegCaptureSchema = z
       .array(
         z
           .object({
+            contributors: contributorSchema.optional(),
+            fieldContributors: fieldContributorSchema.optional(),
             stopId: z.string().max(MAX_ID_LENGTH),
             name: z.string().max(MAX_TEXT_LENGTH),
             lat: z.number().finite().min(-90).max(90),

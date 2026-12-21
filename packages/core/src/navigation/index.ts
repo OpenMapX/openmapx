@@ -464,6 +464,7 @@ export {
   type CapturableLeg,
   captureTransitLegStops,
   type JourneyStopLike,
+  journeyStopsWithContributors,
   refreshTransitCaptures,
   selectLegPlatform,
   sliceJourneyToLeg,

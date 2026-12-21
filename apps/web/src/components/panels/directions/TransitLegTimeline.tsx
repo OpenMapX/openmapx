@@ -26,6 +26,7 @@ import {
   tzOffsetLabel,
   useSettingsStore,
 } from "@openmapx/core";
+import type { TransitLegCapture } from "@openmapx/core/navigation";
 import {
   changedFromPlatform,
   composeWalkInstruction,
@@ -36,6 +37,7 @@ import type { Attribution } from "@openmapx/mobility-core/attribution";
 import {
   captureResultContributors,
   contributorKey,
+  contributorsForRecordFields,
   snapshotContributors,
 } from "@openmapx/mobility-core/contributors";
 import type { TransportMode, TripItinerary, TripLeg } from "@openmapx/mobility-core/transit";
@@ -85,10 +87,8 @@ function isPerLegRedundant(
   tripAttrs: Attribution[] | undefined,
 ): boolean {
   if (!legAttrs || legAttrs.length === 0) return true;
-  const trip = tripAttrs ?? [];
-  if (legAttrs.length !== trip.length) return false;
-  const legIds = new Set(legAttrs.map(contributorKey));
-  return trip.every((a) => legIds.has(contributorKey(a)));
+  const trip = new Set(tripAttrs?.map(contributorKey));
+  return legAttrs.every((a) => trip.has(contributorKey(a)));
 }
 
 function LegStatusDetails({ leg, itinerary }: { leg: TripLeg; itinerary: TripItinerary }) {
@@ -175,6 +175,74 @@ function StreetLegSummary({ leg, label }: { leg: TripLeg; label: string }) {
       </Collapse>
     </>
   );
+}
+
+/** A plan may carry a roll-up of the receipts of all legs. Exclude hidden
+ * legs and fares, but keep independent service terms for the displayed trip. */
+export function visibleJourneyContributors(
+  itinerary: TripItinerary,
+  first: number,
+  current: number,
+  captures: readonly TransitLegCapture[],
+): Attribution[] {
+  const byLeg = itinerary.legs.map((leg) =>
+    snapshotContributors(
+      contributorsForRecordFields({ ...leg, contributors: leg.contributors ?? leg.attributions }, [
+        "from",
+        "to",
+        "mode",
+        "startTime",
+        "endTime",
+        "route",
+        "headsign",
+        "durationSeconds",
+        "scheduledStartTime",
+        "scheduledEndTime",
+        "realtime",
+        "cancelled",
+        "category",
+        "tripShortName",
+        "bikesAllowed",
+        "distanceMeters",
+        "ascentMeters",
+        "steps",
+        "rental",
+      ]),
+      contributorsForRecordFields(leg.from, ["name", "platformCode", "scheduledPlatformCode"]),
+      contributorsForRecordFields(leg.to, ["name", "platformCode", "scheduledPlatformCode"]),
+      leg.route
+        ? contributorsForRecordFields(leg.route, ["shortName", "longName", "color", "textColor"])
+        : [],
+    ),
+  );
+  const children = new Set(
+    [...byLeg.flat(), ...(itinerary.fare?.contributors ?? [])].map(contributorKey),
+  );
+  const own = contributorsForRecordFields(itinerary, ["source", "instance"]).filter(
+    (a) => !children.has(contributorKey(a)),
+  );
+  const stops = captures.flatMap((c) => {
+    const leg = itinerary.legs[c.legIndex];
+    if (c.status !== "captured" || c.legIndex < first || leg?.tripId !== c.tripId) return [];
+    return c.stops.flatMap((stop, i) => {
+      const firstStop = i === 0;
+      if (firstStop || i === c.stops.length - 1) {
+        const key = firstStop ? "departurePlatform" : "arrivalPlatform";
+        return stop[key] || stop.platform
+          ? contributorsForRecordFields(stop, [key, "platform", "scheduledPlatform"])
+          : [];
+      }
+      if (c.legIndex !== current) return [];
+      return contributorsForRecordFields(stop, [
+        "name",
+        "canceled",
+        ...(stop.expectedDeparture || stop.scheduledDeparture
+          ? ["scheduledDeparture", "expectedDeparture"]
+          : ["scheduledArrival", "expectedArrival"]),
+      ]);
+    });
+  });
+  return snapshotContributors(own, ...byLeg.slice(first), stops);
 }
 
 /** Everyone whose data the trip shows, for its credits. */

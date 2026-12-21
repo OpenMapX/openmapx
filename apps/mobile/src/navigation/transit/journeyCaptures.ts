@@ -2,6 +2,7 @@ import {
   type ApiClient,
   type ApiRequestOptions,
   fetchVehicleJourney,
+  journeyStopsWithContributors,
 } from "@openmapx/core/navigation/api";
 import { isUpdateRequired } from "../../api/nativeApiClient";
 
@@ -26,7 +27,7 @@ export async function fetchJourneyCaptures(
       batch.map(async (tripId) => {
         try {
           const envelope = await fetchVehicleJourney({ tripId }, client, options);
-          const stops = (envelope as { data?: { stops?: unknown[] } })?.data?.stops;
+          const stops = journeyStopsWithContributors(envelope?.data);
           return [tripId, Array.isArray(stops) ? stops : undefined] as const;
         } catch (error) {
           // A refused protocol is the caller's to report, not a missing journey.
