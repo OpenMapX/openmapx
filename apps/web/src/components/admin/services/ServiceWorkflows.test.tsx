@@ -251,7 +251,7 @@ function setup(
     requests.push({ url, init });
     if (url.pathname.endsWith("/overture/recovery"))
       return Response.json({
-        region: "europe/germany",
+        region: url.searchParams.get("region"),
         busy: false,
         osmAvailable: true,
         downloadedRelease: "2026-10-21.0",
