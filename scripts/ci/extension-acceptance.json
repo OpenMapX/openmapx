@@ -1,15 +1,15 @@
 {
-  "catalogCommit": "f387b35bcf081718c28cd387af24306c91faf026",
+  "catalogCommit": "95d5ad4d4215cc84332cc47d72533ad13c1bd12f",
   "extensions": {
     "openconditions": {
       "previous": {
-        "version": "0.10.0",
-        "manifest": "https://github.com/OpenConditions/openconditions/releases/download/v0.10.0/extension.json",
-        "manifestSha256": "7ada0d672b80727aa0d066f730cf12e67a80a19f40d13804f3917ee9be591d45"
+        "version": "0.11.0",
+        "manifest": "https://github.com/OpenConditions/openconditions/releases/download/v0.11.0/extension.json",
+        "manifestSha256": "a738f40e20ca373561bac1a6d92bbfea0bc6492203643e4a9978d86c67a0ee4a"
       },
-      "version": "0.11.0",
-      "manifest": "https://github.com/OpenConditions/openconditions/releases/download/v0.11.0/extension.json",
-      "manifestSha256": "a738f40e20ca373561bac1a6d92bbfea0bc6492203643e4a9978d86c67a0ee4a",
+      "version": "0.12.0",
+      "manifest": "https://github.com/OpenConditions/openconditions/releases/download/v0.12.0/extension.json",
+      "manifestSha256": "d0c5009ad5b1723bd1da53b5d7ab6c1821eb65fa624c6bc94365d18ce7e70bb9",
       "acceptanceSha256": "75f6ae4eb771151e847dc4f167efe9afe92aa810bb55fc831899714dc25216b2"
     }
   }

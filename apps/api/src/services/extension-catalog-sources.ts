@@ -17,7 +17,7 @@ import type { ExtensionCatalogSource } from "./extension-store";
  * the store falls back to when the catalogue's default branch cannot be used,
  * and the only one it reads when the operator pins the catalogue.
  */
-export const PINNED_CATALOG_COMMIT = "f387b35bcf081718c28cd387af24306c91faf026";
+export const PINNED_CATALOG_COMMIT = "95d5ad4d4215cc84332cc47d72533ad13c1bd12f";
 /**
  * The catalogue repository's default branch. What it lists is not pinned by
  * this release: an entry read from it is verified only by its own hash pin of
