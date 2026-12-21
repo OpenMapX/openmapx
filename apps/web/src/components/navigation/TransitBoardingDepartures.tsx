@@ -68,10 +68,9 @@ export function TransitBoardingDepartures({
         "route.shortName",
         "route.color",
         "route.mode",
-        ...(dep.atOtherStop ? ["stop.name"] : []),
       ]),
       contributorsForRecordFields(dep.route, ["shortName", "mode", "color"]),
-      ...(dep.atOtherStop && dep.stop ? [contributorsForRecordFields(dep.stop, ["name"])] : []),
+      ...(dep.remarks ?? []).map((remark) => contributorsForRecordFields(remark, ["type", "text"])),
     ]),
   );
   return (

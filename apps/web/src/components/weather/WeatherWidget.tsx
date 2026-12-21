@@ -110,7 +110,6 @@ export function WeatherWidget() {
         <AttributionStrip
           keepVisibleWithContent
           variant="plain"
-          provenanceDisplay="details"
           attributions={weatherAttributions}
         />
       </Paper>

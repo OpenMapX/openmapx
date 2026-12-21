@@ -189,6 +189,7 @@ function LabelRow({
       {label.address && (
         <Box sx={{ pl: 5.5, pr: 1, pb: 1, mt: -1 }}>
           <AttributionStrip
+            collection="address"
             attributions={savedPlaceContributors(label.fieldContributors, ["address"])}
             variant="inline"
           />

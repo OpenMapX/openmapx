@@ -205,6 +205,7 @@ export function TransitJourneySheet({
           </Button>
         )}
         <TransitLegTimeline
+          consolidated
           itinerary={itinerary}
           originLabel={labels.origin}
           destinationLabel={labels.destination}

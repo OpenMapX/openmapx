@@ -3,7 +3,6 @@ import { OPENSTREETMAP_ATTRIBUTION } from "@openmapx/mobility-core/attribution";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { OPENMAPTILES_ATTRIBUTION } from "@/lib/map";
-import { nth } from "@/test";
 import { MapCredits } from "./MapCredits";
 
 vi.mock("next-intl", () => ({

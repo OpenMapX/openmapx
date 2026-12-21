@@ -1430,7 +1430,7 @@ describe("visible category card enrichment", () => {
           {} as IntersectionObserver,
         ),
       );
-      const credit = await screen.findByRole("link", { name: "Draupnir3" });
+      const credit = await screen.findByRole("button", { name: "photoGallery.credits" });
       const row = screen.getByRole("button", { name: /Aachener Dom/ });
       expect(row).toHaveTextContent("4.3");
       expect(row).toHaveTextContent("12");
@@ -1440,6 +1440,10 @@ describe("visible category card enrichment", () => {
       const image = container.querySelector('img[src*="image-proxy"]') as HTMLImageElement;
       expect(image).toBeInTheDocument();
       fireEvent.click(credit);
+      expect(screen.getByRole("link", { name: "Draupnir3" })).toHaveAttribute(
+        "href",
+        photo.authorUrl,
+      );
       expect(usePlaceStore.getState().selectedPlace?.name).not.toBe(place.name);
       fireEvent.error(image);
       expect(container.querySelector('img[src*="image-proxy"]')).toBeNull();

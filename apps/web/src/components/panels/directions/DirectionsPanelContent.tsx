@@ -219,7 +219,6 @@ export function DirectionsPanelContent() {
         <AttributionDetailsGroup placement="footer" label={tc("dataSources")}>
           <AttributionStrip
             attributions={snapshotContributors(...modeButtons.map((b) => b.contributors))}
-            provenanceDisplay="details"
           />
           <DirectionsResults
             ground={ground}

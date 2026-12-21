@@ -425,15 +425,12 @@ export function PlaceInfoTab({ place, isLoading }: Props) {
         </>
       )}
       {placeAttributions.length > 0 && (
-        <>
-          <AttributionStrip
-            divider={hasDescription || hasFacts || osmGroups.length > 0 || hasExternalRefs}
-            attributions={placeAttributions}
-            variant="panel-header"
-            label={t("dataSources")}
-            maxVisible={3}
-          />
-        </>
+        <AttributionStrip
+          divider={hasDescription || hasFacts || osmGroups.length > 0 || hasExternalRefs}
+          attributions={placeAttributions}
+          variant="panel-header"
+          label={t("dataSources")}
+        />
       )}
       {hasOsmTags && (
         <>

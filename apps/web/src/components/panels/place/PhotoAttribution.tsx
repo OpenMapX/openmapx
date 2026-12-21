@@ -9,14 +9,11 @@ import {
   dedupeAttributionHtml,
   mergeAttributionDetails,
   type PlacePhoto,
-  parseAttributionHtml,
   projectAttributionPresentations,
   safeHref,
   withPhotoContributors,
 } from "@openmapx/core";
 import { resolveBindingPlacement } from "@openmapx/mobility-core/attribution-placement";
-import { contributorKey } from "@openmapx/mobility-core/contributors";
-import { licensingLinks } from "@openmapx/mobility-core/licensing";
 import { useTranslations } from "next-intl";
 import { memo, useMemo } from "react";
 import { AttributionDetails } from "@/components/ui/AttributionDetails";

@@ -206,7 +206,7 @@ describe("GET /marine route", () => {
   it("serializes the revision and the full union for old clients with the original location and reading fields", async () => {
     mockFetch.mockResolvedValueOnce(mockOk(marineFixture()));
     const handler = getHandler();
-    const app = await buildTestApp(async (server) => {
+    const app = await buildTestApp(async (server: Awaited<ReturnType<typeof buildTestApp>>) => {
       server.get("/marine", async (request, reply) =>
         handler(routeRequest({ query: request.query as Record<string, string> }), reply),
       );

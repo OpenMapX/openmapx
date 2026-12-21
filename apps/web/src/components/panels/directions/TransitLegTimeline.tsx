@@ -85,9 +85,11 @@ const STREET_LEG: Partial<
 function isPerLegRedundant(
   legAttrs: Attribution[] | undefined,
   tripAttrs: Attribution[] | undefined,
+  consolidated: boolean,
 ): boolean {
   if (!legAttrs || legAttrs.length === 0) return true;
-  const trip = new Set(tripAttrs?.map(contributorKey));
+  if (!tripAttrs || (!consolidated && legAttrs.length !== tripAttrs.length)) return false;
+  const trip = new Set(tripAttrs.map(contributorKey));
   return legAttrs.every((a) => trip.has(contributorKey(a)));
 }
 
@@ -177,6 +179,37 @@ function StreetLegSummary({ leg, label }: { leg: TripLeg; label: string }) {
   );
 }
 
+function displayedLegContributors(leg: TripLeg) {
+  return snapshotContributors(
+    contributorsForRecordFields({ ...leg, contributors: leg.contributors ?? leg.attributions }, [
+      "from",
+      "to",
+      "mode",
+      "startTime",
+      "endTime",
+      "route",
+      "headsign",
+      "durationSeconds",
+      "scheduledStartTime",
+      "scheduledEndTime",
+      "realtime",
+      "cancelled",
+      "category",
+      "tripShortName",
+      "bikesAllowed",
+      "distanceMeters",
+      "ascentMeters",
+      "steps",
+      "rental",
+    ]),
+    contributorsForRecordFields(leg.from, ["name", "platformCode", "scheduledPlatformCode"]),
+    contributorsForRecordFields(leg.to, ["name", "platformCode", "scheduledPlatformCode"]),
+    leg.route
+      ? contributorsForRecordFields(leg.route, ["shortName", "longName", "color", "textColor"])
+      : [],
+  );
+}
+
 /** A plan may carry a roll-up of the receipts of all legs. Exclude hidden
  * legs and fares, but keep independent service terms for the displayed trip. */
 export function visibleJourneyContributors(
@@ -185,36 +218,7 @@ export function visibleJourneyContributors(
   current: number,
   captures: readonly TransitLegCapture[],
 ): Attribution[] {
-  const byLeg = itinerary.legs.map((leg) =>
-    snapshotContributors(
-      contributorsForRecordFields({ ...leg, contributors: leg.contributors ?? leg.attributions }, [
-        "from",
-        "to",
-        "mode",
-        "startTime",
-        "endTime",
-        "route",
-        "headsign",
-        "durationSeconds",
-        "scheduledStartTime",
-        "scheduledEndTime",
-        "realtime",
-        "cancelled",
-        "category",
-        "tripShortName",
-        "bikesAllowed",
-        "distanceMeters",
-        "ascentMeters",
-        "steps",
-        "rental",
-      ]),
-      contributorsForRecordFields(leg.from, ["name", "platformCode", "scheduledPlatformCode"]),
-      contributorsForRecordFields(leg.to, ["name", "platformCode", "scheduledPlatformCode"]),
-      leg.route
-        ? contributorsForRecordFields(leg.route, ["shortName", "longName", "color", "textColor"])
-        : [],
-    ),
-  );
+  const byLeg = itinerary.legs.map(displayedLegContributors);
   const children = new Set(
     [...byLeg.flat(), ...(itinerary.fare?.contributors ?? [])].map(contributorKey),
   );
@@ -271,6 +275,7 @@ export function TransitLegTimeline({
   originLabel,
   destinationLabel,
   selectedAttributions,
+  consolidated = false,
   originTimeZone = null,
   destinationTimeZone = null,
   onStopClick,
@@ -286,6 +291,8 @@ export function TransitLegTimeline({
   destinationLabel: string;
   /** The trip's credits, so a leg only repeats its own when they differ. */
   selectedAttributions: Attribution[];
+  /** Navigation already credits the exact set of displayed legs and stops. */
+  consolidated?: boolean;
   originTimeZone?: string | null;
   destinationTimeZone?: string | null;
   /** Opens a stop; without it the stops are plain text. */
@@ -327,6 +334,7 @@ export function TransitLegTimeline({
         const duration =
           (new Date(leg.endTime).getTime() - new Date(leg.startTime).getTime()) / 60000;
         const stops = street ? undefined : renderStops?.(leg, i);
+        const legCredits = displayedLegContributors(leg);
         const transfer = leg.route ? nextTransferFor(legs, i) : null;
 
         return (
@@ -524,17 +532,9 @@ export function TransitLegTimeline({
                   )}
                   <LegAlerts routeId={live ? leg.routeId : undefined} legAlerts={leg.alerts} />
                   {live && leg.tripId && <LegRemarks tripId={leg.tripId} />}
-                  {!isPerLegRedundant(
-                    snapshotContributors(leg.contributors ?? leg.attributions ?? []),
-                    selectedAttributions,
-                  ) && (
+                  {!isPerLegRedundant(legCredits, selectedAttributions, consolidated) && (
                     <Box sx={{ mt: 0.5 }}>
-                      <AttributionStrip
-                        attributions={snapshotContributors(
-                          leg.contributors ?? leg.attributions ?? [],
-                        )}
-                        variant="inline"
-                      />
+                      <AttributionStrip attributions={legCredits} variant="inline" />
                     </Box>
                   )}
                 </Box>

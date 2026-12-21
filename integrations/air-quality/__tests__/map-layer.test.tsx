@@ -264,7 +264,9 @@ describe("canonical air-quality monitor layer", () => {
           .flat()
           .map((entry) => entry.fullHtml)
           .join(" ");
-      fake.setRenderedFeatures(MONITOR_LAYER_ID, [{ ...FEATURE, properties } as MapGeoJSONFeature]);
+      fake.setRenderedFeatures(MONITOR_LAYER_ID, [
+        { ...FEATURE, properties } as unknown as MapGeoJSONFeature,
+      ]);
       paint();
       expect(credits()).toContain("Contemporaneous owner");
       fake.setRenderedFeatures(MONITOR_LAYER_ID, []);

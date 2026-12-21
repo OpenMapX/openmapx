@@ -36,6 +36,30 @@ const intl = (children: React.ReactNode) => (
 );
 
 describe("grouped content credits", () => {
+  it("shares identical list sources only while repeated and keeps explicit duties beside every row", () => {
+    const plain = { sourceId: "agency", name: "Agency" };
+    const content = (second: boolean) =>
+      intl(
+        <AttributionDetailsGroup>
+          <section aria-label="First">
+            <AttributionStrip collection="place" attributions={[plain]} />
+          </section>
+          {second && <AttributionStrip collection="place" attributions={[plain]} />}
+          <AttributionStrip collection="place" attributions={[source]} />
+          <AttributionStrip collection="place" attributions={[source]} />
+          <AttributionStrip collection="place" attributions={[secondary]} />
+        </AttributionDetailsGroup>,
+      );
+    const { rerender } = render(content(true));
+    expect(screen.getAllByText("Agency")).toHaveLength(1);
+    expect(screen.getAllByText("Required adjacent notice")).toHaveLength(2);
+    expect(screen.getByText("Distinct notice")).toBeTruthy();
+    const first = within(screen.getByRole("region", { name: "First" }));
+    expect(first.queryByText("Agency")).toBeNull();
+    rerender(content(false));
+    expect(first.getByText("Agency")).toBeTruthy();
+  });
+
   it("shares one action while retaining adjacent notices, distinct receipts and image actions", () => {
     render(
       intl(
