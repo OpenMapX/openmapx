@@ -179,6 +179,24 @@ function sourced(body: string, env: Record<string, string> = {}) {
 }
 
 describe("shared smoke helpers", () => {
+  it("keeps the shared HTTPS smoke listener off the runner proxy address", () => {
+    const result = sourced(`
+      infra=$(mktemp -d)
+      trap 'rm -rf "$infra"' EXIT
+      env_file="$infra/.env"
+      touch "$infra/.env.example"
+      pnpm() { :; }
+      chmod() { :; }
+      set_env_secret() { :; }
+      step() { :; }
+      INSTALL_SMOKE_STORE_EXTENSION=
+      configure_environment
+      grep '^TRAEFIK_HOST_PORT_443=' "$env_file"
+    `);
+    expect(result.stderr).toBe("");
+    expect(result.stdout.trim()).toBe("TRAEFIK_HOST_PORT_443=127.0.0.1:443");
+  });
+
   it("reports listeners and publishers only on service start failure", () => {
     const doubles = `
       logged() { return "$start_result"; }
