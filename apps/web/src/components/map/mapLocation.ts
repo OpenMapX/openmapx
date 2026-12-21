@@ -1,4 +1,9 @@
 import { coordinateId, createPlace, type Place } from "@openmapx/core";
+import type { ContributingRecord, FieldContributors } from "@openmapx/mobility-core/contributors";
+import {
+  contributorsForRecordFields,
+  snapshotContributors,
+} from "@openmapx/mobility-core/contributors";
 import type { StylePoiTarget } from "./mapStylePoiTarget";
 
 /**
@@ -11,7 +16,9 @@ export interface MapLocation {
   poi: StylePoiTarget | null;
 }
 
-interface ReverseGeocoded {
+interface ReverseGeocoded extends ContributingRecord {
+  fieldContributors?: FieldContributors;
+  addressEvidence?: Place["addressEvidence"];
   address?: string | null;
   city?: string | null;
 }
@@ -44,6 +51,69 @@ export function describeMapLocation(
   };
 }
 
+/** Credit only what is drawn. A point name and a reverse address can have
+ * different suppliers. A coordinate generated on this device has none. */
+export function locationCredits(
+  poi: MapLocation["poi"],
+  reverse: ReverseGeocoded | null | undefined,
+  displayed: readonly ("title" | "address" | "city" | "name")[],
+) {
+  const place = poi?.canonicalPlace;
+  const fields = displayed.flatMap((field) => {
+    if (field === "title")
+      return poi?.name ? [] : reverse?.city ? ["city"] : reverse?.address ? ["address"] : [];
+    return field !== "name" && reverse?.[field] ? [field] : [];
+  });
+  return snapshotContributors(
+    place && (displayed.includes("title") || displayed.includes("name"))
+      ? contributorsForRecordFields(place, ["name"])
+      : [],
+    reverse ? contributorsForRecordFields(reverse, fields) : [],
+  );
+}
+
+export function locationEvidence(
+  poi: MapLocation["poi"],
+  reverse: ReverseGeocoded | null | undefined,
+  streetView = false,
+) {
+  const place = poi?.canonicalPlace;
+  const hasReceipt = (record: ReverseGeocoded | undefined | null) =>
+    record?.contributors !== undefined || record?.fieldContributors !== undefined;
+  const data = {
+    ...(reverse?.addressEvidence && reverse.address
+      ? { addressEvidence: reverse.addressEvidence }
+      : {}),
+    ...(reverse?.city ? { city: reverse.city } : {}),
+  };
+  if (!hasReceipt(place) && !hasReceipt(reverse)) return data;
+  const address = locationCredits(null, reverse, ["address"]);
+  const city = locationCredits(null, reverse, ["city"]);
+  const name = locationCredits(poi, reverse, [streetView ? "address" : "title"]);
+  const fieldContributors = {
+    name,
+    address: streetView
+      ? snapshotContributors(address, city)
+      : !reverse?.address && poi
+        ? name
+        : address,
+    addressEvidence: reverse?.fieldContributors?.addressEvidence ?? address,
+    ...(reverse?.city ? { city } : {}),
+    ...(place
+      ? {
+          category: contributorsForRecordFields(place, ["category"]),
+          rawCategory: contributorsForRecordFields(place, ["rawCategory"]),
+          coordinates: contributorsForRecordFields(place, ["coordinates"]),
+        }
+      : {}),
+  };
+  return {
+    ...data,
+    fieldContributors,
+    contributors: snapshotContributors(...Object.values(fieldContributors)),
+  };
+}
+
 /** The location as a place: the basemap place under it, else the bare point. */
 export function mapLocationPlace(
   location: MapLocation,
@@ -53,6 +123,7 @@ export function mapLocationPlace(
   const { poi } = location;
   if (poi) {
     return createPlace({
+      ...locationEvidence(poi, reverse),
       primaryScheme: "style-poi",
       ids: { "style-poi": poi.featureId },
       name: poi.name,
@@ -63,6 +134,7 @@ export function mapLocationPlace(
     });
   }
   return createPlace({
+    ...locationEvidence(null, reverse),
     primaryScheme: "coordinate",
     ids: { coordinate: coordinateId(location.coordinates) },
     name: text.title,

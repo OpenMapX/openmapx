@@ -55,3 +55,26 @@ describe("mapLocationCopyRows", () => {
     expect(mapLocationCopyRows({ coordinates: POINT, poi: null }, null, LABELS)).toHaveLength(1);
   });
 });
+it("projects only the displayed address and POI receipts into the selected place", () => {
+  const address = [{ name: "Street survey", sourceId: "street" }];
+  const city = [{ name: "City file", sourceId: "city" }];
+  const name = [{ name: "Business directory", sourceId: "poi" }];
+  const reverse = { address: "Markt 1", city: "Aachen", fieldContributors: { address, city } };
+  const point = mapLocationPlace({ coordinates: POINT, poi: null }, reverse);
+  expect(point.fieldContributors).toMatchObject({ name: city, address, addressEvidence: address });
+  const poi = {
+    ...CAFE,
+    canonicalPlace: { name: CAFE.name, fieldContributors: { name } } as never,
+  };
+  expect(mapLocationPlace({ coordinates: POINT, poi }, reverse).fieldContributors).toMatchObject({
+    name,
+    address,
+  });
+  expect(
+    mapLocationPlace(
+      { coordinates: POINT, poi: null },
+      { ...reverse, contributors: city, fieldContributors: { address: [] } },
+    ).fieldContributors?.address,
+  ).toEqual([]);
+  expect(mapLocationPlace({ coordinates: POINT, poi: null }, null).contributors).toBeUndefined();
+});

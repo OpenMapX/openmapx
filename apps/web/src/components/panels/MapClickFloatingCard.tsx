@@ -32,12 +32,14 @@ import { useLocale, useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import {
   describeMapLocation,
+  locationCredits,
   type MapLocation,
   mapLocationCopyRows,
   mapLocationPlace,
 } from "@/components/map/mapLocation";
 import { findStylePoiAtPoint, getStylePoiLayerIds } from "@/components/map/mapStylePoiTarget";
 import { useSaveParking } from "@/components/panels/parking/useSaveParking";
+import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import Menu from "@/components/ui/Menu";
 import { INTERACTIVE_LAYER_IDS } from "@/integration-api/map/interactiveLayers";
 import { useMap } from "@/integration-api/map/MapContext";
@@ -157,6 +159,12 @@ export function MapClickFloatingCard() {
     if (outcome === "saved") setClickedLngLat(null);
   };
 
+  const credits = isLoading ? null : (
+    <AttributionStrip
+      inset
+      attributions={locationCredits(location?.poi ?? null, reverseGeo, ["title"])}
+    />
+  );
   const title = isLoading ? (
     <Skeleton variant="text" width="55%" height={18} />
   ) : (
@@ -179,6 +187,7 @@ export function MapClickFloatingCard() {
     return (
       <>
         <LocationCard
+          credits={credits}
           ariaLabel={tm("ariaLabel", { location: placeName })}
           icon={<LocationOnIcon />}
           onClose={() => setClickedLngLat(null)}
@@ -270,6 +279,10 @@ export function MapClickFloatingCard() {
               <ListItemText primary={row.label} secondary={row.value} />
             </MenuItem>
           ))}
+          <AttributionStrip
+            inset
+            attributions={locationCredits(location?.poi ?? null, reverseGeo, ["name", "address"])}
+          />
         </Menu>
         {feedbackToast}
       </>
@@ -347,6 +360,7 @@ export function MapClickFloatingCard() {
             </IconButton>
           </Box>
         </Box>
+        {credits}
       </Paper>
       {feedbackToast}
     </>

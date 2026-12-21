@@ -4,9 +4,10 @@ import { expect, it, vi } from "vitest";
 import { render, screen } from "@/test";
 import { StreetLevelInfoCard } from "./StreetLevelInfoCard";
 
+const lookup = vi.hoisted(() => vi.fn<() => { data: unknown }>(() => ({ data: undefined })));
 vi.mock("@openmapx/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@openmapx/core")>()),
-  useReverseGeocoding: () => ({ data: undefined }),
+  useReverseGeocoding: lookup,
 }));
 vi.mock("@/integration-api/map/MapContext", () => ({ useMap: () => ({ flyTo: vi.fn() }) }));
 vi.mock("next-intl", () => ({
@@ -88,4 +89,32 @@ it("uses one details action for optional image provenance", () => {
   );
   expect(screen.getAllByRole("button", { name: "attributions" })).toHaveLength(1);
   expect(screen.queryByRole("button", { name: "showMore" })).toBeNull();
+});
+it("removes the previous address and its supplier while the camera moves", () => {
+  lookup.mockReturnValue({
+    data: {
+      address: "Markt 1",
+      city: "Aachen",
+      fieldContributors: { address: [{ name: "Street survey", sourceId: "street" }], city: [] },
+    },
+  });
+  const card = (lng: number) => (
+    <StreetLevelInfoCard
+      image={{
+        id: String(lng),
+        providerId: "camera",
+        lngLat: [lng, 51],
+        isPano: false,
+        assets: { sd: "https://image.test/frame" },
+      }}
+      provider={{ id: "camera", name: "Camera", color: "#000" } as StreetLevelCapabilities}
+      onClose={vi.fn()}
+    />
+  );
+  const view = render(card(6));
+  expect(screen.getByText("Street survey")).toBeVisible();
+  view.rerender(card(7));
+  expect(screen.queryByText("Markt 1")).toBeNull();
+  expect(screen.queryByText("Street survey")).toBeNull();
+  lookup.mockReset();
 });

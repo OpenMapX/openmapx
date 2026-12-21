@@ -41,6 +41,7 @@ export function LocationCard({
   ariaLabel,
   icon,
   heading,
+  credits,
   onClose,
   actions,
 }: {
@@ -48,6 +49,7 @@ export function LocationCard({
   icon: ReactNode;
   /** The title and what follows it (address, coordinates). */
   heading: ReactNode;
+  credits?: ReactNode;
   onClose: () => void;
   /** {@link LocationCardAction}s, the first usually `primary`. */
   actions: ReactNode;
@@ -89,6 +91,7 @@ export function LocationCard({
           <CloseIcon />
         </IconButton>
       </Box>
+      {credits}
       <Box
         sx={{
           display: "flex",

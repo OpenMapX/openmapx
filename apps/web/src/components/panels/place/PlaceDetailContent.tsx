@@ -517,7 +517,7 @@ function PlaceDetailContentInner({ place, isLoading, onClose }: Props) {
             {t("liveDetailsUnavailable")}
           </Typography>
         )}
-        <AttributionStrip attributions={headerAttributions} provenanceDisplay="details" />
+        <AttributionStrip attributions={headerAttributions} />
 
         {/* Inline action row, sheet only. It sits above the tabs here so it
             falls inside the peek-collapsed subtree and stays reachable

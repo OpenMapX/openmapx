@@ -158,6 +158,12 @@ export function attributionDetailParts(
   for (const item of entry.links ?? []) {
     const url = safeExternalUrl(item.url);
     if (!url) continue;
+    if (
+      parts.some((part) =>
+        parseAttributionHtml(part.html).links.some((l) => l.url === url && l.label === item.label),
+      )
+    )
+      continue;
     const title = /^https?:\/\//.test(item.label)
       ? (labels.additionalSource ?? item.label)
       : item.label;

@@ -43,6 +43,7 @@ export interface SearchResult extends ContributingRecord {
 }
 
 export interface ReverseGeocodingResult extends ContributingRecord {
+  fieldContributors?: FieldContributors;
   addressEvidence?: AddressEvidence;
   sourceIds?: string[];
   address: string;

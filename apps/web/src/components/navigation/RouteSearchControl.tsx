@@ -456,11 +456,7 @@ export function RouteSearchControl() {
                 : "rsDetourCoordinate",
             )}
           </Typography>
-          <AttributionStrip
-            attributions={selectedAttributions}
-            variant="plain"
-            provenanceDisplay="details"
-          />
+          <AttributionStrip attributions={selectedAttributions} variant="plain" />
           {addFailed && (
             <Typography role="alert" color="error" variant="body2" sx={{ mb: 1 }}>
               {t("rsAddFailed")}

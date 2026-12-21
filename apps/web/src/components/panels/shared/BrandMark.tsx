@@ -140,13 +140,7 @@ function ResolvedBrandMark({
             <PhotoAttribution photo={photo} compact color="inherit" />
           </Box>
         )}
-        {credits.length > 0 && (
-          <AttributionStrip
-            attributions={credits}
-            variant="plain"
-            provenanceDisplay={children ? "details" : "chips"}
-          />
-        )}
+        {credits.length > 0 && <AttributionStrip attributions={credits} variant="plain" />}
       </>
     ) : null;
   if (!children)

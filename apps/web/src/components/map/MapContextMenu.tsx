@@ -44,6 +44,7 @@ import {
   useState,
 } from "react";
 import { useSaveParking } from "@/components/panels/parking/useSaveParking";
+import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import Menu from "@/components/ui/Menu";
 import Popover from "@/components/ui/Popover";
 import { useAnimationFrame } from "@/hooks/useTimers";
@@ -60,6 +61,7 @@ import { cameFromTouch } from "@/lib/mapTouch";
 import {
   describeMapLocation,
   formatMapCoordinates,
+  locationCredits,
   type MapLocation,
   mapLocationCopyRows,
   mapLocationPlace,
@@ -459,6 +461,13 @@ export function MapContextMenu(): React.ReactNode {
                     </Typography>
                   )}
                 </Box>
+                <AttributionStrip
+                  inset
+                  attributions={locationCredits(target?.poi ?? null, reverseGeo, [
+                    "title",
+                    "address",
+                  ])}
+                />
                 <Box
                   sx={{
                     display: "grid",
@@ -644,6 +653,10 @@ export function MapContextMenu(): React.ReactNode {
                 <ListItemText primary={row.label} secondary={row.value} />
               </MenuItem>
             ))}
+            <AttributionStrip
+              inset
+              attributions={locationCredits(target?.poi ?? null, reverseGeo, ["name", "address"])}
+            />
           </Menu>
         </Box>
       </ClickAwayListener>

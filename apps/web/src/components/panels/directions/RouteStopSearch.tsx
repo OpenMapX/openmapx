@@ -313,7 +313,7 @@ export function RouteStopSearch({ route, provider, request, units }: RouteStopSe
         <Typography variant="caption" sx={{ color: "text.secondary", display: "block", mb: 1 }}>
           {t(entrance ? "rsDetourEntrance" : "rsDetourCoordinate")}
         </Typography>
-        <AttributionStrip attributions={credits} variant="plain" provenanceDisplay="details" />
+        <AttributionStrip attributions={credits} variant="plain" />
         {atLimit && (
           <Typography variant="body2" sx={{ color: "text.secondary", mt: 1 }}>
             {t("rsPlanStopLimit")}
