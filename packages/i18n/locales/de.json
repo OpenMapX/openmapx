@@ -457,6 +457,9 @@
     "manageOverlays": "Ebenen verwalten"
   },
   "layers": {
+    "baseUnavailable": "Diese Kartenebene ist nicht verfügbar. Die Standardkarte wird angezeigt.",
+    "setupMap": "Keine Grundkarte eingerichtet. Bitte die Administration, in den Einstellungen eine Karte auszuwählen.",
+    "imageryOverzoom": "Die Aufnahme ist über ihre ursprüngliche Auflösung hinaus vergrößert.",
     "layers": "Ebenen",
     "zoomInHint": "Ab Zoom {minZoom}",
     "openLayers": "Ebenen öffnen",
@@ -2650,7 +2653,7 @@
     "offlineAreas": "Offline-Bereiche",
     "offlinePackages": "Offline-Kartenpakete",
     "rememberRecentMapData": "Kürzliche Kartendaten auf diesem Gerät merken",
-    "rememberRecentMapDataDescription": "Speichert kürzliche Suchanfragen, Routen, Ortsdetails, Wetter, Fotos und Ergebnisse in der Nähe auf diesem Gerät. Die meisten Einträge laufen innerhalb von Minuten bis 24 Stunden ab; Foto-Lookup-Caches können bis zu 7 Tage gespeichert bleiben. Dies kann eingegebene Suchtexte und genaue Kartenkoordinaten umfassen.",
+    "rememberRecentMapDataDescription": "Speichert zuletzt angezeigte 3D-Modelle von Sehenswürdigkeiten bis zu 30 Tage und Kartenzellen bis zu 7 Tage. Daran lässt sich erkennen, welche Gebiete du angesehen hast.",
     "clearRecentMapData": "Kürzliche Kartendaten löschen",
     "clearRecentMapDataDescription": "Entfernt gespeicherte kürzliche Suchanfragen, Routen, Koordinaten und API-Antwort-Caches von diesem Gerät.",
     "clearTiles": "Zwischengespeicherte Kacheln löschen",
@@ -6695,18 +6698,30 @@
       },
       "basemap": {
         "provider": {
-          "label": "Gehostete Vektor-Grundkarte",
-          "description": "Automatisch verwendet MapTiler mit einem konfigurierten Schlüssel, sonst OpenFreeMap. Lokale Kacheln haben Vorrang. Nach dem Speichern die Karte neu laden."
+          "label": "Gehostete Vektorkarte",
+          "description": "Lokale Kacheln haben Vorrang. Wählen Sie OpenFreeMap und erlauben Sie den Onlinezugriff. Ein Schlüssel allein wählt keinen Anbieter aus."
         },
         "hostedFallback": {
           "label": "Externe Kacheln außerhalb der lokalen Abdeckung verwenden",
-          "description": "Der gewählte Anbieter liefert Kacheln außerhalb und am Rand des lokalen Gebiets. Bei kleinen Gebieten kommen fast alle Kacheln von dort. Nur stark vergrößerte Ansichten weit im Inneren nutzen lokale Kacheln. Koordinaten zeigen den betrachteten Bereich. OpenFreeMap erhält Ihre IP-Adresse. MapTiler-Anfragen laufen über den Server. Nach dem Speichern neu laden."
+          "description": "Kacheln am Rand und außerhalb der Region kommen vom freigegebenen Anbieter. Bei kleinen Regionen kann das die meisten Kacheln betreffen."
+        },
+        "onlineApproved": {
+          "label": "Onlinekarten von OpenFreeMap erlauben",
+          "description": "OpenFreeMap erhält für Kacheln und Schriften die IP-Adresse und den Kartenausschnitt. Laden Sie die Karte nach dem Speichern neu."
+        },
+        "imagery": {
+          "label": "Satellitenbilder",
+          "description": "Operator verwendet lokale Bilder. Für MapTiler ist eine schriftliche Proxy-Erlaubnis erforderlich."
         }
       },
       "maptiler": {
         "apiKey": {
           "label": "MapTiler-API-Schlüssel",
-          "description": "MapTiler-Cloud-API-Schlüssel für den eingebauten Kachel- und Stil-Proxy von MapTiler."
+          "description": "Serverschlüssel für freigegebene Nutzung. Der Schlüssel gewährt keine Proxy-Rechte."
+        },
+        "satelliteProxyApproved": {
+          "label": "Schriftliche Erlaubnis für den MapTiler-Satellitenproxy",
+          "description": "Bestätigen Sie, dass Ihr Vertrag die Weiterleitung von Satellitenanfragen erlaubt. Kein gemeinsamer Cache."
         }
       },
       "osmQuery": {
@@ -6715,18 +6730,26 @@
           "description": "Ordnet nur aktivierte Engines. Auto bevorzugt regol-server, dann Overpass. Eine deaktivierte Engine zu wählen wirkt wie Auto."
         },
         "allowPublicOverpass": {
-          "label": "Öffentliche Overpass-API erlauben",
-          "description": "Wenn keine selbst gehostete OSM-Abfrage-Engine aktiviert ist, das ganze abgefragte Gebiet abdeckt oder antworten kann, darf OpenMapX Kartenausschnitte und Suchbegriffe an overpass-api.de und danach an overpass.kumi.systems senden. Schalte diese Option aus, um beide öffentlichen Dienste zu sperren. OSM-Abfragen benötigen dann eine selbst gehostete Engine oder deine eigene Overpass-URL."
+          "label": "Bisherige Einstellung für öffentliches Overpass",
+          "description": "Für die Migration beibehalten. Öffentliche Demoserver bleiben deaktiviert."
         }
       },
       "dataUse": {
         "allowNonCommercial": {
-          "label": "Nur nichtkommerziell nutzbare Quellen erlauben",
-          "description": "Wenn aktiviert (Standard), werden Datenquellen einbezogen, deren Lizenz kommerzielle Nutzung verbietet (z. B. Open-Meteo, RainViewer). Schalten Sie dies für eine kommerzielle Bereitstellung aus, sofern Sie keine kommerziellen Bedingungen dafür haben."
+          "label": "Quellen nur für nichtkommerzielle Nutzung erlauben",
+          "description": "Nur bei zulässiger nichtkommerzieller Nutzung aktivieren. Geben Sie die einzelnen Quellen unten frei."
         },
         "allowGreyArea": {
-          "label": "Quellen mit unklaren oder undokumentierten Bedingungen erlauben",
-          "description": "Wenn aktiviert (Standard), werden Datenquellen mit unklaren oder undokumentierten Nutzungsbedingungen einbezogen (z. B. inoffizielle oder ausgelesene APIs) — meist öffentliche APIs, deren Bedingungen lediglich nicht dokumentiert sind. Schalten Sie dies aus, um sie auszuschließen (z. B. DB/HAFAS und das Register für regionalen Verkehr)."
+          "label": "Quellen mit unklaren Bedingungen erlauben",
+          "description": "Verbleibende Unsicherheit für einzeln freigegebene Quellen akzeptieren. Verbote und fehlende Rechte gelten weiterhin."
+        },
+        "localQueriesOnly": {
+          "label": "Nur lokale Anfragen",
+          "description": "Karten, Suche und Ausweichdienste Dritter sperren. Eigene Dienste können auf anderen Rechnern laufen. Importe und Systemupdates sind unabhängig. Beim Ausschalten werden freigegebene Anbieter wieder aktiv."
+        },
+        "approvedSources": {
+          "label": "Freigegebene Quellen-IDs",
+          "description": "Nach Prüfung von Rechten, Limits, Namensnennung und Speicherung die IDs durch Kommas getrennt eingeben. Entfernen Sie eine ID, um die Freigabe zurückzunehmen."
         }
       },
       "legal": {

@@ -6,7 +6,30 @@ export const SCRIPT_FONT_CACHE = CACHE_STORAGE_NAMES.scriptFonts;
 
 export const MAP_TILE_CACHE = CACHE_STORAGE_NAMES.mapTiles;
 export const STREET_LEVEL_IMAGERY_TILE_CACHE = CACHE_STORAGE_NAMES.streetLevelImageryTiles;
-export const VECTOR_TILE_CACHE = CACHE_STORAGE_NAMES.vectorTiles;
+export const VECTOR_TILE_CACHE = `${CACHE_STORAGE_NAMES.vectorTiles}-managed-v2`;
+
+// Never read legacy provider entries, including records that predate no-store.
+// Explicit offline packages have their own storage and stay intact.
+export const LEGACY_PROVIDER_CACHES = [
+  MAP_TILE_CACHE,
+  STREET_LEVEL_IMAGERY_TILE_CACHE,
+  CACHE_STORAGE_NAMES.vectorTiles,
+  CACHE_STORAGE_NAMES.apiGeodata,
+  CACHE_STORAGE_NAMES.apiCategorySearch,
+  CACHE_STORAGE_NAMES.apiAutocomplete,
+  CACHE_STORAGE_NAMES.apiWeather,
+  CACHE_STORAGE_NAMES.apiPhotos,
+];
+
+export function isManagedVectorAsset(url: URL, origin: string): boolean {
+  return (
+    url.origin === origin &&
+    !url.search &&
+    /^\/tiles\/(?:data\/(?:openmapx|world|street_detail)\/\d+\/\d+\/\d+|fonts\/[^/]+\/\d+-\d+)\.pbf$/.test(
+      url.pathname,
+    )
+  );
+}
 
 /** The tile caches the worker fills and "Clear cached tiles" empties. */
 export const CLEARABLE_TILE_CACHES = [
@@ -128,28 +151,12 @@ export function isOnlineStyleReachabilityProbe(url: URL): boolean {
  * is network-only without touching the service worker.
  */
 export const PUBLIC_CACHEABLE_API_PATH_TEMPLATES = [
-  "/api/maptiler/{wildcard}",
   "/api/offline/packages/glyphs/{version}/catalog.json",
   "/api/offline/packages/glyphs/{version}/{fontstack}/{range}.pbf",
-  "/api/tiles/cycling-routes/{z}/{x}/{y}.png",
-  "/api/tiles/cyclosm/{z}/{x}/{y}.png",
-  "/api/traffic/flow/{z}/{x}/{y}.png",
-  "/api/integrations/street-level-imagery-mapillary/tiles/{z}/{x}/{y}",
-  "/api/integrations/street-level-imagery-panoramax/tiles/{z}/{x}/{y}",
-  "/api/integrations/geocoding/autocomplete",
-  "/api/integrations/geocoding/geocode",
-  "/api/integrations/geocoding/geocode/country",
-  "/api/integrations/geocoding/geocode/reverse",
-  "/api/integrations/routing/directions",
-  "/api/integrations/routing/directions/optimize",
-  "/api/integrations/weather/current",
-  "/api/integrations/weather/forecast",
-  "/api/integrations/photos/search",
   "/api/integrations/landmark-models/coverage",
   "/api/integrations/landmark-models/cells/{x}/{y}",
   "/api/integrations/landmark-models/models/{provider}/{sha256}.glb",
   "/api/integration-files/{id}/{digest}/{wildcard}",
-  "/api/places/{id}",
 ] as const;
 
 /**
@@ -170,22 +177,9 @@ export function isLandmarkModelsApiPath(pathname: string): boolean {
 
 export function isPublicCacheableApiPath(pathname: string): boolean {
   return (
-    pathname.startsWith("/api/maptiler/") ||
-    /^\/api\/offline\/packages\/glyphs\/[^/]+\/(?:catalog\.json|.+)$/.test(pathname) ||
-    /^\/api\/tiles\/(?:cycling-routes|cyclosm|terrain)\/[^/]+\/[^/]+\/[^/]+\.png$/.test(pathname) ||
-    /^\/api\/traffic\/flow\/[^/]+\/[^/]+\/[^/]+\.png$/.test(pathname) ||
-    /^\/api\/integrations\/street-level-imagery-(?:mapillary|panoramax)\/tiles\/[^/]+\/[^/]+\/[^/]+$/.test(
-      pathname,
-    ) ||
-    /^\/api\/integrations\/geocoding\/(?:autocomplete|geocode(?:\/country|\/reverse)?)$/.test(
-      pathname,
-    ) ||
-    /^\/api\/integrations\/routing\/directions(?:\/optimize)?$/.test(pathname) ||
-    /^\/api\/integrations\/weather\/(?:current|forecast)$/.test(pathname) ||
-    pathname === "/api/integrations/photos/search" ||
+    offlineGlyphVersionFromPath(pathname) !== undefined ||
     isLandmarkModelsApiPath(pathname) ||
-    isIntegrationFilePath(pathname) ||
-    (pathname !== "/api/places/search" && /^\/api\/places\/[^/]+$/.test(pathname))
+    isIntegrationFilePath(pathname)
   );
 }
 
@@ -203,22 +197,13 @@ export function isNetworkOnlyAppPath(pathname: string): boolean {
   return pathname === "/update-status" || pathname === "/healthz";
 }
 
-/** Only these modes cannot request live traffic. Unknown options fail closed. */
-export function canRememberDirections(mode: unknown, avoidClosures: unknown): boolean {
-  return (mode === "walking" || mode === "cycling") && avoidClosures === false;
-}
-
-export function isDirectionsApiPath(pathname: string): boolean {
-  return /^\/api\/integrations\/routing\/directions(?:\/optimize)?$/.test(pathname);
-}
-
 /**
  * Whether a response may enter Cache Storage. Serwist stores any 200 by
  * default; a server that marks a response `no-store` or `private` (a depart-now
  * car route with live traffic, for one) has said it must not be kept.
  */
 export function responseAllowsStorage(response: Response): boolean {
-  if (response.status !== 200) return false;
+  if (response.status !== 200 || response.redirected || response.type === "opaque") return false;
   const directives = (response.headers.get("Cache-Control") ?? "")
     .split(",")
     .map((directive) => directive.trim().toLowerCase().split("=")[0]);

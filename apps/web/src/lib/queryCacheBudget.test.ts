@@ -67,7 +67,7 @@ describe("high-cardinality query cache budget", () => {
 });
 
 describe("offline retention interaction", () => {
-  it("exempts persisted recent-map-data queries from the budget while retention is on", async () => {
+  it("keeps unqualified queries within the budget even while retention is on", async () => {
     const { configureOfflineQueryRetention } = await import("@openmapx/core");
     const { QueryClient } = await import("@tanstack/react-query");
     const { pruneHighCardinalityQueryCache } = await import("./queryCacheBudget");
@@ -82,8 +82,8 @@ describe("offline retention interaction", () => {
         maxInactiveEntries: 0,
         maxEstimatedBytes: 0,
       });
-      expect(result.removed).toBe(5);
-      expect(client.getQueryCache().findAll({ queryKey: ["place"] })).toHaveLength(5);
+      expect(result.removed).toBe(10);
+      expect(client.getQueryCache().findAll({ queryKey: ["place"] })).toHaveLength(0);
       expect(client.getQueryCache().findAll({ queryKey: ["autocomplete"] })).toHaveLength(0);
     } finally {
       configureOfflineQueryRetention(false);

@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import { CACHE_STORAGE_NAMES } from "@openmapx/core/storage-keys";
 import { IDBFactory } from "fake-indexeddb";
-import { CacheExpiration, StaleWhileRevalidate } from "serwist";
+import { CacheExpiration, CacheFirst } from "serwist";
 import { afterEach, expect, it, vi } from "vitest";
 import { clearPrivateDeviceData } from "./accountDeletionCleanup";
 import { clearRecentMapDataCache } from "./recentMapDataCache";
@@ -108,9 +108,12 @@ it.each([
       return result;
     }
     const route = worker.routes.find(
-      ({ matcher }) => String(matcher).includes("geocode") && typeof matcher === "function",
+      ({ matcher }) =>
+        String(matcher).includes("landmark-models") &&
+        String(matcher).includes("cells") &&
+        typeof matcher === "function",
     );
-    const request = new Request("https://example.test/api/integrations/geocoding/geocode");
+    const request = new Request("https://example.test/api/integrations/landmark-models/cells/1/1");
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => new Response("network")),
@@ -132,7 +135,7 @@ it.each([
     }).then(() => {
       entries.add(CACHE_STORAGE_NAMES.apiGeodata);
     });
-    vi.spyOn(StaleWhileRevalidate.prototype, "handleAll").mockReturnValue([
+    vi.spyOn(CacheFirst.prototype, "handleAll").mockReturnValue([
       Promise.resolve(new Response("cached")),
       done,
     ]);

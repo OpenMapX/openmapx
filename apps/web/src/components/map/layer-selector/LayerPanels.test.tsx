@@ -6,8 +6,11 @@ import { createOverlayStore, useLayerStore } from "@openmapx/core";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const capabilities = vi.hoisted(() => ({ unavailable: new Set<string>() }));
+const capabilities = vi.hoisted(() => ({ imagery: false, unavailable: new Set<string>() }));
 
+vi.mock("@/integration-api/runtime/EnvProvider", () => ({
+  useOptionalEnv: () => ({ imagery: { available: capabilities.imagery } }),
+}));
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
 vi.mock("@openmapx/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@openmapx/core")>()),
@@ -45,6 +48,7 @@ vi.mock("./useLayerSelectorConfig", () => {
 import { LayerDetailsPanel } from "./LayerDetailsPanel";
 
 afterEach(() => {
+  capabilities.imagery = false;
   capabilities.unavailable.clear();
   act(() => {
     useMeasurementStore.getState().deactivate();
@@ -81,7 +85,13 @@ describe("layer panels", () => {
     expect(screen.queryByRole("button", { name: "globeLighting" })).toBeNull();
   });
 
+  it("hides unapproved map layers on phones", () => {
+    render(<LayerDetailsPanel variant="sheet" onClose={() => undefined} />);
+    for (const name of ["satellite", "terrain", "cyclingMap"])
+      expect(screen.queryByRole("button", { name })).toBeNull();
+  });
   it("lets phone users operate both tools and select one basemap", () => {
+    capabilities.imagery = true;
     render(<LayerDetailsPanel variant="sheet" onClose={() => undefined} />);
     act(() => fireEvent.click(screen.getByRole("button", { name: "measurement" })));
     act(() => fireEvent.click(screen.getByRole("button", { name: "travel-time" })));

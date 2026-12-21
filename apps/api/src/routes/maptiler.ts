@@ -12,7 +12,7 @@ import {
   maptilerDailyBudget,
   sendProviderBudgetRefusal,
 } from "../services/provider-daily-budget.js";
-import { loadMapSettings } from "../utils/map-settings.js";
+import { authorizedMaptilerKey } from "../utils/map-settings.js";
 import { bindRequestAbort, withDeadline } from "../utils/request-abort.js";
 import { declareRouteAuth } from "../utils/route-auth.js";
 import { safeErrorClass, summarizeExternalUrl } from "../utils/safe-log-fields.js";
@@ -345,9 +345,12 @@ export const maptilerRoute: FastifyPluginAsync<{ budget?: ProviderDailyBudget | 
     }
     reply.header("Cache-Control", "no-store");
 
-    const key = (await loadMapSettings()).maptilerApiKey;
+    const revision = (req.query as { revision?: unknown }).revision;
+    const key = await authorizedMaptilerKey(path, revision);
     if (!key) {
-      return reply.status(503).send({ error: "MapTiler API key is not configured" });
+      return reply
+        .status(503)
+        .send({ error: "MapTiler asset unavailable", code: "MAP_ASSET_UNAVAILABLE" });
     }
 
     // MapTiler serves high-density sprites at a literal @2x path and returns
@@ -361,6 +364,11 @@ export const maptilerRoute: FastifyPluginAsync<{ budget?: ProviderDailyBudget | 
     const admission = budget ? await budget.admit(requestAbort.signal) : { allowed: true as const };
     if (!admission.allowed) {
       return sendProviderBudgetRefusal(reply, admission, "MapTiler", req.log);
+    }
+    if (budget && (await authorizedMaptilerKey(path, revision)) !== key) {
+      return reply
+        .status(503)
+        .send({ error: "MapTiler asset unavailable", code: "MAP_ASSET_UNAVAILABLE" });
     }
     const signal = withDeadline(requestAbort.signal, MAPTILER_TIMEOUT_MS);
     let upstream: Response;
@@ -387,7 +395,12 @@ export const maptilerRoute: FastifyPluginAsync<{ budget?: ProviderDailyBudget | 
       return reply.status(204).send();
     }
 
-    reply.header("Cache-Control", "public, max-age=604800, s-maxage=604800");
+    if ((await authorizedMaptilerKey(path, revision)) !== key) {
+      discardUpstreamResponse(upstream);
+      return reply
+        .status(503)
+        .send({ error: "MapTiler asset unavailable", code: "MAP_ASSET_UNAVAILABLE" });
+    }
     reply.header("Cross-Origin-Resource-Policy", "cross-origin");
 
     // Every JSON body is served through here: strip the key from all URL

@@ -12,8 +12,12 @@ describe("server map bootstrap", () => {
     process.env.NEXT_PUBLIC_TILES_URL = "";
     const fetcher = vi.fn<typeof fetch>(async () =>
       Response.json({
-        hostedBasemapProvider: "auto",
-        maptilerConfigured: true,
+        hostedBasemapProvider: "openfreemap",
+        onlineVectors: true,
+        localQueriesOnly: false,
+        imagery: { available: false, reason: "unconfigured" },
+        terrain: { available: false, reason: "unqualified" },
+        contours: { available: false, reason: "unqualified" },
         selfHostedTilesUrl: "",
         selfHostedGlyphsUrl: "",
         streetDetailTilesUrl: "/tiles/data/street_detail.json",
@@ -21,7 +25,7 @@ describe("server map bootstrap", () => {
     );
     vi.stubGlobal("fetch", fetcher);
     const env = await loadClientEnv();
-    expect(env.basemapProvider).toBe("maptiler");
+    expect(env.basemapProvider).toBe("openfreemap");
     expect(env.streetDetailTilesUrl).toBe("/tiles/data/street_detail.json");
     expect(fetcher).toHaveBeenCalledWith(
       "http://openmapx-api:3001/api/map-config",
@@ -52,5 +56,13 @@ describe("server map bootstrap", () => {
     expect(env.basemapProvider).toBe("selfhosted");
     expect(env.tilesUrl).toContain("/tiles/data/openmapx.json");
     expect(env.streetDetailTilesUrl).toBe("");
+    expect(env).toMatchObject({
+      mapStyleUrl: "/tiles",
+      terrainDemTilejsonUrl: "",
+      terrainContourTilejsonUrl: "",
+      cyclOsmTileUrlTemplate: "",
+      trafficTileUrlTemplate: "",
+    });
+    expect(env.imagery).toBeUndefined();
   });
 });

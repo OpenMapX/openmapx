@@ -50,12 +50,14 @@ export function NavMenu({ onOpenDirections, onOverview, onOpenSettings }: NavMen
           label={t("menu.showTraffic")}
         />
       )}
-      <ToggleRow
-        icon={<SatelliteAltIcon />}
-        label={t("menu.showSatellite")}
-        checked={satellite.on}
-        onToggle={satellite.toggle}
-      />
+      {satellite.available && (
+        <ToggleRow
+          icon={<SatelliteAltIcon />}
+          label={t("menu.showSatellite")}
+          checked={satellite.on}
+          onToggle={satellite.toggle}
+        />
+      )}
       {overlayIds.includes("3d-buildings") && (
         <OverlayToggleRow
           overlayId="3d-buildings"

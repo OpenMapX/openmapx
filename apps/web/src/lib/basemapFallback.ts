@@ -79,7 +79,12 @@ export function hostedTileSelector(coverage: readonly CoveragePolygon[]) {
 function tileTemplate(url: string) {
   let pending: Promise<string> | undefined;
   async function load() {
-    const response = await fetch(url, { signal: AbortSignal.timeout(10000) });
+    const response = await fetch(url, {
+      cache: "no-store",
+      redirect: "error",
+      referrerPolicy: "strict-origin",
+      signal: AbortSignal.timeout(10000),
+    });
     if (!response.ok) throw new Error(`Basemap TileJSON failed: ${response.status}`);
     const { tiles } = await response.json();
     const template = tiles?.[0];
@@ -133,7 +138,12 @@ export function createBasemapFallback(env: ClientEnv) {
             `${z}/${x}/${y}`,
           );
           signal.throwIfAborted();
-          const response = await fetch(tileUrl, { signal });
+          const response = await fetch(tileUrl, {
+            cache: "no-store",
+            redirect: "error",
+            referrerPolicy: "strict-origin",
+            signal,
+          });
           signal.throwIfAborted();
           if (!external && response.status === 404) return { data: new ArrayBuffer(0) };
           if (!response.ok) throw new Error(`Basemap tile failed: ${response.status}`);

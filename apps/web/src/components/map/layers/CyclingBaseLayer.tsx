@@ -6,6 +6,7 @@ import { RasterBaseLayer } from "./RasterBaseLayer";
 export function CyclingBaseLayer() {
   const env = useEnv();
   const tileUrl = env.cyclOsmTileUrlTemplate;
+  if (!tileUrl) return null;
   return (
     <RasterBaseLayer
       sourceId="openmapx-cyclosm-source"

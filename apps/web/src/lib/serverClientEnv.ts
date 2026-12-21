@@ -16,11 +16,5 @@ export async function loadClientEnv(): Promise<ClientEnv> {
   } catch {
     // Availability is unknown: never silently send a self-hosted installation to a third party.
   }
-  return buildClientEnv({
-    hostedBasemapProvider: "auto",
-    maptilerConfigured: false,
-    selfHostedTilesUrl: "/tiles/data/openmapx.json",
-    selfHostedGlyphsUrl: "/tiles",
-    streetDetailTilesUrl: "",
-  });
+  return buildClientEnv();
 }

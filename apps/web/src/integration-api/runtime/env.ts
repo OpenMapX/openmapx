@@ -11,10 +11,13 @@
  * read from the context via the useEnv() hook.
  */
 
-import { parseOperatorUrl } from "@openmapx/core/configuration-values";
-import { hostedBasemapProviderSchema, type MapConfig } from "@openmapx/core/map-config";
+import type { MapConfig } from "@openmapx/core/map-config";
 
 export interface ClientEnv {
+  imagery?: MapConfig["imagery"];
+  localQueriesOnly?: boolean;
+  basemapUnavailable?: boolean;
+  legacyTileOverride?: boolean;
   basemapProvider?: "selfhosted" | "openfreemap" | "maptiler";
   basemapFallback?: {
     provider: "openfreemap" | "maptiler";
@@ -49,83 +52,56 @@ export function buildClientEnv(
   runtime: Readonly<Record<string, string | undefined>> = process.env,
 ): ClientEnv {
   // Reading through the object prevents Next's NEXT_PUBLIC build-time substitution.
-  const url = (key: string, template = false) =>
-    parseOperatorUrl(runtime[key] ?? "", template) || "";
   const rawZoom = runtime.NEXT_PUBLIC_TRAFFIC_MIN_ZOOM;
   const trafficMinZoom =
     rawZoom && /^\d+$/.test(rawZoom) && Number(rawZoom) <= 24 ? Number(rawZoom) : undefined;
   const apiBase = (runtime.NEXT_PUBLIC_API_URL ?? "").replace(/\/$/, "");
-  const tilesUrl = url("NEXT_PUBLIC_TILES_URL") || (mapConfig?.selfHostedTilesUrl ?? "");
-  const mapStyleUrl = url("NEXT_PUBLIC_MAP_STYLE_URL") || (mapConfig?.selfHostedGlyphsUrl ?? "");
-  const preference =
-    mapConfig?.hostedBasemapProvider ??
-    hostedBasemapProviderSchema.catch("auto").parse(runtime.BASEMAP_PROVIDER);
-  const keyConfigured = mapConfig?.maptilerConfigured ?? Boolean(runtime.MAPTILER_API_KEY?.trim());
-  const hosted = preference === "auto" ? (keyConfigured ? "maptiler" : "openfreemap") : preference;
-  const basemapProvider = tilesUrl ? "selfhosted" : hosted;
-  // A custom TileJSON may represent a completely different extract.
+  const localQueriesOnly = mapConfig?.localQueriesOnly !== false;
+  const online =
+    !localQueriesOnly &&
+    mapConfig?.onlineVectors &&
+    mapConfig.hostedBasemapProvider === "openfreemap";
+  // A legacy URL is not a provider grant. Keep managed paths and never send
+  // a local installation to a different recipient if a custom URL is suspended.
+  const legacyTiles = runtime.NEXT_PUBLIC_TILES_URL?.trim();
+  const local =
+    mapConfig?.selfHostedTilesUrl || (legacyTiles === "/tiles/data/world.json" ? legacyTiles : "");
+  const hosted = online && !local && !legacyTiles;
+  const tilesUrl = hosted ? "" : local || "/tiles/data/openmapx.json";
   const fallbackCoverage =
-    tilesUrl &&
+    online &&
     tilesUrl === mapConfig?.selfHostedTilesUrl &&
-    (hosted !== "maptiler" || keyConfigured)
-      ? mapConfig.fallbackCoverage
+    (!legacyTiles || legacyTiles === tilesUrl)
+      ? mapConfig?.fallbackCoverage
       : undefined;
-  const styleProvider =
-    basemapProvider === "maptiler" && runtime.NEXT_PUBLIC_STYLE_PROVIDER === "maptiler"
-      ? "maptiler"
-      : "openmapx";
-  const keylessTerrain = basemapProvider !== "maptiler";
-  const customDem = Boolean(url("NEXT_PUBLIC_TERRAIN_DEM_TILEJSON_URL"));
-  const useMapterhorn = keylessTerrain && !customDem;
-  const customContour = Boolean(url("NEXT_PUBLIC_TERRAIN_CONTOUR_TILEJSON_URL"));
-  const generatedContours = (useMapterhorn || customDem) && !customContour;
 
   return {
     ...(trafficMinZoom === undefined ? {} : { trafficMinZoom }),
-    apiUrl: runtime.NEXT_PUBLIC_API_URL ?? "",
-    mapStyleUrl,
+    apiUrl: apiBase,
+    localQueriesOnly,
+    legacyTileOverride: Boolean(legacyTiles && legacyTiles !== mapConfig?.selfHostedTilesUrl),
+    imagery:
+      localQueriesOnly && mapConfig?.imagery.available && mapConfig.imagery.endpoint === "maptiler"
+        ? undefined
+        : mapConfig?.imagery,
+    basemapUnavailable: !hosted && !local,
+    mapStyleUrl: hosted ? "" : "/tiles",
     tilesUrl,
-    basemapProvider,
+    basemapProvider: hosted ? "openfreemap" : "selfhosted",
     ...(fallbackCoverage?.length
-      ? { basemapFallback: { provider: hosted, coverage: fallbackCoverage } }
+      ? { basemapFallback: { provider: "openfreemap", coverage: fallbackCoverage } }
       : {}),
-    styleProvider,
-    trafficTileUrlTemplate:
-      url("NEXT_PUBLIC_TRAFFIC_TILE_URL_TEMPLATE", true) ||
-      (apiBase
-        ? `${apiBase}/api/traffic/flow/{z}/{x}/{y}.png`
-        : "/api/traffic/flow/{z}/{x}/{y}.png"),
-    cyclOsmTileUrlTemplate:
-      url("NEXT_PUBLIC_CYCLOSM_TILE_URL_TEMPLATE", true) ||
-      (apiBase
-        ? `${apiBase}/api/tiles/cyclosm/{z}/{x}/{y}.png`
-        : "/api/tiles/cyclosm/{z}/{x}/{y}.png"),
-    terrainDemTilejsonUrl:
-      url("NEXT_PUBLIC_TERRAIN_DEM_TILEJSON_URL") ||
-      (useMapterhorn
-        ? `${apiBase}/api/mapterhorn/tiles.json`
-        : `${apiBase}/api/maptiler/tiles/terrain-rgb-v2/tiles.json`),
-    terrainDemTileUrlTemplate:
-      url("NEXT_PUBLIC_TERRAIN_DEM_TILE_URL_TEMPLATE", true) ||
-      (useMapterhorn ? `${apiBase}/api/mapterhorn/{z}/{x}/{y}.webp` : ""),
-    terrainDemEncoding:
-      runtime.NEXT_PUBLIC_TERRAIN_DEM_ENCODING === "terrarium" || useMapterhorn
-        ? "terrarium"
-        : "mapbox",
-    terrainContourMode: generatedContours ? "generated" : "vector",
-    terrainContourTilejsonUrl:
-      url("NEXT_PUBLIC_TERRAIN_CONTOUR_TILEJSON_URL") ||
-      `${apiBase}/api/maptiler/tiles/contours-v2/tiles.json`,
-    terrainAttributionName:
-      runtime.NEXT_PUBLIC_TERRAIN_ATTRIBUTION_NAME ||
-      (useMapterhorn ? "© Mapterhorn" : "© MapTiler"),
-    terrainAttributionUrl:
-      url("NEXT_PUBLIC_TERRAIN_ATTRIBUTION_URL") ||
-      (useMapterhorn
-        ? "https://mapterhorn.com/attribution/"
-        : "https://www.maptiler.com/copyright/"),
-    martinBaseUrl: url("NEXT_PUBLIC_MARTIN_URL") || (apiBase ? `${apiBase}/martin` : "/martin"),
-    // Only the tileserver probe knows whether street detail exists; never derive it from tilesUrl.
+    styleProvider: "openmapx",
+    trafficTileUrlTemplate: localQueriesOnly ? "" : `${apiBase}/api/traffic/flow/{z}/{x}/{y}.png`,
+    cyclOsmTileUrlTemplate: "",
+    terrainDemTilejsonUrl: "",
+    terrainDemTileUrlTemplate: "",
+    terrainDemEncoding: "mapbox",
+    terrainContourMode: "vector",
+    terrainContourTilejsonUrl: "",
+    terrainAttributionName: "",
+    terrainAttributionUrl: "",
+    martinBaseUrl: `${apiBase}/martin`,
     streetDetailTilesUrl: mapConfig?.streetDetailTilesUrl ?? "",
   };
 }

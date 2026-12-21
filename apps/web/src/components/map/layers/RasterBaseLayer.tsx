@@ -4,7 +4,7 @@ import type { MapLayer } from "@openmapx/core";
 import { useLayerStore } from "@openmapx/core";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import type { LayerSpecification } from "maplibre-gl";
-import { addLayerInSlot } from "@/integration-api/map/layerStack";
+import { addLayerInSlot, removeSlottedLayers } from "@/integration-api/map/layerStack";
 import { setLayerVisibility } from "@/integration-api/map/layerStyleUtils";
 import { useMap } from "@/integration-api/map/MapContext";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
@@ -21,6 +21,7 @@ interface RasterBaseLayerProps {
   activeWhen: MapLayer;
   tileSize?: number;
   maxzoom?: number;
+  bounds?: [number, number, number, number];
   /**
    * Capture the supplier at tile acquisition and credit retained painted tiles.
    */
@@ -37,6 +38,7 @@ export function RasterBaseLayer({
   activeWhen,
   tileSize = 256,
   maxzoom = 20,
+  bounds,
   attributions,
   receiptMode = "uniform",
   paint,
@@ -54,6 +56,7 @@ export function RasterBaseLayer({
   useMapStyleEffect(
     mapContext,
     (map) => {
+      if (!shouldShow) return;
       const syncLayer = () => {
         if (tiles.length === 0) return;
 
@@ -66,6 +69,7 @@ export function RasterBaseLayer({
               tiles,
               tileSize,
               maxzoom,
+              ...(bounds ? { bounds } : {}),
             },
             attributions,
             receiptMode,
@@ -89,7 +93,11 @@ export function RasterBaseLayer({
         setLayerVisibility(map, layerId, shouldShow);
       };
 
-      return subscribeStyleLoaded(map, syncLayer);
+      const unsubscribe = subscribeStyleLoaded(map, syncLayer);
+      return () => {
+        unsubscribe();
+        removeSlottedLayers(map, [layerId], [sourceId]);
+      };
     },
     {
       deps: [
@@ -99,6 +107,7 @@ export function RasterBaseLayer({
         tiles,
         tileSize,
         maxzoom,
+        bounds,
         paint,
         attributions,
         receiptMode,

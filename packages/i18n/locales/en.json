@@ -457,6 +457,9 @@
     "manageOverlays": "Manage overlays"
   },
   "layers": {
+    "baseUnavailable": "This map layer is unavailable. Showing the default map.",
+    "setupMap": "No base map is configured. Ask the administrator to choose a map in Settings.",
+    "imageryOverzoom": "Imagery enlarged beyond its native detail.",
     "layers": "Layers",
     "zoomInHint": "Zoom {minZoom}+",
     "openLayers": "Open layers",
@@ -2650,7 +2653,7 @@
     "offlineAreas": "Offline areas",
     "offlinePackages": "Offline map packages",
     "rememberRecentMapData": "Remember recent map data on this device",
-    "rememberRecentMapDataDescription": "Stores recent searches, routes, place details, weather, photos, and nearby results on this device. Most entries expire within minutes to 24 hours; photo lookup caches can remain up to 7 days. This can include typed search text and precise map coordinates.",
+    "rememberRecentMapDataDescription": "Stores recently viewed 3D landmark models for up to 30 days and map cells for up to 7 days. These can reveal which areas you viewed.",
     "clearRecentMapData": "Clear recent map data",
     "clearRecentMapDataDescription": "Removes persisted recent searches, routes, coordinates, and API response caches from this device.",
     "clearTiles": "Clear cached tiles",
@@ -6696,17 +6699,29 @@
       "basemap": {
         "provider": {
           "label": "Hosted vector basemap",
-          "description": "Auto uses MapTiler with a configured key, otherwise OpenFreeMap. Local tiles take priority. Reload the map after saving."
+          "description": "Local tiles take priority. Select OpenFreeMap and approve online access. A key alone never selects a provider."
         },
         "hostedFallback": {
           "label": "Use hosted tiles outside local coverage",
-          "description": "The selected provider supplies tiles outside or crossing the local boundary. With a tiny extract, almost all tiles are hosted. Only close-up views well inside use local tiles. Coordinates reveal the area viewed. OpenFreeMap receives your IP address. MapTiler requests go through the server. Reload after saving."
+          "description": "Tiles outside and crossing the local boundary go to the approved provider. Small regions can cause most tiles to be hosted."
+        },
+        "onlineApproved": {
+          "label": "Allow OpenFreeMap online maps",
+          "description": "OpenFreeMap receives the visitor’s IP address and viewed area for tiles and fonts. Reload the map after saving."
+        },
+        "imagery": {
+          "label": "Satellite imagery",
+          "description": "Operator uses local imagery. MapTiler requires written proxy permission."
         }
       },
       "maptiler": {
         "apiKey": {
           "label": "MapTiler API key",
-          "description": "MapTiler Cloud API key for the built-in MapTiler tile and style proxy."
+          "description": "Server credential for approved use. A key does not grant proxy rights."
+        },
+        "satelliteProxyApproved": {
+          "label": "Written approval for the MapTiler satellite proxy",
+          "description": "Confirm that your agreement permits forwarding satellite requests. No shared cache."
         }
       },
       "osmQuery": {
@@ -6715,18 +6730,26 @@
           "description": "Orders enabled engines only. Auto prefers regol-server, then Overpass. Choosing an engine that is disabled behaves like Auto."
         },
         "allowPublicOverpass": {
-          "label": "Allow public Overpass API",
-          "description": "When no self-hosted OSM query engine is enabled, covers the whole queried area or can answer, OpenMapX may send map areas and search terms to overpass-api.de and then overpass.kumi.systems. Turn this off to block both public services. OSM queries will then require a self-hosted engine or your own Overpass URL."
+          "label": "Legacy public Overpass preference",
+          "description": "Retained for migration. Public demonstration servers remain disabled."
         }
       },
       "dataUse": {
         "allowNonCommercial": {
           "label": "Allow non-commercial-only sources",
-          "description": "When on (default), data sources whose licence forbids commercial use (e.g. Open-Meteo, RainViewer) are included. Turn off for a commercial deployment unless you hold commercial terms for them."
+          "description": "Only enable for eligible non-commercial use. Approve the individual sources below."
         },
         "allowGreyArea": {
-          "label": "Allow grey-area / undocumented-terms sources",
-          "description": "When on (default), data sources with unclear or undocumented usage terms (e.g. unofficial or scraped APIs) are included — most are public APIs whose terms are merely undocumented. Turn off to exclude them (e.g. DB/HAFAS and the regional-transit registry)."
+          "label": "Allow sources with unclear terms",
+          "description": "Accept remaining uncertainty for individually approved sources. This cannot override prohibited uses or missing permissions."
+        },
+        "localQueriesOnly": {
+          "label": "Local queries only",
+          "description": "Block third-party maps, searches and fallback. Operator-controlled services can be remote. Imports and system updates are separate. Turning this off resumes approved providers."
+        },
+        "approvedSources": {
+          "label": "Approved source IDs",
+          "description": "Enter comma-separated source IDs after checking permissions, limits, attribution and storage. Remove an ID to withdraw approval."
         }
       },
       "legal": {

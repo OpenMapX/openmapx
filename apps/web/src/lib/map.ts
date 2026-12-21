@@ -151,9 +151,11 @@ export async function loadOpenMapXStyle(
 
   const glyphBase = env.mapStyleUrl
     ? `${env.mapStyleUrl.replace(/\/$/, "")}/fonts`
-    : env.basemapProvider === "openfreemap" || usesSelfHostedTiles(env)
-      ? "https://tiles.openfreemap.org/fonts"
-      : apiRoute(env, "/api/maptiler/fonts");
+    : usesSelfHostedTiles(env)
+      ? "/tiles/fonts"
+      : env.basemapProvider === "openfreemap"
+        ? "https://tiles.openfreemap.org/fonts"
+        : apiRoute(env, "/api/maptiler/fonts");
   style.glyphs = `${glyphBase}/{fontstack}/{range}.pbf`;
   style["font-faces"] = buildScriptFontFaces(window.location.origin);
 

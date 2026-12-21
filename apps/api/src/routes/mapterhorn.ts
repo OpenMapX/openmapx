@@ -1,5 +1,6 @@
 import { USER_AGENT } from "@openmapx/core";
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
+import { terrainPolicy } from "../utils/map-settings.js";
 import { declareRouteAuth } from "../utils/route-auth.js";
 
 const TILE_ORIGIN = "https://tiles.mapterhorn.com";
@@ -18,7 +19,13 @@ export const mapterhornRoute: FastifyPluginAsync = async (fastify) => {
   declareRouteAuth(fastify, "public");
 
   fastify.get("/mapterhorn/tiles.json", async (req, reply) => {
-    reply.header("Cache-Control", "public, max-age=86400, s-maxage=86400");
+    if (!terrainPolicy.available) {
+      return reply
+        .header("Cache-Control", "no-store")
+        .status(503)
+        .send({ error: "Map asset unavailable", code: "MAP_ASSET_UNAVAILABLE" });
+    }
+    reply.header("Cache-Control", "no-store");
     return reply.send({
       tilejson: "3.0.0",
       name: "Mapterhorn terrain",
@@ -47,6 +54,12 @@ export const mapterhornRoute: FastifyPluginAsync = async (fastify) => {
         return reply.status(400).send({ error: "Invalid terrain tile coordinate" });
       }
 
+      if (!terrainPolicy.available) {
+        return reply
+          .header("Cache-Control", "no-store")
+          .status(503)
+          .send({ error: "Map asset unavailable", code: "MAP_ASSET_UNAVAILABLE" });
+      }
       let upstream: Response;
       try {
         upstream = await fetch(`${TILE_ORIGIN}/${z}/${x}/${y}.webp`, {
@@ -93,7 +106,7 @@ export const mapterhornRoute: FastifyPluginAsync = async (fastify) => {
         return reply.status(502).send({ error: "Terrain provider unavailable" });
       }
       if (size === 0) return reply.status(502).send({ error: "Empty terrain tile" });
-      reply.header("Cache-Control", "public, max-age=604800, s-maxage=604800");
+      reply.header("Cache-Control", "no-store");
       reply.header("Cross-Origin-Resource-Policy", "cross-origin");
       return reply.type("image/webp").send(Buffer.concat(chunks, size));
     },

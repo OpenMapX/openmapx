@@ -23,9 +23,9 @@ import { NavigationRouteLayer } from "@/components/map/layers/NavigationRouteLay
 import { NavManeuverArrowLayer } from "@/components/map/layers/NavManeuverArrowLayer";
 import { NavTrafficSignalsLayer } from "@/components/map/layers/NavTrafficSignalsLayer";
 import { PlaceBoundaryLayer } from "@/components/map/layers/PlaceBoundaryLayer";
-import { RasterBaseLayer } from "@/components/map/layers/RasterBaseLayer";
 import { RouteLayer } from "@/components/map/layers/RouteLayer";
 import { RouteTrafficLayer } from "@/components/map/layers/RouteTrafficLayer";
+import { SatelliteBaseLayer } from "@/components/map/layers/SatelliteBaseLayer";
 import { SavedPlacesLayer } from "@/components/map/layers/SavedPlacesLayer";
 import { SceneLighting } from "@/components/map/layers/SceneLighting";
 import { SelectedStopInfrastructureLayer } from "@/components/map/layers/SelectedStopInfrastructureLayer";
@@ -66,18 +66,8 @@ import { CategoryFilterBar } from "@/components/search/CategoryFilterBar";
 import { SearchBar } from "@/components/search/SearchBar";
 import { WeatherWidget } from "@/components/weather/WeatherWidget";
 import { MapProvider } from "@/integration-api/map/MapContext";
-import { MAPTILER_ATTRIBUTION } from "@/lib/baseMapAttributions";
-
-// Satellite supplies imagery; installed native layers own their separate receipts.
-const SATELLITE_ATTRIBUTIONS = [MAPTILER_ATTRIBUTION];
-
-function apiRoute(path: string): string {
-  const apiBase = (process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/$/, "");
-  return apiBase ? `${apiBase}${path}` : path;
-}
 
 export default function HomePage() {
-  const satelliteTiles = [apiRoute("/api/maptiler/tiles/satellite-v2/{z}/{x}/{y}.jpg")];
   return (
     <MapProvider>
       <GlobalKeybindings />
@@ -93,14 +83,7 @@ export default function HomePage() {
             <MapAtmosphere />
             <SceneLighting />
             <BaseAttributions />
-            <RasterBaseLayer
-              sourceId="openmapx-satellite-source"
-              layerId="openmapx-satellite-layer"
-              tiles={satelliteTiles}
-              activeWhen="satellite"
-              maxzoom={20}
-              attributions={SATELLITE_ATTRIBUTIONS}
-            />
+            <SatelliteBaseLayer />
             <CyclingBaseLayer />
             {/* Core layers (not integration-managed) */}
             <PlaceBoundaryLayer />

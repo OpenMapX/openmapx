@@ -28,18 +28,17 @@ import { clearRecentMapExpirations, RECENT_MAP_DATA_CACHE_NAMES } from "./lib/re
 import { createNavigationRuntimeRoute } from "./lib/serviceWorkerNavigation";
 import {
   APP_SHELL_CACHE_PREFIX,
-  canRememberDirections,
   INTEGRATION_FILES_CACHE,
   isBundledScriptFontPath,
-  isDirectionsApiPath,
   isIntegrationFilePath,
+  isManagedVectorAsset,
   isMapLibreRuntimeAssetPath,
   isNetworkOnlyApiPath,
   isNetworkOnlyAppPath,
   isOfflinePackageArchivePath,
   isOnlineStyleReachabilityProbe,
   isStalePrecacheName,
-  MAP_TILE_CACHE,
+  LEGACY_PROVIDER_CACHES,
   MAPLIBRE_RUNTIME_CACHE,
   navigationFirstRuntimeCaching,
   offlineGlyphCacheNameForVersion,
@@ -47,7 +46,6 @@ import {
   responseAllowsStorage,
   SCRIPT_FONT_CACHE,
   STATIC_OFFLINE_FALLBACK_URL,
-  STREET_LEVEL_IMAGERY_TILE_CACHE,
   STYLE_ASSETS_CACHE_PREFIX,
   VECTOR_TILE_CACHE,
 } from "./lib/swCaches";
@@ -133,14 +131,6 @@ function writeRecentMapDataCachePreference(enabled: boolean, clear: boolean): Pr
   return write;
 }
 
-// A timeout cache hit can win Serwist's race before fetchAndCachePut starts
-// its write. Include the losing network branch in handleAll's completion.
-class RecentNetworkFirst extends NetworkFirst {
-  override _getNetworkPromise(options: Parameters<NetworkFirst["_getNetworkPromise"]>[0]) {
-    return options.handler.waitUntil(super._getNetworkPromise(options));
-  }
-}
-
 /** Package font assets are small, explicit Cache Storage entries. */
 async function matchOfflineGlyph(request: Request): Promise<Response | null> {
   const url = new URL(request.url);
@@ -178,7 +168,10 @@ function withRecentMapDataCache(strategy: Strategy): RouteHandlerCallback {
 
 const bundledStyleFallbackStrategy = new StaleWhileRevalidate({
   cacheName: STYLE_CACHE,
-  plugins: [new ExpirationPlugin({ maxEntries: 200, maxAgeSeconds: 7 * 24 * 60 * 60 })],
+  plugins: [
+    storableOnly,
+    new ExpirationPlugin({ maxEntries: 200, maxAgeSeconds: 7 * 24 * 60 * 60 }),
+  ],
 });
 
 // Keep multiple versioned pairs because an already-open client or an offline
@@ -188,7 +181,7 @@ const bundledStyleFallbackStrategy = new StaleWhileRevalidate({
 // written by a prior worker the first time they are read.
 const maplibreRuntimeStrategy = new CacheFirst({
   cacheName: MAPLIBRE_RUNTIME_CACHE,
-  plugins: [new ExpirationPlugin({ maxEntries: 32, maxAgeFrom: "last-used" })],
+  plugins: [storableOnly, new ExpirationPlugin({ maxEntries: 32, maxAgeFrom: "last-used" })],
 });
 
 // Installed integration files are addressed by the digest of all of an
@@ -214,9 +207,8 @@ const integrationFilesStrategy = new CacheFirst({
 
 const serwist = new Serwist({
   precacheEntries: [],
-  // Don't auto-skip-waiting. The client surfaces an "Update available" prompt
-  // and posts SKIP_WAITING when the user accepts the reload.
-  skipWaiting: false,
+  // Replace earlier workers that would still replay restricted responses.
+  skipWaiting: true,
   clientsClaim: true,
   // Navigation preload is DISABLED on purpose. With it enabled, Firefox (incl.
   // Firefox Android) surfaces the *failed* preload network request as the
@@ -256,15 +248,12 @@ const serwist = new Serwist({
       // are never cache candidates even when their pathname shares a public GET.
       {
         matcher: ({ request, url }: { request: Request; url: URL }) =>
-          url.pathname.startsWith("/api/") &&
-          (request.method !== "GET" ||
-            isNetworkOnlyApiPath(url.pathname) ||
-            (isDirectionsApiPath(url.pathname) &&
-              !canRememberDirections(
-                url.searchParams.get("mode"),
-                url.searchParams.has("avoidClosures"),
-              ))),
-        handler: ({ request }: { request: Request }) => fetch(request),
+          (url.pathname.startsWith("/api/") &&
+            (request.method !== "GET" || isNetworkOnlyApiPath(url.pathname))) ||
+          (url.origin !== self.location.origin &&
+            !isIntegrationFilePath(url.pathname) &&
+            !offlineGlyphVersionFromPath(url.pathname)),
+        handler: ({ request }: { request: Request }) => fetch(request, { cache: "no-store" }),
       },
 
       // The update status and health probe answer `no-store`, which Serwist's
@@ -280,7 +269,10 @@ const serwist = new Serwist({
         matcher: /^\/_next\/static\/.*/i,
         handler: new CacheFirst({
           cacheName: CACHE_STORAGE_NAMES.staticAssets,
-          plugins: [new ExpirationPlugin({ maxEntries: 500, maxAgeSeconds: 30 * 24 * 60 * 60 })],
+          plugins: [
+            storableOnly,
+            new ExpirationPlugin({ maxEntries: 500, maxAgeSeconds: 30 * 24 * 60 * 60 }),
+          ],
         }),
       },
 
@@ -323,16 +315,10 @@ const serwist = new Serwist({
           url.origin === self.location.origin && isBundledScriptFontPath(url.pathname),
         handler: new CacheFirst({
           cacheName: SCRIPT_FONT_CACHE,
-          plugins: [new ExpirationPlugin({ maxEntries: 32, maxAgeSeconds: 365 * 24 * 60 * 60 })],
-        }),
-      },
-
-      // MapTiler tiles / style / sprite / glyphs via API proxy — runtime SWR.
-      {
-        matcher: /\/api\/maptiler\//i,
-        handler: new StaleWhileRevalidate({
-          cacheName: MAP_TILE_CACHE,
-          plugins: [new ExpirationPlugin({ maxEntries: 1000, maxAgeSeconds: 7 * 24 * 60 * 60 })],
+          plugins: [
+            storableOnly,
+            new ExpirationPlugin({ maxEntries: 32, maxAgeSeconds: 365 * 24 * 60 * 60 }),
+          ],
         }),
       },
 
@@ -381,19 +367,11 @@ const serwist = new Serwist({
         ),
       },
 
-      // Mapillary coverage tiles via API proxy — StaleWhileRevalidate
-      {
-        matcher: /\/api\/integrations\/street-level-imagery-[a-z0-9-]+\/tiles\//i,
-        handler: new StaleWhileRevalidate({
-          cacheName: STREET_LEVEL_IMAGERY_TILE_CACHE,
-          plugins: [new ExpirationPlugin({ maxEntries: 500, maxAgeSeconds: 3 * 24 * 60 * 60 })],
-        }),
-      },
-
       // Self-hosted map style assets — runtime SWR. Package font requests carry
       // an `offlineGlyphs` query and are handled by the explicit route above.
       {
-        matcher: ({ url }: { url: URL }) => /\/styles\//i.test(url.pathname),
+        matcher: ({ url }: { url: URL }) =>
+          url.origin === self.location.origin && url.pathname.startsWith("/styles/"),
         handler: async (options) => {
           const bundled = await (await caches.open(APP_SHELL_CACHE)).match(options.request, {
             ignoreSearch: true,
@@ -403,90 +381,21 @@ const serwist = new Serwist({
         },
       },
 
-      // Directions: always the network's answer online. A stored route serves
-      // only offline, and the server's `no-store` (live traffic) is honoured.
+      // Only local managed datasets and local glyphs enter this namespace.
       {
-        matcher: ({ url }: { url: URL }) => isDirectionsApiPath(url.pathname),
-        handler: withRecentMapDataCache(
-          new RecentNetworkFirst({
-            cacheName: CACHE_STORAGE_NAMES.apiGeodata,
-            plugins: [
-              {
-                cacheWillUpdate: async ({ response }) =>
-                  responseAllowsStorage(response) ? response : null,
-              },
-              new ExpirationPlugin({ maxEntries: 500, maxAgeSeconds: 24 * 60 * 60 }),
-            ],
-          }),
-        ),
-      },
-
-      // Geocoding results without time-dependent place status.
-      {
-        matcher: ({ url }: { url: URL }) =>
-          /\/api\/integrations\/geocoding\/geocode/.test(url.pathname),
-        handler: withRecentMapDataCache(
-          new StaleWhileRevalidate({
-            cacheName: CACHE_STORAGE_NAMES.apiGeodata,
-            plugins: [new ExpirationPlugin({ maxEntries: 500, maxAgeSeconds: 24 * 60 * 60 })],
-          }),
-        ),
-      },
-
-      // Prefer current calculated status online; retain place details offline.
-      {
-        matcher: ({ url }: { url: URL }) =>
-          /\/api\/places\//.test(url.pathname) && !url.pathname.includes("/places/search"),
-        handler: withRecentMapDataCache(
-          new RecentNetworkFirst({
-            cacheName: CACHE_STORAGE_NAMES.apiGeodata,
-            networkTimeoutSeconds: 5,
-            plugins: [new ExpirationPlugin({ maxEntries: 500, maxAgeSeconds: 24 * 60 * 60 })],
-          }),
-        ),
-      },
-
-      // Autocomplete — NetworkFirst (fresh suggestions always preferred)
-      {
-        matcher: /\/api\/integrations\/geocoding\/autocomplete/,
-        handler: withRecentMapDataCache(
-          new RecentNetworkFirst({
-            cacheName: CACHE_STORAGE_NAMES.apiAutocomplete,
-            networkTimeoutSeconds: 3,
-            plugins: [new ExpirationPlugin({ maxEntries: 200, maxAgeSeconds: 60 * 60 })],
-          }),
-        ),
-      },
-
-      // Weather — StaleWhileRevalidate (conditions change slowly)
-      {
-        matcher: /\/api\/integrations\/weather\//,
-        handler: withRecentMapDataCache(
-          new StaleWhileRevalidate({
-            cacheName: CACHE_STORAGE_NAMES.apiWeather,
-            plugins: [new ExpirationPlugin({ maxEntries: 200, maxAgeSeconds: 30 * 60 })],
-          }),
-        ),
-      },
-
-      // Photos — StaleWhileRevalidate (photo results are stable)
-      {
-        matcher: /\/api\/integrations\/photos\//,
-        handler: withRecentMapDataCache(
-          new StaleWhileRevalidate({
-            cacheName: CACHE_STORAGE_NAMES.apiPhotos,
-            plugins: [new ExpirationPlugin({ maxEntries: 300, maxAgeSeconds: 7 * 24 * 60 * 60 })],
-          }),
-        ),
-      },
-
-      // Self-hosted vector tiles & font glyphs (.pbf) — online runtime cache.
-      {
-        matcher: /\.pbf(\?.*)?$/i,
+        matcher: ({ url }: { url: URL }) => isManagedVectorAsset(url, self.location.origin),
         handler: new CacheFirst({
           cacheName: VECTOR_TILE_CACHE,
-          plugins: [new ExpirationPlugin({ maxEntries: 5000, maxAgeSeconds: 30 * 24 * 60 * 60 })],
+          plugins: [
+            storableOnly,
+            new ExpirationPlugin({ maxEntries: 5000, maxAgeSeconds: 30 * 24 * 60 * 60 }),
+          ],
         }),
+      },
+      {
+        matcher: ({ url }: { url: URL }) =>
+          url.pathname.startsWith("/tiles/") || /\.pbf$/i.test(url.pathname),
+        handler: ({ request }: { request: Request }) => fetch(request, { cache: "no-store" }),
       },
 
       ...defaultCache,
@@ -570,6 +479,7 @@ self.addEventListener("activate", (event) => {
         await self.registration.navigationPreload.disable();
       }
       const keys = await caches.keys();
+      await Promise.all(LEGACY_PROVIDER_CACHES.map((name) => caches.delete(name)));
       await Promise.all(
         keys
           .filter((k) => isStalePrecacheName(k, { appShell: APP_SHELL_CACHE, style: STYLE_CACHE }))

@@ -5,29 +5,23 @@ description: Set the base map provider, build local vector tiles and glyphs, or 
 
 # Choose or host map tiles
 
-For a map without a local data build, open **Admin → Settings → Map → Hosted vector basemap**. Choose a provider, save and reload the map. Automatic selection uses MapTiler if the server has an effective key and OpenFreeMap otherwise. `BASEMAP_PROVIDER` in `infra/docker/.env` overrides the panel with `auto`, `openfreemap` or `maptiler`.
+To use [OpenFreeMap](https://openfreemap.org/) online, open **Admin → Settings → Map**. Choose **OpenFreeMap** under **Hosted vector basemap** and enable **Allow OpenFreeMap online maps** only if you are authorized to accept the service terms. Browsers send IP addresses, tile coordinates and font requests to OpenFreeMap. Review its [privacy policy](https://openfreemap.org/privacy/). Save and reload. The equivalent settings in `infra/docker/.env` are `BASEMAP_PROVIDER=openfreemap` and `BASEMAP_ONLINE_APPROVED=true`. Environment values override Admin.
 
-| Source                                  | Requests and requirements                                                                                                                    |
-| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| [OpenFreeMap](https://openfreemap.org/) | No key. Browsers contact the provider directly for vectors and glyphs. Review its [privacy policy](https://openfreemap.org/privacy/).        |
-| MapTiler                                | Requires a server-side key and a suitable plan. The API proxies requests. An explicit selection without a key reports missing configuration. |
-| [TileServer GL](#tileserver-gl-inputs)  | Hosts your own OpenMapTiles-compatible data and fonts. Local base tiles enable browser [offline packages](#offline-packages).                |
-
-Explicit `NEXT_PUBLIC_TILES_URL` or discovered local base tiles take precedence over a hosted preference. A local request failure does not trigger a hosted fallback. If the public configuration API fails, the page tries explicit local URLs or conventional `/tiles` paths. Restore the API and reload before changing providers.
+**Local queries only** blocks these requests even with approval. Automatic selection and saved MapTiler preferences cannot enable hosted vectors. For local maps, [build local tiles](#tileserver-gl-inputs) or [host a worldwide archive](#host-a-worldwide-basemap). Managed tiles take precedence and use local fonts. A local request failure does not trigger a hosted fallback. If the public configuration API fails, the page tries conventional `/tiles` paths. Restore the API and reload before changing providers.
 
 OpenMapX supplies its own light and dark styles and sprites. Keep the map credits visible, including OpenStreetMap, OpenMapTiles and the selected provider. Review terrain, imagery, [search](./geocoders.md) and other external requests separately.
 
 ## Show a map beyond your local extract
 
-If you host a region such as Germany, the main map can use a hosted provider elsewhere. This is off by default. In **Admin → Settings → Map**, choose **Hosted vector basemap**, enable **Use hosted tiles outside local coverage**, save and reload the map. No deployment change is needed.
+If you host a region such as Germany, the main map can use a hosted provider elsewhere. This is off by default. In **Admin → Settings → Map**, approve OpenFreeMap as described above, enable **Use hosted tiles outside local coverage**, save and reload the map. No deployment change is needed.
 
 The main map, the car map and the mobile shell use this setting. Embedded maps, share previews, minimaps and offline packages continue to use local tiles only.
 
-Keep the managed archive (zooms 0–14) aligned with the current OpenStreetMap extract. OpenMapX cannot verify that a separately built archive matches it. The API refreshes the boundary every ten minutes. If a refresh fails, the boundary expires or a ring crosses the antimeridian without being split there, new map loads stay local until a usable boundary is available. An open map keeps the boundary it loaded. Reload after changing extracts. A custom TileJSON URL overriding the managed source or a missing key for explicitly selected MapTiler also keeps the map local.
+Keep the managed archive (zooms 0–14) aligned with the current OpenStreetMap extract. OpenMapX cannot verify that a separately built archive matches it. The API refreshes the boundary every ten minutes. If a refresh fails, the boundary expires or a ring crosses the antimeridian without being split there, new map loads stay local until a usable boundary is available. Reload after changing extracts. Remove old custom tile overrides before enabling coverage fallback.
 
 Each vector tile comes from one source. Only tiles wholly inside the boundary stay local. The hosted provider supplies every outside or crossing tile, including the part inside the extract. For a very small region almost everything may be hosted. Local tiles appear only at high zoom well inside the boundary. Above zoom 14 the map enlarges zoom 14 tiles and keeps their original source. Local street detail ends at the boundary.
 
-The first hosted tile also triggers a request for the provider’s TileJSON metadata. Tile coordinates reveal roughly where people look. OpenFreeMap receives the browser’s IP address directly. MapTiler requests go through the API and count toward your quota. The hosted provider appears in the map credits alongside OpenStreetMap and OpenMapTiles while its tiles are visible.
+The first hosted tile also triggers a request for the provider’s TileJSON metadata. Tile coordinates reveal roughly where people look. OpenFreeMap receives the browser’s IP address directly. The hosted provider appears in the map credits alongside OpenStreetMap and OpenMapTiles while its tiles are visible.
 
 ## Host a worldwide basemap
 
@@ -121,15 +115,7 @@ Run `openmapx services start api` to pick up the changed selection, then reload 
 
 ### Use another tile server
 
-The bundled service is discovered automatically. For a different origin, set the vector TileJSON URL and the base URL that supplies `/fonts` in `infra/docker/.env`.
-
-```dotenv
-NEXT_PUBLIC_STYLE_PROVIDER=openmapx
-NEXT_PUBLIC_TILES_URL=https://maps.example.org/tiles/data/openmapx.json
-NEXT_PUBLIC_MAP_STYLE_URL=https://maps.example.org/tiles
-```
-
-Run `openmapx services start web` and reload the map. Without a glyph base, external local tiles can still use OpenFreeMap fonts. To use MapTiler's complete hosted style, set `NEXT_PUBLIC_STYLE_PROVIDER=maptiler` and select MapTiler as the vector provider. That mode does not support local offline packages.
+OpenMapX uses managed `/tiles/data/openmapx.json` or `/tiles/data/world.json`, `/tiles/fonts` and bundled sprites. Legacy browser tile, style and font URL settings do not authorize a custom origin. Remove those overrides when switching to the managed service. Use [operator imagery](#satellite-imagery) for a local raster dataset.
 
 ## Street detail
 
@@ -139,11 +125,22 @@ To serve only street detail, set `TILESERVER_BASEMAP=hosted` before building. Th
 
 ## Relief and contours
 
-OpenFreeMap and local vectors use Mapterhorn elevation data through the API proxy. Even the default street map can request elevation tiles for shading. Terrain adds 3D elevation and contours. Keep [Mapterhorn's source credits](https://mapterhorn.com/attribution/) and review its [tile access](https://mapterhorn.com/data-access/) for your traffic. MapTiler base maps use proxied MapTiler terrain and contours.
+Hosted terrain, contours and cycling raster tiles are unavailable. A vector choice, API key or custom URL does not enable them. The default map remains usable without relief. Check [Mapterhorn’s credits](https://mapterhorn.com/attribution/) and [access conditions](https://mapterhorn.com/data-access/) separately for any other use of its data.
 
-For your own elevation source, set `NEXT_PUBLIC_TERRAIN_DEM_TILEJSON_URL` and the required `NEXT_PUBLIC_TERRAIN_ATTRIBUTION_NAME` and `NEXT_PUBLIC_TERRAIN_ATTRIBUTION_URL`. The web app can derive contours in the browser or use `NEXT_PUBLIC_TERRAIN_CONTOUR_TILEJSON_URL` with a `contour` layer and `height` and `nth_line` fields.
+## Satellite imagery
 
-The managed web container does not forward `NEXT_PUBLIC_TERRAIN_DEM_ENCODING` or `NEXT_PUBLIC_TERRAIN_DEM_TILE_URL_TEMPLATE`. A separate web runtime can supply those directly for a `terrarium` source instead of the default `mapbox` encoding or for a custom tile URL template. Check actual browser requests after applying changes.
+Choose **Satellite imagery** independently of vectors in **Admin → Settings → Map**. The map requests imagery when you select **Satellite**. At higher zoom the map enlarges the last available level. Gaps do not trigger a different provider. NASA GIBS in **Map details** is a separate dated scientific overlay.
+
+For **operator**, use a Web Mercator XYZ WebP dataset that you control and may serve publicly with a plain-text credit. Put files at `infra/docker/data/imagery/<id>/<z>/<x>/<y>.webp` on the host. Use a new immutable ID for every release, with lowercase letters, digits and hyphens. Allow the API user to read the files without symlinks. Set the following in `infra/docker/.env`, replacing the example values with your dataset ID, exact credit, limits in west/south/east/north order, tile size (256 or 512) and highest available zoom (0–22).
+
+```dotenv
+OPERATOR_IMAGERY='{"id":"survey-v1","credit":"© Example Survey Office","bounds":[5,47,16,56],"tileSize":512,"maxZoom":13}'
+BASEMAP_IMAGERY=operator
+```
+
+Run `openmapx services start api`. Reload and inspect `/api/map-config` for `imagery.available` and `imagery.endpoint`. Select **Satellite** inside the bounds and check the credit. If no image appears, check the dataset ID, XYZ row direction, mount permissions and coverage. To disable imagery set `BASEMAP_IMAGERY=off`, restart the API and reload. Local datasets remain on disk.
+
+For **MapTiler**, verify that your written agreement covers forwarding satellite tiles through this public API, map display with labels, navigation, supported clients and any exports you permit. Configure the server key, select **MapTiler** under **Satellite imagery** and confirm **Written approval for the MapTiler satellite proxy** only for an authorized account. Recheck approval when changing credentials. The key stays on the server. Requests count toward your quota. The proxy uses no shared cache. **Local queries only** suspends MapTiler. Previously cached third-party content on older clients or downstream caches may require separate removal. Update clients and clear old proxy entries before resuming service.
 
 ## Offline packages
 

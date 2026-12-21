@@ -37,6 +37,10 @@ const storedKey = (value: string, key = "maptiler.apiKey") => ({
 });
 
 beforeEach(() => {
+  state.rows = [
+    { key: "basemap.imagery", value: "maptiler" },
+    { key: "maptiler.satelliteProxyApproved", value: true },
+  ];
   vi.stubEnv("OPENMAPX_SECRETS_KEY", KEY);
   vi.stubEnv("OPENMAPX_SECRETS_KEY_FILE", undefined);
   vi.stubEnv("MAPTILER_API_KEY", undefined);
@@ -63,11 +67,14 @@ describe("effective map settings", () => {
     expect((await loadMapSettings()).maptilerApiKey).toBe("db-key");
   });
   it("keeps the map working without a stored key that cannot be decrypted, warning once", async () => {
-    state.rows = [{ key: "basemap.provider", value: "openfreemap" }];
+    state.rows.push(
+      { key: "basemap.provider", value: "openfreemap" },
+      { key: "basemap.onlineApproved", value: true },
+    );
     state.secrets = [{ ...storedKey("db-key"), key: "maptiler.apiKey", keyVersion: 2 }];
     const warn = vi.spyOn(processLogger, "warn").mockImplementation(() => undefined);
     try {
-      expect(await loadMapSettings()).toEqual({
+      expect(await loadMapSettings()).toMatchObject({
         hostedBasemapProvider: "openfreemap",
         maptilerApiKey: "",
       });
@@ -84,22 +91,22 @@ describe("effective map settings", () => {
     expect((await loadMapSettings()).maptilerApiKey).toBe("env-key");
     expect(state.secretReads).toBe(0);
   });
-  it("reuses database settings until invalidated, then observes admin updates", async () => {
+  it("observes key rotation without waiting for invalidation", async () => {
     state.secrets = [storedKey("first")];
     expect((await loadMapSettings()).maptilerApiKey).toBe("first");
     state.secrets = [storedKey("second")];
-    expect((await loadMapSettings()).maptilerApiKey).toBe("first");
-    expect(state.reads).toBe(1);
+    expect((await loadMapSettings()).maptilerApiKey).toBe("second");
+    expect(state.reads).toBe(2);
     invalidateMapSettings();
     expect((await loadMapSettings()).maptilerApiKey).toBe("second");
   });
-  it("falls back to environment configuration when the database is unavailable", async () => {
+  it("does not activate environment credentials when the database is unavailable", async () => {
     state.fail = true;
     vi.stubEnv("BASEMAP_PROVIDER", "openfreemap");
     vi.stubEnv("MAPTILER_API_KEY", "env-key");
-    expect(await loadMapSettings()).toEqual({
-      hostedBasemapProvider: "openfreemap",
-      maptilerApiKey: "env-key",
+    expect(await loadMapSettings()).toMatchObject({
+      onlineVectors: false,
+      maptilerApiKey: "",
     });
   });
 });

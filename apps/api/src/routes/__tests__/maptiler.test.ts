@@ -11,17 +11,11 @@ const databaseState = vi.hoisted(() => ({
   rows: [] as { key: string; value: unknown }[],
   secrets: {} as Record<string, string>,
 }));
-vi.mock("../../services/settings.js", () => ({
-  SecretSettingUnreadableError: class extends Error {},
-  // Environment, then the stored value, then the default, as the resolver orders them.
-  resolveSetting: async (key: string) => {
-    if (key === "maptiler.apiKey")
-      return process.env.MAPTILER_API_KEY?.trim() || databaseState.secrets[key] || "";
-    return databaseState.rows.find((row) => row.key === key)?.value ?? "auto";
-  },
+// Exercise rewriting, redaction and streaming independently of product grants.
+vi.mock("../../utils/map-settings.js", () => ({
+  authorizedMaptilerKey: async () =>
+    process.env.MAPTILER_API_KEY?.trim() || databaseState.secrets["maptiler.apiKey"] || "",
 }));
-
-import { invalidateMapSettings } from "../../utils/map-settings.js";
 
 let app: FastifyInstance;
 
@@ -40,7 +34,7 @@ afterAll(async () => {
 afterEach(() => {
   databaseState.rows = [];
   databaseState.secrets = {};
-  invalidateMapSettings();
+
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -540,7 +534,7 @@ describe("MapTiler key never reaches the client", () => {
     const res = await app.inject("/maptiler/maps/bright-v2/style.json");
 
     expect(res.statusCode).toBe(200);
-    expect(res.headers["cache-control"]).toContain("public");
+    expect(res.headers["cache-control"]).toBe("no-store");
     const body = res.json();
     expect(body.metadata.extra).toBe("https://cdn.maptiler.com/x/{z}/y.json?lang=en#top");
     expect(body.sources.s.data).toBe("https://api.maptiler.com/data/abc.geojson");
