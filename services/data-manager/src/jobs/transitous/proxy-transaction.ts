@@ -82,7 +82,7 @@ const FEED_PROXY_DATA_TYPE = "motis-feed-proxy-config";
  * dir itself. Atomic replacement gives each new config a fresh
  * inode, orphaning the previously-linked copy — so without re-linking here nginx
  * keeps serving the stale config no matter how often we `nginx -s reload`. This
- * repairs the link (linkFileAt rm+relinks on inode mismatch) before every
+ * repairs the link (linkFileAt atomically replaces a stale inode) before every
  * reload request. The generated plan lives in the host's configuration
  * generation, which this container cannot read; the entries come from the
  * data root, where every plan application records them. Best-effort: with no

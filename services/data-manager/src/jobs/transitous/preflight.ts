@@ -1,3 +1,8 @@
+import { artifactCopySpace } from "../../../../../packages/core/src/build-artifacts/copy-tree";
+import { availableTransitBytes, sharedProducerBytes } from "./producer-capacity";
+
+export { availableTransitBytes } from "./producer-capacity";
+
 import { existsSync, lstatSync, readdirSync, statfsSync } from "node:fs";
 import { join } from "node:path";
 import { atomicWriteJsonSync } from "../../utils/atomic-write.js";
@@ -46,6 +51,7 @@ export interface RunMotisPreflightInput {
   feedCount: number;
   measuredCompressedBytes?: number;
   unknownFeedCount?: number;
+  sharedBytes?: number;
   osmBytes?: number;
   osmAvailable: boolean;
   capacity: MotisCapacityInput;
@@ -99,6 +105,7 @@ export function measureTransitInputs(
     else unknownFeedCount++;
   }
   return {
+    sharedBytes: sharedProducerBytes(dataDir),
     feedCount: sources.length,
     measuredCompressedBytes,
     unknownFeedCount,
@@ -109,12 +116,6 @@ export function measureTransitInputs(
       ? [street.source, street.stat.dev, street.stat.ino, street.stat.size, street.stat.mtimeMs]
       : null,
   };
-}
-
-// An operator quota can lower available space, never invent free blocks.
-export function availableTransitBytes(filesystem: { bavail: number; bsize: number }) {
-  const available = filesystem.bavail * filesystem.bsize;
-  return Math.min(available, envNumber("MOTIS_FREE_DISK_BYTES", available));
 }
 
 // Allow for a cold rebuild of timetable, street and address indexes even when
@@ -148,9 +149,11 @@ function estimateMotisInputs(input: RunMotisPreflightInput): MotisInputEstimate 
   // Only new work needs free blocks. The live slot and retained copies already
   // occupy disk. Include a possible OSM copy when staging cannot hardlink it.
   const workspace = compressed + expanded + imported + osm + proxy;
+  const shared = input.sharedBytes ?? 0;
+  const floor = input.policy.resourceEnvelope.minimumDiskGb * GIB;
   const required = Math.max(
-    workspace * 1.2,
-    planet ? input.policy.resourceEnvelope.minimumDiskGb * GIB : 0,
+    shared + Math.max(workspace * 1.2, planet ? floor : 0),
+    shared > 0 ? artifactCopySpace(shared, floor) : 0,
   );
   return {
     feedCount: input.feedCount,

@@ -20,6 +20,7 @@ const SIDEKIQ = "d".repeat(64);
 const START = new Date("2026-12-01T00:00:00.000Z");
 
 interface Container {
+  startedAt?: string;
   service: string;
   state: string;
   health?: string;
@@ -39,7 +40,11 @@ function dockerDouble(containers: Record<string, Container>) {
       });
     return JSON.stringify({
       Id: id,
-      State: { Status: c.state, ...(c.health ? { Health: { Status: c.health } } : {}) },
+      State: {
+        StartedAt: c.startedAt ?? START.toISOString(),
+        Status: c.state,
+        ...(c.health ? { Health: { Status: c.health } } : {}),
+      },
       Config: {
         Labels: {
           "com.docker.compose.project": "openmapx",
@@ -221,6 +226,17 @@ async function holdLease(targets: string[], kind: string) {
 }
 
 describe("openmapx services recover-due", () => {
+  it("does not interrupt startup after an in-place restart of the same container", async () => {
+    const s = setup({ [PHOTON]: healthy("photon") });
+    await s.run();
+    s.containers[PHOTON] = {
+      ...unhealthy("photon"),
+      startedAt: new Date(START.getTime() + 1000).toISOString(),
+    };
+    await s.run(4);
+    expect(s.restarts).toEqual([]);
+  });
+
   it("restarts the exact container after three unhealthy readings and records the attempt first", async () => {
     const s = setup({ [PHOTON]: healthy("photon"), [OTP]: healthy("otp") });
     await s.run();

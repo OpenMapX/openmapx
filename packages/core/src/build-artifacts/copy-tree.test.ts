@@ -99,6 +99,16 @@ it("isolates shared producer inodes before writes while preserving active bytes 
     linkSync(join(f.root, "source/file"), join(f.root, "target/live"));
     const active = lstatSync(join(f.root, "target/live")).ino;
     const local = lstatSync(join(f.root, "source/unshared")).ino;
+    await expect(
+      isolateArtifactHardlinks({
+        source: f.source,
+        minimumFreeBytes: 0,
+        availableBytes: 1,
+        maximumEntries: 100,
+        maximumBytes: 1024,
+        maximumManifestBytes: 4096,
+      }),
+    ).rejects.toThrow(/capacity/);
     const result = await isolateArtifactHardlinks({
       source: f.source,
       minimumFreeBytes: 0,

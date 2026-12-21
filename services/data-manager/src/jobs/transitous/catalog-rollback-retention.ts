@@ -10,6 +10,7 @@ import {
 import { canonicalJson } from "@openmapx/core/ops";
 import z from "zod/v4";
 import {
+  artifactCopySpace,
   copyArtifactTree,
   inspectArtifactTree,
 } from "../../../../../packages/core/src/build-artifacts/copy-tree";
@@ -21,6 +22,7 @@ import type { DataExecutionContext } from "../execution/runtime";
 import { dataExecutionInputFingerprint } from "../execution/store";
 import { publishDataChange } from "../execution/worker-scope";
 import { CANDIDATE_MANIFEST_FILENAME } from "./candidate";
+import { availableTransitBytes } from "./producer-capacity";
 import { readMotisSlotState } from "./slot-state";
 
 const artifact = z.strictObject({
@@ -83,12 +85,12 @@ export async function retainPreviousHealthyCatalogSlot(
     return next;
   };
   try {
-    const data = new AnchoredDirectory(owner.installation.dataRoot);
+    const data = new AnchoredDirectory(owner.installation.dataRoot, undefined, "shared-data");
     opened.push(data);
     const motis = directory(data, "motis"),
       slots = directory(motis, "slots"),
       source = directory(slots, inactive);
-    const expected = new AnchoredDirectory(dataDir);
+    const expected = new AnchoredDirectory(dataDir, undefined, "shared-data");
     opened.push(expected);
     if (expected.stat.dev !== data.stat.dev || expected.stat.ino !== data.stat.ino)
       throw Error("Foreign catalog retention root");
@@ -98,7 +100,7 @@ export async function retainPreviousHealthyCatalogSlot(
         ),
       ),
       inventory = inspectArtifactTree(source, limits),
-      capacity = statfsSync(data.anchor, { bigint: true });
+      capacity = statfsSync(data.anchor);
     const artifacts = [
       manifest.artifacts.config,
       manifest.artifacts.license,
@@ -115,10 +117,7 @@ export async function retainPreviousHealthyCatalogSlot(
         )
       )
         throw Error("Rollback generation is incomplete");
-    if (
-      capacity.bavail * capacity.bsize <
-      BigInt(Math.max(inventory.totalBytes, minimumDiskBytes)) + 64n * 1024n * 1024n
-    )
+    if (availableTransitBytes(capacity) < artifactCopySpace(inventory.totalBytes, minimumDiskBytes))
       throw Error(
         "Insufficient capacity to retain the previous healthy generation before validation",
       );

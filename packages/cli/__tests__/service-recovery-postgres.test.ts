@@ -105,7 +105,11 @@ describe.runIf(process.env.OPENMAPX_RUN_DATABASE_TESTS === "1")(
         }
         return JSON.stringify({
           Id: PHOTON,
-          State: { Status: container.state, Health: { Status: container.health } },
+          State: {
+            StartedAt: "2026-11-30T00:00:00.000Z",
+            Status: container.state,
+            Health: { Status: container.health },
+          },
           Config: { Labels: { "com.docker.compose.service": "photon" } },
         });
       });

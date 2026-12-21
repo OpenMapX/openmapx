@@ -125,6 +125,13 @@ describe("observeWatchdogReading", () => {
     });
   });
 
+  it("resets legacy readiness at the first known start and preserves attempt limits", () => {
+    const legacy = recordWatchdogAttempt(observe([reading("healthy")]), NOW);
+    expect(
+      observe([{ ...reading("unhealthy"), startedAt: NOW.toISOString() }], legacy, 1),
+    ).toMatchObject({ everHealthy: false, unhealthy: 1, attempts: [NOW.toISOString()] });
+  });
+
   it("forgets attempts once they leave the window", () => {
     let state = observe([reading("healthy")]);
     for (let attempt = 0; attempt < WATCHDOG_BUDGET; attempt++)
