@@ -49,6 +49,7 @@ it("keeps the existing target when the server answers 304 Not Modified", async (
     },
     (url) =>
       curlAtomicWithResult(url, target, {
+        publication: "data-output",
         withPublishLock: async (publish) => {
           locked = true;
           publish();

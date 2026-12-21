@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   renameSync,
   rmSync,
   statSync,
@@ -13,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { applyHardlinkPlan } from "@openmapx/hardlinks";
 import { describe, expect, it, vi } from "vitest";
+import { curlAtomicWithResult } from "../src/jobs/atomic-download.js";
 import {
   downloadOsm,
   fetchExpectedMd5,
@@ -22,6 +24,7 @@ import {
 } from "../src/jobs/download-osm.js";
 import { inspectOsmInventory } from "../src/osm-inventory.js";
 import { StateStore } from "../src/state.js";
+import { withLoopbackServer } from "./helpers/loopback-server.js";
 
 /** No Geofabrik request from tests: the region has no boundary. */
 const noBoundary = async () => {
@@ -100,18 +103,21 @@ describe("downloadOsm extract time", () => {
   }) => {
     const dataDir = mkdtempSync(join(tmpdir(), "openmapx-link-osm-"));
     onTestFinished(() => rmSync(dataDir, { recursive: true, force: true }));
-    mkdirSync(join(dataDir, "osm"));
     const name = "europe-monaco.osm.pbf";
     const source = join(dataDir, "osm", name);
-    copyFileSync(STAMPED_PBF, source);
     await downloadOsm({
       boundaryImpl: noBoundary,
       region: "europe/monaco",
       dataDir,
       store: new StateStore(dataDir),
       verifyChecksum: false,
-      downloadImpl: async () => ({ published: false }),
+      downloadImpl: (_url, target, options) =>
+        withLoopbackServer(
+          (_request, response) => response.end(readFileSync(STAMPED_PBF)),
+          (url) => curlAtomicWithResult(url, target, options),
+        ),
     });
+    expect(statSync(source).mode & 0o022).toBe(0);
     expect(existsSync(source + ".openmapx.json")).toBe(true);
     const plan = [
       {
