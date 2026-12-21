@@ -710,33 +710,182 @@ class TrafficWatchdogTest(unittest.TestCase):
             finally:
                 fixture.close()
 
-    def test_same_name_replacement_requires_rebuild_and_serving_before_acknowledgement(self):
+    def test_forced_settings_and_changed_links_cannot_rebuild_even_after_repeated_restarts(self):
         with tempfile.TemporaryDirectory() as root:
             graph = pathlib.Path(root)
+            graph_tiles(graph)
+            (graph / "valhalla_tiles.tar").write_bytes(b"old")
+            (graph / "valhalla.json").write_text("{}")
             pbf = graph / "de.osm.pbf"
             pbf.write_bytes(b"old")
-            env = {}
-            started = watchdog.prepare_street_build(graph, env, False)
-            self.assertEqual(env["force_rebuild"], "True")
-            self.assertEqual(watchdog.street_status(graph)["state"], "unknown")
-            watchdog.confirm_street_build(graph, started)
-            self.assertEqual(watchdog.street_status(graph), {"state":"current", "files":["de.osm.pbf"]})
-            self.assertIsNone(watchdog.prepare_street_build(graph, {}, False))
+            receipt = graph / watchdog.STREET_RECEIPT
+            watchdog.atomic_json(receipt, watchdog.street_inputs(graph))
+            original = receipt.read_bytes()
             replacement = graph / "new"
             replacement.write_bytes(b"new")
             replacement.replace(pbf)
+            env = {"force_rebuild": "True", "BUILD_ADMINS": "True", "BUILD_TIME_ZONES": "True",
+                   "BUILD_ELEVATION": "True", "USE_TILES_IGNORE_PBF": "False"}
+            handlers = {sig: signal.getsignal(sig) for sig in (signal.SIGTERM, signal.SIGINT)}
+            try:
+                for _ in range(2):
+                    with patch.dict(os.environ, env):
+                        code = watchdog.supervise(
+                            ["sh", "-ec", 'test "$use_tiles_ignore_pbf" = True && test "$force_rebuild" = False'],
+                            graph, graph / "state")
+                    self.assertTrue(receipt.exists(), "Restart withdrew the approved graph receipt")
+                    self.assertEqual(receipt.read_bytes(), original)
+                    self.assertEqual(code, 0)
+                    self.assertEqual(watchdog.street_status(graph), {"state":"changed", "files":["de.osm.pbf"]})
+            finally:
+                for sig, handler in handlers.items():
+                    signal.signal(sig, handler)
+
+    def test_ordinary_entrypoint_requires_a_complete_graph_and_never_uses_image_script(self):
+        with tempfile.TemporaryDirectory() as root:
+            graph = pathlib.Path(root)
+            (graph / "data.osm.pbf").write_bytes(b"A")
+            watchdog.atomic_json(graph / "valhalla.json", {
+                "mjolnir": {"tile_extract": str(graph / "valhalla_tiles.tar"),
+                            "tile_dir": str(graph / "valhalla_tiles"),
+                            "traffic_extract": str(graph / "traffic.tar")},
+            })
+            with self.assertRaises(RuntimeError):
+                watchdog.service_command(graph, {})
+            graph_tiles(graph)
+            (graph / "valhalla_tiles.tar").write_bytes(fixture())
+            with self.assertRaises(RuntimeError):
+                watchdog.service_command(graph, {"use_tiles_ignore_pbf": "False"})
+            watchdog.atomic_json(graph / watchdog.STREET_RECEIPT, watchdog.street_inputs(graph))
+            self.assertEqual(watchdog.service_command(graph, {})[:2],
+                             ["valhalla_service", str(graph / "valhalla.json")])
+            archive = graph / "valhalla_tiles.tar"
+            archive.unlink()
+            with self.assertRaises(RuntimeError):
+                watchdog.service_command(graph, {})
+            archive.write_bytes(fixture()[:1024])
+            with self.assertRaises(RuntimeError):
+                watchdog.service_command(graph, {})
+            archive.write_bytes(fixture())
+            watchdog.atomic_json(graph / "valhalla.json", {
+                "mjolnir": {"tile_extract": str(graph / "foreign.tar")},
+            })
+            with self.assertRaises(RuntimeError):
+                watchdog.service_command(graph, {})
+
+    def test_external_tiles_do_not_claim_a_managed_graph_or_authorize_its_replacement(self):
+        with tempfile.TemporaryDirectory() as root:
+            graph = pathlib.Path(root)
+            (graph / "road.pbf").write_bytes(b"old")
+            watchdog.atomic_json(graph / watchdog.STREET_RECEIPT, watchdog.street_inputs(graph))
+            with patch.dict(os.environ, {"USE_TILES_IGNORE_PBF": "True"}):
+                self.assertEqual(watchdog.street_status(graph)["state"], "unknown")
+                with self.assertRaises(ValueError):
+                    watchdog.activation_preview(graph, watchdog.image_environment(os.environ), "a", 1)
+
+    def test_interrupted_publication_cannot_admit_partial_tiles_or_replay_approval(self):
+        with tempfile.TemporaryDirectory() as root:
+            graph = pathlib.Path(root)
+            (graph / "valhalla.json").write_text('{"mjolnir":{},"additional_data":{}}')
+            graph_tiles(graph)
+            (graph / "valhalla_tiles.tar").write_bytes(b"A")
+            pbf = graph / "road.pbf"
+            pbf.write_bytes(b"A")
+            watchdog.atomic_json(graph / watchdog.STREET_RECEIPT, watchdog.street_inputs(graph))
+            pbf.unlink()
+            pbf.write_bytes(b"BB")
+            deadline = int(time.time()*1000)+60000
+            preview = watchdog.activation_preview(graph, {}, "a", deadline)
+            def activate():
+                watchdog.activate_streets(graph, graph / "state", {}, "a", preview["approval"], deadline)
+
+            def build(stage, env, until):
+                self.assertTrue((stage / "road.pbf").samefile(pbf))
+                graph_tiles(stage)
+                (stage / "valhalla_tiles.tar").write_bytes(b"BB")
+
+            for env, revision in [({"build_admins":"True"}, "a"), ({}, "b")]:
+                with self.assertRaises(ValueError):
+                    watchdog.activate_streets(graph, graph / "state", env, revision, preview["approval"], deadline)
+            with patch.object(watchdog, "build_staged_graph", side_effect=build), patch.object(
+                    pathlib.Path, "rename", side_effect=OSError("publication interrupted")):
+                with self.assertRaises(OSError):
+                    activate()
+            self.assertEqual(watchdog.street_status(graph)["state"], "unknown")
+            with self.assertRaises(ValueError):
+                watchdog.service_command(graph, {})
+            with self.assertRaises(ValueError):
+                activate()
+            self.assertEqual(watchdog.activation_preview(graph, {}, "a", deadline)["previous"], "publishing")
+
+    def test_failed_stage_retains_previous_graph_and_does_not_consume_a_later_replacement(self):
+        with tempfile.TemporaryDirectory() as root:
+            graph = pathlib.Path(root)
+            (graph / "valhalla.json").write_text("{}")
+            pbf = graph / "road.pbf"
+            pbf.write_bytes(b"A")
+            original = watchdog.street_inputs(graph)
+            watchdog.atomic_json(graph / watchdog.STREET_RECEIPT, original)
+            pbf.unlink()
+            pbf.write_bytes(b"BB")
+            deadline = int(time.time()*1000)+60000
+            preview = watchdog.activation_preview(graph, {}, "a", deadline)
+            def supersede(stage, env, until):
+                pbf.unlink()
+                pbf.write_bytes(b"CCC")
+                self.assertEqual((stage / "road.pbf").read_bytes(), b"BB")
+            with patch.object(watchdog, "build_staged_graph", side_effect=supersede):
+                with self.assertRaises(ValueError):
+                    watchdog.activate_streets(graph, graph / "state", {}, "a", preview["approval"], deadline)
+            self.assertEqual(watchdog.street_receipt(graph), original)
             self.assertEqual(watchdog.street_status(graph)["state"], "changed")
-            for coordinated, flags in [(True, {}), (False, {"use_tiles_ignore_pbf": "True"})]:
-                self.assertIsNone(watchdog.prepare_street_build(graph, flags, coordinated))
-                self.assertNotIn("force_rebuild", flags)
-            started = watchdog.prepare_street_build(graph, {}, False)
-            replacement.write_bytes(b"other")
-            replacement.replace(pbf)
-            watchdog.confirm_street_build(graph, started)
-            self.assertNotEqual(watchdog.street_status(graph)["state"], "current")
-            env = {}
-            watchdog.prepare_street_build(graph, env, False)
-            self.assertEqual(env["force_rebuild"], "True")
+            after = watchdog.activation_preview(graph, {}, "a", deadline)
+            self.assertEqual(after["previous"], "failed")
+            self.assertGreater(after["startedAt"], 0)
+
+    def test_builder_never_consumes_a_transient_replacement_while_pinning_inputs(self):
+        with tempfile.TemporaryDirectory() as root:
+            graph = pathlib.Path(root)
+            (graph / "valhalla.json").write_text("{}")
+            pbf = graph / "road.pbf"
+            pbf.write_bytes(b"B")
+            saved = graph / "saved"
+            saved.hardlink_to(pbf)
+            deadline = int(time.time()*1000)+60000
+            preview = watchdog.activation_preview(graph, {}, "a", deadline)
+            original = watchdog.street_inputs
+            def race(directory):
+                observed = original(directory)
+                if directory == graph and saved.exists() and pbf.read_bytes() == b"B":
+                    pbf.unlink()
+                    pbf.write_bytes(b"CC")
+                return observed
+            link = os.link
+            def restore(*args, **kwargs):
+                link(*args, **kwargs)
+                saved.replace(pbf)
+            with patch.object(watchdog, "street_inputs", side_effect=race), patch.object(
+                    os, "link", side_effect=restore), patch.object(
+                    watchdog, "build_staged_graph", side_effect=AssertionError("unapproved input")):
+                with self.assertRaises(ValueError):
+                    watchdog.activate_streets(graph, graph / "state", {}, "a", preview["approval"], deadline)
+
+    def test_activation_cannot_change_a_traffic_request(self):
+        with tempfile.TemporaryDirectory() as root:
+            graph = pathlib.Path(root)
+            (graph / "valhalla.json").write_text("{}")
+            (graph / "road.pbf").write_bytes(b"BB")
+            deadline = int(time.time()*1000)+60000
+            preview = watchdog.activation_preview(graph, {}, "a", deadline)
+            watchdog.atomic_json(graph / ".traffic-request.json", {
+                "operationId":"a"*64, "plan":"rebuild-extract", "expectedGeneration":None,
+                "deadlineAt":1,
+            })
+            with patch.object(watchdog, "build_staged_graph", side_effect=AssertionError):
+                with self.assertRaises(ValueError):
+                    watchdog.activate_streets(graph, graph / "state", {}, "a", preview["approval"], deadline)
+            self.assertFalse((graph / ".traffic-result.json").exists())
+            self.assertFalse((graph / watchdog.STREET_ATTEMPT).exists())
 
     def test_status_reports_verified_street_inputs_only(self):
         with tempfile.TemporaryDirectory() as root:

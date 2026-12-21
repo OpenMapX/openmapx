@@ -33,31 +33,46 @@ Routing's `providerRequestsPerMinute` and `providerRequestsPerDay` apply to each
 
 For a remote engine, [configure the endpoint](../install/configuration.md#backend-endpoint-overrides) in **Valhalla Routing → Configuration**. This sends directions and street isochrone requests to that server. Separate elevation sampling can send the full route geometry, including routes from other providers. It uses the managed service first. With no managed service, remote sampling requires **Valhalla Routing** to be enabled and `VALHALLA_URL` to be set. Leave both servers unset to skip sampling.
 
-Run the commands from your [installation](../install/getting-started.md) directory on the Docker host. Choose an [OpenStreetMap extract](../install/preparing-data.md) that covers the entire journey. You can reuse an existing extract. Check [capacity](../install/requirements.md) before considering `planet`.
+### Prepare or replace a managed graph
+
+Run these commands from your [installation](../install/getting-started.md) directory on the Docker host with Data Manager running. Choose an [OpenStreetMap extract](../install/preparing-data.md) that covers the entire journey. You can reuse an existing extract. Check [capacity](../install/requirements.md) before considering `planet`.
+
+On upgrade, stop an older Valhalla container before changing its links. Use `openmapx services start valhalla` to apply the new service definition before resuming routine refreshes. An in-place restart of an older container can still run its original build script. If the existing graph has no valid receipt, keep the service stopped and prepare a graph as below.
+
+For the first installation, select Valhalla, link the extracts and make the image available.
 
 ```bash
 openmapx data download osm europe/germany
 openmapx services enable valhalla
-openmapx services start valhalla
-openmapx services logs valhalla --follow
+openmapx data link
+openmapx compose pull valhalla
+openmapx data activate-valhalla
 ```
 
-On first start Valhalla builds routing tiles, elevation, administrative boundaries and time zones. Preparation can take hours. After it finishes, leave the log view and request a route in your region.
+For a refresh, download the new extract and run `openmapx data link`, or use `openmapx data update` for the selected services. The managed router continues using its previous graph across restarts. Run `openmapx check` to compare its receipt with the linked inputs. Run `openmapx data activate-valhalla` to inspect the proposed replacement. This starts a temporary inspection container without starting the router or building tiles.
+
+Check every listed file. All linked PBFs go into one graph. The disk check requires three times their combined size plus 64 MiB free while the old graph is still present. Allow extra space for intermediate files, elevation and the tile archive. The build can take hours and may download elevation, time zones and default speeds. Keep a separate copy of the inputs needed to reproduce your last good graph. [Instance backups omit routing graphs](../administration/backup-and-restore.md#what-gets-backed-up).
+
+Schedule downtime for the whole build. On a running installation, first run `openmapx services stop valhalla`. Run the exact `openmapx data activate-valhalla --approve …` command printed by the preview within 15 minutes. A different configuration, a new input or an earlier build attempt requires a fresh preview. Publication replaces the graph and removes incompatible traffic data. Traffic maintenance must prepare compatible data again.
+
+### Verify or recover Valhalla
+
+After the build succeeds, start the service and test a route inside your extract. Choose a road whose name or route changed if you need to verify a refresh.
 
 ```bash
+openmapx services start valhalla
+openmapx check
 curl -fsS http://127.0.0.1:8002/status
 curl -fsS http://127.0.0.1:8002/route \
   -H 'Content-Type: application/json' \
   -d '{"locations":[{"lat":52.52,"lon":13.405},{"lat":48.137,"lon":11.575}],"costing":"auto"}'
 ```
 
-Look for a route summary under `trip.summary`. For other modes try `bicycle` or `pedestrian` with closer points. The bundled configuration limits driving to 5,000 km and 20 locations, cycling to 500 km and walking to 250 km.
+Look for `current` under `openmapx_osm.state` and the expected streets and route summary under `trip`. A status response alone cannot confirm routing. For other modes try `bicycle` or `pedestrian` with closer points. The bundled configuration limits driving to 5,000 km and 20 locations, cycling to 500 km and walking to 250 km.
 
-To change those limits, use a [service file override](../install/managing-services.md#service-file-overrides) for `valhalla/config/valhalla.json`. The container uses a writable copy. Turning off `SERVICE_VALHALLA_BUILD_ELEVATION` removes the data needed for local elevation profiles. To refresh, download the new extract and run `openmapx data link`, or use `openmapx data update` for the whole stack.
+If a build stops or its reply is lost, check `openmapx control status`, the builder container and the last attempt shown by `openmapx data activate-valhalla`. Follow [operation recovery](../developer/build-artifacts-control.md#operator-exit) for an unresolved claim. A recorded `building` phase can outlive the builder. After a failure before publication, a previous complete graph can still start. An interruption during `publishing` can leave incomplete files. Keep the service stopped until you have reconciled the outcome and rebuilt or restored a complete graph. A `completed` attempt still needs the checks above. A restored file can have a different identity, so recheck the inputs and rebuild if the receipt no longer matches.
 
-Run `openmapx check` to see which linked files Valhalla built from. A changed input needs a restart. Schedule downtime for `openmapx services restart valhalla`. At startup the managed service rebuilds the graph and its tile archive when a linked file changes, even under the same name. The first start with no recorded build also rebuilds from any linked PBFs. This can take hours. Leave `SERVICE_VALHALLA_USE_TILES_IGNORE_PBF` off unless you manage tiles separately. With that option enabled, verify the tile source yourself.
-
-After the engine is ready, run `openmapx check` again and verify a route. If a link changed during the build, repeat the restart with stable inputs.
+Use a [service file override](../install/managing-services.md#service-file-overrides) for `valhalla/config/valhalla.json` to change route limits. The container uses a writable copy. Turning off `SERVICE_VALHALLA_BUILD_ELEVATION` omits local elevation data from the next build. Leave `SERVICE_VALHALLA_USE_TILES_IGNORE_PBF` off for managed builds. Both settings of this option keep ordinary starts free of street builds. Turning it on disables host activation and leaves archive preparation, configuration and source verification to you.
 
 ## OSRM
 
