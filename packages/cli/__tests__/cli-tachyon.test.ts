@@ -1,11 +1,10 @@
-import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as downloads from "../src/lib/openfreemap-download";
 import { changeTachyon, tachyonStatus } from "../src/lib/tachyon";
-import { date, shard } from "./helpers/tachyon";
+import { registry, shard } from "./helpers/tachyon";
 
 let root: string;
 let live: string;
@@ -21,44 +20,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
   rmSync(root, { recursive: true, force: true });
 });
-
-function registry(files: Record<string, Buffer>, corrupt?: string, downloading?: () => void) {
-  const blobs = new Map<string, Buffer>();
-  function store(file: Buffer) {
-    const sha = createHash("sha256").update(file).digest("hex");
-    blobs.set(sha, file);
-    return sha;
-  }
-  const shards = Object.fromEntries(
-    Object.entries(files).map(([code, file]) => {
-      const sha256 = store(file);
-      if (code === corrupt) blobs.set(sha256, Buffer.alloc(file.length));
-      return [
-        code,
-        { data_date: date, files: [{ name: `${code}.idx`, bytes: file.length, sha256 }] },
-      ];
-    }),
-  );
-  const catalog = Buffer.from(JSON.stringify({ format: "v4", shards }));
-  const layer = {
-    digest: `sha256:${store(catalog)}`,
-    size: catalog.length,
-    annotations: { "org.opencontainers.image.title": "shards.json" },
-  };
-  const transfers: Buffer[] = [];
-  vi.stubGlobal("fetch", async (url: string) => {
-    if (url.includes("/token?")) return Response.json({ token: "anonymous" });
-    if (url.endsWith("/manifests/v4-index")) return Response.json({ layers: [layer] });
-    const bytes = blobs.get(url.slice(-64));
-    if (!bytes) throw Error("Unexpected request");
-    if (bytes !== catalog) {
-      downloading?.();
-      transfers.push(bytes);
-    }
-    return new Response(new Uint8Array(bytes));
-  });
-  return transfers;
-}
 
 it("previews and installs the whole catalogue on a fresh instance, including world places", async () => {
   const de = shard("de");

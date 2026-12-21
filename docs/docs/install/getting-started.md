@@ -51,15 +51,34 @@ Only after you see `openmapx: OK`, run `sudo install -m 0755 openmapx /usr/local
 
 ## 2. Configure the instance
 
-Run the remaining commands in the instance directory as its owner. To keep third-party queries off, replace `--map openfreemap` with `--map local` and prepare local tiles before testing the map. Omit the option to choose later in Admin. Values written to the environment take precedence over Admin settings.
+Run the remaining commands in the empty instance directory as its owner. Start with a new database and storage. Keep any pre-beta installation and its backups separate. The CLI refuses to restore an earlier or unverified database baseline. For a compatible backup use [restore on a fresh host](../administration/backup-and-restore.md) instead of guided setup.
 
 ```bash
-openmapx init . --map openfreemap
+openmapx init . --guided
+```
+
+Choose the map, address search and routing separately. Press Enter to defer a choice. Review the named recipients, disk estimate and settings, then confirm. You can decline the index download and still create the instance. The CLI writes ordinary settings to `infra/docker/.env`. These take precedence over Admin settings. It starts no services.
+
+- **Map** — Choose `openfreemap` for online vectors and fonts or `local` for **Local queries**. With Local queries, [prepare local tiles](../guides/map-tiles.md) before testing the map. This setting blocks third-party maps and queries. Host downloads and updates still need network access.
+- **Search** — Enter one two-letter country code to read the Tachyon catalogue from GitHub Container Registry. GitHub receives the host IP and can see which indexes you download. Check the estimated initial space and peak workspace for updates. Approving the download installs the selected country's addresses and worldwide towns, then selects Tachyon for first startup. This choice grants no regional import permissions.
+- **Routing** — Choose `local` for Valhalla. You can authorize one regional extract, for example `europe/netherlands`, as the deployment's default region. Build the graph separately in [step 6](#6-get-directions). Check `OPENMAPX_ALLOWED_REGIONS` and `OPENMAPX_ALLOWED_COUNTRIES` in the generated file before importing data. Setup leaves these lists empty unless you authorize a region or the CLI environment already provides a list. An existing list limits your choice.
+- **Hosted search or routing** — Choose `hosted` for either function to select its primary provider at `api.overpass.ch`. Search sends text and location bias. Basic directions send waypoints and route options. In Admin, confirm the corresponding paid plan and save a separate server credential in **Photon Geocoding** or **Valhalla Routing**. Then open **System settings → Approved source IDs**, review each configured account and select `overpass-ch-geocoding` or `overpass-ch-routing` as appropriate. The account stays disabled until you complete this review. Keep credentials out of command arguments. With Local queries, neither hosted option is available.
+
+For a scripted install, use flags instead of `--guided`. Preview first. The country option reads catalogue metadata even with `--dry-run`. Only `--download-tachyon` authorizes the index transfer. Replace the example country and routing region with your choices.
+
+```bash
+openmapx init . --map openfreemap --search nl --routing local --region europe/netherlands --dry-run
+openmapx init . --map openfreemap --search nl --routing local --region europe/netherlands --download-tachyon
+```
+
+If a transfer fails after the instance is created, keep the generated file and continue setting up the map. Check `openmapx control status` and `openmapx data tachyon status`. Follow the [Tachyon recovery instructions](../guides/geocoders.md#tachyon) before retrying an interrupted download. Use the same country and `world` explicitly when retrying. Running `openmapx data tachyon download` without codes on a new installation requests the entire catalogue.
+
+Generate two independent random values.
+
+```bash
 openssl rand -hex 32
 openssl rand -hex 32
 ```
-
-To plan providers at the same time, append `--search nl --routing local` to the init command. Replace `nl` with your country code. The CLI reads the Tachyon catalogue from GitHub Container Registry, estimates space for your country and worldwide towns, checks the initial disk budget and prints the host steps. This leaves the regional import permissions unchanged. Verify the allowed regions and countries before importing any regional data. Choose `hosted` for either option to see the account steps for overpass.ch. Omitting a choice defers it. Run the printed commands separately after setup. No plan downloads indexes, starts a service or activates a paid account.
 
 Edit `infra/docker/.env`. Replace or uncomment each setting, adding missing lines. Use the first random value for `POSTGRES_PASSWORD` and the second for `BETTER_AUTH_SECRET`. Keep them private.
 
@@ -71,7 +90,7 @@ ACME_EMAIL=admin@example.org
 
 Replace the hostname and certificate contact with your own.
 
-By default, Data Manager downloads notable places from Wikidata through QLever on first startup and refreshes the index monthly. To skip these requests, [turn off the refresh](./configuration.md#notable-places-for-search) before the first start.
+Provider setup turns off the [notable places refresh](./configuration.md#notable-places-for-search). If you run plain `openmapx init .` without any choices, review the example defaults before startup. Data Manager can contact Wikidata through QLever on first use and monthly after that.
 
 `init` sets the host path and owner. If it refuses the directory, check [ownership and permissions](./requirements.md#host-access). Keep the generated `.env` and `secrets/` files together with your protected [recovery material](../administration/backup-and-restore.md).
 
@@ -83,7 +102,7 @@ openmapx compose release
 openmapx compose release --status
 ```
 
-Keep the default services. The effective list includes the API, web app, PostgreSQL, Valkey (`redis`), Traefik, `well-known` and Data Manager. You can [configure transit](../guides/transit-engines.md) later.
+Keep the default services and Tachyon if you selected it. The effective list includes the API, web app, PostgreSQL, Valkey (`redis`), Traefik, `well-known` and Data Manager. You can [configure transit](../guides/transit-engines.md) later.
 
 `compose release` pins the application images and generates the configuration. If the launcher and selected release differ, run the exact `openmapx --release sha256:… compose release` command it prints. Check that `--status` lists the selected images before proceeding. Use [Updates](./upgrading.md) for subsequent upgrades.
 
@@ -124,16 +143,16 @@ Sign out, sign back in and open `/admin`. Set up delivery under **Settings → E
 
 ## 5. Try a search
 
-For local address search choose a country and [prepare Tachyon](../guides/geocoders.md#prepare-a-country-index). For Germany, preview the transfer with `openmapx data tachyon download de world --dry-run`. Replace `de` with your country code. The optional `world` index adds towns and landmarks, without worldwide address coverage. Remove `--dry-run` to download. Follow the service activation steps and verify the loaded indexes.
+If you installed Tachyon during setup, run `openmapx check` after startup. Verify that the loaded country and towns indexes match the files on disk. A request to install an index does not establish coverage. If you deferred the download, [prepare Tachyon and start the service](../guides/geocoders.md#prepare-a-country-index).
 
-For hosted search [configure an approved geocoder](../guides/geocoders.md) and check **Geocoding → Configuration → Provider order**. A saved key alone does not select a provider. You can leave search and routing unconfigured until you choose a service.
+For hosted search [configure Photon Geocoding](../guides/geocoders.md) and review the saved account under **Approved source IDs**. Check **Geocoding → Configuration → Provider order**. To change a choice pinned by setup, edit or remove its environment override and apply the configuration again.
 
 Search for a known street in your region. Check the credits under the suggestions, select a result and check its position. If nothing appears, check the provider's **Health** tab and [provider order](../guides/geocoders.md#pointing-the-app-at-your-geocoder).
 
 ## 6. Get directions
 
-**For a quick test without a key**, right-click a road on the map and choose **From here**. Right-click a point on a connected road, choose **To here** and select driving. With the default settings, OpenMapX sends the waypoints to the [public OSRM demo](../guides/routing-engines.md#engine-request-budgets). OpenMapX uses it for driving only and limits it to 60 requests per minute. Allow at least a second between requests. The demo is for occasional, non-commercial use.
+[Prepare a regional Valhalla graph](../guides/routing-engines.md#valhalla) covering the journey or [configure hosted basic directions](../guides/routing-engines.md#engine-request-budgets) and review the saved routing account under **Approved source IDs**. Directions stay unavailable until a compatible provider is ready.
 
-**For regular use**, [set up local Valhalla](../guides/routing-engines.md#valhalla) with a regional extract covering the journey. Wait for the graph build to finish and [verify the engine](../guides/routing-engines.md#verifying-the-engine). Try the same trip and check that the map shows a route and travel time. Disable OSRM if you do not want the public demo to receive trips outside the region or during an outage.
+Right-click a road on the map and choose **From here**. Right-click a point on a connected road, choose **To here** and select driving. Check that the map shows a route, credits and travel time.
 
 Before relying on the instance, [make and verify a backup](../administration/backup-and-restore.md). Set up the host timers for [daily backups](../administration/backup-and-restore.md#set-up-the-host-timer) and for [restarting unhealthy services](../administration/monitoring.md#set-up-the-watchdog-timer).

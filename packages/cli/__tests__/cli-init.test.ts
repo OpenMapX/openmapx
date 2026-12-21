@@ -12,12 +12,25 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { parseEnv } from "node:util";
+import { loadConfiguredResourceAuthority } from "@openmapx/core/build-artifacts";
+import { services } from "@openmapx/core/server";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initDirectory, initInstance, registerInitCommand } from "../src/commands/init";
 import * as disk from "../src/lib/openfreemap-download";
 import { invocationPath, resolveInvocationPath } from "../src/lib/paths";
 import * as registry from "../src/lib/tachyon-registry";
+import { registry as registryFixture, shard } from "./helpers/tachyon";
+
+vi.mock("../src/lib/docker", async (original) => ({
+  ...(await original<typeof import("../src/lib/docker")>()),
+  dockerDaemonReachable: vi.fn(async () => true),
+}));
+const prompts = vi.hoisted(() => vi.fn());
+vi.mock("node:readline/promises", () => ({
+  createInterface: () => ({ question: prompts, close: () => {} }),
+}));
 
 const EXAMPLE = readFileSync(
   resolve(import.meta.dirname, "../../../infra/docker/.env.example"),
@@ -69,6 +82,7 @@ afterEach(() => {
   rmSync(base, { recursive: true, force: true });
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   process.exitCode = undefined;
 });
 
@@ -92,7 +106,10 @@ describe("openmapx init", () => {
     expect((await runCli(["init", dir, "--search", "NL", "--routing", "local"])).code).toBe(0);
     expect(catalogue).toHaveBeenCalledWith(["nl", "world"]);
     const env = readFileSync(join(dir, "infra/docker/.env"), "utf8");
-    expect(env).not.toMatch(/^OPENMAPX_ALLOWED_(COUNTRIES|REGIONS)=/m);
+    expect(loadConfiguredResourceAuthority(parseEnv(env))).toMatchObject({
+      countries: new Set(),
+      regions: new Set(),
+    });
     expect(console.log).toHaveBeenCalledWith(expect.stringContaining("download nl world"));
     expect(existsSync(join(dir, "infra/docker/data/tachyon"))).toBe(false);
   });
@@ -104,6 +121,154 @@ describe("openmapx init", () => {
   });
   it("does not offer hosted steps under Local queries", async () => {
     expect((await runCli(["init", dir, "--map", "local", "--search", "hosted"])).code).toBe(1);
+    expect(existsSync(join(dir, "infra/docker/.env"))).toBe(false);
+  });
+  it("previews hosted recipients without any network requests or instance changes", async () => {
+    const unexpected = vi.fn();
+    vi.stubGlobal("fetch", unexpected);
+    const args = ["init", dir, "--map", "openfreemap", "--search", "hosted", "--routing", "hosted"];
+    expect((await runCli([...args, "--dry-run"])).code).toBe(0);
+    expect(existsSync(join(dir, "infra"))).toBe(false);
+    expect(console.log).toHaveBeenCalledWith(expect.stringContaining("api.overpass.ch"));
+    expect((await runCli(args)).code).toBe(0);
+    const env = parseEnv(readFileSync(join(dir, "infra/docker/.env"), "utf8"));
+    expect(env).toMatchObject({
+      INTEGRATION_GEOCODING_PROVIDER_ORDER: "geocoding-photon",
+      INTEGRATION_GEOCODING_PHOTON_OVERPASS_CH_MODE: "primary",
+      INTEGRATION_ROUTING_PROVIDER_ORDER: "routing-valhalla",
+      INTEGRATION_ROUTING_VALHALLA_OVERPASS_CH_MODE: "primary",
+      NOTABLE_PLACES_REFRESH_CRON: "off",
+    });
+    expect(Object.keys(env).filter((key) => /OVERPASS_CH_(KEY|PLAN)$/.test(key))).toEqual([]);
+    expect(env.DATA_USE_APPROVED_SOURCES).toBeUndefined();
+    for (const source of ["overpass-ch-geocoding", "overpass-ch-routing"])
+      expect(console.log).toHaveBeenCalledWith(
+        expect.stringContaining("Approved source IDs and select " + source),
+      );
+    expect(unexpected).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["yes", "no", false],
+    ["no", "yes", true],
+  ])(
+    "guided confirmation (%s, %s) never fetches an unapproved index",
+    async (download, create, created) => {
+      const transfers = registryFixture({ nl: shard("nl"), world: shard("world") });
+      vi.spyOn(disk, "availableBytes").mockReturnValue(10 * 1024 ** 3);
+      const tty = [process.stdin, process.stdout].map((stream) => ({
+        stream,
+        prop: Object.getOwnPropertyDescriptor(stream, "isTTY"),
+      }));
+      const answers = ["openfreemap", "NL", "later", download, create];
+      prompts.mockImplementation(async () => answers.shift());
+      try {
+        for (const { stream } of tty)
+          Object.defineProperty(stream, "isTTY", { value: true, configurable: true });
+        expect((await runCli(["init", dir, "--guided"])).code).toBe(0);
+      } finally {
+        for (const { stream, prop } of tty) {
+          if (prop) Object.defineProperty(stream, "isTTY", prop);
+          else Reflect.deleteProperty(stream, "isTTY");
+        }
+      }
+      expect(answers).toEqual([]);
+      expect(transfers).toEqual([]);
+      expect(existsSync(join(dir, "infra/docker/.env"))).toBe(created);
+    },
+  );
+
+  it("uses the reviewed catalogue once and selects Tachyon only after both indexes arrive", async () => {
+    const transfers = registryFixture({ de: shard("de"), nl: shard("nl"), world: shard("world") });
+    const network = vi.spyOn(globalThis, "fetch");
+    vi.spyOn(disk, "availableBytes").mockReturnValue(10 * 1024 ** 3);
+    const args = [
+      "init",
+      dir,
+      "--search",
+      "nl",
+      "--download-tachyon",
+      "--routing",
+      "local",
+      "--region",
+      "europe/netherlands",
+    ];
+    expect((await runCli([...args, "--dry-run"])).code).toBe(0);
+    expect(transfers).toEqual([]);
+    expect(existsSync(join(dir, "infra"))).toBe(false);
+    network.mockClear();
+    expect(await runCli(args)).toEqual({ code: 0, stderr: "" });
+    const infra = join(dir, "infra/docker");
+    expect(
+      network.mock.calls.filter(([url]) => String(url).endsWith("manifests/v4-index")),
+    ).toHaveLength(1);
+    expect(transfers).toEqual([shard("nl"), shard("world")]);
+    expect(services.readServiceSelectionFile(infra)).toContain("tachyon");
+    const env = parseEnv(readFileSync(join(infra, ".env"), "utf8"));
+    expect(env.OPENMAPX_REGION).toBe("europe/netherlands");
+    expect(loadConfiguredResourceAuthority(env)).toMatchObject({
+      countries: new Set(),
+      regions: new Set(["europe/netherlands"]),
+    });
+    expect(generations(dir).filter((name) => name.startsWith("cfg1_"))).toEqual([]);
+  });
+
+  it("retains the map on failed download, leaving no selected or partial search service", async () => {
+    registryFixture({ nl: shard("nl"), world: shard("world") }, "world");
+    vi.spyOn(disk, "availableBytes").mockReturnValue(10 * 1024 ** 3);
+    const result = await runCli([
+      "init",
+      dir,
+      "--map",
+      "openfreemap",
+      "--search",
+      "nl",
+      "--download-tachyon",
+    ]);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("download nl world");
+    const infra = join(dir, "infra/docker");
+    expect(parseEnv(readFileSync(join(infra, ".env"), "utf8")).BASEMAP_PROVIDER).toBe(
+      "openfreemap",
+    );
+    expect(services.readServiceSelectionFile(infra)).toBeNull();
+    expect(readdirSync(join(infra, "data/tachyon"))).toEqual([]);
+  });
+
+  it("does not widen existing host permissions or read a catalogue before checking them", async () => {
+    vi.stubEnv("OPENMAPX_ALLOWED_REGIONS", "europe/austria");
+    vi.stubEnv("OPENMAPX_ALLOWED_COUNTRIES", "AT");
+    const network = vi.fn();
+    vi.stubGlobal("fetch", network);
+    const result = await runCli([
+      "init",
+      dir,
+      "--search",
+      "nl",
+      "--routing",
+      "local",
+      "--region",
+      "europe/netherlands",
+    ]);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("OPENMAPX_ALLOWED_REGIONS");
+    expect(network).not.toHaveBeenCalled();
+    expect(existsSync(join(dir, "infra"))).toBe(false);
+    process.exitCode = undefined;
+    expect(
+      (await runCli(["init", dir, "--routing", "local", "--region", "europe/austria"])).code,
+    ).toBe(0);
+    expect(parseEnv(readFileSync(join(dir, "infra/docker/.env"), "utf8"))).toMatchObject({
+      OPENMAPX_ALLOWED_REGIONS: "europe/austria",
+      OPENMAPX_ALLOWED_COUNTRIES: "AT",
+    });
+  });
+  it("refuses existing data even without an environment file", async () => {
+    mkdirSync(join(dir, "infra/docker/data/tachyon"), { recursive: true });
+    const network = vi.fn();
+    vi.stubGlobal("fetch", network);
+    expect((await runCli(["init", dir, "--search", "nl", "--download-tachyon"])).code).toBe(1);
+    expect(network).not.toHaveBeenCalled();
     expect(existsSync(join(dir, "infra/docker/.env"))).toBe(false);
   });
   // Frozen once released: the layout below infra/docker is what every later release reads.

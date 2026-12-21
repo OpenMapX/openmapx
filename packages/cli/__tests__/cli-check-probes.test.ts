@@ -216,7 +216,7 @@ it("reports loaded Tachyon data and cumulative reloads without treating past fai
   expect(probes.get("tachyon")).toEqual({
     status: "ok",
     detail:
-      "Serving de, at, world (2026-12-10 to 2026-12-13, 1 undated). Reloads since start: 2 succeeded, 1 failed.",
+      "Coverage unverified (2026-12-10 to 2026-12-13, 1 undated). Reloads since start: 2 succeeded, 1 failed.",
   });
 });
 
@@ -376,7 +376,15 @@ it("fails when Tachyon serves only a subset of its indexes or the wrong data dat
   });
   const de = { cc: "de", data: "2026-12-13" };
   expect(await check([de, de])).toMatchObject({ status: "fail" });
-  expect(await check([de])).toMatchObject({ status: "ok" });
+  expect(await check([de])).toMatchObject({
+    status: "ok",
+    detail: expect.stringContaining("Address indexes for DE. Worldwide towns absent"),
+  });
+  writeFileSync(join(live, "world.idx"), shard("world"));
+  expect(await check([de, { cc: "world", data: de.data }])).toMatchObject({
+    status: "ok",
+    detail: expect.stringContaining("Address indexes for DE. Worldwide towns loaded"),
+  });
   writeFileSync(join(live, "nl.idx.sha256"), "ab".repeat(32));
   expect(await check([de])).toMatchObject({
     status: "fail",

@@ -192,8 +192,16 @@ function tachyonProbe(body: string, infraDir?: string): ProbeResult {
   if (loaded.size !== shards.length)
     return { status: "fail", detail: "Duplicate Tachyon shard codes" };
   const problem = infraDir && tachyonCoverageProblem(infraDir, loaded);
+  const countries = shards
+    .filter(({ cc }) => cc !== "world")
+    .map(({ cc }) => cc.toUpperCase())
+    .sort();
+  const addresses =
+    countries.length > 6 ? `${countries.length} countries` : countries.join(", ") || "none";
   const coverage =
-    shards.length <= 6 ? shards.map((s) => s.cc).join(", ") : `${shards.length} indexes`;
+    problem || !infraDir
+      ? "Coverage unverified"
+      : `Address indexes for ${addresses}. Worldwide towns ${loaded.has("world") ? "loaded" : "absent"}`;
   const dates = shards
     .map((s) => s.data)
     .filter(Boolean)
@@ -206,7 +214,7 @@ function tachyonProbe(body: string, infraDir?: string): ProbeResult {
   return {
     status: problem ? "fail" : "ok",
     detail:
-      `Serving ${coverage} (${range}). Reloads since start: ${health.reloads} succeeded, ${health.reloadFailed} failed.` +
+      `${coverage} (${range}). Reloads since start: ${health.reloads} succeeded, ${health.reloadFailed} failed.` +
       (problem ? ` ${problem}.` : ""),
   };
 }
