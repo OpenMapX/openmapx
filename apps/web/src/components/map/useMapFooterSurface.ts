@@ -12,6 +12,7 @@ import {
   subscribeMapObstructions,
 } from "@/lib/mapObstructions";
 import { subscribeMobileFooterSurfaces, topMobileFooterSurface } from "@/lib/mobileFooterSurface";
+import { createManagedAnimationFrame } from "@/lib/timers";
 
 /** Viewport top of `element`'s layout box, ignoring its own transforms and animations. */
 function layoutTop(element: HTMLElement): number {
@@ -45,7 +46,11 @@ export function useMapFooterSurface(
   useLayoutEffect(() => {
     if (!container || !home) return;
     let owner: HTMLElement | null = null;
+    const clearanceFrame = createManagedAnimationFrame();
+    let clearance = "";
     const release = () => {
+      clearanceFrame.cancel();
+      clearance = "";
       owner?.removeAttribute("data-map-footer-owned");
       owner?.style.removeProperty("--omx-footer-keyboard-avoidance");
       owner?.style.removeProperty("--omx-map-footer-clearance");
@@ -76,11 +81,17 @@ export function useMapFooterSurface(
         // Use the full measured strip, including its air above and below,
         // independently of the current snap. The reservation stays the same
         // while dragging and while the footer is in the fallback slot.
-        const clearance = footerHeight
+        const nextClearance = footerHeight
           ? `calc(max(var(--omx-safe-top), ${top}px) + ${Math.ceil(footerHeight)}px)`
           : "0px";
-        if (owner.style.getPropertyValue("--omx-map-footer-clearance") !== clearance)
-          owner.style.setProperty("--omx-map-footer-clearance", clearance);
+        // A wrap can be reported by ResizeObserver while the sheet itself is
+        // being measured. Apply only the latest height outside that delivery.
+        if (clearance !== nextClearance) {
+          clearance = nextClearance;
+          clearanceFrame.scheduleIfIdle(() =>
+            owner?.style.setProperty("--omx-map-footer-clearance", clearance),
+          );
+        }
         owner.toggleAttribute("data-map-footer-owned", docked);
         if (docked) {
           owner.style.setProperty(

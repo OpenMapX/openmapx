@@ -309,6 +309,11 @@ it("recomputes the hypothetical map fit after intrinsic content changes without 
   for (let index = 0; index < 5; index++) act(() => window.dispatchEvent(new Event("resize")));
   expect(host.contains(footer)).toBe(true);
   expect(Array.from(host.querySelectorAll('[slot="snap"]'))).toEqual(markers);
+  // Observing a line wrap must not synchronously resize the observed sheet.
+  const clearance = () => host.style.getPropertyValue("--omx-map-footer-clearance");
+  expect(clearance()).toContain("97px");
+  act(() => vi.advanceTimersByTime(20));
+  expect(clearance()).toContain("420px");
   height = 97;
   act(() => window.dispatchEvent(new Event("resize")));
   expect(host.contains(footer)).toBe(false);
