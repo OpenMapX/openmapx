@@ -39,7 +39,7 @@ describe("SearchIndexMaintenance", () => {
     expect(markup).toContain("25,000");
     expect(markup).toContain("epoch-42");
     expect(markup).toContain("Rebuild index");
-    expect(markup).toContain("newer OSM PBF");
+    expect(markup).toContain("Searchable · newer data available");
   });
 
   it("renders German controls, diagnostics and notices", async () => {
@@ -54,8 +54,8 @@ describe("SearchIndexMaintenance", () => {
     expect(markup).toContain("Aufträge anzeigen");
     expect(markup).toContain("Index neu erstellen");
     expect(markup).toContain("12.000");
-    expect(markup).toContain("Bereit");
-    expect(markup).toContain("Eine neuere OSM-PBF-Datei");
+    expect(markup).toContain("Durchsuchbar · neuere Daten verfügbar");
+    expect(markup).toContain("OSM-PBF-Datei");
   });
 
   it("blocks duplicate and regionless builds", async () => {

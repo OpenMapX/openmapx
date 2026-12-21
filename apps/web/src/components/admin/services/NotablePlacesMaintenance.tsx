@@ -1,13 +1,10 @@
 "use client";
 
 import RefreshIcon from "@mui/icons-material/Refresh";
-import TravelExploreIcon from "@mui/icons-material/TravelExplore";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import Chip from "@mui/material/Chip";
 import LinearProgress from "@mui/material/LinearProgress";
-import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import * as sdk from "@openmapx/core/api-admin-sdk";
@@ -50,26 +47,30 @@ function NotablePlacesMaintenanceView({ apiUrl }: { apiUrl: string }) {
   );
 
   return (
-    <Paper component="section" variant="outlined" sx={{ p: 2 }}>
-      <Stack direction={{ xs: "column", md: "row" }} sx={{ gap: 2, alignItems: { md: "center" } }}>
-        <Box sx={{ flexGrow: 1 }}>
-          <Stack direction="row" sx={{ gap: 1, alignItems: "center", mb: 0.5 }}>
-            <TravelExploreIcon color="primary" />
+    <Box
+      component="section"
+      sx={{ overflowWrap: "anywhere", borderTop: 1, borderColor: "divider", pt: 2 }}
+    >
+      <Stack direction="row" sx={{ gap: 1, alignItems: "center", flexWrap: "wrap" }}>
+        <Box sx={{ flex: "1 1 32rem", minWidth: 0 }}>
+          <Stack direction="row" sx={{ gap: 1, alignItems: "baseline", flexWrap: "wrap", mb: 0.5 }}>
             <Typography component="h2" variant="h6">
               {t("notablePlaces")}
             </Typography>
-            {(status?.status || status?.building) && (
-              <Chip
-                label={
-                  status?.building || status.status === "building"
-                    ? t("building")
-                    : status.status === "failed"
-                      ? t("failed")
-                      : t("ready")
-                }
-                color={status?.status === "failed" ? "error" : "primary"}
-                variant="outlined"
-              />
+            {status && (
+              <Typography
+                variant="body2"
+                sx={{
+                  fontWeight: 600,
+                  color: status.status === "failed" ? "error.main" : "text.primary",
+                }}
+              >
+                {status.building || status.status === "building"
+                  ? t("building")
+                  : status.status === "failed"
+                    ? t("failed")
+                    : t("ready")}
+              </Typography>
             )}
           </Stack>
           <Typography variant="body2" sx={{ color: "text.secondary" }}>
@@ -83,7 +84,11 @@ function NotablePlacesMaintenanceView({ apiUrl }: { apiUrl: string }) {
           component={Link}
           href={
             lastAcceptedJobId
-              ? adminJobHref({ id: lastAcceptedJobId, source: "application" })
+              ? adminJobHref({
+                  id: lastAcceptedJobId,
+                  source: "application",
+                  returnTo: "/admin/data/search",
+                })
               : "/admin/activity"
           }
           variant="text"
@@ -92,6 +97,11 @@ function NotablePlacesMaintenanceView({ apiUrl }: { apiUrl: string }) {
         </Button>
       </Stack>
 
+      {lastAcceptedJobId && (
+        <Typography variant="body2" role="status">
+          {t("notablePlacesBuildQueued", { jobId: lastAcceptedJobId })}
+        </Typography>
+      )}
       {statusQuery.isError && (
         <Alert severity="error" sx={{ mt: 1.5 }}>
           {adminErrorText(statusQuery.error, t("statusUnavailable"))}
@@ -106,6 +116,11 @@ function NotablePlacesMaintenanceView({ apiUrl }: { apiUrl: string }) {
         <Alert severity="error" sx={{ mt: 1.5 }}>
           {status.lastError}
         </Alert>
+      )}
+      {status?.lastError && status.status === "ready" && status.publishedAt && (
+        <Typography variant="body2" sx={{ mt: 1, fontWeight: 600 }}>
+          {t("notableStillPublished", { when: format.timestamp(status.publishedAt) })}
+        </Typography>
       )}
       {status?.building && <LinearProgress sx={{ mt: 1.5 }} />}
 
@@ -150,6 +165,6 @@ function NotablePlacesMaintenanceView({ apiUrl }: { apiUrl: string }) {
         onCancel={() => setConfirmOpen(false)}
         onConfirm={() => operation.mutate()}
       />
-    </Paper>
+    </Box>
   );
 }
