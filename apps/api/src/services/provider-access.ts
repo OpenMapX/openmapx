@@ -152,6 +152,16 @@ export function allowProviderRequest(
       sources.some((ds) => ds.sourceId === "maptiler") &&
       hostedSourceAllowed("maptiler", true)
     );
+  // The signed-in review attachment flow uses a separate multipart endpoint.
+  // Neither approval for the signer nor a managed binding grants upload access.
+  if (host === "upload.mangrove.reviews")
+    return (
+      id === "reviews-mangrove" &&
+      url.href === "https://upload.mangrove.reviews/" &&
+      providerActive(id) &&
+      sources.some((ds) => ds.sourceId === "mangrove") &&
+      hostedSourceAllowed("mangrove", true)
+    );
   if (managed) return true;
   if (!s.ready || s.localOnly || s.blocked.has(id)) return false;
   if (url.protocol !== "https:" || url.port || url.hostname !== host) return false;

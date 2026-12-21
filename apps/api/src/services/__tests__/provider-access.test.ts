@@ -86,6 +86,36 @@ describe("provider access at dispatch", () => {
       dispose();
     }
   });
+  it("restricts review uploads to the approved, active Mangrove provider and exact endpoint", () => {
+    const { snapshot, dispose } = fixture();
+    const upload = "https://upload.mangrove.reviews/";
+    const allow = (url = upload, id = "reviews-mangrove", sourceId = "mangrove") =>
+      allowProviderRequest(id, new URL(url), [{ sourceId }], false);
+    try {
+      snapshot.enabled.add("reviews-mangrove");
+      snapshot.approved.add("mangrove-signer");
+      expect(allow()).toBe(false);
+      snapshot.approved.add("mangrove");
+      expect(allow()).toBe(true);
+      expect(allow(upload, "other")).toBe(false);
+      expect(allow(upload, "reviews-mangrove", "mangrove-signer")).toBe(false);
+      for (const url of [
+        `${upload}other`,
+        `${upload}?other=1`,
+        "http://upload.mangrove.reviews/",
+        "https://files.mangrove.reviews/",
+      ])
+        expect(allow(url)).toBe(false);
+      snapshot.localOnly = true;
+      expect(allow()).toBe(false);
+      snapshot.localOnly = false;
+      snapshot.enabled.clear();
+      expect(allow()).toBe(false);
+    } finally {
+      dispose();
+    }
+  });
+
   it("binds paid accounts to the operation, source and exact host", () => {
     const { snapshot, dispose } = fixture();
     try {
