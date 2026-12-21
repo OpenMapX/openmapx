@@ -17,6 +17,7 @@ import {
   applyHardlinkPlan,
   DEFAULT_SENTINEL_DIR,
   hardlinkPlanHasWork,
+  refreshSourceIdentity,
 } from "../src/index.js";
 
 describe("applyHardlinkPlan", () => {
@@ -203,6 +204,58 @@ describe("applyHardlinkPlan", () => {
     expect(statSync(join(root, "tgt", "data.osm.pbf")).ino).toBe(
       statSync(join(root, "src", "germany-latest.osm.pbf")).ino,
     );
+  });
+
+  const osmInput = {
+    source: "osm",
+    target: "tgt",
+    consumerService: "svc",
+    dataType: "osm-pbf",
+    targetFilename: "data.osm.pbf",
+  };
+
+  it.each(["data.osm.pbf", undefined])(
+    "keeps the previous OSM input when only an interrupted download remains (target %s)",
+    (targetFilename) => {
+      mkdirSync(join(root, "osm"));
+      const source = join(root, "osm/de.osm.pbf");
+      writeFileSync(source, "complete");
+      const plan = [{ ...osmInput, targetFilename }];
+      applyHardlinkPlan(plan, { rootDir: root });
+      rmSync(source);
+      writeFileSync(`${source}.tmp.abc12345`, "partial");
+      expect(() => applyHardlinkPlan(plan, { rootDir: root })).toThrow(/Source missing/);
+      expect(readFileSync(join(root, "tgt", targetFilename ?? "de.osm.pbf"), "utf8")).toBe(
+        "complete",
+      );
+      expect(() => refreshSourceIdentity(plan, root)).toThrow(/Missing or ambiguous/);
+    },
+  );
+
+  it("ignores OSM download artifacts without accepting ambiguous or unrelated inputs", () => {
+    mkdirSync(join(root, "osm"));
+    const source = join(root, "osm/de.osm.pbf");
+    const plan = [osmInput];
+    writeFileSync(source, "complete");
+    const identity = refreshSourceIdentity(plan, root);
+    writeFileSync(`${source}.tmp.abc12345`, "partial");
+    writeFileSync(`${source}.openmapx.json`, "evidence");
+    expect(refreshSourceIdentity(plan, root)).toBe(identity);
+    expect(applyHardlinkPlan(plan, { rootDir: root }).linked).toBe(1);
+    expect(readFileSync(join(root, "tgt/data.osm.pbf"), "utf8")).toBe("complete");
+    for (const other of ["fr.pbf", "unrelated"]) {
+      writeFileSync(join(root, "osm", other), "other");
+      expect(() => refreshSourceIdentity(plan, root)).toThrow();
+      expect(() => applyHardlinkPlan(plan, { rootDir: root })).toThrow();
+      rmSync(join(root, "osm", other));
+    }
+  });
+
+  it("never publishes an unrelated file as the sole OSM extract", () => {
+    mkdirSync(join(root, "osm"));
+    writeFileSync(join(root, "osm/unrelated"), "other");
+    expect(() => applyHardlinkPlan([osmInput], { rootDir: root })).toThrow();
+    expect(existsSync(join(root, "tgt/data.osm.pbf"))).toBe(false);
   });
 
   it("rejects plans whose target is nested inside source", () => {
