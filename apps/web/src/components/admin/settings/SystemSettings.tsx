@@ -617,7 +617,7 @@ function SettingsGroupPanel({
   const hasEnvOverrides = visibleSettings.some((s) => s.envOverride);
 
   const contents = (
-    <Stack sx={{ gap: 2.5, minWidth: 0, overflowWrap: "anywhere" }}>
+    <Stack sx={{ gap: 1.5, minWidth: 0, overflowWrap: "anywhere" }}>
       {group.notices?.includes("mail-not-configured") && (
         <Alert
           severity="info"
@@ -655,7 +655,7 @@ function SettingsGroupPanel({
         </Alert>
       )}
       {firstProvider && (
-        <Stack sx={{ gap: 0.5, mb: 1.5 }}>
+        <Stack sx={{ gap: 0.5 }}>
           <Typography component="h2" variant="subtitle1">
             {configuredEmailProvider(emailProvider, serverValues)
               ? t("savedEmailProvider", { provider: EMAIL_PROVIDER_NAMES[emailProvider] })
@@ -667,7 +667,7 @@ function SettingsGroupPanel({
           </Typography>
         </Stack>
       )}
-      <Stack sx={{ gap: emailGroup ? 0 : 2.5 }}>
+      <Stack sx={{ gap: emailGroup ? 0 : 2 }}>
         {sections.map((section) => (
           <Stack key={section.subgroup ?? "__"} sx={{ minWidth: 0 }}>
             <EmailSettingsSection
@@ -839,7 +839,7 @@ function SettingsGroupPanel({
           </Stack>
         </Stack>
       )}
-      <Stack sx={{ gap: 1.5, borderTop: 1, borderColor: "divider", pt: 2 }}>
+      <Stack sx={{ gap: 1, borderTop: 1, borderColor: "divider", pt: 1.5 }}>
         {save.isError && <Alert severity="error">{text.saveFailed}</Alert>}
         {group.settings.some((setting) => setting.key === "basemap.provider") && (
           <Typography variant="body2">{t("mapReload")}</Typography>
@@ -896,7 +896,7 @@ function SettingsGroupPanel({
         component="section"
         id={anchorId}
         aria-label={group.label}
-        sx={{ p: { xs: 2, sm: 2.5 }, minWidth: 0 }}
+        sx={{ p: { xs: 1.5, sm: 2 }, minWidth: 0 }}
       >
         {contents}
       </Paper>
@@ -983,8 +983,22 @@ function TestEmailSection({
   });
 
   return (
-    <Stack sx={{ gap: 1, borderTop: 1, borderColor: "divider", pt: 2, alignItems: "start" }}>
-      <Typography id="test-email-help" variant="body2" sx={{ color: "text.secondary" }}>
+    <Stack
+      direction="row"
+      sx={{
+        gap: 1.5,
+        borderTop: 1,
+        borderColor: "divider",
+        pt: 1.5,
+        alignItems: "center",
+        flexWrap: "wrap",
+      }}
+    >
+      <Typography
+        id="test-email-help"
+        variant="body2"
+        sx={{ color: "text.secondary", flex: "1 1 18rem" }}
+      >
         {t("editor.testEmailHelp")}
       </Typography>
       <Button

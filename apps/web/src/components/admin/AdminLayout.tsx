@@ -110,8 +110,8 @@ function AdminLayoutContent({ children, user, selfHosted = false }: AdminLayoutP
                       width: "100%",
                       maxWidth: 1536,
                       mx: "auto",
-                      px: { xs: 1.5, sm: 2.5, lg: 3.5 },
-                      py: { xs: 2, lg: 3 },
+                      px: { xs: 1.5, sm: 2, lg: 3 },
+                      py: { xs: 1.5, lg: 2 },
                     }}
                   >
                     {hydrated ? (

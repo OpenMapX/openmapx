@@ -72,10 +72,10 @@ export function EmailSettingsSection({
   }
   if (!provider || !Object.hasOwn(EMAIL_PROVIDER_NAMES, provider))
     return (
-      <Stack sx={{ gap: 2, pb: provider === "common" ? 2.5 : 0 }}>
+      <Stack sx={{ gap: 1.5, pb: provider === "common" ? 1.5 : 0 }}>
         {label && (
           <Stack sx={{ gap: 0.5 }}>
-            <Typography component="h2" variant="subtitle1">
+            <Typography component="h2" variant="subtitle2">
               {label}
             </Typography>
             {description && (
@@ -103,7 +103,7 @@ export function EmailSettingsSection({
           alignItems: "center",
           flexWrap: "wrap",
           gap: 1,
-          minHeight: 52,
+          minHeight: 44,
           py: 1,
           listStyle: "none",
           "&::-webkit-details-marker": { display: "none" },
@@ -119,7 +119,7 @@ export function EmailSettingsSection({
             fontSize="small"
             sx={{ transform: expanded ? "none" : "rotate(-90deg)" }}
           />
-          <Typography component="span" variant="subtitle1">
+          <Typography component="span" variant="subtitle2">
             {label}
           </Typography>
         </Stack>
@@ -138,7 +138,7 @@ export function EmailSettingsSection({
             : t("providerState", { state: providerState(selected, configured) })}
         </Typography>
       </Box>
-      <Stack sx={{ gap: 2, pb: 2.5 }}>
+      <Stack sx={{ gap: 1.5, pb: 1.5 }}>
         {description && (
           <Typography variant="body2" sx={{ color: "text.secondary" }}>
             {description}

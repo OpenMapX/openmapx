@@ -1,6 +1,7 @@
 "use client";
 
 import CancelIcon from "@mui/icons-material/Cancel";
+import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
@@ -234,6 +235,11 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
           </Button>
         )}
       </Stack>
+      {data.error && (
+        <Alert severity="error" sx={{ whiteSpace: "pre-wrap" }}>
+          {data.error}
+        </Alert>
+      )}
       {originPage && (
         <Button component={Link} href={originPage} size="small" sx={{ alignSelf: "flex-start" }}>
           {t("startAgainFrom", { page: originPageLabel })}
@@ -317,28 +323,6 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
           </Box>
         </Box>
       )}
-      {data.error && (
-        <Box
-          sx={{
-            bgcolor: "error.50",
-            border: "1px solid",
-            borderColor: "error.200",
-            borderRadius: 1,
-            px: 1.5,
-            py: 1,
-          }}
-        >
-          <Typography
-            variant="caption"
-            sx={{
-              color: "error.main",
-              fontFamily: "monospace",
-            }}
-          >
-            {data.error}
-          </Typography>
-        </Box>
-      )}
       {data.source === "integration-task" ? null : data.source === "data-manager" ? (
         <DataManagerJobStages
           stages={data.stages}
@@ -376,14 +360,8 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
         </Box>
       )}
       {data.result && Object.keys(data.result).length > 0 && (
-        <Box>
-          <Typography
-            variant="caption"
-            sx={{
-              color: "text.secondary",
-              fontWeight: 600,
-            }}
-          >
+        <Box component="details">
+          <Typography component="summary" variant="subtitle2" sx={{ cursor: "pointer", py: 1 }}>
             {t("result")}
           </Typography>
           <Box

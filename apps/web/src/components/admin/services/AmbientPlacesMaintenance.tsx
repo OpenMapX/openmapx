@@ -107,7 +107,7 @@ export function AmbientPlacesMaintenance({ apiUrl }: { apiUrl: string }) {
             {t("publishPlanetGermanyOrA")}
           </Typography>
         </Box>
-        {(query.isLoading || busy) && <LinearProgress />}
+        {(query.isLoading || busy) && <LinearProgress aria-label={t("nearbyPlacesOnTheMap")} />}
         {query.error && (
           <Alert severity="error">{adminErrorText(query.error, t("serviceRequestFailed"))}</Alert>
         )}

@@ -71,13 +71,31 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 function mount() {
+  const client = createTestQueryClient();
   render(
-    <QueryClientProvider client={createTestQueryClient()}>
+    <QueryClientProvider client={client}>
       <OvertureMaintenance apiUrl="http://api.test" />
     </QueryClientProvider>,
   );
   fireEvent.change(screen.getByLabelText("Region"), { target: { value: "europe/germany" } });
+  return client;
 }
+it("drops a pending confirmation if a refresh takes the lease away", async () => {
+  const client = mount();
+  const button = await screen.findByRole("button", { name: "Resume links" });
+  await waitFor(() => expect(button).toBeEnabled());
+  fireEvent.click(button);
+  await screen.findByText(/Server-authored preview/);
+  mocks.busy = true;
+  await client.invalidateQueries();
+  await screen.findByText("Another Overture operation holds the workspace lease.");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  mocks.busy = false;
+  await client.invalidateQueries();
+  await waitFor(() => expect(button).toBeEnabled());
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(mocks.run).not.toHaveBeenCalled();
+});
 it.each([
   ["Restart links from scratch", true, "Restart links"],
   ["Resume links", false, "Resume"],

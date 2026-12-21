@@ -13,6 +13,7 @@ import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useState } from "react";
 import { AdminJobLink } from "@/components/admin/activity/AdminJobLink";
@@ -225,7 +226,15 @@ export function CurrentJobCard({ state }: { state: TransitStateSummary }) {
       )}
       {queuedJobId && <AdminJobLink id={queuedJobId} source="data-manager" />}
       {state.lastSyncStatus === "failed" && (
-        <Alert severity="error" sx={{ mt: 1.5 }}>
+        <Alert
+          severity="error"
+          sx={{ mt: 1.5 }}
+          action={
+            <Button color="inherit" component={Link} href="/admin/data/transit?tab=credentials">
+              {t("checkKeys")}
+            </Button>
+          }
+        >
           {t("lastSyncRunFailedInspect")}
         </Alert>
       )}

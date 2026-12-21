@@ -12,12 +12,10 @@ export function InventoryTable({
   label,
   columns,
   children,
-  wide = false,
 }: {
   label: string;
   columns: readonly string[];
   children: ReactNode;
-  wide?: boolean;
 }) {
   return (
     <TableContainer sx={{ containerType: "inline-size" }}>
@@ -28,7 +26,7 @@ export function InventoryTable({
         sx={{
           "& td, & th": { overflowWrap: "anywhere" },
           "& th": { whiteSpace: "normal" },
-          [wide ? "@container (max-width: 65rem)" : "@container (max-width: 52rem)"]: {
+          "@container (max-width: 52rem)": {
             "&, & tbody": { display: "block" },
             "& thead": VISUALLY_HIDDEN,
             "& tbody tr": {

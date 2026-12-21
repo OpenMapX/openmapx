@@ -117,16 +117,16 @@ describe("RegionCoverageMatrix", () => {
     );
 
     await user.click(
-      nth(screen.getAllByRole("button", { name: "Select region First extract" }), 0),
+      nth(screen.getAllByRole("button", { name: "First extract extract:first" }), 0),
     );
     expect(onSelect).toHaveBeenCalledWith("extract:first");
 
     await user.click(
-      nth(screen.getAllByRole("button", { name: /^Open Addresses for First extract/ }), 0),
+      nth(screen.getAllByRole("button", { name: /^Addresses · First extract Unknown/ }), 0),
     );
     expect(onSelect).toHaveBeenCalledWith("extract:first", "addresses");
     expect(screen.getByRole("columnheader", { name: "Cameras" })).toBeTruthy();
-    const cameras = screen.getAllByRole("button", { name: /^Open Cameras for First extract/ });
+    const cameras = screen.getAllByRole("button", { name: /^Cameras · First extract Operational/ });
     await user.click(nth(cameras, -1));
     expect(onSelect).toHaveBeenCalledWith("extract:first", "cameras");
   });
@@ -141,8 +141,8 @@ describe("RegionCoverageMatrix", () => {
     expect(mobile.getByText("Cameras")).toBeInTheDocument();
     await userEvent.click(screen.getByLabelText("Only gaps and unknowns"));
     expect(mobile.queryByText("Cameras")).toBeNull();
-    expect(mobile.getByLabelText(/Open Addresses for First extract/)).toHaveTextContent("0 / 2");
-    expect(mobile.getByLabelText("Select region First extract")).toHaveAttribute(
+    expect(mobile.getByText("Addresses").closest("button")).toHaveTextContent("0 / 2");
+    expect(mobile.getByText("First extract").closest("button")).toHaveAttribute(
       "aria-pressed",
       "true",
     );

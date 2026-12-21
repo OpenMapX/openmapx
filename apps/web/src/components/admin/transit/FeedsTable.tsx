@@ -65,7 +65,9 @@ export function FeedsTable({ state }: { state: TransitStateSummary }) {
 
   return (
     <AdminTableSurface
-      title={t("feedStateTitle", { count: data?.total ?? 0 })}
+      title={
+        data && !isError ? t("feedStateTitle", { count: data.total }) : t("feedStateUnavailable")
+      }
       toolbar={
         <Stack
           direction={{ xs: "column", sm: "row" }}

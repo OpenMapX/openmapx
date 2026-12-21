@@ -216,7 +216,12 @@ function OvertureMaintenanceView({ apiUrl }: { apiUrl: string }) {
         refreshKeys: [overtureStatusQueryKey(apiUrl)],
       } as const;
       try {
-        if (!prepared || prepared.name !== operationName || prepared.region !== region.trim())
+        if (
+          !prepared ||
+          prepared.name !== operationName ||
+          prepared.region !== region.trim() ||
+          !eligible(operationName)
+        )
           throw new AdminDisplayError(t("theOperationPreviewChangedReview"));
         const request = operationRequest(operationName, prepared.region);
         const jobId = await runAdminOperation(client, request.id, prepared.input);
@@ -244,12 +249,21 @@ function OvertureMaintenanceView({ apiUrl }: { apiUrl: string }) {
       : undefined;
   const busy = recovery?.busy === true || (status?.status === "running" && !status.stalled);
   const pending = operation.isPending || prepare.isPending;
-  const canRun = (name: Operation) =>
+  const eligible = (name: Operation) =>
     regionValid &&
-    !pending &&
     !busy &&
     Boolean(recovery) &&
     (name === "overture-sync" || recovery?.actions?.[name]?.allowed === true);
+  const canRun = (name: Operation) => !pending && eligible(name);
+  // A background inspection may withdraw an action while its dialog is open.
+  // Never reuse that preview when the lease becomes available again.
+  if (
+    prepared &&
+    !operation.isPending &&
+    (prepared.region !== region.trim() || !eligible(prepared.name))
+  ) {
+    setPrepared(null);
+  }
   const leaseReason = recovery?.busy
     ? t("anotherOvertureOperationHoldsThe")
     : status?.status === "running" && !status.stalled
@@ -527,7 +541,7 @@ function OvertureMaintenanceView({ apiUrl }: { apiUrl: string }) {
         loading={operation.isPending}
         onCancel={() => setPrepared(null)}
         onConfirm={() => {
-          if (confirmOperation) operation.mutate(confirmOperation);
+          if (confirmOperation && canRun(confirmOperation)) operation.mutate(confirmOperation);
         }}
       />
     </Box>

@@ -40,78 +40,86 @@ export function StorageCard() {
       ) : storage.isError ? (
         <ErrorState message={t("storageFailed")} onRetry={() => void storage.refetch()} />
       ) : data && "filesystems" in data ? (
-        <Stack sx={{ gap: 2 }}>
-          {data.filesystems.map((filesystem) => {
-            const { id, sharedWith, totalBytes, freeBytes, totalInodes, freeInodes, level } =
-              filesystem;
-            const key = JSON.stringify([
-              [id, ...sharedWith].sort(),
-              totalBytes,
-              freeBytes,
-              totalInodes,
-              freeInodes,
-              level,
-            ]);
-            if (seen.has(key)) return null;
-            seen.add(key);
-            const ratio =
-              totalBytes > 0 ? Math.min(1, Math.max(0, 1 - freeBytes / totalBytes)) : null;
-            return (
-              <Box key={filesystem.id}>
-                <Typography component="h3" variant="subtitle2">
-                  {filesystem.id}
-                </Typography>
-                {filesystem.sharedWith.length > 0 && (
-                  <Typography variant="body2" sx={{ color: "text.secondary" }}>
-                    {t("sharedWith", { names: filesystem.sharedWith.join(", ") })}
+        <Stack sx={{ gap: 1.5 }}>
+          <Box
+            sx={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit,minmax(min(100%, 22rem),1fr))",
+              gap: 2,
+            }}
+          >
+            {data.filesystems.map((filesystem) => {
+              const { id, sharedWith, totalBytes, freeBytes, totalInodes, freeInodes, level } =
+                filesystem;
+              const key = JSON.stringify([
+                [id, ...sharedWith].sort(),
+                totalBytes,
+                freeBytes,
+                totalInodes,
+                freeInodes,
+                level,
+              ]);
+              if (seen.has(key)) return null;
+              seen.add(key);
+              const ratio =
+                totalBytes > 0 ? Math.min(1, Math.max(0, 1 - freeBytes / totalBytes)) : null;
+              return (
+                <Box key={filesystem.id}>
+                  <Typography component="h3" variant="subtitle2">
+                    {filesystem.id}
                   </Typography>
-                )}
-                <Stack direction="row" sx={{ gap: 1, flexWrap: "wrap", alignItems: "baseline" }}>
-                  <Typography
-                    variant="body2"
-                    sx={{
-                      fontWeight: 600,
-                      color:
-                        level === "critical"
-                          ? "error.main"
-                          : level === "warning"
-                            ? "var(--mui-palette-Alert-warningColor)"
-                            : "text.primary",
-                    }}
-                  >
-                    {t("storageLevel", { level })}
-                  </Typography>
-                  {ratio !== null && (
-                    <Typography variant="body2">
-                      {t("used", { percent: format.percent(ratio) })}
+                  {filesystem.sharedWith.length > 0 && (
+                    <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                      {t("sharedWith", { names: filesystem.sharedWith.join(", ") })}
                     </Typography>
                   )}
-                  <Typography variant="body2">
-                    {t("freeBytes", {
-                      free: format.bytes(filesystem.freeBytes),
-                      capacity: format.bytes(filesystem.totalBytes),
-                    })}
+                  <Stack direction="row" sx={{ gap: 1, flexWrap: "wrap", alignItems: "baseline" }}>
+                    <Typography
+                      variant="body2"
+                      sx={{
+                        fontWeight: 600,
+                        color:
+                          level === "critical"
+                            ? "error.main"
+                            : level === "warning"
+                              ? "var(--mui-palette-Alert-warningColor)"
+                              : "text.primary",
+                      }}
+                    >
+                      {t("storageLevel", { level })}
+                    </Typography>
+                    {ratio !== null && (
+                      <Typography variant="body2">
+                        {t("used", { percent: format.percent(ratio) })}
+                      </Typography>
+                    )}
+                    <Typography variant="body2">
+                      {t("freeBytes", {
+                        free: format.bytes(filesystem.freeBytes),
+                        capacity: format.bytes(filesystem.totalBytes),
+                      })}
+                    </Typography>
+                  </Stack>
+                  {ratio !== null && (
+                    <LinearProgress
+                      variant="determinate"
+                      value={ratio * 100}
+                      color={
+                        level === "critical" ? "error" : level === "warning" ? "warning" : "inherit"
+                      }
+                      aria-label={t("storageUsed", { name: id })}
+                      sx={{ my: 1 }}
+                    />
+                  )}
+                  <Typography variant="body2" color="textSecondary">
+                    {filesystem.freeInodes === null
+                      ? t("inodesUnavailable")
+                      : t("freeInodes", { count: filesystem.freeInodes })}
                   </Typography>
-                </Stack>
-                {ratio !== null && (
-                  <LinearProgress
-                    variant="determinate"
-                    value={ratio * 100}
-                    color={
-                      level === "critical" ? "error" : level === "warning" ? "warning" : "inherit"
-                    }
-                    aria-label={t("storageUsed", { name: id })}
-                    sx={{ my: 1 }}
-                  />
-                )}
-                <Typography variant="body2" color="textSecondary">
-                  {filesystem.freeInodes === null
-                    ? t("inodesUnavailable")
-                    : t("freeInodes", { count: filesystem.freeInodes })}
-                </Typography>
-              </Box>
-            );
-          })}
+                </Box>
+              );
+            })}
+          </Box>
           <Typography variant="caption" sx={{ color: "text.secondary" }}>
             {t("measuredAt", { when: format.timestamp(data.measuredAt) })}
           </Typography>

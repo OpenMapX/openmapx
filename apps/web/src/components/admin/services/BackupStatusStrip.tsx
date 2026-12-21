@@ -163,6 +163,7 @@ function latestInstance(status: AdminBackupStatus, backups: readonly AdminServic
     backup.checks?.integrity?.ok !== false
   )
     return backup;
+  return undefined;
 }
 
 export function BackupStatusStrip({
@@ -300,70 +301,83 @@ function BackupStatusView({
             {t("backupsPage.status.differentBackup", { name: latest.name })}
           </Typography>
         )}
-      <Box component="dl" sx={{ m: 0, display: "flex", flexWrap: "wrap", gap: 1 }}>
-        <Fact label={t("backupsPage.status.encryption")}>
-          {t("backupsPage.status.encryptionValue", { state: encryptionState })}
-        </Fact>
-        {target && (
-          <>
-            <Fact label={t("backupsPage.status.newestOffHostCopy")}>
-              {status.newestOffHostCopyAt
-                ? format.dateTime(status.newestOffHostCopyAt)
-                : target.state === "listed"
-                  ? t("backupsPage.status.none")
-                  : t("backupsPage.status.unknown")}
+      <Box
+        sx={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 21rem),1fr))",
+          gap: 1.5,
+          pt: 1.25,
+          borderTop: 1,
+          borderColor: "divider",
+        }}
+      >
+        <Stack sx={{ gap: 0.75 }}>
+          <Box component="dl" sx={{ m: 0, display: "flex", flexWrap: "wrap", gap: 1 }}>
+            <Fact label={t("backupsPage.status.encryption")}>
+              {t("backupsPage.status.encryptionValue", { state: encryptionState })}
             </Fact>
-            <Fact label={t("backupsPage.status.expiryRule")}>
-              {t("backupsPage.status.expiryRuleValue", { state: expiryRuleState })}
-            </Fact>
-          </>
+            {target && (
+              <>
+                <Fact label={t("backupsPage.status.newestOffHostCopy")}>
+                  {status.newestOffHostCopyAt
+                    ? format.dateTime(status.newestOffHostCopyAt)
+                    : target.state === "listed"
+                      ? t("backupsPage.status.none")
+                      : t("backupsPage.status.unknown")}
+                </Fact>
+                <Fact label={t("backupsPage.status.expiryRule")}>
+                  {t("backupsPage.status.expiryRuleValue", { state: expiryRuleState })}
+                </Fact>
+              </>
+            )}
+          </Box>
+
+          {!isError &&
+            (target || inventory) &&
+            (target?.state !== "listed" ||
+              target.refusal ||
+              target.lastCopy?.outcome === "failed" ||
+              target.lastRetention?.ok === false ||
+              !target.copyCount) && (
+              <Typography variant="body2">
+                {!target
+                  ? t("backupsPage.target.none")
+                  : target.state === "listed" &&
+                      target.copyCount === 0 &&
+                      target.lastCopy?.outcome !== "failed"
+                    ? t("backupsPage.target.copies", { count: 0 })
+                    : target.lastCopy?.outcome === "failed"
+                      ? t("backupsPage.status.copyFailed")
+                      : t("backupsPage.status.reviewTarget")}{" "}
+                <MuiLink href="#backup-target">{t("backupsPage.target.title")}</MuiLink>
+              </Typography>
+            )}
+        </Stack>
+        {!isError && encryptionState !== "on" && (
+          <Box>
+            <Typography
+              variant="body2"
+              sx={{
+                fontWeight: 600,
+                color: encryptionState === "unsupported" ? "error.main" : "text.primary",
+              }}
+            >
+              {t("backupsPage.status.exportsBlocked")}
+            </Typography>
+            {inventory && (
+              <Typography variant="body2">{t("backupsPage.status.localRecovery")}</Typography>
+            )}
+            <Box component="details">
+              <Typography variant="body2" component="summary" sx={{ cursor: "pointer", py: 0.5 }}>
+                {t("backupsPage.status.configure")}
+              </Typography>
+              <Typography variant="body2" color="textSecondary">
+                {t("backupsPage.status.exportHelp", { state: encryptionState })}
+              </Typography>
+            </Box>
+          </Box>
         )}
       </Box>
-
-      {!isError &&
-        (target || inventory) &&
-        (target?.state !== "listed" ||
-          target.refusal ||
-          target.lastCopy?.outcome === "failed" ||
-          target.lastRetention?.ok === false ||
-          !target.copyCount) && (
-          <Typography variant="body2">
-            {!target
-              ? t("backupsPage.target.none")
-              : target.state === "listed" &&
-                  target.copyCount === 0 &&
-                  target.lastCopy?.outcome !== "failed"
-                ? t("backupsPage.target.copies", { count: 0 })
-                : target.lastCopy?.outcome === "failed"
-                  ? t("backupsPage.status.copyFailed")
-                  : t("backupsPage.status.reviewTarget")}{" "}
-            <MuiLink href="#backup-target">{t("backupsPage.target.title")}</MuiLink>
-          </Typography>
-        )}
-      {!isError && encryptionState !== "on" && (
-        <Box>
-          <Typography
-            variant="body2"
-            sx={{
-              fontWeight: 600,
-              color: encryptionState === "unsupported" ? "error.main" : "text.primary",
-            }}
-          >
-            {t("backupsPage.status.exportsBlocked")}
-          </Typography>
-          {inventory && (
-            <Typography variant="body2">{t("backupsPage.status.localRecovery")}</Typography>
-          )}
-          <Box component="details">
-            <Typography variant="body2" component="summary" sx={{ cursor: "pointer", py: 0.5 }}>
-              {t("backupsPage.status.configure")}
-            </Typography>
-            <Typography variant="body2" color="textSecondary">
-              {t("backupsPage.status.exportHelp", { state: encryptionState })}
-            </Typography>
-          </Box>
-        </Box>
-      )}
       {status.backupsFilesystem && status.backupsFilesystem.level !== "ok" && (
         <Alert severity={status.backupsFilesystem.level === "critical" ? "error" : "warning"}>
           {t("backupsPage.status.storage")} ·{" "}

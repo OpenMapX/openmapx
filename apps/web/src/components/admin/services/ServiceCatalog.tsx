@@ -58,6 +58,7 @@ function SkeletonRows() {
       key={key}
       name={<Skeleton width="75%" height={36} />}
       status={<Skeleton width="70%" height={24} />}
+      runtime={<Skeleton width="85%" height={24} />}
       details={<Skeleton width="80%" height={24} />}
       meta={<Skeleton width={60} height={18} />}
       trailing={<Skeleton width={60} height={18} />}
@@ -290,7 +291,8 @@ function ServiceCatalogView() {
           label={t("services")}
           columns={{
             name: t("service"),
-            status: t("status"),
+            status: t("healthColumn"),
+            runtime: t("runtime.title"),
             details: t("provides"),
             meta: t("origin"),
             trailing: t("enabledState"),
@@ -300,7 +302,7 @@ function ServiceCatalogView() {
             <SkeletonRows />
           ) : filtered.length === 0 ? (
             <TableEmptyState
-              colSpan={5}
+              colSpan={6}
               message={
                 services.length === 0
                   ? t("noServicesRegisteredYet")
@@ -319,8 +321,18 @@ function ServiceCatalogView() {
                   </AdminCatalogIdentity>
                 }
                 status={
-                  <Stack direction="row" sx={{ gap: 0.75, flexWrap: "wrap", alignItems: "center" }}>
+                  svc.health === "healthy" ||
+                  svc.health === "unhealthy" ||
+                  svc.health === "starting" ? (
                     <ServiceHealthLabel health={svc.health} />
+                  ) : (
+                    <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                      {t("noHealthResult")}
+                    </Typography>
+                  )
+                }
+                runtime={
+                  <Stack direction="row" sx={{ gap: 0.75, flexWrap: "wrap", alignItems: "center" }}>
                     <Typography
                       component="span"
                       variant="caption"

@@ -4661,23 +4661,23 @@
       "retention": {
         "serverLogDays": {
           "label": "Aufbewahrung von Serverprotokollen (Tage)",
-          "description": "Dauer der Speicherung persistierter API-Warnungen und -Fehler."
+          "description": "1–3.650 Tage für API-Warnungen und Fehler. Standard 30. Für Infrastrukturprotokolle gelten separate Regeln des Betreibers."
         },
         "privacyCaseDays": {
           "label": "Aufbewahrung von Anfragefällen (Tage)",
-          "description": "Dauer der Speicherung abgeschlossener Betroffenenanfragen."
+          "description": "30–3.650 Tage nach Abschluss. Standard 1.095."
         },
         "auditLogDays": {
           "label": "Aufbewahrung des Administrationsprotokolls (Tage)",
-          "description": "Wie lange Einträge des Administrationsprotokolls aufbewahrt werden. Standard: 365."
+          "description": "1–36.500 Tage. Standard 365."
         },
         "adminJobDays": {
           "label": "Aufbewahrung abgeschlossener Verwaltungsaufträge (Tage)",
-          "description": "Wie lange abgeschlossene Verwaltungsaufträge aufbewahrt werden. Standard: 30."
+          "description": "1–36.500 Tage. Standard 30."
         },
         "backupDays": {
           "label": "Aufbewahrung von Sicherungen (Tage)",
-          "description": "Der Betreiber legt das Höchstalter auf dem Host mit RETENTION_BACKUP_DAYS fest. Die Datenschutzerklärung nennt die geltende Frist."
+          "description": "Der Host legt mit RETENTION_BACKUP_DAYS 1–36.500 Tage fest. Der Datenschutzhinweis zeigt die geltende Grenze."
         }
       },
       "email": {
@@ -4729,7 +4729,7 @@
         }
       }
     },
-    "notificationsOwner": "Der E-Mail-Versand wird unter Einstellungen → E-Mail konfiguriert.",
+    "notificationsOwner": "Richten Sie den Versand separat unter Einstellungen → E-Mail ein. Testen Sie die gespeicherten Einstellungen und prüfen Sie den Eingang im Postfach.",
     "openEmailSettings": "E-Mail-Einstellungen öffnen"
   },
   "privacyAdmin": {
@@ -4822,7 +4822,15 @@
       "exportInBrowser": "Die Dateiauswahl ist nicht verfügbar. Der Browser speichert das Archiv deshalb, sobald es vollständig angekommen ist; bei großen Zeitachsen braucht das mehr Speicher.",
       "exportUnavailable": "Der Export ist noch nicht verfügbar",
       "exportDownloaded": "Der Export wurde heruntergeladen.",
-      "exportFailed": "Der Export konnte nicht heruntergeladen werden. Melden Sie sich vor einem neuen Versuch erneut an."
+      "exportFailed": "Der Export konnte nicht heruntergeladen werden. Melden Sie sich vor einem neuen Versuch erneut an.",
+      "nextTask": "Nächster Schritt · {taskLabel}",
+      "reasonRequired": "Geben Sie einen Begründungscode ein, um die Aktion zu dokumentieren.",
+      "extensionRequired": "Geben Sie nach der Benachrichtigung beide Zeitpunkte und einen Begründungscode ein.",
+      "completionBlocked": "Erledigen Sie alle offenen Prüfungen, bevor Sie den Fall abschließen.",
+      "caseClosed": "Dieser Fall ist geschlossen. Die Entscheidungen und der Verlauf sind unten einsehbar.",
+      "openTasks": "{count, plural, one {# offene Prüfung} other {# offene Prüfungen}}",
+      "tasksBlocked": "Der aktuelle Fallstatus lässt diese Prüfung nicht zu.",
+      "exportBlocked": "Gesperrt · {reason, select, identity_required {Prüfen Sie zuerst die Identität der anfragenden Person.} manual_identity_required {Eine manuelle Identitätsprüfung ist erforderlich.} case_not_active {Der Fall ist geschlossen.} self_service_request {Die anfragende Person lädt ihren Export selbst herunter.} subject_account_unknown {Das Konto konnte nicht bestimmt werden.} subject_locator_conflict {Die Kontoangaben widersprechen sich.} subject_locator_unreadable {Die Kontoangabe ist nicht lesbar.} other {{reason}}}"
     },
     "identityVerified": "Identität bestätigt: {methodLabel}",
     "identityMethods": {
@@ -4854,7 +4862,7 @@
     "confirmTitle": "OSM-Suchindex erstellen",
     "confirmMessage": "Den OSM-Code- und Aliasindex für „{region}“ erstellen und atomar veröffentlichen? Dies kann CPU, Datenträger und Datenbank stark beanspruchen.",
     "startBuild": "Erstellung starten",
-    "searchableStale": "Durchsuchbar · neuere Daten verfügbar",
+    "searchableStale": "Durchsuchbar · Quelldaten geändert",
     "stillSearchable": "Der am {when} veröffentlichte Index für {region} bleibt durchsuchbar.",
     "searchableRebuild": "Durchsuchbar · Neuerstellung empfohlen"
   },
@@ -5195,7 +5203,11 @@
     "recoveryVerificationEmail": "Bestätigungs-E-Mail senden",
     "recoveryVerify": "E-Mail manuell bestätigen",
     "recoveryResetPassword": "Link zum Zurücksetzen des Passworts senden",
-    "recoveryPassword": "Temporäres Passwort festlegen"
+    "recoveryPassword": "Temporäres Passwort festlegen",
+    "recoverySignIn": "Bestätigen Sie jede Aktion durch eine erneute Anmeldung als Administrator.",
+    "recoveryMail": "Einladung, Bestätigung und Passwortzurücksetzung per E-Mail",
+    "recoveryManual": "Manuelle Wiederherstellung",
+    "accountAccess": "Kontozugriff und Einschränkungen"
   },
   "adminActivity": {
     "logs": {
@@ -6534,7 +6546,15 @@
     "overtureRestartImpact": "Ein Neustart verwirft den gespeicherten Abgleich für diese Region. Veröffentlichte Places bleiben installiert. Innerhalb derselben Version bleiben vorhandene Verknüpfungen bis zum Austausch verfügbar.",
     "operationRegion": "Region: {region}",
     "notableStillPublished": "Der am {when} veröffentlichte Index bekannter Orte bleibt in Verwendung.",
-    "ambientStillPublished": "Der Kartenstand für {name} bleibt sichtbar (veröffentlicht am {when})."
+    "ambientStillPublished": "Der Kartenstand für {name} bleibt sichtbar (veröffentlicht am {when}).",
+    "sourceStaleActive": "Veraltet · weiter aktiv",
+    "sourceUpdateFailedActive": "Aktualisierung fehlgeschlagen · weiter aktiv",
+    "feedDetails": "Feed-Details",
+    "pipelineReadError": "Die laufende Synchronisierung kann nicht geprüft werden. Prüfe vor Änderungen die Pipeline.",
+    "openPipeline": "Pipeline öffnen",
+    "sourceSearchShort": "Quellen suchen",
+    "healthColumn": "Zustand",
+    "noHealthResult": "Kein Prüfergebnis"
   },
   "adminSettings": {
     "title": "Einstellungen",
@@ -6543,13 +6563,13 @@
     "accessChanged": "Der Administratorzugang hat sich geändert. Laden Sie neu, um das aktuelle Konto und die Berechtigungen zu bestätigen.",
     "hiddenSetting": "Diese Einstellung ist durch die aktuelle Richtlinie oder Anbieterauswahl ausgeblendet. Ändern Sie diese Auswahl nur, wenn Sie die wirksame Konfiguration ändern möchten.",
     "providers": "E-Mail-Anbieter",
-    "noEmailProvider": "Richten Sie einen Anbieter ein und speichern Sie die Einstellungen. OpenMapX verwendet den ersten eingerichteten Anbieter in dieser Liste.",
-    "savedEmailProvider": "Gespeicherter Anbieter: {provider}. OpenMapX verwendet den ersten eingerichteten Anbieter in dieser Liste.",
+    "noEmailProvider": "Noch kein Anbieter konfiguriert. Speichern Sie unten die Einstellungen für einen Anbieter.",
+    "savedEmailProvider": "Gespeicherter Anbieter: {provider}",
     "providerState": "{state, select, saved {Ausgewählt} incomplete {Einrichtung nötig} configured {Eingerichtet} other {Optional}}",
     "notifications": {
       "mailNotConfigured": "E-Mail ist nicht konfiguriert, daher kann keine Benachrichtigung per E-Mail gesendet werden.",
       "openEmailSettings": "E-Mail-Einstellungen",
-      "sendTest": "Testbenachrichtigung senden",
+      "sendTest": "Gespeicherte Benachrichtigungskanäle testen",
       "testResults": "Testbenachrichtigung",
       "testFailed": "Die Testbenachrichtigung konnte nicht gesendet werden. Versuchen Sie es gleich noch einmal.",
       "channel": "{channel, select, email {E-Mail} webhook {Webhook} other {{channel}}}",
@@ -6557,7 +6577,8 @@
       "deliveryFailing": "{channel, select, email {Benachrichtigungen per E-Mail schlagen fehl. Prüfen Sie den E-Mail-Anbieter und senden Sie dann eine Testbenachrichtigung.} webhook {Benachrichtigungen per Webhook schlagen fehl. Prüfen Sie die Webhook-URL und ihren Empfänger und senden Sie dann eine Testbenachrichtigung.} other {Benachrichtigungen schlagen auf einem Kanal fehl. Senden Sie eine Testbenachrichtigung, um ihn zu prüfen.}}",
       "delivery": "Benachrichtigungen",
       "recovery": "Automatische Wiederherstellung",
-      "testHelp": "Der Test nutzt die gespeicherten Kanäle unabhängig vom Schweregrad. Er erreicht aktive Administratoren bei aktiviertem E-Mail-Versand und den eingerichteten Webhook."
+      "testHelp": "Der Test verwendet die gespeicherten Kanäle unabhängig von Schweregrad und ungespeicherten Änderungen. Bei aktivierter E-Mail erhalten alle aktiven Administratoren die Nachricht. Auch der konfigurierte Webhook erhält sie.",
+      "nextStep": "{channel, select, email {{outcome, select, failed {Prüfen Sie Absender und gespeicherten E-Mail-Anbieter.} other {Prüfen Sie, ob E-Mail aktiviert und ein Anbieter eingerichtet ist.}}} other {{outcome, select, failed {Prüfen Sie die gespeicherte Webhook-URL und ihren Empfänger.} other {Prüfen Sie, ob eine Webhook-URL gespeichert ist.}}}}"
     },
     "editor": {
       "envOverrides": "durch Umgebung vorgegeben",
@@ -6576,7 +6597,7 @@
       "saved": "Einstellungen für {label} gespeichert",
       "saveFailed": "Speichern fehlgeschlagen",
       "invalidJson": "Geben Sie gültiges JSON ein.",
-      "sendTestEmail": "Test-E-Mail senden",
+      "sendTestEmail": "Gespeicherte Einstellungen testen",
       "testEmailSent": "Test-E-Mail gesendet",
       "testEmailFailed": "Die Test-E-Mail konnte nicht gesendet werden. Prüfen Sie die gespeicherten Absender- und Anbietereinstellungen.",
       "loadFailed": "Einstellungen konnten nicht geladen werden",
@@ -6584,7 +6605,9 @@
       "empty": "Für diesen Bereich sind keine Einstellungen verfügbar.",
       "unsaved": "Ungespeicherte Änderung",
       "saveChanges": "Änderungen speichern",
-      "testEmailHelp": "Sendet eine Nachricht an Ihr Konto mit den gespeicherten E-Mail-Einstellungen."
+      "testEmailHelp": "Eine Testnachricht geht mit den gespeicherten E-Mail-Einstellungen an Ihr Konto. Ungespeicherte Änderungen bleiben unberücksichtigt.",
+      "unsavedCount": "{count, plural, one {# Einstellung zu speichern} other {# Einstellungen zu speichern}}",
+      "envManaged": "Von der Hostumgebung vorgegeben."
     },
     "subgroups": {
       "common": {
@@ -6619,8 +6642,6 @@
       "loading": "Anmelderichtlinie wird geladen…",
       "notActivated": "Nicht aktiviert; sichere Standardwerte gelten. Bisher gespeicherte Werte sind Entwürfe, bis Sie diese Richtlinie ausdrücklich aktivieren.",
       "activeVersion": "Version 1 der Anmelderichtlinie ist aktiv.",
-      "activeSummary": "Aktiv: E-Mail-Bestätigung {email, select, true {erforderlich} other {optional}}; neue Sitzungen {hours, plural, one {# Stunde} other {# Stunden}}; neue 2FA-Einrichtung {twoFa, select, true {erlaubt} other {deaktiviert}}; Mindestpasswortlänge {length, plural, one {# Zeichen} other {# Zeichen}}.",
-      "revisionSources": "Revision {revision} · Quelle der E-Mail-Bestätigung: {emailSource} · Quellen für Sitzung, 2FA und Passwort: {sessionSource}, {twoFaSource}, {passwordSource}",
       "legacyDraft": "Bisher gespeicherter Entwurf (nicht die aktive Richtlinie)",
       "legacyLine": "{setting, select, emailVerificationRequired {E-Mail-Bestätigung} sessionDurationHours {Sitzungsdauer (Stunden)} twoFaEnabled {Neue 2FA-Einrichtung} passwordMinLength {Mindestpasswortlänge} other {{name}}}: {kind, select, true {Aktiviert} false {Deaktiviert} number {{value, number}} other {Ungültiger alter Wert}}",
       "loadLegacyDraft": "Bisherigen Entwurf laden",
@@ -6630,18 +6651,27 @@
       "sessionLifetimeHelp": "{min, number}–{max, number} ganze Stunden. Bestehende Sitzungen behalten ihren ursprünglichen Ablauf.",
       "allowTwoFa": "Neue 2FA-Einrichtung erlauben",
       "twoFaHelp": "Das Abschalten der Einrichtung entfernt weder bestehende zweite Faktoren noch deren Anmeldeabfragen.",
-      "passwordMinLength": "Mindestpasswortlänge",
       "passwordMinLengthHelp": "{min, number}–{max, number} ganze Zeichen. Passwörter sind auf {max, number} Zeichen begrenzt.",
       "reviewed": "Ich habe alle vier Richtlinieneinstellungen geprüft",
       "keepEdits": "Meine Änderungen behalten",
       "policyChanged": "Die aktive Richtlinie hat sich geändert. Prüfen oder verwerfen Sie Ihren Entwurf vor dem Anwenden.",
       "discardEdits": "Richtlinienänderungen verwerfen",
       "applied": "Anmelderichtlinie für neue Anmeldevorgänge angewendet.",
-      "apply": "{activated, select, true {Anmelderichtlinie anwenden} other {Anmelderichtlinie aktivieren}}"
+      "apply": "{activated, select, true {Anmelderichtlinie anwenden} other {Anmelderichtlinie aktivieren}}",
+      "revision": "Revision {revision}",
+      "currentValue": "Aktuell · {valueLabel}",
+      "changed": "Vorgeschlagene Änderung",
+      "proposed": "{count, number} von 4 Einstellungen geändert",
+      "effective": {
+        "emailVerificationRequired": "{value, select, true {Erforderlich} other {Optional}}",
+        "sessionDurationHours": "{value, plural, one {# Stunde} other {# Stunden}}",
+        "twoFaEnabled": "{value, select, true {Erlaubt} other {Deaktiviert}}",
+        "passwordMinLength": "{value, plural, one {# Zeichen} other {# Zeichen}}"
+      },
+      "passwordMinLength": "Mindestpasswortlänge"
     },
     "migration": {
       "title": "Konfigurationsübernahme",
-      "intro": "Übertrage Anwendungseinstellungen, Integrationseinstellungen und Anbieterreihenfolge. Übertrage Zugangsdaten für Integrationen separat. Konfiguriere Dienste und Bereitstellung auf dem Host. Änderungen an der Anmeldung erfordern die Freigabe der Richtlinie. Pro Datei sind {fields, number} Felder, {groups, number} Änderungsgruppen und {keys, number} Schlüssel je Gruppe möglich.",
       "sessionUnavailable": "Administratorsitzung nicht verfügbar",
       "notSettled": "Die Übernahme wurde nicht abgeschlossen. Prüfen Sie die Aktivität, bevor Sie einen weiteren Vorgang starten.",
       "inventoryUnavailable": "Die Konfigurationsübersicht ist nicht verfügbar.",
@@ -6654,7 +6684,14 @@
       "prerequisite": "{scope, select, integration {Integration} service {Dienst} platform {Plattform} account {Konto} other {{scope}}} {target}: {reason, select, host_owned {vom Host gesteuert} credential_required {Zugangsdaten erforderlich} installation_required {Installation erforderlich} unsupported {nicht unterstützt} protected_bootstrap {geschützter Bootstrap-Wert} other {{reason}}} ({sourceLabel})",
       "apply": "Geprüfte Konfiguration anwenden",
       "outcome": "Ergebnis der Übernahme: {outcome, select, applied {angewendet} partial {teilweise} failed {fehlgeschlagen} other {unbekannt}}. {steps}",
-      "step": "{target}: {status, select, applied {angewendet} failed {fehlgeschlagen} pending {ausstehend} other {unbekannt}}"
+      "step": "{target}: {status, select, applied {angewendet} failed {fehlgeschlagen} pending {ausstehend} other {unbekannt}}",
+      "exportTitle": "Einstellungen exportieren",
+      "scope": "Exportieren Sie Anwendungs- und Integrationseinstellungen sowie die Anbieterreihenfolge. Übertragen Sie Zugangsdaten separat. Dienste und Bereitstellung konfigurieren Sie auf dem Host.",
+      "reviewTitle": "Aus Datei importieren",
+      "approval": "Prüfen Sie Änderungen und Auslassungen vor dem Anwenden. Importierte Anmeldeeinstellungen bleiben Entwürfe, bis Sie die Authentifizierungsrichtlinie bestätigen.",
+      "limits": "JSON · Maximal 1 MiB, {fields, number} Felder, {groups, number} Änderungsgruppen und {keys, number} Schlüssel je Gruppe.",
+      "credentialTitle": "Zugangsdaten für Integrationen",
+      "credentialHelp": "Übertragen Sie nur Zugangsdaten aus dem Tresor. Jede Übertragung erfordert eine Passphrase und eine erneute Anmeldung als Administrator."
     },
     "credentialTransfer": {
       "title": "Geschützte Übertragung von Zugangsdaten",
@@ -6674,7 +6711,8 @@
       "fieldWithReason": "{field}: {reason, select, undeclared_or_host_owned {nicht deklariert oder vom Host gesteuert} other {{reason}}}",
       "reviewFields": "Ausgewählte Felder prüfen",
       "fieldCounts": "{selected, number} ausgewählt; {skipped, number} übersprungen; {denied, number} abgelehnt.",
-      "confirmImport": "Import der ausgewählten Zugangsdaten bestätigen"
+      "confirmImport": "Import der ausgewählten Zugangsdaten bestätigen",
+      "fileLimit": "Verschlüsselte Datei · Maximal 1 MiB"
     },
     "platform": {
       "title": "Bereitstellungskonfiguration",
@@ -6758,11 +6796,16 @@
       "basemap": {
         "provider": {
           "label": "Gehostete Vektor-Grundkarte",
-          "description": "Automatisch verwendet MapTiler mit einem konfigurierten Schlüssel, sonst OpenFreeMap. Lokale Kacheln haben Vorrang. Nach dem Speichern die Karte neu laden."
+          "description": "Lokale Kacheln haben Vorrang. Automatisch verwendet MapTiler mit einem konfigurierten Schlüssel, sonst OpenFreeMap.",
+          "options": {
+            "auto": "Automatisch",
+            "openfreemap": "OpenFreeMap",
+            "maptiler": "MapTiler"
+          }
         },
         "hostedFallback": {
           "label": "Externe Kacheln außerhalb der lokalen Abdeckung verwenden",
-          "description": "Der gewählte Anbieter liefert Kacheln außerhalb und am Rand des lokalen Gebiets. Bei kleinen Gebieten kommen fast alle Kacheln von dort. Nur stark vergrößerte Ansichten weit im Inneren nutzen lokale Kacheln. Koordinaten zeigen den betrachteten Bereich. OpenFreeMap erhält Ihre IP-Adresse. MapTiler-Anfragen laufen über den Server. Nach dem Speichern neu laden."
+          "description": "Kacheln außerhalb oder am Rand des lokalen Gebiets kommen vom externen Anbieter. Bei kleinen Ausschnitten bleiben nur stark vergrößerte Ansichten weit im Inneren lokal."
         }
       },
       "maptiler": {
@@ -6783,12 +6826,12 @@
       },
       "dataUse": {
         "allowNonCommercial": {
-          "label": "Nur nichtkommerziell nutzbare Quellen erlauben",
-          "description": "Wenn aktiviert (Standard), werden Datenquellen einbezogen, deren Lizenz kommerzielle Nutzung verbietet (z. B. Open-Meteo, RainViewer). Schalten Sie dies für eine kommerzielle Bereitstellung aus, sofern Sie keine kommerziellen Bedingungen dafür haben."
+          "label": "Quellen für nichtkommerzielle Nutzung",
+          "description": "Schließen Sie bei kommerziellem Einsatz Quellen wie Open-Meteo und RainViewer aus, sofern Ihnen keine kommerziellen Nutzungsrechte vorliegen."
         },
         "allowGreyArea": {
-          "label": "Quellen mit unklaren oder undokumentierten Bedingungen erlauben",
-          "description": "Wenn aktiviert (Standard), werden Datenquellen mit unklaren oder undokumentierten Nutzungsbedingungen einbezogen (z. B. inoffizielle oder ausgelesene APIs) — meist öffentliche APIs, deren Bedingungen lediglich nicht dokumentiert sind. Schalten Sie dies aus, um sie auszuschließen (z. B. DB/HAFAS und das Register für regionalen Verkehr)."
+          "label": "Unklare oder undokumentierte Bedingungen",
+          "description": "Schließen Sie diese Quellen aus, um etwa DB/HAFAS und das regionale Verkehrsregister zu sperren. Dazu gehören öffentliche APIs ohne dokumentierte Bedingungen und inoffizielle oder ausgelesene APIs."
         }
       },
       "legal": {
@@ -6931,7 +6974,20 @@
           "description": "Automatische Neustarts im festgelegten Rahmen erlauben, wenn ein Dienst dauerhaft fehlerhaft bleibt."
         }
       }
-    }
+    },
+    "providerOrder": "OpenMapX nutzt den ersten konfigurierten Anbieter in dieser Reihenfolge – EmailLabs, Lettermint, SMTP.",
+    "checkProvider": "Einstellungen prüfen",
+    "tilesPrivacy": "Die Kachelkoordinaten zeigen den betrachteten Bereich. OpenFreeMap erhält Ihre IP-Adresse. MapTiler-Anfragen laufen über diesen Server und zählen zum Kontingent.",
+    "tilesAttribution": "Bei sichtbaren externen Kacheln nennt die Karte neben OpenStreetMap und OpenMapTiles auch den jeweiligen Anbieter.",
+    "tilesGuide": "Kachelabdeckung, Datenschutz und Quellenangaben",
+    "mapProvider": "Beim Laden der Seite · {provider, select, selfhosted {Lokale Kacheln} maptiler {MapTiler} openfreemap {OpenFreeMap} other {{provider}}}",
+    "mapFallback": "Außerhalb der Abdeckung · {provider, select, maptiler {MapTiler} openfreemap {OpenFreeMap} other {{provider}}}",
+    "mapReload": "Laden Sie die Karte nach dem Speichern neu.",
+    "allowSources": "Erlauben (Standard)",
+    "excludeSources": "Ausschließen",
+    "policyLimits": "Prüfen Sie die Bedingungen jedes Anbieters und behalten Sie erforderliche Quellenangaben bei. Auch ausgeschlossene Quellen bleiben aufgeführt. Die Einstellungen garantieren weder Nutzungsrechte noch die Sperrung aller externen Anfragen.",
+    "policySources": "Quellen und Bedingungen",
+    "policyGuide": "Leitfaden zur Datennutzung"
   },
   "adminShared": {
     "attentionBellCount": "{count, plural, one {Handlungsbedarf: # unbestätigter Eintrag} other {Handlungsbedarf: # unbestätigte Einträge}}",
@@ -7220,7 +7276,7 @@
       "activeFailed": "Laufende Diagnosen konnten nicht geprüft werden. Versuchen Sie es erneut, bevor Sie einen weiteren Auftrag starten.",
       "observationFailed": "Der laufende Auftrag konnte nicht gelesen werden. Die Abfrage wird wiederholt.",
       "jobEnded": "Diagnose beendet: {statusLabel}.",
-      "storageLevel": "{level, select, critical {Kritisch} warning {Wenig Speicherplatz} other {Normal}}",
+      "storageLevel": "{level, select, critical {Kritisch} warning {Warnung} other {Normal}}",
       "used": "{percent} belegt",
       "availableSections": "{count, plural, one {# verfügbarer Abschnitt} other {# verfügbare Abschnitte}}"
     },
@@ -7533,7 +7589,9 @@
     "providerResetFailed": "{providerId} konnte nicht zurückgesetzt werden",
     "otherRegions": "Andere Regionen",
     "catalogRequestFailedInspectIts": "Die Katalog-Anfrage ist fehlgeschlagen. Prüfen Sie den gespeicherten Auftrag, bevor Sie es erneut versuchen.",
-    "failedToRestartMotis": "MOTIS konnte nicht neu gestartet werden"
+    "failedToRestartMotis": "MOTIS konnte nicht neu gestartet werden",
+    "feedStateUnavailable": "Feed-Zustand",
+    "checkKeys": "Zugangsdaten der Feeds prüfen"
   },
   "impersonation": {
     "impersonating": "Angemeldet als <strong>{name}</strong> ({email})",

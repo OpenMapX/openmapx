@@ -42,7 +42,7 @@ export function FilterBar({
           },
         }}
       >
-        <Box sx={{ flex: "1 1 9rem", minWidth: 0, "& > *": { width: "100%", minWidth: 0 } }}>
+        <Box sx={{ flex: "1 1 12rem", minWidth: 0, "& > *": { width: "100%", minWidth: 0 } }}>
           {primary}
         </Box>
         <Button

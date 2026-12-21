@@ -25,6 +25,10 @@ function source(overrides: Partial<TransitSource>): TransitSource {
 describe("transit source state labels", () => {
   it("makes desired, active, and pending states explicit", () => {
     expect(sourceStateLabel(source({}), t)).toBe("Requested · active");
+    expect(sourceStateLabel(source({ lifecycle: "failed" }), t)).toBe(
+      "Update failed · still active",
+    );
+    expect(sourceStateLabel(source({ lifecycle: "stale" }), t)).toBe("Stale · still active");
     expect(sourceStateLabel(source({ lifecycle: "update-pending" }), t)).toBe(
       "Update pending · active",
     );

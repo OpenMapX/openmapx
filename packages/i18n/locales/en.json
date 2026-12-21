@@ -4661,23 +4661,23 @@
       "retention": {
         "serverLogDays": {
           "label": "Server log retention (days)",
-          "description": "How long persisted API warning and error logs are kept."
+          "description": "1–3,650 days for API warnings and errors. Default 30. Infrastructure logs follow the operator’s separate policy."
         },
         "privacyCaseDays": {
           "label": "Request case retention (days)",
-          "description": "How long completed data-subject request case records are kept."
+          "description": "30–3,650 days after closure. Default 1,095."
         },
         "auditLogDays": {
           "label": "Administrator audit-log retention (days)",
-          "description": "How long administrator audit-log entries are kept. Defaults to 365."
+          "description": "1–36,500 days. Default 365."
         },
         "adminJobDays": {
           "label": "Finished admin job retention (days)",
-          "description": "How long finished administrative jobs are kept. Defaults to 30."
+          "description": "1–36,500 days. Default 30."
         },
         "backupDays": {
           "label": "Backup retention (days)",
-          "description": "The host operator sets the maximum backup age with RETENTION_BACKUP_DAYS. The privacy policy shows the applied limit."
+          "description": "The host sets 1–36,500 days with RETENTION_BACKUP_DAYS. The privacy notice shows the applied limit."
         }
       },
       "email": {
@@ -4729,7 +4729,7 @@
         }
       }
     },
-    "notificationsOwner": "Email delivery is configured in Settings → Email.",
+    "notificationsOwner": "Configure delivery separately in Settings → Email. Test the saved settings and verify receipt in your mailbox.",
     "openEmailSettings": "Open email settings"
   },
   "privacyAdmin": {
@@ -4822,7 +4822,15 @@
       "exportInBrowser": "The file picker is unavailable, so the browser saves the archive once it has fully arrived. Large timelines take more memory this way.",
       "exportUnavailable": "Export is not available yet",
       "exportDownloaded": "The export was downloaded.",
-      "exportFailed": "The export could not be downloaded. Sign in again before a new attempt."
+      "exportFailed": "The export could not be downloaded. Sign in again before a new attempt.",
+      "nextTask": "Next task · {taskLabel}",
+      "reasonRequired": "Enter a reason code to record this action.",
+      "extensionRequired": "Enter both dates and a reason code after notifying the requester.",
+      "completionBlocked": "Complete the outstanding checks before closing this case as completed.",
+      "caseClosed": "This case is closed. Review its decisions and history below.",
+      "openTasks": "{count, plural, one {# open check} other {# open checks}}",
+      "tasksBlocked": "The current case state does not allow this check to be recorded.",
+      "exportBlocked": "Blocked · {reason, select, identity_required {Verify the requester’s identity first.} manual_identity_required {Manual identity verification is required.} case_not_active {The case is closed.} self_service_request {The requester downloads their own export.} subject_account_unknown {The account could not be identified.} subject_locator_conflict {The account references conflict.} subject_locator_unreadable {The account reference is unreadable.} other {{reason}}}"
     },
     "identityVerified": "Identity verified: {methodLabel}",
     "identityMethods": {
@@ -4854,7 +4862,7 @@
     "confirmTitle": "Build OSM search index",
     "confirmMessage": "Build and atomically publish the OSM code and alias index for \"{region}\"? This can be CPU-, disk-, and database-intensive.",
     "startBuild": "Start build",
-    "searchableStale": "Searchable · newer data available",
+    "searchableStale": "Searchable · source data changed",
     "stillSearchable": "The index for {region} published {when} remains searchable.",
     "searchableRebuild": "Searchable · rebuild recommended"
   },
@@ -5195,7 +5203,11 @@
     "recoveryVerificationEmail": "Send verification email",
     "recoveryVerify": "Verify email manually",
     "recoveryResetPassword": "Send password reset",
-    "recoveryPassword": "Set temporary password"
+    "recoveryPassword": "Set temporary password",
+    "recoverySignIn": "Confirm a fresh administrator sign-in for each action.",
+    "recoveryMail": "Invitation, verification and password reset by email",
+    "recoveryManual": "Manual recovery",
+    "accountAccess": "Account access and restrictions"
   },
   "adminActivity": {
     "logs": {
@@ -6534,7 +6546,15 @@
     "overtureRestartImpact": "Restarting discards saved matching progress for this region. Published Places stay installed. Within the same release, existing links remain available until replacement.",
     "operationRegion": "Region: {region}",
     "notableStillPublished": "The notable places index published {when} remains in use.",
-    "ambientStillPublished": "The map snapshot for {name} remains visible (published {when})."
+    "ambientStillPublished": "The map snapshot for {name} remains visible (published {when}).",
+    "sourceStaleActive": "Stale · still active",
+    "sourceUpdateFailedActive": "Update failed · still active",
+    "feedDetails": "Feed details",
+    "pipelineReadError": "Cannot check the current sync. Review the pipeline before making changes.",
+    "openPipeline": "Open pipeline",
+    "sourceSearchShort": "Find sources",
+    "healthColumn": "Health",
+    "noHealthResult": "No check result"
   },
   "adminSettings": {
     "title": "Settings",
@@ -6543,13 +6563,13 @@
     "accessChanged": "Administrator access changed. Reload to confirm the current account and permissions.",
     "hiddenSetting": "This setting is hidden by the current policy or provider selection. Change that selection only if you intend to change the effective configuration.",
     "providers": "Delivery providers",
-    "noEmailProvider": "Choose a provider below and save its settings. OpenMapX uses the first configured provider in this list.",
-    "savedEmailProvider": "Saved provider: {provider}. OpenMapX uses the first configured provider in this list.",
+    "noEmailProvider": "No provider is configured. Save a provider’s settings below.",
+    "savedEmailProvider": "Saved provider: {provider}",
     "providerState": "{state, select, saved {Selected} incomplete {Needs setup} configured {Configured} other {Optional}}",
     "notifications": {
       "mailNotConfigured": "Mail is not configured, so no notification can be sent by email.",
       "openEmailSettings": "Email settings",
-      "sendTest": "Send test notification",
+      "sendTest": "Test saved alert channels",
       "testResults": "Test notification",
       "testFailed": "The test notification could not be sent. Try again in a moment.",
       "channel": "{channel, select, email {Email} webhook {Webhook} other {{channel}}}",
@@ -6557,7 +6577,8 @@
       "deliveryFailing": "{channel, select, email {Notifications by email are failing. Check the mail provider, then send a test notification.} webhook {Notifications by webhook are failing. Check the webhook URL and its receiver, then send a test notification.} other {Notifications are failing on one channel. Send a test notification to check it.}}",
       "delivery": "Alert delivery",
       "recovery": "Automatic recovery",
-      "testHelp": "Tests use saved channels and ignore the severity setting. Active administrators receive email if enabled. A configured webhook also receives the test."
+      "testHelp": "Tests use saved channels and ignore severity and unsaved changes. All active administrators receive email if enabled. A configured webhook also receives the test.",
+      "nextStep": "{channel, select, email {{outcome, select, failed {Check the sender and saved mail provider.} other {Check whether email is enabled and a mail provider is configured.}}} other {{outcome, select, failed {Check the saved webhook URL and its receiver.} other {Check whether a webhook URL is saved.}}}}"
     },
     "editor": {
       "envOverrides": "env overrides",
@@ -6576,7 +6597,7 @@
       "saved": "{label} settings saved",
       "saveFailed": "Failed to save",
       "invalidJson": "Enter valid JSON.",
-      "sendTestEmail": "Send test email",
+      "sendTestEmail": "Test saved settings",
       "testEmailSent": "Test email sent",
       "testEmailFailed": "Could not send the test email. Check the saved sender and provider settings.",
       "loadFailed": "Failed to load settings",
@@ -6584,7 +6605,9 @@
       "empty": "No settings are available for this topic.",
       "unsaved": "Unsaved change",
       "saveChanges": "Save changes",
-      "testEmailHelp": "Sends to your account using the saved email settings."
+      "testEmailHelp": "Sends to your account using the saved email settings. Unsaved changes are ignored.",
+      "unsavedCount": "{count, plural, one {# setting to save} other {# settings to save}}",
+      "envManaged": "Managed by the host environment."
     },
     "subgroups": {
       "common": {
@@ -6619,8 +6642,6 @@
       "loading": "Loading authentication policy…",
       "notActivated": "Not activated; safe defaults are active. Legacy stored values are drafts until you explicitly activate this policy.",
       "activeVersion": "Version 1 authentication policy is active.",
-      "activeSummary": "Active: email verification {email, select, true {required} other {optional}}; new sessions {hours, plural, one {# hour} other {# hours}}; new 2FA enrollment {twoFa, select, true {allowed} other {disabled}}; minimum password {length, plural, one {# character} other {# characters}}.",
-      "revisionSources": "Revision {revision} · Email verification source: {emailSource} · Session, 2FA and password sources: {sessionSource}, {twoFaSource}, {passwordSource}",
       "legacyDraft": "Legacy stored draft (not the active policy)",
       "legacyLine": "{setting, select, emailVerificationRequired {Email verification} sessionDurationHours {Session lifetime (hours)} twoFaEnabled {New 2FA enrollment} passwordMinLength {Minimum password length} other {{name}}}: {kind, select, true {Enabled} false {Disabled} number {{value, number}} other {Invalid legacy value}}",
       "loadLegacyDraft": "Load legacy draft",
@@ -6630,18 +6651,27 @@
       "sessionLifetimeHelp": "{min, number}–{max, number} whole hours. Existing sessions keep their original expiry.",
       "allowTwoFa": "Allow new 2FA enrollment",
       "twoFaHelp": "Turning enrollment off does not remove existing second factors or their sign-in challenges.",
-      "passwordMinLength": "Minimum password length",
       "passwordMinLengthHelp": "{min, number}–{max, number} whole characters. Passwords are limited to {max, number} characters.",
       "reviewed": "I have reviewed all four policy settings",
       "keepEdits": "Keep my edits",
       "policyChanged": "The active policy changed. Review or discard your draft before applying.",
       "discardEdits": "Discard policy edits",
       "applied": "Authentication policy applied to new authentication operations.",
-      "apply": "{activated, select, true {Apply authentication policy} other {Activate authentication policy}}"
+      "apply": "{activated, select, true {Apply authentication policy} other {Activate authentication policy}}",
+      "revision": "Revision {revision}",
+      "currentValue": "Current · {valueLabel}",
+      "changed": "Proposed change",
+      "proposed": "{count, number} of 4 settings changed",
+      "effective": {
+        "emailVerificationRequired": "{value, select, true {Required} other {Optional}}",
+        "sessionDurationHours": "{value, plural, one {# hour} other {# hours}}",
+        "twoFaEnabled": "{value, select, true {Allowed} other {Disabled}}",
+        "passwordMinLength": "{value, plural, one {# character} other {# characters}}"
+      },
+      "passwordMinLength": "Minimum password length"
     },
     "migration": {
       "title": "Configuration migration",
-      "intro": "Transfer application settings, integration settings and provider order. Transfer integration credentials separately. Configure services and deployment on the host. Authentication settings still require policy approval. Limits per file are {fields, number} fields, {groups, number} change groups and {keys, number} keys per group.",
       "sessionUnavailable": "Administrator session unavailable",
       "notSettled": "Migration did not settle. Inspect Activity before submitting another operation.",
       "inventoryUnavailable": "Configuration inventory is unavailable.",
@@ -6654,7 +6684,14 @@
       "prerequisite": "{scope, select, integration {Integration} service {Service} platform {Platform} account {Account} other {{scope}}} {target}: {reason, select, host_owned {owned by the host} credential_required {credential required} installation_required {installation required} unsupported {not supported} protected_bootstrap {protected bootstrap value} other {{reason}}} ({sourceLabel})",
       "apply": "Apply reviewed configuration",
       "outcome": "Migration outcome: {outcome, select, applied {applied} partial {partial} failed {failed} other {unknown}}. {steps}",
-      "step": "{target}: {status, select, applied {applied} failed {failed} pending {pending} other {unknown}}"
+      "step": "{target}: {status, select, applied {applied} failed {failed} pending {pending} other {unknown}}",
+      "exportTitle": "Export settings",
+      "scope": "Export application settings, integration settings and provider order. Transfer integration credentials separately. Configure services and deployment on the host.",
+      "reviewTitle": "Import from a file",
+      "approval": "Review changes and omissions before applying. Imported sign-in settings remain drafts until you approve the authentication policy.",
+      "limits": "JSON · Up to 1 MiB, {fields, number} fields, {groups, number} change groups and {keys, number} keys per group.",
+      "credentialTitle": "Integration credentials",
+      "credentialHelp": "Transfer only credentials stored in the vault. Each transfer requires a passphrase and a fresh administrator sign-in."
     },
     "credentialTransfer": {
       "title": "Protected credential transfer",
@@ -6674,7 +6711,8 @@
       "fieldWithReason": "{field}: {reason, select, undeclared_or_host_owned {not declared or owned by the host} other {{reason}}}",
       "reviewFields": "Review selected fields",
       "fieldCounts": "{selected, number} selected; {skipped, number} skipped; {denied, number} denied.",
-      "confirmImport": "Confirm selected credential import"
+      "confirmImport": "Confirm selected credential import",
+      "fileLimit": "Encrypted file · Up to 1 MiB"
     },
     "platform": {
       "title": "Deployment configuration",
@@ -6758,11 +6796,16 @@
       "basemap": {
         "provider": {
           "label": "Hosted vector basemap",
-          "description": "Auto uses MapTiler with a configured key, otherwise OpenFreeMap. Local tiles take priority. Reload the map after saving."
+          "description": "Local tiles take priority. Auto uses MapTiler with a configured key and OpenFreeMap otherwise.",
+          "options": {
+            "auto": "Auto",
+            "openfreemap": "OpenFreeMap",
+            "maptiler": "MapTiler"
+          }
         },
         "hostedFallback": {
           "label": "Use hosted tiles outside local coverage",
-          "description": "The selected provider supplies tiles outside or crossing the local boundary. With a tiny extract, almost all tiles are hosted. Only close-up views well inside use local tiles. Coordinates reveal the area viewed. OpenFreeMap receives your IP address. MapTiler requests go through the server. Reload after saving."
+          "description": "Tiles outside or crossing the local boundary use the hosted provider. For small extracts, only close-up views well inside the boundary stay local."
         }
       },
       "maptiler": {
@@ -6783,12 +6826,12 @@
       },
       "dataUse": {
         "allowNonCommercial": {
-          "label": "Allow non-commercial-only sources",
-          "description": "When on (default), data sources whose licence forbids commercial use (e.g. Open-Meteo, RainViewer) are included. Turn off for a commercial deployment unless you hold commercial terms for them."
+          "label": "Non-commercial sources",
+          "description": "Exclude sources such as Open-Meteo and RainViewer on commercial deployments unless you have commercial terms for them."
         },
         "allowGreyArea": {
-          "label": "Allow grey-area / undocumented-terms sources",
-          "description": "When on (default), data sources with unclear or undocumented usage terms (e.g. unofficial or scraped APIs) are included — most are public APIs whose terms are merely undocumented. Turn off to exclude them (e.g. DB/HAFAS and the regional-transit registry)."
+          "label": "Unclear or undocumented terms",
+          "description": "Exclude to block sources such as DB/HAFAS and the regional transit registry. This includes public APIs with undocumented terms and unofficial or scraped APIs."
         }
       },
       "legal": {
@@ -6931,7 +6974,20 @@
           "description": "Allow automatic restarts within the configured limits if a service stays unhealthy."
         }
       }
-    }
+    },
+    "providerOrder": "OpenMapX uses the first configured provider in this order — EmailLabs, Lettermint, SMTP.",
+    "checkProvider": "Check settings",
+    "tilesPrivacy": "Tile coordinates reveal the area viewed. OpenFreeMap receives your IP address. MapTiler requests go through this server and count toward your quota.",
+    "tilesAttribution": "The map credits the hosted provider alongside OpenStreetMap and OpenMapTiles when its tiles are visible.",
+    "tilesGuide": "Tile coverage, privacy and attribution",
+    "mapProvider": "At page load · {provider, select, selfhosted {Local tiles} maptiler {MapTiler} openfreemap {OpenFreeMap} other {{provider}}}",
+    "mapFallback": "Outside coverage · {provider, select, maptiler {MapTiler} openfreemap {OpenFreeMap} other {{provider}}}",
+    "mapReload": "Reload the map after saving.",
+    "allowSources": "Allow (default)",
+    "excludeSources": "Exclude",
+    "policyLimits": "Check each supplier’s terms and keep required credits. Disclosures include excluded sources. These settings cannot certify licensing or block all external traffic.",
+    "policySources": "Sources and terms",
+    "policyGuide": "Data-use policy guide"
   },
   "adminShared": {
     "attentionBellCount": "{count, plural, one {Attention: # unacknowledged item} other {Attention: # unacknowledged items}}",
@@ -7220,7 +7276,7 @@
       "activeFailed": "Running diagnostics could not be checked. Retry before starting another job.",
       "observationFailed": "The running job could not be read. Observation will retry.",
       "jobEnded": "Diagnostics ended: {statusLabel}.",
-      "storageLevel": "{level, select, critical {Critical} warning {Low space} other {Normal}}",
+      "storageLevel": "{level, select, critical {Critical} warning {Warning} other {Normal}}",
       "used": "{percent} used",
       "availableSections": "{count, plural, one {# available section} other {# available sections}}"
     },
@@ -7533,7 +7589,9 @@
     "providerResetFailed": "Failed to reset {providerId}",
     "otherRegions": "Other regions",
     "catalogRequestFailedInspectIts": "Catalog request failed. Inspect its retained job before retrying.",
-    "failedToRestartMotis": "Failed to restart MOTIS"
+    "failedToRestartMotis": "Failed to restart MOTIS",
+    "feedStateUnavailable": "Feed state",
+    "checkKeys": "Check feed credentials"
   },
   "impersonation": {
     "impersonating": "Impersonating <strong>{name}</strong> ({email})",

@@ -122,7 +122,7 @@ function NotablePlacesMaintenanceView({ apiUrl }: { apiUrl: string }) {
           {t("notableStillPublished", { when: format.timestamp(status.publishedAt) })}
         </Typography>
       )}
-      {status?.building && <LinearProgress sx={{ mt: 1.5 }} />}
+      {status?.building && <LinearProgress aria-label={t("notablePlaces")} sx={{ mt: 1.5 }} />}
 
       {status?.ok && (
         <Stack direction="row" sx={{ gap: 3, flexWrap: "wrap", mt: 1.5 }}>

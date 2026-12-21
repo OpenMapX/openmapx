@@ -149,7 +149,7 @@ function SearchIndexMaintenanceView({ apiUrl }: { apiUrl: string }) {
           })}
         </Typography>
       )}
-      {status?.building && <LinearProgress sx={{ mt: 1.5 }} />}
+      {status?.building && <LinearProgress aria-label={t("title")} sx={{ mt: 1.5 }} />}
 
       {status?.ok && (
         <Stack direction="row" sx={{ gap: 3, flexWrap: "wrap", mt: 1.5 }}>

@@ -165,7 +165,8 @@ export function AdminSearch({
         aria-keyshortcuts="Control+k Meta+k"
         sx={{
           minWidth: { xs: 40, lg: 260 },
-          minHeight: 40,
+          minHeight: 34,
+          "@media (pointer: coarse)": { minHeight: 44 },
           px: { xs: 1, lg: 1.5 },
           color: "text.secondary",
           bgcolor: { md: "background.default" },
@@ -180,6 +181,8 @@ export function AdminSearch({
         </Typography>
         <Typography
           component="kbd"
+          data-shortcut={t("searchShortcut")}
+          aria-hidden="true"
           variant="caption"
           sx={{
             display: { xs: "none", lg: "block" },
@@ -189,10 +192,9 @@ export function AdminSearch({
             borderRadius: 0.5,
             px: 0.75,
             bgcolor: "background.paper",
+            "&::after": { content: "attr(data-shortcut)" },
           }}
-        >
-          {t("searchShortcut")}
-        </Typography>
+        />
       </Button>
       <Dialog
         open={open}

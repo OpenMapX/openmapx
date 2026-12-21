@@ -147,7 +147,7 @@ describe("SystemHealth", () => {
     expect(await screen.findByText("data")).toBeVisible();
     expect(screen.getByText("shared with backups")).toBeVisible();
     expect(screen.getByText("75% used")).toBeVisible();
-    expect(screen.getByText("Low space")).toBeVisible();
+    expect(screen.getByText("Warning")).toBeVisible();
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "75");
     expect(screen.getByText("256 B free of 1.0 KB")).toBeVisible();
     expect(screen.getByText("Free inodes: 25")).toBeVisible();
@@ -184,7 +184,9 @@ describe("SystemHealth", () => {
       ),
     ).toBe(true);
     expect(reads.some((read) => read.endsWith("/report"))).toBe(false);
-    expect(screen.getByText("openmapx system diagnostics --offline").tagName).toBe("CODE");
+    expect(screen.getByText("--offline").closest("code")).toHaveTextContent(
+      "openmapx system diagnostics --offline",
+    );
   });
 
   it("sets the report's lists in the card's body type", async () => {
