@@ -1,3 +1,4 @@
+import { fetchJson } from "@openmapx/core/http/fetchJson";
 import { setPhotonServices } from "@openmapx/integration-framework";
 import { z } from "zod";
 
@@ -30,15 +31,13 @@ const health = z.object({
   }),
 });
 
-async function probe(url: string) {
-  try {
-    const response = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(1500) });
-    if (response.ok) return await response.json();
-    await response.body?.cancel();
-  } catch {
-    // Unknown or stopped services cannot authorize fallback.
-  }
-  return null;
+function probe(url: string) {
+  return fetchJson<{ features?: unknown }>(url, {
+    init: { redirect: "error" },
+    timeoutMs: 1500,
+    maxBytes: 128 * 1024,
+    nullOnError: true,
+  });
 }
 
 export async function refreshSearchReadiness() {
@@ -56,7 +55,7 @@ export async function refreshSearchReadiness() {
     expires = Date.now() + 15_000;
     setPhotonServices({
       ...engines,
-      ready: { photon: Array.isArray(photon?.features), tachyon: valid },
+      ready: { photon: !!photon && Array.isArray(photon.features), tachyon: valid },
       validUntilMs: expires,
       tachyonCoverage: valid
         ? {
