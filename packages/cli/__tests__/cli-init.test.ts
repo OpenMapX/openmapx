@@ -15,7 +15,9 @@ import { join, resolve } from "node:path";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initDirectory, initInstance, registerInitCommand } from "../src/commands/init";
+import * as disk from "../src/lib/openfreemap-download";
 import { invocationPath, resolveInvocationPath } from "../src/lib/paths";
+import * as registry from "../src/lib/tachyon-registry";
 
 const EXAMPLE = readFileSync(
   resolve(import.meta.dirname, "../../../infra/docker/.env.example"),
@@ -71,6 +73,39 @@ afterEach(() => {
 });
 
 describe("openmapx init", () => {
+  it.each(["local", "openfreemap"])("records explicit %s map selection", async (map) => {
+    expect((await runCli(["init", dir, "--map", map])).code).toBe(0);
+    const content = readFileSync(join(dir, "infra/docker/.env"), "utf8");
+    expect(content).toContain(
+      map === "local"
+        ? "\nDATA_USE_LOCAL_QUERIES_ONLY=true\n"
+        : "\nBASEMAP_PROVIDER=openfreemap\nBASEMAP_ONLINE_APPROVED=true\n",
+    );
+  });
+  it("plans only the named country and towns without widening resource permissions", async () => {
+    const catalogue = vi
+      .spyOn(registry, "tachyonCatalog")
+      .mockResolvedValue([
+        { code: "nl", name: "nl.idx", bytes: 4000, date: "2026-10-01", sha256: "a".repeat(64) },
+      ]);
+    vi.spyOn(disk, "availableBytes").mockReturnValue(10 * 1024 ** 3);
+    expect((await runCli(["init", dir, "--search", "NL", "--routing", "local"])).code).toBe(0);
+    expect(catalogue).toHaveBeenCalledWith(["nl", "world"]);
+    const env = readFileSync(join(dir, "infra/docker/.env"), "utf8");
+    expect(env).not.toMatch(/^OPENMAPX_ALLOWED_(COUNTRIES|REGIONS)=/m);
+    expect(console.log).toHaveBeenCalledWith(expect.stringContaining("download nl world"));
+    expect(existsSync(join(dir, "infra/docker/data/tachyon"))).toBe(false);
+  });
+  it("stops a low disk plan before writing an environment", async () => {
+    vi.spyOn(registry, "tachyonCatalog").mockResolvedValue([]);
+    vi.spyOn(disk, "availableBytes").mockReturnValue(1);
+    expect((await runCli(["init", dir, "--search", "nl"])).code).toBe(1);
+    expect(existsSync(join(dir, "infra/docker/.env"))).toBe(false);
+  });
+  it("does not offer hosted steps under Local queries", async () => {
+    expect((await runCli(["init", dir, "--map", "local", "--search", "hosted"])).code).toBe(1);
+    expect(existsSync(join(dir, "infra/docker/.env"))).toBe(false);
+  });
   // Frozen once released: the layout below infra/docker is what every later release reads.
   it("creates the layout and .env from the embedded example with the instance directory", async () => {
     expect(await runCli(["init", dir])).toEqual({ code: 0, stderr: "" });

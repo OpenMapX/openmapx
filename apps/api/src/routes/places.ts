@@ -29,6 +29,7 @@ import {
   photoProviderHost,
   placeEnrichQueue,
 } from "../services/place-details/enrichment.js";
+import { providerNamespace } from "../services/provider-access";
 import { isWorkAdmissionError, type WorkAdmissionError } from "../utils/bounded-work-queue.js";
 import { cacheGet, hashKey, TTL, withCache } from "../utils/cache.js";
 import { requestNetworkKey } from "../utils/rate-limit.js";
@@ -304,7 +305,7 @@ export const placesRoute: FastifyPluginAsync = async (fastify) => {
         // Cached details never enter the queue. A miss is admitted against the
         // global and per-network budget, and equal requests share one execution.
         const result =
-          (local ? null : await cacheGet<Place>(cacheKey)) ??
+          (local ? null : await cacheGet<Place>(cacheKey + providerNamespace())) ??
           (await placeEnrichQueue.run(
             {
               key: cacheKey,

@@ -233,7 +233,12 @@ it("sends engine authorization only to its configured origin and drops it across
       id: "routing-osrm",
       isBuiltIn: true,
       manifest: { endpointConfigKeys: { osrm: "endpoint" } },
-      config: { endpoint, endpointAuthorization: token, unrelated: "http://10.1.1.1" },
+      config: {
+        endpoint,
+        controlledEndpoint: endpoint,
+        endpointAuthorization: token,
+        unrelated: "http://10.1.1.1",
+      },
     },
     new Map(),
     {},

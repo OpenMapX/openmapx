@@ -20,6 +20,11 @@ import type { SendingHttpClient } from "@openmapx/integration-framework/backup-t
 import type { FastifyInstance } from "fastify";
 import { redis } from "./redis";
 import { cacheInvalidation, withDeadline } from "./services/cache-invalidation";
+import {
+  policyChanged,
+  providerNamespace,
+  providerPolicyInstalled,
+} from "./services/provider-access";
 import { BoundedSingleFlight } from "./utils/bounded-single-flight";
 import { httpCacheKey } from "./utils/http-cache-key";
 import {
@@ -278,7 +283,7 @@ export function createHttpClient(
 
       if (options?.cache?.ttl && policy.authorization?.origin !== u.origin) {
         await assertIntegrationHttpDestination(u.toString(), policy, signalFor(options));
-        const cacheKey = httpCacheKey(u.toString(), options?.headers);
+        const cacheKey = httpCacheKey(u.toString(), options?.headers) + providerNamespace();
         const cacheTtl = options.cache.ttl;
         const epoch = await cacheInvalidation.captureEpoch();
         if (redis) {
@@ -310,7 +315,7 @@ export function createHttpClient(
               options,
               signalFor(options, flightSignal),
             );
-            if (redis && !flightSignal.aborted) {
+            if (redis && !policyChanged() && !flightSignal.aborted) {
               await cacheInvalidation
                 .writeIfCurrent(cacheKey, JSON.stringify(data), cacheTtlWithJitter(cacheTtl), epoch)
                 .catch(() => {});
@@ -472,9 +477,9 @@ export function createCacheClient(prefix: string): CacheClient {
     value: unknown,
     ttlSeconds = 0,
   ): Promise<void> => {
-    if (!redis) return;
+    if (!redis || policyChanged()) return;
     await cacheInvalidation.writeIfCurrent(
-      `int:${prefix}:${key}`,
+      `int:${prefix}:${providerNamespace()}${key}`,
       JSON.stringify(value),
       ttlSeconds,
       epoch,
@@ -483,12 +488,16 @@ export function createCacheClient(prefix: string): CacheClient {
   return {
     async captureWriter() {
       const epoch = await cacheInvalidation.captureEpoch();
-      return { set: (key, value, ttl) => write(epoch, key, value, ttl) };
+      const revision = providerNamespace();
+      return {
+        set: (key, value, ttl) =>
+          revision === providerNamespace() ? write(epoch, key, value, ttl) : Promise.resolve(),
+      };
     },
     onInvalidate: (listener) => cacheInvalidation.subscribe(`int:${prefix}:`, listener),
     async get<T>(key: string): Promise<T | null> {
       if (!redis) return null;
-      const val = await withDeadline(redis.get(`int:${prefix}:${key}`));
+      const val = await withDeadline(redis.get(`int:${prefix}:${providerNamespace()}${key}`));
       return val ? (JSON.parse(val) as T) : null;
     },
     async set(key: string, value: unknown, ttlSeconds?: number): Promise<void> {
@@ -500,7 +509,7 @@ export function createCacheClient(prefix: string): CacheClient {
     },
     async del(key: string): Promise<void> {
       if (!redis) return;
-      await withDeadline(redis.del(`int:${prefix}:${key}`));
+      await withDeadline(redis.del(`int:${prefix}:${providerNamespace()}${key}`));
     },
     async withCache<T>(
       key: string,
@@ -509,7 +518,16 @@ export function createCacheClient(prefix: string): CacheClient {
       callerSignal?: AbortSignal,
       shouldCache?: (value: T) => boolean,
     ): Promise<T> {
-      const k = `int:${prefix}:${key}`;
+      // Managed routing graphs can be replaced in place without an endpoint
+      // change. Until there is an applied graph receipt, never reuse directions.
+      if (prefix === "routing" && providerPolicyInstalled()) {
+        callerSignal?.throwIfAborted();
+        const value = await fn(callerSignal ?? new AbortController().signal);
+        if (policyChanged()) throw new Error("Provider policy changed");
+        return value;
+      }
+      const revision = providerNamespace();
+      const k = `int:${prefix}:${providerNamespace()}${key}`;
       const epoch = await cacheInvalidation.captureEpoch();
       if (redis) {
         try {
@@ -527,6 +545,8 @@ export function createCacheClient(prefix: string): CacheClient {
         `cache:${epoch ?? randomUUID()}:${k}:${ttlSeconds}`,
         async (operationSignal) => {
           const result = await fn(operationSignal);
+          if (policyChanged() || revision !== providerNamespace())
+            throw new Error("Provider policy changed");
           if (redis && !operationSignal.aborted && (shouldCache?.(result) ?? true)) {
             await cacheInvalidation
               .writeIfCurrent(k, JSON.stringify(result), cacheTtlWithJitter(ttlSeconds), epoch)

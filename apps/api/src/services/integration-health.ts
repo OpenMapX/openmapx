@@ -29,6 +29,7 @@ import {
 import { ownedHealthService } from "../utils/integration-http-policy";
 import { getSecretFields } from "../utils/validate-config-body";
 import { recordHealthResult } from "./health-history";
+import { providerPolicyInstalled } from "./provider-access";
 import { serviceUrl } from "./service-registry";
 
 function allowHealthProbe(url: string): boolean {
@@ -268,6 +269,8 @@ async function executeSingleHealthCheck(
   }
 
   // Custom health check (registered via ctx.registerHealthCheck) — only for primary
+  if (providerPolicyInstalled() && (integration.customHealthCheck || hc.type === "tcp"))
+    return null;
   if (!suffix && integration.customHealthCheck) {
     const start = Date.now();
     const customCadence: HealthCheckCadenceClass = hasRequiredLocalService(integration)
@@ -429,7 +432,10 @@ async function executeSingleHealthCheck(
       const endpoint = isPlatformEndpointId(endpointId)
         ? resolveEngine(integration, endpointId)
         : null;
-      if (!endpoint) {
+      if (
+        !endpoint ||
+        (endpointId === "photon" && endpoint.url === "https://api.overpass.ch/v1/geocode")
+      ) {
         unsatisfiedEndpoint = unsatisfiedEndpoint ?? endpointId;
         return "";
       }
@@ -634,6 +640,13 @@ async function executeSingleHealthCheck(
       ? "keyed"
       : "external";
 
+  if (
+    providerPolicyInstalled() &&
+    !Object.values(integration.resolvedServices ?? {}).some(
+      (s) => s.enabled && URL.parse(s.url)?.origin === URL.parse(checkUrl)?.origin,
+    )
+  )
+    return null;
   if (publicOverpassHost(checkUrl)) overpassProbe = true;
   const engineOrigin = hostExempt && endpoint?.engine ? endpoint.origin : undefined;
   // A custom Valhalla status URL must not redirect a probe to a hosted provider.
@@ -651,7 +664,9 @@ async function executeSingleHealthCheck(
           ...interpolatedHeaders,
         },
         timeoutMs: TIMEOUT,
-        ...(overpassProbe || endpoint?.origin === GEORS_URL ? { maxRedirects: 0 } : {}),
+        ...(providerPolicyInstalled() || overpassProbe || endpoint?.origin === GEORS_URL
+          ? { maxRedirects: 0 }
+          : {}),
         allowedRedirectOrigin: pinRedirectOrigin ? new URL(checkUrl).origin : undefined,
         allowPrivateHosts: hostExempt && !engineOrigin ? [new URL(checkUrl).hostname] : [],
         engineOrigins: engineOrigin ? [engineOrigin] : undefined,

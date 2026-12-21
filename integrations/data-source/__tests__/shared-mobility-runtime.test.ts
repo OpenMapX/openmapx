@@ -120,7 +120,7 @@ it("uses the host endpoints, exact contributor receipts and per-category decisio
   expect(unsubscribe).toHaveBeenCalledOnce();
 });
 
-it("moves an existing GBFS client to geors and bypasses the old rounded city cache", async () => {
+it("refuses implicit reverse lookups and moves an existing GBFS client to geors", async () => {
   const geocode = vi
     .spyOn(mobilityHttpTransport, "fetchJson")
     .mockResolvedValue({ address: { city: "Before" } });
@@ -131,7 +131,7 @@ it("moves an existing GBFS client to geors and bypasses the old rounded city cac
   );
   const ctx = createMockIntegrationContext({ id: "bike-sharing", http });
   const { runtime } = createBuiltInSharingRuntime(ctx);
-  expect(await runtime.reverseGeocodeCity(52.5, 13)).toBe("Before");
+  expect(await runtime.reverseGeocodeCity(52.5, 13)).toBeNull();
   setNominatimServices({ geors: "enabled", nominatim: null });
   expect(await runtime.reverseGeocodeCity(52.50001, 13)).toBe("Local");
   expect(await runtime.reverseGeocodeCity(52.50002, 13)).toBeNull();
@@ -142,6 +142,6 @@ it("moves an existing GBFS client to geors and bypasses the old rounded city cac
     url: expect.stringMatching(/^http:\/\/openmapx-geors:2322\/reverse/),
     options: { redirect: "error" },
   });
-  expect(geocode).toHaveBeenCalledOnce();
+  expect(geocode).not.toHaveBeenCalled();
   runtime.dispose();
 });

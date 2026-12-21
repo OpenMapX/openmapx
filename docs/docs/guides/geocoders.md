@@ -59,7 +59,7 @@ Both engines use [Photon Geocoding](./integration-directory.mdx#geocoding-photon
 | Tachyon only       | Tachyon                                                                                 | None                                         |
 | Neither            | Explicitly selected hosted Photon or confirmed operator endpoint, otherwise unavailable | None                                         |
 
-Managed engines take precedence within Photon Geocoding. The **Photon endpoint URL** takes precedence over `PHOTON_URL` for an operator-controlled instance. Before removing a local service, review any saved order and endpoint approvals. Turn off unused hosted access and clear obsolete URL confirmations. Check the applied selection after restarting the API.
+Selecting hosted search as primary overrides managed engines within Photon Geocoding. Switch it off before using local Photon or Tachyon. The **Photon endpoint URL** takes precedence over `PHOTON_URL` for an operator-controlled instance. Before removing a local service, review any saved order and endpoint approvals. Turn off unused hosted access and clear obsolete URL confirmations. Check the applied selection after restarting the API.
 
 Test the selected local engine directly using the [Photon](#photon) or [Tachyon](#start-and-test-tachyon) checks below. Test both if you run both.
 

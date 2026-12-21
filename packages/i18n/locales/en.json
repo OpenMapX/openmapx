@@ -6480,6 +6480,8 @@
     "lifecycleOnHostList": "Start, stop, restart and build services on the host with <code>openmapx services</code>, for example <code>openmapx services restart valhalla</code>."
   },
   "adminSettings": {
+    "resumeReview": "Save other edits separately. Review the sources that may receive searches, coordinates or map requests when Local queries is off. Account, consent and usage restrictions still apply.",
+    "confirmResume": "Allow these sources to resume",
     "title": "Settings",
     "subtitle": "Operator configuration",
     "reload": "Reload",

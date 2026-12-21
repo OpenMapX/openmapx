@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { imageryDatasetSchema, type MapConfig } from "@openmapx/core/map-config";
+import { envString } from "@openmapx/core/server-env";
 import { processLogger } from "../process-logger";
 import {
   resolveSetting,
@@ -37,7 +38,7 @@ export function invalidateMapSettings(): void {
 
 function operatorDataset() {
   try {
-    return imageryDatasetSchema.safeParse(JSON.parse(process.env.OPERATOR_IMAGERY ?? "")).data;
+    return imageryDatasetSchema.safeParse(JSON.parse(envString("OPERATOR_IMAGERY", ""))).data;
   } catch {
     return undefined;
   }

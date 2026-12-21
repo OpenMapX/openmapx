@@ -7,12 +7,12 @@ import {
   setPhotonServices,
 } from "@openmapx/integration-framework";
 import { readCommunityServices } from "./community-service-inventory";
-
 import {
   loadOsmQuerySettings,
   recomputeOsmQueryEngineState,
   setOsmQueryRegistryReader,
 } from "./osm-query-engine-state";
+import { setProviderServices } from "./provider-access";
 
 const {
   APPLIED_SERVICES_ENV,
@@ -204,6 +204,7 @@ class ApiServiceRegistry extends ServiceRegistry {
     const ids = new Set(enabledIds);
     appliedIds = ids;
     super.applyEnabledIds(ids);
+    setProviderServices(ids);
     const selected = ids.has("geors");
     const verified = selectionSource !== "seed" && !selectionWarning;
     const available = this.get("geors")?.isBuiltIn && serviceUrl("geors") === GEORS_URL;

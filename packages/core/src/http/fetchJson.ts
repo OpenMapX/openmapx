@@ -5,6 +5,21 @@ import { USER_AGENT } from "./userAgent";
 
 export { FetchJsonHttpError } from "./fetch-json-error";
 
+// API-hosted integrations can also reach the fixed-host helpers. The API
+// supplies the active integration scope without importing server code here.
+let requestGuard: ((url: URL) => boolean | undefined) | undefined;
+export function installScopedRequestGuard(check: (url: URL) => boolean | undefined) {
+  requestGuard = check;
+  return () => {
+    if (requestGuard === check) requestGuard = undefined;
+  };
+}
+export function checkScopedRequest(url: URL) {
+  const allowed = requestGuard?.(url);
+  if (allowed === false) throw new Error("Provider request is not authorized");
+  return allowed === true;
+}
+
 /** Default HTTP timeout for upstream JSON APIs. */
 export const DEFAULT_FETCH_TIMEOUT_MS = 10_000;
 
@@ -363,9 +378,12 @@ async function request<T>(url: string, options: FetchJsonOptions): Promise<T> {
     : timeoutController.signal;
   try {
     signal.throwIfAborted();
+    const scoped = requestGuard && checkScopedRequest(new URL(url));
     const fetchPromise = fetch(url, {
       ...init,
-      ...(hasPotentiallyCredentialBearingHeaders(headers) ? { redirect: "error" as const } : {}),
+      ...(scoped || hasPotentiallyCredentialBearingHeaders(headers)
+        ? { redirect: "error" as const }
+        : {}),
       signal,
       headers: { ...(userAgent ? { "User-Agent": userAgent } : {}), ...headers },
     });

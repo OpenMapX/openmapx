@@ -179555,6 +179555,54 @@
         "x-openmapx-auth": "public"
       }
     },
+    "/api/tiles/imagery/{revision}/{z}/{x}/{y}.webp": {
+      "get": {
+        "operationId": "getApiTilesImageryRevisionZXYWebp",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "revision",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "z",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "x",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "y",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        },
+        "tags": [
+          "tiles"
+        ],
+        "x-openmapx-auth": "public"
+      }
+    },
     "/api/timeline/connection": {
       "get": {
         "operationId": "getApiTimelineConnection",

@@ -5,7 +5,7 @@ description: Start the default Docker services on Linux, open the map and set up
 
 # Install OpenMapX
 
-Start a map on one Linux server without a source checkout. You can pan and zoom before configuring search or routing. The default map can request tiles from OpenFreeMap. [Choose a tile source](../guides/map-tiles.md) first if requests must stay on your network.
+Start a map on one Linux server without a source checkout. You can pan and zoom before configuring search or routing. This example chooses OpenFreeMap for tiles and fonts. Visitors disclose their IP address and viewed area to OpenFreeMap. [Choose a tile source](../guides/map-tiles.md) first if requests must stay on your network.
 
 **Anyone who can reach the site can use the map without signing in.** For a private instance, restrict access at the network or proxy before starting services.
 
@@ -51,13 +51,15 @@ Only after you see `openmapx: OK`, run `sudo install -m 0755 openmapx /usr/local
 
 ## 2. Configure the instance
 
-Run the remaining commands in the instance directory as its owner.
+Run the remaining commands in the instance directory as its owner. To keep third-party queries off, replace `--map openfreemap` with `--map local` and prepare local tiles before testing the map. Omit the option to choose later in Admin. Values written to the environment take precedence over Admin settings.
 
 ```bash
-openmapx init .
+openmapx init . --map openfreemap
 openssl rand -hex 32
 openssl rand -hex 32
 ```
+
+To plan providers at the same time, append `--search nl --routing local` to the init command. Replace `nl` with your country code. The CLI reads the Tachyon catalogue from GitHub Container Registry, estimates space for your country and worldwide towns, checks the initial disk budget and prints the host steps. This leaves the regional import permissions unchanged. Verify the allowed regions and countries before importing any regional data. Choose `hosted` for either option to see the account steps for overpass.ch. Omitting a choice defers it. Run the printed commands separately after setup. No plan downloads indexes, starts a service or activates a paid account.
 
 Edit `infra/docker/.env`. Replace or uncomment each setting, adding missing lines. Use the first random value for `POSTGRES_PASSWORD` and the second for `BETTER_AUTH_SECRET`. Keep them private.
 
@@ -122,9 +124,9 @@ Sign out, sign back in and open `/admin`. Set up delivery under **Settings → E
 
 ## 5. Try a search
 
-**With a MapTiler key**, open **Admin → Integrations → MapTiler Geocoding** (`geocoding-maptiler`) and save the key under **Credentials**. MapTiler is the default when neither Tachyon nor Photon runs locally. A key saved under **Settings → Map** only configures the map. Review the [provider requirements](../guides/integration-directory.mdx#geocoding-maptiler) before sending searches.
+For local address search choose a country and [prepare Tachyon](../guides/geocoders.md#prepare-a-country-index). For Germany, preview the transfer with `openmapx data tachyon download de world --dry-run`. Replace `de` with your country code. The optional `world` index adds towns and landmarks, without worldwide address coverage. Remove `--dry-run` to download. Follow the service activation steps and verify the loaded indexes.
 
-**Without a key**, [set up local Tachyon](../guides/geocoders.md#tachyon) for worldwide search or choose [Photon](../guides/geocoders.md#photon). Apply the local selection to the API. **Geocoding → Configuration → Provider order** defaults to Photon Geocoding alone with either local service. A saved order takes precedence. Selecting Photon without a local service or configured endpoint can send searches to Komoot's public demo.
+For hosted search [configure an approved geocoder](../guides/geocoders.md) and check **Geocoding → Configuration → Provider order**. A saved key alone does not select a provider. You can leave search and routing unconfigured until you choose a service.
 
 Search for a known street in your region. Check the credits under the suggestions, select a result and check its position. If nothing appears, check the provider's **Health** tab and [provider order](../guides/geocoders.md#pointing-the-app-at-your-geocoder).
 

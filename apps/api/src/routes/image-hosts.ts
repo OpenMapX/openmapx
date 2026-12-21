@@ -1,4 +1,9 @@
 import { matchesMediaHost } from "@openmapx/integration-framework";
+import {
+  hostedSourceAllowed,
+  providerActive,
+  providerPolicyInstalled,
+} from "../services/provider-access";
 
 /**
  * Static upstream hostname patterns for the image proxy and place photos.
@@ -144,7 +149,37 @@ export function isCameraHost(url: URL): boolean {
  * The image proxy's allowlist: the static hosts and the hosts declared by
  * camera sources the data-use policy allows.
  */
+function approvedPhoto(host: string) {
+  const domain = (name: string) => host === name || host.endsWith("." + name);
+  if (domain("wikimedia.org"))
+    return providerActive("photos-wikimedia") && hostedSourceAllowed("wikimedia");
+  if (domain("staticflickr.com"))
+    return providerActive("photos-flickr") && hostedSourceAllowed("flickr", true);
+  if (domain("mapillary.com") || domain("xx.fbcdn.net"))
+    return providerActive("photos-mapillary") && hostedSourceAllowed("mapillary", true);
+  if (domain("panoramax.xyz") || domain("panoramax.openstreetmap.fr"))
+    return providerActive("photos-panoramax") && hostedSourceAllowed("panoramax");
+  if (domain("mangrove.reviews"))
+    return providerActive("reviews-mangrove") && hostedSourceAllowed("mangrove", true);
+  if (host === "api.entur.io") return hostedSourceAllowed("entur-mobility", true);
+  // A shared image host alone cannot prove rights to resolve Google share
+  // links, load arbitrary avatar URLs or relay position tiles.
+  return false;
+}
+
 export function isAllowedHost(url: URL): boolean {
+  if (providerPolicyInstalled()) {
+    if (
+      !hostedSourceAllowed("media") ||
+      url.protocol !== "https:" ||
+      url.port ||
+      url.username ||
+      url.password
+    )
+      return false;
+    if (isStaticImageHost(url.hostname)) return approvedPhoto(url.hostname);
+    return matchesAdmittedCameraSource(url);
+  }
   return isStaticImageHost(url.hostname) || matchesAdmittedCameraSource(url);
 }
 

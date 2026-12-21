@@ -67,7 +67,7 @@ async function askedFor(integrations: LoadedIntegration[], ctx = hostLike(integr
 
 describe("weather sources in the operator's order", () => {
   it.each(["no-coverage", "no-data"] as const)(
-    "tries the next source when the first declines with %s",
+    "does not change recipient when the first declines with %s",
     async (reason) => {
       const first = weatherProvider("first", 1, {
         getCurrentWeather: vi.fn().mockRejectedValue(new ProviderDeclinedError(reason)),
@@ -77,11 +77,9 @@ describe("weather sources in the operator's order", () => {
         [integration("weather-first", first), integration("weather-second", second)],
         ["weather-first", "weather-second"],
       );
-      expect((await createWeatherOrchestrator(ctx).getCurrentWeather([13, 52]))?.source).toBe(
-        "second",
-      );
+      expect(await createWeatherOrchestrator(ctx).getCurrentWeather([13, 52])).toBeNull();
       expect(first.getCurrentWeather).toHaveBeenCalledOnce();
-      expect(second.getCurrentWeather).toHaveBeenCalledOnce();
+      expect(second.getCurrentWeather).not.toHaveBeenCalled();
     },
   );
   it("asks an installed source at the position the operator chose", async () => {
@@ -93,11 +91,11 @@ describe("weather sources in the operator's order", () => {
     expect(providerOf(openMeteo).getCurrentWeather).not.toHaveBeenCalled();
   });
 
-  it("appends an unlisted source after the listed ones", async () => {
+  it("does not retry a failed request on an unlisted source", async () => {
     const acme = integration("weather-acme", weatherProvider("acme", 1));
     const openMeteo = integration("weather-open-meteo", weatherProvider("open-meteo", 10));
     const ctx = hostLike([acme, openMeteo], ["weather-open-meteo"]);
-    expect(await askedFor([acme, openMeteo], ctx)).toEqual(["weather-open-meteo", "weather-acme"]);
+    expect(await askedFor([acme, openMeteo], ctx)).toEqual(["weather-open-meteo"]);
   });
 
   it("does not serve a cached answer after the provider set changed", async () => {
@@ -221,7 +219,8 @@ describe("weather sources in the operator's order", () => {
     const ctx = hostLike([adapter, openMeteo]);
     ctx.getDisallowedSourceIds = async () => new Set(["gated-feed"]);
     const result = await createWeatherOrchestrator(ctx).getCurrentWeather([13, 52]);
-    expect(result?.source).toBe("open-meteo");
+    expect(result).toBeNull();
+    expect(providerOf(openMeteo).getCurrentWeather).not.toHaveBeenCalled();
     expect(providerOf(adapter).getCurrentWeather).toHaveBeenCalledOnce();
   });
 
@@ -268,7 +267,9 @@ describe("served weather order, fingerprint and admin list", () => {
     const integrations = [...builtIns(), integration("weather-acme", weatherProvider("acme", 1))];
     const order = ["weather-met-norway", "ghost", "weather-open-meteo"];
     const ctx = hostLike(integrations, order);
-    const asked = await askedFor(integrations, ctx);
+    const asked = effectiveProviderOrder(order, integrations, "weather").map(
+      (entry) => entry.integrationId,
+    );
     expect(asked).toEqual([
       "weather-met-norway",
       "weather-open-meteo",
@@ -276,9 +277,7 @@ describe("served weather order, fingerprint and admin list", () => {
       "weather-bright-sky",
       "weather-openweathermap",
     ]);
-    expect(
-      effectiveProviderOrder(order, integrations, "weather").map((entry) => entry.integrationId),
-    ).toEqual(asked);
+    expect(await askedFor(integrations, ctx)).toEqual(asked.slice(0, 1));
     const providerIds = new Map(integrations.map((entry) => [entry.id, providerOf(entry).id]));
     expect(ctx.getProviderOrderFingerprint("weather")).toBe(
       createHash("sha256")
@@ -297,8 +296,10 @@ describe("served weather order, fingerprint and admin list", () => {
     const byPriority = [...integrations]
       .sort((a, b) => providerOf(a).priority - providerOf(b).priority)
       .map((entry) => entry.id);
-    expect(await askedFor(integrations, hostLike(integrations, defaultOrder))).toEqual(byPriority);
+    expect(await askedFor(integrations, hostLike(integrations, defaultOrder))).toEqual(
+      byPriority.slice(0, 1),
+    );
     const unordered = builtIns();
-    expect(await askedFor(unordered, hostLike(unordered))).toEqual(byPriority);
+    expect(await askedFor(unordered, hostLike(unordered))).toEqual(byPriority.slice(0, 1));
   });
 });

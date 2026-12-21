@@ -100,19 +100,15 @@ it("does not restore the hosted Transitous default when a settings layer cannot 
     id: "transit-motis",
     configSchema: {
       properties: {
-        hostedRuntimeFallback: { type: "boolean", default: true },
+        hostedPrimary: { type: "boolean", default: true },
       },
     },
   };
-  expect((await resolveConfigWithSources(motis, directory)).hostedRuntimeFallback?.value).toBe(
-    true,
-  );
+  expect((await resolveConfigWithSources(motis, directory)).hostedPrimary?.value).toBe(true);
   const unreadable = join(directory, "config.json");
   mkdirSync(unreadable);
   try {
-    expect(
-      (await resolveConfigWithSources(motis, directory)).hostedRuntimeFallback?.value,
-    ).not.toBe(true);
+    expect((await resolveConfigWithSources(motis, directory)).hostedPrimary?.value).not.toBe(true);
   } finally {
     rmSync(unreadable, { recursive: true });
   }
@@ -120,16 +116,12 @@ it("does not restore the hosted Transitous default when a settings layer cannot 
     throw new Error("unavailable");
   });
   try {
-    expect(
-      (await resolveConfigWithSources(motis, directory)).hostedRuntimeFallback?.value,
-    ).not.toBe(true);
-    vi.stubEnv("INTEGRATION_TRANSIT_MOTIS_HOSTED_RUNTIME_FALLBACK", "true");
-    expect((await resolveConfigWithSources(motis, directory)).hostedRuntimeFallback?.value).toBe(
-      true,
-    );
+    expect((await resolveConfigWithSources(motis, directory)).hostedPrimary?.value).not.toBe(true);
+    vi.stubEnv("INTEGRATION_TRANSIT_MOTIS_HOSTED_PRIMARY", "true");
+    expect((await resolveConfigWithSources(motis, directory)).hostedPrimary?.value).toBe(true);
   } finally {
     failed.mockRestore();
-    delete process.env.INTEGRATION_TRANSIT_MOTIS_HOSTED_RUNTIME_FALLBACK;
+    delete process.env.INTEGRATION_TRANSIT_MOTIS_HOSTED_PRIMARY;
   }
 });
 

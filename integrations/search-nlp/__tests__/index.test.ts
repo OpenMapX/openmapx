@@ -96,6 +96,7 @@ function makeCtx(
     cache,
     log: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
     getRequiredService: () => null,
+    getDisallowedSourceIds: async () => new Set<string>(),
     getIntegrationsByDomain: () => [],
     registerRoute: (method: string, path: string, handler: RouteHandler) => {
       routes.set(`${method} ${path}`, handler);
@@ -438,6 +439,26 @@ describe("server-side cloud decision", () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
+  it.each([0, 1])(
+    "denies cloud after %i successful policy checks, even with consent",
+    async (allowed) => {
+      const fetchMock = cloudAttempts();
+      let reads = 0;
+      const { ctx, routes } = makeCtx(cloudConfig, {
+        upstreamRuntime: fakeRuntime().upstreamRuntime,
+        getDisallowedSourceIds: async () => new Set(reads++ < allowed ? [] : ["search-nlp-cloud"]),
+      });
+      setup(ctx);
+      const reply = makeReply();
+      await getHandler(routes)(
+        parseRequest({ ...baseBody, cloudAccess: "consented" }, { userId: "user-1" }),
+        reply,
+      );
+      expect((reply.payload as { provider: string }).provider).toBe("keyword");
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(reads).toBeGreaterThan(allowed);
+    },
+  );
   it("denies cloud by default in consent mode", async () => {
     const fetchMock = cloudAttempts();
     const { ctx, routes } = makeCtx(cloudConfig, {

@@ -1,6 +1,7 @@
 import type { ProviderDailyBudget } from "@openmapx/integration-framework/provider-daily-budget";
 import { parseWebMercatorTileCoordinates } from "@openmapx/integration-framework/tile-proxy";
 import type { FastifyPluginAsync } from "fastify";
+import { hostedSourceAllowed, policyChanged, providerActive } from "../services/provider-access";
 import {
   sendProviderBudgetRefusal,
   tomtomTrafficDailyBudget,
@@ -48,6 +49,8 @@ export const trafficRoute: FastifyPluginAsync<{ budget?: ProviderDailyBudget }> 
       }
       const { z, x, y } = coords;
       reply.header("Cache-Control", "no-store");
+      if (!providerActive("overlay-traffic-tomtom") || !hostedSourceAllowed("tomtom", true))
+        return reply.code(403).send({ error: "Traffic provider unavailable" });
       const requestAbort = bindRequestAbort(req, reply);
 
       try {
@@ -55,9 +58,13 @@ export const trafficRoute: FastifyPluginAsync<{ budget?: ProviderDailyBudget }> 
         if (!admission.allowed) {
           return sendProviderBudgetRefusal(reply, admission, "TomTom", req.log);
         }
+        if (policyChanged()) return reply.code(503).send({ error: "Traffic policy changed" });
         const tile = await getTrafficProvider().getFlowTile(z, x, y, requestAbort.signal);
 
-        reply.header("Cache-Control", tile.cacheControl ?? "public, max-age=30, s-maxage=30");
+        if (policyChanged()) {
+          tile.body.destroy();
+          return reply.code(503).send({ error: "Traffic policy changed" });
+        }
         reply.header("Cross-Origin-Resource-Policy", "cross-origin");
         reply.type(tile.contentType);
         return reply.send(

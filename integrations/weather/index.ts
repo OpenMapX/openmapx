@@ -70,6 +70,7 @@ export function setup(ctx: HostIntegrationContext): void {
           orchestrator.getHourlyForecast(coords, hours, options),
           orchestrator.getDailyForecast(coords, days, options),
         ]);
+        if (!hourly.source && !daily.source) throw new Error("No eligible forecast");
         return { hourly, daily };
       });
       reply.header("Cache-Control", "public, max-age=600");

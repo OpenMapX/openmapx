@@ -115,12 +115,7 @@ export function resolvePhotonEndpoints(
     return endpoint ? { ...endpoint, sourceId: id, rejectRedirects: true } : null;
   }
 
-  const tachyon = local("tachyon");
-  const photon = local("photon");
-  if (tachyon && photon)
-    return config.primaryEngine === "photon" ? [photon, tachyon] : [tachyon, photon];
-  if (tachyon) return [tachyon];
-  if (photon) return [photon];
+  // An explicit primary remains primary across local service changes.
   if (config.overpassChMode === "primary") {
     if (
       config.overpassChPlan !== "paid-approved" ||
@@ -137,6 +132,12 @@ export function resolvePhotonEndpoints(
       },
     ];
   }
+  const tachyon = local("tachyon");
+  const photon = local("photon");
+  if (tachyon && photon)
+    return config.primaryEngine === "photon" ? [photon, tachyon] : [tachyon, photon];
+  if (tachyon) return [tachyon];
+  if (photon) return [photon];
   const endpoint = resolvePlatformEndpoint("photon", { configuredUrl: config.endpoint }, env);
   return endpoint && isControlledEngineUrl(endpoint.url, config.controlledEndpoint)
     ? [{ ...endpoint, sourceId: "photon", rejectRedirects: true }]

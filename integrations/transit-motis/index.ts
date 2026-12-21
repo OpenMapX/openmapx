@@ -10,9 +10,7 @@ export function setup(ctx: HostIntegrationContext): void {
   const endpoint = ctx.resolvePlatformEndpoint("motis");
   const localUrl = endpoint?.url;
   const transitousUrl =
-    ctx.config.hostedRuntimeFallback === false
-      ? undefined
-      : ctx.resolvePlatformEndpoint("transitous")?.url;
+    ctx.config.hostedPrimary === false ? undefined : ctx.resolvePlatformEndpoint("transitous")?.url;
   const options = {
     http: ctx.http,
     transitousUserAgent: ctx.config.transitousUserAgent as string | undefined,

@@ -1,7 +1,12 @@
 import { getOsmQueryEngineState } from "@openmapx/core/utils/platform-endpoints";
 import type { FastifyInstance } from "fastify";
 import { appLogger, listStoredAppLogs } from "../services/app-logger";
-import { invalidateDataUsePolicy, refreshDataUsePolicy } from "../services/data-use-policy";
+import { cacheInvalidation } from "../services/cache-invalidation";
+import {
+  invalidateDataUsePolicy,
+  providerSettingsPreview,
+  refreshDataUsePolicy,
+} from "../services/data-use-policy";
 import {
   didOsmQuerySettingsReadFail,
   withOsmQuerySettingsWrite,
@@ -33,6 +38,14 @@ import { registerServiceAdminRoute } from "./admin-service-contract";
 // Show when the saved permission differs from the live client setting.
 async function adminSettingsView() {
   const groups = await settingsView(undefined, { mailConfigured });
+  const settings = groups.flatMap((group) => group.settings);
+  const preview = providerSettingsPreview(
+    Object.fromEntries(settings.map((s) => [s.key, s.value])),
+  );
+  for (const setting of settings) {
+    if (setting.key === "dataUse.approvedSources") setting.options = preview.sources;
+    if (setting.key === "dataUse.localQueriesOnly") setting.options = preview.recipients;
+  }
   const permission = groups
     .flatMap((group) => group.settings)
     .find((setting) => setting.key === "osmQuery.allowPublicOverpass");
@@ -83,6 +96,20 @@ export async function adminSettingsRoute(app: FastifyInstance) {
         error: `Value type does not match the setting definition: ${rejected.join(", ")}`,
       });
     }
+    if (toWrite.some((item) => item.key === "dataUse.localQueriesOnly" && item.value === false)) {
+      const settings = (await adminSettingsView()).flatMap((group) => group.settings);
+      const gate = settings.find((s) => s.key === "dataUse.localQueriesOnly");
+      if (
+        gate?.value !== false &&
+        (toWrite.length !== 1 ||
+          !gate?.options ||
+          JSON.stringify(updates["confirmHostedRecipients"]) !== JSON.stringify(gate.options))
+      ) {
+        return reply
+          .status(400)
+          .send({ error: "Review the current hosted sources and confirm the change separately." });
+      }
+    }
     // Secret settings are stored encrypted; without a usable key none is saved.
     if (toWrite.some(({ key, value }) => isSecretSetting(key) && value !== "")) {
       try {
@@ -104,6 +131,7 @@ export async function adminSettingsRoute(app: FastifyInstance) {
         request.log.warn({ err: error }, "OSM query settings could not be reloaded after saving"),
     );
     await refreshDataUsePolicy();
+    await cacheInvalidation.settingsChanged();
 
     await writeAuditLog({
       actorId: adminSession.user.id,

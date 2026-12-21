@@ -119,10 +119,6 @@ export const API_RAW_FETCH_EXCEPTIONS: ProviderHttpExceptions = {
       count: 1,
       reason: "Fixed-origin MapTiler proxy with host allowlist and explicit abort signal.",
     },
-    "apps/api/src/routes/status.ts": {
-      count: 1,
-      reason: "Fixed-origin connectivity probe (`https://api.github.com/zen`) with short timeout.",
-    },
     "apps/api/src/routes/tiles.ts": {
       count: 3,
       reason:
@@ -131,10 +127,6 @@ export const API_RAW_FETCH_EXCEPTIONS: ProviderHttpExceptions = {
     "apps/api/src/services/dawarich/managed-resolver.ts": {
       count: 1,
       reason: "Health probe against the deployment's resolved managed Dawarich service URL.",
-    },
-    "apps/api/src/services/elevation.service.ts": {
-      count: 1,
-      reason: "Operator-configured elevation service request with explicit abort timeout.",
     },
     "apps/api/src/services/osm-contributions/osm-client.ts": {
       count: 1,

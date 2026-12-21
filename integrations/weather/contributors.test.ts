@@ -74,6 +74,7 @@ it("captures the actual successful weather response before the caller caches it"
         ],
       },
     ] as never;
+  ctx.getDisallowedIntegrationIds = async () => new Set(["weather-a"]);
   const data = await createWeatherOrchestrator(ctx).getCurrentWeather([6, 51]);
   expect(data?.contributors?.map((a) => a.sourceId)).toEqual(["winner"]);
   expect(data).not.toBe(result);
@@ -141,15 +142,16 @@ it.each(["declared", "runtime"] as const)(
   },
 );
 
-it("captures a fallback's metadata when its own acquisition starts and preserves native empty receipts", async () => {
+it("captures a selected provider's metadata when its own acquisition starts and preserves native empty receipts", async () => {
   const source = {
     sourceId: "winner",
     name: "Winner",
     url: "https://winner.test",
     licensing: licensingFromDeclaration("CC0", undefined),
-    attribution: "Before first attempt",
+    attribution: "At fallback acquisition",
   };
   const ctx = createMockIntegrationContext();
+  ctx.getDisallowedSourceIds = async () => new Set(["failed"]);
   let native = false;
   ctx.getIntegrationsByDomain = () =>
     [

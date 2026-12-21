@@ -1156,6 +1156,21 @@
         "commercial": "yes",
         "privacy": "https://kumi.systems/en/legal/",
         "terms": null
+      },
+      {
+        "name": "Nominatim (operator-controlled)",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://www.openstreetmap.org/copyright"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "Coordinates, place names, search area, OpenStreetMap identifiers, tag filters and language",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": null,
+        "terms": null
       }
     ]
   },
@@ -1329,9 +1344,7 @@
       {
         "label": "MapTiler API Key",
         "url": "https://cloud.maptiler.com/account/keys/",
-        "checkedBy": [
-          "health check"
-        ]
+        "checkedBy": []
       }
     ],
     "sources": [
@@ -1462,7 +1475,7 @@
         "terms": null
       },
       {
-        "name": "Nominatim (OpenStreetMap)",
+        "name": "Nominatim (operator-controlled)",
         "licenses": [
           {
             "text": "ODbL-1.0",
@@ -1473,7 +1486,7 @@
         "sent": "Search query text or coordinates (latitude, longitude), result limit, language",
         "exposure": "server-only",
         "commercial": "yes",
-        "privacy": "https://osmfoundation.org/wiki/Privacy_Policy",
+        "privacy": null,
         "terms": null
       }
     ]
@@ -1546,6 +1559,11 @@
         "label": "Endpoint authorization",
         "url": null,
         "checkedBy": []
+      },
+      {
+        "label": "overpass.ch geocoding key",
+        "url": null,
+        "checkedBy": []
       }
     ],
     "sources": [
@@ -1598,8 +1616,27 @@
         "credit": "© OpenStreetMap contributors",
         "sent": "Search query text or coordinates (latitude, longitude), result limit, language",
         "exposure": "server-only",
-        "commercial": "yes",
+        "commercial": "unknown",
         "privacy": "https://www.komoot.com/privacy",
+        "terms": null
+      },
+      {
+        "name": "overpass.ch Photon",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://www.openstreetmap.org/copyright"
+          },
+          {
+            "text": "overpass.ch service terms",
+            "url": "https://overpass.ch/legal/terms"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "Search text, language and map centre or precise coordinates for reverse geocoding. The provider records usage metadata including query hashes.",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://overpass.ch/legal/privacy",
         "terms": null
       }
     ]
@@ -3801,7 +3838,13 @@
         "optional": true
       }
     ],
-    "credentials": [],
+    "credentials": [
+      {
+        "label": "overpass.ch server key",
+        "url": null,
+        "checkedBy": []
+      }
+    ],
     "sources": [
       {
         "name": "OpenStreetMap (Overpass)",
@@ -3831,6 +3874,25 @@
         "exposure": "server-only",
         "commercial": "yes",
         "privacy": "https://kumi.systems/en/legal/",
+        "terms": null
+      },
+      {
+        "name": "overpass.ch Overpass",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://www.openstreetmap.org/copyright"
+          },
+          {
+            "text": "overpass.ch service terms",
+            "url": "https://overpass.ch/legal/terms"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "Map bounds, search text and category or tag filters. The provider records usage metadata including query hashes.",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://overpass.ch/legal/privacy",
         "terms": null
       }
     ]
@@ -4599,7 +4661,7 @@
   {
     "id": "routing-osrm",
     "name": "OSRM Routing",
-    "description": "Driving only. Unless you configure another endpoint or run OSRM locally, OpenMapX uses the public OSRM demo, limited to 60 requests per minute.",
+    "description": "Driving directions with a managed or operator-controlled OSRM server.",
     "domains": [
       "routing"
     ],
@@ -4665,6 +4727,11 @@
         "label": "Valhalla API key",
         "url": null,
         "checkedBy": []
+      },
+      {
+        "label": "overpass.ch server key",
+        "url": null,
+        "checkedBy": []
       }
     ],
     "sources": [
@@ -4696,6 +4763,25 @@
         "exposure": "server-only",
         "commercial": "conditional",
         "privacy": "https://stadiamaps.com/privacy/privacy-policy/",
+        "terms": null
+      },
+      {
+        "name": "overpass.ch Valhalla",
+        "licenses": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://www.openstreetmap.org/copyright"
+          },
+          {
+            "text": "overpass.ch service terms",
+            "url": "https://overpass.ch/legal/terms"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "Waypoint coordinates, mode, language and route preferences. The provider records usage metadata including query hashes.",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://overpass.ch/legal/privacy",
         "terms": null
       }
     ]

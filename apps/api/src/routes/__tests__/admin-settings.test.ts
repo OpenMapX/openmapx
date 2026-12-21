@@ -372,6 +372,25 @@ describe("GET /admin/settings", () => {
 });
 
 describe("PATCH /admin/settings", () => {
+  it("requires a fresh list of recipients when lifting Local queries", async () => {
+    selectResolveWith = [{ key: "dataUse.localQueriesOnly", value: true }];
+    const preview = await app.inject({ method: "GET", url: "/admin/settings" });
+    const settings = preview
+      .json()
+      .groups.flatMap((group: { settings: { key: string }[] }) => group.settings);
+    expect(
+      settings.find((s: { key: string }) => s.key === "dataUse.approvedSources").options,
+    ).toContain("grey-source");
+    const resume = (extra: Record<string, unknown>) =>
+      app.inject({
+        method: "PATCH",
+        url: "/admin/settings",
+        payload: { "dataUse.localQueriesOnly": false, ...extra },
+      });
+    expect((await resume({})).statusCode).toBe(400);
+    expect((await resume({ confirmHostedRecipients: ["old"] })).statusCode).toBe(400);
+    expect((await resume({ confirmHostedRecipients: [] })).statusCode).toBe(200);
+  });
   it("keeps all five backup controls on the host even when no override is set", async () => {
     const response = await app.inject({
       method: "PATCH",
@@ -401,13 +420,20 @@ describe("PATCH /admin/settings", () => {
 
   it("enforces new and previous restrictions when the post-commit read fails but the settings view succeeds", async () => {
     const policy = await import("../../services/data-use-policy.js");
-    selectResolveWith = [{ key: "dataUse.allowNonCommercial", value: false }];
+    vi.stubEnv("DATA_USE_APPROVED_SOURCES", "grey-source,nc-source");
+    selectResolveWith = [
+      { key: "dataUse.allowNonCommercial", value: false },
+      { key: "dataUse.allowGreyArea", value: true },
+    ];
     await policy.refreshDataUsePolicy();
     expect([...policy.getGatedSourceIdsSync()]).toEqual(["nc-source"]);
     mockDbSelect.mockImplementationOnce(() => {
       throw Error("temporary failure");
     });
-    selectResolveWith = [{ key: "dataUse.allowGreyArea", value: false }];
+    selectResolveWith = [
+      { key: "dataUse.allowGreyArea", value: false },
+      { key: "dataUse.allowNonCommercial", value: true },
+    ];
     const res = await app.inject({
       method: "PATCH",
       url: "/admin/settings",
@@ -810,7 +836,7 @@ describe("OSM query settings", () => {
   }
 
   it.each([
-    ["", true],
+    ["", false],
     ["0", false],
   ] as const)("resolves public access with env %s", async (env, value) => {
     vi.stubEnv("OSM_QUERY_ALLOW_PUBLIC_OVERPASS", env);
@@ -825,7 +851,7 @@ describe("OSM query settings", () => {
     expect(getOsmQueryEngineState()).toMatchObject({
       selectionVerified: false,
       engines: [{ serviceId: "overpass" }],
-      allowPublicOverpass: true,
+      allowPublicOverpass: false,
     });
   });
 
@@ -843,7 +869,7 @@ describe("OSM query settings", () => {
     ]);
   });
 
-  it("preserves the save and suspends dispatch across applies until a successful reload", async () => {
+  it("preserves the save and keeps legacy public dispatch suspended across applies and reloads", async () => {
     const { loadOsmQuerySettings } = await import("../../services/osm-query-engine-state");
     const registry = await import("../../services/service-registry");
     vi.stubEnv("OPENMAPX_APPLIED_SERVICES", undefined);
@@ -851,7 +877,7 @@ describe("OSM query settings", () => {
     selectResolveWith = [{ key, value: true }];
     await loadOsmQuerySettings();
     await registry.initServiceRegistry();
-    expect(getOsmQueryEngineState().allowPublicOverpass).toBe(true);
+    expect(getOsmQueryEngineState().allowPublicOverpass).toBe(false);
     selectResolveWith = [{ key: primary, value: "invalid" }];
     await save({ [primary]: "overpass", [key]: false });
     expect(getOsmQueryEngineState().allowPublicOverpass).toBe(false);
@@ -866,11 +892,16 @@ describe("OSM query settings", () => {
     });
     await loadOsmQuerySettings();
     expect(await permission()).not.toHaveProperty("dispatchReadFailed");
-    expect(getOsmQueryEngineState().allowPublicOverpass).toBe(true);
+    expect(getOsmQueryEngineState().allowPublicOverpass).toBe(false);
   });
 
   it("applies source exclusions before reloading OSM settings from the same save", async () => {
     const policy = await import("../../services/data-use-policy.js");
+    vi.stubEnv("DATA_USE_APPROVED_SOURCES", "grey-source,nc-source");
+    selectResolveWith = [
+      { key: "dataUse.allowGreyArea", value: true },
+      { key: "dataUse.allowNonCommercial", value: true },
+    ];
     await policy.refreshDataUsePolicy();
     expect(policy.getGatedSourceIdsSync().size).toBe(0);
     let gatedAtFirstRead: string[] = [];
@@ -883,7 +914,7 @@ describe("OSM query settings", () => {
       { key, value: false },
     ];
     await save({ "dataUse.allowGreyArea": false, [key]: false });
-    expect(gatedAtFirstRead).toEqual(["grey-source"]);
+    expect(gatedAtFirstRead.sort()).toEqual(["grey-source", "nc-source"]);
     expect(getOsmQueryEngineState().allowPublicOverpass).toBe(false);
   });
 });

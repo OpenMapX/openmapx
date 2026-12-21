@@ -137,7 +137,7 @@ it("keeps hosted-only MOTIS available without a local health check and restores 
     );
     writeTestIntegration(parent, planner.id, { ...planner, dependencies: [] });
     vi.stubEnv("INTEGRATION_TRANSIT_MOTIS_ENABLED", "false");
-    vi.stubEnv("INTEGRATION_TRANSIT_MOTIS_HOSTED_RUNTIME_FALLBACK", "true");
+    vi.stubEnv("INTEGRATION_TRANSIT_MOTIS_HOSTED_PRIMARY", "true");
     vi.stubEnv("TRANSITOUS_CONTACT", "test@example.org");
     const directory = writeTestIntegration(parent, manifest.id, { ...manifest, dependencies: [] });
     writeFileSync(join(directory, "index.js"), "export function setup() {}");
@@ -147,6 +147,7 @@ it("keeps hosted-only MOTIS available without a local health check and restores 
     expect(getIntegration(manifest.id)?.loadState).toBe("loaded");
     expect(getIntegration(manifest.id)?.manifest.healthCheck).toBeUndefined();
     vi.stubEnv("MOTIS_URL", "https://motis.test");
+    vi.stubEnv("INTEGRATION_TRANSIT_MOTIS_HOSTED_PRIMARY", "false");
     await reloadIntegrations();
     expect(getIntegration(manifest.id)?.manifest.healthCheck).toBeDefined();
   } finally {
@@ -3646,10 +3647,10 @@ describe("operator-set provider order", () => {
     integration("transit-motis", ["transit"], {
       configSchema: {
         properties: {
-          hostedRuntimeFallback: { type: "boolean", default: true },
+          hostedPrimary: { type: "boolean", default: true },
         },
       },
-      config: { enabled: false, hostedRuntimeFallback: false },
+      config: { enabled: false, hostedPrimary: false },
     });
     const ids = [
       "geocoding-motis",
@@ -3670,13 +3671,15 @@ describe("operator-set provider order", () => {
           expect(ctxOf(id).resolvePlatformEndpoint("transitous")?.url).toBe(
             allowed ? "https://hosted.example" : undefined,
           );
-          expect(ctxOf(id).resolvePlatformEndpoint("motis")?.url).toBe("https://motis.example");
+          expect(ctxOf(id).resolvePlatformEndpoint("motis")?.url).toBe(
+            allowed ? undefined : "https://motis.example",
+          );
         }
       };
       check(false);
       writeFileSync(
         join(root, "transit-motis", "config.json"),
-        JSON.stringify({ enabled: false, hostedRuntimeFallback: true }),
+        JSON.stringify({ enabled: false, hostedPrimary: true }),
       );
       await reloadIntegrations();
       check(true);

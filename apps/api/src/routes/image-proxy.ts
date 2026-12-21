@@ -5,6 +5,7 @@ import {
   resolvePublicConnectionAddresses,
 } from "@openmapx/core/http/safe-download";
 import type { FastifyPluginAsync, FastifyReply } from "fastify";
+import { policyChanged, providerPolicyInstalled } from "../services/provider-access";
 import { configuredTrustedWebOrigins } from "../utils/csrf.js";
 import { requestNetworkKey } from "../utils/rate-limit.js";
 import { declareRouteAuth } from "../utils/route-auth.js";
@@ -211,6 +212,7 @@ export const imageProxyRoute: FastifyPluginAsync = async (fastify) => {
             headers: { "User-Agent": USER_AGENT, "Accept-Encoding": "identity" },
             maxRedirects: 5,
             validateRedirectUrl: (next, previous) => {
+              if (policyChanged()) return false;
               if (resolvedGooglePhotos) return isGooglePhotosImageUrl(next);
               // Asked on every redirect, so it counts the whole chain.
               const federated = panoramaxRedirect?.(next, previous) ?? false;
@@ -225,6 +227,10 @@ export const imageProxyRoute: FastifyPluginAsync = async (fastify) => {
             releaseResponse: transport.releaseResponse,
           });
 
+          if (policyChanged() || !isAllowedHost(parsed)) {
+            await cancelResponseBody(upstream);
+            return reply.status(403).send({ error: "Media policy changed" });
+          }
           if (!upstream.ok) {
             await cancelResponseBody(upstream);
             return reply.status(upstream.status).send({ error: "Upstream error" });
@@ -277,7 +283,11 @@ export const imageProxyRoute: FastifyPluginAsync = async (fastify) => {
           reply.hijack();
           reply.raw.setHeader(
             "Cache-Control",
-            isCameraStill(imageUrl, upstream.url) ? CAMERA_CACHE_CONTROL : PHOTO_CACHE_CONTROL,
+            providerPolicyInstalled()
+              ? "private, no-store"
+              : isCameraStill(imageUrl, upstream.url)
+                ? CAMERA_CACHE_CONTROL
+                : PHOTO_CACHE_CONTROL,
           );
           reply.raw.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
           reply.raw.setHeader("Access-Control-Allow-Origin", refererOrigin);

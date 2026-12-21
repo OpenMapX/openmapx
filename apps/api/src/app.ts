@@ -1,3 +1,5 @@
+import { installScopedRequestGuard } from "@openmapx/core/http/fetchJson";
+import { currentIntegrationScope } from "./integration-scope";
 import "@openmapx/core/undici-fetch";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -100,6 +102,7 @@ import {
   stopMigrationStagePruning,
 } from "./services/configuration-migration/staging";
 import {
+  bindProviderAccess,
   filterGatedSources,
   getGatedIntegrationIds,
   getGatedSourceIds,
@@ -137,9 +140,11 @@ import { MobileAuthHandoffService } from "./services/mobileAuthHandoff";
 import { registerOperationsSweep } from "./services/operations-sweep";
 import {
   COVERAGE_REFRESH_MS,
+  loadOsmQuerySettings,
   refreshOsmQueryEngineCoverage,
 } from "./services/osm-query-engine-state";
 import { installOsmQueryFallbackReporter } from "./services/osm-query-fallback";
+import { enterProviderRequest, policyChanged } from "./services/provider-access";
 import { retentionDays } from "./services/retention-settings";
 import { startPeriodicTasks, stopPeriodicTasks } from "./services/scheduler";
 import { initServiceRegistryAtBoot } from "./services/service-registry";
@@ -149,6 +154,7 @@ import { registerUpdateCheck } from "./services/update-check";
 import { readJournalKey } from "./services/user-erasure.js";
 import { applyRequiredMigrations } from "./startup-migrations";
 import { configuredTrustedWebOrigins, makeCsrfGuardHook } from "./utils/csrf";
+import { invalidateMapSettings } from "./utils/map-settings";
 import {
   authLimit,
   contributionApiLimit,
@@ -340,6 +346,10 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       return done(null, payload);
     }
     if (!payload || typeof payload !== "object") return done(null, payload);
+    if (policyChanged() && _reply.statusCode < 400) {
+      _reply.code(503).header("Cache-Control", "no-store");
+      return done(null, { error: "Provider settings changed. Retry the request." });
+    }
     const gated = getGatedSourceIdsSync();
     if (gated.size === 0) return done(null, payload);
     done(null, filterGatedSources(payload, gated));
@@ -349,6 +359,44 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   // they can skip a gated provider and fall back to the next instead of returning
   // data the response filter would only have to strip. The integration-keyed
   // variant serves transit / knowledge, whose items aren't tagged with a `source`.
+  const unbindProviderAccess = bindProviderAccess();
+  const unbindGuard = installScopedRequestGuard((url) => {
+    const scope = currentIntegrationScope();
+    if (!scope) return undefined;
+    const hostname = url.hostname.replace(/\.+$/, "");
+    // Metered products may only travel via the host HTTP client.
+    return (
+      !scope.revoked &&
+      !["transitous.org", "overpass.ch", "maptiler.com"].some(
+        (domain) => hostname === domain || hostname.endsWith("." + domain),
+      ) &&
+      scope.allowRequest?.(url) === true
+    );
+  });
+  server.addHook("onClose", async () => unbindGuard());
+  let firstSubscription = true;
+  const unsubscribePolicy = cacheInvalidation.subscribe("provider-policy:", () => {
+    if (firstSubscription) {
+      firstSubscription = false;
+      return;
+    }
+    invalidateDataUsePolicy();
+    invalidateMapSettings();
+    void Promise.all([refreshDataUsePolicy(), loadOsmQuerySettings()]).catch(() =>
+      server.log.warn("Provider settings refresh failed"),
+    );
+  });
+  server.addHook("onClose", async () => unsubscribePolicy());
+  server.addHook("onClose", async () => unbindProviderAccess());
+  server.addHook("onRequest", (request, _reply, done) => {
+    if (
+      !/^\/api\/(integrations\/|places|traffic|image-proxy|elevation|isochrone|winter-sports|neighborhoods|capabilities)/.test(
+        request.url,
+      )
+    )
+      return done();
+    void refreshDataUsePolicy().then(() => enterProviderRequest(done), done);
+  });
   setDisallowedSourceResolver(getGatedSourceIds);
   setRoadConditionsPolicyResolver(getRoadConditionsPolicySnapshot);
   setDisallowedIntegrationResolver(getGatedIntegrationIds);

@@ -17,7 +17,7 @@ Use **Admin → Integrations** to configure providers and **Admin → Data → T
 
 ## Hosted transit
 
-With no local MOTIS endpoint, `transit-motis` uses Transitous as its primary engine by default. With a local endpoint it can still use Transitous as a fallback. Requests can contain stops, origin, destination, times and preferences.
+Hosted runtime requests are off by default. After approval, an installation without local MOTIS can use Transitous as its primary engine. With a local endpoint it can still use Transitous as a fallback. Requests can contain stops, origin, destination, times and preferences.
 
 For managed MOTIS, Data Manager matches the street extract named by the active slot’s `config.yml` to a recorded [extract boundary](./osm-data-queries.md#coverage-of-the-local-extract) by filename and size. This boundary can differ from the road router’s. It describes the street graph and cannot guarantee timetable coverage. A transit-only slot, an unmatched extract or a custom endpoint has no known polygon.
 
@@ -25,15 +25,15 @@ For a trip, every stop and each straight line between consecutive stops must fit
 
 The [Transitous usage policy](https://transitous.org/api/) restricts the public API to light, open-source, non-commercial use. Coordinate with Transitous before sending automated requests, serving many users or exceeding its published planning limits. Preserve the visible link to [Transitous sources](https://transitous.org/sources/) and the underlying data credits.
 
-Check that you receive mail at `transit@<DOMAIN>` before enabling hosted transit. OpenMapX sends its name, version and this contact when requesting transit data, live updates, geocoding and rentals. Without a domain or with `localhost`, the contact defaults to `transit@openmapx.org`. The `transitousUserAgent` override on `transit-motis` applies only to that integration. Use a value such as `MyPlanner/2.0 (maps@example.org)`. An incomplete override falls back to the default.
+Set `TRANSITOUS_CONTACT` to a monitored operator email address and apply the host configuration. Under **Data use**, approve `transitous` and enable eligible non-commercial use. Enable `hostedPrimary` only after confirming the conditions for the entire installation. The deployment contact is sent with public API requests. The shared store must be available. All consumers together are limited to 350 requests per daily budget window. This conservative limit does not replace coordination for automation or high traffic.
 
-OpenMapX checks the health of a configured local MOTIS server. It does not poll Transitous. Check a real departure or journey to verify hosted service. Opening public transit directions can request available rental types from Transitous, even when it is a fallback. OpenMapX caches those types for 15 minutes.
+OpenMapX checks the health of a configured local MOTIS server. It does not poll Transitous. Check a real departure or journey to verify hosted service. Opening public transit directions can request available rental types from Transitous when it is the selected primary. OpenMapX caches those types for 15 minutes.
 
-Other transit providers use their declared rectangles to identify relevant requests. Nearby stops and vehicles can come from several providers. Local MOTIS and its Transitous fallback are alternatives for the same query.
+Other transit providers use their declared rectangles to identify relevant requests. Nearby stops and vehicles can come from several providers. Selecting Transitous as primary replaces local MOTIS for all of its consumers. A saved legacy fallback is ignored.
 
 For other coverage, enable a regional integration, configure any [required credentials and provider order](../administration/integrations-administration.md) and try the same trip. Check attribution to see who answered. Compare dates and modes before assuming a missing route means a provider failure.
 
-To keep MOTIS queries local, turn off `hostedRuntimeFallback` in **Admin → Integrations → transit-motis**. This also covers live transit, geocoding, autocomplete and bike, car and scooter rentals. It applies even when the planner itself is disabled. Only the default `regional-assisted` profile permits hosted queries. The `regional-sovereign` and `planet` profiles block them regardless of the switch.
+To keep MOTIS queries local, turn off `hostedPrimary` in **Admin → Integrations → transit-motis**. This also covers live transit, geocoding, autocomplete and bike, car and scooter rentals. It applies even when the planner itself is disabled. Only the default `regional-assisted` profile permits hosted queries. The `regional-sovereign` and `planet` profiles block them regardless of the switch.
 
 Without a local endpoint, the affected MOTIS features become unavailable. A failed local request or an empty result cannot trigger a Transitous query. If hosted queries unexpectedly stop, check the profile and verify the API can read the saved setting, then reload the integrations.
 
@@ -123,7 +123,7 @@ Use `openmapx data source list` for actual IDs. Use `disable` and `enable` for r
 
 Set `TRANSITOUS_SYNC_CRON=0 3 * * *` for daily refresh at 03:00 UTC, then run `openmapx services start data-manager` and `openmapx system converge`. The separate staleness check defaults to 04:00 UTC. Monitor data age even if the existing timetable keeps working.
 
-`TRANSIT_SOURCE=mirror` uses prepared Transitous artifacts. `build` fetches from the origins through the private runner. Both can require external data, including realtime updates. For a sovereign deployment use origin acquisition and follow the [profile requirements](../administration/motis-operations-profiles.md).
+Before using `TRANSIT_SOURCE=mirror`, confirm that your installation may fetch the prepared artifacts and use the selected feeds. Set `TRANSITOUS_MIRROR_APPROVED=true` on the host and apply the configuration. Approval of runtime requests does not authorize downloads. `build` fetches from the origins through the private runner. Both can require external data, including realtime updates. For a sovereign deployment use origin acquisition and follow the [profile requirements](../administration/motis-operations-profiles.md).
 
 Data Manager selects the pins its release ships when the store is still empty. `openmapx transitous show` displays the current pins. `openmapx transitous bump` and the optional `TRANSITOUS_AUTO_BUMP_CRON` create proposals only. Review changes under **Data → Transit → Catalog**, validate the inactive slot and approve the exact pair before activating it.
 

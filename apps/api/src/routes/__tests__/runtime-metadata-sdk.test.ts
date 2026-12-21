@@ -259,7 +259,7 @@ async function boundary(
 }
 
 describe("producer → Fastify JSON → generated runtime metadata SDK", () => {
-  it("decodes complete capabilities including disabled services and the public cache policy", async () => {
+  it("decodes complete capabilities including disabled services and disables shared caching", async () => {
     const { client, wire } = await boundary();
     const response = await getApiCapabilities({ client });
     expect(response.status).toBe(200);
@@ -276,7 +276,7 @@ describe("producer → Fastify JSON → generated runtime metadata SDK", () => {
       },
       features: { osmContributions: false, elevationSampling: expect.any(Boolean) },
     });
-    expect(response.headers.get("cache-control")).toBe("public, max-age=60");
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(wire[0]?.body).not.toContain("private-sdk-");
     expect(wire[0]?.body).not.toContain("configured");
   });

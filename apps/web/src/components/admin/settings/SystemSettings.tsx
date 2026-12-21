@@ -8,8 +8,10 @@ import Accordion from "@mui/material/Accordion";
 import AccordionDetails from "@mui/material/AccordionDetails";
 import AccordionSummary from "@mui/material/AccordionSummary";
 import Alert from "@mui/material/Alert";
+import Autocomplete from "@mui/material/Autocomplete";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
+import Checkbox from "@mui/material/Checkbox";
 import Chip from "@mui/material/Chip";
 import CircularProgress from "@mui/material/CircularProgress";
 import FormControl from "@mui/material/FormControl";
@@ -198,6 +200,27 @@ function SettingField({
   const help = isUnreadable ? unreadableText : setting.description;
   const helpId = help ? `setting-help-${setting.key}` : undefined;
 
+  if (setting.key === "dataUse.approvedSources" && setting.options) {
+    const selected = [
+      ...new Set(
+        String(value ?? "")
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean),
+      ),
+    ];
+    return (
+      <Autocomplete
+        multiple
+        disableCloseOnSelect
+        disabled={disabled}
+        options={[...new Set([...setting.options, ...selected])]}
+        value={selected}
+        onChange={(_, ids) => onChange(ids.join(","))}
+        renderInput={(params) => <TextField {...params} label={setting.label} helperText={help} />}
+      />
+    );
+  }
   if (setting.type === "boolean") {
     return (
       <FormControl fullWidth error={isUnreadable}>
@@ -501,6 +524,11 @@ function SettingsGroupPanel({
           : draft.dirtyKeys.includes(setting.key)),
     )
     .map((setting) => setting.key);
+  const gate = group.settings.find((s) => s.key === "dataUse.localQueriesOnly");
+  const resuming = gate?.value === true && renderedValues[gate.key] === false;
+  const recipients = gate?.options;
+  const [confirmed, setConfirmed] = useState<string>();
+  const preview = JSON.stringify(recipients);
   const conflicts = draft.conflicts.filter((key) =>
     group.settings.some((setting) => setting.key === key && isVisible(setting, renderedValues)),
   );
@@ -528,7 +556,11 @@ function SettingsGroupPanel({
         // Form values are JSON scalars or the server's own JSON; the API validates each type.
         body[s.key] = renderedValues[s.key] as SettingsUpdate[string];
       }
+      if (resuming && recipients && confirmed === preview)
+        body.confirmHostedRecipients = recipients;
       unwrapAdminResponse(await updateAdminSettings(body, { client }));
+      delete body.confirmHostedRecipients;
+      setConfirmed(undefined);
       acknowledge(
         Object.fromEntries(
           Object.entries(body).filter(([key]) =>
@@ -732,6 +764,20 @@ function SettingsGroupPanel({
       </Stack>
 
       <Stack sx={{ gap: 1.5, borderTop: 1, borderColor: "divider", pt: 2 }}>
+        {resuming && (
+          <Alert severity="warning">
+            {t("resumeReview")} {recipients?.join(", ")}
+            <FormControlLabel
+              control={
+                <Checkbox
+                  checked={!!preview && confirmed === preview}
+                  onChange={(e) => setConfirmed(e.target.checked ? preview : undefined)}
+                />
+              }
+              label={t("confirmResume")}
+            />
+          </Alert>
+        )}
         {save.isError && <Alert severity="error">{text.saveFailed}</Alert>}
         <Stack direction="row" sx={{ alignItems: "center", gap: 1, flexWrap: "wrap" }}>
           <Button
@@ -744,6 +790,7 @@ function SettingsGroupPanel({
             onClick={() => save.mutate(undefined)}
             disabled={
               save.isPending ||
+              (resuming && (!preview || confirmed !== preview || dirtyKeys.length !== 1)) ||
               dirtyKeys.length === 0 ||
               conflicts.length > 0 ||
               invalidKeys.size > 0 ||
@@ -999,6 +1046,7 @@ export function SystemSettings({
         settings: group.settings.filter(
           (setting) =>
             ![
+              "osmQuery.allowPublicOverpass",
               "auth.emailVerificationRequired",
               "auth.sessionDurationHours",
               "auth.twoFaEnabled",

@@ -11,7 +11,6 @@ import {
   notificationsOverview,
 } from "../../../../e2e/admin-notifications-fixtures.mts";
 import { SettingsWorkspace } from "./SettingsWorkspace";
-import type { ResolvedSetting } from "./SystemSettings";
 
 vi.mock(
   "next/navigation",
@@ -237,75 +236,36 @@ it("reveals and focuses an addressable setting", async () => {
   await waitFor(() => expect(screen.getByLabelText("email field")).toHaveFocus());
 });
 
-const permissionKey = "osmQuery.allowPublicOverpass";
-function renderOverpassSetting(locale: string, overrides: Partial<ResolvedSetting> = {}) {
+it("requires a review before allowing hosted queries again", async () => {
   const writes: unknown[] = [];
-  const map = groups.find((group) => group.id === "map");
-  if (!map) throw new Error("Missing map fixture");
-  const setting = {
-    ...map.settings[0],
-    key: permissionKey,
-    subgroup: "osmQuery",
-    type: "boolean",
-    value: true,
-    ...overrides,
-  };
+  const settings = [
+    {
+      ...groups[0]?.settings[0],
+      group: "policy",
+      key: "dataUse.localQueriesOnly",
+      value: true,
+      type: "boolean",
+      options: ["bright-sky"],
+    },
+  ];
   vi.stubGlobal("fetch", async (_input: unknown, init?: RequestInit) => {
-    if (init?.method === "PATCH") {
-      writes.push(JSON.parse(String(init.body)));
-      delete setting.dispatchSuspended;
-    }
+    if (init?.method === "PATCH") writes.push(JSON.parse(String(init.body)));
     return Response.json({
       ...(init?.method === "PATCH" ? { ok: true } : {}),
-      groups: [{ ...map, settings: [setting, ...map.settings] }],
+      groups: [{ id: "policy", label: "policy", settings }],
     });
   });
-  renderWorkspace("map", locale);
-  return writes;
-}
-
-it.each([
-  ["en", "Allow public Overpass API", /search terms/],
-  ["de", "Öffentliche Overpass-API erlauben", /Suchbegriffe/],
-] as const)("discloses both public hosts beside the %s switch", async (locale, label, data) => {
-  renderOverpassSetting(locale);
-  const field = await screen.findByRole("switch", { name: label });
-  expect(field).toBeChecked();
-  expect(field).toHaveAccessibleDescription(data);
-  const hosts = /overpass-api\.de.*overpass\.kumi\.systems/;
-  expect(field).toHaveAccessibleDescription(hosts);
-  expect(screen.getByText(hosts)).toBeVisible();
+  renderWorkspace("data-use");
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("switch"));
+  expect(await screen.findByText(/bright-sky/)).toBeVisible();
+  const save = screen.getByRole("button", { name: "Save changes" });
+  expect(save).toBeDisabled();
+  await user.click(screen.getByRole("checkbox"));
+  await user.click(save);
+  await waitFor(() =>
+    expect(writes).toEqual([
+      { "dataUse.localQueriesOnly": false, confirmHostedRecipients: ["bright-sky"] },
+    ]),
+  );
 });
-
-it.each([
-  ["en", "Save again", /requests are suspended/],
-  ["de", "Erneut speichern", /Dienste sind ausgesetzt/],
-] as const)("re-saves only the suspended permission in %s", async (locale, action, warning) => {
-  const writes = renderOverpassSetting(locale, { source: "database", dispatchSuspended: true });
-  const button = await screen.findByRole("button", { name: action });
-  expect(screen.getByText(warning)).toBeVisible();
-  await userEvent.setup().click(button);
-  await waitFor(() => expect(screen.queryByText(warning)).toBeNull());
-  expect(writes).toEqual([{ [permissionKey]: true }]);
-  expect(button).not.toBeInTheDocument();
-});
-
-it.each([
-  ["en", true, /environment variable/i],
-  ["de", true, /Umgebungsvariable/],
-  ["en", false, /could not read/i],
-  ["de", false, /Einstellungen nicht lesen/i],
-] as const)(
-  "explains suspension without a retry in %s (locked %s)",
-  async (locale, locked, message) => {
-    renderOverpassSetting(locale, {
-      source: locked ? "env" : "database",
-      envOverride: locked,
-      dispatchSuspended: true,
-      ...(locked ? { envVar: "OSM_QUERY_ALLOW_PUBLIC_OVERPASS" } : { dispatchReadFailed: true }),
-    });
-    expect(await screen.findByRole("switch")).toBeChecked();
-    expect(within(screen.getByRole("alert")).getByText(message)).toBeVisible();
-    expect(screen.queryByRole("button", { name: /save again|erneut speichern/i })).toBeNull();
-  },
-);

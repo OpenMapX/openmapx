@@ -89,6 +89,9 @@ export function resolveEngine(
       id,
       env,
     );
+    // A hosted primary is a separate, persistent choice. A missing local
+    // service, outage or empty answer never switches recipients.
+    if (id === "motis" && integration.hostedTransitousAllowed === true) return null;
     if (integration.hostedTransitousAllowed === false) {
       if (id === "transitous") return null;
       if (id === "motis" && endpoint) {

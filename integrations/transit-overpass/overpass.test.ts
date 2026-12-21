@@ -5,7 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 let mockFetch: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
-  setOsmQueryEngineState({ engines: [], selectionVerified: true, allowPublicOverpass: true });
+  setOsmQueryEngineState({
+    engines: [{ serviceId: "overpass", url: "http://openmapx-overpass:80" }],
+    selectionVerified: true,
+    allowPublicOverpass: false,
+  });
   mockFetch = vi.fn();
   vi.stubGlobal("fetch", mockFetch);
 });
@@ -99,7 +103,7 @@ describe("overpass provider", () => {
       expect(nth(stops, 0).modes).toContain("tram");
     });
 
-    it("uses POST to overpass-api.de", async () => {
+    it("uses POST to the applied local engine", async () => {
       mockFetch.mockResolvedValueOnce(mockOk({ elements: [] }));
 
       const { getStops } = await loadModule();
@@ -107,7 +111,7 @@ describe("overpass provider", () => {
 
       expect(mockFetch).toHaveBeenCalledTimes(1);
       const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
-      expect(url).toBe("https://overpass-api.de/api/interpreter");
+      expect(url).toBe("http://openmapx-overpass:80/api/interpreter");
       expect(init.method).toBe("POST");
       expect(init.headers).toEqual({
         "Content-Type": "application/x-www-form-urlencoded",
@@ -168,5 +172,5 @@ it("preserves the actual Overpass response supplier on converted transit stops",
   );
   const { getStops } = await loadModule();
   const stops = await getStops([7, 49, 9, 51]);
-  expect(nth(stops, 0).contributors?.map((receipt) => receipt.sourceId)).toEqual(["overpass"]);
+  expect(nth(stops, 0).contributors?.map((receipt) => receipt.sourceId)).toEqual(["openstreetmap"]);
 });

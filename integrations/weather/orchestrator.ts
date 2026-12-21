@@ -34,13 +34,7 @@ function sourcesOf(provider: WeatherProvider): readonly string[] {
 }
 
 export function createWeatherOrchestrator(ctx: HostIntegrationContext) {
-  /**
-   * Providers in the operator's order, minus those the data-use policy
-   * disallows: every provider of a disallowed integration, and a provider all
-   * of whose sources (`sourceIds`, or its `id`) are disallowed. The fallback
-   * loops walk this list, so a gated provider is skipped and the next eligible
-   * one is tried, exactly like an erroring provider.
-   */
+  // Select before dispatch. Never change recipients after a request.
   async function eligibleProviders() {
     const [disallowedSources, disallowedIntegrations] = await Promise.all([
       ctx.getDisallowedSourceIds?.() ?? new Set<string>(),
@@ -59,13 +53,12 @@ export function createWeatherOrchestrator(ctx: HostIntegrationContext) {
   ): Promise<WeatherResponse | null> {
     for (const { provider, integrationId } of await eligibleProviders()) {
       try {
-        // Each fallback is a separate acquisition. Its response may identify a
+        // The response may identify a
         // runtime feed only after awaiting, so retain the exact lookup now.
         const catalogue = captureIntegrationContributorCatalogue(ctx, "weather");
         const response = await provider.getCurrentWeather(coords, options);
         // An adapter may identify its serving feed only in the response.
-        if (response.source && (await ctx.getDisallowedSourceIds?.())?.has(response.source))
-          continue;
+        if (response.source && (await ctx.getDisallowedSourceIds?.())?.has(response.source)) break;
         const resolved = resolveCapturedContributors(catalogue, integrationId, {
           contributors: response.contributors,
           sourceIds: [response.source],
@@ -75,7 +68,7 @@ export function createWeatherOrchestrator(ctx: HostIntegrationContext) {
           : resolved;
         return withContributors(response, contributors);
       } catch {
-        // fall through to next provider
+        break;
       }
     }
     return null;
@@ -92,11 +85,10 @@ export function createWeatherOrchestrator(ctx: HostIntegrationContext) {
         const catalogue = captureIntegrationContributorCatalogue(ctx, "weather");
         const response = await provider.getHourlyForecast(coords, hours, options);
         // An adapter may identify its serving feed only in the response.
-        if (response.source && (await ctx.getDisallowedSourceIds?.())?.has(response.source))
-          continue;
+        if (response.source && (await ctx.getDisallowedSourceIds?.())?.has(response.source)) break;
         return captureForecast(response, catalogue, integrationId, provider.changesSourceData);
       } catch {
-        // fall through
+        break;
       }
     }
     return { source: null, points: [], contributors: [] };
@@ -112,11 +104,10 @@ export function createWeatherOrchestrator(ctx: HostIntegrationContext) {
       try {
         const catalogue = captureIntegrationContributorCatalogue(ctx, "weather");
         const response = await provider.getDailyForecast(coords, days, options);
-        if (response.source && (await ctx.getDisallowedSourceIds?.())?.has(response.source))
-          continue;
+        if (response.source && (await ctx.getDisallowedSourceIds?.())?.has(response.source)) break;
         return captureForecast(response, catalogue, integrationId, provider.changesSourceData);
       } catch {
-        // fall through
+        break;
       }
     }
     return { source: null, points: [], contributors: [] };

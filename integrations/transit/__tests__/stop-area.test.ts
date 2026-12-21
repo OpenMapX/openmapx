@@ -426,7 +426,7 @@ describe("resolveStopArea", () => {
     expect(resolved).toEqual({ area: null, attributions: [], complete: true });
   });
 
-  it("credits the Overpass instance that answered: overpass for a public one, OpenStreetMap for a local one", async () => {
+  it("refuses the legacy public Overpass flag and credits the local result", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => Response.json(response([pole]))),
@@ -436,8 +436,8 @@ describe("resolveStopArea", () => {
       setOsmQueryEngineState({ selectionVerified: true, engines: [], allowPublicOverpass: true });
       vi.stubEnv("OVERPASS_URL", "");
       const viaPublic = await resolveStopArea(busStop, sources);
-      expect(viaPublic.area?.source).toBe("osm");
-      expect(viaPublic.attributions.map((a) => a.sourceId)).toEqual(["overpass"]);
+      expect(viaPublic.area?.source).toBeUndefined();
+      expect(fetch).not.toHaveBeenCalled();
 
       setOsmQueryEngineState({
         selectionVerified: true,

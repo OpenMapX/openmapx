@@ -84,6 +84,17 @@ describe("search suggestions route", () => {
     expect(searchSuggestions).toHaveBeenCalledTimes(2);
   });
 
+  it("bypasses aggregate storage for a hosted geocoding primary", async () => {
+    const ctx = createMockIntegrationContext({
+      providerOrder: { geocoding: ["geocoding-maptiler"] },
+    });
+    const cache = vi.spyOn(ctx.cache, "withCache");
+    setup(ctx);
+    const res = reply();
+    await nth(ctx.registered.routes, 0).handler(routeRequest({ query: { q: "Berlin" } }), res);
+    expect(cache).not.toHaveBeenCalled();
+    expect(res.header).toHaveBeenCalledWith("Cache-Control", "no-store");
+  });
   it("rejects incomplete proximity", async () => {
     const ctx = createMockIntegrationContext();
     setup(ctx);
@@ -205,11 +216,13 @@ it("serves the selected geocoder and both catalogs through the same cached fan-o
     "poi-search-brands",
     "poi-search-presets",
   ]);
+  // An unrecognized geocoder cannot grant independent storage. Only
+  // identical requests share the aggregate in this fixture.
   await search("Starbucks", "fr");
   expect(recordProviderCall).toHaveBeenCalledTimes(6);
-  expect(autocomplete).toHaveBeenCalledTimes(1);
-  await search("Starbucks", "fr", "12");
   expect(autocomplete).toHaveBeenCalledTimes(2);
+  await search("Starbucks", "fr", "12");
+  expect(autocomplete).toHaveBeenCalledTimes(3);
   expect((await search("gelato")).suggestions).toContainEqual(
     expect.objectContaining({ id: "category-preset:amenity/ice_cream" }),
   );
@@ -221,5 +234,5 @@ it("serves the selected geocoder and both catalogs through the same cached fan-o
   ctx.getDisallowedIntegrationIds = async () => new Set(["selected", "poi-search"]);
   geo.getDisallowedIntegrationIds = ctx.getDisallowedIntegrationIds;
   expect((await search("Starbucks")).suggestions).toEqual([]);
-  expect(autocomplete).toHaveBeenCalledTimes(3);
+  expect(autocomplete).toHaveBeenCalledTimes(5);
 });

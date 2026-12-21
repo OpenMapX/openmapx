@@ -141,7 +141,7 @@ describe("GET /api/capabilities", () => {
     const response = await capabilities({});
     expect(response.statusCode).toBe(200);
     expect(response.json()).toHaveProperty("services");
-    expect(response.headers["cache-control"]).toBe("public, max-age=60");
+    expect(response.headers["cache-control"]).toBe("private, no-store");
   });
 
   it.each([
@@ -165,14 +165,19 @@ describe("GET /api/capabilities", () => {
         shutdownHandlers: [],
       },
     ];
-    const response = await capabilities({ VALHALLA_URL: url, VALHALLA_API_KEY: key });
+    const response = await capabilities({
+      VALHALLA_HEIGHT_CONTROLLED_ENDPOINT: url,
+      VALHALLA_API_KEY: key,
+    });
     expect(response.json().features.elevationSampling).toBe(enabled);
     expect(response.body).not.toContain("height.example");
     expect(response.body).not.toContain("leftover");
   });
 
   it("does not offer remote sampling without the integration that publishes the disclosure", async () => {
-    const response = await capabilities({ VALHALLA_URL: "https://height.example" });
+    const response = await capabilities({
+      VALHALLA_HEIGHT_CONTROLLED_ENDPOINT: "https://height.example",
+    });
     expect(response.json().features.elevationSampling).toBe(false);
   });
 

@@ -154,11 +154,11 @@ describe("installed integrations in a development checkout", () => {
       const previous = capturedClient();
       await expect(previous.get(url)).resolves.toEqual({});
       await reloadIntegrations();
-      await expect(previous.get(url)).rejects.toThrow(/disposed/);
+      await expect(previous.get(url)).rejects.toMatchObject({ code: "HTTP_DESTINATION_REFUSED" });
       const current = capturedClient();
       await expect(current.get(url)).resolves.toEqual({});
       await shutdownIntegrations();
-      await expect(current.get(url)).rejects.toThrow(/disposed/);
+      await expect(current.get(url)).rejects.toMatchObject({ code: "HTTP_DESTINATION_REFUSED" });
       resolveInstalled([
         { integrationId: "delta", extensionId: "another-package", files: recordedFiles() },
       ]);

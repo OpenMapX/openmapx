@@ -45,7 +45,7 @@
         "enum": ["off", "primary"],
         "default": "off",
         "title": "Hosted Photon search",
-        "description": "Choose primary to send searches and autocomplete to overpass.ch when no local Photon or Tachyon is selected. Select Photon Geocoding first in the provider order."
+        "description": "Choose primary to send searches and autocomplete to overpass.ch instead of local Photon or Tachyon. Select Photon Geocoding first in the provider order."
       },
       "overpassChPlan": {
         "type": "string",

@@ -1,0 +1,135 @@
+import {
+  checkScopedRequest,
+  fetchJson,
+  installScopedRequestGuard,
+} from "@openmapx/core/http/fetchJson";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { isAllowedHost } from "../../routes/image-hosts";
+import {
+  allowProviderRequest,
+  enterProviderRequest,
+  hostedSourceAllowed,
+  installProviderAccess,
+  policyChanged,
+  providerNamespace,
+} from "../provider-access";
+
+function fixture() {
+  const snapshot = {
+    revision: "one",
+    ready: true,
+    localOnly: false,
+    denied: new Set<string>(),
+    approved: new Set<string>(),
+    enabled: new Set(["photos-flickr"]),
+    blocked: new Set<string>(),
+  };
+  const dispose = installProviderAccess(() => snapshot);
+  return { snapshot, dispose };
+}
+afterEach(() => vi.unstubAllGlobals());
+describe("provider access at dispatch", () => {
+  it("a shared host does not grant another photo source or a tile relay", () => {
+    const { snapshot, dispose } = fixture();
+    try {
+      const flickr = new URL("https://live.staticflickr.com/image.jpg");
+      expect(isAllowedHost(flickr)).toBe(false);
+      snapshot.approved.add("flickr");
+      expect(isAllowedHost(flickr)).toBe(true);
+      snapshot.denied.add("flickr");
+      expect(isAllowedHost(flickr)).toBe(false);
+      for (const host of [
+        "photos.app.goo.gl",
+        "tile.openstreetmap.org",
+        "photos.google.com",
+        "lh3.googleusercontent.com",
+      ])
+        expect(isAllowedHost(new URL("https://" + host))).toBe(false);
+      snapshot.localOnly = true;
+      snapshot.denied.clear();
+      expect(isAllowedHost(flickr)).toBe(false);
+    } finally {
+      dispose();
+    }
+  });
+  it("blocks mixed, unready, revoked, misidentified and local-only operations", () => {
+    const { snapshot, dispose } = fixture();
+    try {
+      const sources = [
+        { sourceId: "x", url: "https://x.example" },
+        { sourceId: "y", url: "https://y.example" },
+      ];
+      const allow = (host: string, local = false) =>
+        allowProviderRequest("sample", new URL("https://" + host), sources, local);
+      snapshot.approved.add("transitous");
+      const transit = (origin: string) =>
+        allowProviderRequest("transit-motis", new URL(origin), [{ sourceId: "transitous" }], false);
+      expect(transit("https://api.transitous.org.")).toBe(false);
+      expect(transit("https://api.transitous.org")).toBe(true);
+      snapshot.denied.add("x");
+      expect(allow("x.example")).toBe(false);
+      expect(allow("api.y.example")).toBe(true);
+      expect(allow("other.example")).toBe(false);
+      expect(allow("PHOTON.KOMOOT.IO.", true)).toBe(false);
+      expect(allow("api.overpass.ch", true)).toBe(false);
+      snapshot.localOnly = true;
+      expect(allow("api.y.example")).toBe(false);
+      expect(allow("service", true)).toBe(true);
+      snapshot.ready = false;
+      snapshot.localOnly = false;
+      expect(allow("api.y.example")).toBe(false);
+    } finally {
+      dispose();
+    }
+  });
+  it("binds paid accounts to the operation, source and exact host", () => {
+    const { snapshot, dispose } = fixture();
+    try {
+      const allowed = (url: string) =>
+        allowProviderRequest(
+          "routing-valhalla",
+          new URL(url),
+          [{ sourceId: "overpass-ch-routing" }],
+          false,
+        );
+      expect(allowed("https://api.overpass.ch/v1/routing/route")).toBe(true);
+      expect(allowed("https://api.overpass.ch/v1/geocode/api")).toBe(false);
+      expect(allowed("https://api.overpass.ch./v1/routing/route")).toBe(false);
+      snapshot.denied.add("overpass-ch-routing");
+      expect(allowed("https://api.overpass.ch/v1/routing/route")).toBe(false);
+    } finally {
+      dispose();
+    }
+  });
+  it("cannot reuse a late result in a new revision", async () => {
+    const { snapshot, dispose } = fixture();
+    try {
+      await new Promise<void>((resolve, reject) =>
+        enterProviderRequest(() => {
+          void Promise.resolve()
+            .then(() => {
+              snapshot.revision = "two";
+              expect(policyChanged()).toBe(true);
+              expect(hostedSourceAllowed("x")).toBe(false);
+              expect(providerNamespace()).toBe("one");
+            })
+            .then(resolve, reject);
+        }),
+      );
+      expect(providerNamespace()).toBe("two");
+    } finally {
+      dispose();
+    }
+  });
+  it("checks fixed-host helpers before access and at later destinations", async () => {
+    const dispose = installScopedRequestGuard(() => false);
+    vi.stubGlobal("fetch", vi.fn());
+    try {
+      expect(() => checkScopedRequest(new URL("https://other.example"))).toThrow();
+      await expect(fetchJson("https://other.example")).rejects.toThrow("not authorized");
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      dispose();
+    }
+  });
+});

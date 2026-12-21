@@ -6480,6 +6480,8 @@
     "lifecycleOnHostList": "Dienste starten, stoppen, neu starten und bauen Sie auf dem Host mit <code>openmapx services</code>, zum Beispiel <code>openmapx services restart valhalla</code>."
   },
   "adminSettings": {
+    "resumeReview": "Speichere andere Änderungen separat. Prüfe, welche Quellen bei deaktivierter lokaler Abfrage Suchbegriffe, Koordinaten oder Kartenanfragen erhalten können. Konto-, Einwilligungs- und Nutzungsbedingungen gelten weiterhin.",
+    "confirmResume": "Zugriff auf diese Quellen wieder zulassen",
     "title": "Einstellungen",
     "subtitle": "Betreiberkonfiguration",
     "reload": "Neu laden",

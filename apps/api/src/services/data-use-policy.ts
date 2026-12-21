@@ -1,19 +1,33 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import { getAllIntegrations } from "../integration-host";
 import { safeErrorClass } from "../utils/safe-log-fields";
 import { appLogger } from "./app-logger";
+import { installProviderAccess, providerServices } from "./provider-access";
 import { resolveSettingValues, settingDefinition, settingFromEnvironment } from "./settings";
 
-/**
- * Operator policy for licence-restricted data sources. Both non-commercial
- * (`commercialUse: "no"`) and grey-area (`commercialUse: "unknown"`) sources are
- * *allowed* by default — the project's default deployment is non-commercial, and
- * most grey-area sources are public APIs whose terms are merely undocumented. An
- * operator running a commercial deployment can tighten either control to exclude
- * the corresponding sources. Resolved like every setting: the environment
- * (DATA_USE_ALLOW_NON_COMMERCIAL / DATA_USE_ALLOW_GREY_AREA), then the value
- * stored in the admin panel, then the default.
- */
+type Selection = { localOnly: boolean; approved: Set<string> };
+// Never expose a digest that would allow guessing credentials offline. As with
+// the rate limiter, use a per-process secret when running outside a deployment.
+const cacheSecret = process.env.BETTER_AUTH_SECRET || randomBytes(32);
+const closed: Selection = { localOnly: true, approved: new Set() };
+const empty = new Set<string>();
+let access = {
+  revision: "closed:",
+  ready: false,
+  localOnly: true,
+  denied: empty,
+  blocked: empty,
+  approved: empty,
+  enabled: empty,
+};
+export function bindProviderAccess() {
+  return installProviderAccess(() =>
+    cache?.authoritative && Date.now() - cache.at < CACHE_TTL_MS
+      ? access
+      : { ...access, ready: false, revision: "closed:" },
+  );
+}
+
 export interface DataUsePolicy {
   /** Allow sources whose licence forbids commercial use (`commercialUse: "no"`). */
   allowNonCommercial: boolean;
@@ -25,6 +39,7 @@ const NON_COMMERCIAL_SETTING = "dataUse.allowNonCommercial";
 const GREY_AREA_SETTING = "dataUse.allowGreyArea";
 
 interface PolicyCache {
+  selection: Selection;
   value: DataUsePolicy;
   authoritative: boolean;
   at: number;
@@ -41,7 +56,6 @@ let inFlight: Promise<void> | null = null;
 let refreshTimer: ReturnType<typeof setInterval> | null = null;
 const CACHE_TTL_MS = 30_000;
 const RETRY_MS = 1_000;
-const EMPTY: Set<string> = new Set();
 
 /**
  * Resolve the policy from env and the database. When the database cannot be
@@ -54,7 +68,7 @@ const EMPTY: Set<string> = new Set();
  */
 async function loadPolicy(
   previous: PolicyCache | null,
-): Promise<{ value: DataUsePolicy; authoritative: boolean }> {
+): Promise<{ value: DataUsePolicy; authoritative: boolean; selection: Selection }> {
   const envNC = settingFromEnvironment(settingDefinition(NON_COMMERCIAL_SETTING)) as
     | boolean
     | undefined;
@@ -62,11 +76,25 @@ async function loadPolicy(
     | boolean
     | undefined;
   try {
-    const values = await resolveSettingValues([NON_COMMERCIAL_SETTING, GREY_AREA_SETTING]);
+    const values = await resolveSettingValues([
+      NON_COMMERCIAL_SETTING,
+      GREY_AREA_SETTING,
+      "dataUse.localQueriesOnly",
+      "dataUse.approvedSources",
+    ]);
     return {
       value: {
         allowNonCommercial: values[NON_COMMERCIAL_SETTING] as boolean,
         allowGreyArea: values[GREY_AREA_SETTING] as boolean,
+      },
+      selection: {
+        localOnly: values["dataUse.localQueriesOnly"] !== false,
+        approved: new Set(
+          String(values["dataUse.approvedSources"] ?? "")
+            .split(",")
+            .map((id) => id.trim())
+            .filter(Boolean),
+        ),
       },
       authoritative: true,
     };
@@ -87,27 +115,102 @@ async function loadPolicy(
         allowNonCommercial: envNC ?? previous?.value.allowNonCommercial ?? false,
         allowGreyArea: envGrey ?? previous?.value.allowGreyArea ?? false,
       },
+      selection: closed,
       authoritative: false,
     };
   }
 }
 
-/**
- * The set of `sourceId`s excluded by the current policy: `commercialUse: "no"`
- * sources when non-commercial is disallowed, and `"unknown"` sources when
- * grey-area is disallowed. Empty when the policy permits both.
- */
-function computeGatedSources(policy: DataUsePolicy): Set<string> {
+// Data and link licences are independent of hosted service eligibility.
+const managed = new Set(["osrm", "brouter", "motis-rt"]);
+const links = new Set(["ride-deeplink", "flights", "food-delivery", "hotels"]);
+export function providerSettingsPreview(values: Record<string, unknown>) {
+  const sources = new Set<string>(["search-nlp-cloud"]);
+  const recipients = new Set<string>();
+  const approved = new Set(
+    String(values["dataUse.approvedSources"] || "")
+      .split(",")
+      .map((id) => id.trim())
+      .filter(Boolean),
+  );
+  const denied = computeGatedSources(
+    {
+      allowGreyArea: values[GREY_AREA_SETTING] === true,
+      allowNonCommercial: values[NON_COMMERCIAL_SETTING] === true,
+    },
+    { approved, localOnly: false },
+  );
+  for (const integration of getAllIntegrations()) {
+    if (links.has(integration.id)) continue;
+    for (const ds of integration.manifest.dataSources ?? []) {
+      if (managed.has(ds.sourceId)) continue;
+      sources.add(ds.sourceId);
+      if (integration.enabled && !denied.has(ds.sourceId)) recipients.add(ds.sourceId);
+    }
+    if (integration.enabled && integration.id === "search-nlp" && approved.has("search-nlp-cloud"))
+      recipients.add("search-nlp-cloud");
+  }
+  if (values["basemap.onlineApproved"] === true && values["basemap.provider"] === "openfreemap")
+    recipients.add("openfreemap");
+  if (
+    values["basemap.imagery"] === "maptiler" &&
+    values["maptiler.satelliteProxyApproved"] === true
+  )
+    recipients.add("maptiler-satellite");
+  return { sources: [...sources].sort(), recipients: [...recipients].sort() };
+}
+
+function computeGatedSources(policy: DataUsePolicy, selection: Selection) {
   const gated = new Set<string>();
-  if (policy.allowNonCommercial && policy.allowGreyArea) return gated;
   for (const integration of getAllIntegrations()) {
     for (const ds of integration.manifest.dataSources ?? []) {
-      const cu = ds.commercialUse;
+      const id = ds.sourceId;
+      const approved = selection.approved.has(id);
+      const config = integration.config ?? {};
       if (
-        (cu === "no" && !policy.allowNonCommercial) ||
-        (cu === "unknown" && !policy.allowGreyArea)
+        ["met-norway", "open-meteo", "open-meteo-air-quality", "open-meteo-marine"].includes(id)
       ) {
-        gated.add(ds.sourceId);
+        // Freshness and aggregate product quotas are not established.
+        gated.add(id);
+      } else if (id === "openweathermap" || id === "bright-sky") {
+        if (!approved || selection.localOnly) gated.add(id);
+      } else if (id === "transitous") {
+        if (
+          selection.localOnly ||
+          !approved ||
+          !policy.allowNonCommercial ||
+          !(
+            "hostedTransitousAllowed" in integration && integration.hostedTransitousAllowed === true
+          )
+        )
+          gated.add(id);
+      } else if (id.startsWith("overpass-ch-")) {
+        if (
+          selection.localOnly ||
+          config.overpassChPlan !== "paid-approved" ||
+          !config.overpassChKey ||
+          !config.overpassChMode ||
+          config.overpassChMode === "off"
+        )
+          gated.add(id);
+      } else if (id === "maptiler") {
+        if (selection.localOnly || config.proxyAgreement !== true) gated.add(id);
+      } else if (id === "opensnowmap" || id === "waymarked-trails" || id === "komoot") {
+        gated.add(id);
+      } else if (ds.commercialUse === "no" || ds.commercialUse === "unknown") {
+        if (
+          !approved ||
+          selection.localOnly ||
+          !(ds.commercialUse === "no" ? policy.allowNonCommercial : policy.allowGreyArea)
+        )
+          gated.add(id);
+      } else if (
+        ds.commercialUse === "conditional" &&
+        !managed.has(id) &&
+        !(links.has(integration.id) && ds.endUserExposure === "direct") &&
+        (!approved || selection.localOnly)
+      ) {
+        gated.add(id);
       }
     }
   }
@@ -143,11 +246,43 @@ function computeGatedIntegrations(gatedSources: Set<string>): Set<string> {
 export async function refreshDataUsePolicy(): Promise<void> {
   const started = generation;
   inFlight ??= loadPolicy(cache)
-    .then(({ value, authoritative }) => {
+    .then(({ value, authoritative, selection }) => {
       if (started !== generation) return;
-      const gatedSources = computeGatedSources(value);
+      const gatedSources = computeGatedSources(value, selection);
       const gatedIntegrations = computeGatedIntegrations(gatedSources);
-      cache = { value, authoritative, at: Date.now(), gatedSources, gatedIntegrations };
+      const enabled = new Set(
+        getAllIntegrations()
+          .filter((i) => i.enabled)
+          .map((i) => i.id),
+      );
+      const revision =
+        createHmac("sha256", cacheSecret)
+          .update(
+            JSON.stringify([
+              value,
+              selection.localOnly,
+              [...selection.approved].sort(),
+              [...gatedSources].sort(),
+              [...enabled].sort(),
+              providerServices(),
+              getAllIntegrations()
+                .filter((i) => i.enabled)
+                .map((i) => [i.id, i.config, i.resolvedServices]),
+              authoritative,
+            ]),
+          )
+          .digest("hex")
+          .slice(0, 20) + ":";
+      access = {
+        ready: authoritative,
+        revision,
+        localOnly: selection.localOnly,
+        approved: selection.approved,
+        denied: gatedSources,
+        blocked: gatedIntegrations,
+        enabled,
+      };
+      cache = { value, selection, authoritative, at: Date.now(), gatedSources, gatedIntegrations };
     })
     .finally(() => {
       if (started === generation) inFlight = null;
@@ -201,8 +336,10 @@ export function invalidateDataUsePolicy(
     if (key === NON_COMMERCIAL_SETTING) value.allowNonCommercial = false;
     if (key === GREY_AREA_SETTING) value.allowGreyArea = false;
   }
-  const gatedSources = computeGatedSources(value);
+  const selection = closed;
+  const gatedSources = computeGatedSources(value, selection);
   cache = {
+    selection,
     value,
     authoritative: false,
     at: 0,
@@ -225,16 +362,19 @@ export async function getGatedIntegrationIds(): Promise<Set<string>> {
 
 /**
  * Synchronous view of the gated source ids for the per-response
- * preSerialization hook. Returns the last refreshed set (empty until the first
+ * preSerialization hook. Returns the last refreshed set (restricted until the first
  * refresh, which `startDataUsePolicyRefresh` runs before the server listens).
  */
 export function getGatedSourceIdsSync(): Set<string> {
-  return cache?.gatedSources ?? EMPTY;
+  return (
+    cache?.gatedSources ??
+    computeGatedSources({ allowGreyArea: false, allowNonCommercial: false }, closed)
+  );
 }
 
 /** Synchronous companion to {@link getGatedIntegrationIds}. */
 export function getGatedIntegrationIdsSync(): Set<string> {
-  return cache?.gatedIntegrations ?? EMPTY;
+  return cache?.gatedIntegrations ?? computeGatedIntegrations(getGatedSourceIdsSync());
 }
 
 /**
@@ -257,22 +397,22 @@ function itemFullyGated(item: unknown, gated: Set<string>): boolean {
       : typeof o.properties?.source === "string"
         ? o.properties.source
         : undefined;
-  if (source !== undefined) return gated.has(source);
+  if (source !== undefined && gated.has(source)) return true;
   const sources = Array.isArray(o.sources)
     ? o.sources
     : Array.isArray(o.properties?.sources)
       ? o.properties.sources
       : undefined;
   if (sources && sources.length > 0) {
-    return sources.every((s) => typeof s === "string" && gated.has(s));
+    return sources.some((s) => typeof s === "string" && gated.has(s));
   }
   return false;
 }
 
 /**
- * Recursively strip data sourced solely from gated sources out of an API
+ * Recursively strip data with any gated contributor out of an API
  * response payload:
- *   - array items whose `source` / `sources` are all gated are removed;
+ *   - array items whose `source` / `sources` include a gated contributor are removed;
  *   - a structured single-source object (e.g. a weather `{ source: "open-meteo", … }`
  *     response) collapses to `null`.
  * Keys on `sourceId` (data-source metadata / attribution) are deliberately NOT
@@ -307,7 +447,7 @@ export function filterGatedSources<T>(value: T, gated: Set<string>): T {
     // corrupt it (a drizzle Date field would become `{}`).
     const proto = Object.getPrototypeOf(value);
     if (proto !== Object.prototype && proto !== null) return value;
-    // A standalone object sourced solely from gated sources collapses to null —
+    // A standalone object with any gated contributor collapses to null —
     // e.g. a single-source weather `{ source: "open-meteo", … }` response. Uses
     // the same predicate as the array filter, so an object whose provenance is a
     // fully-gated `sources` array or a GeoJSON `properties.source` is caught too.

@@ -65,6 +65,7 @@ export async function configurationMigrationInventory() {
       scope: MigrationPrerequisite["scope"],
       id: string,
       ownership: Record<string, ConfigurationOwnership>,
+      portable = true,
     ) => {
       for (const [key, value] of Object.entries(ownership)) {
         const { envVar: _envVar, ...safe } = value;
@@ -73,7 +74,7 @@ export async function configurationMigrationInventory() {
           id,
           key,
           ownership: safe,
-          included: !value.secret && value.source === "database" && value.writable,
+          included: portable && !value.secret && value.source === "database" && value.writable,
         });
         if (value.secret || ["env", "config.json"].includes(value.source))
           document.prerequisites.push({
@@ -113,8 +114,10 @@ export async function configurationMigrationInventory() {
         source: host ? "env" : stored ? "database" : "default",
         secret: !!def.secret,
       });
-      add("account", "settings", { [def.key]: ownership });
-      if (!host && row) {
+      // Only a fresh review on the destination can lift its local veto.
+      const portable = def.key !== "dataUse.localQueriesOnly" || row?.value !== false;
+      add("account", "settings", { [def.key]: ownership }, portable);
+      if (portable && !host && row) {
         if (!matchesDeclaredType(def, row.value)) throw Error("Invalid declared setting");
         document.settings[def.key] = row.value as never;
       }

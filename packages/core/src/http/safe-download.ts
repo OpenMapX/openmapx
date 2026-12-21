@@ -6,6 +6,7 @@ import { BlockList, isIP, SocketAddress } from "node:net";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { checkScopedRequest } from "./fetchJson";
 import {
   type FetchConnectionAddress,
   type FetchImplementation,
@@ -389,11 +390,13 @@ export async function safeDownload(options: SafeDownloadOptions): Promise<SafeDo
     cleanupDeadlineAt: operationDeadlineAt,
     ...(opts.credentialPolicy === "same-origin" ? { allowedRedirectOrigin: initialOrigin } : {}),
     validateRedirectUrl: (nextUrl) => {
+      checkScopedRequest(nextUrl);
       assertAllowedDownloadUrl(nextUrl);
       return true;
     },
     resolveConnectionAddresses: async (nextUrl) => {
       throwIfAborted(signal);
+      checkScopedRequest(nextUrl);
       assertAllowedDownloadUrl(nextUrl);
       return abortable(resolvePublicAddresses(nextUrl.hostname), signal);
     },
@@ -854,13 +857,15 @@ async function consumeSafeFetchResponse<T>(
         }
         return true;
       },
-      resolveConnectionAddresses: (nextUrl) =>
-        resolveFetchConnectionAddresses(
+      resolveConnectionAddresses: (nextUrl) => {
+        checkScopedRequest(nextUrl);
+        return resolveFetchConnectionAddresses(
           nextUrl.toString(),
           allowPrivateHosts,
           operationSignal,
           engineOrigins,
-        ),
+        );
+      },
     });
 
     const finalUrl = response.url || url;
