@@ -1,5 +1,5 @@
-import { copyFileSync, existsSync, linkSync, readdirSync, statSync } from "node:fs";
-import { basename, extname, join, resolve } from "node:path";
+import { constants, copyFileSync, existsSync, linkSync, readdirSync, statSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
 import { services as coreServices } from "@openmapx/core/server";
 import { execa } from "execa";
 import { withStagedBuildDir } from "./build-staging";
@@ -52,28 +52,33 @@ function linkOrCopy(source: string, target: string): void {
   try {
     linkSync(source, target);
   } catch {
-    copyFileSync(source, target);
+    // An existing target can be a hardlink to another feed.
+    copyFileSync(source, target, constants.COPYFILE_EXCL);
   }
 }
 
-function gtfsTargetName(sourceName: string): string {
+function gtfsTargetName(sourceName: string, reserved: ReadonlySet<string>): string {
   if (sourceName.toLowerCase().includes("gtfs")) return sourceName;
-  const ext = extname(sourceName);
-  const base = sourceName.slice(0, sourceName.length - ext.length);
-  return `${base}.gtfs${ext}`;
+  const base = basename(sourceName, ".zip");
+  let name = `${base}.gtfs.zip`;
+  for (let i = 1; reserved.has(name.toLowerCase()); i++) name = `${base}.${i}.gtfs.zip`;
+  return name;
 }
 
 function stageGtfsFeeds(gtfsDir: string, graphDir: string): string[] {
   if (!existsSync(gtfsDir)) return [];
   const feeds = readdirSync(gtfsDir)
     .filter((name) => name.endsWith(".zip"))
-    .map((name) => join(gtfsDir, name))
-    .filter((path) => statSync(path).isFile());
+    .filter((name) => statSync(join(gtfsDir, name)).isFile())
+    .sort();
 
+  const reserved = new Set(feeds.map((name) => name.toLowerCase()));
   const staged: string[] = [];
   for (const feed of feeds) {
-    const target = join(graphDir, gtfsTargetName(basename(feed)));
-    linkOrCopy(feed, target);
+    const name = gtfsTargetName(feed, reserved);
+    reserved.add(name.toLowerCase());
+    const target = join(graphDir, name);
+    linkOrCopy(join(gtfsDir, feed), target);
     staged.push(target);
   }
   return staged;

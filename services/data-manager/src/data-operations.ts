@@ -95,10 +95,13 @@ export function dataOperationDefaults(countries: string[], infraDir = CONFIGURAT
   };
 }
 
-export function currentPlan(revisionId: string, infraDir = CONFIGURATION_ROOT) {
+export function currentDataConfiguration(revisionId: string, infraDir = CONFIGURATION_ROOT) {
   const current = readPlan(infraDir);
   if (current?.revisionId !== revisionId) throw Error("Hardlink generation conflict");
-  return current.plan;
+  return current;
+}
+export function currentPlan(revisionId: string, infraDir = CONFIGURATION_ROOT) {
+  return currentDataConfiguration(revisionId, infraDir).plan;
 }
 export function linkCurrent(
   dataRoot: string,

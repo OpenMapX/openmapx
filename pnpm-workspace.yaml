@@ -63,6 +63,9 @@ overrides:
   "@hey-api/client-fetch": "workspace:*"
   "node-forge@1": "^1.4.2" # CVE-2026-85393; includes the PEM Buffer regression fix.
   "protobufjs": ">=7.5.5"
+  # Xcode's simple-plist uses the XML parse/build API, also available in plist 5.
+  # Keep the major upgrade scoped to this consumer (GHSA-rwwr-mcmf-whxp).
+  "simple-plist>plist": "5.2.2"
   "uuid": ">=14.0.0"
   # Include sharp 0.35.5's librsvg fix (GHSA-wq5f-xc86-pv6w) as well as
   # the libheif fixes from 0.35.4.

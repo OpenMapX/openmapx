@@ -13,6 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { acquiredIdentity } from "../../src/data-operations.js";
 import { parseConfigInputs, run } from "../../src/jobs/transitous/assemble-staging.js";
 import {
   CANDIDATE_MANIFEST_FILENAME,
@@ -200,9 +201,10 @@ function setupFixture(opts: FixtureOptions): {
   return { dataDir, outDir, stagingDir, liveDir };
 }
 
-function makeCtx(dataDir: string) {
+function makeCtx(dataDir: string, refreshStreet?: { filename: string; sourceIdentity: string }) {
   return buildJobContext({
     dataDir,
+    refreshStreet,
     store: new StateStore(dataDir),
     runner: async () => {
       throw new Error("runner should not be invoked by assemble-staging");
@@ -214,6 +216,51 @@ function makeCtx(dataDir: string) {
 // run() behaviour tests
 
 describe("assemble-staging run()", () => {
+  it.each(["wrong region", "live fallback", "replaced download"])(
+    "keeps the previous candidate when a full refresh would stage a %s",
+    async (problem) => {
+      const filename = "europe-germany.osm.pbf";
+      const other = "europe-france.osm.pbf";
+      const feeds = ["feed.gtfs.zip"];
+      const fx = setupFixture({ withConfig: true, feeds, osmInLive: filename });
+      mkdirSync(join(fx.dataDir, "osm"));
+      const file = join(fx.dataDir, "osm", filename);
+      writeFileSync(file, "downloaded");
+      writeFileSync(join(fx.dataDir, "osm", other), "different region");
+      const ctx = makeCtx(fx.dataDir, {
+        filename,
+        sourceIdentity: acquiredIdentity(fx.dataDir, "osm"),
+      });
+      const previous = join(fx.stagingDir, "config.yml");
+      writeFileSync(previous, "previous candidate");
+      if (problem === "wrong region")
+        writeFileSync(
+          join(fx.outDir, "config.yml"),
+          buildConfig(feeds, `'${other}' # previous region`),
+        );
+      if (problem === "live fallback") rmSync(file);
+      if (problem === "replaced download") {
+        writeFileSync(`${file}.new`, "replacement");
+        renameSync(`${file}.new`, file);
+      }
+
+      expect((await run(ctx)).status).toBe("failed");
+      expect(readFileSync(previous, "utf8")).toBe("previous candidate");
+    },
+  );
+
+  it("allows a transit-only config during an update that also downloaded streets", async () => {
+    const fx = setupFixture({ withConfig: true, feeds: ["feed.gtfs.zip"] });
+    const filename = "europe-germany.osm.pbf";
+    mkdirSync(join(fx.dataDir, "osm"));
+    writeFileSync(join(fx.dataDir, "osm", filename), "downloaded");
+    const ctx = makeCtx(fx.dataDir, {
+      filename,
+      sourceIdentity: acquiredIdentity(fx.dataDir, "osm"),
+    });
+    expect(await run(ctx)).toMatchObject({ status: "succeeded", artifacts: { osmSource: "none" } });
+  });
+
   it("pins the regional download ahead of stale feed and live copies", async () => {
     const osm = "germany.osm.pbf";
     const fx = setupFixture({ withConfig: true, feeds: ["feed.gtfs.zip"], osmInLive: osm });
@@ -221,7 +268,9 @@ describe("assemble-staging run()", () => {
     const current = join(fx.dataDir, "osm", osm);
     writeFileSync(current, "fresh");
     writeFileSync(join(fx.outDir, osm), "stale");
-    const result = await run(makeCtx(fx.dataDir));
+    const result = await run(
+      makeCtx(fx.dataDir, { filename: osm, sourceIdentity: acquiredIdentity(fx.dataDir, "osm") }),
+    );
     expect(result.status).toBe("succeeded");
     expect(result.artifacts?.osmSource).toBe("regional");
     const staged = join(fx.stagingDir, osm);

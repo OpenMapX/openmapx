@@ -4,6 +4,8 @@ import {
   type CacheClient,
   captureCacheWriter,
   captureTransitContributors,
+  isTransitModeRestriction,
+  type TripPlanRequest,
 } from "@openmapx/integration-framework";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import { contributorsForRecords, snapshotContributors } from "@openmapx/mobility-core/contributors";
@@ -1156,14 +1158,11 @@ async function getRouteStops(
 
 async function planTrip(
   runtime: SwissProviderRuntime,
-  params: {
-    from: { lat: number; lng: number };
-    to: { lat: number; lng: number };
-    departureTime?: string;
-    arrivalTime?: string;
-    modes?: string[];
-  },
+  params: TripPlanRequest,
 ): Promise<TripPlan | null> {
+  // OJP's intermodal options cannot enforce a transit vehicle or ticket filter.
+  if (isTransitModeRestriction(params.modes) || params.deutschlandticketOnly) return null;
+
   const businessDatasets = await runtime.datasets.loadSwissBusinessOrganisationDatasets();
   const itModesToCover = mapRequestedIntermodalModes(params.modes);
   const xml = buildOjpTripRequestXml({

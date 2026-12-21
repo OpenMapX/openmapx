@@ -1,12 +1,14 @@
 import type {
   HostIntegrationContext,
   RealtimeProvider,
+  TransitProvider,
   TripUpdate,
 } from "@openmapx/integration-framework";
 import type { Freshness } from "@openmapx/mobility-core/freshness";
 import type { MobilityResult } from "@openmapx/mobility-core/result";
 import type { Departure } from "@openmapx/mobility-core/transit";
 import { describe, expect, it, vi } from "vitest";
+import { createTransitOrchestrator } from "../orchestrator.js";
 import { __testing, enrichDeparturesWithRealtime } from "../realtime.js";
 
 const { applyDelta, isAlreadyRealtime, providerMatches } = __testing;
@@ -50,10 +52,23 @@ function makeProvider(overrides: Partial<RealtimeProvider> = {}): RealtimeProvid
   };
 }
 
-function makeCtx(providers: RealtimeProvider[]): HostIntegrationContext {
+function makeCtx(
+  providers: RealtimeProvider[],
+  schedule?: Pick<TransitProvider, "getArrivals" | "getDepartures">,
+): HostIntegrationContext {
   return {
     getProviderOrder: () => [],
     getIntegrationsByDomain: (domain: string) => {
+      if (domain === "transit" && schedule) {
+        const provider = {
+          id: "schedule",
+          prefix: "ms:",
+          role: "baseline",
+          priority: 1,
+          ...schedule,
+        };
+        return [{ id: "schedule", providers: new Map([["transit", [provider]]]) }];
+      }
       if (domain !== "live-transit") return [];
       return [
         {
@@ -75,6 +90,68 @@ const timed = async <T>(
     return { ok: false, error };
   }
 };
+
+describe("realtime at a stop with a five-minute dwell", () => {
+  const timetable = [{ sourceId: "schedule", name: "Schedule" }];
+  const live = [{ sourceId: "live", name: "Live" }];
+  const tripId = "ms:trip-1";
+  const arrival = dep({ tripId });
+  const departure = dep({ tripId, scheduledAt: "2026-05-22T08:05:00Z" });
+  const timing = { tripId, expectedAt: "2026-05-22T08:07:00Z", delaySeconds: 120 };
+  const schedule = {
+    getArrivals: async () => ({ data: [arrival], attributions: timetable, freshness: fresh() }),
+    getDepartures: async () => ({ data: [departure], attributions: timetable, freshness: fresh() }),
+  };
+
+  it("uses a departure prediction only on the departure board", async () => {
+    const rt = makeProvider({
+      getTripUpdate: async () => ({ data: timing, attributions: live, freshness: fresh() }),
+    });
+    const api = createTransitOrchestrator(makeCtx([rt], schedule));
+    const arrivals = await api.getArrivals("ms:s", 30);
+    expect(arrivals.data[0]).toMatchObject(arrival);
+    expect(arrivals.data[0]?.expectedAt).toBeUndefined();
+    expect(arrivals.data[0]?.delaySeconds).toBeUndefined();
+    expect(arrivals.attributions).toEqual(timetable);
+    expect(arrivals.freshness.hasRealtimeData).toBe(false);
+    expect((await api.getDepartures("ms:s", 30)).data[0]).toMatchObject(timing);
+  });
+
+  it("keeps batch cancellations and platforms with their credits and preserves native predictions", async () => {
+    const native = dep({
+      tripId: "ms:trip-2",
+      expectedAt: "2026-05-22T08:01:00Z",
+      delaySeconds: 60,
+    });
+    const rt = makeProvider({
+      getTripUpdates: async () => ({
+        data: { [tripId]: { ...timing, canceled: true, platform: "4" } },
+        attributions: live,
+        freshness: fresh(),
+      }),
+    });
+    const api = createTransitOrchestrator(
+      makeCtx([rt], {
+        getArrivals: async () => ({
+          data: [arrival, native],
+          attributions: timetable,
+          freshness: fresh(),
+        }),
+      }),
+    );
+    const arrivals = await api.getArrivals("ms:s", 30);
+    expect(arrivals.data[0]).toMatchObject({
+      canceled: true,
+      platform: "4",
+      fieldContributors: { canceled: live, platform: live, scheduledAt: timetable },
+    });
+    expect(arrivals.data[0]?.expectedAt).toBeUndefined();
+    expect(arrivals.data[0]?.delaySeconds).toBeUndefined();
+    expect(arrivals.data[1]).toMatchObject(native);
+    expect(arrivals.attributions).toEqual([...timetable, ...live]);
+    expect(arrivals.freshness.hasRealtimeData).toBe(true);
+  });
+});
 
 describe("enrichDeparturesWithRealtime", () => {
   it("retains scheduled data and labels failed realtime enrichment as incomplete", async () => {

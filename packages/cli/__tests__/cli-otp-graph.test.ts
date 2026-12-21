@@ -1,7 +1,15 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   buildOtpGraph,
   type CommandRunner,
@@ -11,6 +19,11 @@ import {
   OTP_GRAPH_FILENAME,
 } from "../src/lib/otp-graph";
 import { applyServiceFile } from "./applied-service-files";
+
+vi.mock("node:fs", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs")>();
+  return { ...fs, linkSync: vi.fn(fs.linkSync) };
+});
 
 let tmp: string;
 let buildConfig: string;
@@ -76,6 +89,47 @@ describe("buildOtpGraph", () => {
       "--build",
       "--save",
     ]);
+  });
+
+  it("stages each feed separately without writing through a colliding hardlink", async () => {
+    const data = join(tmp, "infra", "docker", "data");
+    writeFileSync(join(data, "osm", "europe-germany.osm.pbf"), "PBF");
+    const feeds = ["feed.zip", "feed.gtfs.zip", "feed.1.gtfs.zip"];
+    for (const name of feeds) writeFileSync(join(data, "gtfs", name), name);
+
+    const result = await buildOtpGraph({
+      rootDir: tmp,
+      image: "opentripplanner/opentripplanner:2.10.0",
+      runner: async (_command, args) => {
+        if (args[0] === "run")
+          writeFileSync(join(data, `${OTP_GRAPH_DIR}.next`, OTP_GRAPH_FILENAME), "GRAPH");
+      },
+    });
+
+    for (const name of feeds) expect(readFileSync(join(data, "gtfs", name), "utf8")).toBe(name);
+    expect(result.gtfsFeeds.map((path) => readFileSync(path, "utf8")).sort()).toEqual(feeds.sort());
+    expect(result.gtfsFeeds.every((path) => path.endsWith(".gtfs.zip"))).toBe(true);
+  });
+
+  it("cannot copy over an unexpected hardlink even after staging names are chosen", async () => {
+    const data = join(tmp, "infra", "docker", "data");
+    const original = join(data, "other");
+    writeFileSync(original, "untouched");
+    writeFileSync(join(data, "osm", "europe-germany.osm.pbf"), "PBF");
+    const fs = await vi.importActual<typeof import("node:fs")>("node:fs");
+    vi.mocked(linkSync).mockImplementationOnce((source, target) => {
+      fs.linkSync(original, target);
+      fs.linkSync(source, target);
+    });
+
+    await expect(
+      buildOtpGraph({
+        rootDir: tmp,
+        image: "opentripplanner/opentripplanner:2.10.0",
+        runner: async () => {},
+      }),
+    ).rejects.toMatchObject({ code: "EEXIST" });
+    expect(readFileSync(original, "utf8")).toBe("untouched");
   });
 
   it("takes the build heap from OTP_BUILD_JAVA_TOOL_OPTIONS", async () => {

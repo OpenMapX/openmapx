@@ -892,6 +892,34 @@ describe("transit-opentransportdata-ch provider", () => {
     );
   });
 
+  it.each([{ modes: ["TRAM"] }, { deutschlandticketOnly: true }])(
+    "declines %j before acquiring an unrestricted Swiss rail plan",
+    async (filter) => {
+      const provider = await loadProvider();
+      const plan = await provider.planTrip({
+        from: { lat: 46.948, lng: 7.438 },
+        to: { lat: 46.758, lng: 7.629 },
+        departureTime: "2025-02-03T14:45:00Z",
+        ...filter,
+      });
+
+      expect(plan).toBeNull();
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it("allows all transit modes when TRANSIT is present", async () => {
+    const provider = await loadProvider();
+    const plan = await provider.planTrip({
+      from: { lat: 46.948, lng: 7.438 },
+      to: { lat: 46.758, lng: 7.629 },
+      departureTime: "2025-02-03T14:45:00Z",
+      modes: ["TRAM", "TRANSIT"],
+    });
+
+    expect(plan?.itineraries[0]?.legs[1]?.route?.shortName).toBe("IC6");
+  });
+
   it("maps OJP trip results and resolves TripInfo geometry from the encoded journey id", async () => {
     const provider = await loadProvider();
 
