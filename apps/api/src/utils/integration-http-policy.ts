@@ -26,6 +26,37 @@ export function ownedHealthService(integration: object, id: string) {
   return ownedServices.get(integration)?.get(id);
 }
 
+// Only the built-in backup target can use its operator-selected storage.
+// prepareS3Target validates the endpoint, bucket and private HTTP at setup.
+// This grant never adds the bucket subdomain to the private DNS allowlist.
+export function isBackupDestination(integration: EngineIntegration, url: URL) {
+  if (!integration.isBuiltIn || integration.id !== "backup-target-s3") return false;
+  const { endpoint, bucket: rawBucket, pathStyle } = integration.config;
+  const bucket = typeof rawBucket === "string" ? rawBucket.trim() : "";
+  const base = typeof endpoint === "string" ? URL.parse(endpoint) : null;
+  if (
+    !base ||
+    base.protocol !== url.protocol ||
+    base.port !== url.port ||
+    !["http:", "https:"].includes(base.protocol) ||
+    base.username ||
+    base.password ||
+    base.pathname !== "/" ||
+    base.search ||
+    base.hash ||
+    !bucket
+  )
+    return false;
+  if (base.origin === url.origin)
+    return url.pathname === `/${bucket}` || url.pathname.startsWith(`/${bucket}/`);
+  return (
+    pathStyle !== true &&
+    base.protocol === "https:" &&
+    /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket) &&
+    url.hostname === `${bucket}.${base.hostname}`
+  );
+}
+
 /** A generation's exact hosts, never wildcard patterns or an extension-supplied request bypass. */
 export function integrationHttpPolicy(
   integration: EngineIntegration,

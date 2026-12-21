@@ -75,7 +75,7 @@ import {
   isTransitousDestination,
   resolveEngine,
 } from "./utils/engine-endpoints";
-import { integrationHttpPolicy } from "./utils/integration-http-policy";
+import { integrationHttpPolicy, isBackupDestination } from "./utils/integration-http-policy";
 
 /** The scope each loaded integration's code runs in, for this generation. */
 const integrationScopes = new WeakMap<LoadedIntegration, IntegrationScope>();
@@ -492,6 +492,7 @@ export function buildIntegrationContext(args: {
   policy.allowDestination = (url) => {
     if (scope.revoked || endpointAllowed?.(url) === false) return false;
     const managed =
+      isBackupDestination(integration, url) ||
       [...requiresMap.values()].some(
         (service) => service.enabled && URL.parse(service.url)?.origin === url.origin,
       ) ||

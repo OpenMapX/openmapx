@@ -7,7 +7,7 @@ import {
   engineConfigurationError,
   requiredCredentials,
 } from "../utils/engine-endpoints";
-import { integrationHttpPolicy } from "../utils/integration-http-policy";
+import { integrationHttpPolicy, isBackupDestination } from "../utils/integration-http-policy";
 
 function manifest(id: string) {
   return JSON.parse(
@@ -240,6 +240,26 @@ describe("integration HTTP private-host policy", () => {
       integrationHttpPolicy({ ...integration, id, isBuiltIn: true }, new Map(), {})
         .allowPrivateHosts,
     ).toContain("localhost");
+  });
+
+  it("recognizes only the configured built-in bucket and never grants another port or sibling", () => {
+    const target = {
+      ...integration,
+      id: "backup-target-s3",
+      isBuiltIn: true,
+      config: { endpoint: "https://objects.example", bucket: "backups" },
+    };
+    const allows = (raw: string) => isBackupDestination(target, new URL(raw));
+    expect(allows("https://backups.objects.example/item")).toBe(true);
+    expect(allows("https://objects.example/backups?list-type=2")).toBe(true);
+    expect(allows("https://objects.example/backups-old/file")).toBe(false);
+    expect(allows("https://other.objects.example/file")).toBe(false);
+    expect(allows("https://backups.objects.example:9443/file")).toBe(false);
+    target.config.endpoint = "http://minio:9000";
+    expect(allows("http://minio:9000/backups/item")).toBe(true);
+    expect(allows("http://backups.minio:9000/item")).toBe(false);
+    target.isBuiltIn = false;
+    expect(allows("http://minio:9000/backups/item")).toBe(false);
   });
 
   it("admits a private MinIO endpoint for the S3 backup target only through its endpoint key", () => {
