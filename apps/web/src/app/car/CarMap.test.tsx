@@ -66,6 +66,20 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe("car presentation", () => {
+  it("keeps explicit duties on software beside the data grant", () => {
+    const source = structuredClone(OPENMAPTILES_ATTRIBUTION);
+    const code = source.licensing?.bindings.find((b) => b.scope === "software");
+    if (!code) throw new Error("Missing software binding");
+    code.notice = "Show this additional notice";
+    const band = carCreditModel(
+      { style: [buildAttributionPresentation(source, "map")] },
+      null,
+      () => undefined,
+      false,
+    ).base;
+    expect(band.text).toContain(code.notice);
+    expect(band.text).toContain("BSD-3-Clause");
+  });
   it.each([false, true])(
     "keeps installed style, displayed spans and labels, active trip=%s",
     async (active) => {
@@ -82,6 +96,9 @@ describe("car presentation", () => {
       };
       const model = carCreditModel(layers, preview, () => undefined, false);
       expect(model.preview.text).toContain("© OpenMapTiles");
+      expect(model.preview.text).not.toContain("BSD-3-Clause");
+      expect(model.preview.text).toContain("https://creativecommons.org/licenses/by/4.0/");
+      expect(model.preview.text).toContain("https://opendatacommons.org/licenses/odbl/1-0/");
       expect(model.preview.text).toContain("https://openmaptiles.org/");
       expect(model.preview.text).toContain("https://www.openstreetmap.org/copyright");
       expect(model.preview.text).toContain("Flow");

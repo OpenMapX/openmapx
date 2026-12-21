@@ -1,5 +1,6 @@
 import { isSafeAttributionUrl } from "@openmapx/mobility-core/licensing";
 import { type AttributionPresentation, parseAttributionHtml } from "./attribution";
+import { serializeAttributionDetail } from "./attribution-detail";
 import { staticAttributionText } from "./attribution-html";
 import { projectAttributionPresentations } from "./attribution-presentation";
 
@@ -32,7 +33,7 @@ export function supportsStaticCarCredit(detail: AttributionPresentation["detail"
   return true;
 }
 
-/** The car has no details action. Keep the whole receipt, including any independently
+/** The car has no details action. Keep output grants, including any independently
  * required visible minimum and branding destination, or refuse the projection. */
 export function carCreditText(
   entries: readonly AttributionPresentation[],
@@ -40,7 +41,22 @@ export function carCreditText(
 ): string | null {
   if (!entries.every(({ detail }) => supportsStaticCarCredit(detail))) return null;
   const group = projectAttributionPresentations(entries);
-  const fragments = [...group.fullHtml];
+  const fragments = group.details.map((entry) => {
+    const source = entry.attribution;
+    const grant = source?.licensing;
+    if (!source || !grant) return entry.html;
+    // Plain software distribution terms go in Licenses. A captured policy,
+    // condition or explicit notice can impose independent display duties.
+    const bindings = grant.bindings.filter(
+      (b) => b.scope !== "software" || b.attribution || b.notice || b.conditions?.length,
+    );
+    if (!bindings.length || bindings.length === grant.bindings.length) return entry.html;
+    return serializeAttributionDetail(
+      { ...entry, attribution: { ...source, licensing: { ...grant, bindings } } },
+      entry.labels ?? { modified: "data modified" },
+      "html",
+    );
+  });
   const full = parseAttributionHtml(fragments.join(" | "));
   for (const minimum of group.visible) {
     const { text, links } = parseAttributionHtml(minimum.html);
