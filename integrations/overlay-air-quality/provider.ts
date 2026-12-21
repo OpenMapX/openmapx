@@ -394,7 +394,9 @@ function buildLatestEvidence(
     samples: [
       {
         startAt: new Date(end - 1).toISOString(),
-        endAt: new Date(end).toISOString(),
+        // Preserve the supplied offset through the grant check. Converting
+        // to Z here can hide a second calendar date at local midnight.
+        endAt: latest.datetime.utc,
         value: latest.value,
         unit: mappedUnit,
         valid: true,

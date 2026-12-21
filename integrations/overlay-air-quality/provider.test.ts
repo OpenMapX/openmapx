@@ -482,31 +482,42 @@ describe("OpenAQ interval permissions", () => {
     expect(sampled([early], [ambiguous])).toBeNull();
     expect(sampled([early, later], [ambiguous])?.sources[0]?.licensing?.bindings).toHaveLength(3);
   });
-  it("matches instantaneous latest readings at midnight against the new day", async () => {
-    const client = {
-      listLocations: async () => ({ items: [{ ...location, licenses: [early, later] }] }),
-      listLicenses: async () => ({ items: [ccBy, us] }),
-      getLatest: async () => ({
-        items: [
-          {
-            sensorsId: sensor.id,
-            locationsId: location.id,
-            value: 5,
-            datetime: { utc: "2026-08-30T00:00:00Z" },
-          },
-        ],
-      }),
-    };
-    const provider = createOpenAQProvider(
-      createMockIntegrationContext(),
-      client as unknown as OpenAQClient,
-    );
-    const response = await provider.getStations?.(
-      { south: 35, west: -107, north: 36, east: -106, zoom: 8, pollutant: "pm25", limit: 20 },
-      call,
-    );
-    expect(response?.evidence[0]?.sources[0]?.attribution).toBe("Network");
-  });
+  it.each([
+    { utc: "2026-08-30T00:00:00Z", licenses: [early, later], credit: "Network" },
+    { utc: "2026-08-30T00:00:00+02:00", licenses: [early], credit: undefined },
+    {
+      utc: "2026-08-30T00:00:00+02:00",
+      licenses: [early, later],
+      credit: "Original owner · Network",
+    },
+  ])(
+    "matches the latest measurement at $utc against every plausible date ($credit)",
+    async ({ utc, licenses, credit }) => {
+      const client = {
+        listLocations: async () => ({ items: [{ ...location, licenses }] }),
+        listLicenses: async () => ({ items: [ccBy, us] }),
+        getLatest: async () => ({
+          items: [
+            {
+              sensorsId: sensor.id,
+              locationsId: location.id,
+              value: 5,
+              datetime: { utc },
+            },
+          ],
+        }),
+      };
+      const provider = createOpenAQProvider(
+        createMockIntegrationContext(),
+        client as unknown as OpenAQClient,
+      );
+      const response = await provider.getStations?.(
+        { south: 35, west: -107, north: 36, east: -106, zoom: 8, pollutant: "pm25", limit: 20 },
+        call,
+      );
+      expect(response?.evidence[0]?.sources[0]?.attribution).toBe(credit);
+    },
+  );
   it("does not fetch unlicensed measurements during a catalogue failure", async () => {
     const client = {
       listLocations: async () => ({ items: [location] }),
