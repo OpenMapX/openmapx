@@ -74,4 +74,6 @@ Planning a new route, arbitrary rerouting, live traffic, live transit, search, a
 
 Offline preparation uses local vector tiles and glyphs. It never fetches a hosted style or packages a hosted dataset. Both sources credit OpenStreetMap and OpenMapTiles. Packages extracted from the [local worldwide archive](../guides/map-tiles.md#host-a-worldwide-basemap) also credit OpenFreeMap. The package manifest keeps those credits when the online provider changes. World exports are limited to one million tile entries and the configured package size. A source change during extraction requires a fresh request.
 
+The bundled offline map measures the full credits for the combined areas, route and current cue. It adds areas in installation order while the credits fit in one third of the screen and checks again on resize. An area that cannot fit stays downloaded. The area selector lists only the areas the map can show. Open **Credits** for the sources and licence details without a network connection.
+
 See [Self-hosting map tiles](../guides/map-tiles.md) for the two source inputs and deployment variables.
