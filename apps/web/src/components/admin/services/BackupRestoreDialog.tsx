@@ -115,13 +115,18 @@ export function BackupRestoreDialog({
       <DialogTitle>{t("restoreBackupTitle")}</DialogTitle>
       <DialogContent>
         <Stack sx={{ gap: 2, pt: 0.5, overflowWrap: "anywhere" }}>
+          <Typography variant="subtitle2">
+            {t.rich("restoreTarget", { name: backup.name, samp })}
+          </Typography>
+          <Typography variant="body2" color="textSecondary">
+            {format.dateTime(backup.createdAt)} ·{" "}
+            {backup.scope ? t("backupsPage.table.scopeValue", { scope: backup.scope }) : "—"} ·{" "}
+            {format.bytes(backup.totalBytes)}
+          </Typography>
           <Alert severity="warning">
             <Typography variant="body2">{t("restoringOverwritesCurrentServiceData")}</Typography>
             <Typography variant="body2">{tRestore("erasures")}</Typography>
           </Alert>
-          <Typography variant="body2">
-            {t.rich("restoreTarget", { name: backup.name, samp })}
-          </Typography>
           {!wholeBackup && (
             <Alert severity="info">
               <Typography variant="body2">{tRestore("notRestorable")}</Typography>
@@ -188,6 +193,9 @@ export function BackupRestoreDialog({
             <Typography variant="subtitle2">{tRestore("hostTitle")}</Typography>
             <Typography variant="body2">{tRestore("hostIntro")}</Typography>
             <HostCommand command={HOST_RESTORE_COMMANDS.verify} />
+            <Typography variant="body2" sx={{ fontWeight: 600 }}>
+              {tRestore("stopIfFailed")}
+            </Typography>
             {services.length > 0 && (
               <>
                 <Typography variant="body2">{tRestore.rich("hostStop", { code })}</Typography>

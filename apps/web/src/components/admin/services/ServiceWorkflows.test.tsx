@@ -860,7 +860,7 @@ describe("wire intent, validation, polling and policy", () => {
     mount(<BackupsPage />);
     const row = (await screen.findByText("snapshot-1")).closest("tr") as HTMLElement;
     const before = calls.length;
-    fireEvent.click(within(row).getByRole("button", { name: /^Restore on the host: / }));
+    fireEvent.click(within(row).getByRole("button", { name: /^Restore instructions: / }));
     const dialog = await screen.findByRole("dialog", { name: "Restore on the host" });
     expect(within(dialog).queryByRole("checkbox")).toBeNull();
     expect(
