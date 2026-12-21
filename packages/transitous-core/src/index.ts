@@ -90,6 +90,7 @@ export {
   MOTIS_OPERATIONS_PROFILES,
   type MotisOperationsPolicy,
   type MotisOperationsProfileName,
+  motisOsmInputFromEnv,
   publicOperationsPolicy,
   type ResolveOperationsProfileInput,
   resolveOperationsProfile,

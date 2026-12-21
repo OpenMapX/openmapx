@@ -137,6 +137,12 @@ function csv(value: string | undefined): string[] {
     .filter(Boolean);
 }
 
+/** The importer and capacity check must refer to the same Geofabrik extract. */
+export function motisOsmInputFromEnv(env: NodeJS.ProcessEnv) {
+  const region = env.MOTIS_REGION?.trim() || env.OPENMAPX_REGION?.trim();
+  return region ? `${region.replaceAll("/", "-")}.osm.pbf` : undefined;
+}
+
 export function resolveOperationsProfileFromEnv(
   env: NodeJS.ProcessEnv = process.env,
   overrides: Partial<ResolveOperationsProfileInput> = {},
@@ -151,7 +157,7 @@ export function resolveOperationsProfileFromEnv(
     feedAllowList: csv(env.MOTIS_FEED_ALLOW_LIST),
     source: (env.TRANSIT_SOURCE || undefined) as TransitSource | undefined,
     artifactBaseUrl: env.TRANSITOUS_ARTIFACT_BASE_URL,
-    osmInput: env.MOTIS_OSM_REGION ?? env.MOTIS_OSM_FILE,
+    osmInput: motisOsmInputFromEnv(env),
     confirmPlanet: env.MOTIS_PLANET_CONFIRM === "true",
     maxFeedCount: number("MOTIS_MAX_FEED_COUNT"),
     ...overrides,

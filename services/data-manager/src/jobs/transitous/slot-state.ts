@@ -172,6 +172,15 @@ export function ensureMotisSlotLayout(dataDir: string): MotisSlotLayout {
 
 export const inactiveSlot = (layout: MotisSlotLayout): MotisSlot => other(layout.record.activeSlot);
 
+/** The next build will overwrite this slot. A failed import must never become
+ * a source for catalog rollback. Separately retained copies remain valid. */
+export function beginMotisSlotReuse(layout: MotisSlotLayout): void {
+  const record = { ...layout.record };
+  delete record.previousHealthySlot;
+  atomicWriteJsonSync(layout.statePath, record, { durability: "full" });
+  layout.record = record;
+}
+
 export function commitMotisSlotActivation(
   layout: MotisSlotLayout,
   next: {

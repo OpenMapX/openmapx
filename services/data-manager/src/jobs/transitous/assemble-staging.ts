@@ -19,7 +19,9 @@ import { pinnedAtlasCommit, pinnedTransitousCommit } from "@openmapx/core/catalo
 import { parseFeedCredentialMapJson } from "@openmapx/transitous-core/feed-credentials";
 import { CANDIDATE_PROXY_DIRNAME, createCandidateManifestAsync } from "./candidate.js";
 import { GTFS_ARCHIVE_RE, resolveTransitousApiKeysPath } from "./internal.js";
+import { preserveTransitPending, publishTransitChange } from "./owned-ops.js";
 import { checkStagedImport } from "./preflight.js";
+import { beginMotisSlotReuse } from "./slot-state.js";
 import { readTransitSourceManifest, TRANSIT_SOURCE_MANIFEST_FILENAME } from "./source-manifest.js";
 import type { StageFn, StageResult } from "./types.js";
 
@@ -85,21 +87,46 @@ export const run: StageFn = async (ctx) => {
     const stagingDir = ctx.motisStagingDataDir;
     mkdirSync(stagingDir, { recursive: true, mode: 0o700 });
 
-    // config.yml — the import-time entrypoint.
-    copyMetadata(configSrc, join(stagingDir, "config.yml"));
-
-    // GTFS/NeTEx archives the config references — hardlinked from the build output.
-    const linkedFeeds: string[] = [];
-    const missingFeeds: string[] = [];
-    for (const feed of gtfs) {
-      const src = join(outDir, feed);
-      if (existsSync(src)) {
-        linkOrCopy(src, join(stagingDir, feed));
-        linkedFeeds.push(feed);
-      } else {
-        missingFeeds.push(feed);
-      }
+    // Resolve only the inputs we will actually use. Files left by an earlier
+    // import in the inactive slot cannot satisfy a missing download.
+    const missingFeeds = gtfs.filter((feed) => !existsSync(join(outDir, feed)));
+    if (!gtfs.length || missingFeeds.length) {
+      return finish(
+        "failed",
+        gtfs.length
+          ? `Missing timetable inputs: ${missingFeeds.join(", ")}`
+          : "refusing to import/promote an empty timetable",
+        { stagingDir, linkedFeeds: 0, missingFeeds },
+      );
     }
+    const osmSource = !osm
+      ? "none"
+      : existsSync(join(outDir, osm))
+        ? "out"
+        : existsSync(join(ctx.motisDataDir, osm))
+          ? "live"
+          : "missing";
+    if (osmSource === "missing") {
+      return finish("failed", `Missing street extract ${osm} in the feed directory and live slot`, {
+        stagingDir,
+        osm,
+        osmSource,
+      });
+    }
+    const osmPath = osm ? join(osmSource === "out" ? outDir : ctx.motisDataDir, osm) : undefined;
+
+    // Check growth since the preview before replacing the previous slot.
+    checkStagedImport(
+      stagingDir,
+      gtfs.reduce((bytes, feed) => bytes + statSync(join(outDir, feed)).size, 0),
+      osmPath ? statSync(osmPath).size : 0,
+    );
+    if (ctx.slotLayout.record.previousHealthySlot) {
+      await publishTransitChange(ctx, () => beginMotisSlotReuse(ctx.slotLayout));
+    }
+    copyMetadata(configSrc, join(stagingDir, "config.yml"));
+    for (const feed of gtfs) linkOrCopy(join(outDir, feed), join(stagingDir, feed));
+    if (osmPath && osm) linkOrCopy(osmPath, join(stagingDir, osm));
 
     // Prune top-level feed archives left over from a previous build that the
     // current config no longer references (keeps the dir matched to the config).
@@ -107,26 +134,6 @@ export const run: StageFn = async (ctx) => {
     for (const entry of readdirSync(stagingDir)) {
       if (GTFS_ARCHIVE_RE.test(entry) && !referenced.has(entry)) {
         rmSync(join(stagingDir, entry), { force: true });
-      }
-    }
-
-    // OSM extract — not part of the GTFS output; carry it forward from the live
-    // dir when the config asks for street routing.
-    let osmSource: "out" | "live" | "missing" | "none" = "none";
-    if (osm) {
-      const fromOut = join(outDir, osm);
-      const fromLive = join(ctx.motisDataDir, osm);
-      if (existsSync(fromOut)) {
-        linkOrCopy(fromOut, join(stagingDir, osm));
-        osmSource = "out";
-      } else if (existsSync(fromLive)) {
-        linkOrCopy(fromLive, join(stagingDir, osm));
-        osmSource = "live";
-      } else {
-        osmSource = "missing";
-        ctx.logger.warn(
-          `assemble-staging: config references osm "${osm}" but it is absent from both ${outDir} and the live dir ${ctx.motisDataDir}; street routing will fail to import`,
-        );
       }
     }
 
@@ -164,22 +171,6 @@ export const run: StageFn = async (ctx) => {
     rmSync(proxyCandidateDest, { recursive: true, force: true });
     cpSync(proxyCandidateSrc, proxyCandidateDest, { recursive: true });
 
-    // Empty staging guard (hardStop): a config that stages 0 feeds would import
-    // an empty timetable and promote it over the live one. Refuse — the pipeline
-    // halts here, leaving live untouched. (A config genuinely referencing no
-    // feeds, or one whose every referenced archive is missing from the output.)
-    if (linkedFeeds.length === 0) {
-      return finish(
-        "failed",
-        `assembled 0 feed(s) into ${stagingDir}: refusing to import/promote an empty timetable` +
-          (missingFeeds.length
-            ? `; ${missingFeeds.length} referenced feed(s) missing from output`
-            : "") +
-          (osm ? `; osm ${osmSource}` : ""),
-        { stagingDir, linkedFeeds: 0, missingFeeds, osm: osm ?? null, osmSource },
-      );
-    }
-
     // Completeness gate: every source the transit source manifest advertises
     // must actually be part of the candidate. Otherwise a config generated
     // with --skip-missing-files could promote a live manifest claiming
@@ -207,19 +198,18 @@ export const run: StageFn = async (ctx) => {
       ctx.abortSignal,
     );
 
-    // A cold fetch or changed feed can exceed its preview. Check the actual
-    // staged inputs before switching the proxy or starting the importer.
+    // Copy fallbacks and other writers can consume space during assembly.
     checkStagedImport(
       stagingDir,
       manifest.artifacts.datasets.reduce((sum, file) => sum + file.sizeBytes, 0),
-      osm && osmSource !== "missing" ? statSync(join(stagingDir, osm)).size : 0,
+      osm ? statSync(join(stagingDir, osm)).size : 0,
     );
 
     // Only the successful real assembly may retain a portable recipe. Unsupported
     // host/operator sources remain usable locally, with an explicit export prerequisite.
     rmSync(join(stagingDir, PORTABLE_MOTIS_FILENAME), { force: true });
     let portableRecipeWritten = false;
-    if (ctx.state.catalogPins && missingFeeds.length === 0 && osmSource !== "missing") {
+    if (ctx.state.catalogPins) {
       try {
         const pins = {
           transitousCommit: pinnedTransitousCommit(ctx.state.catalogPins.transitous),
@@ -249,18 +239,12 @@ export const run: StageFn = async (ctx) => {
       }
     }
 
-    const status =
-      missingFeeds.length > 0 || osmSource === "missing" ? "partially_succeeded" : "succeeded";
     return finish(
-      status,
-      `assembled ${linkedFeeds.length} feed(s) into ${stagingDir}` +
-        (missingFeeds.length
-          ? `; ${missingFeeds.length} referenced feed(s) missing from output`
-          : "") +
-        (osm ? `; osm ${osmSource}` : ""),
+      "succeeded",
+      `assembled ${gtfs.length} feed(s) into ${stagingDir}${osm ? `; osm ${osmSource}` : ""}`,
       {
         stagingDir,
-        linkedFeeds: linkedFeeds.length,
+        linkedFeeds: gtfs.length,
         missingFeeds,
         osm: osm ?? null,
         osmSource,
@@ -277,6 +261,7 @@ export const run: StageFn = async (ctx) => {
       },
     );
   } catch (error) {
+    preserveTransitPending(ctx, error);
     const err = error as Error;
     return {
       stage: "assemble-staging",

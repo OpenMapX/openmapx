@@ -13,6 +13,19 @@ describe("MOTIS operations profiles", () => {
     expect(policy).not.toHaveProperty("retentionGenerations");
   });
 
+  it.each([
+    ["europe/germany", "europe-germany.osm.pbf"],
+    ["", "europe-dach.osm.pbf"],
+  ])("uses the import region %s for the capacity check", (region, want) => {
+    const policy = resolveOperationsProfileFromEnv({
+      TRANSITOUS_COUNTRIES: "de",
+      MOTIS_REGION: region,
+      OPENMAPX_REGION: "europe/dach",
+      MOTIS_OSM_REGION: "",
+      MOTIS_OSM_FILE: "",
+    });
+    expect(policy.osmInput).toBe(want);
+  });
   it("resolves the default regional-assisted policy explicitly", () => {
     expect(resolveOperationsProfile({ countries: ["DE", "de"], source: "mirror" })).toMatchObject({
       profile: "regional-assisted",
