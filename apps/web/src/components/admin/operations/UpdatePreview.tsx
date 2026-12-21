@@ -20,7 +20,7 @@ export function UpdateHostActions({ builds, followUp }: { builds: string[]; foll
       case "check-gtfs":
         return t("refreshGtfs");
       default:
-        return t("refreshHostAction", { action });
+        return t("refreshHostAction", { actionLabel: action });
     }
   }
   return (

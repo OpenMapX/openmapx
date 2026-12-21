@@ -213,7 +213,11 @@ export async function runAdminDataOperation(ctx: JobContext, operation: DataOper
       _dataStepCount: inputs.length,
     });
   let failed = false;
-  for (const [index, input] of inputs.entries()) {
+  // Recovered source results are read by their original execution keys. Bind
+  // any later link to exactly those files, even when the filenames are reused.
+  const expectedSources: { osm?: string; fonts?: string } = {};
+  for (const [index, item] of inputs.entries()) {
+    const input = plan && item.kind === "link-current" ? { ...item, expectedSources } : item;
     const blocked =
       failed &&
       (operation.failFast ||
@@ -231,13 +235,7 @@ export async function runAdminDataOperation(ctx: JobContext, operation: DataOper
       operationFingerprint: createHash("sha256").update(canonicalJson(input)).digest("hex"),
       deadlineAt,
     });
-    const operationKey = createControlRootOperationKey({
-      notAfter: deadlineAt,
-      nonce: createHash("sha256")
-        .update(`admin-data:${ctx.jobId}:${index}:${fingerprint}`)
-        .digest()
-        .subarray(0, 16),
-    });
+    const operationKey = childKey(ctx.jobId, index, fingerprint, deadlineAt);
     if (
       prior &&
       (prior.operationKey !== operationKey ||
@@ -279,7 +277,16 @@ export async function runAdminDataOperation(ctx: JobContext, operation: DataOper
       await save();
       if (plan) {
         try {
-          await checkLiveUpdate(ctx, operation);
+          const live = await checkLiveUpdate(ctx, operation);
+          if (
+            input.kind === "transit-sync" &&
+            plan.update.steps.includes("osm") &&
+            (!expectedSources.osm || live.osmIdentity !== expectedSources.osm)
+          )
+            throw new AdminJobFailure(
+              "Street input changed. Review a new refresh before starting transit.",
+              {},
+            );
           if (ctx.signal.aborted || ctx.protocol?.cancelRequestedAt || Date.now() >= deadlineAt)
             throw new AdminJobFailure("Data operation stopped before the next step", {});
         } catch (error) {
@@ -361,6 +368,10 @@ export async function runAdminDataOperation(ctx: JobContext, operation: DataOper
     if (!success) failed = true;
     if (operation.kind === "update" && success) {
       const result = status.result;
+      if (result?.kind === "download-osm" && result.sourceIdentity)
+        expectedSources.osm = result.sourceIdentity;
+      if (result?.kind === "download-fonts" && result.sourceIdentity)
+        expectedSources.fonts = result.sourceIdentity;
       if (
         !result ||
         result.kind !== input.kind ||
@@ -379,13 +390,30 @@ export async function runAdminDataOperation(ctx: JobContext, operation: DataOper
   return plan?.update;
 }
 
+function childKey(jobId: string, index: number, fingerprint: string, deadlineAt: number) {
+  return createControlRootOperationKey({
+    notAfter: deadlineAt,
+    nonce: createHash("sha256")
+      .update(`admin-data:${jobId}:${index}:${fingerprint}`)
+      .digest()
+      .subarray(0, 16),
+  });
+}
+
 export async function cancelAdminDataChildren(
   result: unknown,
-  options: CancelAdminJobOperationsOptions,
+  options: CancelAdminJobOperationsOptions & { jobId: string },
 ): Promise<AdminJobCancellationOutcome> {
   const children = childrenFor(result);
   const child = children.at(-1);
   if (!child) return "canceled";
+  if (
+    children.some(
+      (item, index) =>
+        item.operationKey !== childKey(options.jobId, index, item.fingerprint, item.deadlineAt),
+    )
+  )
+    return "pending";
   let status = await lookup(child, options.signal);
   if (!status) return "pending";
   if (status === "expired") {

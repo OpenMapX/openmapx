@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { createControlRootOperationKey } from "../ops/control-root-key";
 import { type HardlinkApplySummary, hardlinkApplySummarySchema } from "../ops/service-results";
 import { currentConfigurationGeneration } from "../services/configuration-generation";
-import type { HardlinkEntry } from "../services/data-manager/contracts/datasets";
+import type { HardlinkEntry, linkRequestSchema } from "../services/data-manager/contracts/datasets";
 import {
   type DataExecutionStatus,
   dataExecutionStatusSchema,
@@ -37,6 +37,7 @@ import {
   GENERATED_HARDLINK_PLAN_FILE,
 } from "../services/deployment";
 
+type RefreshTypes = NonNullable<ReturnType<typeof linkRequestSchema.parse>["refreshTypes"]>;
 const NOTHING_TO_LINK: HardlinkApplySummary = Object.freeze({
   applied: true,
   entries: 0,
@@ -115,6 +116,9 @@ export async function linkGeneration(options: {
   revisionId: string;
   plan: HardlinkEntry[];
   prune: boolean;
+  refreshTypes?: RefreshTypes;
+  expectedSources?: { osm?: string; fonts?: string };
+  verifyRetry?: () => boolean;
   leaseId: string | null;
   signal?: AbortSignal;
 }): Promise<HardlinkApplySummary> {
@@ -124,6 +128,9 @@ export async function linkGeneration(options: {
     revisionId: options.revisionId,
     plan: options.plan,
     prune: options.prune,
+    ...(options.refreshTypes
+      ? { refreshTypes: options.refreshTypes, expectedSources: options.expectedSources }
+      : {}),
     ...(options.leaseId ? { leaseId: options.leaseId } : {}),
   };
   // Set once a request may have reached data-manager without its outcome.
@@ -131,6 +138,8 @@ export async function linkGeneration(options: {
   // Long enough for data-manager or the agent to restart, never past the issuer.
   const retryUntil = Math.min(options.deadlineAt, Date.now() + 120_000);
   for (let attempt = 0; ; attempt += 1) {
+    if (attempt && options.verifyRetry && !options.verifyRetry())
+      throw new GenerationLinkUnknown(options.operationKey);
     let response: Awaited<ReturnType<typeof link>> | undefined;
     try {
       options.signal?.throwIfAborted();
@@ -206,16 +215,33 @@ export async function applyGenerationLinks(options: {
   issuer: { operationKey: string; deadlineAt: number };
   leaseId: string | null;
   signal?: AbortSignal;
+  refreshTypes?: RefreshTypes;
+  expectedSources?: { osm?: string; fonts?: string };
+  sourceIdentity?: (plan: HardlinkEntry[]) => string;
 }): Promise<HardlinkApplySummary> {
   const frozen = readGenerationHardlinkPlan(options.infraDir, options.revisionId);
-  if (!frozen.plan.length) return NOTHING_TO_LINK;
+  const types = options.refreshTypes;
+  const plan = types
+    ? frozen.plan.filter((entry) => types.some((type) => type === entry.dataType))
+    : frozen.plan;
+  if (!plan.length) return NOTHING_TO_LINK;
+  const identity = options.sourceIdentity?.(plan);
   return linkGeneration({
     transport: options.transport,
     operationKey: generationLinkOperationKey(options.issuer, options.revisionId),
     deadlineAt: options.issuer.deadlineAt,
     revisionId: options.revisionId,
-    plan: frozen.plan,
-    prune: true,
+    plan,
+    prune: !types,
+    refreshTypes: types,
+    expectedSources: options.expectedSources,
+    verifyRetry: () => {
+      try {
+        return identity === options.sourceIdentity?.(plan);
+      } catch {
+        return false;
+      }
+    },
     leaseId: options.leaseId,
     signal: options.signal,
   });

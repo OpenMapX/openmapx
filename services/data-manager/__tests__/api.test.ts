@@ -96,6 +96,30 @@ describe("data-manager API", () => {
     );
   }
 
+  it("limits the applied update preview to both host and worker authorization", async () => {
+    const app = createTestApp(),
+      dataDir = createDataDir();
+    vi.stubEnv("OPENMAPX_ALLOWED_COUNTRIES", "DE,FR");
+    vi.stubEnv("OPENMAPX_ALLOWED_REGIONS", "europe/germany");
+    try {
+      registerApi(app, {
+        dataDir,
+        configurationInfraDir: fixtureRoot,
+        operationsPolicy: resolveOperationsProfile({ countries: ["de", "at"] }),
+      });
+      const response = await app.inject({ method: "GET", url: "/datasets/update-facts" });
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({
+        applied: null,
+        allowedRegions: ["europe/germany"],
+        allowedCountries: ["DE"],
+        existingExtracts: [],
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("GET /datasets returns empty list when no state", async () => {
     const app = createTestApp();
     registerApi(app, { dataDir: join(fixtureRoot, "data") });

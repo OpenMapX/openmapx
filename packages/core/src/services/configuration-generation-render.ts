@@ -25,6 +25,7 @@ import {
 } from "./configuration-schema";
 import { readContainerLoggingMode } from "./container-logging";
 import { CORE_SERVICE_ID } from "./core-service-ids";
+import { appliedUpdateFacts } from "./data-update-plan";
 import { CURRENT_CONFIGURATION, readDeploymentSetting } from "./deployment";
 import { EXTENSIONS_SUBNET_ENV } from "./extension-networks";
 import { readExternalProxyNetwork } from "./external-proxy";
@@ -453,11 +454,27 @@ export function renderConfiguration(options: RenderConfigurationOptions) {
         : undefined;
     },
   };
+  const rendered = renderCompose(resolved.enabled, context);
+  const appliedEnv: Readonly<Record<string, string | undefined>> =
+    environment.sha256 === null ? (options.env ?? {}) : hostEnv;
+  const region = resolvePlatformConfiguration({
+    saved: input.platform,
+    env: { OPENMAPX_REGION: appliedEnv.OPENMAPX_REGION },
+  }).values.defaultRegion;
+  const { TRANSITOUS_COUNTRIES, MOTIS_FEED_ALLOW_LIST, TILESERVER_BASEMAP, MOTIS_REGION } =
+    appliedEnv;
   return {
     resolved,
     environment,
+    dataUpdate: (selection: typeof resolved, compose: typeof rendered) =>
+      appliedUpdateFacts(
+        selection.enabledIdsOrdered,
+        region,
+        { TRANSITOUS_COUNTRIES, MOTIS_FEED_ALLOW_LIST, TILESERVER_BASEMAP, MOTIS_REGION },
+        compose.hardlinkPlan,
+      ),
     context,
-    rendered: renderCompose(resolved.enabled, context),
+    rendered,
     serviceFiles,
     overrides,
     release,

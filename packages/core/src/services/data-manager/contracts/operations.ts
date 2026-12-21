@@ -1,5 +1,6 @@
 import z from "zod/v4";
 import { dataManagerCoverageEvidencePageSchema } from "../../../coverage/schemas";
+import { dataUpdateFactsSchema } from "../../data-update-plan";
 import * as a from "./ambient";
 import * as cr from "./catalog-review";
 import {
@@ -174,6 +175,32 @@ export const dataManagerOperations = {
     auth: service,
     request: { query: inv.dataInspectionQuerySchema },
     responses: { ...serviceErrors, 200: json(inv.dataInspectionResultSchema) },
+  },
+  getDataUpdateFacts: {
+    method: "GET",
+    path: "/datasets/update-facts",
+    auth: service,
+    responses: {
+      ...serviceErrors,
+      200: json(
+        z.strictObject({
+          applied: z
+            .strictObject({ revisionId: e.dataRevisionSchema, facts: dataUpdateFactsSchema })
+            .nullable(),
+          osmIdentity: e.dataFingerprintSchema.optional(),
+          existingExtracts: z
+            .array(
+              z
+                .string()
+                .regex(/^[A-Za-z0-9][A-Za-z0-9_.-]*\.pbf$/)
+                .max(255),
+            )
+            .max(256),
+          allowedRegions: z.array(z.string().max(128)).max(256),
+          allowedCountries: z.array(z.string().regex(/^[A-Z]{2,3}$/)).max(256),
+        }),
+      ),
+    },
   },
   getDataOperationDefaults: {
     method: "GET",

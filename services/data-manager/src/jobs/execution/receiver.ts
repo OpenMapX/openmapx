@@ -19,7 +19,8 @@ import {
   createControlRootOperationKey,
   opsExecutionBudget,
 } from "@openmapx/core/ops";
-import { applyHardlinkPlan } from "@openmapx/hardlinks";
+import { applyHardlinkPlan, refreshSourceIdentity } from "@openmapx/hardlinks";
+import { currentPlan, verifyAcquiredSources } from "../../data-operations.js";
 import { PRINCIPAL_TRIGGER } from "../../principals.js";
 import {
   type MotisOperationsPolicy,
@@ -157,7 +158,20 @@ export function createDataExecutionReceiver(deps: {
         kind: "generation-link",
         revisionId: request.revisionId,
         planDigest: createHash("sha256")
-          .update(canonicalJson({ plan: request.plan, prune }))
+          .update(
+            canonicalJson({
+              plan: request.plan,
+              prune,
+              ...(request.refreshTypes
+                ? {
+                    refreshTypes: request.refreshTypes,
+                    ...(request.expectedSources
+                      ? { expectedSources: request.expectedSources }
+                      : {}),
+                  }
+                : {}),
+            }),
+          )
           .digest("hex"),
         leaseId,
       });
@@ -170,7 +184,20 @@ export function createDataExecutionReceiver(deps: {
         // From the first link on, a failure part-way may have changed links: it
         // is a known partial outcome, never an unknown publication.
         work: async (context) => {
+          const types = request.refreshTypes;
+          if (types) {
+            const selected = currentPlan(request.revisionId).filter((entry) =>
+              types.some((type) => type === entry.dataType),
+            );
+            if (canonicalJson(selected) !== canonicalJson(request.plan))
+              throw Error("Refresh plan differs from applied links");
+          }
           await retainDataPublication();
+          await context.assertForward();
+          if (types) {
+            verifyAcquiredSources(context.dataRoot, types, request.expectedSources);
+            refreshSourceIdentity(request.plan, context.dataRoot);
+          }
           const applied = applyHardlinkPlan(request.plan, { rootDir: context.dataRoot, prune });
           return {
             kind: "generation-link",

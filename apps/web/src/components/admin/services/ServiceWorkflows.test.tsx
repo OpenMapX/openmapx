@@ -202,7 +202,7 @@ const copyButton = () => screen.findByRole("button", { name: /^Copy off-host now
 const isCopy = (url: URL, init: RequestInit) =>
   init.method === "POST" && url.pathname.endsWith("/copy");
 const operation: AdminOperationContract = {
-  id: "update",
+  id: "download-osm",
   version: 3,
   group: "osm",
   title: "Update data",
@@ -1126,7 +1126,7 @@ it("refreshes embedded status displayed on the data page after a catalogue opera
   const { qc } = mount(
     <>
       <DataWorkspace topic="search" />
-      <DataOperationLauncher operationIds={["update"]} />
+      <DataOperationLauncher operationIds={["download-osm"]} />
     </>,
   );
   await screen.findByText("catalogue-before");

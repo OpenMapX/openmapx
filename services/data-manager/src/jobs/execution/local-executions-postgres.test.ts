@@ -174,6 +174,11 @@ describe.skipIf(
       leasesDuringLive = await h.leases();
     });
     expect((await h.terminal(runtime, live.id)).status).toBe("succeeded");
+    for (const kind of ["traffic-predicted", "traffic-maintenance"] as const) {
+      await expect(h.admit(runtime, inputs[kind], async () => {})).rejects.toThrow(
+        "configuration_maintenance_busy",
+      );
+    }
     // The live run took no lease of its own beside the exclusive job's.
     expect(leasesDuringLive).toHaveLength(1);
     await expect(h.admit(runtime, { kind: "data-reload" }, async () => {})).rejects.toThrow(

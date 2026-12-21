@@ -139,6 +139,18 @@ export class AnchoredDirectory {
     }
     return new AnchoredDirectory(path, this, strict);
   }
+  /** Resolve the parents of a dataset without crossing symlinks. Use the name only inside the callback. */
+  withParent<T>(parts: readonly string[], action: (path: string) => T): T {
+    const [first, ...rest] = parts;
+    if (!first) throw Error("Missing dataset path");
+    if (!rest.length) return action(this.name(first));
+    const child = this.directory(first);
+    try {
+      return child.withParent(rest, action);
+    } finally {
+      child.close();
+    }
+  }
   list() {
     this.check();
     return readdirSync(this.anchor);

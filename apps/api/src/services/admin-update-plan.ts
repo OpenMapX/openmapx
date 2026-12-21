@@ -103,7 +103,7 @@ export function previewUpdatePlan(operation: DataOperation, response: unknown) {
       "Regional search requires one matching street extract. Check the existing extracts on the host.",
     );
 
-  return plan;
+  return { ...plan, osmIdentity: parsed.data.osmIdentity };
 }
 
 export async function resolveUpdatePlan(operation: DataOperation, signal?: AbortSignal) {
@@ -127,7 +127,7 @@ export function updateLines({ update }: ReturnType<typeof restoreUpdatePlan>, fa
         case "osm":
           return `Download OSM for ${update.region}`;
         case "transit":
-          return `Refresh transit for ${update.countries.join(", ")}`;
+          return `Refresh transit for ${update.countries.join(", ")}. Confirming permits a MOTIS restart and interruption during promotion.`;
         case "fonts":
           return "Download map glyphs";
         default:

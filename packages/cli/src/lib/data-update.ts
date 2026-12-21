@@ -18,6 +18,8 @@ import {
 
 type DataStep = "osm" | "transit" | "fonts";
 export interface DataUpdateOptions {
+  steps: readonly DataStep[];
+  buildIds: readonly string[];
   region: string;
   countries: string[];
   failFast: boolean;
@@ -28,6 +30,7 @@ export interface DataUpdateEffects {
   checkpoint(receipt: DataWorkflowReceipt): Promise<void>;
   /** The installed adapter journals original admission intent before its first POST. */
   runDataStep(step: DataStep, input: DataExecutionInput): Promise<DataExecutionStatus>;
+  acquire?(): Promise<void>;
   build(options: { region: string; continueOnError: boolean }): Promise<ServiceBatchResult>;
   prepare(options: { coordinatorMode: "ensure-running" }): Promise<ServicePreparationResult>;
 }
@@ -54,11 +57,7 @@ function checkedChild(
   if (
     status.kind !== input.kind ||
     status.operationKey !==
-      controlChildOperationKey(
-        parent.operationKey,
-        step,
-        ["osm", "transit", "fonts"].indexOf(step),
-      ) ||
+      controlChildOperationKey(parent.operationKey, step, options.steps.indexOf(step)) ||
     status.deadlineAt > parent.deadlineAt ||
     status.fingerprint !==
       executionFingerprint({
@@ -84,7 +83,7 @@ export async function runDataUpdate(
 ): Promise<DataWorkflowReceipt> {
   const receipt: DataWorkflowReceipt = {
     version: 1,
-    phase: "osm",
+    phase: options.steps[0] ?? "build",
     children: [],
     completedBuildIds: [],
     failedBuildIds: [],
@@ -102,6 +101,7 @@ export async function runDataUpdate(
       ["fonts", { kind: "download-fonts" }],
     ];
     for (const [step, raw] of steps) {
+      if (!options.steps.includes(step)) continue;
       receipt.phase = step;
       await save();
       const input = ordinaryDataExecutionInputSchema.parse(normalizeDataExecutionInput(raw));
@@ -132,20 +132,24 @@ export async function runDataUpdate(
     }
     receipt.phase = "build";
     await save();
-    const batch = serviceBatchResultSchema.parse(
-      await effects.build({ region: options.region, continueOnError: !options.failFast }),
-    );
-    receipt.completedBuildIds = [...batch.completedServiceIds];
-    receipt.failedBuildIds = [...batch.failedServiceIds];
-    receipt.skippedBuildIds = [...batch.skippedServiceIds];
-    await save();
-    if (options.failFast && batch.outcome !== "success") throw Error("Graph build failed");
+    await effects.acquire?.();
+    if (options.buildIds.length) {
+      const batch = serviceBatchResultSchema.parse(
+        await effects.build({ region: options.region, continueOnError: !options.failFast }),
+      );
+      receipt.completedBuildIds = [...batch.completedServiceIds];
+      receipt.failedBuildIds = [...batch.failedServiceIds];
+      receipt.skippedBuildIds = [...batch.skippedServiceIds];
+      await save();
+      if (batch.outcome !== "success") throw Error("Some graph builds failed");
+      if (JSON.stringify(batch.completedServiceIds) !== JSON.stringify(options.buildIds))
+        throw Error("Prepared builds differ from the selected plan");
+    }
     receipt.phase = "link";
     await save();
     const prepared = await effects.prepare({ coordinatorMode: "ensure-running" });
     receipt.revisionId = prepared.revisionId;
     await save();
-    if (batch.outcome !== "success") throw Error("Some graph builds failed");
     receipt.phase = "complete";
     await save();
     return dataWorkflowReceiptSchema.parse(receipt);

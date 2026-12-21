@@ -48,7 +48,21 @@ const ordinaryInputs = [
     diffDigest: dataFingerprintSchema,
     acknowledgeLicenseChanges: z.boolean(),
   }),
-  z.strictObject({ kind: z.literal("link-current"), revisionId: dataRevisionSchema }),
+  z.strictObject({
+    kind: z.literal("link-current"),
+    revisionId: dataRevisionSchema,
+    expectedSources: z
+      .strictObject({
+        osm: dataFingerprintSchema.optional(),
+        fonts: dataFingerprintSchema.optional(),
+      })
+      .optional(),
+    sources: z
+      .array(z.enum(["osm", "fonts"]))
+      .min(1)
+      .max(2)
+      .optional(),
+  }),
   z.strictObject({
     kind: z.literal("clean-data"),
     target: cleanupTargetSchema,
@@ -74,9 +88,8 @@ const maintenance = z.strictObject({
   kind: z.literal("transit-maintenance"),
   action: z.enum(["restart-primary", "reload-feed-proxy"]),
 });
-/** Work data-manager runs in its own process. The three traffic kinds are short
- * and periodic. Maintenance and predicted traffic lease Valhalla alone. The
- * others are exclusive like every durable kind. */
+/** Work data-manager runs in its own process. Only the frequent live traffic
+ * refresh may overlap an exclusive update. Extract and prediction work is heavy. */
 export const LOCAL_DATA_EXECUTION_KINDS = [
   "traffic-live",
   "traffic-maintenance",
@@ -89,8 +102,6 @@ export const LOCAL_DATA_EXECUTION_KINDS = [
 export type LocalDataExecutionKind = (typeof LOCAL_DATA_EXECUTION_KINDS)[number];
 export const SHORT_DATA_EXECUTION_KINDS: readonly string[] = [
   "traffic-live",
-  "traffic-maintenance",
-  "traffic-predicted",
 ] satisfies LocalDataExecutionKind[];
 const localInputs = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("traffic-live") }),
@@ -177,13 +188,18 @@ export const dataExecutionResultSchema = z
     z.strictObject({ kind: z.literal("link-current"), hardlinks: hardlinkApplySummarySchema }),
     z.strictObject({ kind: z.literal("clean-data") }),
     regional("download-osm").extend({
+      sourceIdentity: dataFingerprintSchema.optional(),
       sizeBytes: dataEpochSchema,
       md5: z
         .string()
         .regex(/^[a-f0-9]{32}$/)
         .optional(),
     }),
-    z.strictObject({ kind: z.literal("download-fonts"), completed: z.literal(true) }),
+    z.strictObject({
+      kind: z.literal("download-fonts"),
+      completed: z.literal(true),
+      sourceIdentity: dataFingerprintSchema.optional(),
+    }),
     regional("convert-overpass").extend({ sizeBytes: dataEpochSchema }),
     z.strictObject({
       kind: z.literal("transit-sync"),

@@ -93,6 +93,13 @@ export async function getDataOperationDefaultsRequest<T>(
 ): Promise<T> {
   return getDataOperationDefaultsBound<T>(url, options);
 }
+const getDataUpdateFactsBound = bindDataManagerOperation("getDataUpdateFacts");
+export async function getDataUpdateFactsRequest<T>(
+  url: string,
+  options?: DataManagerRequestOptions,
+): Promise<T> {
+  return getDataUpdateFactsBound<T>(url, options);
+}
 const getDatasetsBound = bindDataManagerOperation("getDatasets");
 export async function getDatasetsRequest<T>(
   url: string,

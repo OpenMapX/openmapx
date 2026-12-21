@@ -671,6 +671,7 @@ class AdminJobRunner {
         : job.type !== "data.operation.run"
           ? "pending"
           : await cancelAdminDataChildren(context.checkpointResult, {
+              jobId: job.id,
               onEvidence: async (evidence) => {
                 await db
                   .update(adminJob)
@@ -1257,6 +1258,7 @@ class AdminJobRunner {
             : current.type !== "data.operation.run"
               ? "pending"
               : await cancelAdminDataChildren(original, {
+                  jobId: current.id,
                   signal,
                   onEvidence: async (evidence) => {
                     ctx.checkpointResult = { ...ctx.checkpointResult, ...evidence };

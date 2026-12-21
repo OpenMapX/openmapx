@@ -99,7 +99,7 @@ describe("POST /admin/operations/:id/preview", () => {
       input: { region: "europe/germany", countries: ["DE", "AT"], failFast: true },
       preview: [
         "Download OSM for europe/germany",
-        "Refresh transit for AT, DE",
+        "Refresh transit for AT, DE. Confirming permits a MOTIS restart and interruption during promotion.",
         "Stop at the first failing step",
       ],
       risk: "normal",

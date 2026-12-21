@@ -17,7 +17,14 @@ const execution: ExecutionRef = {
   fingerprint: "b".repeat(64),
   deadlineAt: Date.now() + 3600000,
 };
-const options = { region: "europe/germany", countries: ["DE"], failFast: false, execution };
+const options = {
+  steps: ["osm", "transit", "fonts"] as const,
+  buildIds: ["tileserver"],
+  region: "europe/germany",
+  countries: ["DE"],
+  failFast: false,
+  execution,
+};
 function status(step: "osm" | "transit" | "fonts", input: DataExecutionInput) {
   const deadlineAt = execution.deadlineAt;
   return dataExecutionStatusSchema.parse({
@@ -126,7 +133,14 @@ it.each(["key", "fingerprint", "deadline"])("rejects a foreign transit %s", asyn
   await expect(runDataUpdate(options, e)).rejects.toBeInstanceOf(DataUpdateFailure);
   expect(e.build).not.toHaveBeenCalled();
 });
-it("retains a continued partial graph result after refreshing successful hardlinks", async () => {
+it("runs only selected steps and can link without a host build", async () => {
+  const e = effects();
+  await runDataUpdate({ ...options, steps: ["osm"], buildIds: [] }, e);
+  expect(e.runDataStep.mock.calls.map(([step]) => step)).toEqual(["osm"]);
+  expect(e.build).not.toHaveBeenCalled();
+  expect(e.prepare).toHaveBeenCalledOnce();
+});
+it("retains a partial graph result without exposing its links", async () => {
   const e = effects();
   e.build.mockResolvedValue({
     outcome: "partial",
@@ -137,12 +151,12 @@ it("retains a continued partial graph result after refreshing successful hardlin
   const error = await runDataUpdate(options, e).catch((e) => e);
   expect(error).toBeInstanceOf(DataUpdateFailure);
   expect(error.receipt).toMatchObject({
-    phase: "link",
+    phase: "build",
     completedBuildIds: ["tileserver"],
     failedBuildIds: ["valhalla"],
     skippedBuildIds: ["motis"],
   });
-  expect(e.prepare).toHaveBeenCalledOnce();
+  expect(e.prepare).not.toHaveBeenCalled();
 });
 it("stops before another data admission if checkpoint persistence fails", async () => {
   const e = effects();

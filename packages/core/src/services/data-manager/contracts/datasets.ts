@@ -77,6 +77,33 @@ export const linkRequestSchema = z.strictObject({
   revisionId: z.string().regex(/^cfg1_[A-Za-z0-9_-]{43}$/),
   plan: z.array(hardlinkEntrySchema).max(2000),
   prune: z.boolean().optional(),
+  expectedSources: z
+    .strictObject({
+      osm: z
+        .string()
+        .regex(/^[a-f0-9]{64}$/)
+        .optional(),
+      fonts: z
+        .string()
+        .regex(/^[a-f0-9]{64}$/)
+        .optional(),
+    })
+    .optional(),
+  refreshTypes: z
+    .array(
+      z.enum([
+        "osm-pbf",
+        "tile-fonts",
+        "osrm-graph",
+        "otp-graph",
+        "tile-mbtiles",
+        "pelias-whosonfirst-data",
+        "pelias-placeholder-data",
+      ]),
+    )
+    .min(1)
+    .max(7)
+    .optional(),
   leaseId: z.uuid().optional(),
 });
 export const linkResultSchema = z.strictObject({

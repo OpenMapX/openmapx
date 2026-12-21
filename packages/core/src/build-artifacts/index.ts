@@ -33,6 +33,7 @@ export { assertDataManagerTerminal, readDataManagerTerminal } from "./data-manag
 export {
   assertDataUpdateSources,
   planDataUpdate,
+  previewDataUpdate,
   readDataUpdatePlan,
   retainDataUpdatePlan,
   verifyDataUpdatePrerequisites,

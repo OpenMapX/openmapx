@@ -175,6 +175,7 @@ it("retains a missing attempt until Data Manager confirms expiry under its admis
   send.mockImplementationOnce(missing).mockImplementationOnce(expired);
   const cancel = () =>
     cancelAdminDataChildren(ctx.checkpointResult, {
+      jobId: ctx.jobId,
       onEvidence: async (patch) => {
         ctx.checkpointResult = { ...ctx.checkpointResult, ...patch };
       },
@@ -198,9 +199,11 @@ it("keeps a competing submission through a cancellation miss and cancels the ori
     .mockImplementationOnce(async () => Response.json({ ...original, status: "cancelled" }));
   await expect(resume()).rejects.toMatchObject({ reason: "transport" });
   expect(send).toHaveBeenCalledTimes(2);
-  expect(await cancelAdminDataChildren(ctx.checkpointResult, {})).toBe("pending");
+  expect(await cancelAdminDataChildren(ctx.checkpointResult, { jobId: ctx.jobId })).toBe("pending");
   expect(receipt()).toEqual(original);
-  expect(await cancelAdminDataChildren(ctx.checkpointResult, {})).toBe("canceled");
+  expect(await cancelAdminDataChildren(ctx.checkpointResult, { jobId: ctx.jobId })).toBe(
+    "canceled",
+  );
   expect(send).toHaveBeenLastCalledWith(
     expect.stringContaining(original.id),
     expect.objectContaining({ method: "POST" }),
@@ -336,6 +339,7 @@ it("requires a matching receipt and settled publication before releasing cancell
   await expect(resume()).rejects.toMatchObject({ reason: "transport" });
   const cancel = () =>
     cancelAdminDataChildren(ctx.checkpointResult, {
+      jobId: ctx.jobId,
       onEvidence: async (value) => {
         ctx.checkpointResult = { ...ctx.checkpointResult, ...value };
       },
@@ -599,4 +603,41 @@ it("keeps the largest policy and inventory out of the private checkpoint", () =>
   );
   expect(plan.update.steps).toEqual(["osm", "transit", "fonts"]);
   expect(Buffer.byteLength(JSON.stringify(plan.checkpoint))).toBeLessThan(48 * 1024);
+});
+
+it("never looks up or cancels another job's saved execution", async () => {
+  const { ctx, send } = await restartBeforePost();
+  expect(await cancelAdminDataChildren(ctx.checkpointResult, { jobId: "different-job" })).toBe(
+    "pending",
+  );
+  expect(send).not.toHaveBeenCalled();
+});
+
+it("refuses a replaced street input before admitting dependent transit work", async () => {
+  const { ctx, send, completed, execute, evidence } = updateFixture();
+  const response = {
+    ...evidence,
+    allowedCountries: ["DE"],
+    applied: {
+      ...evidence.applied,
+      facts: { ...evidence.applied.facts, enabled: ["motis"], countries: ["DE"] },
+    },
+    osmIdentity: "b".repeat(64),
+  };
+  ctx.payload.previewDigest = previewUpdatePlan({ kind: "update" }, response).update.digest;
+  const facts = async () => Response.json(response);
+
+  send
+    .mockImplementationOnce(facts)
+    .mockImplementationOnce(facts)
+    .mockImplementationOnce(async () => {
+      const result = completed();
+      return Response.json(
+        { ...result, result: { ...result.result, sourceIdentity: "a".repeat(64) } },
+        { status: 202 },
+      );
+    })
+    .mockImplementationOnce(facts);
+  await expect(execute()).rejects.toThrow("Street input changed");
+  expect(send).toHaveBeenCalledTimes(4);
 });

@@ -6,7 +6,13 @@ import type {
   DataExecutionResult,
 } from "@openmapx/core/data-manager-contracts";
 import type postgres from "postgres";
-import { cleanData, cleanupTypes, currentPlan, linkCurrent } from "../../data-operations.js";
+import {
+  acquiredIdentity,
+  cleanData,
+  cleanupTypes,
+  currentPlan,
+  linkCurrent,
+} from "../../data-operations.js";
 import { asJobLogger, jobChildLogger } from "../../logger.js";
 import type { StateStore } from "../../state.js";
 import { convertPbfToBz2ForRegion } from "../convert-overpass.js";
@@ -118,7 +124,13 @@ export function createDataExecutionDispatcher(deps: {
         if (input.kind === "link-current")
           return {
             kind: input.kind,
-            hardlinks: linkCurrent(context.dataRoot, input.revisionId, deps.configurationInfraDir),
+            hardlinks: linkCurrent(
+              context.dataRoot,
+              input.revisionId,
+              deps.configurationInfraDir,
+              input.sources,
+              input.expectedSources,
+            ),
           };
         cleanData(context.dataRoot, input.target, deps.state);
         return { kind: input.kind };
@@ -159,6 +171,7 @@ export function createDataExecutionDispatcher(deps: {
           kind: input.kind,
           region: input.region,
           sizeBytes: result.sizeBytes,
+          sourceIdentity: acquiredIdentity(context.dataRoot, "osm"),
           ...(result.md5 ? { md5: result.md5 } : {}),
         };
       }
@@ -166,7 +179,11 @@ export function createDataExecutionDispatcher(deps: {
         await downloadFonts({ ...common, store: deps.state });
         await retainDataPublication();
         finish(context.execution.executionId, { event: "done", ok: true });
-        return { kind: input.kind, completed: true };
+        return {
+          kind: input.kind,
+          completed: true,
+          sourceIdentity: acquiredIdentity(context.dataRoot, "fonts"),
+        };
       case "convert-overpass": {
         const result = await convertPbfToBz2ForRegion({
           ...common,

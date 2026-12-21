@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { services } from "@openmapx/core/server";
 import { provisionControlDirectories } from "../private-records";
-export async function ownedServiceHost(options:{selectedRoots?:string[];capabilities?:Record<string,string[]>;resources?:Record<string,{memory?:string;cpus?:string}>;schemas?:Record<string,Record<string,unknown>>;withHardlinks?:boolean;withCoordinator?:boolean;extraServiceIds?:string[]}) {
+export async function ownedServiceHost(options:{region?:string; selectedRoots?:string[];capabilities?:Record<string,string[]>;resources?:Record<string,{memory?:string;cpus?:string}>;schemas?:Record<string,Record<string,unknown>>;withHardlinks?:boolean;withCoordinator?:boolean;extraServiceIds?:string[]}) {
   const withCoordinator = options.withHardlinks || options.withCoordinator;
   // Compose labels use the canonical -f path on every recreation, including
   // hosts where the system temporary directory has a symlinked ancestor.
@@ -13,7 +13,7 @@ export async function ownedServiceHost(options:{selectedRoots?:string[];capabili
   chmodSync(root, 0o755);
   const infraDir = join(root, "infra/docker");
   mkdirSync(infraDir, { recursive: true, mode: 0o700 });
-  writeFileSync(join(infraDir, ".env"), `UID=${process.geteuid?.() ?? 0}\nGID=${process.getegid?.() ?? 0}\n`, { mode: 0o600 });
+  writeFileSync(join(infraDir, ".env"), `UID=${process.geteuid?.() ?? 0}\nGID=${process.getegid?.() ?? 0}\n${options.region ? `OPENMAPX_REGION=${options.region}\n`:""}`, { mode: 0o600 });
   mkdirSync(join(infraDir, "data"), {mode:0o755});
   mkdirSync(join(root, "services"), { mode: 0o755 });
   mkdirSync(join(root, "custom_integrations"), { mode: 0o755 });
