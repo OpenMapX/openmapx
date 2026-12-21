@@ -153,6 +153,18 @@ export function AdminThemeProvider({ children }: { children: ReactNode }) {
             defaultProps: { size: "small" },
             styleOverrides: {
               root: { height: 23, borderRadius: 6, fontWeight: 550, fontSize: "0.75rem" },
+              filled: {
+                "&.MuiChip-colorWarning": {
+                  backgroundColor:
+                    "color-mix(in srgb, var(--mui-palette-warning-main) 15%, transparent)",
+                  color: "var(--mui-palette-Alert-warningColor)",
+                },
+                "&.MuiChip-colorInfo": {
+                  backgroundColor:
+                    "color-mix(in srgb, var(--mui-palette-info-main) 15%, transparent)",
+                  color: "var(--mui-palette-Alert-infoColor)",
+                },
+              },
               outlined: {
                 "&.MuiChip-colorInfo": { color: "var(--mui-palette-Alert-infoColor)" },
                 "&.MuiChip-colorWarning": { color: "var(--mui-palette-Alert-warningColor)" },

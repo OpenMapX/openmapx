@@ -174,7 +174,7 @@ function OsmWorkspace() {
   const tCommon = useTranslations("common");
   const { client, apiUrl } = useActivityClient();
   const { params, update } = useAdminQueryState();
-  const t = useTranslations("adminServices");
+  const serviceText = useTranslations("adminServices");
   const format = useAdminFormat();
   const [selectedId, setSelectedId] = useState<string>();
   const raw = params.get("offset") ?? "0";
@@ -207,23 +207,23 @@ function OsmWorkspace() {
       {selected && (
         <Stack sx={{ gap: 0.5 }}>
           <Typography variant="h6" component="h2">
-            {selected.region ?? t("regionNotRecorded")}
+            {selected.region ?? serviceText("regionNotRecorded")}
           </Typography>
           <Typography variant="body2">
             {selected.filename} · {format.bytes(selected.sizeBytes)} ·{" "}
-            {t("fingerprintStatus", { state: selected.fingerprintState })}
+            {serviceText("fingerprintStatus", { state: selected.fingerprintState })}
           </Typography>
           {single ? (
             <OsmExtractDetails extract={query.data?.osmExtract} />
           ) : (
             <Typography variant="body2">
-              {t("fileModified", { when: format.dateTime(selected.modifiedAt) })}
+              {serviceText("fileModified", { when: format.dateTime(selected.modifiedAt) })}
             </Typography>
           )}
         </Stack>
       )}
       {osm && !osm.unavailable && osm.total > 1 && !selected && (
-        <Typography variant="body2">{t("chooseExtract")}</Typography>
+        <Typography variant="body2">{serviceText("chooseExtract")}</Typography>
       )}
       <DataOperationLauncher
         operationIds={OSM_OPERATION_IDS}
