@@ -17,8 +17,6 @@ export type GetApiDataManagerTransitProfile200Policy = {
   gbfsSelection: GetApiDataManagerTransitProfile200PolicyGbfsSelection;
   /** @minimum 0 */
   maxFeedCount: number;
-  /** @minimum 0 */
-  retentionGenerations: number;
   resourceEnvelope: GetApiDataManagerTransitProfile200PolicyResourceEnvelope;
   /** @minimum 0 */
   updateCadenceHours: number;

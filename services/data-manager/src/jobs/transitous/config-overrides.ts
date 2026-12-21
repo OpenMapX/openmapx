@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
-import { osmPbfName } from "../download-osm.js";
+import { motisOsmInputFromEnv } from "@openmapx/transitous-core";
 import type { JobLogger } from "./types.js";
 
 /**
@@ -244,7 +244,7 @@ export function applyRouteShapesOverride(configPath: string, logger: JobLogger):
  * Point the generated config's `osm:` line at the OSM extract for the
  * deployment's build region, so MOTIS imports the same area as the rest of the
  * stack (osrm/otp/overpass/...). The region resolves from `MOTIS_REGION` then
- * `OPENMAPX_REGION`, and maps to a filename via {@link osmPbfName} (e.g. `europe/germany` →
+ * `OPENMAPX_REGION`, and maps to a filename via {@link motisOsmInputFromEnv} (e.g. `europe/germany` →
  * `europe-germany.osm.pbf`). Upstream Transitous templates `planet-latest.osm.pbf`
  * because it builds a global instance; a regional deployment overrides it here.
  *
@@ -254,18 +254,17 @@ export function applyRouteShapesOverride(configPath: string, logger: JobLogger):
  * Returns `true` iff the file was modified.
  */
 export function applyOsmRegionOverride(configPath: string, logger: JobLogger): boolean {
-  const region = process.env.MOTIS_REGION?.trim() || process.env.OPENMAPX_REGION?.trim();
-  if (!region) return false;
+  const desired = motisOsmInputFromEnv(process.env);
+  if (!desired) return false;
   const text = readConfig(configPath, logger, "apply osm region override");
   if (text === null) return false;
   const re = /^(\s*osm:\s*)(\S+)\s*$/m;
   const match = text.match(re);
   if (!match) return false; // no osm key (transit-only config) — nothing to point
-  const desired = osmPbfName(region);
   if (match[2] === desired) return false;
   try {
     writeFileSync(configPath, text.replace(re, `$1${desired}`), "utf-8");
-    logger.info(`motis-config: osm set to ${desired} for region ${region}`);
+    logger.info(`motis-config: osm set to ${desired}`);
     return true;
   } catch (error) {
     logger.warn(

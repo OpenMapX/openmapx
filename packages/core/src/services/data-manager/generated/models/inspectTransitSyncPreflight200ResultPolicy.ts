@@ -17,8 +17,6 @@ export type InspectTransitSyncPreflight200ResultPolicy = {
   gbfsSelection: InspectTransitSyncPreflight200ResultPolicyGbfsSelection;
   /** @minimum 0 */
   maxFeedCount: number;
-  /** @minimum 0 */
-  retentionGenerations: number;
   resourceEnvelope: InspectTransitSyncPreflight200ResultPolicyResourceEnvelope;
   /** @minimum 0 */
   updateCadenceHours: number;

@@ -46,14 +46,13 @@ MOTIS_OPERATIONS_PROFILE=regional-assisted
 TRANSITOUS_COUNTRIES=de
 TRANSIT_SOURCE=build
 MOTIS_REGION=europe/germany
-MOTIS_OSM_REGION=europe-germany.osm.pbf
 MOTIS_SLOT_MEMORY=16g
 MOTIS_SLOT_MEMORY_GB=16
 MOTIS_SLOT_CPU=4
 TRANSITOUS_SYNC_CRON=disabled
 ```
 
-`TRANSIT_SOURCE=build` downloads feeds from their origins. Review access conditions and permitted destinations first. `MOTIS_REGION` identifies the region for street routing. `MOTIS_OSM_REGION` is the filename the capacity check looks for.
+`TRANSIT_SOURCE=build` downloads feeds from their origins. Review access conditions and permitted destinations first. The capacity check and street router use the extract named by `MOTIS_REGION`, falling back to `OPENMAPX_REGION`. For example, `europe/germany` selects `europe-germany.osm.pbf`. A missing file referenced by the generated configuration stops the sync before import.
 
 MOTIS keeps two slots, so a replacement can build while the current timetable serves requests. Budget for both. `MOTIS_SLOT_MEMORY` limits each container and `MOTIS_SLOT_MEMORY_GB` reports capacity to preflight. Use the same amount in both. Leave scheduled sync disabled until the first manual run succeeds.
 

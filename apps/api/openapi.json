@@ -140480,10 +140480,6 @@
                           "type": "number",
                           "minimum": 0
                         },
-                        "retentionGenerations": {
-                          "type": "number",
-                          "minimum": 0
-                        },
                         "resourceEnvelope": {
                           "type": "object",
                           "properties": {
@@ -140529,7 +140525,6 @@
                         "hostedRuntimeFallbackAllowed",
                         "gbfsSelection",
                         "maxFeedCount",
-                        "retentionGenerations",
                         "resourceEnvelope",
                         "updateCadenceHours",
                         "experimental"
@@ -149334,10 +149329,6 @@
                               "type": "number",
                               "minimum": 0
                             },
-                            "retentionGenerations": {
-                              "type": "number",
-                              "minimum": 0
-                            },
                             "resourceEnvelope": {
                               "type": "object",
                               "properties": {
@@ -149383,7 +149374,6 @@
                             "hostedRuntimeFallbackAllowed",
                             "gbfsSelection",
                             "maxFeedCount",
-                            "retentionGenerations",
                             "resourceEnvelope",
                             "updateCadenceHours",
                             "experimental"

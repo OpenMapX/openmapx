@@ -101,6 +101,13 @@ describe("candidate manifest", () => {
     );
   });
 
+  it("can still verify a rollback slot written with the retired retention setting", async () => {
+    const dir = fixture();
+    const policy = { ...resolveOperationsProfile({ countries: ["de"] }), retentionGenerations: 2 };
+    createCandidateManifest(dir, "epoch-before-update", "2026-07-15T00:00:00.000Z", policy);
+    expect((await verifyCandidateManifest(dir)).epoch).toBe("epoch-before-update");
+  });
+
   it("detects mutation after the manifest is written", async () => {
     const dir = fixture();
     createCandidateManifest(dir, "epoch-1", "2026-07-15T00:00:00.000Z");

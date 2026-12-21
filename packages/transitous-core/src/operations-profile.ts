@@ -19,7 +19,6 @@ export interface MotisOperationsPolicy {
   osmInput?: string;
   gbfsSelection: "explicit-countries" | "explicit-feeds" | "allow-listed-batches";
   maxFeedCount: number;
-  retentionGenerations: number;
   resourceEnvelope: {
     minimumMemoryGb: number;
     minimumCpu: number;
@@ -39,7 +38,6 @@ export interface ResolveOperationsProfileInput {
   osmInput?: string;
   confirmPlanet?: boolean;
   maxFeedCount?: number;
-  retentionGenerations?: number;
   allowEmptyRegional?: boolean;
 }
 
@@ -121,11 +119,6 @@ export function resolveOperationsProfile(
         ? "explicit-feeds"
         : "explicit-countries",
     maxFeedCount: positiveInteger(input.maxFeedCount, planet ? 10_000 : 500, "maxFeedCount"),
-    retentionGenerations: positiveInteger(
-      input.retentionGenerations,
-      planet ? 3 : 2,
-      "retentionGenerations",
-    ),
     resourceEnvelope: {
       minimumMemoryGb: planet ? 64 : 16,
       minimumCpu: planet ? 8 : 4,
@@ -144,6 +137,12 @@ function csv(value: string | undefined): string[] {
     .filter(Boolean);
 }
 
+/** The importer and capacity check must refer to the same Geofabrik extract. */
+export function motisOsmInputFromEnv(env: NodeJS.ProcessEnv) {
+  const region = env.MOTIS_REGION?.trim() || env.OPENMAPX_REGION?.trim();
+  return region ? `${region.replaceAll("/", "-")}.osm.pbf` : undefined;
+}
+
 export function resolveOperationsProfileFromEnv(
   env: NodeJS.ProcessEnv = process.env,
   overrides: Partial<ResolveOperationsProfileInput> = {},
@@ -158,10 +157,9 @@ export function resolveOperationsProfileFromEnv(
     feedAllowList: csv(env.MOTIS_FEED_ALLOW_LIST),
     source: (env.TRANSIT_SOURCE || undefined) as TransitSource | undefined,
     artifactBaseUrl: env.TRANSITOUS_ARTIFACT_BASE_URL,
-    osmInput: env.MOTIS_OSM_REGION ?? env.MOTIS_OSM_FILE,
+    osmInput: motisOsmInputFromEnv(env),
     confirmPlanet: env.MOTIS_PLANET_CONFIRM === "true",
     maxFeedCount: number("MOTIS_MAX_FEED_COUNT"),
-    retentionGenerations: number("MOTIS_RETENTION_GENERATIONS"),
     ...overrides,
   });
 }

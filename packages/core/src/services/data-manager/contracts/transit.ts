@@ -71,7 +71,6 @@ export const transitPolicySchema = z.strictObject({
   osmInput: z.string().optional(),
   gbfsSelection: z.enum(["explicit-countries", "explicit-feeds", "allow-listed-batches"]),
   maxFeedCount: countSchema,
-  retentionGenerations: countSchema,
   resourceEnvelope: z.strictObject({
     minimumMemoryGb: countSchema,
     minimumCpu: countSchema,

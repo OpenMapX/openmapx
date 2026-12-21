@@ -70,7 +70,8 @@ const policy = z.strictObject({
   osmInput: bounded.optional(),
   gbfsSelection: z.enum(["explicit-countries", "explicit-feeds", "allow-listed-batches"]),
   maxFeedCount: count,
-  retentionGenerations: count,
+  // Already published slot manifests can still be verified during recovery.
+  retentionGenerations: count.optional(),
   resourceEnvelope: z.strictObject({
     minimumMemoryGb: z.number().nonnegative(),
     minimumCpu: z.number().nonnegative(),

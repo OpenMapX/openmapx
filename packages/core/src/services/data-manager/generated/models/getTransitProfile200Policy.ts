@@ -17,8 +17,6 @@ export type GetTransitProfile200Policy = {
   gbfsSelection: GetTransitProfile200PolicyGbfsSelection;
   /** @minimum 0 */
   maxFeedCount: number;
-  /** @minimum 0 */
-  retentionGenerations: number;
   resourceEnvelope: GetTransitProfile200PolicyResourceEnvelope;
   /** @minimum 0 */
   updateCadenceHours: number;

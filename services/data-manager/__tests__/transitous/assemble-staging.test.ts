@@ -5,16 +5,22 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  truncateSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseConfigInputs, run } from "../../src/jobs/transitous/assemble-staging.js";
-import { CANDIDATE_PROXY_DIRNAME } from "../../src/jobs/transitous/candidate.js";
+import {
+  CANDIDATE_MANIFEST_FILENAME,
+  CANDIDATE_PROXY_DIRNAME,
+} from "../../src/jobs/transitous/candidate.js";
 import { buildJobContext } from "../../src/jobs/transitous/pipeline.js";
+import { readMotisSlotState } from "../../src/jobs/transitous/slot-state.js";
 import { TRANSIT_SOURCE_MANIFEST_FILENAME } from "../../src/jobs/transitous/source-manifest.js";
 import { StateStore } from "../../src/state.js";
+import { owned } from "../helpers/owned-transit-unit.js";
 
 let tmp: string | undefined;
 
@@ -206,6 +212,49 @@ function makeCtx(dataDir: string) {
 // run() behaviour tests
 
 describe("assemble-staging run()", () => {
+  it("stops before import when the downloaded feeds outgrow the remaining disk budget", async () => {
+    const fx = setupFixture({
+      withConfig: true,
+      feeds: ["large.gtfs.zip"],
+      osmInLive: "area.osm.pbf",
+    });
+    const live = join(fx.liveDir, "area.osm.pbf");
+    const before = readFileSync(live);
+    const ctx = makeCtx(fx.dataDir);
+    ctx.slotLayout.record.previousHealthySlot = "B";
+    writeFileSync(ctx.slotLayout.statePath, JSON.stringify(ctx.slotLayout.record));
+    const rollback = join(fx.stagingDir, CANDIDATE_MANIFEST_FILENAME);
+    writeFileSync(rollback, "previously healthy");
+    writeFileSync(join(fx.stagingDir, "old.gtfs.zip"), "previous archive");
+    vi.stubEnv("MOTIS_FREE_DISK_BYTES", String(1000 * 1024 ** 2));
+    try {
+      // Sparse archive simulates a first download much larger than its initial allowance.
+      truncateSync(join(fx.outDir, "large.gtfs.zip"), 50 * 1024 ** 2);
+      const result = await run(ctx);
+      expect(result.status).toBe("failed");
+      expect(result.message).toMatch(/disk/);
+      expect(readFileSync(rollback, "utf8")).toBe("previously healthy");
+      expect(readMotisSlotState(fx.dataDir)?.previousHealthySlot).toBe("B");
+      expect(readFileSync(join(fx.stagingDir, "old.gtfs.zip"), "utf8")).toBe("previous archive");
+      expect(readFileSync(live)).toEqual(before);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("stops advertising a healthy rollback slot once a build starts replacing it", async () => {
+    const fx = setupFixture({ withConfig: true, feeds: ["feed.gtfs.zip"] });
+    const ctx = owned(makeCtx(fx.dataDir));
+    ctx.slotLayout.record.previousHealthySlot = "B";
+    writeFileSync(ctx.slotLayout.statePath, JSON.stringify(ctx.slotLayout.record));
+    rmSync(join(fx.outDir, "license.json"));
+    const result = await run(ctx);
+    expect(result.message).toMatch(/attribution/);
+    const record = readMotisSlotState(fx.dataDir);
+    expect(record?.activeSlot).toBe("A");
+    expect(record?.previousHealthySlot).toBeUndefined();
+  });
+
   it("keeps candidate metadata immutable when the producer rewrites its next config", async () => {
     const fx = setupFixture({ withConfig: true, feeds: ["feed.gtfs.zip"] });
     expect((await run(makeCtx(fx.dataDir))).status).toBe("succeeded");
@@ -215,6 +264,16 @@ describe("assemble-staging run()", () => {
       expect(readFileSync(join(fx.stagingDir, name))).toEqual(original);
     }
   });
+  it.each(["config.yml", CANDIDATE_MANIFEST_FILENAME])(
+    "refuses a stale %s if no fresh config was generated",
+    async (name) => {
+      const fx = setupFixture({});
+      const ctx = makeCtx(fx.dataDir);
+      writeFileSync(join(fx.stagingDir, name), "previous");
+      expect((await run(ctx)).status).toBe("failed");
+    },
+  );
+
   it("returns status 'skipped' when config.yml is absent from outDir", async () => {
     const fx = setupFixture({});
     const result = await run(makeCtx(fx.dataDir));
@@ -261,7 +320,7 @@ describe("assemble-staging run()", () => {
     expect(artifacts.osmSource).toBe("live");
   });
 
-  it("returns status 'partial' when a referenced feed is missing from outDir", async () => {
+  it("refuses a referenced feed present only in the inactive slot", async () => {
     // Set up with one present feed, then overwrite config to also reference a missing one.
     const fx = setupFixture({
       withConfig: true,
@@ -274,8 +333,10 @@ describe("assemble-staging run()", () => {
       { mode: 0o600 },
     );
 
-    const result = await run(makeCtx(fx.dataDir));
-    expect(result.status).toBe("partially_succeeded");
+    const ctx = makeCtx(fx.dataDir);
+    writeFileSync(join(fx.stagingDir, "missing-feed.gtfs.zip"), "stale");
+    const result = await run(ctx);
+    expect(result.status).toBe("failed");
     const artifacts = result.artifacts as Record<string, unknown>;
     expect((artifacts.missingFeeds as string[]).includes("missing-feed.gtfs.zip")).toBe(true);
   });
@@ -336,18 +397,23 @@ describe("assemble-staging run()", () => {
     expect(readFileSync(join(fx.stagingDir, "data", "tt.bin"), "utf-8")).toBe("compiled-timetable");
   });
 
-  it("returns status 'partial' when osm is referenced but absent from both outDir and liveDir", async () => {
-    const fx = setupFixture({
-      withConfig: true,
-      feeds: ["feed.gtfs.zip"],
-      osmMissing: "nowhere.osm.pbf",
-    });
+  it.each([true, false])(
+    "rejects a missing street extract even if an old one remains in staging (%s)",
+    async (stale) => {
+      const fx = setupFixture({
+        withConfig: true,
+        feeds: ["feed.gtfs.zip"],
+        osmMissing: "nowhere.osm.pbf",
+      });
 
-    const result = await run(makeCtx(fx.dataDir));
-    expect(result.status).toBe("partially_succeeded");
-    const artifacts = result.artifacts as Record<string, unknown>;
-    expect(artifacts.osmSource).toBe("missing");
-  });
+      const ctx = makeCtx(fx.dataDir);
+      if (stale) writeFileSync(join(fx.stagingDir, "nowhere.osm.pbf"), "stale");
+      const result = await run(ctx);
+      expect(result.status).toBe("failed");
+      const artifacts = result.artifacts as Record<string, unknown>;
+      expect(artifacts.osmSource).toBe("missing");
+    },
+  );
 
   it("picks up osm from outDir when it exists there (osmSource = 'out')", async () => {
     const feeds = ["feed.gtfs.zip"];
