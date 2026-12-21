@@ -3,6 +3,7 @@ const { createHash } = require("node:crypto");
 const { readFileSync, writeFileSync } = require("node:fs");
 const { resolve } = require("node:path");
 const { buildSync } = require("esbuild");
+const { ATTRIBUTION_LOGO_ASSETS } = require("../../web/src/lib/attributionLogoAssets.ts");
 const mapAssetNotices = require("../../web/scripts/map-asset-notices.cjs");
 
 const web = resolve(__dirname, "../../web");
@@ -81,16 +82,12 @@ function messages(locale) {
 const script = bundle("src/lib/mobile/offlineEntry.ts", {
   OFFLINE_LOGOS: JSON.stringify(
     Object.fromEntries(
-      [
-        "/attribution/openweather.png",
-        "/attribution/openweather-white.png",
-        "/attribution/maptiler.svg",
-        "/attribution/tdx.png",
-        "/mapillary-logo.svg",
-      ].map((path) => [
-        path,
-        data("public" + path, path.endsWith(".svg") ? "image/svg+xml" : "image/png"),
-      ]),
+      Object.values(ATTRIBUTION_LOGO_ASSETS)
+        .flatMap(({ src, darkSrc }) => (darkSrc ? [src, darkSrc] : [src]))
+        .map((path) => [
+          path,
+          data("public" + path, path.endsWith(".svg") ? "image/svg+xml" : "image/png"),
+        ]),
     ),
   ),
   OFFLINE_COPY: JSON.stringify({ de: messages("de"), en: messages("en") }),

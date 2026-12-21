@@ -119,8 +119,13 @@ export function offlineCredits(
   );
   const cue = present(cueCredits(view), "content");
   const group = projectAttributionPresentations([...map, ...cue]);
-  const logos = [...new Set(group.visible.flatMap((notice) => notice.logos))].flatMap((ref) =>
-    typeof ref === "string" && Object.hasOwn(ATTRIBUTION_LOGO_ASSETS, ref)
+  // Optional integration logos are online-only. Every policy logo must
+  // have a reviewed asset and a corresponding file in this binary.
+  const required = [...new Set(group.visible.flatMap((notice) => notice.logos))].filter(
+    (ref) => !ref.startsWith("source:"),
+  );
+  const logos = required.flatMap((ref) =>
+    Object.hasOwn(ATTRIBUTION_LOGO_ASSETS, ref)
       ? [ATTRIBUTION_LOGO_ASSETS[ref as keyof typeof ATTRIBUTION_LOGO_ASSETS]]
       : [],
   );
@@ -128,6 +133,7 @@ export function offlineCredits(
     visible: group.visible.map((notice) => staticAttributionText(notice.html)).filter(Boolean),
     normal: group.visible.some((n) => n.prominence === "normal"),
     logos,
+    unresolvedLogo: logos.length !== required.length,
     details: group.details.map((entry) => serializeAttributionDetail(entry, labels, "text")),
   };
 }
@@ -141,8 +147,16 @@ export function renderOfflineCredits(
   labels: Labels,
   images: Record<string, string>,
 ) {
+  if (projection.unresolvedLogo) return false;
+  const logos = [];
+  for (const logo of projection.logos) {
+    const src = images[logo.src];
+    const darkSrc = logo.darkSrc && images[logo.darkSrc];
+    if (!src || (logo.darkSrc && !darkSrc)) return false;
+    logos.push({ ...logo, src, darkSrc });
+  }
   const key = JSON.stringify(projection);
-  if (previous.get(footer) === key) return;
+  if (previous.get(footer) === key) return true;
   previous.set(footer, key);
   const old = footer.querySelector("dialog");
   const wasOpen = old?.open;
@@ -150,24 +164,23 @@ export function renderOfflineCredits(
   if (wasOpen) old.close();
   footer.replaceChildren();
   footer.hidden = !projection.details.length;
-  if (footer.hidden) return;
+  if (footer.hidden) return true;
   const text = document.createElement("span");
   text.textContent = projection.visible.join(" · ");
   if (projection.normal) text.className = "normal";
   footer.append(text);
-  for (const logo of projection.logos) {
+  for (const logo of logos) {
     const picture = document.createElement("picture");
-    if (logo.darkSrc && images[logo.darkSrc]) {
+    if (logo.darkSrc) {
       const source = document.createElement("source");
       source.media = "(prefers-color-scheme: dark)";
-      source.srcset = images[logo.darkSrc] ?? "";
+      source.srcset = logo.darkSrc;
       picture.append(source);
     }
     const img = document.createElement("img");
     img.alt = logo.name;
     img.height = 18;
-    const src = images[logo.src];
-    if (src) img.src = src;
+    img.src = logo.src;
     picture.append(img);
     footer.append(picture, ` ${logo.href} `);
   }
@@ -189,4 +202,5 @@ export function renderOfflineCredits(
   footer.append(open, dialog);
   if (restore || wasOpen) open.focus({ preventScroll: true });
   if (wasOpen) dialog.showModal();
+  return true;
 }

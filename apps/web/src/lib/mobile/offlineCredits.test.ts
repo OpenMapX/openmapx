@@ -89,6 +89,51 @@ it("credits the next instruction, but derives the distance from the active endpo
   expect(visible).toContain("Endpoint");
   expect(visible.join(" ")).not.toContain("distance");
 });
+it("refuses an offline credit with missing required branding before accepting the layer", () => {
+  const view = {
+    route: {
+      geometry: [
+        [0, 0],
+        [1, 1],
+      ],
+      contributors: [
+        {
+          sourceId: "brand",
+          name: "Brand",
+          licensing: {
+            version: 1,
+            bindings: [
+              {
+                scope: "data",
+                subject: "Data",
+                license: { kind: "unknown" },
+                attribution: {
+                  placement: "visible",
+                  surfaces: ["map"],
+                  basis: "provider-terms",
+                  reviewedAt: "2026-12-21",
+                  evidenceUrls: ["https://example.com/"],
+                  reason: "Required logo",
+                  logo: "maptiler",
+                },
+              },
+            ],
+          },
+        },
+      ],
+    },
+  } as unknown as NativeNavigationProjection;
+  const projection = offlineCredits([], view, true, labels);
+  const footer = document.createElement("footer");
+  expect(renderOfflineCredits(footer, projection, labels, {})).toBe(false);
+  expect(footer.querySelector("img")).toBeNull();
+  const src = "data:image/svg+xml,logo";
+  expect(
+    renderOfflineCredits(footer, projection, labels, { "/attribution/maptiler.svg": src }),
+  ).toBe(true);
+  expect(footer.querySelector("img")?.src).toBe(src);
+});
+
 it("keeps literal nonstandard package notices across the installed style", () => {
   const credits = offlineMapCredits(packages);
   expect(credits.map((c) => c.name)).toEqual([

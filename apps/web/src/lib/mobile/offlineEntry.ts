@@ -66,8 +66,9 @@ let activePackages: Parameters<typeof offlineMapCredits>[0] = [];
 const coverage = document.createElement("div");
 banner.after(coverage);
 
-function drawRoute() {
-  const route = current?.kind === "ground" ? projectionOf(current, "full").route : undefined;
+function drawRoute(credited: boolean) {
+  const route =
+    credited && current?.kind === "ground" ? projectionOf(current, "full").route : undefined;
   const source = map?.getSource<libre.GeoJSONSource>("guidance");
   const fingerprint = route ? current?.fingerprint : undefined;
   if (!source || drawnRoute === fingerprint) return;
@@ -79,10 +80,24 @@ function drawRoute() {
 }
 
 function showGuidance() {
-  drawRoute();
   const view = current && projectionOf(current, "full");
   const credits = offlineCredits(activePackages, view, Boolean(map?.getSource("guidance")), labels);
-  renderOfflineCredits(footer, credits, labels, OFFLINE_LOGOS);
+  const credited = renderOfflineCredits(footer, credits, labels, OFFLINE_LOGOS);
+  drawRoute(credited);
+  if (!credited) {
+    renderOfflineCredits(
+      footer,
+      offlineCredits(activePackages, null, false, labels),
+      labels,
+      OFFLINE_LOGOS,
+    );
+    banner.hidden = false;
+    banner.textContent = mobileShell.areaUnavailable;
+    marker?.remove();
+    marker = undefined;
+    recenter.hidden = true;
+    return;
+  }
   const point = view?.progress?.snapped ?? view?.transitProgress?.position;
   banner.hidden = !view;
   recenter.hidden = !point || !map;
@@ -172,7 +187,7 @@ async function start() {
       areas.options.namedItem(id)?.remove();
       areas.hidden = !areas.length;
       map.setStyle(mapStyle(), { diff: false });
-      if (selected && areas.length) frame(areas.value);
+      if (selected && areas.length && !(following && marker)) frame(areas.value);
       updateCoverage();
     },
   });
@@ -207,7 +222,7 @@ async function start() {
         candidates.filter((p) => resolver.get(p.id)),
         (candidate) => {
           const credits = offlineCredits(candidate, view, true, labels);
-          renderOfflineCredits(trial, credits, labels, OFFLINE_LOGOS);
+          if (!renderOfflineCredits(trial, credits, labels, OFFLINE_LOGOS)) return false;
           return (
             trial.offsetHeight <= Math.floor(document.body.clientHeight / 3) &&
             trial.scrollWidth <= trial.clientWidth
@@ -294,11 +309,13 @@ async function start() {
     if (!map) return;
     const next = selectPackages();
     if (next.length === packages.length && next.every((p, i) => p === packages[i])) return;
+    const previous = areas.value;
     packages = next;
     showAreas();
     // Never paint a newly selected style under the previous credits.
     map.getContainer().style.visibility = "hidden";
     map.setStyle(mapStyle(), { diff: false });
+    if (areas.value && areas.value !== previous && !(following && marker)) frame(areas.value);
     updateCoverage();
   }
   window.addEventListener("resize", refit);
