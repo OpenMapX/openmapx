@@ -2,6 +2,7 @@ import { MOBILE_PROTOCOL_MAX, routeFingerprint } from "@openmapx/core/navigation
 import { groundFullSnapshot, groundProgressSnapshot } from "../navigation/snapshots/groundSnapshot";
 import type { SessionRepository } from "../storage/SessionRepository";
 import { buildCarTripProjection } from "./CarTripProjection";
+import { activeLimitCredit } from "./carRowCredit";
 import { nativeCar } from "./nativeCar";
 
 let sequence = 0;
@@ -91,7 +92,13 @@ async function publish(
   pending = null;
   const fingerprint = routeFingerprint(session.payload.startPackage.route.geometry);
   // A geometry fingerprint alone misses replacement receipts on the same road.
-  const ownership = JSON.stringify(
+  const badge = activeLimitCredit(
+    session.payload.startPackage,
+    session.payload.progress,
+    session.payload.currentSpeedLimit,
+  );
+  const ownership = JSON.stringify([
+    badge,
     [session.payload.startPackage.route, ...session.payload.startPackage.alternatives].map(
       ({ contributors, fieldContributors, geometryContributors }) => [
         contributors,
@@ -99,7 +106,7 @@ async function publish(
         geometryContributors,
       ],
     ),
-  );
+  ]);
   const fullNeeded =
     forceFull ||
     immediate ||
@@ -107,6 +114,7 @@ async function publish(
     last.fingerprint !== fingerprint ||
     last.ownership !== ownership;
   const snapshot = fullNeeded ? groundFullSnapshot(session) : groundProgressSnapshot(session);
+  if (snapshot.type === "full") snapshot.route.carSpeedLimitContributors = badge;
   const next = {
     instance: repository.instance,
     id: session.sessionId,

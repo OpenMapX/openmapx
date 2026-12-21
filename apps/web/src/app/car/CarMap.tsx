@@ -4,7 +4,9 @@ import { RoadConditionsLayer } from "@integrations/road-conditions/map-layer";
 import Box from "@mui/material/Box";
 import { useColorScheme } from "@mui/material/styles";
 import { geoJsonBBox, isOverSpeed, type LngLat, useNavigationStore } from "@openmapx/core";
+import { supportsStaticCarCredit } from "@openmapx/core/attribution";
 import type { CarPosition, CarPreview, CarViewport } from "@openmapx/core/navigation";
+import { parseContributors } from "@openmapx/mobility-core/contributors";
 import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { BaseAttributions } from "@/components/map/BaseAttributions";
 import { ContextualOverlays } from "@/components/map/ContextualOverlays";
@@ -71,10 +73,16 @@ export function CarMap({
   const { setMode } = useColorScheme();
   const { mapRef, mapReady, styleVersion } = useMap();
   const speed = useNavigationStore((s) => s.progress?.speedMps);
-  const limit = useNavigationStore((s) => s.currentSpeedLimit);
+  const currentLimit = useNavigationStore((s) => s.currentSpeedLimit);
   const active = useNavigationStore((s) => s.status !== "idle");
   const panned = useNavigationStore((s) => s.cameraMode === "free");
   const route = useNavigationStore((s) => s.route);
+  const badge = useMemo(() => {
+    if (!active || !currentLimit || !route || !("carSpeedLimitContributors" in route)) return;
+    const sources = parseContributors(route.carSpeedLimitContributors);
+    return sources?.every(supportsStaticCarCredit) ? sources : undefined;
+  }, [route, active, currentLimit]);
+  const limit = badge ? currentLimit : null;
   const layers = useMapAttributionStore((state) => state.byLayer);
   const resolve = useAttributionLogoAssets();
   const reporter = useMemo(() => createCreditReporter(send), [send]);
@@ -85,8 +93,8 @@ export function CarMap({
     void units;
     // A new host probe requires fresh measurements even when its plan is unchanged.
     void probe;
-    return carCreditModel(layers, requested, resolve, viewport.dark, panned);
-  }, [layers, requested, resolve, viewport, styleVersion, route, units, panned, probe]);
+    return carCreditModel(layers, requested, resolve, viewport.dark, panned, badge);
+  }, [layers, requested, resolve, viewport, styleVersion, route, units, panned, probe, badge]);
   const installed =
     mapReady && Object.keys(layers).some((key) => key.startsWith("native-basemap:"));
   const [baseHeight, measureBase] = useBandHeight(model.base, reporter);

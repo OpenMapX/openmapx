@@ -79,6 +79,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe("car presentation", () => {
+  it("measures the current badge supplier only on the active surface", () => {
+    const model = carCreditModel(style, preview, () => undefined, false, false, [
+      receipt("Limit source"),
+    ]);
+    expect(model.base.text).toContain("Limit source");
+    expect(model.preview.text).not.toContain("Limit source");
+    expect(model.start.text).not.toContain("Limit source");
+  });
   it("rejects a changed grant until its added software notice has static approval", () => {
     const source = structuredClone(OPENMAPTILES_ATTRIBUTION);
     const code = source.licensing?.bindings.find((b) => b.scope === "software");

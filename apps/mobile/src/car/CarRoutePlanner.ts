@@ -11,7 +11,7 @@ import { createNativeApiClient, isUpdateRequired } from "../api/nativeApiClient"
 import { createLocationDriver } from "../location/createLocationDriver";
 import type { NavigationCoordinator } from "../navigation/NavigationCoordinator";
 import type { NavigationStartContext } from "../navigation/startContext";
-import { carRowCredit, distinctReceipts } from "./carRowCredit";
+import { carRowCredit, distinctReceipts, plannedLimitCredits } from "./carRowCredit";
 
 /** Car-facing failure codes; the car shows a distinct message for each. */
 export type CarPlanError =
@@ -143,7 +143,19 @@ export class CarRoutePlanner {
   previewRoutes() {
     return this.candidates.map((candidate) => {
       if (!candidate) return { coordinates: [] };
-      const { geometry, contributors, fieldContributors, geometryContributors } = candidate.route;
+      const {
+        geometry,
+        contributors,
+        fieldContributors: fields,
+        geometryContributors,
+      } = candidate.route;
+      const limits = plannedLimitCredits(candidate);
+      const fieldContributors = limits.length
+        ? {
+            ...(fields ?? (contributors ? { geometry: contributors } : {})),
+            segmentSpeedLimits: limits,
+          }
+        : fields;
       return {
         coordinates: geometry,
         contributors: contributors && distinctReceipts(contributors),

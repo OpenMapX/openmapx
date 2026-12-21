@@ -10,6 +10,7 @@ import type {
   CarViewport,
   CarWebToNativeMessage,
 } from "@openmapx/core/navigation";
+import type { Attribution } from "@openmapx/mobility-core/attribution";
 import { useLayoutEffect, useRef } from "react";
 import { PUCK_PX } from "@/lib/navigation/navCameraMath";
 import {
@@ -54,12 +55,17 @@ export function carCreditModel(
   resolve: Resolver,
   dark: boolean,
   panned = false,
+  speedSources: readonly Attribution[] = [],
 ) {
   const current = Object.entries(layers).filter(
     ([key]) => !key.startsWith("rendered:car-preview::"),
   );
   const active = current.flatMap(([, entries]) => entries);
-  const base = project(active, resolve, dark);
+  const base = project(
+    [...active, ...speedSources.map((source) => buildAttributionPresentation(source, "map"))],
+    resolve,
+    dark,
+  );
   if (!preview || !("selected" in preview)) return { base, preview: base, start: base };
   const planned = current
     .filter(
