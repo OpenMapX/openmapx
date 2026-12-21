@@ -9,7 +9,7 @@ import {
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import { useTranslations } from "next-intl";
 import { AttributionDetails } from "@/components/ui/AttributionDetails";
-import { AttributionNotices } from "@/components/ui/AttributionNotices";
+import { AttributionRow } from "@/components/ui/AttributionRow";
 import { useAttributionLabels } from "@/lib/attributionLabels";
 
 /**
@@ -27,7 +27,7 @@ export const CREDITS_SX = {
   py: "2px",
   "& a": {
     color: "inherit",
-    textDecoration: "none",
+    textDecoration: "underline",
     font: "inherit",
     "&:hover": { textDecoration: "underline" },
   },
@@ -60,12 +60,20 @@ export function MapCredits({ attributions, sx }: MapCreditsProps) {
         data-testid="map-credits"
         sx={{ ...CREDITS_SX, textAlign: "right", overflowWrap: "anywhere" }}
       >
-        <AttributionNotices notices={presentation.visible} />
-        {presentation.visible.length > 0 && " | "}
-        <AttributionDetails
-          entries={presentation.details}
+        <AttributionRow
+          compact
+          color="inherit"
+          sx={{ justifyContent: "flex-end" }}
           label={t("credits")}
-          logos={presentation.visible.flatMap((notice) => notice.logos)}
+          notices={presentation.visible}
+          action={
+            <AttributionDetails
+              compact
+              entries={presentation.details}
+              label={t("credits")}
+              logos={presentation.visible.flatMap((notice) => notice.logos)}
+            />
+          }
         />
       </Box>
     </Box>

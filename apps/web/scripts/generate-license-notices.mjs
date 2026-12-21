@@ -83,7 +83,7 @@ notices.push(
     licenseUrl: "https://creativecommons.org/licenses/by/4.0/",
     projectUrl: "https://www.eso.org/public/images/eso0932a/",
     licenseText:
-      "Credit: ESO/S. Brunier. Changes: resized, recompressed and faint point stars removed for the globe's sky.\n",
+      "Credit: ESO/S. Brunier. Changes: resized, recompressed, faint point stars removed and brightness reduced when drawn.\n",
   },
   {
     name: "NASA Black Marble 2016 (Earth at Night)",
@@ -93,7 +93,7 @@ notices.push(
       "https://www.earthdata.nasa.gov/engage/open-data-services-software-policies/data-use-guidance",
     projectUrl: "https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/",
     licenseText:
-      "Credit: NASA Earth Observatory, using Suomi NPP VIIRS data processed at NASA's Goddard Space Flight Center. Resized for the globe's night side.\n",
+      "Credit: NASA Earth Observatory, using Suomi NPP VIIRS data processed at NASA's Goddard Space Flight Center. Resized and recompressed in grayscale for the globe's night side.\n",
   },
   {
     name: "Google Noto Sans script fallback fonts (Tifinagh, Thaana, Canadian Aboriginal, New Tai Lue, Cherokee, Ol Chiki)",

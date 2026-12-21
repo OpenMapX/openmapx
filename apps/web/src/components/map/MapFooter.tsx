@@ -11,7 +11,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { LAYER_SELECTOR_OPEN_EVENT } from "@/components/command-palette/constants";
 import { AttributionDetails } from "@/components/ui/AttributionDetails";
-import { AttributionNotices } from "@/components/ui/AttributionNotices";
+import { AttributionRow } from "@/components/ui/AttributionRow";
 import { useMapAttributionPresentation } from "@/integration-api/overlay/mapAttributionStore";
 import { isPanelShiftActive, PANEL_WIDTH } from "@/lib/layout";
 import { coversFooterCenter, publishMapFooterCenterCovered } from "@/lib/mapFooterCenter";
@@ -73,12 +73,16 @@ export function MapFooter() {
     container: portalContainer,
     setHome,
     mapBudget,
+    sheetHeight,
   } = useMapFooterSurface(footerEl, mobile, centerCovered);
   // On the map the footer rides the sheet's top edge, never below the visual
   // viewport; docked inside the sheet it scrolls with it and the follow stops.
   const followTrack = useSheetFollowTrack();
   const follow = followTrack
-    ? planSheetFollow(followTrack, { offset: followTrack.lift, min: followTrack.floor })
+    ? planSheetFollow(
+        { ...followTrack, cap: sheetHeight || followTrack.cap },
+        { offset: followTrack.lift, min: followTrack.floor },
+      )
     : null;
   const mandatoryRef = useRef<HTMLSpanElement>(null);
   const [tall, setTall] = useState(false);
@@ -210,14 +214,21 @@ export function MapFooter() {
             justifyContent: "flex-end",
           }}
         >
-          <Box component="span" ref={mandatoryRef} data-testid="mandatory-map-attributions">
-            <AttributionNotices notices={credits.visible} />
-          </Box>
-          {credits.visible.length > 0 && " | "}
-          <AttributionDetails
-            entries={credits.details}
+          <AttributionRow
+            notices={credits.visible}
+            compact
+            color="inherit"
+            mandatoryRef={mandatoryRef}
+            sx={{ justifyContent: "flex-end" }}
             label={t("credits")}
-            logos={credits.visible.flatMap((notice) => notice.logos)}
+            action={
+              <AttributionDetails
+                compact
+                entries={credits.details}
+                label={t("credits")}
+                logos={credits.visible.flatMap((notice) => notice.logos)}
+              />
+            }
           />
           {!mobile && (
             <Box component="span" sx={{ ml: "1.2em" }}>

@@ -8,6 +8,9 @@ import type { Attribution } from "@openmapx/mobility-core/attribution";
 export const MILKY_WAY_ATTRIBUTION: Attribution = {
   sourceId: "eso-milky-way",
   name: "ESO/S. Brunier",
+  modified: true,
+  notes:
+    "The panorama was resized and recompressed. Faint point stars were removed and the sky is dimmed when drawn.",
   url: "https://www.eso.org/public/images/eso0932a/",
   licensing: {
     version: 1,
@@ -15,7 +18,23 @@ export const MILKY_WAY_ATTRIBUTION: Attribution = {
       {
         scope: "data",
         subject: "ESO all-sky Milky Way panorama (eso0932a), resized, faint stars removed, dimmed",
-        license: { kind: "spdx", expression: "CC-BY-4.0" },
+        license: {
+          kind: "spdx",
+          expression: "CC-BY-4.0",
+          url: "https://creativecommons.org/licenses/by/4.0/",
+        },
+        attribution: {
+          placement: "visible",
+          surfaces: ["map"],
+          basis: "provider-terms",
+          reviewedAt: "2026-12-21",
+          evidenceUrls: [
+            "https://www.eso.org/public/copyright/",
+            "https://www.eso.org/public/images/eso0932a/",
+          ],
+          reason: "Keep the exact ESO image credit readable beside the modified panorama.",
+          compactText: '<a href="https://www.eso.org/public/images/eso0932a/">ESO/S. Brunier</a>',
+        },
       },
     ],
   },
@@ -24,6 +43,8 @@ export const MILKY_WAY_ATTRIBUTION: Attribution = {
 export const NIGHT_LIGHTS_ATTRIBUTION: Attribution = {
   sourceId: "nasa-black-marble",
   name: "NASA Earth Observatory",
+  notes:
+    "NASA Earth Observatory, using Suomi NPP VIIRS data processed at NASA’s Goddard Space Flight Center. Resized and recompressed in grayscale.",
   url: "https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/",
   licensing: {
     version: 1,

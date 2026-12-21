@@ -33,7 +33,7 @@ export function useMapFooterSurface(
 ) {
   const [home, setHome] = useState<HTMLDivElement | null>(null);
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
-  const [placement, setPlacement] = useState({ docked: false, mapBudget: 0 });
+  const [placement, setPlacement] = useState({ docked: false, mapBudget: 0, sheetHeight: 0 });
   useLayoutEffect(() => {
     const node = document.createElement("div");
     node.dataset.mapFooterSurface = "map";
@@ -54,17 +54,16 @@ export function useMapFooterSurface(
       const viewportTop = vv?.offsetTop ?? 0;
       const viewportBottom = viewportTop + (vv?.height ?? window.innerHeight);
       const top = Math.max(viewportTop, getMapObstructionInsets().top);
-      const follow = surface ? Math.min(surface.visibleHeight, surface.followCap) : 0;
+      const sheetHeight = surface?.host.clientHeight ?? 0;
       const mapBottom = surface
-        ? Math.min(viewportBottom, surface.bottom - follow)
+        ? Math.min(viewportBottom, surface.bottom - surface.visibleHeight)
         : viewportBottom;
       const mapBudget = Math.max(0, mapBottom - top);
       // One pixel tolerates the engine's fractional snap-marker boundary. The
       // hypothetical rectangle is independent of the current physical parent.
       const footerHeight = footer?.getBoundingClientRect().height ?? 0;
-      const docked =
-        !!surface &&
-        (mapBottom > surface.bottom - surface.visibleHeight + 1 || footerHeight > mapBudget + 1);
+      const docked = !!surface && (mapBudget === 0 || footerHeight > mapBudget + 1);
+      const boundary = mapBudget > 0 && docked && surface?.boundary;
       const nextOwner = docked ? surface.host : null;
       if (owner !== nextOwner) {
         owner?.removeAttribute("data-map-footer-owned");
@@ -86,7 +85,7 @@ export function useMapFooterSurface(
         "--omx-map-footer-bottom",
         surface || bottom > 0 ? `${bottom}px` : "var(--omx-safe-bottom)",
       );
-      const target = docked ? surface.outlet : home;
+      const target = docked && surface ? boundary || surface.outlet : home;
       if (container.parentElement !== target) {
         const focused = document.activeElement;
         const restore = focused instanceof HTMLElement && container.contains(focused);
@@ -112,9 +111,11 @@ export function useMapFooterSurface(
         publishMapObstruction(MAP_FOOTER_OBSTRUCTION_ID, "bottom", window.innerHeight - footerTop);
       }
       setPlacement((previous) =>
-        previous.docked === docked && previous.mapBudget === mapBudget
+        previous.docked === docked &&
+        previous.mapBudget === mapBudget &&
+        previous.sheetHeight === sheetHeight
           ? previous
-          : { docked, mapBudget },
+          : { docked, mapBudget, sheetHeight },
       );
       updating = false;
     };

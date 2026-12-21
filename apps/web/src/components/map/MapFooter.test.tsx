@@ -13,6 +13,7 @@ import { nth } from "@/test";
 import { MapFooter } from "./MapFooter";
 
 vi.mock("next-intl", () => ({
+  useLocale: () => "en",
   useTranslations: () => (key: string) => key,
 }));
 
@@ -351,4 +352,19 @@ it("rides a driving sheet on the compositor from its zero-height edge, and stops
   } finally {
     follow.track = null;
   }
+});
+it("orders late native basemap credits before overlays and visibly credits modified sky imagery", async () => {
+  const { MILKY_WAY_ATTRIBUTION } = await import("./layers/globe/globeCredits");
+  const sky = buildAttributionPresentation(MILKY_WAY_ATTRIBUTION, "map", { modified: "Edited" });
+  expect(sky.visibleHtml).toContain("ESO/S. Brunier");
+  expect(sky.visibleHtml).toContain("Edited");
+  expect(sky.fullHtml).toContain("dimmed");
+  const base = buildAttributionPresentation({ name: "Base tiles", sourceId: "tiles" }, "map");
+  useMapAttributionStore.setState({
+    byLayer: { sky: [sky], "native-basemap:offline::instance": [base] },
+  });
+  render(<MapFooter />);
+  expect(screen.getByTestId("mandatory-map-attributions").textContent).toMatch(
+    /Base tiles.*ESO\/S\. Brunier/,
+  );
 });

@@ -41,6 +41,15 @@
               "kind": "spdx",
               "expression": "ODbL-1.0",
               "url": "https://opendatacommons.org/licenses/odbl/1-0/"
+            },
+            "attribution": {
+              "placement": "visible",
+              "surfaces": ["map"],
+              "basis": "licence",
+              "compactText": "© <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap contributors</a>",
+              "reviewedAt": "2026-12-21",
+              "evidenceUrls": ["https://osmfoundation.org/wiki/Licence/Attribution_Guidelines"],
+              "reason": "A linked OpenStreetMap copyright credit on this interactive map identifies the contributors and leads to the licence."
             }
           }
         ],
