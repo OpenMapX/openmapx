@@ -5481,7 +5481,9 @@
     "purgeOnHostIntro": "Deleting kept data cannot be undone.",
     "advisoryDisabledHint": "Enabling is refused while this advisory applies. Update or uninstall it on the host.",
     "prereleaseRefused": "The pre-release choice for {name} could not be saved",
-    "inspectEntry": "View details for {name}"
+    "inspectEntry": "View details for {name}",
+    "reviewInstalled": "Review installed extensions",
+    "installedVersionLabel": "Installed version · {version}"
   },
   "adminIntegrations": {
     "manifest": "Manifest",

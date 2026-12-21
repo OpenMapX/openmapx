@@ -293,7 +293,8 @@ export function IntegrationList() {
                       border: 0,
                       cursor: "pointer",
                       p: 0,
-                      minHeight: 26,
+                      minHeight: 28,
+                      "@media (pointer: coarse)": { minHeight: 44 },
                       font: "inherit",
                       fontWeight: status === statusFilter || status === "unhealthy" ? 650 : 400,
                       color:

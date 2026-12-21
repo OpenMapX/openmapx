@@ -5481,7 +5481,9 @@
     "purgeOnHostIntro": "Das Löschen behaltener Daten kann nicht rückgängig gemacht werden.",
     "advisoryDisabledHint": "Das Aktivieren wird abgelehnt, solange dieser Hinweis gilt. Aktualisieren oder deinstallieren Sie sie auf dem Host.",
     "prereleaseRefused": "Die Vorabversions-Auswahl für {name} konnte nicht gespeichert werden",
-    "inspectEntry": "Details zu {name} anzeigen"
+    "inspectEntry": "Details zu {name} anzeigen",
+    "reviewInstalled": "Installierte Erweiterungen prüfen",
+    "installedVersionLabel": "Installierte Version · {version}"
   },
   "adminIntegrations": {
     "manifest": "Manifest",

@@ -305,7 +305,7 @@ function EntryWarnings({ entry: e }: { entry: AdminExtensionCatalogEntry }) {
     </>
   );
 }
-function BrowseTab() {
+function BrowseTab({ onInstalled }: { onInstalled: () => void }) {
   const t = useTranslations("adminExtensions");
   const showToast = useAdminToast();
   const ui = useExtensionUiSession();
@@ -540,8 +540,12 @@ function BrowseTab() {
               />
               {selected.installed && (
                 <Typography variant="body2">
-                  {selected.hasUpdate ? t("installedUpdateAvailable") : t("installed")}{" "}
-                  {selected.installedVersion}
+                  {t("installedVersionLabel", {
+                    version: selected.installedVersion ?? t("versionUnknown"),
+                  })}
+                  {selected.hasUpdate &&
+                    selected.version &&
+                    ` · ${t("latestVersion", { latestVersion: selected.version })}`}
                 </Typography>
               )}
               {data && <CatalogNotices catalog={data} />}
@@ -556,6 +560,11 @@ function BrowseTab() {
           </DialogContent>
           <DialogActions>
             <Button onClick={() => setDetailId(null)}>{common("close")}</Button>
+            {selected.installed && (
+              <Button variant="outlined" onClick={onInstalled}>
+                {t("reviewInstalled")}
+              </Button>
+            )}
           </DialogActions>
         </Dialog>
       )}
@@ -799,6 +808,7 @@ function InstalledTab() {
                   <Chip
                     size="small"
                     color="info"
+                    variant="outlined"
                     label={t("latestVersion", { latestVersion: ext.latestVersion ?? "" })}
                     sx={{ ml: 1 }}
                   />
@@ -1138,7 +1148,7 @@ function ExtensionStoreContent() {
         />
       </Tabs>
       <div role="tabpanel" id={`extensions-panel-${tab}`} aria-labelledby={`extensions-tab-${tab}`}>
-        {tab === 0 && <BrowseTab />}
+        {tab === 0 && <BrowseTab onInstalled={() => setTab(1)} />}
         {tab === 1 && <InstalledTab />}
         {tab === 2 && <SourcesTab />}
         {tab === 3 && <StandaloneIntegrationsPanel />}

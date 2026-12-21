@@ -166,7 +166,7 @@ export function AdminSearch({
         sx={{
           minWidth: { xs: 40, lg: 260 },
           minHeight: 34,
-          "@media (pointer: coarse)": { minHeight: 44 },
+          "@media (pointer: coarse)": { minHeight: 44, minWidth: { xs: 44, lg: 260 } },
           px: { xs: 1, lg: 1.5 },
           color: "text.secondary",
           bgcolor: { md: "background.default" },

@@ -28,7 +28,7 @@ export function AdminDraftSummary() {
           aria-expanded={!!anchor}
           aria-label={t("drafts", { count })}
           sx={{
-            minWidth: 40,
+            minWidth: 44,
             px: 1,
             whiteSpace: "nowrap",
             color: "var(--mui-palette-Alert-warningColor)",

@@ -83,7 +83,7 @@ export function AdminTopBar({ user, selfHosted, sidebarOpen, onToggleSidebar }: 
       <Toolbar
         sx={{
           gap: { xs: 0, sm: 0.75 },
-          px: { xs: 1, sm: 2.5, lg: 3.5 },
+          px: { xs: 1, sm: 2, lg: 3 },
           minHeight: `${TOPBAR_HEIGHT}px !important`,
         }}
       >
