@@ -106,21 +106,23 @@ Ranking can differ from Photon. Tachyon uses the map zoom and ignores Photon's l
 
 ### Download Tachyon indexes {/* #prepare-a-country-index */}
 
-Start with your country and the optional `world` index. Replace `nl` below with the two-letter country code you want. The towns and landmarks in `world` can help searches elsewhere but do not provide worldwide street or house-number coverage. The service has a 2 GiB memory limit and reads indexes from disk as needed.
+Start with your country and the optional `world` index. Replace `ad` (Andorra) below with the two-letter country code you want. The towns and landmarks in `world` can help searches elsewhere but do not provide worldwide street or house-number coverage. The service has a 2 GiB memory limit and reads indexes from disk as needed.
 
 Preview the transfer size first. The preview fetches the catalogue and checks existing files without downloading indexes. Before a download or refresh, the CLI requires enough free space on the index filesystem for the changed files plus a 5 GiB reserve. Existing files stay in place until the entire download passes verification.
 
 ```bash
-openmapx data tachyon download nl world --dry-run
-openmapx data tachyon download nl world
+openmapx data tachyon download ad world --dry-run
+openmapx data tachyon download ad world
 openmapx data tachyon status
 ```
 
-Name multiple countries to add coverage. For example, `openmapx data tachyon download de nl world` covers Germany and the Netherlands. Naming codes updates only those files. No download removes other indexes.
+You can name several country codes in one command. OpenMapX updates only the files you select and keeps your other indexes.
 
 **Check the selection before downloading.** A bare `download` on an empty installation selects the full catalogue. With existing indexes, it refreshes the installed files. Use `download planet` for a deliberate worldwide installation, including newly published countries. Allow about **11 GB** for the initial transfer and **40 GB of SSD space** for live files, a rollback copy and a staged refresh. Check the current estimate with `--dry-run`.
 
 The CLI contacts GitHub Container Registry directly for [Tachyon's prebuilt files](https://github.com/marselnenaj/tachyon/blob/v0.2.10/docs/pipeline.md). GitHub receives the download requests, including which indexes you fetch. Neither GitHub nor GraphHopper receives searches through this download process. The CLI checks each file's size and SHA-256 against the publisher's catalogue, then checks the format, country, data date and sources before installing any downloads.
+
+If you see `Unrecognized Tachyon sources`, the download includes data from a source OpenMapX cannot verify. The CLI leaves the whole batch uninstalled. A size preview cannot detect this. For example, the German index can include Overture addresses. To use German addresses with worldwide towns, download `world` separately with `openmapx data tachyon download world`, then [build the country index from a Photon dump](#build-from-a-photon-dump) with `country=de` and the [German release files](https://download1.graphhopper.com/public/europe/germany/). Repeat the local build to refresh those addresses. A manual download that names the country can replace your build.
 
 Check the country codes, dates and sources in `status`, then [start and test the service](#start-and-test-tachyon). Status describes files on disk. Run `openmapx check` to see the loaded indexes, their data dates and reload counts since startup. For large sets, the summary shows a count. Use `/health` for the full list. A reload failure since startup produces a warning. The check fails if it cannot verify coverage or if the loaded countries or dates differ from disk. Wait for the next 30-second scan and compare the files with `/health`. The failure count can include earlier attempts even after a successful reload.
 
@@ -199,7 +201,7 @@ Even after `ready: true`, the first searches can exceed OpenMapX's four-second r
 For **automatic updates**, set up one daily host timer for `openmapx data tachyon refresh`. The command checks the publisher's v4 catalogue against the SHA-256 files saved by `download`. It can download changed indexes, including corrections for the same date. It skips older dates, local builds, rolled-back files and empty installations. It leaves the running server version unchanged.
 
 - The default download on an empty installation and `download planet` also enroll newly published countries. Removing an index pauses expansion until the worldwide set is complete again.
-- Choosing country codes on the first download keeps the installation regional, even with `world`. Naming a country later updates just that file and leaves the existing coverage choice unchanged. For older installations, run `openmapx data tachyon download planet` once to follow the full catalogue, or name just the files to manage, for example `openmapx data tachyon download de nl`. The manual command can replace custom builds.
+- Choosing country codes on the first download keeps the installation regional, even with `world`. Naming a country later updates just that file and leaves the existing coverage choice unchanged. For older installations, run `openmapx data tachyon download planet` once to follow the full catalogue, or name just the files to manage, for example `openmapx data tachyon download ad world`. The manual command can replace custom builds.
 
 On Linux with systemd, download [openmapx-tachyon.service](pathname:///systemd/openmapx-tachyon.service) and [openmapx-tachyon.timer](pathname:///systemd/openmapx-tachyon.timer). Review both files. In the service file, adjust `User`, `WorkingDirectory` and the executable path in `ExecStart` to match the deployment account with Docker access, the instance directory and the installed launcher. Run these commands from the directory containing the reviewed files. A missed run can start immediately.
 
