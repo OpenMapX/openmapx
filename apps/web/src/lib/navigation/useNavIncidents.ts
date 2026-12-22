@@ -34,7 +34,7 @@ const WINDOW_LOOKAHEAD_M = PROGRESS_BUCKET_METERS + 25_000;
 interface InternalState {
   /** The route this state belongs to; `null` once inactive/offline/disabled. */
   routeIdentity: Route | null;
-  /** Last successfully-fetched raw events for `routeIdentity` (held across a failed refresh). */
+  /** Events observed on this route, including warnings added by incomplete refreshes. */
   events: RoadConditionEvent[];
   status: NavIncidentStatus;
   successfulRevision: number;
@@ -48,27 +48,22 @@ const INACTIVE_STATE = (status: NavIncidentStatus): InternalState => ({
 });
 
 /**
- * Sum of a bounding box's fetches, merged. A dateline crossing produces two
- * boxes from `paddedRouteAheadBounds`; both must succeed for the window to
- * count as fetched, since a half-fetched window would silently hide whichever
- * side failed.
+ * A dateline crossing produces two boxes. Either can supply warnings, but
+ * both must answer completely before absence can clear a previous warning.
  */
 async function fetchWindow(
   boxes: BoundingBox[],
   signal: AbortSignal,
-): Promise<{ ok: boolean; events: RoadConditionEvent[] }> {
+): Promise<{ complete: boolean; events: RoadConditionEvent[] }> {
   const results = await Promise.all(
     boxes.map((box) =>
       fetchRoadConditionsWithStatus([box.west, box.south, box.east, box.north], { signal }),
     ),
   );
-  const ok = results.every((r) => r.ok && !r.partial && !r.truncated);
-  if (!ok) return { ok: false, events: [] };
-  const byId = new Map<string, RoadConditionEvent>();
-  for (const result of results) {
-    for (const event of result.events) byId.set(event.id, event);
-  }
-  return { ok: true, events: [...byId.values()] };
+  return {
+    complete: results.every((r) => r.ok && !r.partial && !r.truncated),
+    events: results.flatMap((r) => (r.ok ? r.events : [])),
+  };
 }
 
 /**
@@ -102,7 +97,13 @@ export function useNavIncidents(): NavIncidentResource {
 
   const bucket = progressBucket(along);
 
-  const [state, setState] = useState<InternalState>(() => INACTIVE_STATE("disabled"));
+  const [heldState, setState] = useState<InternalState>(() => INACTIVE_STATE("disabled"));
+  // Child effects run before the fetch effect clears the old route. Never
+  // let its fresh revision arm the replacement route's closure baseline.
+  const state =
+    heldState.routeIdentity && heldState.routeIdentity !== route
+      ? INACTIVE_STATE("loading")
+      : heldState;
 
   // The route the LATEST effect run belongs to — updated synchronously, before
   // any fetch starts. A response whose owner no longer matches this ref came
@@ -151,7 +152,7 @@ export function useNavIncidents(): NavIncidentResource {
     const isNewRoute = ownerRouteRef.current !== route;
     ownerRouteRef.current = route;
     if (isNewRoute) {
-      setState({ routeIdentity: null, events: [], status: "loading", successfulRevision: 0 });
+      setState(INACTIVE_STATE("loading"));
     }
 
     const load = () => {
@@ -160,23 +161,23 @@ export function useNavIncidents(): NavIncidentResource {
       abortRef.current = controller;
       void fetchWindow(boxes, controller.signal).then((result) => {
         if (controller.signal.aborted || ownerRouteRef.current !== route) return;
-        reportLiveDataSource("incidents", result.ok);
+        reportLiveDataSource("incidents", result.complete);
         setState((prev) => {
-          if (result.ok) {
-            return {
-              routeIdentity: route,
-              events: result.events,
-              status: "fresh",
-              successfulRevision: prev.successfulRevision + 1,
-            };
+          if (!result.complete && result.events.length === 0) {
+            return { ...prev, status: prev.routeIdentity === route ? "stale" : "loading" };
           }
-          // A previously-fresh (or already-stale) window keeps its held data —
-          // only its truthfulness changes, from "current" to "aging". Before any
-          // success there is nothing to hold onto, so it stays "loading": that
-          // state must never be mistaken for a settled empty response.
+          // An incomplete window can add or update a warning, but cannot
+          // withdraw an omitted one or establish a rerouting baseline.
+          const byId = new Map<string, RoadConditionEvent>();
+          if (!result.complete && prev.routeIdentity === route) {
+            for (const event of prev.events) byId.set(event.id, event);
+          }
+          for (const event of result.events) byId.set(event.id, event);
           return {
-            ...prev,
-            status: prev.status === "fresh" || prev.status === "stale" ? "stale" : "loading",
+            routeIdentity: route,
+            events: [...byId.values()],
+            status: result.complete ? "fresh" : "stale",
+            successfulRevision: prev.successfulRevision + (result.complete ? 1 : 0),
           };
         });
       });

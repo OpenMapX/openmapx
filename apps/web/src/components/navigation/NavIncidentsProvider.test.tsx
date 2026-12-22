@@ -10,7 +10,10 @@ import {
   useNavigationStore,
   useSettingsStore,
 } from "@openmapx/core";
-import { useNavIncidentResource } from "@openmapx/integration-framework/react";
+import {
+  type NavIncidentResource,
+  useNavIncidentResource,
+} from "@openmapx/integration-framework/react";
 import type { Route } from "@openmapx/provider-kit/routing";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render } from "@testing-library/react";
@@ -112,6 +115,7 @@ function fail() {
 }
 
 const alertsBox: { current: ActiveAlert | null } = { current: null };
+const layerBox: { current: NavIncidentResource | null } = { current: null };
 
 function EngineHarness() {
   const resource = useNavIncidentResource();
@@ -127,7 +131,7 @@ function AlertsHarness() {
 
 /** A map-layer consumer outside the navigation view, as an integration's prompt is. */
 function LayerConsumerHarness() {
-  useNavIncidentResource();
+  layerBox.current = useNavIncidentResource();
   return null;
 }
 
@@ -166,6 +170,7 @@ describe("ground-navigation incident consumers share one resource", () => {
     useSettingsStore.setState({ incidentAlerts: true, avoidIncidents: true });
     fixHandler = null;
     alertsBox.current = null;
+    layerBox.current = null;
     fetchDirections.mockReset();
     fetchRoadConditionsWithStatus.mockReset();
     fetchRoadAlerts.mockReset().mockResolvedValue([]);
@@ -174,7 +179,7 @@ describe("ground-navigation incident consumers share one resource", () => {
 
   afterEach(() => {
     vi.useRealTimers();
-    useNavigationStore.getState().stopNavigation();
+    act(() => useNavigationStore.getState().stopNavigation());
   });
 
   it("issues exactly one road-conditions request on mount, and one per 120 s refresh", async () => {
@@ -228,6 +233,85 @@ describe("ground-navigation incident consumers share one resource", () => {
     expect(fetchDirections).not.toHaveBeenCalledWith(
       expect.objectContaining({ avoidClosures: true }),
     );
+  });
+
+  it.each(["partial", "truncated"])(
+    "warns on a new route's first %s response without arming its reroute baseline",
+    async (flag) => {
+      vi.useFakeTimers();
+      fetchDirections.mockResolvedValue({ routes: [], activeRouteIndex: 0 });
+      fetchRoadConditionsWithStatus
+        .mockResolvedValueOnce(ok([closureEvent("old-route")]))
+        .mockResolvedValueOnce({ ...ok([closureEvent("warning")]), [flag]: true })
+        .mockResolvedValueOnce(ok([closureEvent("baseline")]));
+      useNavigationStore.getState().startGroundNavigation(route, "driving", START_WAYPOINTS);
+      renderHarness();
+      act(() =>
+        fixHandler?.({ coords: [13.001, 52.0], accuracy: 5, speed: 0, timestampMs: Date.now() }),
+      );
+      await flush();
+      expect(alertsBox.current?.alert.id).toBe("old-route");
+
+      const replacement = makeRoute();
+      act(() => useNavigationStore.getState().applyReroute(replacement));
+      act(() =>
+        fixHandler?.({ coords: [13.0, 52.0], accuracy: 5, speed: 0, timestampMs: Date.now() }),
+      );
+      await flush();
+      expect(alertsBox.current?.alert.id).toBe("warning");
+      expect(layerBox.current).toMatchObject({
+        routeIdentity: replacement,
+        incidents: [{ id: "warning", closesRoad: true }],
+        status: "stale",
+        successfulRevision: 0,
+      });
+      expect(useNavigationStore.getState().liveDataUnavailable).toBe(true);
+
+      await act(async () => vi.advanceTimersByTimeAsync(120_000));
+      expect(layerBox.current).toMatchObject({
+        incidents: [{ id: "baseline" }],
+        status: "fresh",
+        successfulRevision: 1,
+      });
+      expect(fetchDirections).not.toHaveBeenCalled();
+    },
+  );
+
+  it("merges incomplete refreshes by id until a complete answer can clear the warnings", async () => {
+    vi.useFakeTimers();
+    fetchDirections.mockResolvedValue({ routes: [], activeRouteIndex: 0 });
+    const updated = { ...closureEvent("second"), headline: [{ lang: "en", text: "Updated" }] };
+    fetchRoadConditionsWithStatus
+      .mockResolvedValueOnce(ok([closureEvent("first")]))
+      .mockResolvedValueOnce({ ...ok([closureEvent("second")]), partial: true })
+      .mockResolvedValueOnce({ ...ok([updated]), truncated: true })
+      .mockResolvedValueOnce(fail())
+      .mockResolvedValueOnce(ok([]));
+    useNavigationStore.getState().startGroundNavigation(route, "driving", START_WAYPOINTS);
+    renderHarness();
+    await flush();
+    act(() =>
+      fixHandler?.({ coords: [13.0, 52.0], accuracy: 5, speed: 0, timestampMs: Date.now() }),
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(120_000));
+    expect(layerBox.current?.incidents.map((a) => a.id)).toEqual(["first", "second"]);
+    await act(async () => vi.advanceTimersByTimeAsync(120_000));
+    await act(async () => vi.advanceTimersByTimeAsync(120_000));
+    expect(layerBox.current).toMatchObject({
+      incidents: [{ id: "first" }, { id: "second", headline: updated.headline }],
+      status: "stale",
+      successfulRevision: 1,
+    });
+    expect(useNavigationStore.getState().liveDataUnavailable).toBe(true);
+    expect(fetchDirections).not.toHaveBeenCalled();
+
+    await act(async () => vi.advanceTimersByTimeAsync(120_000));
+    expect(layerBox.current).toMatchObject({
+      incidents: [],
+      status: "fresh",
+      successfulRevision: 2,
+    });
+    expect(useNavigationStore.getState().liveDataUnavailable).toBe(false);
   });
 
   it("a refresh failure retains the previous route's incidents as stale and sets liveDataUnavailable", async () => {

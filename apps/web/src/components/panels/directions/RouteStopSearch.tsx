@@ -59,6 +59,7 @@ import {
   usePlannedStopDetour,
 } from "@/lib/navigation/usePlannedRouteSearch";
 import { routeSearchQueryFor } from "@/lib/navigation/useRouteSearch";
+import { placedCoordinates } from "./directionsRequests";
 import { useScrollSelectedRouteStop } from "./useScrollSelectedRouteStop";
 
 /** Rows shown at first and added by each "Show more". */
@@ -147,10 +148,7 @@ export function RouteStopSearch({ route, provider, request, units }: RouteStopSe
   );
   const search = usePlannedRouteSearch(route.geometry, query, locale);
 
-  const waypointCoords = useMemo(
-    () => waypoints.flatMap((wp) => (wp.coords ? [wp.coords] : [])),
-    [waypoints],
-  );
+  const waypointCoords = useMemo(() => placedCoordinates(waypoints), [waypoints]);
   // A selection belongs to one drawn route; another alternative or a replan
   // retires it, while the chosen kind of stop stays active.
   const fingerprint = useMemo(() => routeFingerprint(route.geometry), [route.geometry]);

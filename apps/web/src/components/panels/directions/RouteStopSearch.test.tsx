@@ -349,6 +349,29 @@ describe("RouteStopSearch", () => {
     ]);
   });
 
+  it("uses an existing entrance for detour cost and insertion without moving either selection", () => {
+    // The entrance is before Station a, but the selected point is just after it.
+    const selected: LngLat = [12.02 * KM, 0];
+    const entrance: LngLat = [11.98 * KM, 0];
+    useDirectionsStore.getState().insertWaypoint(1, selected, "Market", {
+      placeId: "osm:node/9",
+      routingEntrance: entrance,
+    });
+    render(view());
+    fireEvent.click(chip("Fuel"));
+    fireEvent.click(screen.getByText("Station a"));
+    expect(fixture.detourInputs.at(-1)).toMatchObject({
+      waypoints: [[0, 0], entrance, [40 * KM, 0]],
+    });
+    fireEvent.click(chip("Add stop"));
+    expect(useDirectionsStore.getState().waypoints).toMatchObject([
+      { label: "Home" },
+      { label: "Market", coords: selected, place: { routingEntrance: entrance } },
+      { label: "Station a", coords: [12 * KM, 0.001] },
+      { label: "Work" },
+    ]);
+  });
+
   it("keeps the selected stop separate from the routing entrance", () => {
     const entrance: LngLat = [12 * KM, 0.0005];
     nth(fixture.search.results, 0).place.id = "osm:node/9";
