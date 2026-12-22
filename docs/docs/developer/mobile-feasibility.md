@@ -39,7 +39,9 @@ Runs Jest, the native audio-policy suites, mobile TypeScript checks and the proj
 
 The native test runner can generate the Android project if it is absent. To check SDK compatibility separately, run `pnpm -C apps/mobile exec expo install --check` and `pnpm -C apps/mobile run doctor`. The project wrapper tolerates a version mismatch only while every requested update is younger than the workspace’s minimum release age.
 
-If pnpm reports a trust downgrade, the age exception does not apply. Keep the locked versions and the mobile release blocked until pnpm accepts compatible versions under the workspace policy. After updating, repeat `pnpm mobile:verify` and check the dependency inventory with `pnpm -C apps/mobile run inventory`.
+If pnpm reports a trust downgrade, the age exception does not apply. Keep the locked versions and the mobile release blocked until pnpm accepts compatible versions under the workspace policy. When updating, review the `expo-asset>expo-constants` override in `pnpm-workspace.yaml` so the app resolves one native version of `expo-constants`.
+
+Before changing `expo-task-manager`, check the version-specific Android patch in `patches/`. Verify that the new version preserves its behavior or port the patch. Force-stop the app during guidance with foreground-only location permission. After reopening, location updates must wait for **Resume**. Repeat `pnpm mobile:verify` and check the dependency inventory with `pnpm -C apps/mobile run inventory`.
 
 ### `pnpm mobile:prebuild:check`
 
