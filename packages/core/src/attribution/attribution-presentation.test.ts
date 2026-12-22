@@ -56,7 +56,7 @@ it("groups the same displayed source without losing distinct grants, notices or 
     ),
     buildAttributionPresentation(
       {
-        sourceId: "two",
+        sourceId: "one",
         name: "Same source",
         url: "https://source.example/",
         licensing: {
@@ -228,7 +228,10 @@ it("collapses identical notices with repeated link labels without reconstructing
   }));
   const result = projectAttributionPresentations(entries);
   expect(result.visible).toEqual([{ html: repeatedLabelNotice, logos: [] }]);
-  expect(result.fullHtml).toEqual([repeatedLabelNotice]);
+  expect(result.fullHtml).toHaveLength(1);
+  expect(attributionHtml.parseAttributionHtml(result.fullHtml[0] ?? "")).toEqual(
+    attributionHtml.parseAttributionHtml(repeatedLabelNotice),
+  );
 });
 
 it("keeps full notices and stricter branding when identical visible notices collapse", () => {
@@ -264,7 +267,9 @@ it("retains ambiguous repeated-label notices when their link targets differ", ()
     [repeatedLabelNotice, other].map((html) => ({ fullHtml: html, visibleHtml: html, logos: [] })),
   );
   expect(result.visible).toHaveLength(2);
-  expect(result.fullHtml).toEqual([repeatedLabelNotice, other]);
+  expect(result.fullHtml).toEqual(
+    [repeatedLabelNotice, other].map((html) => attributionHtml.sanitizeAttributionHtml(html)),
+  );
 });
 
 describe("credits without an unstated licence", () => {

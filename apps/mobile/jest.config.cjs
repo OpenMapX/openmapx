@@ -11,7 +11,7 @@ const iosPreset = require("jest-expo/ios/jest-preset");
  * part that needs saying; the preset's own reanimated and babel-preset
  * exclusions are preserved by editing its patterns instead of replacing them.
  */
-const ESM_DEPENDENCIES = ["intl-messageformat", "@formatjs"];
+const ESM_DEPENDENCIES = ["intl-messageformat", "@formatjs", "parse5", "entities"];
 
 const PNPM_ALLOWLIST_MARKER = "(?!(.pnpm";
 const transformIgnorePatterns = iosPreset.transformIgnorePatterns.map((pattern) =>

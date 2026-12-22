@@ -1,6 +1,7 @@
 package org.openmapx.androidauto
 
 import android.app.ActivityManager
+import expo.modules.kotlin.Promise
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -31,8 +32,7 @@ class OpenMapXAndroidAutoModule : Module() {
         val value = JSONObject(json)
         if (CarState.destinations.optString("account") != value.optString("account")) {
           CarState.result = JSONObject()
-          CarState.preview =
-            JSONObject().put("v", 1).put("type", "car-preview").put("routes", org.json.JSONArray())
+          CarState.clearPlan()
           CarState.command("destinations-changed")
         }
         CarState.destinations = value
@@ -45,8 +45,11 @@ class OpenMapXAndroidAutoModule : Module() {
       .runOnQueue(Queues.MAIN)
     AsyncFunction("result") { json: String ->
         require(json.toByteArray().size <= 64 * 1024)
-        CarState.result = JSONObject(json)
-        CarState.changed()
+        val value = JSONObject(json)
+        if (!value.has("planId") || value.opt("planId") == CarState.planId) {
+          CarState.result = value
+          CarState.changed()
+        }
       }
       .runOnQueue(Queues.MAIN)
     AsyncFunction("runtimeReady") {
@@ -73,12 +76,17 @@ class OpenMapXAndroidAutoModule : Module() {
         CarState.publish(JSONObject(json))
       }
       .runOnQueue(Queues.MAIN)
-    AsyncFunction("preview") { json: String ->
-        require(json.toByteArray().size <= 8 * 1024 * 1024)
-        CarState.preview = JSONObject(json)
-        CarState.changed()
+    AsyncFunction("preview") { json: String -> CarState.replacePreview(json) }
+      .runOnQueue(Queues.MAIN)
+    AsyncFunction("requestCredits") { plan: String, index: Int, promise: Promise ->
+        val request = CarState.requestCredits
+        if (!CarState.connected || request == null || !CarState.credits.eligible(plan, index)) {
+          promise.resolve(null)
+        } else request(plan, index) { result -> promise.resolve(result) }
       }
       .runOnQueue(Queues.MAIN)
+    // Called synchronously by the coordinator after awaits. Never wait for the UI thread.
+    Function("creditsCurrent") { token: String -> token == CarState.credits.token }
     AsyncFunction("acknowledge") { command: String -> CarState.acknowledge(command) }
       .runOnQueue(Queues.MAIN)
     AsyncFunction("detach") { CarState.listener = null }.runOnQueue(Queues.MAIN)

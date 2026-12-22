@@ -2,6 +2,7 @@ import { type BBox, geoJsonBBox, setNavigationAuthority, useNavigationStore } fr
 import {
   type CarCamera,
   type CarNativeToWebMessage,
+  type CarPreview,
   type CarViewport,
   type CarWebToNativeMessage,
   groundStartPackageSchema,
@@ -24,12 +25,12 @@ export function carLayout(viewport: CarViewport) {
   const safeWidth = width - s.left - s.right;
   const safeHeight = height - s.top - s.bottom;
   const compact = safeWidth < 500 || safeHeight < 300;
-  const margin = Math.min(16, safeWidth / 16, safeHeight / 16);
+  const margin = carFitMargin(viewport, s);
   // Host insets are hard constraints; unlike phone chrome they must never be scaled away.
   const padding = {
     left: s.left + margin,
     right: s.right + margin,
-    top: s.top + margin + Math.max(0, safeHeight - margin * 2) * (compact ? 0.12 : 0.4),
+    top: s.top + margin + Math.max(0, safeHeight - margin * 2 - 48) * (compact ? 0.12 : 0.4),
     bottom: s.bottom + margin,
   };
   return { padding, compact, maxPitch: compact ? 25 : 55 };
@@ -159,15 +160,59 @@ export function attachCarHost(
   receive: (message: CarNativeToWebMessage) => void,
 ) {
   if (!host) return () => {};
-  host.onmessage = ({ data }) => {
+  let viewportValid = true;
+  let deferred: CarPreview | null = null;
+  const listener = ({ data }: { data: string }) => {
+    if (host.onmessage !== listener) return;
     const parsed = parseCarSurfaceMessage(data);
-    if (parsed.ok && !["car-ready", "car-map-state", "car-error"].includes(parsed.message.type)) {
-      receive(parsed.message as CarNativeToWebMessage);
+    if (!parsed.ok) {
+      if (typeof data === "string" && /"type"\s*:\s*"car-viewport"/.test(data)) {
+        viewportValid = false;
+        receive({ v: 1, type: "car-preview", routes: [] });
+      }
+      // A replacement may be malformed or from a coordinate-only legacy shell.
+      // Refuse the entire preview without consulting or resetting navigation.
+      if (typeof data === "string" && /"type"\s*:\s*"car-preview"/.test(data)) {
+        receive({ v: 1, type: "car-preview", routes: [] });
+        deferred = null;
+        host.postMessage(JSON.stringify({ v: 1, type: "car-error", code: "invalid-preview" }));
+      }
+      return;
+    }
+    const message = parsed.message;
+    switch (message.type) {
+      case "car-preview":
+        deferred = message.routes.length ? message : null;
+        if (viewportValid) receive(message);
+        return;
+      case "car-viewport":
+        receive(message);
+        if (!viewportValid && deferred) receive(deferred);
+        viewportValid = true;
+        return;
+      case "car-credit-probe":
+        if (viewportValid) receive(message);
+        return;
+      case "car-ready":
+      case "car-map-state":
+      case "car-credit-status":
+      case "car-credit-changed":
+      case "car-error":
+        return;
+      default:
+        receive(message);
     }
   };
-  host.postMessage(JSON.stringify({ v: 1, type: "car-ready" } satisfies CarWebToNativeMessage));
+  host.onmessage = listener;
+  host.postMessage(
+    JSON.stringify({
+      v: 1,
+      type: "car-ready",
+      previewCredits: true,
+    } satisfies CarWebToNativeMessage),
+  );
   return () => {
-    host.onmessage = null;
+    if (host.onmessage === listener) host.onmessage = null;
   };
 }
 export function createCarSnapshotReceiver(error: (code: string) => void) {

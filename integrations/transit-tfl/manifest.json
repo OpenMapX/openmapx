@@ -65,6 +65,17 @@
               "id": "LicenseRef-TfL-Transport-Data-Service",
               "name": "TfL Transport Data Service licence (OGL v2.0 with TfL amendments)",
               "url": "https://tfl.gov.uk/corporate/terms-and-conditions/transport-data-service"
+            },
+            "attribution": {
+              "placement": "visible",
+              "surfaces": ["map", "content", "image"],
+              "evidenceUrls": [
+                "https://tfl.gov.uk/corporate/terms-and-conditions/transport-data-service"
+              ],
+              "reason": "Display all three transport data acknowledgements together, including the OS and Geomni years. Retain the full service and data terms in Credits.",
+              "compactText": "<a href=\"https://tfl.gov.uk/\">Powered by TfL Open Data</a> Contains OS data © Crown copyright and database rights 2016 and Geomni UK Map data © and database rights [2019]",
+              "reviewedAt": "2026-12-21",
+              "basis": "provider-terms"
             }
           },
           {
@@ -76,6 +87,17 @@
               "id": "LicenseRef-Service-Terms",
               "name": "TfL account/API contract terms",
               "url": "https://tfl.gov.uk/corporate/terms-and-conditions/transport-data-service"
+            },
+            "attribution": {
+              "placement": "visible",
+              "surfaces": ["map", "content", "image"],
+              "evidenceUrls": [
+                "https://tfl.gov.uk/corporate/terms-and-conditions/transport-data-service"
+              ],
+              "reason": "Display all three transport data acknowledgements together, including the OS and Geomni years. Retain the full service and data terms in Credits.",
+              "compactText": "<a href=\"https://tfl.gov.uk/\">Powered by TfL Open Data</a> Contains OS data © Crown copyright and database rights 2016 and Geomni UK Map data © and database rights [2019]",
+              "reviewedAt": "2026-12-21",
+              "basis": "provider-terms"
             }
           }
         ],

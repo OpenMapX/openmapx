@@ -134,7 +134,7 @@ it("shows frozen row credits and reconstructs selected details with exact field 
   });
 });
 
-it("collects mounted saved rows into one footer and removes replaced supplier receipts", () => {
+it("keeps required notices on both saved rows, shares a disclosure and drops replaced suppliers", () => {
   const receipt = { sourceId: "shared", name: "Shared saved supplier" };
   const row = (id: string): SavedPlace => ({
     id,
@@ -151,7 +151,7 @@ it("collects mounted saved rows into one footer and removes replaced supplier re
   });
   state.places = [row("one"), row("two")];
   const view = renderDetail();
-  expect(screen.getAllByText("Shared saved supplier")).toHaveLength(1);
+  expect(screen.getAllByText("Shared saved supplier")).toHaveLength(2);
   expect(screen.getAllByRole("button", { name: "Credits" })).toHaveLength(1);
   state.places = [
     {

@@ -29,16 +29,16 @@
         "name": "ECCC GeoMet AQHI observations and forecasts",
         "licenses": [
           {
-            "text": "OGL-Canada-2.0",
-            "url": "https://open.canada.ca/en/open-government-licence-canada"
+            "text": "Environment and Climate Change Canada Data Server End-use Licence v2.1",
+            "url": "https://eccc-msc.github.io/open-data/en/licence/"
           }
         ],
-        "credit": "Environment and Climate Change Canada",
+        "credit": "Contains information licenced under the Data Server End-use Licence of Environment and Climate Change Canada.",
         "sent": "A server-derived bounding box around the requested coordinates and the requested forecast time window",
         "exposure": "server-only",
         "commercial": "yes",
         "privacy": "https://www.canada.ca/en/transparency/privacy.html",
-        "terms": "https://eccc-msc.github.io/open-data/licence/readme_en/"
+        "terms": null
       }
     ]
   },
@@ -299,7 +299,7 @@
             "url": "https://transitous.org/sources/"
           }
         ],
-        "credit": "Public transport data via Transitous (see data sources)",
+        "credit": "Public transport data via Transitous (see Transitous sources)",
         "sent": "Bounding-box coordinates (min and max latitude/longitude corners), application version and operator contact",
         "exposure": "server-only",
         "commercial": "conditional",
@@ -565,7 +565,7 @@
             "url": "https://transitous.org/sources/"
           }
         ],
-        "credit": "Public transport data via Transitous (see data sources)",
+        "credit": "Public transport data via Transitous (see Transitous sources)",
         "sent": "Bounding-box coordinates (min and max latitude/longitude corners), application version and operator contact",
         "exposure": "server-only",
         "commercial": "conditional",
@@ -1398,7 +1398,7 @@
             "url": "https://transitous.org/sources/"
           }
         ],
-        "credit": "Public transport data via Transitous (see data sources)",
+        "credit": "Public transport data via Transitous (see Transitous sources)",
         "sent": "Search text or coordinates, language and an optional location for nearby suggestions, application version and operator contact",
         "exposure": "server-only",
         "commercial": "conditional",
@@ -1595,7 +1595,7 @@
           },
           {
             "text": "Address register credits and terms by country (where included)",
-            "url": "https://docs.openmapx.org/guides/geocoders#tachyon-address-registers"
+            "url": "https://github.com/OpenMapX/openmapx/blob/280fdd2111e472e64e6be162a0d0d1d11d151947/docs/docs/guides/geocoders.md#tachyon-address-registers"
           }
         ],
         "credit": "© OpenStreetMap contributors · Address registers where used",
@@ -1786,8 +1786,38 @@
             "url": "https://open-meteo.com/en/terms"
           }
         ],
-        "credit": "Wave data from Open-Meteo (ECMWF WAM, DWD)",
-        "sent": "Latitude/longitude (rounded to 2 decimals for caching).",
+        "credit": "Open-Meteo · Generated using E.U. Copernicus Marine Service Information",
+        "sent": "Latitude and longitude rounded to two decimal places in a single request to Open-Meteo.",
+        "exposure": "server-only",
+        "commercial": "no",
+        "privacy": "https://open-meteo.com/en/terms",
+        "terms": null
+      },
+      {
+        "name": "Météo-France MFWAM",
+        "licenses": [
+          {
+            "text": "Météo-France MFWAM GLOBAL_ANALYSISFORECAST_WAV_001_027",
+            "url": "https://doi.org/10.48670/moi-00017"
+          }
+        ],
+        "credit": "Météo-France MFWAM GLOBAL_ANALYSISFORECAST_WAV_001_027",
+        "sent": "Latitude and longitude rounded to two decimal places in a single request to Open-Meteo.",
+        "exposure": "server-only",
+        "commercial": "no",
+        "privacy": "https://open-meteo.com/en/terms",
+        "terms": null
+      },
+      {
+        "name": "Météo-France SMOC",
+        "licenses": [
+          {
+            "text": "Météo-France SMOC GLOBAL_ANALYSISFORECAST_PHY_001_024",
+            "url": "https://doi.org/10.48670/moi-00016"
+          }
+        ],
+        "credit": "Météo-France SMOC GLOBAL_ANALYSISFORECAST_PHY_001_024",
+        "sent": "Latitude and longitude rounded to two decimal places in a single request to Open-Meteo.",
         "exposure": "server-only",
         "commercial": "no",
         "privacy": "https://open-meteo.com/en/terms",
@@ -2531,7 +2561,7 @@
             "url": "https://transitous.org/sources/"
           }
         ],
-        "credit": "Public transport data via Transitous (see data sources)",
+        "credit": "Public transport data via Transitous (see Transitous sources)",
         "sent": "Stop ID for alerts, trip ID for trip updates or map bounds for vehicle positions, application version and operator contact",
         "exposure": "server-only",
         "commercial": "conditional",
@@ -4904,7 +4934,7 @@
             "url": "https://transitous.org/sources/"
           }
         ],
-        "credit": "Public transport data via Transitous (see data sources)",
+        "credit": "Public transport data via Transitous (see Transitous sources)",
         "sent": "Bounding-box coordinates (min and max latitude/longitude corners), application version and operator contact",
         "exposure": "server-only",
         "commercial": "conditional",
@@ -5528,7 +5558,7 @@
             "url": "https://transitous.org/sources/"
           }
         ],
-        "credit": "Public transport data via Transitous (see data sources)",
+        "credit": "Public transport data via Transitous (see Transitous sources)",
         "sent": "Stop ID, time window, search text, origin and destination coordinates, departure/arrival time, bounding box for stops and vehicles, trip ID, application version and operator contact",
         "exposure": "server-only",
         "commercial": "conditional",
@@ -6008,7 +6038,7 @@
             "url": "https://brightsky.dev/"
           }
         ],
-        "credit": "DWD via Bright Sky",
+        "credit": "Quelle: Deutscher Wetterdienst via Bright Sky",
         "sent": "Coordinates (latitude, longitude), date range for forecasts",
         "exposure": "server-only",
         "commercial": "yes",

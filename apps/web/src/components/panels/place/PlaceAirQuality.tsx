@@ -17,7 +17,7 @@ import type {
   AirQualityIndex,
   AirQualityStandardId,
 } from "@openmapx/core";
-import { safeHref, useAirQuality, useAirQualityForecast } from "@openmapx/core";
+import { airQualityCredits, safeHref, useAirQuality, useAirQualityForecast } from "@openmapx/core";
 import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
 
@@ -108,7 +108,24 @@ function stationClassLabelKey(
   }
 }
 
-function EvidenceSources({ evidence }: { evidence: AirQualityEvidence }) {
+function indexInputs(evidence: AirQualityEvidence[], index: AirQualityIndex) {
+  return evidence.filter((item) => index.inputObservationIds.includes(item.observationId));
+}
+
+function indexCredits(evidence: AirQualityEvidence[], index: AirQualityIndex) {
+  return airQualityCredits(
+    indexInputs(evidence, index),
+    index.derivation === "openmapx-computed-index",
+  );
+}
+
+function EvidenceSources({
+  evidence,
+  credits,
+}: {
+  evidence: AirQualityEvidence;
+  credits: ReturnType<typeof airQualityCredits>;
+}) {
   const t = useTranslations();
   return (
     <Stack spacing={0.5} sx={{ mt: 1 }}>
@@ -116,7 +133,6 @@ function EvidenceSources({ evidence }: { evidence: AirQualityEvidence }) {
         {t("airQuality.provider")}: {evidence.providerId}
       </Typography>
       {evidence.sources.map((source) => {
-        const sourceUrl = source.url ? safeHref(source.url) : undefined;
         const methodologyUrl = source.methodologyUrl ? safeHref(source.methodologyUrl) : undefined;
         return (
           <Box key={source.sourceId}>
@@ -125,18 +141,6 @@ function EvidenceSources({ evidence }: { evidence: AirQualityEvidence }) {
                 {t("airQuality.owner")}: {source.owner}
               </Typography>
             )}
-            <SectionAttribution
-              keepVisibleWithContent
-              attributions={[
-                {
-                  sourceId: source.sourceId,
-                  name: source.name,
-                  url: sourceUrl,
-                  licensing: source.licensing ?? undefined,
-                  attributionText: source.attribution ?? undefined,
-                },
-              ]}
-            />
             {methodologyUrl && (
               <Link
                 href={safeHref(methodologyUrl)}
@@ -150,6 +154,7 @@ function EvidenceSources({ evidence }: { evidence: AirQualityEvidence }) {
           </Box>
         );
       })}
+      <SectionAttribution keepVisibleWithContent attributions={credits} />
     </Stack>
   );
 }
@@ -223,7 +228,13 @@ function EvidenceContext({ evidence }: { evidence: AirQualityEvidence }) {
   );
 }
 
-function EvidenceCard({ evidence }: { evidence: AirQualityEvidence }) {
+function EvidenceCard({
+  evidence,
+  all,
+}: {
+  evidence: AirQualityEvidence;
+  all: AirQualityEvidence[];
+}) {
   const t = useTranslations();
   const firstIndex = evidence.indices[0] ?? null;
   const provenance = provenancePresentation({
@@ -260,7 +271,14 @@ function EvidenceCard({ evidence }: { evidence: AirQualityEvidence }) {
         ))}
       </Stack>
       <EvidenceContext evidence={evidence} />
-      <EvidenceSources evidence={evidence} />
+      <EvidenceSources
+        evidence={evidence}
+        credits={
+          evidence.pollutants.length
+            ? airQualityCredits([evidence], false)
+            : evidence.indices.flatMap((index) => indexCredits(all, index))
+        }
+      />
     </Box>
   );
 }
@@ -297,6 +315,12 @@ function Headline({ response }: { response: AirQualityCurrentResponse }) {
           )}
         </Typography>
         <EvidenceContext evidence={primaryEvidence} />
+        {raw && (
+          <SectionAttribution
+            keepVisibleWithContent
+            attributions={airQualityCredits([primaryEvidence], false)}
+          />
+        )}
       </Box>
     );
   }
@@ -340,6 +364,10 @@ function Headline({ response }: { response: AirQualityCurrentResponse }) {
         {t(freshnessPresentation(selected.evidence.freshness).labelKey)}
       </Typography>
       <EvidenceContext evidence={selected.evidence} />
+      <SectionAttribution
+        keepVisibleWithContent
+        attributions={indexCredits(response.evidence, selected.index)}
+      />
     </Box>
   );
 }
@@ -363,10 +391,16 @@ function Comparison({ response }: { response: AirQualityCurrentResponse }) {
       </Typography>
       {indices.length > 0 ? (
         indices.map((index) => (
-          <Typography key={index.indexId} variant="body2">
-            {t(standardLabelKey(index.standardId))}: {index.displayValue} ·{" "}
-            {t(categoryPresentation(index.standardId, index.categoryId).labelKey)}
-          </Typography>
+          <Box key={index.indexId}>
+            <Typography variant="body2">
+              {t(standardLabelKey(index.standardId))}: {index.displayValue} ·{" "}
+              {t(categoryPresentation(index.standardId, index.categoryId).labelKey)}
+            </Typography>
+            <SectionAttribution
+              keepVisibleWithContent
+              attributions={indexCredits(response.evidence, index)}
+            />
+          </Box>
         ))
       ) : (
         <>
@@ -385,6 +419,27 @@ function Comparison({ response }: { response: AirQualityCurrentResponse }) {
       )}
     </Box>
   );
+}
+
+/** A forecast series may change suppliers or even terms for the same supplier. */
+function forecastCreditGroups(items: AirQualityEvidence[], all: AirQualityEvidence[]) {
+  const groups: {
+    key: string;
+    first: AirQualityEvidence;
+    items: AirQualityEvidence[];
+    credits: ReturnType<typeof airQualityCredits>;
+  }[] = [];
+  for (const item of items) {
+    const index = item.indices[0];
+    const credits = index
+      ? indexCredits(all, index)
+      : airQualityCredits(item.pollutants.length ? [item] : [], false);
+    const key = JSON.stringify([item.providerId, item.sources, credits]);
+    const previous = groups.at(-1);
+    if (previous?.key === key) previous.items.push(item);
+    else groups.push({ key, first: item, items: [item], credits });
+  }
+  return groups;
 }
 
 function ForecastContent({ response }: { response: AirQualityForecastResponse }) {
@@ -431,50 +486,59 @@ function ForecastContent({ response }: { response: AirQualityForecastResponse })
             <Typography component="h4" variant="subtitle2">
               {t(basisLabelKey(series.basis))}
             </Typography>
-            {items.map((item) => {
-              const itemIndex = item.indices[0] ?? null;
-              const raw = item.pollutants[0] ?? null;
-              return (
-                <Box key={item.observationId} sx={{ mt: 0.75 }}>
-                  <Typography variant="body2">
-                    {item.forecastFor
-                      ? format.dateTime(new Date(item.forecastFor), {
-                          dateStyle: "short",
-                          timeStyle: "short",
-                        })
-                      : t("airQuality.timeUnknown")}
-                    {" · "}
-                    {itemIndex
-                      ? `${itemIndex.displayValue} · ${t(
-                          categoryPresentation(itemIndex.standardId, itemIndex.categoryId).labelKey,
-                        )}`
-                      : raw
-                        ? `${pollutantPresentation(raw.pollutant).symbol}: ${raw.value} ${unitDisplay(raw.unit)}`
-                        : t("airQuality.unavailable")}
-                  </Typography>
-                  <Typography variant="caption" component="div" sx={{ color: "text.secondary" }}>
-                    {t(
-                      provenancePresentation({
-                        basis: item.basis,
-                        derivation: itemIndex?.derivation ?? null,
-                        authority: itemIndex?.authority ?? null,
-                      }).labelKey,
-                    )}
-                    {" · "}
-                    {t(qualityPresentation(item.qualityStatus).labelKey)}
-                    {" · "}
-                    {t(freshnessPresentation(item.freshness).labelKey)}
-                  </Typography>
-                  {!itemIndex && (
-                    <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                      {t("airQuality.noQualifyingLocalIndex")}
-                    </Typography>
-                  )}
-                  <EvidenceContext evidence={item} />
-                </Box>
-              );
-            })}
-            {items[0] && <EvidenceSources evidence={items[0]} />}
+            {forecastCreditGroups(items, response.evidence).map((group) => (
+              <Box key={group.first.observationId}>
+                {group.items.map((item) => {
+                  const itemIndex = item.indices[0] ?? null;
+                  const raw = item.pollutants[0] ?? null;
+                  return (
+                    <Box key={item.observationId} sx={{ mt: 0.75 }}>
+                      <Typography variant="body2">
+                        {item.forecastFor
+                          ? format.dateTime(new Date(item.forecastFor), {
+                              dateStyle: "short",
+                              timeStyle: "short",
+                            })
+                          : t("airQuality.timeUnknown")}
+                        {" · "}
+                        {itemIndex
+                          ? `${itemIndex.displayValue} · ${t(
+                              categoryPresentation(itemIndex.standardId, itemIndex.categoryId)
+                                .labelKey,
+                            )}`
+                          : raw
+                            ? `${pollutantPresentation(raw.pollutant).symbol}: ${raw.value} ${unitDisplay(raw.unit)}`
+                            : t("airQuality.unavailable")}
+                      </Typography>
+                      <Typography
+                        variant="caption"
+                        component="div"
+                        sx={{ color: "text.secondary" }}
+                      >
+                        {t(
+                          provenancePresentation({
+                            basis: item.basis,
+                            derivation: itemIndex?.derivation ?? null,
+                            authority: itemIndex?.authority ?? null,
+                          }).labelKey,
+                        )}
+                        {" · "}
+                        {t(qualityPresentation(item.qualityStatus).labelKey)}
+                        {" · "}
+                        {t(freshnessPresentation(item.freshness).labelKey)}
+                      </Typography>
+                      {!itemIndex && (
+                        <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                          {t("airQuality.noQualifyingLocalIndex")}
+                        </Typography>
+                      )}
+                      <EvidenceContext evidence={item} />
+                    </Box>
+                  );
+                })}
+                <EvidenceSources evidence={group.first} credits={group.credits} />
+              </Box>
+            ))}
           </Box>
         );
       })}
@@ -573,7 +637,7 @@ export function PlaceAirQuality({ lat, lng, countryCode, subdivisionCode }: Prop
       </Typography>
       <Stack spacing={1}>
         {response.evidence.map((item) => (
-          <EvidenceCard key={item.observationId} evidence={item} />
+          <EvidenceCard key={item.observationId} evidence={item} all={response.evidence} />
         ))}
       </Stack>
       <Button

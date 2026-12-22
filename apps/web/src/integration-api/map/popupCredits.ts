@@ -3,11 +3,16 @@ import {
   escapeHtml,
   projectAttributionPresentations,
   safeHref,
-  sanitizeAttributionHtml,
 } from "@openmapx/core";
+import { serializeAttributionDetail } from "@openmapx/core/attribution";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import type { PopupCreditsOptions } from "@openmapx/web-sdk";
-import { creditHref, creditLabel, dedupeCreditsForDisplay } from "@/lib/attributionCredits";
+import {
+  creditHref,
+  creditLabel,
+  dedupeCreditsForDisplay,
+  linkPlainNotice,
+} from "@/lib/attributionCredits";
 import {
   type AttributionLogoAsset,
   hostAttributionLogo,
@@ -35,25 +40,25 @@ function logosHtml(logos: readonly { asset: AttributionLogoAsset }[], dark: bool
     .join("");
 }
 
-/**
- * The credits of popup content as HTML, behaving like the credit strip of a
- * panel: required notices in full with their links, wording and branding;
- * every other source as "Source · Licence" linked to the source (or to its
- * entry on the licenses page); and the complete credits one action away in a
- * disclosure, as the strip's details dialog keeps them. Every value is escaped
- * or comes from the shared sanitizing builders; the result is wrapped in
- * `.omx-credits` for styling.
- */
+/** One local disclosure per popup. Installed callers retain their optional links. */
 export function buildPopupCreditsHtml(
   attributions: readonly Attribution[],
   options: PopupCreditsOptions = {},
 ): string {
+  return renderPopupCredits(attributions, options, "details");
+}
+export function renderPopupCredits(
+  attributions: readonly Attribution[],
+  options: PopupCreditsOptions,
+  mode: "chips" | "details",
+): string {
   const { surface = "content", dark = false } = options;
   const items = dedupeCreditsForDisplay(attributions);
   if (items.length === 0) return "";
-  const presentations = items.map((attr) =>
-    buildAttributionPresentation(attr, surface, options.labels),
-  );
+  const presentations = items.map((attr) => {
+    const entry = buildAttributionPresentation(attr, surface, options.labels);
+    return mode === "details" ? linkPlainNotice(entry) : entry;
+  });
   const group = projectAttributionPresentations(presentations);
   // Without the viewer's resolver only the host's reviewed assets resolve.
   const resolve = options.logoAssets ?? hostAttributionLogo;
@@ -62,7 +67,7 @@ export function buildPopupCreditsHtml(
     const logos = resolveAttributionLogos(notice.logos, resolve);
     // A notice that names its source without linking it links as a whole, as in panels.
     const html =
-      attr && !notice.html.includes("<a ") && logos.length === 0
+      mode === "chips" && attr && !notice.html.includes("<a ") && logos.length === 0
         ? link(creditHref(attr), notice.html)
         : notice.html;
     const prominent = notice.prominence === "normal" ? " omx-credits__notice--prominent" : "";
@@ -70,7 +75,7 @@ export function buildPopupCreditsHtml(
   });
   const optional = new Map<string, Attribution>();
   for (const [index, attr] of items.entries()) {
-    if (presentations[index]?.visibleHtml) continue;
+    if (mode === "details" || presentations[index]?.visibleHtml) continue;
     const key = JSON.stringify([creditLabel(attr), safeHref(attr.url)]);
     if (!optional.has(key)) optional.set(key, attr);
   }
@@ -87,7 +92,7 @@ export function buildPopupCreditsHtml(
         )}</summary><ul>${group.details
           .map(
             (entry) =>
-              `<li>${sanitizeAttributionHtml(entry.html, { urlLabel: options.sourceLinkLabel ?? "Source" })}</li>`,
+              `<li>${serializeAttributionDetail(entry, { modified: "data modified", ...options.labels, source: options.sourceLinkLabel ?? "Source" }, "html")}</li>`,
           )
           .join("")}</ul></details>`
       : "";

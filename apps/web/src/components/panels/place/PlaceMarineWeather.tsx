@@ -2,7 +2,13 @@
 
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
-import type { DouglasSeaState, MarineHourlyPoint, MarineWeatherResponse } from "@openmapx/core";
+import {
+  type DouglasSeaState,
+  type MarineHourlyPoint,
+  type MarineWeatherResponse,
+  parseMarineWeather,
+} from "@openmapx/core";
+import { contributorsForRecordFields } from "@openmapx/mobility-core/contributors";
 import { useTranslations } from "next-intl";
 import { SectionAttribution } from "@/components/ui/SectionAttribution";
 
@@ -16,7 +22,14 @@ import { SectionAttribution } from "@/components/ui/SectionAttribution";
 export function PlaceMarineWeatherContent({ data }: { data: MarineWeatherResponse }) {
   const t = useTranslations("marineWeather");
 
-  const { current, hourly } = data;
+  const verified = parseMarineWeather(data);
+  if (!verified) return null;
+  const { current, hourly } = verified;
+  const displayed = ["current.wave", "current.seaState"];
+  if (current.swellHeightM !== undefined) displayed.push("current.swell");
+  if (current.currentVelocityMs !== undefined) displayed.push("current.current");
+  const showWaveChart = hourly.filter((point) => point.waveHeightM !== undefined).length > 1;
+  if (showWaveChart) displayed.push("hourly.wave");
 
   return (
     <Box sx={{ py: 1 }}>
@@ -52,13 +65,16 @@ export function PlaceMarineWeatherContent({ data }: { data: MarineWeatherRespons
         <SeaStateBadge state={current.seaState} t={t} />
       </Box>
 
-      {hourly.length > 1 && (
+      {showWaveChart && (
         <Box sx={{ mt: 1.5 }}>
           <WaveSparkline hourly={hourly} now={Date.now()} t={t} />
         </Box>
       )}
 
-      <SectionAttribution attributions={data.contributors ?? []} keepVisibleWithContent />
+      <SectionAttribution
+        attributions={contributorsForRecordFields(verified, displayed)}
+        keepVisibleWithContent
+      />
     </Box>
   );
 }
@@ -177,7 +193,7 @@ function SeaStateBadge({
     >
       <Box sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: SEA_STATE_COLOR[state] }} />
       <Typography sx={{ fontSize: 11, fontWeight: 600, color: "text.primary" }}>
-        {t(`seaState-${state}`)}
+        {t("derivedSeaState", { state: t(`seaState-${state}`) })}
       </Typography>
     </Box>
   );

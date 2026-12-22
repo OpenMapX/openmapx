@@ -100,8 +100,13 @@ export function offlineMapCredits(
   packages: readonly { manifest: Pick<OfflineMapPackageManifest, "attribution"> }[],
 ): Attribution[] {
   const credits = [OSM_ATTRIBUTION, OPENMAPTILES_ATTRIBUTION];
-  if (packages.some(({ manifest }) => manifest.attribution.includes("OpenFreeMap")))
-    credits.push(OPENFREEMAP_ATTRIBUTION);
+  const notices = new Set(packages.flatMap((p) => p.manifest.attribution));
+  notices.delete(OSM_ATTRIBUTION.name);
+  notices.delete(OPENMAPTILES_ATTRIBUTION.name);
+  if (notices.delete(OPENFREEMAP_ATTRIBUTION.name)) credits.push(OPENFREEMAP_ATTRIBUTION);
+  // Archive strings are literal notices. Never interpret markup or use
+  // a substring as proof that a different credit covers it.
+  for (const name of notices) credits.push({ sourceId: "offline-package", name });
   return credits;
 }
 

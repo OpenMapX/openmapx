@@ -3,9 +3,19 @@
   "description": "Wellenhöhe, Dünung, Periode, Richtung und Strömungsprognose für Küstenkoordinaten. Erscheint in der Detailansicht für Orte am Wasser.",
   "dataSources": {
     "open-meteo-marine": {
-      "purpose": "Wellen-/Dünungs-Vorhersage-Widget auf Küsten-Place-Panels anzeigen.",
-      "dataSent": "Breiten-/Längengrad (auf 2 Nachkommastellen gerundet zur Cache-Nutzung).",
-      "dataReceived": "Stündliche Wellenhöhe/-richtung/-periode, Dünungs-Komponenten, Meeresströmungen."
+      "purpose": "Seewetter in der Nähe eines Ortes anzeigen.",
+      "dataSent": "Auf zwei Nachkommastellen gerundete Koordinaten in einer gemeinsamen Anfrage an Open-Meteo.",
+      "dataReceived": "Stündliche Vorhersagen von MFWAM und SMOC für drei Tage in GMT."
+    },
+    "open-meteo-marine-mfwam": {
+      "purpose": "Wellen und Dünung aus dem Modell MFWAM von Météo-France anzeigen und aus der Wellenhöhe die Douglas-Seegangsstufe ableiten.",
+      "dataSent": "Auf zwei Nachkommastellen gerundete Koordinaten in einer gemeinsamen Anfrage an Open-Meteo.",
+      "dataReceived": "Höhe, Periode und Richtung von Wellen und Dünung."
+    },
+    "open-meteo-marine-smoc": {
+      "purpose": "Meeresströmungen aus dem Modell SMOC von Météo-France anzeigen und den modellierten Meeresspiegel bereitstellen.",
+      "dataSent": "Auf zwei Nachkommastellen gerundete Koordinaten in einer gemeinsamen Anfrage an Open-Meteo.",
+      "dataReceived": "Strömungsgeschwindigkeit in m/s, Strömungsrichtung und Höhe über dem mittleren Meeresspiegel."
     }
   }
 }

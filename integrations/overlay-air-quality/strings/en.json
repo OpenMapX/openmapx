@@ -5,7 +5,7 @@
     "openaq": {
       "purpose": "Air quality monitoring locations and sensor-specific pollutant evidence",
       "dataSent": "Bounding box or radius coordinates; location and sensor IDs for latest and hourly measurements",
-      "dataReceived": "Station and sensor metadata, hourly pollutant measurements, data owner, provider, attribution, and source-specific license"
+      "dataReceived": "Station and sensor metadata, latest and hourly pollutant measurements, data owner, provider, attribution, licence dates, permissions and terms URLs"
     }
   }
 }

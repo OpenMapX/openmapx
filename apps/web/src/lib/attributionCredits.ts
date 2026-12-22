@@ -1,11 +1,8 @@
-import { creditLicensing, safeHref } from "@openmapx/core";
+import { creditLicensing, escapeHtml, safeHref } from "@openmapx/core";
+import type { AttributionPresentation } from "@openmapx/core/attribution";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
-import { contributorKey } from "@openmapx/mobility-core/contributors";
-import {
-  type AttributionLogo,
-  DISPLAY_LICENSE_SCOPES,
-  formatLicensing,
-} from "@openmapx/mobility-core/licensing";
+
+import { DISPLAY_LICENSE_SCOPES, formatLicensing } from "@openmapx/mobility-core/licensing";
 
 /**
  * How a credit reads and links wherever OpenMapX shows one: React credit
@@ -13,25 +10,19 @@ import {
  * behaves the same in a panel, a popup and the map credits.
  */
 
-/** Required branding, from reviewed local assets, never provider image URLs. */
-export const ATTRIBUTION_LOGO_ASSETS: Record<
-  AttributionLogo,
-  { src: string; darkSrc?: string; name: string; href: string }
-> = {
-  openweather: {
-    src: "/attribution/openweather.png",
-    darkSrc: "/attribution/openweather-white.png",
-    name: "OpenWeather",
-    href: "https://openweathermap.org/",
-  },
-  mapillary: { src: "/mapillary-logo.svg", name: "Mapillary", href: "https://www.mapillary.com/" },
-  maptiler: {
-    src: "/attribution/maptiler.svg",
-    name: "MapTiler",
-    href: "https://www.maptiler.com/",
-  },
-  tdx: { src: "/attribution/tdx.png", name: "TDX", href: "https://tdx.transportdata.tw/" },
-};
+export { ATTRIBUTION_LOGO_ASSETS } from "./attributionLogoAssets";
+/** Attach the captured destination before grouping so two sources with
+ * identical wording cannot borrow each other's links. Leave authored links intact. */
+export function linkPlainNotice(entry: AttributionPresentation): AttributionPresentation {
+  const { visibleHtml, detail } = entry;
+  if (!visibleHtml || visibleHtml.includes("<a ")) return entry;
+  const href = safeHref(detail?.url);
+  if (!href || !/^https?:\/\//i.test(href)) return entry;
+  return {
+    ...entry,
+    visibleHtml: `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${visibleHtml}</a>`,
+  };
+}
 
 /** The external credit URL when safe to follow, or the in-app licenses anchor. */
 export function creditHref(attr: Attribution): { href: string; external: boolean } {
@@ -67,9 +58,8 @@ export function dedupeCreditsForDisplay(attributions: readonly Attribution[]): A
   const seen = new Set<string>();
   return attributions.filter((receipt) => {
     if (!receipt?.sourceId) return false;
-    // Multiple feeds can credit the same agency. Their full credit, links and
-    // license must match before one presentation can discharge both receipts.
-    const key = contributorKey({ ...receipt, sourceId: "" });
+    // Resolve every distinct supplier and timestamp before merging visible notices.
+    const key = JSON.stringify(receipt);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;

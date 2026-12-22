@@ -73,6 +73,7 @@ Capture the exact suppliers, notices, licensing and retrieval metadata **when ac
 - For one known supplier, capture it inside the cache-miss callback before the upstream request.
 - When the reply determines the supplier, capture a catalogue before the request, then resolve only the IDs present in the reply. A missing link stays unknown. Include runtime feed and per-file notices.
 - For mixed records, preserve ownership by field. Project only the fields used in the view. Keep the winning supplier through deduplication, fallback, serialization, export and offline storage.
+- Apply list limits and sorting before collecting credits. Preserve indexed suppliers before slicing or reordering stops. When a result mixes a hosted service and operator data, retain both sets of terms.
 - Preserve distinct notices even for repeated supplier IDs. Follow [attribution placement](./licensing.md#attribution-placement) for permanent notices, links and detail views. Use [geometry spans](./writing-an-integration.md#composed-route-geometry-receipts) when combining road routes.
 
 Built-ins can use `captureIntegrationContributorCatalogue`, `resolveCapturedContributors`, `withContributors`, `captureFieldContributors` and `contributorsForRecordFields` from `@openmapx/integration-framework`. Installed code uses the [SDK helpers](./building-an-external-extension.md#routing-contributors-from-several-sources) with its own sources.

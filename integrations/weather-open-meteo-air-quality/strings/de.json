@@ -3,7 +3,7 @@
   "description": "Globaler Luftqualitätsindex und Schadstoffvorhersagen",
   "dataSources": {
     "open-meteo-air-quality": {
-      "purpose": "Aktueller Luftqualitätsindex und Schadstoffkonzentrationen",
+      "purpose": "Aktuelle Luftqualität, Schadstoffkonzentrationen und Vorhersagen der CAMS ENSEMBLE-Datenanbieter über Open-Meteo",
       "dataSent": "Koordinaten (Breitengrad, Längengrad)",
       "dataReceived": "Europäischer und US-AQI-Wert, PM10, PM2,5, CO, NO2, SO2, Ozon-Konzentrationen. 15 Min. gecacht."
     }

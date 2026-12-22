@@ -17,13 +17,14 @@ import pMap from "p-map";
 
 import { itemAt } from "@openmapx/core";
 import { transitStopAreaSchema, transitStopsNeedingAreas } from "@openmapx/core/navigation";
+import type { JourneyStopLike } from "@openmapx/core/navigation/api";
 import {
   type ApiClient,
   type BuildTransitPackageResult,
   buildTransitNavigationPackage,
   fetchTransitStopArea,
   fetchVehicleJourney,
-  type JourneyStopLike,
+  journeyStopsWithContributors,
   type TransitStopAreaRequest,
 } from "@openmapx/core/navigation/api";
 import type { TransitStopArea, TripItinerary } from "@openmapx/mobility-core/transit";
@@ -99,7 +100,7 @@ async function fetchJourneyStops(
   const timer = setTimeout(() => controller.abort(), CAPTURE_TIMEOUT_MS);
   try {
     const envelope = await fetchVehicleJourney({ tripId }, client, { signal: controller.signal });
-    const stops = (envelope.data as { stops?: readonly JourneyStopLike[] } | undefined)?.stops;
+    const stops = journeyStopsWithContributors(envelope.data);
     return { stops, aborted: false };
   } catch {
     // The caller aborting is different from the fetch failing: one means the

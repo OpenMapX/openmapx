@@ -133,6 +133,13 @@ class RenderedMapAttributionTracker {
     );
   };
 
+  /** A noninteractive car frame cannot defer a newly mandatory notice until
+   * the throttled interactive-map refresh. Inspect the painted features now. */
+  refreshBeforePaint(): void {
+    if (this.timer !== undefined) clearTimeout(this.timer);
+    this.refresh();
+  }
+
   private refresh = () => {
     this.timer = undefined;
     this.lastQueryAt = performance.now();

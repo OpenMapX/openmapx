@@ -36,8 +36,8 @@ const source: AirQualitySourceRef = {
   url: "https://api.weather.gc.ca/collections/aqhi-observations-realtime",
   owner: "Environment and Climate Change Canada",
   licensing,
-  methodologyUrl: "https://eccc-msc.github.io/open-data/msc-data/aqhi/readme_aqhi_en/",
-  attribution: "Environment and Climate Change Canada",
+  methodologyUrl: "https://eccc-msc.github.io/open-data/en/msc-data/aqhi/readme_aqhi/",
+  attribution: sourceManifest.dataSources[0]?.attribution ?? null,
 };
 
 const coordinatesSchema = z.tuple([
@@ -46,6 +46,7 @@ const coordinatesSchema = z.tuple([
 ]);
 const geometrySchema = z.object({ type: z.literal("Point"), coordinates: coordinatesSchema });
 const sharedProperties = {
+  attribution: z.string().trim().min(1).max(1024).nullish(),
   id: z.string().min(1).max(256),
   location_name_en: z.string().min(1).max(256),
   location_name_fr: z.string().min(1).max(256),
@@ -283,7 +284,15 @@ function evidence(
       coversRequestedPoint: false,
       coverageMethod: "nearest-community",
     },
-    sources: [source],
+    sources: [
+      {
+        ...source,
+        url: isForecast
+          ? "https://api.weather.gc.ca/collections/aqhi-forecasts-realtime"
+          : source.url,
+        attribution: properties.attribution ?? source.attribution,
+      },
+    ],
   };
 }
 

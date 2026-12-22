@@ -34,7 +34,9 @@ describe("car surface", () => {
       onmessage: null as null | ((e: { data: string }) => void),
     };
     const detach = attachCarHost(host, receive);
-    expect(host.postMessage).toHaveBeenCalledWith('{"v":1,"type":"car-ready"}');
+    expect(host.postMessage).toHaveBeenCalledWith(
+      '{"v":1,"type":"car-ready","previewCredits":true}',
+    );
     host.onmessage?.({ data: '{"v":1,"type":"car-camera","action":"recenter"}' });
     host.onmessage?.({ data: '{"v":2,"type":"car-camera","action":"recenter"}' });
     expect(receive).toHaveBeenCalledTimes(1);
@@ -182,4 +184,71 @@ describe("car framing margin", () => {
       carFitMargin({ width: 400, height: 300 }, { top: 0, right: 300, bottom: 0, left: 90 }),
     ).toBe(8);
   });
+});
+
+it("clears untrusted replacements and rejects events from detached hosts", () => {
+  const receive = vi.fn();
+  const host = { postMessage: vi.fn(), onmessage: null as null | ((e: { data: string }) => void) };
+  const detach = attachCarHost(host, receive);
+  const listener = host.onmessage;
+  listener?.({
+    data: JSON.stringify({
+      v: 1,
+      type: "car-preview",
+      routes: [
+        {
+          coordinates: [
+            [1, 2],
+            [3, 4],
+          ],
+        },
+      ],
+      selected: 0,
+    }),
+  });
+  expect(receive).toHaveBeenLastCalledWith({ v: 1, type: "car-preview", routes: [] });
+  detach();
+  listener?.({ data: '{"v":1,"type":"car-camera","action":"recenter"}' });
+  expect(receive).toHaveBeenCalledTimes(1);
+});
+
+it("rejects a host probe after an impossible replacement viewport", () => {
+  const receive = vi.fn();
+  const host = { postMessage: vi.fn(), onmessage: null as null | ((e: { data: string }) => void) };
+  const detach = attachCarHost(host, receive);
+  host.onmessage?.({ data: '{"type":"car-viewport","v":1,"width":0}' });
+  host.onmessage?.({
+    data: '{"type":"car-credit-probe","v":1,"planId":"p","documentGeneration":2,"probeId":3,"viewportRevision":1,"selected":0}',
+  });
+  expect(receive.mock.calls).toEqual([[{ v: 1, type: "car-preview", routes: [] }]]);
+  const preview = {
+    v: 1,
+    type: "car-preview",
+    planId: "p",
+    selected: 0,
+    routes: [
+      {
+        coordinates: [
+          [1, 2],
+          [3, 4],
+        ],
+        contributors: [],
+      },
+    ],
+  };
+  host.onmessage?.({ data: JSON.stringify(preview) });
+  expect(receive).toHaveBeenCalledTimes(1);
+  const area = { top: 0, right: 0, bottom: 0, left: 0 };
+  const recovered = {
+    v: 1,
+    type: "car-viewport",
+    stable: area,
+    visible: area,
+    width: 800,
+    height: 480,
+    dark: false,
+  };
+  host.onmessage?.({ data: JSON.stringify(recovered) });
+  expect(receive.mock.calls.slice(1)).toEqual([[recovered], [preview]]);
+  detach();
 });

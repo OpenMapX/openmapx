@@ -1,13 +1,14 @@
 "use client";
 
 import { escapeHtml, sanitizeUrl, useOverlayExclusion } from "@openmapx/core";
-import { captureHazardFeatures } from "@openmapx/integration-framework";
+import { captureHazardFeatures, readCapturedContributors } from "@openmapx/integration-framework";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import * as maplibregl from "maplibre-gl";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useMap } from "@/integration-api/map/MapContext";
 import { EMPTY_FEATURE_COLLECTION, type MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
+import { buildPopupCreditsHtml } from "@/integration-api/map/popupCredits";
 import { useGeoJsonSourceDataBridge } from "@/integration-api/map/useGeoJsonSourceDataBridge";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
 import {
@@ -17,6 +18,7 @@ import {
 import { useContributorResolver } from "@/integration-api/overlay/useContributorResolver";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
+import { usePopupCreditOptions } from "@/integration-api/runtime/usePopupCreditOptions";
 import { useWeatherAlertStore } from "./store";
 
 const SOURCE_ID = "openmapx-weather-alerts-source";
@@ -201,7 +203,7 @@ export function buildAlertPopupHtml(
     'target="_blank" rel="noreferrer" style="color:inherit;text-decoration:underline"';
   const sourceLink = sourceUrl ? `<a href="${sourceUrl}" ${linkStyle}>${source}</a>` : source;
   const alertLink = alertUrl
-    ? ` · <a href="${alertUrl}" ${linkStyle}>${escapeHtml(labels.moreInfo)}</a>`
+    ? `${sourceLink ? " · " : ""}<a href="${alertUrl}" ${linkStyle}>${escapeHtml(labels.moreInfo)}</a>`
     : "";
 
   // The publisher's text is shown whole: some licences forbid altering an alert's content.
@@ -240,7 +242,7 @@ export function buildAlertPopupHtml(
           ${issuedLine}
           ${fullText ? `<div style="font-size:12px;color:#555;margin-bottom:4px;max-height:160px;overflow-y:auto;white-space:pre-wrap">${fullText}</div>` : ""}
           ${notices.map((n) => `<div style="font-size:10px;color:#777;margin-bottom:4px">${escapeHtml(n)}</div>`).join("")}
-          <div style="font-size:10px;color:#aaa;border-top:1px solid #eee;padding-top:4px;margin-top:4px">
+          <div style="font-size:12px;color:var(--omx-overlay-text);border-top:1px solid var(--omx-border-light);padding-top:4px;margin-top:4px">
             ${sourceLink}${alertLink}
           </div>
         </div>`;
@@ -422,6 +424,7 @@ export function WeatherAlertLayer() {
   }, [layerVisible, fetchAlerts, expireStale]);
 
   // Click popup
+  const creditOptions = usePopupCreditOptions();
   useMapOverlayInteraction({
     id: "overlay-weather-alerts",
     layerIds: [...ALL_LAYER_IDS],
@@ -433,7 +436,8 @@ export function WeatherAlertLayer() {
       const p = f.properties as Record<string, unknown>;
       const severity = String(p.severity || "Unknown");
       const sourceId = String(p.source ?? "");
-      const dataSource = registry.findDataSource(sourceId);
+      const captured = readCapturedContributors(p._mapAttributions);
+      const dataSource = captured === undefined ? registry.findDataSource(sourceId) : undefined;
 
       // Get click coordinates — for polygons use the click point, for points use feature coords
       const coords: [number, number] =
@@ -449,7 +453,10 @@ export function WeatherAlertLayer() {
           severityText: t(severity),
           moreInfo: t("moreInfo"),
         },
-        { name: dataSource?.name ?? sourceId, url: dataSource?.url },
+        {
+          name: captured === undefined ? (dataSource?.name ?? sourceId) : "",
+          url: dataSource?.url,
+        },
       );
 
       showPopup(
@@ -459,7 +466,7 @@ export function WeatherAlertLayer() {
           className: "omx-popup",
         })
           .setLngLat(coords)
-          .setHTML(html),
+          .setHTML(html + buildPopupCreditsHtml(captured ?? [], creditOptions)),
       );
       openAlertRef.current = { id: String(p.id ?? ""), severity: String(p.severity ?? "") };
     },

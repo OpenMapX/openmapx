@@ -33,7 +33,8 @@ function sheetTop(): number | null {
 function usePhoneCardBottom(): string {
   const footer = useMapFooterBox();
   const top = useSyncExternalStore(subscribeMobileFooterSurfaces, sheetTop, () => null);
-  if (top !== null) return `${Math.max(0, window.innerHeight - top) + CARD_GAP}px`;
+  if (top !== null)
+    return `${Math.max(0, window.innerHeight - top) + (footer.docked ? 0 : footer.height) + CARD_GAP}px`;
   return `calc(var(--omx-map-footer-bottom, var(--omx-safe-bottom)) + ${footer.height + CARD_GAP}px)`;
 }
 
@@ -41,6 +42,7 @@ export function LocationCard({
   ariaLabel,
   icon,
   heading,
+  credits,
   onClose,
   actions,
 }: {
@@ -48,6 +50,7 @@ export function LocationCard({
   icon: ReactNode;
   /** The title and what follows it (address, coordinates). */
   heading: ReactNode;
+  credits?: ReactNode;
   onClose: () => void;
   /** {@link LocationCardAction}s, the first usually `primary`. */
   actions: ReactNode;
@@ -89,6 +92,7 @@ export function LocationCard({
           <CloseIcon />
         </IconButton>
       </Box>
+      {credits}
       <Box
         sx={{
           display: "flex",

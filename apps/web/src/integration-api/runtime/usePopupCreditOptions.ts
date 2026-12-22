@@ -18,8 +18,22 @@ export function usePopupCreditOptions(): PopupCreditsOptions {
   const logoAssets = useAttributionLogoAssets();
   const detailsLabel = t("attributions");
   const sourceLinkLabel = t("sourceLink");
+  const terms = t("terms");
+  const termsOfUse = t("termsOfUse");
+  const varies = t("licenceVariesByItem");
+  const retrieved = t("retrieved");
   return useMemo(
-    () => ({ labels, detailsLabel, sourceLinkLabel, logoAssets }),
-    [labels, detailsLabel, sourceLinkLabel, logoAssets],
+    () => ({
+      labels: { ...labels, terms, termsOfUse, varies, retrieved },
+      detailsLabel,
+      sourceLinkLabel,
+      logoAssets,
+      get dark() {
+        return (
+          typeof document !== "undefined" && document.documentElement.classList.contains("dark")
+        );
+      },
+    }),
+    [labels, detailsLabel, sourceLinkLabel, logoAssets, terms, termsOfUse, varies, retrieved],
   );
 }

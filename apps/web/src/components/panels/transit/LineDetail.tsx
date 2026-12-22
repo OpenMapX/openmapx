@@ -282,7 +282,6 @@ export function LineDetail({
         attributions={mergedAttributions}
         variant="panel-header"
         label={tc("dataSources")}
-        maxVisible={3}
       />
     </Box>
   );

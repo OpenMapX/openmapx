@@ -7,6 +7,8 @@ import androidx.car.app.Screen
 import androidx.car.app.constraints.ConstraintManager
 import android.text.SpannableString
 import android.text.Spanned
+import android.text.TextPaint
+import android.text.TextUtils
 import androidx.car.app.model.Action
 import androidx.car.app.model.ActionStrip
 import androidx.car.app.model.CarIcon
@@ -27,16 +29,52 @@ import androidx.lifecycle.LifecycleOwner
 import org.json.JSONArray
 import org.json.JSONObject
 
+private data class RowCredit(val line: String, val title: String = "", val second: String = "")
+
+/**
+ * ListTemplate allows two secondary lines. Search uses only one. Split independent
+ * notices only at their separator. Check both complete lines and allow room
+ * for localized duration and distance spans. Never supply an ellipsized variant.
+ */
+private fun CarContext.rowCredit(row: JSONObject, mapList: Boolean): RowCredit? {
+  val text = row.opt("credit") as? String ?: return null
+  if (text.isEmpty()) return RowCredit("")
+  if (text.length > 1024 || text.any { it.isISOControl() }) return null
+  val config = resources.configuration
+  val width = config.screenWidthDp * (if (mapList) 0.5f else 1f) - (if (mapList) 116 else 80)
+  val paint = TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+  fun fits(value: String, size: Float, reserve: Float = 0f): Boolean {
+    paint.textSize = size * config.fontScale.coerceAtLeast(1f)
+    val pixels = width - reserve * config.fontScale.coerceAtLeast(1f)
+    return pixels > 0 && TextUtils.ellipsize(value, paint, pixels, TextUtils.TruncateAt.END).toString() == value
+  }
+  if (fits(text, 18f)) return RowCredit(text)
+  if (mapList) {
+    val parts = text.split(" | ")
+    if (parts.size == 2 && parts.all { it.isNotBlank() && fits(it, 18f) }) {
+      return RowCredit(parts[0], second = parts[1])
+    }
+    val split = text.indexOf(", © ")
+    if (split > 0) {
+      val title = text.substring(0, split + 1)
+      val line = text.substring(split + 2)
+      if (fits(title, 22f, 260f) && fits(line, 18f)) return RowCredit(line, title)
+    }
+  }
+  return null
+}
+
 /** Destination browsing respects the host's item limit and keeps the map renderer passive. */
 class DestinationsScreen(context: CarContext, private val search: Boolean = false) :
   Screen(context), DefaultLifecycleObserver {
   private var planning = false
+  private var planId: String? = null
   // Screen changes happen outside onGetTemplate, which the host only renders.
   private val observer: () -> Unit = {
     val routes = CarState.result.optJSONArray("routes")
-    if (planning && routes != null && routes.length() > 0) {
+    if (planning && routes != null && routes.length() > 0 && planId == CarState.result.opt("planId")) {
       planning = false
-      screenManager.push(PreviewScreen(carContext, routes))
+      screenManager.push(PreviewScreen(carContext, routes, requireNotNull(planId)))
     } else invalidate()
   }
 
@@ -48,7 +86,11 @@ class DestinationsScreen(context: CarContext, private val search: Boolean = fals
   fun plan(place: JSONObject) {
     planning = true
     CarState.result = JSONObject()
-    CarState.command("car:" + JSONObject().put("action", "plan").put("destination", place))
+    CarState.clearPlan()
+    planId = java.util.UUID.randomUUID().toString()
+    CarState.planId = planId
+    CarState.changed()
+    CarState.command("car:" + JSONObject().put("action", "plan").put("planId", planId).put("destination", place))
     invalidate()
   }
 
@@ -74,13 +116,16 @@ class DestinationsScreen(context: CarContext, private val search: Boolean = fals
     if (search) {
       val places = result.optJSONArray("results")
       for (i in 0 until minOf(places?.length() ?: 0, limit)) {
-        val place = places!!.getJSONObject(i)
-        list.addItem(
-          Row.Builder()
-            .setTitle(place.optString("label"))
-            .setOnClickListener { plan(place) }
-            .build()
-        )
+        val resultRow = places!!.getJSONObject(i)
+        val place = resultRow.optJSONObject("destination")
+        val credit = carContext.rowCredit(resultRow, false)
+        val row = Row.Builder()
+        if (place != null && credit != null) {
+          row.setTitle(place.optString("label"))
+          if (credit.line.isNotEmpty()) row.addText(credit.line)
+          row.setOnClickListener { if (CarState.result === result) plan(place) }
+        } else row.setTitle(carContext.carString(R.string.car_result_unavailable))
+        list.addItem(row.build())
       }
       list.setNoItemsMessage(
         carContext.carString(
@@ -150,12 +195,16 @@ class DestinationsScreen(context: CarContext, private val search: Boolean = fals
 
   override fun onDestroy(owner: LifecycleOwner) {
     CarState.observers.remove(observer)
-    CarState.command("car:" + JSONObject().put("action", "cancel"))
+    if (CarState.planId == planId) {
+      CarState.clearPlan()
+      CarState.command("car:" + JSONObject().put("action", "cancel"))
+      CarState.changed()
+    }
   }
 }
 
 /** Starting a preview asks before replacing the currently active trip. */
-class PreviewScreen(context: CarContext, private val routes: JSONArray) :
+class PreviewScreen(context: CarContext, private val routes: JSONArray, private val planId: String) :
   Screen(context), DefaultLifecycleObserver {
   private val observer: () -> Unit = {
     if (CarState.result.optBoolean("started")) screenManager.popToRoot() else invalidate()
@@ -168,21 +217,45 @@ class PreviewScreen(context: CarContext, private val routes: JSONArray) :
 
   override fun onDestroy(owner: LifecycleOwner) {
     CarState.observers.remove(observer)
+    if (CarState.planId == planId) {
+      CarState.clearPlan()
+      CarState.command("car:" + JSONObject().put("action", "cancel"))
+      CarState.changed()
+    }
   }
 
   private var selected = 0
   private var confirm = false
   private var confirmedSession: String? = null
 
-  private fun select(index: Int) {
-    if (index == selected) return
-    selected = index
-    CarState.command("car:" + JSONObject().put("action", "select").put("index", index))
-    invalidate()
+  private fun rowCredit(index: Int): RowCredit? {
+    val route = routes.optJSONObject(index) ?: return null
+    if (route.integer("index") != index.toLong()) return null
+    return carContext.rowCredit(route, true)
   }
 
-  private fun start() {
+  private fun select(index: Int) {
+    if (index == selected || CarState.planId != planId || rowCredit(index) == null) return
+    selected = index
+    confirm = false
+    confirmedSession = null
+    CarState.clearPreview()
+    CarState.command("car:" + JSONObject().put("action", "select").put("planId", planId).put("index", index))
+    CarState.changed()
+  }
+
+  private fun eligible() = CarState.connected && CarState.planId == planId &&
+    rowCredit(selected) != null && CarState.credits.eligible(planId, selected)
+
+  private fun start(token: String?) {
+    if (!eligible() || token == null || token != CarState.credits.token) return
     val current = CarState.projection
+    if (confirm && current?.optString("sessionId") != confirmedSession) {
+      confirmedSession = null
+      confirm = false
+      invalidate()
+      return
+    }
     if (current != null && !confirm) {
       confirmedSession = current.optString("sessionId")
       confirm = true
@@ -193,6 +266,7 @@ class PreviewScreen(context: CarContext, private val routes: JSONArray) :
       "car:" +
         JSONObject()
           .put("action", "start")
+          .put("planId", planId)
           .put("index", selected)
           .put("replaceSessionId", confirmedSession)
     )
@@ -207,39 +281,42 @@ class PreviewScreen(context: CarContext, private val routes: JSONArray) :
       .build()
 
   override fun onGetTemplate(): Template {
-    if (CarState.result.has("error"))
+    val token = CarState.credits.token
+    val available = eligible()
+    if (CarState.result.has("error") && CarState.result.opt("error") != "credit-unavailable")
       return MessageTemplate.Builder(
           carContext.carString(CarErrors.message(CarState.result.optString("error")))
         )
         .setHeaderAction(Action.BACK)
         .build()
     if (confirm)
-      return MessageTemplate.Builder(carContext.carString(R.string.car_replace))
+      return MessageTemplate.Builder(
+          carContext.carString(if (available) R.string.car_replace else R.string.car_credit_unavailable)
+        )
         .setHeaderAction(Action.BACK)
-        .addAction(startAction(primary = true) { start() })
+        .apply { if (available) addAction(startAction(primary = true) { start(token) }) }
         .build()
     val list = ItemList.Builder()
     for (i in 0 until routes.length().coerceIn(1, 8)) {
       val route = routes.optJSONObject(i) ?: JSONObject()
-      val duration = SpannableString(" ")
-      duration.setSpan(
-        DurationSpan.create(route.optLong("durationSeconds").coerceAtLeast(0)),
-        0,
-        1,
-        Spanned.SPAN_INCLUSIVE_INCLUSIVE,
-      )
-      val distance = SpannableString(" ")
-      distance.setSpan(
-        DistanceSpan.create(CarTripMapper.distance(route.optJSONObject("distance"))),
-        0,
-        1,
-        Spanned.SPAN_INCLUSIVE_INCLUSIVE,
-      )
-      val row =
-        Row.Builder()
-          .setTitle(CarText.create(duration))
-          .addText(CarText.create(distance))
-          .setOnClickListener { select(i) }
+      val credit = rowCredit(i)
+      val row = Row.Builder()
+      if (credit == null) {
+        row.setTitle(carContext.carString(R.string.car_result_unavailable))
+      } else {
+        val metrics = SpannableString("  ·  " + if (credit.title.isEmpty()) "" else " · ${credit.title}")
+        metrics.setSpan(
+          DurationSpan.create(route.optLong("durationSeconds").coerceAtLeast(0)),
+          0, 1, Spanned.SPAN_INCLUSIVE_INCLUSIVE,
+        )
+        metrics.setSpan(
+          DistanceSpan.create(CarTripMapper.distance(route.optJSONObject("distance"))),
+          4, 5, Spanned.SPAN_INCLUSIVE_INCLUSIVE,
+        )
+        row.setTitle(CarText.create(metrics)).setOnClickListener { select(i) }
+        if (credit.line.isNotEmpty()) row.addText(credit.line)
+        if (credit.second.isNotEmpty()) row.addText(credit.second)
+      }
       // The same letter as the route's badge on the map; the selected one in blue.
       row.setImage(
         CarIcon.Builder(IconCompat.createWithBitmap(RouteBadge.bitmap(i, i == selected))).build()
@@ -252,15 +329,17 @@ class PreviewScreen(context: CarContext, private val routes: JSONArray) :
       )
       .setContentTemplate(
         ListTemplate.Builder()
-          .setTitle(carContext.carString(R.string.car_destinations))
+          .setTitle(carContext.carString(if (available) R.string.car_destinations else R.string.car_credit_unavailable))
           .setHeaderAction(Action.BACK)
           .setSingleList(list.build())
           .build()
       )
       // The host draws no action below a list in a map template; Start sits in the action strip.
-      .setActionStrip(
-        ActionStrip.Builder().addAction(startAction(primary = false) { start() }).build()
-      )
+      .apply {
+        if (available) setActionStrip(
+          ActionStrip.Builder().addAction(startAction(primary = false) { start(token) }).build()
+        )
+      }
       .build()
   }
 }

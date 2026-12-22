@@ -131,6 +131,8 @@ export interface CalculationRejection {
 function validateSemantics(input: ProviderEvidence): void {
   const sourceIds = new Set(input.sourceIds);
   const describedSources = new Set(input.sources.map(({ sourceId }) => sourceId));
+  if (describedSources.size !== input.sources.length)
+    throw new ProviderNormalizationError("Provider evidence must describe each source only once");
   if (sourceIds.size !== input.sourceIds.length)
     throw new ProviderNormalizationError("Provider evidence sourceIds must be unique");
   for (const sourceId of sourceIds) {

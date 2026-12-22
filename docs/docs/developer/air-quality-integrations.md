@@ -141,16 +141,18 @@ Point response caches bind a non-rendering coordinate digest, resolved standard 
 ## Source-specific limits
 
 - **UK-AIR** publishes a [station index](https://uk-air.defra.gov.uk/assets/rss/current_site_levels.xml). Verify site ID, coordinates, band, index, observation and feed times. Use a nearest station only within 25 km. Cache for 120 seconds and respect the two-hour observation window. Never infer a 15-minute sulphur dioxide maximum from hourly samples. See [UK-AIR licensing](https://uk-air.defra.gov.uk/about-these-pages).
-- **Environment and Climate Change Canada** supplies [community observations and forecasts](https://eccc-msc.github.io/open-data/msc-data/aqhi/readme_aqhi_en/). Preserve the published number and time. A nearest community within 100 km does not prove coverage or distinguish AQHI from AQHI+. Keep `coversRequestedPoint` false and `claimedStandardId` null. See the [ECCC licence](https://eccc-msc.github.io/open-data/licence/readme_en/).
+- **Environment and Climate Change Canada** supplies [community observations and forecasts](https://eccc-msc.github.io/open-data/en/msc-data/aqhi/readme_aqhi/). Preserve the published number and time. A nearest community within 100 km does not prove coverage or distinguish AQHI from AQHI+. Keep `coversRequestedPoint` false and `claimedStandardId` null. Credit any supplied originator. Otherwise use “Contains information licenced under the Data Server End-use Licence of Environment and Climate Change Canada.” and link the [ECCC licence](https://eccc-msc.github.io/open-data/en/licence/).
 - **[EEA](../administration/air-quality-eea-data-use.md)** bulk Parquet downloads are unsuitable for a bounded station lookup. The built-in system does not ingest raw UTD observations at request time. Never claim that a sample comes from the hybrid viewer without per-sample provenance.
 
 ### OpenAQ contributor metadata
 
 OpenAQ distinguishes the station owner from the provider sharing its data. Its [official Del Norte example](https://docs.openaq.org/resources/locations) uses `Unknown Governmental Organization` for both the owner and licence attribution, while identifying AirNow as the provider. The OpenAQ producer treats that exact placeholder (ignoring surrounding whitespace and case) as missing. An unknown owner stays `null`; a provider must not be relabelled as a station owner.
 
+Check each contributing measurement against the dated location licences and the OpenAQ licence catalogue before combining sensors. Calendar dates are inclusive. An hourly UTC interval ending at midnight belongs to the preceding day. Keep each applicable grant with its dates when terms change. Exclude measurements without unambiguous permission to modify, redistribute and use the data commercially. Recheck the remaining samples against the same completeness thresholds.
+
 Credits retain a real supplied licence notice first, then fall back to a known owner, a known provider, or OpenAQ. The source name also retains OpenAQ and the known provider. Distinct names, licence declarations, terms URLs and attribution links are preserved; arbitrary names containing “unknown” are not filtered. [OpenAQ terms](https://docs.openaq.org/about/terms) continue to require OpenAQ credit and compliance with the original sources' applicable terms.
 
-Provider metadata is cached without rewriting its original names, so previously cached raw locations receive this normalization on their next evaluation. Already projected point responses normally refresh after five minutes and can remain available as stale-if-error for up to three hours; existing station cursor snapshots expire after five minutes. No upstream metadata refresh or cache flush is needed to normalize a raw location.
+Cached point responses keep their original credits. They normally refresh after five minutes and can remain available for up to three hours if a refresh fails. Station snapshots expire after five minutes. Restart pagination if the snapshot revision changes.
 
 ### Open-Meteo modeled evidence
 
@@ -214,7 +216,7 @@ Before projection, `mg/m3` values are converted to `ug/m3`. Dimensionally incomp
 
 The first request materializes an ordered snapshot for five minutes, capped at 2,000 features and eight MiB in the distributed runtime. The signed cursor contains only snapshot identity, query binding, schema revision, and offset; station data is not embedded in it. Later pages read that same snapshot even if an upstream provider changes.
 
-A cursor is bound to the complete query, including limit and pollutant. A tampered or cross-query cursor returns HTTP 400. An expired snapshot, expired cursor, or changed source-policy fingerprint returns HTTP 409 `CURSOR_EXPIRED`. The map client restarts once without a cursor and never mixes pages from the old and new snapshots.
+A cursor is bound to the complete query, including limit and pollutant. A tampered or cross-query cursor returns HTTP 400. An incompatible snapshot revision, expired snapshot, expired cursor, or changed source-policy fingerprint returns HTTP 409 `CURSOR_EXPIRED`. The map client restarts once without a cursor and never mixes pages from the old and new snapshots.
 
 ### Client lifecycle requirements
 

@@ -1,6 +1,9 @@
 import { requireOptionalNativeModule } from "expo";
 export interface NativeCar {
   result(json: string): Promise<void>;
+  /** A fresh renderer probe. Only this live native token can authorize a car start. */
+  requestCredits(planId: string, index: number): Promise<string | null>;
+  creditsCurrent(token: string): boolean;
   startEligible(): Promise<boolean>;
   isConnected(): Promise<boolean>;
   destinations(json: string): Promise<void>;

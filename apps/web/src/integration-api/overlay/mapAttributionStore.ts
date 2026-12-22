@@ -58,7 +58,9 @@ export {
 // on comes first, then per-layer credits in registration order.
 const BASE_LAYER_KEY = "base";
 const isBaseOwner = (key: string) =>
-  key === BASE_LAYER_KEY || key.startsWith(`${BASE_LAYER_KEY}::`);
+  key.startsWith("native-basemap:") ||
+  key === BASE_LAYER_KEY ||
+  key.startsWith(`${BASE_LAYER_KEY}::`);
 
 /** Deduped credits for the current map, in display order. */
 export function useMapAttributionPresentation(): AttributionPresentationGroup {

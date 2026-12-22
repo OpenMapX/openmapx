@@ -13,15 +13,17 @@ import type { TripItinerary, TripLeg, VehicleJourneyStop } from "@openmapx/mobil
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import {
-  itineraryContributors,
   railSegment,
   TransitLegTimeline,
+  visibleJourneyContributors,
 } from "@/components/panels/directions/TransitLegTimeline";
 import { DepartureTime } from "@/components/panels/transit/DepartureTime";
 import {
   TransitDataStatus,
   TransitQueryNotice,
 } from "@/components/panels/transit/TransitDataStatus";
+import { AttributionDetailsGroup } from "@/components/ui/AttributionDetailsGroup";
+import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { RailDot, TimelineRow } from "@/components/ui/TimelineRail";
 import { useMobileRuntime } from "@/lib/mobile/useMobileRuntime";
 import { useTripEndLabels } from "@/lib/navigation/useTripEndLabels";
@@ -150,73 +152,84 @@ export function TransitJourneySheet({
   const boardingSoon =
     currentLeg?.mode === "walking" && nextTransitLeg && nextTransitLeg !== currentLeg;
 
+  const firstLeg = showPrevious ? 0 : currentLegIndex;
+  const displayedCredits = visibleJourneyContributors(
+    itinerary,
+    firstLeg,
+    currentLegIndex,
+    captures,
+  );
   return (
     <Box sx={scroll ? { maxHeight: "56vh", overflowY: "auto" } : undefined}>
-      {isTransitLeg && (
-        <Box sx={{ px: 2, py: 0.5, "&:empty": { display: "none" } }}>
-          <TransitDataStatus
-            now={now}
-            realtime={currentLeg.realtime}
-            freshness={journeyQuery.freshness}
-            source={itinerary.source ?? itinerary.instance}
-            queryFailed={journeyQuery.isError}
+      <AttributionDetailsGroup placement="footer">
+        {isTransitLeg && (
+          <Box sx={{ px: 2, py: 0.5, "&:empty": { display: "none" } }}>
+            <TransitDataStatus
+              now={now}
+              realtime={currentLeg.realtime}
+              freshness={journeyQuery.freshness}
+              source={itinerary.source ?? itinerary.instance}
+              queryFailed={journeyQuery.isError}
+            />
+          </Box>
+        )}
+        {isTransitLeg && showQueryNotice && (
+          <TransitQueryNotice
+            failed={journeyQuery.isError}
+            partial={journeyQuery.freshness?.isPartial}
+            onRetry={
+              browserAuthority
+                ? () => {
+                    void journeyQuery.refetch();
+                  }
+                : undefined
+            }
+            retrying={journeyQuery.isFetching}
           />
-        </Box>
-      )}
-      {isTransitLeg && showQueryNotice && (
-        <TransitQueryNotice
-          failed={journeyQuery.isError}
-          partial={journeyQuery.freshness?.isPartial}
-          onRetry={
-            browserAuthority
-              ? () => {
-                  void journeyQuery.refetch();
-                }
-              : undefined
+        )}
+        {isTransitLeg && legStops.length === 0 && (
+          <Typography variant="body2" sx={{ px: 2, py: 1 }}>
+            {t("stopCountUnavailable")}
+          </Typography>
+        )}
+        {currentLegIndex > 0 && (
+          <Button
+            size="small"
+            color="inherit"
+            startIcon={showPrevious ? <ExpandLessIcon /> : <ExpandMoreIcon />}
+            aria-expanded={showPrevious}
+            onClick={() => setShowPrevious((shown) => !shown)}
+            sx={{ mx: 1, mt: 0.5, color: "text.secondary" }}
+          >
+            {t(showPrevious ? "hidePreviousSteps" : "showPreviousSteps")}
+          </Button>
+        )}
+        <TransitLegTimeline
+          consolidated
+          itinerary={itinerary}
+          originLabel={labels.origin}
+          destinationLabel={labels.destination}
+          selectedAttributions={displayedCredits}
+          live={browserAuthority}
+          fromLegIndex={firstLeg}
+          legPlatform={(leg, index, event) => selectLegPlatform(leg, index, captures, event)}
+          renderStops={(leg, index) =>
+            index === currentLegIndex && legStops.length > 0 ? (
+              <RideStops stops={legStops} nextIdx={nextIdx} leg={leg} />
+            ) : undefined
           }
-          retrying={journeyQuery.isFetching}
         />
-      )}
-      {isTransitLeg && legStops.length === 0 && (
-        <Typography variant="body2" sx={{ px: 2, py: 1 }}>
-          {t("stopCountUnavailable")}
-        </Typography>
-      )}
-      {currentLegIndex > 0 && (
-        <Button
-          size="small"
-          color="inherit"
-          startIcon={showPrevious ? <ExpandLessIcon /> : <ExpandMoreIcon />}
-          aria-expanded={showPrevious}
-          onClick={() => setShowPrevious((shown) => !shown)}
-          sx={{ mx: 1, mt: 0.5, color: "text.secondary" }}
-        >
-          {t(showPrevious ? "hidePreviousSteps" : "showPreviousSteps")}
-        </Button>
-      )}
-      <TransitLegTimeline
-        itinerary={itinerary}
-        originLabel={labels.origin}
-        destinationLabel={labels.destination}
-        selectedAttributions={itineraryContributors(itinerary)}
-        live={browserAuthority}
-        fromLegIndex={showPrevious ? 0 : currentLegIndex}
-        legPlatform={(leg, index, event) => selectLegPlatform(leg, index, captures, event)}
-        renderStops={(leg, index) =>
-          index === currentLegIndex && legStops.length > 0 ? (
-            <RideStops stops={legStops} nextIdx={nextIdx} leg={leg} />
-          ) : undefined
-        }
-      />
-      {boardingSoon && nextTransitLeg?.from.stopId && (
-        <TransitBoardingDepartures
-          stopId={nextTransitLeg.from.stopId}
-          stopName={nextTransitLeg.from.name}
-          targetTripId={nextTransitLeg.tripId}
-          targetRouteShortName={nextTransitLeg.route?.shortName}
-          location={nextTransitLeg.from}
-        />
-      )}
+        <AttributionStrip inset attributions={displayedCredits} />
+        {boardingSoon && nextTransitLeg?.from.stopId && (
+          <TransitBoardingDepartures
+            stopId={nextTransitLeg.from.stopId}
+            stopName={nextTransitLeg.from.name}
+            targetTripId={nextTransitLeg.tripId}
+            targetRouteShortName={nextTransitLeg.route?.shortName}
+            location={nextTransitLeg.from}
+          />
+        )}
+      </AttributionDetailsGroup>
     </Box>
   );
 }

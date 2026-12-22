@@ -186,12 +186,7 @@ function AttributionFooter({ detail }: { detail: DataSourceDetail }) {
   if (captured.length === 0) return null;
   return (
     <Box sx={{ px: 2, py: 1.25 }}>
-      <AttributionStrip
-        attributions={[...captured]}
-        variant="plain"
-        surface="content"
-        maxVisible={3}
-      />
+      <AttributionStrip attributions={[...captured]} variant="plain" surface="content" />
     </Box>
   );
 }

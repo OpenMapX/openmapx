@@ -398,7 +398,11 @@ it("keeps actual required per-item notices adjacent while omitting the catalogue
           {
             scope: "imagery",
             subject: "Logo",
-            license: { kind: "per-item", raw: "Determined per file" },
+            license: {
+              kind: "per-item",
+              raw: "Determined per file",
+              url: "https://site.test/files",
+            },
             notice: "Always display the supplied archive notice",
             conditions: ["Preserve operator name"],
           },
@@ -409,6 +413,7 @@ it("keeps actual required per-item notices adjacent while omitting the catalogue
   );
   expect(credit.visibleHtml).toContain("Always display the supplied archive notice");
   expect(credit.visibleHtml).toContain("Preserve operator name");
+  expect(credit.visibleHtml).toContain("https://site.test/files");
   expect(credit.visibleHtml).not.toContain("Determined per file");
 });
 

@@ -1485,6 +1485,39 @@ describe("EV and chained transit recovery", () => {
   });
 });
 
+it("credits a duration shared by mode and result once, preserving other terms for the same provider", () => {
+  seedOriginDestination();
+  const supplier = { name: "City", sourceId: "city", attributionText: "Timing by City" };
+  useDirectionsMock.mockReturnValue({
+    data: {
+      routes: [
+        {
+          mode: "driving",
+          duration: 600,
+          distance: 5000,
+          geometry: [
+            [13.3, 52.5],
+            [11.5, 48.1],
+          ],
+          steps: [],
+          legs: [],
+          contributors: [supplier],
+          fieldContributors: {
+            duration: [supplier],
+            distance: [{ ...supplier, attributionText: "Distance by City" }],
+          },
+        },
+      ],
+    },
+    isLoading: false,
+    isError: false,
+  });
+  renderPanel();
+  expect(screen.getAllByText("Timing by City")).toHaveLength(1);
+  expect(screen.getByText("Distance by City")).toBeTruthy();
+  expect(screen.getAllByRole("button", { name: "footer.attributions" })).toHaveLength(1);
+});
+
 it("credits scheduled cards, the ordinary mode-button duration and selected details", () => {
   seedOriginDestination();
   act(() => useDirectionsStore.getState().setWaypointSchedule(1, { dwellSeconds: 1800 }));
@@ -1528,7 +1561,7 @@ it("credits scheduled cards, the ordinary mode-button duration and selected deta
   renderPanel();
   expect(screen.getByText("Scheduled first source")).toBeTruthy();
   expect(screen.getByText("Scheduled alternate source")).toBeTruthy();
-  const footer = screen.getByRole("contentinfo", { name: "Data sources" });
+  const footer = screen.getByRole("button", { name: "footer.attributions" });
   const modes = screen.getByRole("radiogroup", { name: "directions.travelMode" });
   expect(modes.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(screen.getAllByRole("button", { name: "footer.attributions" })).toHaveLength(1);

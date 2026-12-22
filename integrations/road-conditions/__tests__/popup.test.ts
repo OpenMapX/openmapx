@@ -186,7 +186,7 @@ describe("incident card content", () => {
     expect(render([event], { locale: "fr" }).html).toContain("Ongeval");
   });
 
-  it("credits each source as panels do: linked, with its licence and any required notice", () => {
+  it("keeps required notices visible and links the source and licence in Credits", () => {
     const { html } = render([
       situation({
         attribution: {
@@ -197,15 +197,22 @@ describe("incident card content", () => {
       }),
     ]);
     expect(html).toContain(
-      '<a href="https://www.ndw.nu/" target="_blank" rel="noopener noreferrer">NDW · CC0-1.0</a>',
+      '<a href="https://www.ndw.nu/" target="_blank" rel="noopener noreferrer">NDW</a>',
     );
     expect(visibleText(html)).toContain("Data provided by the city");
+    expect(visibleText(html)).not.toContain("CC0-1.0");
+    expect(html).toContain(
+      'href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener noreferrer">CC0-1.0</a>',
+    );
     // The complete credit stays one action away, as behind a panel's details button.
     expect(html).toContain('<details class="omx-credits__details">');
   });
 
-  it("links a source without its own site to its entry on the licenses page", () => {
-    expect(render([situation()]).html).toContain('href="/licenses#source-nl-ndw"');
+  it("names a provider without a site and links its licence in the disclosure", () => {
+    const { html } = render([situation()]);
+    expect(html).toContain("</summary><ul><li>NDW");
+    expect(html).toContain('href="https://creativecommons.org/publicdomain/zero/1.0/"');
+    expect(html).not.toContain("/licenses#source-nl-ndw");
   });
 
   it("says when the source last changed the condition, relative to now where it can", () => {
@@ -240,7 +247,8 @@ describe("incident card content", () => {
     expect(html).not.toContain("routing");
     expect(html).not.toContain("state.active");
     // The licence is named once, in the credit.
-    expect(shown.match(/CC0-1\.0/g)).toHaveLength(1);
+    expect(shown).not.toContain("CC0-1.0");
+    expect(html.match(/CC0-1\.0/g)).toHaveLength(1);
   });
 
   it("escapes every source-supplied text", () => {

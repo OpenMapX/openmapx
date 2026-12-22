@@ -2,7 +2,7 @@ jest.mock("expo-speech-recognition", () => ({
   ExpoSpeechRecognitionModule: { supportsOnDeviceRecognition: jest.fn(() => false) },
 }));
 
-import { MOBILE_PROTOCOL_MAX } from "@openmapx/core/navigation";
+import { MOBILE_PROTOCOL_MAX, MOBILE_PROTOCOL_MIN } from "@openmapx/core/navigation";
 import { act, fireEvent, render } from "@testing-library/react-native";
 import { StrictMode } from "react";
 import {
@@ -327,7 +327,11 @@ describe("App bridge channel", () => {
     expect(view.getByTestId("shell-action-end")).toBeTruthy();
     await post(nonce, {
       type: "web.hello",
-      payload: { webBuildId: "hosted", minProtocolVersion: 3, maxProtocolVersion: 3 },
+      payload: {
+        webBuildId: "hosted",
+        minProtocolVersion: MOBILE_PROTOCOL_MIN,
+        maxProtocolVersion: MOBILE_PROTOCOL_MAX,
+      },
     });
     expect(view.queryByTestId("shell-action-end")).toBeNull();
     await emitAsync(mockWebViewProps.onLoadStart);
@@ -399,7 +403,11 @@ describe("App bridge channel", () => {
     await emitAsync(mockWebViewProps.onLoadEnd);
     await post(nonce, {
       type: "web.hello",
-      payload: { webBuildId: "bundled-offline", minProtocolVersion: 3, maxProtocolVersion: 3 },
+      payload: {
+        webBuildId: "bundled-offline",
+        minProtocolVersion: MOBILE_PROTOCOL_MIN,
+        maxProtocolVersion: MOBILE_PROTOCOL_MAX,
+      },
     });
     expect(view.queryByTestId("shell-state-offline-navigating")).toBeNull();
     expect(view.getByTestId("shell-action-end")).toBeTruthy();
@@ -867,7 +875,11 @@ describe("App bridge channel", () => {
         await emitAsync(mockWebViewProps.onLoadStart, { nativeEvent: { url: "about:blank" } });
         await post(nonceIn(bootstrap()), {
           type: "web.hello",
-          payload: { webBuildId: "bundled-offline", minProtocolVersion: 3, maxProtocolVersion: 3 },
+          payload: {
+            webBuildId: "bundled-offline",
+            minProtocolVersion: MOBILE_PROTOCOL_MIN,
+            maxProtocolVersion: MOBILE_PROTOCOL_MAX,
+          },
         });
       } else {
         await handshake();

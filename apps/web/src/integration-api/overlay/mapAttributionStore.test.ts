@@ -51,7 +51,8 @@ describe("dedupeAttributionHtml", () => {
 });
 
 it("unions permanent and complete credits independently so an eligible copy cannot hide a required copy", () => {
-  const fullHtml = '<a href="https://provider.test/">Provider</a>';
+  const fullHtml =
+    '<a href="https://provider.test/" target="_blank" rel="noopener noreferrer">Provider</a>';
   const details = { fullHtml, visibleHtml: "", logos: [] };
   const required = { fullHtml, visibleHtml: fullHtml, logos: [] };
   expect(projectMapAttributions([details, required])).toMatchObject({

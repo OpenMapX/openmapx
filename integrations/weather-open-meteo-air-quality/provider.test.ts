@@ -59,6 +59,8 @@ function response() {
   };
 }
 
+const attribution =
+  '<a href="https://open-meteo.com/">Open-Meteo</a> and CAMS ENSEMBLE data providers';
 const call = { signal: new AbortController().signal, deadlineAt: Date.now() + 3_000 };
 
 describe("Open-Meteo modeled air-quality provider", () => {
@@ -82,7 +84,18 @@ describe("Open-Meteo modeled air-quality provider", () => {
         timeZone: "GMT",
         coversRequestedPoint: true,
       },
-      sources: [{ sourceId: "open-meteo-air-quality" }],
+      sources: [
+        {
+          sourceId: "open-meteo-air-quality",
+          attribution,
+          licensing: {
+            bindings: [
+              { license: { expression: "CC-BY-4.0" } },
+              { attribution: { compactText: attribution } },
+            ],
+          },
+        },
+      ],
       publishedIndices: [
         { methodId: "open-meteo-european-aqi", claimedStandardId: null },
         { methodId: "open-meteo-us-aqi", claimedStandardId: null },
@@ -111,6 +124,7 @@ describe("Open-Meteo modeled air-quality provider", () => {
       },
       call,
     );
+    for (const frame of result ?? []) expect(frame.sources[0]?.attribution).toBe(attribution);
     expect(result?.map(({ forecastFor }) => forecastFor)).toEqual([
       "2026-08-30T12:00:00.000Z",
       "2026-08-30T13:00:00.000Z",

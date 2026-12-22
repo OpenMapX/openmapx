@@ -6,8 +6,8 @@
   "androidVersionName": "1.0.0",
   "protocol": {
     "$comment": "Page and app must speak exactly one bridge version. An app and a web deploy built for different versions negotiate nothing, and the page identifies which side needs an update when the ranges establish it. Raise both bounds in the core protocol whenever a message shape changes; the release gate accepts a raised minimum only when it equals the new maximum.",
-    "min": 3,
-    "max": 3
+    "min": 4,
+    "max": 4
   },
   "minimumWebBuild": null,
   "channel": "beta"

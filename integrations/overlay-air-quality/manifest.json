@@ -52,7 +52,7 @@
       "credentialOwner": "instance-operator",
       "reviewedAt": "2026-08-30",
       "apiHosts": ["api.openaq.org"],
-      "attribution": "OpenAQ and the contributing data owner",
+      "attribution": "<a href=\"https://openaq.org/\">OpenAQ</a> and the contributing data owner",
       "notes": "Each location carries its own source license and attribution; callers must retain both.",
       "commercialUse": "conditional",
       "providerCountry": "US",
@@ -87,16 +87,21 @@
             "scope": "service",
             "subject": "OpenAQ endpoint policy",
             "license": {
-              "kind": "unknown",
-              "url": "https://docs.openaq.org/resources/licenses"
+              "kind": "custom",
+              "namespace": "publisher:openaq",
+              "id": "LicenseRef-Service-Terms",
+              "name": "OpenAQ API terms",
+              "url": "https://docs.openaq.org/about/terms"
             },
             "attribution": {
-              "placement": "details",
+              "placement": "visible",
               "surfaces": ["content", "map"],
               "basis": "provider-terms",
-              "reviewedAt": "2026-10-14",
+              "reviewedAt": "2026-12-21",
               "evidenceUrls": ["https://docs.openaq.org/about/terms"],
-              "reason": "OpenAQ provider identity only; original source binding unresolved until its terms reviewed"
+              "reason": "Credit OpenAQ alongside the originating provider and the known owner.",
+              "compactText": "<a href=\"https://openaq.org/\">OpenAQ</a>",
+              "includePublisher": true
             }
           }
         ],

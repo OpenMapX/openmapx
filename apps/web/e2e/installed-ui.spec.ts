@@ -88,6 +88,28 @@ test("an installed map control opens the installed panel, which closes again", a
   await expect(heading).toBeVisible();
   await expect(panel).toContainText("opened from control");
 
+  const frame = panel.getByRole("figure");
+  await expect(frame.getByRole("link", { name: "Synthetic camera frame" })).toHaveAttribute(
+    "href",
+    "https://www.windy.com/webcams/1179853135",
+  );
+  await expect
+    .poll(() => frame.getByRole("img").evaluate((el) => (el as HTMLImageElement).naturalWidth))
+    .toBeGreaterThan(0);
+  const courtesy = frame.getByRole("link", { name: "windy.com" });
+  await expect(courtesy).toHaveAttribute("href", "https://www.windy.com/");
+  await expect(frame.getByRole("link", { name: "add new webcam" })).toHaveAttribute(
+    "href",
+    "https://www.windy.com/webcams/add",
+  );
+  expect(
+    await courtesy.evaluate((el) => parseFloat(getComputedStyle(el).fontSize)),
+  ).toBeGreaterThanOrEqual(16);
+  await frame.getByRole("button", { name: "Credits" }).click();
+  const credits = page.getByRole("dialog", { name: "Credits" });
+  await expect(credits).toContainText("Windy");
+  await page.keyboard.press("Escape");
+  await expect(credits).toBeHidden();
   await panel.getByRole("button", { name: "Close" }).click();
   await expect(heading).toBeHidden();
   await expect(control).toBeVisible();

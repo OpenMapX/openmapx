@@ -1,3 +1,4 @@
+export { airQualityCredits } from "@openmapx/air-quality/attribution";
 export {
   CALLER_SHOWS_ERRORS,
   isErrorShownByCaller,

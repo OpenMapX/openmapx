@@ -88,7 +88,7 @@ it("fetches outside the authority, omits credentials, preserves preferences and 
   );
 });
 it("validates a real route package and starts only through the shared coordinator", async () => {
-  const route = groundSessionFixture().payload.startPackage.route;
+  const route = { ...groundSessionFixture().payload.startPackage.route, contributors: [] };
   (createLocationDriver as jest.Mock).mockReturnValue({
     getPermissionState: async () => "background",
     getCurrentFix: async () => ({ coords: [12, 51], timestampMs: Date.now(), accuracy: 5 }),
@@ -103,9 +103,15 @@ it("validates a real route package and starts only through the shared coordinato
   );
   const preview = await planner.plan(destination, preferences);
   expect(preview).toEqual([
-    { coordinates: route.geometry, durationSeconds: 300, distanceMeters: 1200 },
+    {
+      coordinates: route.geometry,
+      contributors: [],
+      credit: "",
+      durationSeconds: 300,
+      distanceMeters: 1200,
+    },
   ]);
-  expect(planner.previewRoutes()).toEqual([{ coordinates: route.geometry }]);
+  expect(planner.previewRoutes()).toEqual([{ coordinates: route.geometry, contributors: [] }]);
   await planner.start(0, "previous-session");
   expect(startCarTrip).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -146,7 +152,7 @@ test("maps planning failures to the car's distinct messages", () => {
 });
 
 it("plans a test drive from the given origin without reading the phone's position", async () => {
-  const route = groundSessionFixture().payload.startPackage.route;
+  const route = { ...groundSessionFixture().payload.startPackage.route, contributors: [] };
   const getCurrentFix = jest.fn();
   (createLocationDriver as jest.Mock).mockReturnValue({
     getPermissionState: async () => "background",
@@ -167,4 +173,100 @@ it("plans a test drive from the given origin without reading the phone's positio
   );
   expect(planner.candidateGeometry(0)).toEqual(route.geometry);
   expect(planner.candidateGeometry(5)).toBeNull();
+});
+
+it("keeps eight candidates, field-specific metrics and geometry spans independently", async () => {
+  const provider = {
+    sourceId: "p",
+    name: "Provider",
+    licensing: {
+      version: 1 as const,
+      bindings: [
+        {
+          scope: "data" as const,
+          subject: "Routes",
+          license: { kind: "spdx" as const, expression: "CC0-1.0" },
+        },
+      ],
+    },
+  };
+  const edge = { sourceId: "e", name: "Geometry" };
+  const route = {
+    ...groundSessionFixture().payload.startPackage.route,
+    contributors: [{ sourceId: "unused", name: "Not a displayed value" }],
+    segmentSpeedLimits: [null, null],
+    fieldContributors: {
+      duration: [],
+      distance: [provider, provider],
+      label: [provider, provider],
+      segmentSpeedLimits: [{ sourceId: "maptiler", name: "No speed values" }],
+    },
+    geometryContributors: [{ startIndex: 0, endIndex: 1, contributors: [edge] }],
+  };
+  (createLocationDriver as jest.Mock).mockReturnValue({
+    getPermissionState: async () => "background",
+  });
+  (fetchDirections as jest.Mock).mockResolvedValue({ routes: Array(9).fill(route) });
+  const planner = new CarRoutePlanner("https://example.com", jest.fn(), () => ({
+    kind: "background",
+  }));
+  const rows = await planner.plan(destination, preferences, [12, 51]);
+  expect(rows).toHaveLength(8);
+  expect(rows?.[0]).toMatchObject({ credit: expect.stringContaining("Provider") });
+  const preview = planner.previewRoutes();
+  expect(preview[0]).toEqual({
+    coordinates: route.geometry,
+    fieldContributors: { label: [provider] },
+    geometryContributors: route.geometryContributors,
+  });
+  expect(preview[7]).toEqual(preview[0]);
+
+  const plain = {
+    ...groundSessionFixture().payload.startPackage.route,
+    contributors: [provider],
+    segmentSpeedLimits: [50],
+  };
+  (fetchDirections as jest.Mock).mockResolvedValue({ routes: [plain] });
+  await planner.plan(destination, preferences, [12, 51]);
+  expect(planner.previewRoutes()[0]).toEqual({
+    coordinates: plain.geometry,
+    fieldContributors: { geometry: [provider], segmentSpeedLimits: [provider] },
+  });
+});
+
+it("uses only the reviewed OSM data credit in native rows and refuses a changed licence", () => {
+  const { carRowCredit } = require("./carRowCredit");
+  const { dataSourceToAttribution } = require("@openmapx/mobility-core/contributors");
+  const photon = dataSourceToAttribution(
+    require("../../../../integrations/geocoding-photon/manifest.json").dataSources[0],
+  );
+  const valhalla = dataSourceToAttribution(
+    require("../../../../integrations/routing-valhalla/manifest.json").dataSources[0],
+  );
+  expect(
+    carRowCredit({ contributors: [photon], fieldContributors: { address: [] } }, ["label"], "en"),
+  ).toBeNull();
+  expect(
+    carRowCredit({ contributors: [photon], fieldContributors: { label: [] } }, ["label"], "en"),
+  ).toBe("");
+  const osm = "© OpenStreetMap contributors (https://www.openstreetmap.org/copyright)";
+  expect(carRowCredit({ contributors: [photon] }, ["label"], "en")).toBe(osm);
+  expect(carRowCredit({ contributors: [valhalla] }, ["duration", "distance"], "de")).toBe(
+    "Valhalla · © OpenStreetMap | openstreetmap.org/copyright",
+  );
+  const { carCreditText, buildAttributionPresentation } = require("@openmapx/core/attribution");
+  const { OPENSTREETMAP_ATTRIBUTION } = require("@openmapx/mobility-core/attribution");
+  const text = carCreditText(
+    [OPENSTREETMAP_ATTRIBUTION, valhalla, photon].map((r) =>
+      buildAttributionPresentation(r, "map"),
+    ),
+  );
+  expect(text.match(/© OpenStreetMap contributors/g)).toHaveLength(1);
+  expect(text.match(/Valhalla/g)).toHaveLength(1);
+  expect(text).toContain("https://www.openstreetmap.org/copyright");
+  expect(text).toContain("https://opendatacommons.org/licenses/odbl/1-0/");
+  expect(text).toContain("https://github.com/valhalla/valhalla");
+  expect(text).not.toContain("MIT");
+  valhalla.licensing.bindings[1].notice = "Additional mandatory notice";
+  expect(carRowCredit({ contributors: [valhalla] }, ["duration", "distance"], "en")).toBeNull();
 });

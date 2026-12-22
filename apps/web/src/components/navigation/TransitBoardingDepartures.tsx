@@ -2,10 +2,15 @@
 
 import Box from "@mui/material/Box";
 import { useDepartures } from "@openmapx/core";
+import {
+  contributorsForRecordFields,
+  snapshotContributors,
+} from "@openmapx/mobility-core/contributors";
 import { useTranslations } from "next-intl";
 import { PanelSectionTitle } from "@/components/panels/shared/PanelSectionTitle";
 import { DepartureRow } from "@/components/panels/transit/DepartureRow";
 import { TransitQueryNotice } from "@/components/panels/transit/TransitDataStatus";
+import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import type { TransitClockLocation } from "@/lib/transitTime";
 import { useNow } from "@/lib/useNow";
 
@@ -48,6 +53,26 @@ export function TransitBoardingDepartures({
     return at - bt;
   });
 
+  const displayed = ordered.slice(0, LIMIT);
+  const receipts = snapshotContributors(
+    ...displayed.flatMap((dep) => [
+      contributorsForRecordFields(dep, [
+        "headsign",
+        "platform",
+        "scheduledPlatform",
+        "canceled",
+        "occupancy",
+        "remarks",
+        "expectedAt",
+        "scheduledAt",
+        "route.shortName",
+        "route.color",
+        "route.mode",
+      ]),
+      contributorsForRecordFields(dep.route, ["shortName", "mode", "color"]),
+      ...(dep.remarks ?? []).map((remark) => contributorsForRecordFields(remark, ["type", "text"])),
+    ]),
+  );
   return (
     <Box>
       <Box sx={{ px: 2, pt: 1.5 }}>
@@ -63,7 +88,7 @@ export function TransitBoardingDepartures({
         }}
         retrying={query.isFetching}
       />
-      {ordered.slice(0, LIMIT).map((dep) => (
+      {displayed.map((dep) => (
         <DepartureRow
           key={`${dep.tripId}-${dep.scheduledAt}`}
           departure={dep}
@@ -74,6 +99,7 @@ export function TransitBoardingDepartures({
           location={location}
         />
       ))}
+      <AttributionStrip inset attributions={receipts} />
     </Box>
   );
 }

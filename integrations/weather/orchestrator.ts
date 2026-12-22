@@ -123,10 +123,13 @@ export function createWeatherOrchestrator(ctx: HostIntegrationContext) {
       contributors: response.contributors,
       sourceIds: response.source === null ? [] : [response.source],
     });
-    const envelope = changesSourceData ? asModifiedContributors(resolved) : resolved;
-    const points = response.points.map((point) =>
-      withContributors(point, captureResultContributors(point, envelope)),
-    );
+    const points = response.points.map((point) => {
+      const contributors = captureResultContributors(point, resolved);
+      return withContributors(
+        point,
+        changesSourceData ? asModifiedContributors(contributors) : contributors,
+      );
+    });
     return withContributors({ ...response, points }, contributorsForRecords(points));
   }
 

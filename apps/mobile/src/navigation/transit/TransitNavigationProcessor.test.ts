@@ -55,6 +55,26 @@ describe("TransitNavigationProcessor.prepare", () => {
   });
 });
 
+it("keeps the previous itinerary if the refreshed snapshot exceeds the UTF-8 budget", () => {
+  const active = session();
+  active.payload.refresh = { status: "in-flight", generation: 4, requestId: "r1", attempts: 1 };
+  const mutation = processor().applyRefresh(
+    active,
+    {
+      ok: true,
+      generation: 4,
+      requestId: "r1",
+      sessionId: active.sessionId,
+      itinerary: { ...active.payload.startPackage.itinerary, extra: "東".repeat(2800000) },
+      journeys: {},
+    },
+    NOW,
+  );
+  const next = mutation?.session as TransitMobileSession;
+  expect(next.payload.startPackage.itinerary.extra === undefined).toBe(true);
+  expect(next.payload.navigationDataRevision).toEqual(active.payload.navigationDataRevision);
+});
+
 describe("TransitNavigationProcessor.replace", () => {
   const replacement = () =>
     transitStartPackageFixture({

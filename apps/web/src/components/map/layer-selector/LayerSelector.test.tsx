@@ -124,10 +124,15 @@ describe("LayerSelector desktop dock", () => {
     publishMapObstruction(MAP_FOOTER_OBSTRUCTION_ID, "bottom", 300);
     publishMapObstruction("layer-test-sheet", "bottom", 500);
     publishMobilePanelHeight("layer-test-sheet", 400);
-    render(<LayerSelector />);
+    const { rerender } = render(<LayerSelector />);
+    const top = getComputedStyle(dock("openLayerMenu")).top;
+    expect(dockBottom("openLayerMenu")).toBe("504px");
 
-    // Anchored from the top: nothing at the bottom edge moves it.
-    expect(["", "auto"]).toContain(getComputedStyle(dock("openLayerMenu")).bottom);
+    // A taller footer shortens the available space without moving the button.
+    publishMapObstruction(MAP_FOOTER_OBSTRUCTION_ID, "bottom", 550);
+    rerender(<LayerSelector />);
+    expect(getComputedStyle(dock("openLayerMenu")).top).toBe(top);
+    expect(dockBottom("openLayerMenu")).toBe("554px");
   });
 
   it("opens map type, details and tools in a bottom sheet on a phone", async () => {

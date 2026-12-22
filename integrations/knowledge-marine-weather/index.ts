@@ -1,173 +1,138 @@
-import { FetchJsonHttpError, fetchJson } from "@openmapx/core";
 import {
+  douglasFromWaveHeight,
+  fetchJson,
+  MARINE_REVISION,
+  MARINE_SOURCES,
+  type MarineCurrent,
+  type MarineHourlyPoint,
+  marineFieldProducts,
+  parseMarineWeather,
+} from "@openmapx/core";
+import {
+  asModifiedContributors,
   captureCacheWriter,
   type IntegrationContext,
   resolveIntegrationContributors,
   scalarQueries,
   snapshotContributors,
 } from "@openmapx/integration-framework";
-import type { ContributingRecord } from "@openmapx/mobility-core/contributors";
+import type { ContributingRecord, FieldContributors } from "@openmapx/mobility-core/contributors";
 
 const BASE = "https://marine-api.open-meteo.com/v1/marine";
 const FETCH_TIMEOUT_MS = 12_000;
 const CACHE_TTL = 30 * 60; // 30 min — wave models refresh every 6–12h, but tighter is fine
 const NOT_FOUND_TTL = 60 * 60; // 1h — cache "no marine data here" too
 
-const HOURLY_FIELDS = [
-  "wave_height",
-  "wave_direction",
-  "wave_period",
-  "wind_wave_height",
-  "wind_wave_direction",
-  "wind_wave_period",
-  "swell_wave_height",
-  "swell_wave_direction",
-  "swell_wave_period",
-  "ocean_current_velocity",
-  "ocean_current_direction",
-  // Modeled sea-level relative to MSL — gives a global tide curve for
-  // coordinates that aren't covered by any national prediction network.
-  "sea_level_height_msl",
-].join(",");
+export { douglasFromWaveHeight, type MarineHourlyPoint };
+
+const COLUMNS = [
+  ["wave_height", "waveHeightM", "wave", "m"],
+  ["wave_direction", "waveDirectionDeg", "wave", "°"],
+  ["wave_period", "wavePeriodS", "wave", "s"],
+  ["wind_wave_height", "windWaveHeightM", "wave", "m"],
+  ["wind_wave_direction", "windWaveDirectionDeg", "wave", "°"],
+  ["wind_wave_period", "windWavePeriodS", "wave", "s"],
+  ["swell_wave_height", "swellHeightM", "wave", "m"],
+  ["swell_wave_direction", "swellDirectionDeg", "wave", "°"],
+  ["swell_wave_period", "swellPeriodS", "wave", "s"],
+  ["ocean_current_velocity", "currentVelocityMs", "currents", "m/s"],
+  ["ocean_current_direction", "currentDirectionDeg", "currents", "°"],
+  ["sea_level_height_msl", "seaLevelHeightM", "currents", "m"],
+] as const;
+const HOURLY_FIELDS = COLUMNS.map(([field]) => field).join(",");
 
 export interface OpenMeteoMarineResponse {
-  latitude?: number;
-  longitude?: number;
-  /** Offset of the wall-clock `hourly.time` strings from UTC. */
   utc_offset_seconds?: number;
-  hourly?: {
-    time: string[];
-    wave_height?: Array<number | null>;
-    wave_direction?: Array<number | null>;
-    wave_period?: Array<number | null>;
-    wind_wave_height?: Array<number | null>;
-    wind_wave_direction?: Array<number | null>;
-    wind_wave_period?: Array<number | null>;
-    swell_wave_height?: Array<number | null>;
-    swell_wave_direction?: Array<number | null>;
-    swell_wave_period?: Array<number | null>;
-    ocean_current_velocity?: Array<number | null>;
-    ocean_current_direction?: Array<number | null>;
-    sea_level_height_msl?: Array<number | null>;
-  };
-  /** Open-Meteo returns this for inland points where no marine data exists. */
+  timezone?: string;
+  hourly?: Record<string, unknown>;
+  hourly_units?: Record<string, unknown>;
   error?: boolean;
-  reason?: string;
-}
-
-export interface MarineHourlyPoint {
-  /** UTC instant, e.g. `2026-10-31T14:00:00.000Z`. */
-  time: string;
-  waveHeightM?: number;
-  waveDirectionDeg?: number;
-  wavePeriodS?: number;
-  windWaveHeightM?: number;
-  windWaveDirectionDeg?: number;
-  windWavePeriodS?: number;
-  swellHeightM?: number;
-  swellDirectionDeg?: number;
-  swellPeriodS?: number;
-  currentVelocityMs?: number;
-  currentDirectionDeg?: number;
-  /** Modeled sea level relative to MSL, in meters. Globally available. */
-  seaLevelHeightM?: number;
-}
-
-/** Douglas Sea Scale, from significant wave height in meters. */
-type DouglasState =
-  | "calm-glassy"
-  | "calm-rippled"
-  | "smooth"
-  | "slight"
-  | "moderate"
-  | "rough"
-  | "very-rough"
-  | "high"
-  | "very-high"
-  | "phenomenal";
-
-interface MarineCurrent {
-  time: string;
-  waveHeightM?: number;
-  waveDirectionDeg?: number;
-  wavePeriodS?: number;
-  swellHeightM?: number;
-  swellDirectionDeg?: number;
-  swellPeriodS?: number;
-  currentVelocityMs?: number;
-  currentDirectionDeg?: number;
-  seaState: DouglasState;
 }
 
 interface MarineForecast extends ContributingRecord {
   current: MarineCurrent;
   hourly: MarineHourlyPoint[];
   source: "open-meteo-marine";
-}
-
-export function douglasFromWaveHeight(waveHeightM: number | undefined): DouglasState {
-  if (waveHeightM === undefined) return "calm-glassy";
-  if (waveHeightM <= 0) return "calm-glassy";
-  if (waveHeightM <= 0.1) return "calm-rippled";
-  if (waveHeightM <= 0.5) return "smooth";
-  if (waveHeightM <= 1.25) return "slight";
-  if (waveHeightM <= 2.5) return "moderate";
-  if (waveHeightM <= 4) return "rough";
-  if (waveHeightM <= 6) return "very-rough";
-  if (waveHeightM <= 9) return "high";
-  if (waveHeightM <= 14) return "very-high";
-  return "phenomenal";
+  marineRevision: typeof MARINE_REVISION;
+  fieldContributors?: FieldContributors;
 }
 
 function round2(n: number): string {
   return (Math.round(n * 100) / 100).toFixed(2);
 }
 
-function pickNumber(arr: Array<number | null> | undefined, idx: number): number | undefined {
-  if (!arr) return undefined;
-  const v = arr[idx];
-  return v === null || v === undefined ? undefined : v;
-}
-
-// Open-Meteo writes `hourly.time` as offset-less wall-clock strings in the
-// requested zone; `Date` would read them in the server's own zone.
-function toUtcInstant(wallClock: string, utcOffsetSeconds: number): string {
-  return new Date(Date.parse(`${wallClock}Z`) - utcOffsetSeconds * 1000).toISOString();
-}
-
-export function parseHourly(data: OpenMeteoMarineResponse): MarineHourlyPoint[] {
-  const h = data.hourly;
-  if (!h?.time) return [];
-  const offsetSeconds = data.utc_offset_seconds ?? 0;
-  return h.time.map((time, i) => ({
-    time: toUtcInstant(time, offsetSeconds),
-    waveHeightM: pickNumber(h.wave_height, i),
-    waveDirectionDeg: pickNumber(h.wave_direction, i),
-    wavePeriodS: pickNumber(h.wave_period, i),
-    windWaveHeightM: pickNumber(h.wind_wave_height, i),
-    windWaveDirectionDeg: pickNumber(h.wind_wave_direction, i),
-    windWavePeriodS: pickNumber(h.wind_wave_period, i),
-    swellHeightM: pickNumber(h.swell_wave_height, i),
-    swellDirectionDeg: pickNumber(h.swell_wave_direction, i),
-    swellPeriodS: pickNumber(h.swell_wave_period, i),
-    currentVelocityMs: pickNumber(h.ocean_current_velocity, i),
-    currentDirectionDeg: pickNumber(h.ocean_current_direction, i),
-    seaLevelHeightM: pickNumber(h.sea_level_height_msl, i),
-  }));
+export function normalizeMarineModels(data: OpenMeteoMarineResponse): MarineHourlyPoint[] {
+  const { hourly, hourly_units: units } = data;
+  if (
+    data.error ||
+    data.timezone !== "GMT" ||
+    data.utc_offset_seconds !== 0 ||
+    units?.time !== "iso8601" ||
+    !Array.isArray(hourly?.time) ||
+    !hourly.time.length ||
+    hourly.time.length > 72
+  )
+    throw new Error("Invalid marine time axis");
+  const points: MarineHourlyPoint[] = [];
+  let previous = -Infinity;
+  for (const time of hourly.time) {
+    const instant = typeof time === "string" ? Date.parse(`${time}Z`) : NaN;
+    if (
+      !Number.isFinite(instant) ||
+      new Date(instant).toISOString().slice(0, 16) !== time ||
+      !time.endsWith(":00") ||
+      instant <= previous
+    )
+      throw new Error("Invalid marine timestamp");
+    previous = instant;
+    points.push({ time: new Date(instant).toISOString() });
+  }
+  for (const [field, property, model, unit] of COLUMNS) {
+    const key = `${field}_meteofrance_${model}`;
+    const values = hourly[key];
+    const convert = property === "currentVelocityMs" && units[key] === "km/h";
+    if (
+      !Array.isArray(values) ||
+      values.length > points.length ||
+      (!convert && units[key] !== unit)
+    )
+      throw new Error(`Invalid marine model column ${key}`);
+    for (const [i, value] of values.entries()) {
+      if (value === null) continue;
+      if (
+        typeof value !== "number" ||
+        !Number.isFinite(value) ||
+        (property === "waveHeightM" && value < 0)
+      )
+        throw new Error("Invalid marine measurement");
+      const point = points[i];
+      if (point) point[property] = convert ? value / 3.6 : value;
+    }
+    // A truncated height column cannot prove that the entire cell is inland.
+    if (
+      property === "waveHeightM" &&
+      values.length < points.length &&
+      values.every((v) => v === null)
+    )
+      throw new Error("Incomplete marine coverage");
+  }
+  return points;
 }
 
 export function buildCurrent(hourly: MarineHourlyPoint[]): MarineCurrent | null {
   const now = Date.now();
-  let h = hourly[0];
-  if (!h) return null;
+  let selected: MarineHourlyPoint | undefined;
   let bestDiff = Number.POSITIVE_INFINITY;
   for (const point of hourly) {
-    const diff = Math.abs(new Date(point.time).getTime() - now);
+    if (!Number.isFinite(point.waveHeightM)) continue;
+    const diff = Math.abs(Date.parse(point.time) - now);
     if (diff < bestDiff) {
       bestDiff = diff;
-      h = point;
+      selected = point;
     }
   }
+  const h = selected;
+  if (!h || h.waveHeightM === undefined) return null;
   return {
     time: h.time,
     waveHeightM: h.waveHeightM,
@@ -182,33 +147,27 @@ export function buildCurrent(hourly: MarineHourlyPoint[]): MarineCurrent | null 
   };
 }
 
-/**
- * `rejected`: Open-Meteo refused this exact request (HTTP 400, its
- * `{ error: true }` envelope), so asking again gets the same answer.
- * `failed`: a timeout, network error, other non-2xx or unreadable body,
- * which says nothing about the point.
- */
-type MarineFetch =
-  | { kind: "answered"; data: OpenMeteoMarineResponse }
-  | { kind: "rejected" }
-  | { kind: "failed" };
-
-async function fetchMarine(lat: number, lng: number, signal: AbortSignal): Promise<MarineFetch> {
-  // GMT, because a local zone can change offset (DST) inside the forecast
-  // window while the response states only one `utc_offset_seconds`.
+async function fetchMarine(
+  lat: number,
+  lng: number,
+  signal: AbortSignal,
+): Promise<MarineHourlyPoint[] | null> {
+  // GMT has a single offset across DST transitions. Pin models in the same call.
   const url =
     `${BASE}?latitude=${round2(lat)}&longitude=${round2(lng)}` +
-    `&hourly=${HOURLY_FIELDS}&forecast_days=3&timezone=GMT`;
+    `&hourly=${HOURLY_FIELDS}&forecast_days=3&timezone=GMT` +
+    "&models=meteofrance_wave,meteofrance_currents&wind_speed_unit=ms";
   try {
     const data = await fetchJson<OpenMeteoMarineResponse>(url, {
       signal,
       timeoutMs: FETCH_TIMEOUT_MS,
       label: "Open-Meteo Marine",
     });
-    return { kind: "answered", data };
-  } catch (error) {
-    if (error instanceof FetchJsonHttpError && error.status === 400) return { kind: "rejected" };
-    return { kind: "failed" };
+    return normalizeMarineModels(data);
+  } catch {
+    // An unsupported model parameter can also return HTTP 400. Only a
+    // successful, understood response may establish negative coverage.
+    return null;
   }
 }
 
@@ -225,8 +184,12 @@ export function setup(ctx: IntegrationContext): void {
       return;
     }
 
-    const captured = resolveIntegrationContributors(ctx, ["open-meteo-marine"]);
-    const cacheKey = `marine:utc-v2:${round2(lat)},${round2(lng)}`;
+    const captured = {
+      service: resolveIntegrationContributors(ctx, [MARINE_SOURCES.service]),
+      wave: resolveIntegrationContributors(ctx, [MARINE_SOURCES.wave]),
+      current: resolveIntegrationContributors(ctx, [MARINE_SOURCES.current]),
+    };
+    const cacheKey = `marine:utc-v3:${round2(lat)},${round2(lng)}`;
     // Share reads and acquisition through the host. Write both outcomes
     // through the captured fence, with exact TTLs instead of the host's
     // jitter. Only the stored value is reusable, never the loader envelope.
@@ -236,24 +199,35 @@ export function setup(ctx: IntegrationContext): void {
       CACHE_TTL,
       async (signal) => {
         const writer = await captureCacheWriter(ctx.cache);
-        const fetched = await fetchMarine(lat, lng, signal);
+        const points = await fetchMarine(lat, lng, signal);
         signal.throwIfAborted();
-        if (fetched.kind === "failed") return { acquired: null };
-        const data = fetched.kind === "answered" ? fetched.data : null;
-        const hourly = data?.hourly && !data.error ? parseHourly(data) : [];
-        // Inland points can return a successful series of all-null samples.
-        const current = hourly.some((h) => h.waveHeightM !== undefined)
-          ? buildCurrent(hourly)
-          : null;
-        const acquired: Stored = current
-          ? {
-              current,
-              hourly: hourly.slice(0, 48),
-              source: "open-meteo-marine",
-              contributors: snapshotContributors(captured),
-            }
-          : { notFound: true };
-        await writer.set(cacheKey, acquired, current ? CACHE_TTL : NOT_FOUND_TTL);
+        if (!points) return { acquired: null };
+        const current = buildCurrent(points);
+        if (!current) {
+          const missing = { notFound: true } as const;
+          await writer.set(cacheKey, missing, NOT_FOUND_TTL);
+          return { acquired: missing };
+        }
+        const hourly = points.slice(0, 48);
+        const fields = Object.entries(marineFieldProducts(current, hourly)).map(
+          ([field, product]) => {
+            const pair = snapshotContributors(captured.service, captured[product]);
+            return [
+              field,
+              field === "current.seaState" ? asModifiedContributors(pair) : pair,
+            ] as const;
+          },
+        );
+        const acquired: MarineForecast = {
+          current,
+          hourly,
+          source: MARINE_SOURCES.service,
+          marineRevision: MARINE_REVISION,
+          fieldContributors: Object.fromEntries(fields),
+          contributors: snapshotContributors(...fields.map(([, credits]) => credits)),
+        };
+        if (!parseMarineWeather({ ...acquired, location: { lat, lng } })) return { acquired: null };
+        await writer.set(cacheKey, acquired, CACHE_TTL);
         return { acquired };
       },
       req.signal,
@@ -265,8 +239,14 @@ export function setup(ctx: IntegrationContext): void {
       reply.status(204).send(null);
       return;
     }
-    reply.header("Cache-Control", "public, max-age=1800");
     // Requests sharing a model grid point still own their exact coordinates.
-    reply.send({ ...result, location: { lat, lng } });
+    const response = parseMarineWeather({ ...result, location: { lat, lng } });
+    if (!response) {
+      reply.header("Cache-Control", "no-store");
+      reply.status(204).send(null);
+      return;
+    }
+    reply.header("Cache-Control", "public, max-age=1800");
+    reply.send(response);
   });
 }

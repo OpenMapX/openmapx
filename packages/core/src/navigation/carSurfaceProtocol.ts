@@ -1,6 +1,10 @@
+import { parseGeometryContributors } from "@openmapx/mobility-core/geometry-contributors";
 import { z } from "zod";
 import {
+  contributorSchema,
   enforceAggregateBounds,
+  fieldContributorSchema,
+  geometryContributorSchema,
   lngLatSchema,
   MAX_MESSAGE_BYTES,
   MAX_TOTAL_COORDINATES,
@@ -73,29 +77,56 @@ export const carViewportSchema = z
   .refine((v) =>
     [v.stable, v.visible].every((i) => i.left + i.right < v.width && i.top + i.bottom < v.height),
   );
-export const carPreviewSchema = z
-  .union([
-    z.object({ ...base, type: z.literal("car-preview"), routes: z.tuple([]) }).strict(),
-    z
-      .object({
-        ...base,
-        type: z.literal("car-preview"),
-        routes: z
-          .array(
-            z
-              .object({
-                coordinates: z.array(lngLatSchema).min(2).max(MAX_TOTAL_COORDINATES),
-              })
-              .strict(),
-          )
-          .min(1)
-          .max(9),
-        selected: z.number().int().nonnegative(),
-      })
-      .strict()
-      .refine((v) => v.selected < v.routes.length),
-  ])
-  .refine((v) => v.routes.reduce((n, r) => n + r.coordinates.length, 0) <= MAX_TOTAL_COORDINATES);
+const planId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+const selected = z.number().int().min(0).max(8);
+const revision = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+const probe = {
+  ...base,
+  documentGeneration: revision,
+  probeId: revision,
+  planId,
+  selected,
+  viewportRevision: revision,
+};
+
+const candidate = z
+  .object({
+    coordinates: z.array(lngLatSchema).min(2).max(MAX_TOTAL_COORDINATES),
+    contributors: contributorSchema.optional(),
+    fieldContributors: fieldContributorSchema.optional(),
+    geometryContributors: geometryContributorSchema.optional(),
+  })
+  .strict()
+  .refine((route) => {
+    // Never fill unowned edges from a coarser receipt. An explicit [] on a
+    // covered edge (or the entire geometry field) is authoritative.
+    if (route.geometryContributors === undefined)
+      return route.fieldContributors === undefined
+        ? route.contributors !== undefined
+        : route.fieldContributors.geometry !== undefined;
+    const spans = parseGeometryContributors(route.geometryContributors, route.coordinates.length);
+    return (
+      spans?.at(-1)?.endIndex === route.coordinates.length - 1 &&
+      spans.every((span, i) => span.startIndex === (spans[i - 1]?.endIndex ?? 0))
+    );
+  });
+export const carPreviewSchema = z.union([
+  z.object({ ...base, type: z.literal("car-preview"), routes: z.tuple([]) }).strict(),
+  z
+    .object({
+      ...base,
+      type: z.literal("car-preview"),
+      planId,
+      selected,
+      routes: z.array(candidate).min(1).max(9),
+    })
+    .strict()
+    .refine(
+      (v) =>
+        v.selected < v.routes.length &&
+        v.routes.reduce((sum, r) => sum + r.coordinates.length, 0) <= MAX_TOTAL_COORDINATES,
+    ),
+]);
 export const carNativeToWebSchema = z.union([
   z
     .object({
@@ -117,11 +148,23 @@ export const carNativeToWebSchema = z.union([
     })
     .strict(),
   carPreviewSchema,
+  z.object({ ...probe, type: z.literal("car-credit-probe") }).strict(),
   carCameraSchema,
   carPositionSchema,
 ]);
 export const carWebToNativeSchema = z.discriminatedUnion("type", [
-  z.object({ ...base, type: z.literal("car-ready") }).strict(),
+  z
+    .object({ ...base, type: z.literal("car-ready"), previewCredits: z.literal(true).optional() })
+    .strict(),
+  z
+    .object({
+      ...probe,
+      type: z.literal("car-credit-status"),
+      creditRevision: revision,
+      fits: z.boolean(),
+    })
+    .strict(),
+  z.object({ ...probe, type: z.literal("car-credit-changed"), creditRevision: revision }).strict(),
   z.object({ ...base, type: z.literal("car-map-state"), following: z.boolean() }).strict(),
   z
     .object({
@@ -156,6 +199,8 @@ export function parseCarSurfaceMessage(raw: string): ParseResult<CarSurfaceMessa
   }
   const parsed = carSurfaceMessageSchema.safeParse(value);
   if (!parsed.success) return { ok: false, error: { code: "invalid-message" } };
+  if (raw.length > 4096 && carWebToNativeSchema.safeParse(parsed.data).success)
+    return { ok: false, error: { code: "payload-too-large" } };
   if (parsed.data.type === "car-snapshot") {
     const nested = parseMobileBridgeMessage(JSON.stringify(parsed.data.message));
     if (!nested.ok) return nested;

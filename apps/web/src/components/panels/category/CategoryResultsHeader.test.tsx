@@ -2,7 +2,7 @@
 
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import { licensingFromDeclaration } from "@openmapx/mobility-core/licensing";
-import { render } from "@testing-library/react";
+import { fireEvent, render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { CategoryResultsHeader } from "./CategoryResultsHeader";
 
@@ -32,16 +32,11 @@ function renderHeader(isTransit: boolean) {
 }
 
 describe("CategoryResultsHeader attribution visibility", () => {
-  it("shows every transit feed while keeping the POI three-source expansion", () => {
-    const transit = renderHeader(true);
-    expect(transit.container.querySelectorAll("[data-source-id]")).toHaveLength(4);
-    expect(transit.queryByRole("button", { name: "common.showMore" })).toBeNull();
-    expect(transit.getByRole("button", { name: "footer.attributions" })).toBeInTheDocument();
-
-    transit.unmount();
-    const poi = renderHeader(false);
-    expect(poi.container.querySelectorAll("[data-source-id]")).toHaveLength(3);
-    expect(poi.container.querySelector('[data-source-id="delta"]')).toBeNull();
-    expect(poi.getByRole("button", { name: "common.showMore" })).toBeInTheDocument();
+  it.each([true, false])("keeps all eligible suppliers in one action (transit %s)", (isTransit) => {
+    const view = renderHeader(isTransit);
+    expect(view.container.querySelector("[data-source-id]")).toBeNull();
+    expect(view.queryByRole("button", { name: "common.showMore" })).toBeNull();
+    fireEvent.click(view.getByRole("button", { name: "footer.attributions" }));
+    for (const feed of feeds) expect(view.getByText(feed.name)).toBeVisible();
   });
 });

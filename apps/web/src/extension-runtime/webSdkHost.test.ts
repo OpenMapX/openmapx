@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import muiPackageJson from "@mui/material/package.json";
 import { createOverlayStore, registerOverlayEntry } from "@openmapx/core";
 import { SHARED_MUI_SUBPATHS, SHARED_SPECIFIERS, WEB_SDK_EXPORTS } from "@openmapx/web-sdk/shared";
+import { isValidElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { useInstalledMap } from "./webSdkHooks";
 import { webSdkHost } from "./webSdkHost";
@@ -13,6 +14,22 @@ import { webSdkHost } from "./webSdkHost";
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 
 // jsdom replaces the global URL, which fileURLToPath refuses; resolve the path instead.
+it("retains the installed SDK chip default and forwards explicit options", () => {
+  for (const display of [undefined, "details"] as const) {
+    const strip = webSdkHost.AttributionStrip({
+      attributions: [],
+      maxVisible: 0,
+      navigable: false,
+      provenanceDisplay: display,
+    });
+    expect(isValidElement(strip) && strip.props).toMatchObject({
+      maxVisible: 0,
+      navigable: false,
+      provenanceDisplay: display ?? "chips",
+    });
+  }
+});
+
 const WEB_SRC = resolve(fileURLToPath(import.meta.url), "../..");
 
 function sourceFiles(directory: string): string[] {

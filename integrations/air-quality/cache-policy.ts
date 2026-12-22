@@ -39,7 +39,7 @@ export function canonicalPointCacheKey(input: {
   providersPolicyExcluded: readonly string[];
   providerPriorities: Readonly<Record<string, number>>;
 }): string {
-  return `air-quality:${input.mode}:v1:${digest({
+  return `air-quality:${input.mode}:v2:${digest({
     cell: pointCacheCell(input.latitude, input.longitude),
     // A full-response cache also contains point-specific jurisdiction and
     // distance decisions. Bind those without rendering coordinates in keys;

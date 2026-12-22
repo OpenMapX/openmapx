@@ -31,6 +31,16 @@ class CarSurfaceHost(private val context: CarContext, private val following: (Bo
   private var presentation: Presentation? = null
   private var web: WebView? = null
   private var reply: JavaScriptReplyProxy? = null
+  private var previewCredits = false
+  private var documentGeneration = 0L
+  private var viewportRevision = 0L
+  private val retired = java.util.Collections.newSetFromMap(
+    java.util.WeakHashMap<JavaScriptReplyProxy, Boolean>()
+  )
+  private val requestCredits: (String, Int, (String?) -> Unit) -> Unit = { plan, index, replyTo ->
+    if (CarState.credits.eligible(plan, index)) probe(replyTo) else replyTo(null)
+  }
+
   private var container: SurfaceContainer? = null
   private var stable = Rect()
   private var visible = Rect()
@@ -101,6 +111,10 @@ class CarSurfaceHost(private val context: CarContext, private val following: (Bo
               }
             view.webViewClient =
               object : WebViewClient() {
+                override fun onPageStarted(v: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                  if (web === v) resetDocument()
+                }
+
                 override fun shouldOverrideUrlLoading(
                   v: WebView,
                   request: WebResourceRequest,
@@ -110,7 +124,7 @@ class CarSurfaceHost(private val context: CarContext, private val following: (Bo
                   v: WebView,
                   detail: RenderProcessGoneDetail,
                 ): Boolean {
-                  recover("render-process-gone")
+                  if (web === v) recover("render-process-gone")
                   return true
                 }
               }
@@ -155,9 +169,15 @@ class CarSurfaceHost(private val context: CarContext, private val following: (Bo
           } catch (_: Exception) {
             return@addWebMessageListener
           }
-        if (data.optInt("v") != 1) return@addWebMessageListener
+        if (data.integer("v") != 1L || proxy in retired) return@addWebMessageListener
+        if (data.opt("type") != "car-ready" && proxy !== reply) return@addWebMessageListener
         when (data.optString("type")) {
           "car-ready" -> {
+            if (reply != null || data.keys().asSequence().any { it !in setOf("v","type","previewCredits") })
+              return@addWebMessageListener
+            previewCredits = data.opt("previewCredits") == true
+            documentGeneration++
+            CarState.requestCredits = requestCredits
             // A page that loaded again resets the budget for later, unrelated failures.
             retries = 0
             reply = proxy
@@ -176,9 +196,17 @@ class CarSurfaceHost(private val context: CarContext, private val following: (Bo
             sync()
             CarState.command("attach")
           }
+          "car-credit-status" -> if (previewCredits && CarState.credits.receive(data)) {
+            CarState.changed()
+          }
+          "car-credit-changed" -> if (previewCredits && CarState.credits.remeasure(data)) probe()
           "car-map-state" -> following(data.optBoolean("following", true))
           "car-error" ->
             when (data.optString("code")) {
+              "invalid-preview" -> {
+                CarState.clearPreview()
+                CarState.changed()
+              }
               "snapshot-gap" -> CarState.command("attach")
               "style-load-failed",
               "webgl-lost" -> recover(data.optString("code"))
@@ -189,8 +217,10 @@ class CarSurfaceHost(private val context: CarContext, private val following: (Bo
       view.loadUrl("$origin/car")
     }
     if (reply != null && lastPreview !== CarState.preview) {
-      send(CarState.preview)
       lastPreview = CarState.preview
+      val sent = sendRaw(CarState.previewFor(previewCredits))
+      if (!sent) discardPreview()
+      else if (previewCredits && CarState.preview.has("planId")) probe()
     }
     val snapshot = CarState.snapshot
     if (snapshot != null && snapshot !== lastSnapshot) {
@@ -199,8 +229,56 @@ class CarSurfaceHost(private val context: CarContext, private val following: (Bo
     }
   }
 
-  private fun send(message: JSONObject) {
-    reply?.postMessage(message.toString())
+  private fun sendRaw(json: String): Boolean {
+    val target = reply ?: return false
+    return runCatching { target.postMessage(json) }.isSuccess
+  }
+
+  private fun send(message: JSONObject) = sendRaw(message.toString())
+
+  private fun resetDocument() {
+    reply?.let { retired.add(it) }
+    reply = null
+    previewCredits = false
+    lastPreview = null
+    lastSnapshot = null
+    if (CarState.requestCredits === requestCredits) {
+      CarState.requestCredits = null
+      CarState.credits.reset()
+      handler.post { CarState.changed() }
+    }
+  }
+
+  private fun discardPreview() {
+    CarState.clearPreview()
+    lastPreview = CarState.preview
+    sendRaw(CarState.CLEAR_PREVIEW)
+    CarState.changed()
+  }
+
+  private fun probe(callback: ((String?) -> Unit)? = null) {
+    val preview = CarState.preview
+    if (!previewCredits || preview !== lastPreview || !preview.has("planId") || !CarState.connected) {
+      callback?.invoke(null)
+      return
+    }
+    val message = CarState.credits.probe(
+      documentGeneration, viewportRevision, preview.getString("planId"), preview.getInt("selected"), callback,
+    )
+    if (!send(message)) {
+      discardPreview()
+      return
+    }
+    if (callback != null) {
+      CarState.changed()
+      handler.postDelayed({
+        if (CarState.credits.expire(message)) {
+          // A timeout cannot be revived by the old reply. Re-establish passive eligibility.
+          probe()
+          CarState.changed()
+        }
+      }, 2000L)
+    }
   }
 
   /** Idle-map position; replayed when the car page reloads. */
@@ -218,7 +296,10 @@ class CarSurfaceHost(private val context: CarContext, private val following: (Bo
   fun viewport() {
     val c = container ?: return
     val d = c.dpi / 160f
-    send(
+    viewportRevision++
+    val recheck = previewCredits && lastPreview?.has("planId") == true
+    if (recheck) CarState.credits.reset()
+    val sent = send(
       JSONObject()
         .put("v", 1)
         .put("type", "car-viewport")
@@ -228,6 +309,10 @@ class CarSurfaceHost(private val context: CarContext, private val following: (Bo
         .put("visible", CarViewport.insets(visible, c.width, c.height, d))
         .put("dark", context.isDarkMode)
     )
+    if (recheck) {
+      if (!sent) discardPreview() else probe()
+      CarState.changed()
+    }
   }
 
   override fun onStableAreaChanged(area: Rect) {
@@ -261,7 +346,7 @@ class CarSurfaceHost(private val context: CarContext, private val following: (Bo
   }
 
   fun release() {
-    reply = null
+    resetDocument()
     lastPosition = null
     lastPreview = null
     lastSnapshot = null

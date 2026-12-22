@@ -1,3 +1,11 @@
+import type { Attribution } from "@openmapx/mobility-core/attribution";
+import {
+  contributorsForField,
+  type FieldContributors,
+  readCapturedContributors,
+  readCapturedFieldContributors,
+  snapshotContributors,
+} from "@openmapx/mobility-core/contributors";
 import { selectStopPlatform } from "@openmapx/mobility-core/platform";
 import type { TransitPlatformEvidence } from "@openmapx/mobility-core/transit";
 import type { TransitLegCapture } from "./mobileProtocol";
@@ -13,6 +21,8 @@ import type { TransitLegCapture } from "./mobileProtocol";
 
 /** Minimal stop shape these helpers need, satisfied by the transit wire types. */
 export interface JourneyStopLike {
+  contributors?: readonly Attribution[];
+  fieldContributors?: FieldContributors;
   stopId: string;
   name?: string;
   lat?: number;
@@ -27,6 +37,31 @@ export interface JourneyStopLike {
   expectedDeparture?: string;
   canceled?: boolean;
   departed?: boolean;
+}
+
+/** Bind indexed overrides before the ridden slice loses the original stop indices. */
+export function journeyStopsWithContributors<T extends JourneyStopLike>(
+  journey:
+    | { stops?: readonly T[]; contributors?: unknown; fieldContributors?: unknown }
+    | null
+    | undefined,
+): (T & JourneyStopLike)[] | undefined {
+  if (!Array.isArray(journey?.stops)) return undefined;
+  const contributors = readCapturedContributors(journey.contributors);
+  const fields = readCapturedFieldContributors(journey.fieldContributors);
+  return journey.stops.map((stop: T, i: number) => {
+    if (!stop || stop.contributors !== undefined || stop.fieldContributors !== undefined)
+      return stop;
+    if (!fields) return contributors === undefined ? stop : { ...stop, contributors };
+    const prefix = `stops.${i}`;
+    const fieldContributors = Object.fromEntries(
+      Object.keys(stop).map((key) => [
+        key,
+        contributorsForField({ fieldContributors: fields }, `${prefix}.${key}`),
+      ]),
+    );
+    return { ...stop, fieldContributors };
+  });
 }
 
 /**
@@ -96,6 +131,10 @@ function copyPlatform(
 function copyStop(stop: JourneyStopLike): TransitLegCapture["stops"][number] {
   // Capture a bounded projection so newer provider fields cannot break an installed shell.
   return {
+    contributors: readCapturedContributors(stop.contributors),
+    fieldContributors: readCapturedFieldContributors(
+      stop.fieldContributors,
+    ) as TransitLegCapture["stops"][number]["fieldContributors"],
     stopId: stop.stopId,
     name: typeof stop.name === "string" ? stop.name.slice(0, 512) : "",
     lat: stop.lat ?? 0,
@@ -220,7 +259,19 @@ export function refreshTransitCaptures(
         } = stop;
         const fresh = next.stops[i];
         if (!fresh) return stop;
-        return {
+        // Stable labels and scheduled times keep the original snapshot. Only the
+        // live fields come from this update, including explicit empty evidence.
+        const liveFields = new Set([
+          "expectedArrival",
+          "expectedDeparture",
+          "platform",
+          "scheduledPlatform",
+          "arrivalPlatform",
+          "departurePlatform",
+          "canceled",
+          "departed",
+        ]);
+        const merged = {
           ...stable,
           expectedArrival: fresh.expectedArrival,
           expectedDeparture: fresh.expectedDeparture,
@@ -230,6 +281,29 @@ export function refreshTransitCaptures(
           departurePlatform: fresh.departurePlatform,
           canceled: fresh.canceled,
           departed: fresh.departed,
+        };
+        // Most captures have one receipt for every populated field. Keep that
+        // representation across refreshes instead of multiplying the payload.
+        const fields = Object.keys(merged).filter(
+          (key) =>
+            key !== "contributors" &&
+            key !== "fieldContributors" &&
+            merged[key as keyof typeof merged] !== undefined,
+        );
+        if (
+          !stop.fieldContributors &&
+          !fresh.fieldContributors &&
+          (!fields.some((key) => liveFields.has(key)) ||
+            JSON.stringify(stop.contributors) === JSON.stringify(fresh.contributors))
+        )
+          return merged;
+        const fieldContributors = Object.fromEntries(
+          fields.map((key) => [key, contributorsForField(liveFields.has(key) ? fresh : stop, key)]),
+        );
+        return {
+          ...merged,
+          fieldContributors,
+          contributors: snapshotContributors(...Object.values(fieldContributors)),
         };
       }),
     };

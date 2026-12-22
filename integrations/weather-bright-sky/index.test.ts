@@ -208,6 +208,7 @@ describe("Bright Sky weather provider", () => {
   });
 
   it("maps current weather and keeps km/h wind for metric", async () => {
+    expect(getProvider().changesSourceData).toBe(true);
     mockFetch.mockResolvedValueOnce(mockOk(currentResponse()));
 
     const provider = getProvider();

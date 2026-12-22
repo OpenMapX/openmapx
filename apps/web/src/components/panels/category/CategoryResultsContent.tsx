@@ -34,7 +34,7 @@ import { useMemo, useRef, useState } from "react";
 import { distinctBrandQids } from "@/components/map/CategoryResultMarkers";
 import { useExpandOnBackgroundTap } from "@/components/panels/sheet/sheetState";
 import { AttributionDetailsGroup } from "@/components/ui/AttributionDetailsGroup";
-import { categoryCardContributors, PlaceResultRow } from "@/components/ui/PlaceResultRow";
+import { PlaceResultRow } from "@/components/ui/PlaceResultRow";
 import {
   ResultItemName,
   ResultList,
@@ -228,18 +228,8 @@ export function CategoryResultsContent() {
     isTransitCategory,
     scrollRef,
   });
-  const poiAttributions =
-    !isTransitCategory && !isLoading && !isError
-      ? snapshotContributors(
-          ...(results ?? []).map((place) =>
-            categoryCardContributors(
-              place,
-              cachedSummary(cardSummaries, place, locale),
-              distanceReference ?? null,
-            ),
-          ),
-        )
-      : [];
+  // Mounted cards own their displayed fields and file-specific image credits.
+  // Don't register a second union of the same (and offscreen) POI receipts here.
   // Resolved once here (not per row — see useBrandLogos) so hook count stays
   // fixed no matter how many rows carry a brand identity.
   const brandQids = useMemo(() => distinctBrandQids(results ?? []), [results]);
@@ -301,7 +291,7 @@ export function CategoryResultsContent() {
               headerCount !== null && headerCount > 0
                 ? isTransitCategory
                   ? transitAttributions
-                  : poiAttributions
+                  : null
                 : null
             }
           />

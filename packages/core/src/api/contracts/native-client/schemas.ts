@@ -1,5 +1,7 @@
 import z from "zod/v4";
 import {
+  contributorSchema,
+  fieldContributorSchema,
   lngLatSchema,
   MOBILE_PROTOCOL_UNSUPPORTED,
   navigationRouteSchema,
@@ -12,6 +14,11 @@ import { BIKE_HILL_PREFERENCES, BIKE_PROFILES } from "../../../routing/bicycleOp
  * the fields the app reads and let every other field through, so the server
  * may add fields freely but must keep these.
  */
+
+const capturedCredits = {
+  contributors: contributorSchema.optional(),
+  fieldContributors: fieldContributorSchema.optional(),
+};
 
 const booleanQuery = z.enum(["true", "false"]);
 const decimalQuery = z.string().regex(/^-?\d+(\.\d+)?$/);
@@ -29,6 +36,7 @@ export const nativeGeocodeQuerySchema = z.strictObject({
 export const nativeGeocodeResponseSchema = z
   .array(
     z.looseObject({
+      ...capturedCredits,
       id: z.string().optional(),
       label: z.string(),
       coordinates: z.tuple([z.number(), z.number()]),
@@ -113,7 +121,8 @@ export const nativeTransitPlanRefreshBodySchema = z.strictObject({
 export const nativeTransitPlanRefreshResponseSchema = z.looseObject({
   data: z.looseObject({
     itinerary: z.looseObject({
-      legs: z.array(z.looseObject({})),
+      ...capturedCredits,
+      legs: z.array(z.looseObject(capturedCredits)),
       refreshToken: z.string().optional(),
     }),
     fallbackOccurred: z.boolean(),
@@ -135,8 +144,10 @@ const platformEvidenceSchema = z.looseObject({
 
 export const nativeVehicleJourneyResponseSchema = z.looseObject({
   data: z.looseObject({
+    ...capturedCredits,
     stops: z.array(
       z.looseObject({
+        ...capturedCredits,
         stopId: z.string(),
         name: z.string().optional(),
         lat: z.number().optional(),

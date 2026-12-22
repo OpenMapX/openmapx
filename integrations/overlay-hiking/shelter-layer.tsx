@@ -1,11 +1,13 @@
 "use client";
 
 import { escapeHtml, useDebouncedCallback } from "@openmapx/core";
+import { readCapturedContributors } from "@openmapx/integration-framework";
 import * as maplibregl from "maplibre-gl";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef } from "react";
 import { useMap } from "@/integration-api/map/MapContext";
 import { EMPTY_FEATURE_COLLECTION, type MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
+import { buildPopupCreditsHtml } from "@/integration-api/map/popupCredits";
 import { useGeoJsonSourceDataBridge } from "@/integration-api/map/useGeoJsonSourceDataBridge";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
 import {
@@ -14,6 +16,7 @@ import {
 } from "@/integration-api/map/useMapOverlayInteraction";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
+import { usePopupCreditOptions } from "@/integration-api/runtime/usePopupCreditOptions";
 import { useHikingStore } from "./store";
 
 const SOURCE_ID = "openmapx-shelters-source";
@@ -153,6 +156,7 @@ export function MountainShelterLayer() {
   }, [mapReady, mapRef, layerVisible, debouncedFetch]);
 
   // Click popup; hiding the overlay closes the popup.
+  const creditOptions = usePopupCreditOptions();
   useMapOverlayInteraction({
     id: "overlay-hiking-shelters",
     layerIds: [...INTERACTIVE_LAYERS],
@@ -186,7 +190,13 @@ export function MountainShelterLayer() {
           className: "omx-popup",
         })
           .setLngLat(coords)
-          .setHTML(html),
+          .setHTML(
+            html +
+              buildPopupCreditsHtml(
+                readCapturedContributors(props._mapAttributions) ?? [],
+                creditOptions,
+              ),
+          ),
       );
     },
   });

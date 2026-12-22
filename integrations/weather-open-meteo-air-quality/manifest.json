@@ -34,7 +34,7 @@
       "credentialOwner": "none",
       "reviewedAt": "2026-08-30",
       "apiHosts": ["air-quality-api.open-meteo.com"],
-      "attribution": "Open-Meteo and CAMS ENSEMBLE data providers",
+      "attribution": "<a href=\"https://open-meteo.com/\">Open-Meteo</a> and CAMS ENSEMBLE data providers",
       "commercialUse": "no",
       "notes": "CAMS model evidence redistributed through Open-Meteo. The free API is non-commercial; commercial deployments require an eligible Open-Meteo plan. Attribution to Open-Meteo and CAMS ENSEMBLE data providers is required.",
       "providerCountry": "CH",
@@ -69,12 +69,15 @@
             ],
             "attribution": {
               "placement": "visible",
-              "surfaces": ["content"],
+              "surfaces": ["content", "map"],
               "basis": "provider-terms",
-              "reviewedAt": "2026-10-14",
-              "evidenceUrls": ["https://open-meteo.com/en/licence"],
-              "reason": "Reviewed provider-specific attribution placement; complete notices remain available",
-              "compactText": "<a href=\"https://open-meteo.com/\">Weather data by Open-Meteo.com</a>"
+              "reviewedAt": "2026-12-21",
+              "evidenceUrls": [
+                "https://open-meteo.com/en/docs/air-quality-api",
+                "https://open-meteo.com/en/licence"
+              ],
+              "reason": "Credit the CAMS ENSEMBLE providers and link Open-Meteo beside air-quality data.",
+              "compactText": "<a href=\"https://open-meteo.com/\">Open-Meteo</a> and CAMS ENSEMBLE data providers"
             }
           }
         ],

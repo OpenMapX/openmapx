@@ -135,7 +135,7 @@ export function PlacePhotoHero({ photos, placeName, onClose, onViewPhotos, onPho
           "& a": { fontSize: "inherit" },
         }}
       >
-        <PhotoAttribution photo={photo} color="#fff" compact />
+        <PhotoAttribution key={photo.url} photo={photo} color="#fff" compact />
       </Box>
       {/* Close button */}
       {onClose && (

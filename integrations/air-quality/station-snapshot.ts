@@ -13,7 +13,7 @@ import {
 import { z } from "zod";
 
 const PURPOSE = "air-quality-stations-v1";
-const SCHEMA_REVISION = "air-quality-stations-1";
+const SCHEMA_REVISION = "air-quality-stations-2";
 const SNAPSHOT_TTL_MS = 5 * 60_000;
 const MAX_SNAPSHOT_BYTES = 8 * 1_024 * 1_024;
 const MAX_SNAPSHOT_FEATURES = 2_000;
@@ -83,7 +83,7 @@ function requireCodec(codec: OpaqueCursorCodec | undefined): OpaqueCursorCodec {
 }
 
 function snapshotKey(id: string): string {
-  return `air-quality:station-snapshot:${id}`;
+  return `air-quality:station-snapshot:${SCHEMA_REVISION}:${id}`;
 }
 
 export function policyFingerprint(input: {
@@ -158,6 +158,13 @@ export async function readStationSnapshot(
       throw new StationCursorExpiredError("Station cursor expired");
     throw new StationCursorInvalidError("Station cursor is invalid");
   }
+  // A signed cursor from the previous release should restart pagination.
+  if (
+    cursorPayloadSchema
+      .extend({ schemaRevision: z.literal("air-quality-stations-1") })
+      .safeParse(raw).success
+  )
+    throw new StationCursorExpiredError("Station snapshot revision changed");
   const payload = cursorPayloadSchema.safeParse(raw);
   if (!payload.success || payload.data.queryHash !== queryHash)
     throw new StationCursorInvalidError("Station cursor does not match this query");

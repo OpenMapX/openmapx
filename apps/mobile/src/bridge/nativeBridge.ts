@@ -1,4 +1,5 @@
 import {
+  MAX_MESSAGE_BYTES,
   MOBILE_PROTOCOL_MAX,
   MOBILE_PROTOCOL_MIN,
   type NativeToWebMessage,
@@ -359,7 +360,12 @@ export class NativeBridge {
           : { channelGeneration: draft.channelGeneration }),
       });
 
-    this.deps.inject(buildOutboundScript(validated.data));
+    const script = buildOutboundScript(validated.data, MAX_MESSAGE_BYTES);
+    if (script === null) {
+      this.deps.reportInvalid?.(draft.type);
+      return "invalid";
+    }
+    this.deps.inject(script);
     return "sent";
   }
 

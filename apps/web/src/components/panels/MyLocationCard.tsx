@@ -10,7 +10,12 @@ import type { LngLat } from "@openmapx/core";
 import { useReverseGeocoding } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
-import { formatMapCoordinates, mapLocationPlace } from "@/components/map/mapLocation";
+import {
+  formatMapCoordinates,
+  locationCredits,
+  mapLocationPlace,
+} from "@/components/map/mapLocation";
+import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { routeFromOrTo, shareLocationLink } from "@/lib/locationActions";
 import { LocationCard, LocationCardAction } from "./locationCard";
 import { useSaveParking } from "./parking/useSaveParking";
@@ -55,6 +60,9 @@ export function MyLocationCard({ coords, onClose }: { coords: LngLat; onClose: (
   return (
     <>
       <LocationCard
+        credits={
+          <AttributionStrip inset attributions={locationCredits(null, reverseGeo, ["address"])} />
+        }
         ariaLabel={t("yourLocation")}
         icon={<MyLocationIcon sx={{ color: "primary.main" }} />}
         onClose={onClose}
