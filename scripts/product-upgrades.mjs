@@ -142,6 +142,18 @@ export function upgradeHistory(published, version, origins, destination) {
     past.set(id, manifest);
     previous = id;
   }
+  if (stableVersionPattern.test(version) && previous) {
+    // A promotion reuses the prerelease images. It must still carry the newest
+    // published schema, even when it declares no incoming upgrade paths.
+    const latest = past.get(previous);
+    assert(
+      destination.product?.migrationCount === latest.product.migrationCount &&
+        destination.product?.migrationLockSha256 === latest.product.migrationLockSha256 &&
+        destination.databaseMigrationHead.when === latest.databaseMigrationHead.when &&
+        destination.databaseMigrationHead.tag === latest.databaseMigrationHead.tag,
+      "Promotion would roll back the published migration prefix",
+    );
+  }
   checkEdges(version, origins, destination, past);
   return history;
 }
