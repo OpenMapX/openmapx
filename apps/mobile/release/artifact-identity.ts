@@ -23,6 +23,7 @@ export interface ArtifactIdentity {
   protocol: number;
   commit: string;
   signer: string | null;
+  appleAuthority: string | null;
   teamId: string | null;
   applicationIdentifier: string | null;
   noticesSha256: string;
@@ -141,6 +142,15 @@ export function verifyArtifact(
     const signing = m.publicSigning;
     if (platform === "ios") {
       const team = signing.appleTeamId;
+      // The upload is signed by the developer. A delivered app must have
+      // different bytes and Apple's own leaf, even when both share a Team ID.
+      const authority = artifact.appleAuthority;
+      requireMatch(
+        distributed
+          ? authority === "Apple iPhone OS Application Signing" && file.sha256 !== expected.sha256
+          : /^(Apple Distribution|iPhone Distribution): .+$/.test(authority ?? ""),
+        "Apple distribution channel",
+      );
       requireMatch(
         !!team &&
           /^[A-Z0-9]{10}$/.test(team) &&
@@ -277,6 +287,7 @@ function readAndroid(file: string, kind: "apk" | "aab", signed: boolean) {
     ),
     signer,
     permissions: [...new Set(permissions)].sort(),
+    appleAuthority: null,
     teamId: null,
     applicationIdentifier: null,
   };
@@ -287,18 +298,13 @@ function readIos(app: string, origin: string) {
   const plist = JSON.parse(
     command("plutil", ["-convert", "json", "-o", "-", join(app, "Info.plist")]),
   );
-  command("codesign", ["--verify", "--deep", "--strict", app]);
+  command("codesign", ["--verify", "--deep", "--strict", "-R=anchor apple generic", app]);
   const display = spawnSync("codesign", ["-dv", "--verbose=4", app], {
     encoding: "utf8",
     timeout: 30_000,
   });
-  if (
-    display.status !== 0 ||
-    !/^Authority=(Apple Distribution|Apple iPhone OS Application Signing|iPhone Distribution)/m.test(
-      display.stderr,
-    )
-  )
-    throw new Error("Missing iOS distribution signature");
+  if (display.status !== 0) throw new Error("Missing iOS distribution signature");
+  const appleAuthority = match(display.stderr, /^Authority=(.+)$/m, "Apple signing authority");
   const signer = match(display.stderr, /^TeamIdentifier=([A-Z0-9]{10})$/m, "Apple signing team");
   const xml = command("codesign", ["-d", "--entitlements", ":-", app]);
   const entitlements = JSON.parse(
@@ -326,6 +332,7 @@ function readIos(app: string, origin: string) {
     version: plist.CFBundleShortVersionString,
     buildNumber: plist.CFBundleVersion,
     signer,
+    appleAuthority,
     teamId: entitlements["com.apple.developer.team-identifier"],
     applicationIdentifier: entitlements["application-identifier"],
     permissions,

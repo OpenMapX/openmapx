@@ -39,6 +39,7 @@ const actual: ArtifactIdentity = {
   signer: upload,
   noticesSha256: digest,
   permissions: ["android.permission.INTERNET"],
+  appleAuthority: null,
   teamId: null,
   applicationIdentifier: null,
 };
@@ -170,11 +171,30 @@ describe("signed targets", () => {
       buildNumber: "5",
       file: archive,
       signer: team,
+      appleAuthority: "Apple Distribution: Test Team (ABCDE12345)",
       teamId: team,
       applicationIdentifier: `${team}.${actual.appId}`,
     };
     expect(verifyArtifact(candidate, [ipa], "candidate").status).toBe("verified");
+    const delivered = {
+      ...ipa,
+      appleAuthority: "Apple iPhone OS Application Signing",
+      file: { ...archive, sha256: "e".repeat(64) },
+    };
+    expect(verifyArtifact(candidate, [ipa], "distributed").status).toBe("blocked");
+    expect(verifyArtifact(candidate, [delivered], "distributed").status).toBe("verified");
     for (const delta of [
+      { file: archive },
+      { appleAuthority: ipa.appleAuthority },
+      { appleAuthority: "Apple iPhone OS Application Signing (other)" },
+      { teamId: null },
+    ])
+      expect(verifyArtifact(candidate, [{ ...delivered, ...delta }], "distributed").status).toBe(
+        "blocked",
+      );
+    for (const delta of [
+      { appleAuthority: delivered.appleAuthority },
+      { appleAuthority: "Apple Development: Test Team (ABCDE12345)" },
       { teamId: null },
       { signer: null },
       { applicationIdentifier: `${team}.other.app` },
