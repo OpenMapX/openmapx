@@ -24,10 +24,30 @@ describe("last map view", () => {
     useSettingsStore.getState().hydrate();
   });
 
-  it("remembers the view by default", () => {
-    expect(useSettingsStore.getState().rememberMapView).toBe(true);
+  it("keeps the view off disk by default", () => {
+    expect(useSettingsStore.getState().rememberMapView).toBe(false);
+    writeLastMapView({ center: [13.405, 52.52], zoom: 14.5 });
+    expect(storage.getString("openmapx:map:last-view")).toBeNull();
+  });
+
+  it("remembers an explicit choice across launches, even before settings hydrate", () => {
+    useSettingsStore.getState().setRememberMapView(true);
+    useSettingsStore.setState({ rememberMapView: false });
     writeLastMapView({ center: [13.405, 52.52], zoom: 14.5 });
     expect(readLastMapView()).toEqual({ center: [13.405, 52.52], zoom: 14.5 });
+    useSettingsStore.getState().hydrate();
+    expect(useSettingsStore.getState().rememberMapView).toBe(true);
+    expect(readLastMapView()).toEqual({ center: [13.405, 52.52], zoom: 14.5 });
+  });
+
+  it.each([null, "false", "invalid"])("discards a previous view without opt-in (%s)", (choice) => {
+    if (choice) storage.setString("openmapx:map:remember-view", choice);
+    storage.setString("openmapx:map:last-view", JSON.stringify({ center: [10, 10], zoom: 3 }));
+    expect(readLastMapView()).toBeNull();
+    useSettingsStore.getState().hydrate();
+    expect(storage.getString("openmapx:map:last-view")).toBeNull();
+    useSettingsStore.getState().setRememberMapView(true);
+    expect(readLastMapView()).toBeNull();
   });
 
   it("has no view before one is saved", () => {
@@ -35,6 +55,7 @@ describe("last map view", () => {
   });
 
   it("ignores a corrupt or out-of-range saved view", () => {
+    useSettingsStore.getState().setRememberMapView(true);
     storage.setString("openmapx:map:last-view", "{not json");
     expect(readLastMapView()).toBeNull();
     storage.setString("openmapx:map:last-view", JSON.stringify({ center: [200, 10], zoom: 3 }));
@@ -46,6 +67,7 @@ describe("last map view", () => {
   });
 
   it("deletes the saved view and stops saving when switched off", () => {
+    useSettingsStore.getState().setRememberMapView(true);
     writeLastMapView({ center: [13.405, 52.52], zoom: 14 });
     useSettingsStore.getState().setRememberMapView(false);
 
@@ -61,6 +83,7 @@ describe("last map view", () => {
   });
 
   it("honours a stored opt-out before the settings store is hydrated", () => {
+    useSettingsStore.setState({ rememberMapView: true });
     storage.setString("openmapx:map:remember-view", "false");
     storage.setString("openmapx:map:last-view", JSON.stringify({ center: [10, 10], zoom: 3 }));
     expect(useSettingsStore.getState().rememberMapView).toBe(true);

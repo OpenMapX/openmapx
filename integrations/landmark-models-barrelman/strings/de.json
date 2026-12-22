@@ -4,7 +4,7 @@
   "dataSources": {
     "barrelman-landmarks": {
       "purpose": "3D-Modelle von Wahrzeichen in der 3D-Ansicht zeigen.",
-      "dataSent": "Nichts über Sie. Der OpenMapX-Server ruft öffentliche Katalog- und Modelldateien ab.",
+      "dataSent": "Unser Server ruft einen öffentlichen Katalog und einzelne Modelle anhand ihrer Kennung ab. Die Anfrage kann erkennen lassen, welches Wahrzeichen Sie gerade betrachten.",
       "dataReceived": "Positionen, Metadaten und 3D-Modelldateien von Wahrzeichen."
     },
     "openstreetmap": {

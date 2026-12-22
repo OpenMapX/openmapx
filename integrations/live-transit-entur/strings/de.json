@@ -4,7 +4,7 @@
   "dataSources": {
     "entur-live-vehicles": {
       "purpose": "Abruf der Echtzeitpositionen überwachter norwegischer ÖPNV-Fahrzeuge innerhalb des sichtbaren Kartenausschnitts zur Animation auf dem Live-Transit-Overlay",
-      "dataSent": "Eine GraphQL-Abfrage mit den Begrenzungsrahmen-Koordinaten des Kartenausschnitts, einem maximalen Datenalter-Zeitfenster sowie dem ET-Client-Name-Header; keine Nutzerdaten",
+      "dataSent": "Eine GraphQL-Abfrage mit den Begrenzungsrahmen-Koordinaten des Kartenausschnitts, einem maximalen Datenalter-Zeitfenster sowie dem ET-Client-Name-Header",
       "dataReceived": "Echtzeit-Fahrzeugpositionen mit Koordinaten, Fahrtrichtung, Geschwindigkeit, Verkehrsmittel, Linie, Betreiber und Service-Journey-Referenzen"
     },
     "entur-live-situations": {

@@ -4,8 +4,11 @@ import { backupExportEncryption } from "../services/backup-export";
 import { cachedBackupExportInventory } from "../services/backup-status";
 import { lastTargetListing } from "../services/backup-targets/listing";
 import { activeBackupTarget } from "../services/backup-targets/registry";
+import { privacyRecipients } from "../services/privacy-recipients";
+import { providerPolicyReady, revalidateProviderAccess } from "../services/provider-access";
 import { retentionPeriods } from "../services/retention-settings";
 import { resolveSettingValues } from "../services/settings";
+import { loadMapSettings } from "../utils/map-settings";
 import { declareRouteAuth } from "../utils/route-auth";
 
 /**
@@ -72,8 +75,24 @@ export const legalConfigRoute: FastifyPluginAsync = async (fastify) => {
         publicSource,
     );
 
-    reply.header("Cache-Control", "public, max-age=60");
+    const [{ getAllIntegrations }, map] = await Promise.all([
+      import("../integration-host"),
+      loadMapSettings(),
+      revalidateProviderAccess(),
+    ]);
+    reply.header("Cache-Control", "no-store");
     return reply.send({
+      runtime: {
+        ...privacyRecipients(getAllIntegrations()),
+        policyReady: providerPolicyReady(),
+        openFreeMap: map.onlineVectors,
+        mapTiler: map.imagery.available && map.imagery.endpoint === "maptiler",
+      },
+      dpoContact: process.env.LEGAL_DPO_CONTACT?.trim() ?? "",
+      privacyDetails: {
+        en: process.env.LEGAL_PRIVACY_DETAILS_EN?.trim() ?? "",
+        de: process.env.LEGAL_PRIVACY_DETAILS_DE?.trim() ?? "",
+      },
       name: text("name"),
       street: text("street"),
       postalCode: text("postalCode"),

@@ -68,11 +68,23 @@ describe("computeAiSearchDisclosure", () => {
     expect(disclosure.cloudProviderLabels).toEqual(["gemini-fast", "gemini-quality"]);
   });
 
+  it("does not hide one processor behind another using the same id", () => {
+    const other = { ...google, name: "Other", privacyUrl: "https://other.example/privacy" };
+    const disclosure = computeAiSearchDisclosure([
+      provider({ id: "gemini", ai: true, cloud: true, processors: [google] }),
+      provider({ id: "custom", ai: true, cloud: true, processors: [other] }),
+    ]);
+    expect(disclosure.cloudProcessors).toEqual([google, other]);
+  });
+
   it("publishes the effective cloud privacy policy", () => {
     const providers = [provider({ id: "gemini", ai: true, cloud: true, processors: [google] })];
 
     expect(computeAiSearchDisclosure(providers, "strict")).toMatchObject({
-      cloudActive: true,
+      aiActive: false,
+      cloudActive: false,
+      cloudProcessors: [],
+      cloudProviderLabels: [],
       cloudAvailable: false,
       cloudConsentRequired: false,
       cloudRequiresSignIn: false,

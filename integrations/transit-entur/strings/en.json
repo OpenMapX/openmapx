@@ -9,12 +9,12 @@
     },
     "entur-vehicles": {
       "purpose": "Track live positions of monitored Norwegian transit vehicles, either for a single line or within the map view, to show them on the map",
-      "dataSent": "A GraphQL query containing either a line reference or bounding-box coordinates, a maximum data-age window, and the ET-Client-Name header; no user data",
+      "dataSent": "A GraphQL query containing either a line reference or bounding-box coordinates, a maximum data-age window, and the ET-Client-Name header",
       "dataReceived": "Realtime vehicle positions with coordinates, bearing, speed, delay, transport mode, occupancy, line, operator, and service-journey references"
     },
     "entur-nsr": {
       "purpose": "Resolve detailed stop, quay, accessibility, facility, parking, and fare-zone metadata from Norway's National Stop Register",
-      "dataSent": "A REST request containing the stop place or quay identifier in the URL path and the ET-Client-Name header; no user data",
+      "dataSent": "A REST request containing the stop place or quay identifier in the URL path and the ET-Client-Name header",
       "dataReceived": "Stop place and quay records with coordinates, names, transport modes, platform codes, accessibility limitations, equipment, parking, and fare-zone details"
     },
     "entur-geocoder": {

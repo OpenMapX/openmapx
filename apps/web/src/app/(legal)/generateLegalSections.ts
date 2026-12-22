@@ -175,7 +175,13 @@ export function generatePrivacySectionsFromManifests(
         });
       }
 
-      const service = ds.name || localized(integration, locale, "name") || integration.name;
+      // The operator identifies the configured server in the deployment details.
+      // The manifest describes the software, not the server's operator or country.
+      const configuredPlanner =
+        integration.isBuiltIn && integration.id === "transit-otp" && ds.sourceId === "otp";
+      const service = configuredPlanner
+        ? "OpenTripPlanner"
+        : ds.name || localized(integration, locale, "name") || integration.name;
       const exposure = ds.endUserExposure
         ? (strings.exposure[ds.endUserExposure] ?? ds.endUserExposure)
         : "";
@@ -187,7 +193,8 @@ export function generatePrivacySectionsFromManifests(
           localizedDataSourceField(integration, locale, ds, "service") ||
           "",
         dataSent: localizedDataSourceField(integration, locale, ds, "dataSent") || "",
-        country: ds.providerCountry,
+        // Intl.DisplayNames localizes CLDR's unknown region code in both locales.
+        country: configuredPlanner ? "ZZ" : ds.providerCountry,
         privacy: ds.providerPrivacyUrl,
         endUserExposure: exposure,
       });

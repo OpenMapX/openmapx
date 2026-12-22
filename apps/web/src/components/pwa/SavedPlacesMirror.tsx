@@ -5,6 +5,10 @@ import { STORAGE_KEYS, useSavedOwner } from "@openmapx/core";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { idbDelete, idbGet, idbSet } from "@/lib/idbStore";
+import {
+  isOfflineSavedPlacesEnabled,
+  useOfflineSavedPlacesEnabled,
+} from "@/lib/offlineSavedPlaces";
 import { localStorageAdapter } from "@/lib/storage";
 import { createManagedTimeout } from "@/lib/timers";
 import { useMarkMirrorAvailable } from "@/providers/SessionAuthorityBoundary";
@@ -52,6 +56,9 @@ interface SavedMirror {
 /** Drop the cached saved-data queries (memory only). */
 function removeSavedQueries(queryClient: QueryClient, owner: string | false): void {
   for (const root of SAVED_QUERY_ROOTS) {
+    // Removing a query alone leaves current observers showing its last value.
+    // Offline reads have no network source, so resetting cannot refetch them.
+    if (owner === false) void queryClient.resetQueries({ queryKey: [root, false] });
     queryClient.removeQueries({ queryKey: [root, owner] });
   }
 }
@@ -63,28 +70,45 @@ function dropSavedCaches(queryClient: QueryClient): Promise<void> {
 }
 
 /**
- * Keeps the user's saved lists / places / labels usable offline. The saved-data
- * queries are server-only, so on a cold offline launch they'd otherwise be
- * empty. This mirrors each saved-places query into IndexedDB whenever it loads,
- * and seeds the query cache from that mirror on startup so the data renders
- * without a connection.
- *
- * The mirror is stamped with its owner's user id. It is seeded only for that
- * owner, or while the session is unknown (lookup pending or offline, when no
- * live session is available), so a single-user device still hydrates its own
- * last-known data offline. It is dropped, together with the cached saved-data
- * queries, as soon as the server confirms there is no session or a different
- * user signs in, so on a shared device one user can never see another's saved
- * places. Read-only offline — queuing offline edits for replay is a separate
- * follow-up.
+ * Opt-in, read-only offline copy of saved lists, places and labels. While the
+ * session is unknown, anyone using this browser may see the last copy. Once
+ * resolved, only the matching user can load it. A confirmed sign-out or
+ * account change drops the previous user's data.
  */
 export function SavedPlacesMirror(): null {
   const queryClient = useQueryClient();
   const owner = useSavedOwner();
+  const enabled = useOfflineSavedPlacesEnabled();
   const markMirrorAvailable = useMarkMirrorAvailable();
   const prevOwnerRef = useRef<string | null | false | undefined>(undefined);
 
+  // Release private query data on session changes even with offline storage
+  // disabled. Toggling the preference must leave the live account cache intact.
   useEffect(() => {
+    if (owner === null) return;
+    const onClear = (event: StorageEvent) => {
+      if (event.key === null) removeSavedQueries(queryClient, owner);
+    };
+    window.addEventListener("storage", onClear);
+    return () => {
+      window.removeEventListener("storage", onClear);
+      removeSavedQueries(queryClient, owner);
+    };
+  }, [queryClient, owner]);
+
+  useEffect(() => {
+    // The server snapshot is always off. Check the browser choice before
+    // deleting old automatic copies or starting any IndexedDB read.
+    if (!isOfflineSavedPlacesEnabled()) {
+      try {
+        localStorageAdapter.remove(generationKey);
+      } catch {
+        // A blocked localStorage must not prevent IndexedDB cleanup.
+      }
+      void dropSavedCaches(queryClient);
+      return;
+    }
+    if (!enabled) return;
     const prev = prevOwnerRef.current;
     prevOwnerRef.current = owner;
     // Only a known signed-in user's results are mirrored.
@@ -100,12 +124,12 @@ export function SavedPlacesMirror(): null {
       !cancelled &&
       prevOwnerRef.current === userId &&
       generation !== null &&
+      isOfflineSavedPlacesEnabled() &&
       localStorageAdapter.getString(generationKey) === generation;
     const onStorage = (event: StorageEvent) => {
       if ((event.key === null || (userId && event.key === generationKey)) && !current()) {
         cancelled = true;
         writeTimer.cancel();
-        if (owner !== null) removeSavedQueries(queryClient, owner);
       }
     };
     window.addEventListener("storage", onStorage);
@@ -139,22 +163,23 @@ export function SavedPlacesMirror(): null {
         return;
       }
       const record = await idbGet<Partial<StoredSavedMirror>>(MIRROR_KEY);
-      if (cancelled || !record) return;
+      if (cancelled || !isOfflineSavedPlacesEnabled()) return;
       if (
-        record.version !== SAVED_PLACES_MIRROR_VERSION ||
-        typeof record.userId !== "string" ||
-        !record.userId
+        record &&
+        (record.version !== SAVED_PLACES_MIRROR_VERSION ||
+          typeof record.userId !== "string" ||
+          !record.userId)
       ) {
         await idbDelete(MIRROR_KEY);
         return;
       }
-      const { version: _version, ...stored } = record;
+      const { version: _version, ...stored } = record ?? {};
       // A known user only ever gets a mirror stamped with their own id.
-      if (userId && stored.userId !== userId) {
+      if (record && userId && stored.userId !== userId) {
         await dropSavedCaches(queryClient);
         return;
       }
-      if (owner === false) markMirrorAvailable?.(record.userId);
+      if (owner === false && record?.userId) markMirrorAvailable?.(record.userId);
       // Network results may have arrived while IndexedDB was reading. Preserve
       // current cache data before merging/seeding the older stored snapshot.
       const lists =
@@ -174,6 +199,8 @@ export function SavedPlacesMirror(): null {
           listPlaces[id] = query.state.data as SavedPlace[];
         }
       }
+      // The user may enable offline access after these queries have loaded.
+      if (!lists && !labels && !Object.keys(listPlaces).length) return;
       Object.assign(mirror, stored, { labels, listPlaces });
       if (lists) updateLists(lists);
       // Seed the cache only where it's still empty, so fresher network data is
@@ -223,12 +250,8 @@ export function SavedPlacesMirror(): null {
       writeTimer.cancel();
       window.removeEventListener("storage", onStorage);
       unsubscribe();
-      // This signed-in owner is ending (sign-out, account switch, impersonation).
-      // Release their saved data from memory; the next instance decides about the
-      // IndexedDB copy (kept offline for the same user, dropped otherwise).
-      if (owner !== null) removeSavedQueries(queryClient, owner);
     };
-  }, [queryClient, owner, markMirrorAvailable]);
+  }, [queryClient, owner, markMirrorAvailable, enabled]);
 
   return null;
 }

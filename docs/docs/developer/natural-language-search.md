@@ -85,19 +85,21 @@ Invalid JSON, schema violations, provider errors, and timeouts all move to the n
 
 ## Privacy and consent
 
-The server decides whether a request may use cloud; a client cannot unlock it by itself. Cloud access is fail-closed at both the client and integration boundary:
+To offer cloud parsing, configure a provider and any required credential, then approve `search-nlp-cloud` in the [provider settings](../administration/integrations-administration.md#ai-assisted-search-disclosure). The server checks the current approval and the configured mode before routing a request.
 
-- **`privacyMode: strict`** always removes cloud providers, even if a client sends a positive cloud-consent signal.
-- **`privacyMode: consent`** (default) uses cloud only for a signed-in user whose request carries an explicit positive consent signal. The consent then belongs to an account the server has verified. An anonymous request is always local-only in this mode, whatever it sends, and its response reports cloud as unavailable. The integration's disclosure metadata says so with `cloudRequiresSignIn`, and the browser asks only a signed-in user. Without remembered acceptance, the browser offers consent before a cloud-authorized parse. Remembered acceptance can authorize the first request; the request still carries the explicit signal.
-- **`privacyMode: open`** permits policy-deferred cloud access. The browser can authorize the first parse after reading integration disclosure metadata. A local-only parse followed by a retry also supports servers that disclose policy in the parse response. A remembered decline continues to win.
+- **`strict`** excludes cloud providers from both parsing and the public list of active processors.
+- **`consent`** (default) requires a signed-in user and an explicit opt-in. The disclosure sets `cloudRequiresSignIn` and anonymous parses report cloud as unavailable.
+- **`open`** also accepts signed-out requests and lets API clients defer the cloud decision to the server. The web app still asks before authorizing cloud processing.
 
-Every cloud call also passes a budget held in Valkey before it is sent: the deployment's daily total (`cloudRequestsPerDay`) and the caller's hourly share of it (`cloudRequestsPerClientPerHour`), counted per signed-in user or, in open mode, per client network. A refused call does not reach the provider and does not trip its circuit breaker; the search uses the local providers instead, and that answer is not cached. Without a reachable Valkey no cloud call is made.
+The browser needs the list of processors from `GET /api/integrations` before it offers cloud AI. It stores a choice locally for the current account or signed-out visitor, the disclosed providers and the policy. Users can withdraw it in [Settings → Search → Cloud AI search](../features/search.md#privacy-and-consent). A parse response alone never triggers a cloud retry.
 
-Only the **query text and rounded map center** are included in the model prompt. Account identity, exact device location, and the map bounding box are not sent. Cache keys include the complete provider chain and whether cloud was authorized, so a cloud-produced result cannot satisfy a local-only request.
+Every cloud call must fit both Valkey budgets, the deployment's daily total (`cloudRequestsPerDay`) and the caller's hourly share (`cloudRequestsPerClientPerHour`). The hourly budget applies per signed-in user or, for anonymous requests in open mode, per client network. A refused call leaves the provider's circuit breaker unchanged. The search uses local providers instead and skips caching that answer. Without a reachable Valkey, the server skips cloud processing.
+
+The model prompt includes the **full query text and rounded map center**. Both may contain personal information. OpenMapX omits account identifiers and map bounds from the prompt. Cache keys include the complete provider chain and whether cloud was authorized, so a cloud-produced result cannot satisfy a local-only request.
 
 When cloud is active, OpenMapX publishes secret-free processor metadata on the legal pages. Built-in providers supply their own metadata; custom cloud-compatible definitions must supply `id`, `name`, `countryCode`, and an HTTPS `privacyUrl`. See [AI-assisted search disclosure](../administration/integrations-administration.md#ai-assisted-search-disclosure).
 
-**Cloud is off by default.** A cloud adapter must be present in `providers`, its credential must exist, and the active privacy policy must authorize the request. The shipped configuration has no cloud definition or cloud credential.
+**Cloud is off by default.** The shipped configuration has no cloud definition or cloud credential.
 
 ## Administration and operational settings
 
@@ -148,6 +150,26 @@ Custom clients can call `POST /api/integrations/search-nlp/parse`. The request b
 | `consented`       | Allows cloud in `open`, and in `consent` for a signed-in user; `strict` overrides it |
 | `defer-to-server` | Allows cloud only when the operator selected `open`                                  |
 
+For either cloud option, include a `cloudScope` string matching the account and the `search-nlp` disclosure from `GET /api/integrations`. Missing or outdated values limit the request to local parsing. To calculate it, use the lowercase hexadecimal SHA-256 digest of the UTF-8 bytes of the following expression. Use the signed-in user ID or `null` for `userId`, preserve both lists in their original order and use the exact values from the disclosure `d`.
+
+```js
+JSON.stringify([
+  1,
+  userId,
+  d.cloudConsentRequired,
+  d.cloudRequiresSignIn ?? false,
+  d.cloudProviderLabels,
+  d.cloudProcessors.map(({ id, name, countryCode, privacyUrl }) => [
+    id,
+    name,
+    countryCode,
+    privacyUrl,
+  ]),
+]);
+```
+
+The digest lets the server detect a stale choice. The client must still present the recipients and collect the user's decision before sending `consented`.
+
 The response includes the validated `intent`, its `resolvedBbox`, provider ID and label, whether that result used cloud, whether cloud is available under the current policy and needs consent, the available cloud provider labels, and whether the intent came from cache. A request rejected by the hourly limit returns `429` with `Retry-After: 3600`. The limit is counted per client network (an IPv4 address or an IPv6 /64), using the key the host derives from the trusted peer address; nothing in the request can choose or change it. With Valkey the count is atomic. If Valkey is configured but unreachable, the request is served by the keyword parser alone, since neither cloud spend nor local model time can be metered. The host dispatcher separately applies its own per-client limit. Parsing or spatial-resolution failure can return `502`. The browser falls back to plain visible-area search when parsing fails or produces no plausible intent.
 
 ### Intent application and area resolution
@@ -158,11 +180,11 @@ The browser applies the returned filter, supported hours constraints, and sort o
 
 ## Troubleshooting
 
-| Symptom                                       | Check                                                                                                                   |
-| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Cloud definition never runs                   | Confirm the matching vault credential exists, the provider is before `keyword`, and privacy mode/consent permits cloud. |
-| Custom endpoint is rejected                   | Cloud endpoints require HTTPS and processor metadata; local endpoints require a private hostname/IP.                    |
-| Compatible endpoint rejects `response_format` | Set `supportsStructuredOutputs` to `false`.                                                                             |
-| Ollama requests use the wrong path            | Configure the Ollama server root; OpenMapX appends `/v1`.                                                               |
-| Every model falls back to keyword             | Inspect provider warnings for timeout, invalid model ID, or structured-output validation errors.                        |
-| A recently failed cloud provider is skipped   | Wait up to 60 seconds for its circuit breaker after correcting the underlying problem.                                  |
+| Symptom                                       | Check                                                                                                |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Cloud definition never runs                   | Check the credential, provider order, operator approval, privacy mode and current `cloudScope`.      |
+| Custom endpoint is rejected                   | Cloud endpoints require HTTPS and processor metadata; local endpoints require a private hostname/IP. |
+| Compatible endpoint rejects `response_format` | Set `supportsStructuredOutputs` to `false`.                                                          |
+| Ollama requests use the wrong path            | Configure the Ollama server root; OpenMapX appends `/v1`.                                            |
+| Every model falls back to keyword             | Inspect provider warnings for timeout, invalid model ID, or structured-output validation errors.     |
+| A recently failed cloud provider is skipped   | Wait up to 60 seconds for its circuit breaker after correcting the underlying problem.               |

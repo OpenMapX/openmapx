@@ -1,39 +1,12 @@
 import type { IntegrationMetadata } from "@openmapx/core/api-contracts";
 
-/** A plain paragraph, or one that opens with a label the page shows in bold. */
-export type PrivacyNoticeParagraph = string | { label: string; text: string };
+import { type PrivacyNotice, parsePrivacyNotice } from "@openmapx/core/legal";
 
-/** The `privacyNotice` value of an integration's `strings/<locale>.json`. */
-export interface PrivacyNotice {
-  title: string;
-  paragraphs: PrivacyNoticeParagraph[];
-  retention?: string;
-}
-
-const isText = (value: unknown): value is string =>
-  typeof value === "string" && value.trim() !== "";
-
-function isParagraph(value: unknown): value is PrivacyNoticeParagraph {
-  if (isText(value)) return true;
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-  const { label, text, ...rest } = value as Record<string, unknown>;
-  return isText(label) && isText(text) && Object.keys(rest).length === 0;
-}
-
-/**
- * Strings are free-form JSON, so a notice counts only when it has the
- * documented shape; anything else is refused rather than rendered half-formed
- * on a legal page.
- */
-export function parsePrivacyNotice(value: unknown): PrivacyNotice | null {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
-  const { title, paragraphs, retention } = value as Record<string, unknown>;
-  if (!isText(title)) return null;
-  if (!Array.isArray(paragraphs) || paragraphs.length === 0 || !paragraphs.every(isParagraph))
-    return null;
-  if (retention !== undefined && !isText(retention)) return null;
-  return { title, paragraphs, ...(retention ? { retention } : {}) };
-}
+export {
+  type PrivacyNotice,
+  type PrivacyNoticeParagraph,
+  parsePrivacyNotice,
+} from "@openmapx/core/legal";
 
 export interface ResolvedPrivacyNotice {
   integrationId: string;

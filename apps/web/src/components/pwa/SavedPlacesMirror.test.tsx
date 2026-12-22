@@ -1,8 +1,10 @@
 import "fake-indexeddb/auto";
+import { STORAGE_KEYS } from "@openmapx/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render } from "@testing-library/react";
+import { act, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearPrivateDeviceData } from "@/lib/accountDeletionCleanup";
+import { setOfflineSavedPlacesEnabled } from "@/lib/offlineSavedPlaces";
 
 const storage = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn(), remove: vi.fn() }));
 vi.mock("@/lib/idbStore", () => ({
@@ -62,6 +64,8 @@ function expectNoSavedData(client: QueryClient) {
 
 beforeEach(() => {
   auth.current = signedInU1();
+  localStorage.clear();
+  localStorage.setItem("openmapx:saved:offline-enabled", "true");
 });
 
 afterEach(() => {
@@ -71,6 +75,130 @@ afterEach(() => {
 });
 
 describe("saved-list mirror cleanup", () => {
+  it("can start and stop offline storage while viewing saved places", async () => {
+    vi.useFakeTimers();
+    storage.get.mockResolvedValue(undefined);
+    setOfflineSavedPlacesEnabled(false);
+    const client = new QueryClient();
+    const view = render(tree(client));
+    client.setQueryData(["savedLists", "u1"], u1Mirror().lists);
+    client.setQueryData(["labeledPlaces", "u1"], u1Mirror().labels);
+    client.setQueryData(["savedListPlaces", "u1", "u1-list"], u1Mirror().listPlaces["u1-list"]);
+    act(() => setOfflineSavedPlacesEnabled(true));
+    await flush();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(storage.set).toHaveBeenCalledWith(
+      SAVED_PLACES_MIRROR_KEY,
+      u1Mirror(),
+      expect.any(Function),
+    );
+    const current = storage.set.mock.calls[0]?.[2];
+    storage.remove.mockClear();
+    act(() => setOfflineSavedPlacesEnabled(false));
+    expect(current()).toBe(false);
+    expect(storage.remove).toHaveBeenCalledWith(SAVED_PLACES_MIRROR_KEY);
+    expect(localStorage.getItem(STORAGE_KEYS.savedMirrorGeneration.key)).toBeNull();
+    expect(client.getQueryData(["labeledPlaces", "u1"])).toEqual(u1Mirror().labels);
+    view.unmount();
+    client.clear();
+  });
+
+  it("hides already displayed offline labels when offline storage is switched off", async () => {
+    const { useLabeledPlaces } = await import("@openmapx/core");
+    auth.current = { data: null, isPending: true, error: null };
+    storage.get.mockResolvedValue(u1Mirror());
+    const client = new QueryClient();
+    function Labels() {
+      const { data } = useLabeledPlaces();
+      return <span>{data?.[0]?.id}</span>;
+    }
+    const view = render(
+      <QueryClientProvider client={client}>
+        <SessionAuthorityBoundary>
+          <SavedPlacesMirror />
+          <Labels />
+        </SessionAuthorityBoundary>
+      </QueryClientProvider>,
+    );
+    await view.findByText("u1-home");
+    act(() => setOfflineSavedPlacesEnabled(false));
+    await waitFor(() => expect(view.queryByText("u1-home")).toBeNull());
+    view.unmount();
+    client.clear();
+  });
+
+  it("drops private cached results after account deletion even with offline storage off", () => {
+    setOfflineSavedPlacesEnabled(false);
+    const client = new QueryClient();
+    const view = render(tree(client));
+    client.setQueryData(["labeledPlaces", "u1"], u1Mirror().labels);
+    act(() => window.dispatchEvent(new StorageEvent("storage", { key: null })));
+    expectNoSavedData(client);
+    view.unmount();
+    client.clear();
+  });
+
+  it.each([null, "false", "invalid"])(
+    "removes old copies and never mirrors without opt-in (%s)",
+    async (choice) => {
+      vi.useFakeTimers();
+      if (choice) localStorage.setItem("openmapx:saved:offline-enabled", choice);
+      else localStorage.removeItem("openmapx:saved:offline-enabled");
+      localStorage.setItem(STORAGE_KEYS.savedMirrorGeneration.key, "old-writer");
+      storage.get.mockResolvedValue(u1Mirror());
+      const client = new QueryClient();
+      const view = render(tree(client));
+      await flush();
+      expectNoSavedData(client);
+      expect(localStorage.getItem(STORAGE_KEYS.savedMirrorGeneration.key)).toBeNull();
+      expect(storage.remove).toHaveBeenCalledWith(SAVED_PLACES_MIRROR_KEY);
+      await act(async () => {
+        client.setQueryData(["savedLists", "u1"], [{ id: "l1" }]);
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+      expect(storage.set).not.toHaveBeenCalled();
+      expect(client.getQueryData(["savedLists", "u1"])).toEqual([{ id: "l1" }]);
+      auth.current = signedOut();
+      view.rerender(tree(client));
+      await flush();
+      expectNoSavedData(client);
+      view.unmount();
+      client.clear();
+    },
+  );
+
+  it("cancels writes and retains live queries when a different tab turns offline copies off", async () => {
+    vi.useFakeTimers();
+    storage.get.mockResolvedValue(u1Mirror());
+    const client = new QueryClient();
+    const view = render(tree(client));
+    await flush();
+    localStorage.removeItem("openmapx:saved:offline-enabled");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(storage.set).not.toHaveBeenCalled();
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key: "openmapx:saved:offline-enabled" }));
+    });
+    expect(storage.remove).toHaveBeenCalledWith(SAVED_PLACES_MIRROR_KEY);
+    expect(client.getQueryData(["savedLists", "u1"])).toEqual(u1Mirror().lists);
+    view.unmount();
+    client.clear();
+  });
+
+  it("ignores an offline read that resolves after another tab disables the copy", async () => {
+    auth.current = { data: null, isPending: true, error: null };
+    const read = Promise.withResolvers<unknown>();
+    storage.get.mockReturnValue(read.promise);
+    const client = new QueryClient();
+    const view = render(tree(client));
+    localStorage.removeItem("openmapx:saved:offline-enabled");
+    read.resolve(u1Mirror());
+    await flush();
+    expect(client.getQueryData(["labeledPlaces", false])).toBeUndefined();
+    view.unmount();
+    client.clear();
+  });
+
   it.each([false, true])(
     "retains new-list places before refreshed metadata (during hydration: %s)",
     async (duringHydration) => {

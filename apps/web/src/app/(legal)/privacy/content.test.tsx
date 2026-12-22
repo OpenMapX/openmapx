@@ -61,7 +61,132 @@ function backupStatement(container: HTMLElement, heading: string): string {
   return item?.textContent ?? "";
 }
 
-describe("privacy page backup statement", () => {
+describe("privacy page", () => {
+  it.each([PrivacyContentEn, PrivacyContentDe])(
+    "renders the operator's facts and only live recipients, preserving disabled notices",
+    (Content) => {
+      const dataSources = ["active", "credit"].map((sourceId) => ({
+        sourceId,
+        name: `${sourceId} supplier`,
+        url: "https://example.test",
+        providerCountry: "DE",
+        providerPrivacyUrl: "https://example.test/privacy",
+        licensing: {
+          version: 1,
+          bindings: [
+            { scope: "data", subject: "Data", license: { kind: "spdx", expression: "CC0-1.0" } },
+          ],
+        } as const,
+      }));
+      const { container } = render(
+        <Content
+          legal={{
+            ...legal,
+            dsarCaseRetentionDays: 421,
+            dpoContact: "dpo@example.test",
+            privacyDetails: { en: "Transit in Canada", de: "Transit in Kanada" },
+            runtime: {
+              policyReady: true,
+              recipients: [{ id: "demo", sources: ["active"] }],
+              openFreeMap: false,
+              mapTiler: true,
+              disabledNotices: [
+                {
+                  id: "old",
+                  strings: {
+                    en: {
+                      privacyNotice: {
+                        title: "Old survey",
+                        paragraphs: ["Earlier reports"],
+                        retention: "90 days",
+                      },
+                    },
+                  },
+                },
+              ],
+            },
+          }}
+          integrations={[{ ...integration("demo"), dataSources }]}
+        />,
+      );
+      expect(container.textContent).toContain("active supplier");
+      expect(container.textContent).not.toContain("credit supplier");
+      expect(container.textContent).toContain("MapTiler");
+      expect(container.textContent).not.toContain("OpenFreeMap");
+      expect(container.textContent).toContain("Old survey");
+      expect(container.textContent).toContain("90 days");
+      expect(container.textContent).toContain("421");
+      expect(container.textContent).toContain("dpo@example.test");
+      expect(container.textContent).toContain(
+        Content === PrivacyContentDe ? "Transit in Kanada" : "Transit in Canada",
+      );
+    },
+  );
+  it("shows a cloud offer even before an individual grant, without implying an EEA-only guarantee", () => {
+    const { container } = render(
+      <PrivacyContentEn
+        legal={legal}
+        disclosures={[
+          {
+            type: "ai-search",
+            integrationId: "search-nlp",
+            aiActive: true,
+            localActive: true,
+            cloudAvailable: true,
+            cloudActive: false,
+            cloudConsentRequired: true,
+            cloudProviderLabels: ["Model"],
+            cloudProcessors: [
+              {
+                id: "a",
+                name: "Provider A",
+                countryCode: "DE",
+                privacyUrl: "https://a.example.test",
+              },
+              {
+                id: "a",
+                name: "Provider B",
+                countryCode: "AT",
+                privacyUrl: "https://b.example.test",
+              },
+            ],
+          },
+          {
+            type: "email",
+            provider: "smtp",
+            vendorName: "Post",
+            countryCode: "DE",
+            transfer: "eea",
+            privacyUrl: "javascript:untrusted",
+          },
+        ]}
+      />,
+    );
+    expect(container.textContent).toContain("Provider A");
+    expect(container.textContent).toContain("Provider B");
+    expect(container.textContent).toContain("Post");
+    expect(container.textContent).not.toContain("no transfer to a third country");
+    expect(container.querySelector('a[href^="javascript:"]')).toBeNull();
+    expect(container.textContent).toContain("The recipient list is incomplete.");
+  });
+  it("reports failed policy reads instead of treating them as proof that no service receives requests", () => {
+    const { container } = render(
+      <PrivacyContentEn
+        legal={{
+          ...legal,
+          runtime: {
+            policyReady: false,
+            recipients: [],
+            disabledNotices: [],
+            openFreeMap: false,
+            mapTiler: false,
+          },
+        }}
+      />,
+    );
+    expect(container.textContent).toContain("The recipient list is incomplete.");
+    expect(container.textContent).not.toContain("OpenFreeMap");
+  });
   it("states the configured retention, recovery-only use, journal replay and the contact", () => {
     const { container } = render(<PrivacyContentEn legal={legal} />);
     const statement = backupStatement(container, "Backups");
@@ -185,9 +310,6 @@ describe("privacy page backup statement", () => {
     expect(screen.getByText("What is sent.").tagName).toBe("STRONG");
     expect(screen.getByText("Art. 6 applies.").querySelector("strong")).toBeNull();
     expect(backupStatement(container, "Demo reports")).toContain("kept for 12 months");
-    expect(container.textContent).toContain(
-      "Passing on what you submit through features of installed extensions",
-    );
   });
 
   it("falls back to the English notice and says so on a German page", () => {
@@ -207,7 +329,7 @@ describe("privacy page backup statement", () => {
     ).toBe("de");
     expect(backupStatement(container, "Demo reports")).toContain("kept for 12 months");
     expect(container.textContent).not.toContain(
-      "Auf dieser Instanz fügt keine installierte Erweiterung eine eigene Verarbeitung hinzu.",
+      "Es liegen keine zusätzlichen Hinweise zu Erweiterungen vor.",
     );
   });
 
@@ -244,39 +366,31 @@ describe("privacy page backup statement", () => {
     expect(following(note, offParagraphs[1] as Node)).toBe(true);
   });
 
-  it("says so when no installed extension adds processing", () => {
+  it("reports the absence of notices without implying no processing", () => {
     const { container } = render(<PrivacyContentEn legal={legal} />);
     expect(container.textContent).toContain("8. Features of Installed Extensions");
-    expect(container.textContent).toContain(
-      "No installed extension on this instance adds processing of its own.",
-    );
-    expect(container.textContent).not.toContain("features of installed extensions");
+    expect(container.textContent).toContain("No additional extension notices are listed.");
+    expect(container.textContent).not.toContain("adds processing of its own");
   });
 
   it("says the extensions could not be listed when their metadata is unavailable", () => {
     const { container } = render(<PrivacyContentEn legal={legal} integrations={null} />);
     expect(container.textContent).toContain(
-      "The features of installed extensions could not be listed just now; reload this page to see them.",
+      "Extension details could not be loaded. Please reload this page.",
     );
-    expect(container.textContent).not.toContain(
-      "No installed extension on this instance adds processing of its own.",
-    );
-    expect(container.textContent).toContain(
-      "Passing on what you submit through features of installed extensions",
-    );
+    expect(container.textContent).not.toContain("No additional extension notices are listed.");
+    expect(container.textContent).toContain("The recipient list is incomplete.");
   });
 
   it("says the extensions could not be listed on a German page when their metadata is unavailable", () => {
     const { container } = render(<PrivacyContentDe legal={legal} integrations={null} />);
     expect(container.textContent).toContain(
-      "Die Funktionen installierter Erweiterungen konnten gerade nicht aufgelistet werden; laden Sie die Seite neu, um sie zu sehen.",
+      "Die Hinweise zu Erweiterungen konnten nicht geladen werden. Bitte laden Sie die Seite neu.",
     );
     expect(container.textContent).not.toContain(
-      "Auf dieser Instanz fügt keine installierte Erweiterung eine eigene Verarbeitung hinzu.",
+      "Es liegen keine zusätzlichen Hinweise zu Erweiterungen vor.",
     );
-    expect(container.textContent).toContain(
-      "Weitergabe dessen, was Sie über Funktionen installierter Erweiterungen übermitteln",
-    );
+    expect(container.textContent).toContain("Die Liste der Empfänger ist unvollständig.");
   });
 
   it("names no extension in the static text", () => {

@@ -46,9 +46,9 @@ PMTiles bytes never enter Cache Storage: the page-side protocol reads them direc
 
 ### Optional recent-data caches
 
-`recentMapDataCache.ts` owns a separate opt-in for supported query persistence and service-worker response caches. It defaults to off. The offline settings screen offers it independently of PMTiles preparation. Enabling it can persist query text and precise coordinates; it does not add an offline search engine.
+`recentMapDataCache.ts` controls the [recent map data](../features/offline-maps.md#recent-map-data) opt-in independently of PMTiles preparation. The worker applies it to 3D landmark cells and models, whose request paths can reveal viewed areas. No provider query roots currently qualify for persistence.
 
-The worker caches only its allowlisted public GET paths, and uses separate cache names for place/geodata, category results, autocomplete, weather, and photos. Turning the preference off removes the persisted query cache and those response caches. It does not remove prepared PMTiles packages. Do not infer complete regional coverage or current observations from an incidental cached response.
+Turning the preference off clears the landmark response caches, earlier provider response caches and the persisted query cache. Prepared PMTiles packages, [search history](../features/search.md#clear-recent-searches) and [offline saved places](../features/saved-places.md#lists-and-labels) have separate controls.
 
 ## Rendering one or many areas
 

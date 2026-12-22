@@ -9,12 +9,12 @@
     },
     "entur-vehicles": {
       "purpose": "Verfolgung der Echtzeitpositionen überwachter norwegischer ÖPNV-Fahrzeuge, entweder für eine einzelne Linie oder innerhalb des Kartenausschnitts, zur Darstellung auf der Karte",
-      "dataSent": "Eine GraphQL-Abfrage mit entweder einer Linienreferenz oder Begrenzungsrahmen-Koordinaten, einem maximalen Datenalter-Zeitfenster sowie dem ET-Client-Name-Header; keine Nutzerdaten",
+      "dataSent": "Eine GraphQL-Abfrage mit entweder einer Linienreferenz oder Begrenzungsrahmen-Koordinaten, einem maximalen Datenalter-Zeitfenster sowie dem ET-Client-Name-Header",
       "dataReceived": "Echtzeit-Fahrzeugpositionen mit Koordinaten, Fahrtrichtung, Geschwindigkeit, Verspätung, Verkehrsmittel, Auslastung, Linie, Betreiber und Service-Journey-Referenzen"
     },
     "entur-nsr": {
       "purpose": "Abruf detaillierter Metadaten zu Haltestellen, Bahnsteigen, Barrierefreiheit, Ausstattung, Parkmöglichkeiten und Tarifzonen aus dem norwegischen National Stop Register",
-      "dataSent": "Eine REST-Anfrage mit der Haltestellen- oder Bahnsteigkennung im URL-Pfad sowie dem ET-Client-Name-Header; keine Nutzerdaten",
+      "dataSent": "Eine REST-Anfrage mit der Haltestellen- oder Bahnsteigkennung im URL-Pfad sowie dem ET-Client-Name-Header",
       "dataReceived": "Haltestellen- und Bahnsteigdatensätze mit Koordinaten, Namen, Verkehrsmitteln, Bahnsteigcodes, Einschränkungen der Barrierefreiheit, Ausstattung, Parkmöglichkeiten und Tarifzonendetails"
     },
     "entur-geocoder": {

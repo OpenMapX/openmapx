@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { fetchJson } from "@openmapx/core";
+import { fetchJson, nlpCloudScopeInput } from "@openmapx/core";
 import type {
   AiSearchDisclosure,
   HostIntegrationContext,
@@ -281,28 +281,28 @@ export function computeAiSearchDisclosure(
   providers: NlpProvider[],
   privacyMode: PrivacyMode = "consent",
 ): AiSearchDisclosure {
+  const cloudProviders =
+    privacyMode === "strict"
+      ? []
+      : providers.filter((provider) => provider.isAi && provider.requiresNetwork);
   const processors = new Map(
-    providers
+    cloudProviders
       .flatMap((provider) => provider.cloudProcessors)
-      .map((processor) => [processor.id, processor]),
+      .map((processor) => [JSON.stringify(processor), processor]),
   );
-  const cloudProcessors = [...processors.values()];
   const localActive = providers.some((provider) => provider.isAi && !provider.requiresNetwork);
-  const cloudActive = providers.some((provider) => provider.isAi && provider.requiresNetwork);
-  const cloudAvailable = cloudActive && privacyMode !== "strict";
+  const cloudAvailable = cloudProviders.length > 0;
   return {
     type: "ai-search",
     integrationId: "search-nlp",
-    aiActive: providers.some((provider) => provider.isAi),
+    aiActive: localActive || cloudAvailable,
     localActive,
-    cloudActive,
-    cloudProcessors,
+    cloudActive: cloudAvailable,
+    cloudProcessors: [...processors.values()],
     cloudAvailable,
     cloudConsentRequired: cloudAvailable && privacyMode === "consent",
     cloudRequiresSignIn: cloudAvailable && privacyMode === "consent",
-    cloudProviderLabels: providers
-      .filter((provider) => provider.requiresNetwork)
-      .map((provider) => provider.label),
+    cloudProviderLabels: cloudProviders.map((provider) => provider.label),
   };
 }
 
@@ -337,6 +337,7 @@ export function setup(ctx: HostIntegrationContext): void {
             mapBbox?: unknown;
             lang?: unknown;
             cloudAccess?: unknown;
+            cloudScope?: unknown;
           }
         | null
         | undefined;
@@ -380,20 +381,20 @@ export function setup(ctx: HostIntegrationContext): void {
         return;
       }
 
-      // Cloud access is decided here, never asserted by the client. Strict
-      // mode never uses cloud. Open mode uses it unless the caller declines.
-      // Consent mode uses it only for a signed-in user who opted in: the
-      // choice belongs to an account the server has verified, and an
-      // anonymous caller cannot unlock paid processing by sending a flag.
-      const signedIn = typeof req.userId === "string" && req.userId.length > 0;
-      const strictPrivacy = privacyMode === "strict";
+      // Never reuse an earlier opt-in after a sign-in change or a provider
+      // reload, even while the browser is still showing its previous metadata.
+      const userId = typeof req.userId === "string" && req.userId ? req.userId : null;
       const cloudOffered =
-        !strictPrivacy && (privacyMode === "open" || signedIn) && (await mayUseCloud(ctx));
+        disclosure.cloudAvailable &&
+        (!disclosure.cloudRequiresSignIn || userId !== null) &&
+        (await mayUseCloud(ctx));
       const cloudAllowed =
         cloudOffered &&
         quota === "allowed" &&
         (cloudAccess === "consented" ||
-          (privacyMode === "open" && cloudAccess === "defer-to-server"));
+          (privacyMode === "open" && cloudAccess === "defer-to-server")) &&
+        body?.cloudScope ===
+          createHash("sha256").update(nlpCloudScopeInput(userId, disclosure)).digest("hex");
 
       const afterBreakers = await __filterOpenBreakers(providers, ctx);
       // A quota store that cannot be reached leaves only the deterministic
@@ -405,7 +406,7 @@ export function setup(ctx: HostIntegrationContext): void {
           : cloudAllowed
             ? afterBreakers
             : applyLocalOnly(afterBreakers);
-      const budgetKey = signedIn ? `user:${digest(req.userId as string)}` : `net:${req.clientKey}`;
+      const budgetKey = userId ? `user:${digest(userId)}` : `net:${req.clientKey}`;
       const active = budgetCloudProviders(ctx, permitted, budgetKey, cloudLimits);
       let cloudBudgetDenied = false;
       const chain = createChain(active, {
@@ -466,11 +467,9 @@ export function setup(ctx: HostIntegrationContext): void {
           provider: result.provider.id,
           providerLabel: result.provider.label,
           cloud: result.provider.cloud,
-          cloudAvailable: cloudOffered && disclosure.cloudActive,
-          cloudConsentRequired: privacyMode === "consent",
-          cloudProviderLabels: providers
-            .filter((provider) => provider.requiresNetwork)
-            .map((provider) => provider.label),
+          cloudAvailable: cloudOffered,
+          cloudConsentRequired: cloudOffered && disclosure.cloudConsentRequired,
+          cloudProviderLabels: cloudOffered ? disclosure.cloudProviderLabels : [],
           cached,
         });
       } catch (err) {

@@ -50,8 +50,7 @@ export function useSubmitReview(options: { meta?: MutationMeta } = {}) {
     lifetime.current = new AbortController();
     return () => lifetime.current.abort();
   }, []);
-  // Default nickname from the host-provided session — explicit `input.nickname`
-  // still wins so callers can override per-submission.
+  // Only the publish and edit dialogs show the account name for confirmation.
   const sessionNickname = currentUser?.nickname?.trim() || null;
 
   return useMutation({
@@ -73,6 +72,7 @@ export function useSubmitReview(options: { meta?: MutationMeta } = {}) {
         sub = buildMangroveSubjectUri(input.subject);
       }
 
+      const publishing = input.action === undefined || input.action === "edit";
       const payload: MangroveReviewPayload = {
         sub,
         // Mangrove rating is an integer 0..100 (spec: int16, [0..100]). Our 0..5
@@ -83,7 +83,8 @@ export function useSubmitReview(options: { meta?: MutationMeta } = {}) {
         images: input.images?.length ? input.images : undefined,
         action: input.action,
         metadata: {
-          nickname: input.nickname?.trim() || sessionNickname?.slice(0, 50) || undefined,
+          nickname:
+            input.nickname?.trim() || (publishing ? sessionNickname?.slice(0, 50) : undefined),
           experience_context: input.experience,
           is_affiliated: input.isAffiliated || undefined,
           osm_id: input.subject.osmId,

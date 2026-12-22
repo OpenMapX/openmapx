@@ -244,6 +244,12 @@ Configure and inspect `/imprint`, `/terms` and `/privacy` before accepting users
 | Hosting               | `LEGAL_HOSTING_PROVIDER`, `LEGAL_HOSTING_LOCATIONS`                                                                                                                                                                                   |
 | Supervisory authority | `LEGAL_SUPERVISORY_AUTHORITY_NAME`, `LEGAL_SUPERVISORY_AUTHORITY_URL`                                                                                                                                                                 |
 
+The following public settings are supplied through the API environment. Set them in `infra/docker/.env` and apply the configuration to the API service. Keep secrets, private instructions and individual case details out of these fields.
+
+- Set `LEGAL_DPO_CONTACT` to the public contact details of your data protection officer, if appointed.
+- Use `LEGAL_PRIVACY_DETAILS_EN` and `LEGAL_PRIVACY_DETAILS_DE` for equivalent plain-text notices in English and German. Explain your additional recipients, infrastructure logs, retention and international transfers as described in [Privacy setup](../administration/data-subject-requests.md#initial-setup). If there are no transfers outside the EEA, state this only after checking all providers. Missing text is flagged in that language on `/privacy`.
+- For SMTP delivery, identify your mail service using `LEGAL_EMAIL_PROVIDER_NAME`, `LEGAL_EMAIL_PROVIDER_COUNTRY` (two-letter country code), `LEGAL_EMAIL_PROVIDER_PRIVACY_URL` and `LEGAL_EMAIL_PROVIDER_TRANSFER` (`eea`, `adequacy`, `dpf`, `scc` or `none`). Verify the selected mechanism and describe any onward transfers in the notices above.
+
 `RETENTION_SERVER_LOG_DAYS` defaults to 30 days for API warnings and errors. `RETENTION_PRIVACY_CASE_DAYS` defaults to 1,095 days after closing a case. `RETENTION_AUDIT_LOG_DAYS` defaults to 365 days and `RETENTION_ADMIN_JOB_DAYS` to 30 for finished jobs. [Container and external logs](../administration/monitoring.md#container-log-rotation) require their own retention policies.
 
 ### Backups and alerts

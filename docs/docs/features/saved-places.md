@@ -20,7 +20,9 @@ OpenMapX recognizes a saved place by its original ID, an OpenStreetMap element o
 
 Lists and labels keep the place name, address, coordinates, identifiers and source credits so you can [reopen the place](./places.md) even if live details disappear. If a source declares its data restricted or forbids redistribution, OpenMapX keeps only the place ID, coordinates and your own label or note.
 
-Offline, the browser may display the last saved copy while checking your session. After the check, only the signed-in account can use its copy. A confirmed sign-out removes it. Reconnect before retrying failed edits.
+To keep a local copy, turn on **Settings → Map → Offline saved places**, then open the lists you need while online. This is off by default. Anyone using this browser offline or while it checks your session may see the last copy, including labels, notes and coordinates. Leave it off on shared devices.
+
+Once the session check finishes, only the signed-in account can use its copy. Turning off **Offline saved places** or signing out while connected removes the local copy. Your lists and labels remain in your account. Reconnect before retrying failed edits.
 
 ## Importing places
 

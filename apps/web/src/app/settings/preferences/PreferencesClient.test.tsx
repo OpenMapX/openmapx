@@ -1,4 +1,4 @@
-import { useNavigationStore } from "@openmapx/core";
+import { STORAGE_KEYS, useNavigationStore } from "@openmapx/core";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -35,6 +35,16 @@ describe("PreferencesClient during an installed-app trip", () => {
       keepScreenOn: initial.keepScreenOn,
       nativeSessionId: initial.nativeSessionId,
     });
+  });
+
+  it("only keeps an offline copy of saved places after choosing it", () => {
+    render(<PreferencesClient />);
+    const toggle = screen.getByRole("switch", { name: /settings\.offlineSavedPlaces/ });
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    expect(localStorage.getItem(STORAGE_KEYS.offlineSavedPlaces.key)).toBe("true");
+    fireEvent.click(toggle);
+    expect(localStorage.getItem(STORAGE_KEYS.offlineSavedPlaces.key)).toBeNull();
   });
 
   it("sends voice and keep-screen-on changes to the native session", async () => {

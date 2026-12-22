@@ -1,30 +1,43 @@
-// @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from "vitest";
-import { getNlpConsent, hasNlpConsent, isNlpCloudDeclined, setNlpConsent } from "../nlpConsent";
+import { STORAGE_KEYS } from "@openmapx/core";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { getNlpConsent, setNlpConsent } from "../nlpConsent";
 
-describe("NLP cloud consent helper", () => {
+const key = STORAGE_KEYS.nlpCloudConsent.key;
+
+describe("NLP cloud consent", () => {
   beforeEach(() => {
     localStorage.clear();
   });
 
-  it("defaults to false when no key is stored", () => {
-    expect(hasNlpConsent()).toBe(false);
-    expect(getNlpConsent()).toBeNull();
-    expect(isNlpCloudDeclined()).toBe(false);
+  it.each(["true", "false", "invalid", "{}", '{"scope":"alice","allowed":"true"}'])(
+    "does not reuse a legacy or invalid choice (%s)",
+    (stored) => {
+      localStorage.setItem(key, stored);
+      expect(getNlpConsent("alice")).toBeNull();
+    },
+  );
+
+  it("scopes acceptance and withdrawal to the disclosed processors and account", () => {
+    expect(getNlpConsent("alice")).toBeNull();
+    setNlpConsent(true, "alice");
+    expect(getNlpConsent("alice")).toBe(true);
+    expect(getNlpConsent("bob")).toBeNull();
+    setNlpConsent(false, "alice");
+    expect(getNlpConsent("alice")).toBe(false);
+    expect(getNlpConsent("bob")).toBeNull();
   });
 
-  it("returns true after setNlpConsent(true)", () => {
-    setNlpConsent(true);
-    expect(hasNlpConsent()).toBe(true);
-    expect(getNlpConsent()).toBe(true);
-    expect(isNlpCloudDeclined()).toBe(false);
-  });
-
-  it("returns false after setNlpConsent(false)", () => {
-    setNlpConsent(true);
-    setNlpConsent(false);
-    expect(hasNlpConsent()).toBe(false);
-    expect(getNlpConsent()).toBe(false);
-    expect(isNlpCloudDeclined()).toBe(true);
+  it("removes a previous grant even when saving a refusal fails", () => {
+    setNlpConsent(true, "storage-full");
+    const writes = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("Quota exceeded");
+    });
+    try {
+      setNlpConsent(false, "storage-full");
+      expect(getNlpConsent("storage-full")).toBe(false);
+      expect(localStorage.getItem(key)).toBeNull();
+    } finally {
+      writes.mockRestore();
+    }
   });
 });

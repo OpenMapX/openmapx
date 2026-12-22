@@ -10,6 +10,7 @@ import Chip from "@mui/material/Chip";
 import CircularProgress from "@mui/material/CircularProgress";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
+import DialogContentText from "@mui/material/DialogContentText";
 import DialogTitle from "@mui/material/DialogTitle";
 import FormControlLabel from "@mui/material/FormControlLabel";
 import IconButton from "@mui/material/IconButton";
@@ -17,15 +18,21 @@ import Rating from "@mui/material/Rating";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
-import { CALLER_SHOWS_ERRORS, type Review, useSession } from "@openmapx/core";
+import { CALLER_SHOWS_ERRORS, type Review, safeHref } from "@openmapx/core";
 import {
   EXPERIENCE_CONTEXT_GEO,
   fingerprintPem,
   type GeoExperienceContext,
 } from "@openmapx/mangrove-client";
-import { useReviewIdentity, useSubmitReview, useUploadReviewImage } from "@openmapx/mangrove-react";
+import {
+  type SubmitReviewInput,
+  useMangroveCurrentUser,
+  useReviewIdentity,
+  useSubmitReview,
+  useUploadReviewImage,
+} from "@openmapx/mangrove-react";
 import { useTranslations } from "next-intl";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { MangroveConnectDialog } from "@/components/auth/MangroveConnectDialog";
 import { MangroveSetupWizard } from "@/components/auth/MangroveSetupWizard";
 import { MangroveUnlockDialog } from "@/components/auth/MangroveUnlockDialog";
@@ -74,11 +81,42 @@ const linkSx = {
   "&:hover": { textDecoration: "underline" },
 };
 
-/** Inline red asterisk for required-field labels. */
-function RequiredMark() {
+function ReviewConsent({
+  checked,
+  onChange,
+  children,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  children: ReactNode;
+}) {
   return (
-    <Box component="span" sx={{ color: "error.main", ml: 0.5 }} aria-hidden="true">
-      *
+    <FormControlLabel
+      control={
+        <Checkbox size="small" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      }
+      sx={{
+        alignItems: "flex-start",
+        m: 0,
+        gap: 1,
+        "& .MuiCheckbox-root": { p: 0, mt: "1px" },
+      }}
+      label={
+        <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>
+          {children}
+          <Box component="span" sx={{ color: "error.main", ml: 0.5 }} aria-hidden="true">
+            *
+          </Box>
+        </Typography>
+      }
+    />
+  );
+}
+
+function consentLink(href: string) {
+  return (chunks: ReactNode) => (
+    <Box component="a" href={safeHref(href)} target="_blank" rel="noopener noreferrer" sx={linkSx}>
+      {chunks}
     </Box>
   );
 }
@@ -88,6 +126,7 @@ export function WriteReviewDialog({ open, onClose, subject, initial }: Props) {
   const tc = useTranslations("common");
   const fullScreen = useFullScreenOnMobile();
   const {
+    mode,
     canSign,
     publicPem,
     needsConnection,
@@ -95,14 +134,14 @@ export function WriteReviewDialog({ open, onClose, subject, initial }: Props) {
     needsUnlock,
     isLoading: keypairLoading,
   } = useReviewIdentity();
-  const { data: session } = useSession();
-  const sessionName = session?.user?.name?.trim();
+  const user = useMangroveCurrentUser();
+  const nickname = user?.nickname?.trim().slice(0, 50);
   const fingerprint = publicPem ? fingerprintPem(publicPem) : null;
-  const publishingAsName = sessionName || (fingerprint ? `User ${fingerprint}` : null);
+  const publishingAsName = nickname || (fingerprint ? `User ${fingerprint}` : null);
   const [connectOpen, setConnectOpen] = useState(false);
   const [localOpen, setLocalOpen] = useState(false);
   const ta = useTranslations("account");
-  const draftKey = JSON.stringify([session?.user?.id, session?.session?.id, subject, initial?.id]);
+  const draftKey = JSON.stringify([user?.id, user?.authorityId, subject, initial?.id]);
   const submit = useSubmitReview(CALLER_SHOWS_ERRORS);
   const upload = useUploadReviewImage(CALLER_SHOWS_ERRORS);
 
@@ -121,26 +160,25 @@ export function WriteReviewDialog({ open, onClose, subject, initial }: Props) {
   // license. We never carry consent forward, even when editing.
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [acceptedPrivacy, setAcceptedPrivacy] = useState(false);
-  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [acceptedPublication, setAcceptedPublication] = useState<string | null>(null);
+  const [selectedPhotos, setSelectedPhotos] = useState<File[]>([]);
 
-  // Track the (open, initial.id) pair we last reset for, so we only re-seed
-  // form state on open/close or when editing a different review — not on
-  // every rerender. Keeps the effect's dep list minimal and avoids linter
-  // churn over deeply-nested `initial.*` props.
+  // Keep the draft and consents scoped to this dialog and session.
   const lastResetRef = useRef<string | null>(null);
-  const resetKey = open ? (initial?.id ?? "new") : "closed";
+  const resetKey = open ? draftKey : "closed";
   if (lastResetRef.current !== resetKey) {
     lastResetRef.current = resetKey;
+    setSelectedPhotos([]);
+    setAcceptedTerms(false);
+    setAcceptedPrivacy(false);
+    setAcceptedPublication(null);
     if (!open) {
-      setUploadError(null);
       setStars(null);
       setOpinion("");
       setImages([]);
       setExperience(null);
       setIsAffiliated(false);
       setLicense("CC-BY-4.0");
-      setAcceptedTerms(false);
-      setAcceptedPrivacy(false);
     } else {
       setStars(initial?.stars ?? null);
       setOpinion(initial?.opinion ?? "");
@@ -148,8 +186,6 @@ export function WriteReviewDialog({ open, onClose, subject, initial }: Props) {
       setExperience((initial?.metadata?.experienceContext as Experience | undefined) ?? null);
       setIsAffiliated(!!initial?.metadata?.isAffiliated);
       setLicense(initial?.metadata?.license ?? "CC-BY-4.0");
-      setAcceptedTerms(false);
-      setAcceptedPrivacy(false);
     }
   }
 
@@ -179,46 +215,56 @@ export function WriteReviewDialog({ open, onClose, subject, initial }: Props) {
     });
   }
 
-  async function handleFiles(files: FileList | null) {
-    if (!files) return;
-    setUploadError(null);
-    const remaining = MAX_PHOTOS - images.length;
-    const picked = Array.from(files).slice(0, remaining);
-    for (const file of picked) {
-      try {
-        const { src, previewSrc } = await upload.mutateAsync(file);
-        setImages((prev) => [...prev, { src, previewSrc, label: file.name.slice(0, 50) }]);
-      } catch (err) {
-        setUploadError(err instanceof Error ? err.message : "Upload failed");
-        break;
-      }
+  function uploadSelectedPhotos() {
+    // Per-call callbacks detach when this dialog closes. Don't append a late
+    // photo to a different draft or start the next upload after dismissal.
+    function uploadNext(index: number) {
+      const file = selectedPhotos[index];
+      if (!file) return;
+      upload.mutate(file, {
+        onSuccess: ({ src, previewSrc }) => {
+          setImages((prev) => [...prev, { src, previewSrc }]);
+          uploadNext(index + 1);
+        },
+      });
     }
+    setSelectedPhotos([]);
+    uploadNext(0);
   }
 
   function removeImage(src: string) {
     setImages((prev) => prev.filter((i) => i.src !== src));
   }
 
-  async function handleSubmit() {
-    if (!canSign) return;
-    await submit.mutateAsync({
-      subject,
-      stars: stars ?? undefined,
-      opinion: opinion.trim() || undefined,
-      images: images.length ? images : undefined,
-      experience: experience ?? undefined,
-      isAffiliated: isAffiliated || undefined,
-      license,
-      action: initial ? "edit" : undefined,
-      editTargetId: initial?.id,
-    });
-    onClose();
-  }
-
+  const review: SubmitReviewInput = {
+    subject,
+    nickname,
+    stars: stars ?? undefined,
+    opinion: opinion.trim() || undefined,
+    // Older drafts and edited reviews can have filenames in their labels.
+    images: images.length ? images.map(({ src }) => ({ src })) : undefined,
+    experience: experience ?? undefined,
+    isAffiliated: isAffiliated || undefined,
+    license,
+    action: initial ? "edit" : undefined,
+    editTargetId: initial?.id,
+  };
+  // Consent applies only to the displayed identity, content and license.
+  const publication = JSON.stringify([mode, publicPem, review]);
   const charsLeft = MAX_OPINION - opinion.length;
   const hasContent = stars !== null || opinion.trim().length > 0;
-  const canSubmit = canSign && hasContent && acceptedTerms && acceptedPrivacy;
+  const canSubmit =
+    canSign &&
+    hasContent &&
+    acceptedTerms &&
+    acceptedPrivacy &&
+    acceptedPublication === publication;
   const isBusy = submit.isPending || upload.isPending || keypairLoading;
+
+  function handleSubmit() {
+    if (!canSubmit || isBusy || selectedPhotos.length) return;
+    submit.mutate(review, { onSuccess: onClose });
+  }
 
   return (
     <Dialog
@@ -302,33 +348,10 @@ export function WriteReviewDialog({ open, onClose, subject, initial }: Props) {
           </Alert>
         )}
         {publishingAsName && fingerprint && (
-          <Typography
-            variant="caption"
-            sx={{
-              color: "text.secondary",
-              display: "block",
-              mb: 2,
-              lineHeight: 1.5,
-            }}
-          >
+          <Typography variant="body2" sx={{ mb: 2, overflowWrap: "anywhere" }}>
             {t.rich("publishingAs", {
               name: publishingAsName,
-              key: fingerprint,
               b: (chunks) => <Box component="strong">{chunks}</Box>,
-              k: (chunks) => (
-                <Box
-                  component="code"
-                  sx={{
-                    fontFamily: "monospace",
-                    fontSize: "0.85em",
-                    bgcolor: "action.hover",
-                    px: 0.5,
-                    borderRadius: 0.5,
-                  }}
-                >
-                  {chunks}
-                </Box>
-              ),
             })}
           </Typography>
         )}
@@ -364,8 +387,9 @@ export function WriteReviewDialog({ open, onClose, subject, initial }: Props) {
         />
 
         <Box sx={{ mb: 2 }}>
-          <Typography variant="body2" sx={{ mb: 1 }}>
-            {t("addPhotos")}
+          <Typography variant="body2">{t("addPhotos")}</Typography>
+          <Typography variant="body2" sx={{ color: "text.secondary", mb: 1 }}>
+            {t("reviewPhotoNotice")}
           </Typography>
           <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", gap: 1 }}>
             {images.map((img) => {
@@ -408,9 +432,10 @@ export function WriteReviewDialog({ open, onClose, subject, initial }: Props) {
             {images.length < MAX_PHOTOS && (
               <Button
                 component="label"
+                aria-label={t("addPhotos")}
                 variant="outlined"
                 color="inherit"
-                disabled={upload.isPending}
+                disabled={upload.isPending || submit.isPending}
                 sx={{
                   width: 72,
                   height: 72,
@@ -425,14 +450,45 @@ export function WriteReviewDialog({ open, onClose, subject, initial }: Props) {
                   type="file"
                   accept="image/*"
                   multiple
-                  onChange={(e) => handleFiles(e.target.files)}
+                  disabled={upload.isPending || submit.isPending}
+                  onChange={(e) => {
+                    setSelectedPhotos(
+                      Array.from(e.target.files ?? []).slice(0, MAX_PHOTOS - images.length),
+                    );
+                    e.target.value = "";
+                  }}
                 />
               </Button>
             )}
           </Stack>
-          {uploadError && (
+          <Dialog
+            open={selectedPhotos.length > 0}
+            onClose={() => setSelectedPhotos([])}
+            aria-labelledby="upload-review-photos-title"
+            aria-describedby="upload-review-photos-description"
+            fullWidth
+            maxWidth="xs"
+          >
+            <DialogTitle id="upload-review-photos-title">
+              {t("reviewPhotoConfirm", { count: selectedPhotos.length })}
+            </DialogTitle>
+            <DialogContent>
+              <DialogContentText id="upload-review-photos-description">
+                {t("reviewPhotoNotice")}
+              </DialogContentText>
+            </DialogContent>
+            <DialogActions>
+              <Button color="inherit" onClick={() => setSelectedPhotos([])}>
+                {tc("cancel")}
+              </Button>
+              <Button variant="contained" onClick={uploadSelectedPhotos}>
+                {t("uploadReviewPhotos")}
+              </Button>
+            </DialogActions>
+          </Dialog>
+          {upload.isError && (
             <Alert severity="error" sx={{ mt: 1 }}>
-              {uploadError}
+              {upload.error.message}
             </Alert>
           )}
         </Box>
@@ -509,94 +565,26 @@ export function WriteReviewDialog({ open, onClose, subject, initial }: Props) {
               </Typography>
             }
           />
-          <FormControlLabel
-            control={
-              <Checkbox
-                size="small"
-                checked={acceptedTerms}
-                onChange={(e) => setAcceptedTerms(e.target.checked)}
-              />
-            }
-            sx={{
-              alignItems: "flex-start",
-              m: 0,
-              gap: 1,
-              "& .MuiCheckbox-root": { p: 0, mt: "1px" },
-            }}
-            label={
-              <Typography
-                variant="body2"
-                sx={{
-                  color: "text.secondary",
-                }}
-              >
-                {t.rich("termsAgreement", {
-                  terms: (chunks) => (
-                    <Box
-                      component="a"
-                      href={MANGROVE_TERMS_URL}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      sx={linkSx}
-                    >
-                      {chunks}
-                    </Box>
-                  ),
-                })}
-                <RequiredMark />
-              </Typography>
-            }
-          />
-          <FormControlLabel
-            control={
-              <Checkbox
-                size="small"
-                checked={acceptedPrivacy}
-                onChange={(e) => setAcceptedPrivacy(e.target.checked)}
-              />
-            }
-            sx={{
-              alignItems: "flex-start",
-              m: 0,
-              gap: 1,
-              "& .MuiCheckbox-root": { p: 0, mt: "1px" },
-            }}
-            label={
-              <Typography
-                variant="body2"
-                sx={{
-                  color: "text.secondary",
-                }}
-              >
-                {t.rich("privacyLicenseAgreement", {
-                  license: (chunks) => (
-                    <Box
-                      component="a"
-                      href={LICENSE_URLS[license]}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      sx={linkSx}
-                    >
-                      {chunks}
-                    </Box>
-                  ),
-                  licenseId: license,
-                  privacy: (chunks) => (
-                    <Box
-                      component="a"
-                      href={MANGROVE_PRIVACY_URL}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      sx={linkSx}
-                    >
-                      {chunks}
-                    </Box>
-                  ),
-                })}
-                <RequiredMark />
-              </Typography>
-            }
-          />
+          <ReviewConsent checked={acceptedTerms} onChange={setAcceptedTerms}>
+            {t.rich("termsAgreement", { terms: consentLink(MANGROVE_TERMS_URL) })}
+          </ReviewConsent>
+          <ReviewConsent checked={acceptedPrivacy} onChange={setAcceptedPrivacy}>
+            {t.rich("privacyAgreement", { privacy: consentLink(MANGROVE_PRIVACY_URL) })}
+          </ReviewConsent>
+          {publishingAsName && fingerprint && (
+            <ReviewConsent
+              checked={acceptedPublication === publication}
+              onChange={(checked) => setAcceptedPublication(checked ? publication : null)}
+            >
+              {t.rich("publicationAgreement", {
+                name: publishingAsName,
+                b: (chunks) => <strong>{chunks}</strong>,
+                placeName: subject.name,
+                license: consentLink(LICENSE_URLS[license]),
+                licenseId: license,
+              })}
+            </ReviewConsent>
+          )}
         </Stack>
 
         {submit.isError && (

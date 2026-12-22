@@ -14,10 +14,13 @@ Reviews are public contributions to Mangrove. Deleting your OpenMapX account doe
 
 1. Sign in, open **Reviews** and choose **Write a review**.
 2. Connect to Mangrove or unlock your local signing key.
-3. Check that the name and location match the place you visited. Add a rating, opinion and any photos, then submit.
-4. Use the controls on your review to edit or delete it later with the same key.
+3. Check the place and the public display name shown above the stars. OpenMapX uses up to 50 characters of your OpenMapX account name. If there is no name, OpenMapX displays a short label based on the public key. This label can be the same for different authors. The full public key links reviews you sign with it.
+4. Add a rating or an opinion. Avoid personal or confidential information in text and photos.
+5. To include photos, choose **Add photos** and select up to five. Selecting files keeps them on your device. **Upload publicly** sends the selected photos to Mangrove immediately, before you publish the review. Anyone with a photo link can view it. Removing a photo from the draft or cancelling the review leaves the upload public.
+6. Choose the review license. Read and accept the Mangrove terms and privacy policy, then separately confirm publication of this review and choose **Publish review**. The signed review includes the place, your public key, your display name if available, your rating or text, photo links and any extra details you provide.
+7. Use the controls on your review to edit or delete it later with the same key. Under [Mangrove’s deletion rules](https://mangrove.reviews/terms), deleting a published review also removes its hosted photos unless another review uses them. Other people may have saved copies.
 
-Avoid personal or confidential information in a public review or photo. The image relay accepts JPEG, PNG, WebP and GIF files up to 5 MiB each.
+The image relay accepts JPEG, PNG, WebP and GIF files up to 5 MiB each. Before upload, the browser re-encodes each image to remove embedded metadata and replaces the original filename. Anything visible in the photo stays visible.
 
 ## Connect to Mangrove
 

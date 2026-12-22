@@ -4,6 +4,7 @@ export {
   resolveStopAsPlace,
 } from "./geocodeStopAsPlace";
 export { type MatchRange, matchRanges } from "./matchRanges";
+export { nlpCloudScopeInput } from "./nlpCloudScope";
 export {
   type DistanceReference,
   resolveDistanceReference,

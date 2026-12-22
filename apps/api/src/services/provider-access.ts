@@ -70,6 +70,10 @@ export function hostedSourceAllowed(source: string, explicit = false) {
     (!explicit || s.approved.has(source))
   );
 }
+/** A failed policy read must not look like a verified empty recipient list. */
+export function providerPolicyReady() {
+  return !current || (current().ready && !policyChanged());
+}
 export function providerPolicyInstalled() {
   return !!current;
 }

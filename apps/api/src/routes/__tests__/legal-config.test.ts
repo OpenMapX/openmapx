@@ -10,6 +10,21 @@ vi.mock("../../services/app-logger.js", () => ({
   appLogger: { add: vi.fn(), createPinoStream: () => ({ write: () => true }) },
 }));
 
+vi.mock("../../integration-host", () => ({ getAllIntegrations: () => [] }));
+vi.mock("../../utils/map-settings", () => ({
+  loadMapSettings: async () => ({
+    onlineVectors: true,
+    imagery: { available: true, endpoint: "maptiler" },
+    maptilerApiKey: "secret",
+  }),
+}));
+const runtime = {
+  policyReady: true,
+  recipients: [],
+  disabledNotices: [],
+  openFreeMap: true,
+  mapTiler: true,
+};
 let selectResolveWith: unknown[] = [];
 const mockDbSelect = vi.fn();
 function makeSelectChain() {
@@ -100,6 +115,9 @@ beforeEach(() => {
   hostStatus.mockReturnValue(null);
   readBackupInventoryPages.mockRejectedValue(new Error("store unavailable"));
   for (const key of [
+    "LEGAL_DPO_CONTACT",
+    "LEGAL_PRIVACY_DETAILS_EN",
+    "LEGAL_PRIVACY_DETAILS_DE",
     "LEGAL_CONTROLLER_NAME",
     "LEGAL_CONTROLLER_STREET",
     "LEGAL_CONTROLLER_POSTAL_CODE",
@@ -128,10 +146,26 @@ afterEach(() => {
 });
 
 describe("GET /legal-config", () => {
+  it("whitelists public details and never caches provider eligibility", async () => {
+    vi.stubEnv("LEGAL_PRIVACY_DETAILS_EN", " Infrastructure in Norway ");
+    vi.stubEnv("LEGAL_DPO_CONTACT", "contact@example.test");
+    const res = await app.inject({ method: "GET", url: "/legal-config" });
+    expect(res.headers["cache-control"]).toContain("no-store");
+    expect(res.json()).toMatchObject({
+      dpoContact: "contact@example.test",
+      privacyDetails: { en: "Infrastructure in Norway", de: "" },
+      runtime,
+    });
+    expect(res.body).not.toContain("secret");
+  });
+
   it("returns the defaults when nothing is configured", async () => {
     const res = await app.inject({ method: "GET", url: "/legal-config" });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({
+      runtime,
+      dpoContact: "",
+      privacyDetails: { en: "", de: "" },
       name: "",
       street: "",
       postalCode: "",
@@ -173,6 +207,9 @@ describe("GET /legal-config", () => {
     ];
     const res = await app.inject({ method: "GET", url: "/legal-config" });
     expect(res.json()).toEqual({
+      runtime,
+      dpoContact: "",
+      privacyDetails: { en: "", de: "" },
       name: "OpenMapX e.V.",
       street: "Map Street 1",
       postalCode: "10115",

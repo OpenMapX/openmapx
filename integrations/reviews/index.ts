@@ -129,8 +129,8 @@ export function setup(ctx: HostIntegrationContext): void {
   );
 
   /**
-   * POST /image — accepts `{ dataUrl, filename? }` where dataUrl is a base64 data URL.
-   * Decodes and streams to the upstream provider's image endpoint.
+   * POST /image — accepts a base64 data URL. Ignore filenames from older
+   * clients so the public upload cannot disclose the user's local filename.
    * Response: { src, previewSrc? }. Only src belongs in the published review.
    *
    * Requires auth so anonymous callers can't burn the Mangrove upload quota.
@@ -139,7 +139,7 @@ export function setup(ctx: HostIntegrationContext): void {
     "POST",
     "/image",
     async (req, reply) => {
-      const body = req.body as { dataUrl?: unknown; filename?: unknown } | null;
+      const body = req.body as { dataUrl?: unknown } | null;
       if (typeof body?.dataUrl !== "string") {
         reply.status(400).send({ error: "Missing dataUrl in request body" });
         return;
@@ -164,12 +164,10 @@ export function setup(ctx: HostIntegrationContext): void {
         return;
       }
       const ext = normalizedMime.split("/")[1];
-      const filename =
-        (typeof body.filename === "string" && body.filename.trim()) || `upload.${ext}`;
       const blob = new Blob([buffer], { type: normalizedMime });
       try {
         const providers = getReviewProviders(ctx);
-        const result = await uploadReviewImage(blob, filename, providers);
+        const result = await uploadReviewImage(blob, `upload.${ext}`, providers);
         reply.send(result);
       } catch (err) {
         ctx.log.error("reviews:image upload failed", err);

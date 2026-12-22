@@ -3,8 +3,8 @@
   "description": "Niederschlagsradar, Temperatur und weitere Wetter-Kartenlayer",
   "dataSources": {
     "rainviewer": {
-      "purpose": "Niederschlagsradar-Animation (Metadaten serverseitig, aber Radarkacheln direkt vom Browser geladen)",
-      "dataSent": "Keine Nutzerdaten (statischer Metadaten-Feed)",
+      "purpose": "Niederschlagsradar",
+      "dataSent": "Der Server fordert das gewählte Radarbild und Kartenkacheln mit Zoomstufe und Kachelkoordinaten an.",
       "dataReceived": "CDN-Host-URL, vergangene Radarbilder und Nowcast-Vorhersagen; PNG-Radarkacheln"
     },
     "openweathermap": {

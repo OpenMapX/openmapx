@@ -54,7 +54,7 @@
       "providerCountry": "NO",
       "providerPrivacyUrl": "https://om.entur.no/personvern/",
       "endUserExposure": "server-only",
-      "personalData": false,
+      "personalData": true,
       "cookies": false,
       "dpaAvailable": false,
       "reviewedAt": "2026-10-19",

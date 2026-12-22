@@ -1,12 +1,12 @@
 /**
  * Pre-commit guard: every cell of the dynamically generated legal tables must be filled.
  *
- * The Privacy Policy ("Third-Party Services and Data Transfers" section) and the
- * Terms of Service ("Data Sources and Attribution" section) each render a table
- * whose rows are derived straight from every integration's `manifest.json`
- * `dataSources` plus its per-locale `strings/<locale>.json`:
+ * Check all potential privacy disclosures and attribution rows, including
+ * sources a deployment currently excludes. The privacy page selects the
+ * eligible recipients before rendering. Credits still cover all sources.
+ * Both use manifest dataSources and per-locale strings:
  *
- *   - Privacy table   → generatePrivacySectionsFromManifests()
+ *   - Privacy details → generatePrivacySectionsFromManifests()
  *       Service · Purpose · Data Transmitted · Data Access · Country · Privacy Info
  *   - Attribution table → generateAttributionSectionsFromManifests()
  *       Source · Description · License

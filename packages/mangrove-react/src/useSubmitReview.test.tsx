@@ -53,7 +53,7 @@ async function fixture(tamper = false) {
     <QueryClientProvider client={client}>
       <MangroveProvider
         transport={transport}
-        currentUser={{ id: "a" }}
+        currentUser={{ id: "a", nickname: "Account name" }}
         signerStorageKeys={signerStorageKeys}
       >
         {children}
@@ -94,10 +94,29 @@ describe("review submission with delegated signing", () => {
     assert.isDefined(payloadSegment);
     const body = JSON.parse(atob(payloadSegment));
     expect(body.rating).toBe(0);
+    expect(body.metadata.nickname).toBe("Account name");
     expect(
       JSON.stringify(dehydrate(f.client, { shouldDehydrateMutation: () => true })),
     ).not.toContain("secret".repeat(8));
   });
+  it.each(["delete", "report_abuse"] as const)(
+    "keeps the account name out of signed %s actions",
+    async (action) => {
+      const f = await fixture();
+      await act(async () => {
+        await f.result.current.submit.mutateAsync({
+          subject: { lat: 50, lng: 6, name: "Place" },
+          action,
+          editTargetId: "original",
+        });
+      });
+      const payloadSegment = f.submitted[0]?.split(".")[1];
+      assert.isDefined(payloadSegment);
+      const body = JSON.parse(atob(payloadSegment));
+      expect(body.action).toBe(action);
+      expect(body.metadata).not.toHaveProperty("nickname");
+    },
+  );
   it("refuses a correctly signed JWT whose review content was changed", async () => {
     const f = await fixture(true);
     await act(async () => {

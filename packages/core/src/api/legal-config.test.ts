@@ -4,6 +4,44 @@ import { fetchLegalConfig } from "./legal-config";
 afterEach(() => vi.unstubAllGlobals());
 
 describe("fetchLegalConfig", () => {
+  it("validates the public recipient snapshot without caching it across settings changes", async () => {
+    const runtime = {
+      policyReady: true,
+      openFreeMap: false,
+      mapTiler: true,
+      recipients: [{ id: "lookup", sources: ["provider"] }],
+      disabledNotices: [
+        {
+          id: "disabled",
+          strings: {
+            en: { privacyNotice: { title: "Reports", paragraphs: ["Earlier reports."] } },
+          },
+        },
+      ],
+    };
+    const api = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({
+          runtime,
+          dpoContact: "dpo@example.test",
+          privacyDetails: { en: "Example", de: "Beispiel" },
+        }),
+      )
+      .mockResolvedValueOnce(Response.json({ runtime: { ...runtime, recipients: [null] } }));
+    vi.stubGlobal("fetch", api);
+    expect(await fetchLegalConfig()).toMatchObject({
+      runtime,
+      dpoContact: "dpo@example.test",
+      privacyDetails: { en: "Example", de: "Beispiel" },
+    });
+    expect(api).toHaveBeenCalledWith(
+      expect.stringContaining("/api/legal-config"),
+      expect.objectContaining({ cache: "no-store" }),
+    );
+    expect((await fetchLegalConfig())?.runtime).toBeUndefined();
+  });
+
   it("keeps the controller facts returned by the canonical API", async () => {
     vi.stubGlobal(
       "fetch",

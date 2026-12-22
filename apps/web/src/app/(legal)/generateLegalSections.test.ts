@@ -77,6 +77,16 @@ describe("legal sections of a runtime source", () => {
 });
 
 describe("legal sections of a source that names its domain", () => {
+  it("does not mistake the trip planner software's country for the configured endpoint's", () => {
+    const planner: IntegrationMetadata = {
+      ...openconditions,
+      id: "transit-otp",
+      domains: ["transit"],
+      dataSources: [source("otp", "OpenTripPlanner (self-hosted)")],
+    };
+    const [row] = generatePrivacySectionsFromManifests([planner], "en").flatMap((s) => s.rows);
+    expect(row).toMatchObject({ service: "OpenTripPlanner", country: "ZZ" });
+  });
   it("lists the source under its own domain's privacy section", () => {
     const sections = generatePrivacySectionsFromManifests([openconditions], "en");
     expect(sections.map((s) => [s.labelEn, s.rows.map((r) => r.service)])).toEqual([

@@ -24,7 +24,7 @@
     },
     "noaa-co-ops": {
       "purpose": "Provide tide predictions and observed water levels at US coastal tide-gauge stations.",
-      "dataSent": "A station ID and a date/time range (and a station-type filter when fetching the station catalog). No personal data.",
+      "dataSent": "A station ID and a date/time range (and a station-type filter when fetching the station catalog).",
       "dataReceived": "Station catalog (id, name, coordinates) and per-station predicted high/low tides and observed water-level readings."
     },
     "kartverket-sjokart": {
@@ -34,22 +34,22 @@
     },
     "dfo-iwls": {
       "purpose": "Provide tide predictions and observed water levels at Canadian tide-gauge stations.",
-      "dataSent": "A station ID and a from/to time range (and a time-series-code filter when fetching the station catalog). No personal data.",
+      "dataSent": "A station ID and a from/to time range (and a time-series-code filter when fetching the station catalog).",
       "dataReceived": "Station catalog (id, name, coordinates) and per-station predicted high/low tides and observed water-level readings."
     },
     "kartverket-sehavniva": {
       "purpose": "Provide tide predictions and observed water levels at Norwegian tide-gauge stations.",
-      "dataSent": "A station's latitude/longitude and a from/to time range for the requested data. No personal data.",
+      "dataSent": "A station's latitude/longitude and a from/to time range for the requested data.",
       "dataReceived": "Station catalog (name, code, coordinates) and per-station predicted and observed water levels."
     },
     "wsv-pegelonline": {
       "purpose": "Provide observed water levels at German coastal and estuarine tide gauges (North Sea and Baltic Sea).",
-      "dataSent": "A station UUID for the measurement series (and a North Sea / Baltic Sea waters filter when fetching the station catalog). No personal data.",
+      "dataSent": "A station UUID for the measurement series (and a North Sea / Baltic Sea waters filter when fetching the station catalog).",
       "dataReceived": "Station catalog (uuid, name, coordinates) and per-station water-level measurements."
     },
     "ioc-sealevel": {
       "purpose": "Provide observed sea-level data from the global IOC tide-gauge monitoring network. Published data and products are available for non-commercial use; commercial use requires permission from the relevant data originators. Permission for this operator is unverified.",
-      "dataSent": "A station code and a time period in days for observations. No personal data.",
+      "dataSent": "A station code and a time period in days for observations.",
       "dataReceived": "Station catalog (code, location, coordinates) and per-station sea-level observations."
     },
     "emodnet-physics": {

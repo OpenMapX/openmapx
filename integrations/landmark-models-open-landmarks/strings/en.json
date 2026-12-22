@@ -4,7 +4,7 @@
   "dataSources": {
     "open-landmarks": {
       "purpose": "Show 3D models of landmarks in the 3D view.",
-      "dataSent": "Nothing about you. The OpenMapX server requests public catalogue and model files.",
+      "dataSent": "Our server requests a public catalogue and individual models by identifier. A model request can reveal which landmark is in view.",
       "dataReceived": "Landmark positions, metadata, licences and 3D model files."
     },
     "openstreetmap": {

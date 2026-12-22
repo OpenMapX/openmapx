@@ -13,6 +13,7 @@ import { sharedStrings } from "@openmapx/integration-framework/strings";
 import type { FastifyPluginAsync } from "fastify";
 import { readIntegrationFile } from "../integration-files";
 import { isSafeModeActive } from "../safe-mode";
+import { hostedSourceAllowed, revalidateProviderAccess } from "../services/provider-access";
 import { declareRouteAuth } from "../utils/route-auth";
 import { toPublicStatus } from "./public-service-status";
 import { runtimeMetadataJsonSchema } from "./runtime-metadata-schemas";
@@ -33,8 +34,9 @@ function metadataInputs(
   enabled: readonly LoadedIntegration[],
   emailKey: string | null,
   safeMode: boolean,
+  cloudAllowed: boolean,
 ): unknown[] {
-  const key: unknown[] = [emailKey, safeMode, enabled.length];
+  const key: unknown[] = [emailKey, safeMode, cloudAllowed, enabled.length];
   for (const integration of enabled) {
     const { manifest } = integration;
     const disclosures = integration.disclosures ?? [];
@@ -206,6 +208,19 @@ export const integrationsRoute: FastifyPluginAsync<IntegrationsRouteOptions> = a
       }
       const getIntegrations =
         options.getIntegrations ?? (await import("../integration-host")).getAllIntegrations;
+      // Approval can change independently of the integration generation.
+      let cloudAllowed = false;
+      if (
+        getIntegrations().some(
+          (integration) =>
+            integration.enabled &&
+            integration.id === "search-nlp" &&
+            integration.disclosures?.some((d) => d.type === "ai-search" && d.cloudAvailable),
+        )
+      ) {
+        await revalidateProviderAccess();
+        cloudAllowed = hostedSourceAllowed("search-nlp-cloud", true);
+      }
       // No await from here until the memo is stored: the inputs snapshot and the
       // payload built from it always belong to the same registry generation.
       const enabled = getIntegrations().filter((integration) => integration.enabled);
@@ -214,9 +229,27 @@ export const integrationsRoute: FastifyPluginAsync<IntegrationsRouteOptions> = a
         enabled,
         email === null ? null : JSON.stringify(email),
         safeMode,
+        cloudAllowed,
       );
       if (memo === null || !sameInputs(memo.inputs, inputs)) {
-        const disclosures = enabled.flatMap((integration) => integration.disclosures ?? []);
+        const disclosures = enabled
+          .flatMap((integration) => integration.disclosures ?? [])
+          .map((disclosure) =>
+            disclosure.type === "ai-search" &&
+            disclosure.integrationId === "search-nlp" &&
+            !cloudAllowed
+              ? {
+                  ...disclosure,
+                  aiActive: disclosure.localActive,
+                  cloudActive: false,
+                  cloudAvailable: false,
+                  cloudConsentRequired: false,
+                  cloudRequiresSignIn: false,
+                  cloudProcessors: [],
+                  cloudProviderLabels: [],
+                }
+              : disclosure,
+          );
         if (email !== null) disclosures.push(email);
         const parsed = integrationMetadataPayloadSchema.safeParse({
           integrations: enabled.map(toIntegrationMeta),

@@ -4,7 +4,7 @@
   "dataSources": {
     "entur-live-vehicles": {
       "purpose": "Poll live positions of monitored Norwegian transit vehicles within the visible map area to animate them on the live-transit overlay",
-      "dataSent": "A GraphQL query containing the map bounding-box coordinates, a maximum data-age window, and the ET-Client-Name header; no user data",
+      "dataSent": "A GraphQL query containing the map bounding-box coordinates, a maximum data-age window, and the ET-Client-Name header",
       "dataReceived": "Realtime vehicle positions with coordinates, bearing, speed, transport mode, line, operator, and service-journey references"
     },
     "entur-live-situations": {

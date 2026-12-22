@@ -791,8 +791,16 @@ describe("MapCanvas", () => {
       window.history.replaceState(null, "", "/");
     });
 
-    it("saves the camera position on every move", async () => {
+    it("keeps moves in memory unless remembering is enabled", async () => {
       const values = useMemoryStorage();
+      const { moveEnd } = await renderWithMoveEnd();
+      act(() => moveEnd({}));
+      expect(useMapStore.getState().center).toEqual([1.5, 2.5]);
+      expect(values.has("openmapx:map:last-view")).toBe(false);
+    });
+
+    it("saves the camera position on every move with opt-in", async () => {
+      const values = useMemoryStorage({ "openmapx:map:remember-view": "true" });
       const { map, moveEnd } = await renderWithMoveEnd();
       const readsBefore = map.cameraReads;
 
@@ -813,7 +821,7 @@ describe("MapCanvas", () => {
 
     it("opens on the saved view and keeps it when a location fix arrives", async () => {
       maplibreTest.reset();
-      useMemoryStorage({ "openmapx:map:last-view": saved });
+      useMemoryStorage({ "openmapx:map:last-view": saved, "openmapx:map:remember-view": "true" });
       useMapStore.setState({ center: [0, 20], userLocation: null, zoom: 2 });
       let positionSuccess: PositionCallback | undefined;
       vi.stubGlobal("navigator", {
@@ -841,7 +849,7 @@ describe("MapCanvas", () => {
 
     it("lets a linked view win over the saved one", async () => {
       maplibreTest.reset();
-      useMemoryStorage({ "openmapx:map:last-view": saved });
+      useMemoryStorage({ "openmapx:map:last-view": saved, "openmapx:map:remember-view": "true" });
       window.history.replaceState(null, "", "/?map=48.137,11.575,12,0,0");
       useMapStore.setState({ center: [11.575, 48.137], userLocation: null, zoom: 12 });
       vi.stubGlobal("navigator", { ...navigator, geolocation: undefined, permissions: undefined });

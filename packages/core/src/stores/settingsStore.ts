@@ -18,7 +18,11 @@ const VOICE_TIMING_STORAGE_KEY = STORAGE_KEYS.voiceGuidanceTiming.key;
 const SPEED_CAMERA_ALERTS_STORAGE_KEY = STORAGE_KEYS.speedCameraAlerts.key;
 const AI_SEARCH_STORAGE_KEY = STORAGE_KEYS.aiSearch.key;
 const SEARCH_HISTORY_ENABLED_STORAGE_KEY = STORAGE_KEYS.searchHistoryEnabled.key;
-const RECENT_SEARCHES_STORAGE_KEY = STORAGE_KEYS.recentSearches.key;
+const HISTORY_KEYS = [
+  STORAGE_KEYS.recentSearches.key,
+  STORAGE_KEYS.recentDestinations.key,
+  STORAGE_KEYS.recentDestinationsAccount.key,
+];
 const INCIDENT_ALERTS_STORAGE_KEY = STORAGE_KEYS.incidentAlerts.key;
 const AVOID_INCIDENTS_STORAGE_KEY = STORAGE_KEYS.avoidIncidents.key;
 const FASTER_ROUTES_STORAGE_KEY = STORAGE_KEYS.fasterRoutes.key;
@@ -80,7 +84,20 @@ function readAiSearch(): boolean {
 }
 
 function readSearchHistoryEnabled(): boolean {
-  return getStorage().getString(SEARCH_HISTORY_ENABLED_STORAGE_KEY) !== "false";
+  return getStorage().getString(SEARCH_HISTORY_ENABLED_STORAGE_KEY) === "true";
+}
+
+// Older versions saved data without a preference. Discard it on startup so
+// opting in later cannot revive it, even if a linked map skips view restoration.
+function removeStoredData(keys: string[]) {
+  const storage = getStorage();
+  for (const key of keys) {
+    try {
+      if (storage.getString(key) !== null) storage.remove(key);
+    } catch {
+      // Restricted storage must not block hydration or keep a feature enabled.
+    }
+  }
 }
 
 // Traffic-incident announcements during navigation are on by default (no legal
@@ -196,7 +213,7 @@ interface SettingsState {
   /** Natural-language ("AI") search understanding (on by default; opt-out). */
   aiSearchEnabled: boolean;
   setAiSearchEnabled: (v: boolean) => void;
-  /** Store recent search queries on this device (on by default). */
+  /** Opt in to storing recent search queries and destinations on this device. */
   searchHistoryEnabled: boolean;
   setSearchHistoryEnabled: (v: boolean) => void;
   /** Announce traffic incidents ahead during navigation (on by default). */
@@ -223,7 +240,7 @@ interface SettingsState {
   /** Show the map's zoom buttons on touch screens too (off by default; always shown with a mouse). */
   touchZoomButtons: boolean;
   setTouchZoomButtons: (v: boolean) => void;
-  /** Reopen the map where it was last left (on by default). */
+  /** Opt in to reopening the map where it was last left. */
   rememberMapView: boolean;
   setRememberMapView: (v: boolean) => void;
   /** Show non-Latin local place scripts beneath translated map labels (on by default). */
@@ -297,7 +314,7 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   setSearchHistoryEnabled: (searchHistoryEnabled) => {
     const storage = getStorage();
     storage.setString(SEARCH_HISTORY_ENABLED_STORAGE_KEY, String(searchHistoryEnabled));
-    if (!searchHistoryEnabled) storage.remove(RECENT_SEARCHES_STORAGE_KEY);
+    if (!searchHistoryEnabled) removeStoredData(HISTORY_KEYS);
     set({ searchHistoryEnabled });
   },
   incidentAlerts: readIncidentAlerts(),
@@ -344,7 +361,7 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   setRememberMapView: (rememberMapView) => {
     const storage = getStorage();
     storage.setString(REMEMBER_MAP_VIEW_STORAGE_KEY, String(rememberMapView));
-    if (!rememberMapView) storage.remove(LAST_MAP_VIEW_STORAGE_KEY);
+    if (!rememberMapView) removeStoredData([LAST_MAP_VIEW_STORAGE_KEY]);
     set({ rememberMapView });
   },
   showLocalScript: readShowLocalScript(),
@@ -399,7 +416,11 @@ export const useSettingsStore = create<SettingsState>((set) => ({
     getStorage().setString(EV_HOME_CURRENCY_STORAGE_KEY, evHomeCurrency);
     set({ evHomeCurrency });
   },
-  hydrate: () =>
+  hydrate: () => {
+    const searchHistoryEnabled = readSearchHistoryEnabled();
+    const rememberMapView = readRememberMapView();
+    if (!searchHistoryEnabled) removeStoredData(HISTORY_KEYS);
+    if (!rememberMapView) removeStoredData([LAST_MAP_VIEW_STORAGE_KEY]);
     set({
       units: readUnits(),
       timeFormat: readTimeFormat(),
@@ -407,7 +428,7 @@ export const useSettingsStore = create<SettingsState>((set) => ({
       voiceGuidanceTiming: readVoiceTiming(),
       speedCameraAlerts: readSpeedCameraAlerts(),
       aiSearchEnabled: readAiSearch(),
-      searchHistoryEnabled: readSearchHistoryEnabled(),
+      searchHistoryEnabled,
       incidentAlerts: readIncidentAlerts(),
       avoidIncidents: readAvoidIncidents(),
       fasterRoutes: readFasterRoutes(),
@@ -416,7 +437,7 @@ export const useSettingsStore = create<SettingsState>((set) => ({
       mapNorthUp: readMapNorthUp(),
       navigation3d: readNavigation3d(),
       touchZoomButtons: readTouchZoomButtons(),
-      rememberMapView: readRememberMapView(),
+      rememberMapView,
       showLocalScript: readShowLocalScript(),
       evVehicleId: readEvVehicleId(),
       evSocTargetPct: readEvSocTargetPct(),
@@ -426,5 +447,6 @@ export const useSettingsStore = create<SettingsState>((set) => ({
       evPreferCheaper: readEvPreferCheaper(),
       evHomePricePerKwh: readEvHomePricePerKwh(),
       evHomeCurrency: readEvHomeCurrency(),
-    }),
+    });
+  },
 }));

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type {
   HostIntegrationContext,
   NlpProvider,
@@ -283,7 +284,10 @@ describe("search-nlp setup / POST /parse", () => {
     const reply = makeReply();
 
     await getHandler(routes)(
-      parseRequest({ ...baseBody, cloudAccess: "consented" }, { userId: "user-1" }),
+      parseRequest(
+        { ...baseBody, cloudAccess: "consented", cloudScope: cloudScope("user-1", false) },
+        { userId: "user-1" },
+      ),
       reply,
     );
 
@@ -425,6 +429,22 @@ describe("applyLocalOnly", () => {
   });
 });
 
+// The client binds a choice to the account, policy and the exact disclosed recipients.
+function cloudScope(user: string | null, consent = true, name = "Anthropic (Claude)") {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        1,
+        user,
+        consent,
+        consent,
+        ["Claude · claude-haiku-4-5"],
+        [["anthropic", name, "US", "https://www.anthropic.com/legal/privacy"]],
+      ]),
+    )
+    .digest("hex");
+}
+
 describe("server-side cloud decision", () => {
   const cloudConfig = {
     providers: [{ id: "claude", type: "anthropic", model: "claude-haiku-4-5" }],
@@ -451,7 +471,10 @@ describe("server-side cloud decision", () => {
       setup(ctx);
       const reply = makeReply();
       await getHandler(routes)(
-        parseRequest({ ...baseBody, cloudAccess: "consented" }, { userId: "user-1" }),
+        parseRequest(
+          { ...baseBody, cloudAccess: "consented", cloudScope: cloudScope("user-1") },
+          { userId: "user-1" },
+        ),
         reply,
       );
       expect((reply.payload as { provider: string }).provider).toBe("keyword");
@@ -481,10 +504,36 @@ describe("server-side cloud decision", () => {
     setup(ctx);
 
     const reply = makeReply();
-    await getHandler(routes)(parseRequest({ ...baseBody, cloudAccess: "consented" }), reply);
+    await getHandler(routes)(
+      parseRequest({ ...baseBody, cloudAccess: "consented", cloudScope: cloudScope(null) }),
+      reply,
+    );
 
     expect(reply.statusCode).toBe(200);
     expect(reply.payload).toMatchObject({ provider: "keyword", cloudAvailable: false });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["unscoped legacy opt-in", undefined],
+    ["another account", cloudScope("user-2")],
+    ["a replaced processor", cloudScope("user-1", true, "Old processor")],
+    ["a different privacy mode", cloudScope("user-1", false)],
+  ])("keeps a parse local for %s", async (_reason, scope) => {
+    const fetchMock = cloudAttempts();
+    const { ctx, routes } = makeCtx(cloudConfig, {
+      upstreamRuntime: fakeRuntime().upstreamRuntime,
+    });
+    setup(ctx);
+    const reply = makeReply();
+    await getHandler(routes)(
+      parseRequest(
+        { ...baseBody, cloudAccess: "consented", cloudScope: scope },
+        { userId: "user-1" },
+      ),
+      reply,
+    );
+    expect(reply.payload).toMatchObject({ provider: "keyword" });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -496,7 +545,10 @@ describe("server-side cloud decision", () => {
 
     const reply = makeReply();
     await getHandler(routes)(
-      parseRequest({ ...baseBody, cloudAccess: "consented" }, { userId: "user-1" }),
+      parseRequest(
+        { ...baseBody, cloudAccess: "consented", cloudScope: cloudScope("user-1") },
+        { userId: "user-1" },
+      ),
       reply,
     );
 
@@ -518,7 +570,10 @@ describe("server-side cloud decision", () => {
     );
     setup(consentDeployment.ctx);
     await getHandler(consentDeployment.routes)(
-      parseRequest({ ...baseBody, cloudAccess: "defer-to-server" }, { userId: "user-1" }),
+      parseRequest(
+        { ...baseBody, cloudAccess: "defer-to-server", cloudScope: cloudScope("user-1") },
+        { userId: "user-1" },
+      ),
       makeReply(),
     );
     expect(fetchMock).not.toHaveBeenCalled();
@@ -529,7 +584,11 @@ describe("server-side cloud decision", () => {
     );
     setup(openDeployment.ctx);
     await getHandler(openDeployment.routes)(
-      parseRequest({ ...baseBody, cloudAccess: "defer-to-server" }),
+      parseRequest({
+        ...baseBody,
+        cloudAccess: "defer-to-server",
+        cloudScope: cloudScope(null, false),
+      }),
       makeReply(),
     );
     expect(fetchMock).toHaveBeenCalled();
@@ -541,7 +600,10 @@ describe("server-side cloud decision", () => {
     setup(ctx);
 
     const reply = makeReply();
-    await getHandler(routes)(parseRequest({ ...baseBody, cloudAccess: "consented" }), reply);
+    await getHandler(routes)(
+      parseRequest({ ...baseBody, cloudAccess: "consented", cloudScope: cloudScope(null, false) }),
+      reply,
+    );
 
     expect((reply.payload as { provider: string }).provider).toBe("keyword");
     expect(fetchMock).not.toHaveBeenCalled();
@@ -556,14 +618,20 @@ describe("server-side cloud decision", () => {
     setup(ctx);
     const handler = getHandler(routes);
 
-    await handler(parseRequest({ ...baseBody, cloudAccess: "consented" }), makeReply());
+    await handler(
+      parseRequest({ ...baseBody, cloudAccess: "consented", cloudScope: cloudScope(null, false) }),
+      makeReply(),
+    );
     const afterFirst = fetchMock.mock.calls.length;
     // The rejected fetch above trips the provider breaker; clear it so only
     // the budget can keep the provider from running.
     store.map.delete("nlp:breaker:claude");
     const second = makeReply();
     await handler(
-      parseRequest({ ...baseBody, cloudAccess: "consented" }, { clientKey: "client-b" }),
+      parseRequest(
+        { ...baseBody, cloudAccess: "consented", cloudScope: cloudScope(null, false) },
+        { clientKey: "client-b" },
+      ),
       second,
     );
 
@@ -583,7 +651,10 @@ describe("server-side cloud decision", () => {
     setup(ctx);
     const handler = getHandler(routes);
     const consented = (clientKey: string) =>
-      parseRequest({ ...baseBody, cloudAccess: "consented" }, { clientKey });
+      parseRequest(
+        { ...baseBody, cloudAccess: "consented", cloudScope: cloudScope(null, false) },
+        { clientKey },
+      );
 
     await handler(consented("client-a"), makeReply());
     const afterFirst = fetchMock.mock.calls.length;
@@ -625,13 +696,21 @@ describe("privacyMode strict", () => {
     const fetchMock = vi.fn().mockRejectedValue(new Error("must not be called"));
     vi.stubGlobal("fetch", fetchMock);
     await handler(
-      parseRequest({ ...baseBody, cloudAccess: "consented" }, { userId: "user-1" }),
+      parseRequest(
+        { ...baseBody, cloudAccess: "consented", cloudScope: cloudScope("user-1") },
+        { userId: "user-1" },
+      ),
       reply,
     );
 
     expect(reply.statusCode).toBe(200);
     const payload = reply.payload as { provider: string };
     expect(payload.provider).toBe("keyword");
+    expect(payload).toMatchObject({
+      cloudAvailable: false,
+      cloudConsentRequired: false,
+      cloudProviderLabels: [],
+    });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
