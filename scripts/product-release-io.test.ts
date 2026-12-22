@@ -146,7 +146,8 @@ function setup() {
     prepare();
     update((state) => {
       releaseOf(state).assets["readiness.json"] = JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
+        upgrades: [],
         candidateHash: candidateHash(candidate),
         candidateManifestDigest: `sha256:${"e".repeat(64)}`,
         environment: "synthetic",

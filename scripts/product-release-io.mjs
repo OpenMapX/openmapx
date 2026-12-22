@@ -3,8 +3,14 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { assert } from "./product-release-config.mjs";
-import { canonicalCandidate, digestPattern } from "./product-release-plan.mjs";
+import { assert, productVersionPattern, stableVersionPattern } from "./product-release-config.mjs";
+import {
+  candidateHash,
+  canonicalCandidate,
+  compareProductVersions,
+  digestPattern,
+  validateReadiness,
+} from "./product-release-plan.mjs";
 
 import { MIGRATIONS, parseReleasedMigrations } from "./released-migrations.mjs";
 
@@ -134,10 +140,21 @@ export function createReleasePorts() {
     const sql = Object.fromEntries(lock.migrations.map(({ tag }) => [tag, bytes(`${tag}.sql`)]));
     return { lock, journal, sql };
   }
-  const releases = () =>
-    JSON.parse(
+  const releases = () => {
+    const pages = JSON.parse(
       run("gh", ["api", `repos/${repository}/releases?per_page=100`, "--paginate", "--slurp"]),
-    ).flat();
+    );
+    assert(
+      Array.isArray(pages) &&
+        pages.length > 0 &&
+        pages.every(Array.isArray) &&
+        pages
+          .flat()
+          .every((item) => typeof item?.tag_name === "string" && typeof item.draft === "boolean"),
+      "Incomplete publication history",
+    );
+    return pages.flat();
+  };
   const draft = async (version, id) => {
     // The tag endpoint excludes drafts. Listing requires push access and includes pending tags.
     const matches = id
@@ -198,7 +215,59 @@ export function createReleasePorts() {
       "Version tag points at another source",
     );
   };
+  async function publishedHistory(target) {
+    const named = releases().filter(
+      (r) =>
+        r.draft === false &&
+        typeof r.tag_name === "string" &&
+        r.tag_name.startsWith("v") &&
+        (productVersionPattern.test(r.tag_name.slice(1)) ||
+          stableVersionPattern.test(r.tag_name.slice(1))),
+    );
+    const replay = named.some((r) => r.tag_name === target);
+    const history = [];
+    for (const item of named.sort((a, b) => compareProductVersions(a.tag_name, b.tag_name))) {
+      const version = item.tag_name;
+      const order = compareProductVersions(version, target);
+      if (order === 0 || (replay && order > 0)) continue;
+      assert(order < 0, "A newer version has already been published");
+      const record = await draft(version, item.id);
+      assert(
+        record &&
+          record.immutable === true &&
+          record.draft === false &&
+          record.prerelease === productVersionPattern.test(version.slice(1)),
+        "Incomplete immutable release history",
+      );
+      const digest = registryDigest(`${metadataRepository}:${version.slice(1)}`);
+      const manifest = extractManifest(digest);
+      assert(
+        manifest.release === version &&
+          manifest.product?.sourceRevision === record.target &&
+          record.assets["release-manifest.json"] === `${canonicalCandidate(manifest)}\n`,
+        "Published manifest mismatch",
+      );
+      await verifyTagTarget(version, record.target, "require");
+      if (record.prerelease) {
+        const envelope = JSON.parse(record.assets["candidate.json"]);
+        const candidate = envelope.candidate;
+        assert(
+          candidate.repository === repository &&
+            candidate.version === version &&
+            candidate.sourceRevision === record.target &&
+            envelope.candidateHash === candidateHash(candidate) &&
+            envelope.candidateManifestDigest === digest &&
+            canonicalCandidate(candidate.manifest) === canonicalCandidate(manifest),
+          "Invalid published candidate",
+        );
+        validateReadiness(JSON.parse(record.assets["readiness.json"]), candidate, digest);
+      }
+      history.push(manifest);
+    }
+    return history;
+  }
   return {
+    publishedHistory,
     repository,
     ref: process.env.GITHUB_REF,
     extractManifest,
@@ -276,6 +345,7 @@ export function createReleasePorts() {
         notes,
         run: runData,
         jobs: pages.flatMap((page) => page.jobs),
+        published: await publishedHistory(`v${configuration.version}`),
         migrations: migrationSources(runData.head_sha),
         producerManifestDigest: digest,
         producerManifest: extractManifest(digest),

@@ -110,6 +110,7 @@ export function fixture() {
     },
   };
   return {
+    published: [] as Array<Record<string, unknown>>,
     migrations,
     configuration,
     notes: "# Intended beta\n\nExperimental candidate; no release published.\n",

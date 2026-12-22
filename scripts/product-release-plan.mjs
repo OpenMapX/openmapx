@@ -1,11 +1,5 @@
-import { createHash } from "node:crypto";
-import {
-  assert,
-  exactObject,
-  productVersionPattern,
-  readProductReleaseConfig,
-  stableVersionPattern,
-} from "./product-release-config.mjs";
+import { assert, exactObject, readProductReleaseConfig } from "./product-release-config.mjs";
+import { candidateHash, canonicalCandidate, sha256, upgradeHistory } from "./product-upgrades.mjs";
 import { verifyCandidateMigrations } from "./released-migrations.mjs";
 export const productImageNames = ["api", "web", "data-manager", "cli", "transitous-runner"];
 export const digestPattern = /^sha256:[a-f0-9]{64}$/;
@@ -22,40 +16,13 @@ export function validInstant(value) {
   return new Date(Date.UTC(year, month - 1, day)).toISOString().slice(0, 10) === value.slice(0, 10);
 }
 
-export function stable(value) {
-  if (Array.isArray(value)) return value.map(stable);
-  if (value && typeof value === "object")
-    return Object.fromEntries(
-      Object.keys(value)
-        .sort()
-        .map((key) => [key, stable(value[key])]),
-    );
-  return value;
-}
-export const canonicalCandidate = (payload) => JSON.stringify(stable(payload));
-export const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
-export const candidateHash = (payload) => sha256(canonicalCandidate(payload));
-export function compareProductVersions(a, b) {
-  const parse = (value) => {
-    const stripped = value.replace(/^v/, "");
-    const prerelease = productVersionPattern.exec(stripped);
-    if (prerelease) {
-      return [
-        ...prerelease.slice(1, 4).map(BigInt),
-        BigInt({ alpha: 0, beta: 1, rc: 2 }[prerelease[4]]),
-        BigInt(prerelease[5]),
-      ];
-    }
-    const release = stableVersionPattern.exec(stripped);
-    assert(release, "Invalid product version");
-    return [...release.slice(1, 4).map(BigInt), 3n, 0n];
-  };
-  const left = parse(a),
-    right = parse(b);
-  for (let i = 0; i < left.length; i++)
-    if (left[i] !== right[i]) return left[i] > right[i] ? 1 : -1;
-  return 0;
-}
+export {
+  candidateHash,
+  canonicalCandidate,
+  compareProductVersions,
+  sha256,
+  stable,
+} from "./product-upgrades.mjs";
 export function validateProducerManifest(manifest, repository, run) {
   const namespace = `ghcr.io/${repository.toLowerCase().split("/")[0]}`;
   assert(
@@ -123,7 +90,7 @@ export function validateProducerManifest(manifest, repository, run) {
 }
 export function planProductRelease({
   migrations,
-  releasedPrefix,
+  published,
   configuration,
   notes,
   run,
@@ -176,7 +143,7 @@ export function planProductRelease({
     migrations?.journal,
     (tag) => migrations.sql[tag],
     producerManifest.databaseMigrationHead,
-    releasedPrefix,
+    published?.at(-1)?.product,
   );
   const product = {
     migrationCount: migrations.lock.migrations.length,
@@ -188,6 +155,12 @@ export function planProductRelease({
     notesSha256: sha256(notes),
     compatibility: config.compatibility,
     upgradeOrigins: config.upgradeOrigins,
+    upgradeHistory: upgradeHistory(
+      published,
+      config.version,
+      config.upgradeOrigins,
+      producerManifest,
+    ),
     limitations: config.limitations,
     impacts: [...config.impacts].sort(),
   };
@@ -211,8 +184,11 @@ export const readinessChecks = [
   "providerFailure",
   "credits",
   "serviceHealth",
-  "upgrade",
 ];
+function evidenceLink(value) {
+  const url = typeof value === "string" && URL.parse(value);
+  return url && url.protocol === "https:" && !url.username && !url.password;
+}
 export function validateReadiness(readiness, candidate, digest) {
   exactObject(
     readiness,
@@ -223,7 +199,7 @@ export function validateReadiness(readiness, candidate, digest) {
       "environment",
       "platform",
       "testedAt",
-      "upgradeOrigin",
+      "upgrades",
       "checks",
       "limitations",
       "immutableReleases",
@@ -231,7 +207,7 @@ export function validateReadiness(readiness, candidate, digest) {
     "readiness",
   );
   assert(
-    readiness.schemaVersion === 1 &&
+    readiness.schemaVersion === 2 &&
       readiness.candidateHash === candidateHash(candidate) &&
       readiness.candidateManifestDigest === digest,
     "Readiness candidate mismatch",
@@ -243,16 +219,46 @@ export function validateReadiness(readiness, candidate, digest) {
       readiness.environment.trim().length >= 3 &&
       readiness.platform === "linux/amd64" &&
       validInstant(readiness.testedAt) &&
-      (origins.length === 0
-        ? readiness.upgradeOrigin === undefined
-        : origins.includes(readiness.upgradeOrigin)),
+      Array.isArray(readiness.upgrades) &&
+      readiness.upgrades.length === origins.length,
     "Incomplete readiness environment/upgrade evidence",
   );
-  for (const check of readinessChecks.filter((name) => name !== "upgrade" || origins.length > 0))
+  const remaining = new Set(origins);
+  for (const row of readiness.upgrades) {
+    exactObject(
+      row,
+      [
+        "origin",
+        "originManifestSha256",
+        "candidateHash",
+        "candidateManifestDigest",
+        "testedAt",
+        "passed",
+        "evidence",
+      ],
+      "upgrade evidence",
+    );
+    const source = candidate.manifest.product.upgradeHistory.find(
+      (entry) => entry.version === row.origin,
+    );
+    assert(
+      remaining.delete(row.origin) &&
+        source &&
+        row.originManifestSha256 === source.manifestSha256 &&
+        row.candidateHash === readiness.candidateHash &&
+        row.candidateManifestDigest === digest &&
+        row.passed === true &&
+        validInstant(row.testedAt) &&
+        evidenceLink(row.evidence),
+      "Invalid or duplicate upgrade evidence",
+    );
+  }
+  exactObject(readiness.checks, readinessChecks, "readiness checks");
+  for (const check of readinessChecks)
     assert(
       readiness.checks?.[check]?.passed === true &&
         typeof readiness.checks[check].evidence === "string" &&
-        /^https:\/\//.test(readiness.checks[check].evidence),
+        evidenceLink(readiness.checks[check].evidence),
       `Missing rehearsal evidence: ${check}`,
     );
   assert(
@@ -268,7 +274,7 @@ export function validateReadiness(readiness, candidate, digest) {
       typeof setting.checkedBy === "string" &&
       setting.checkedBy.length > 0 &&
       validInstant(setting.checkedAt) &&
-      /^https:\/\//.test(setting.evidence ?? ""),
+      evidenceLink(setting.evidence),
     "Missing bound maintainer immutable-release settings check",
   );
   return readiness;
